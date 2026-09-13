@@ -186,6 +186,14 @@ typedef _ProjectLoadJsonDart = int Function(
   ffi.Pointer<ffi.Void>,
   ffi.Pointer<Utf8>,
 );
+typedef _PrimaryLevelIdNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _PrimaryLevelIdDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint64>,
+);
 typedef _ProjectNewNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Pointer<Utf8>,

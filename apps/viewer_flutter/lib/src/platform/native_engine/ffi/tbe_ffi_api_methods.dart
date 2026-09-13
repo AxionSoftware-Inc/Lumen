@@ -113,6 +113,16 @@ extension _TbeViewerApiMethods on TbeViewerApi {
   String saveProjectJson(ffi.Pointer<ffi.Void> handle) =>
       _readOwnedString(handle, _projectSaveJson);
 
+  int primaryLevelId(ffi.Pointer<ffi.Void> handle) {
+    final out = calloc<ffi.Uint64>();
+    try {
+      _check(handle, _primaryLevelId(handle, out));
+      return out.value;
+    } finally {
+      calloc.free(out);
+    }
+  }
+
   void configureInteractiveSession(ffi.Pointer<ffi.Void> handle) {
     // C++ enum order: BatterySaver=0, InteractivePreview=0.
     _check(handle, _setPerformanceProfile(handle, 0));

@@ -336,6 +336,7 @@ internal class RenderScenePlatformView(
   initialScene: SceneState?,
 ) : PlatformView, MethodChannel.MethodCallHandler {
   private val channel = MethodChannel(messenger, "tbe/render_scene_view_$viewId")
+  private val cachePreparationLock = Any()
   private var pendingCachePreparation: MethodChannel.Result? = null
   private val view = RenderSceneFilamentHostView(context, initialScene) { elementId ->
     channel.invokeMethod("objectTapped", mapOf("elementId" to elementId))
@@ -349,12 +350,14 @@ internal class RenderScenePlatformView(
   override fun getView(): View = view
 
   override fun dispose() {
-    pendingCachePreparation?.error(
+    val pendingResult = synchronized(cachePreparationLock) {
+      pendingCachePreparation.also { pendingCachePreparation = null }
+    }
+    pendingResult?.error(
       "render_view_disposed",
       "Native BIM cache preparation was cancelled with the viewport.",
       null,
     )
-    pendingCachePreparation = null
     channel.setMethodCallHandler(null)
     NativeRendererBenchmarkHarness.detach(view)
     view.disposeResources()
@@ -396,11 +399,20 @@ internal class RenderScenePlatformView(
         val sourceIfcPath = payload?.get("sourceIfcPath") as? String
         if (cachePath.isNullOrBlank() || sourceIfcPath.isNullOrBlank()) {
           result.error("invalid_cache_request", "cachePath and sourceIfcPath are required", null)
-        } else if (pendingCachePreparation != null) {
-          result.error("cache_prepare_busy", "A native BIM cache is already being prepared.", null)
         } else {
-          pendingCachePreparation = result
-          prepareNativeBimCache(cachePath, sourceIfcPath)
+          val accepted = synchronized(cachePreparationLock) {
+            if (pendingCachePreparation != null) {
+              false
+            } else {
+              pendingCachePreparation = result
+              true
+            }
+          }
+          if (!accepted) {
+            result.error("cache_prepare_busy", "A native BIM cache is already being prepared.", null)
+          } else {
+            prepareNativeBimCache(cachePath, sourceIfcPath)
+          }
         }
       }
 
@@ -542,7 +554,7 @@ internal class RenderScenePlatformView(
 
   /**
    * Native-first IFC viewport hand-off. Cache validation, optional compile and
-   * compact semantic summary all happen off the Android UI thread. This keeps
+   * compact cache manifest all happen off the Android UI thread. This keeps
    * the large vertex/index payload out of Dart and MethodChannel JSON.
    */
   private fun prepareNativeBimCache(
@@ -551,15 +563,16 @@ internal class RenderScenePlatformView(
   ) {
     Thread {
       var compileStats: NativeBimCacheCompileStats? = null
-      var summary = NativeBimCacheBridge.describe(cachePath, sourceIfcPath)
+      var summary = NativeBimCacheBridge.describeManifest(cachePath, sourceIfcPath)
       if (summary == null) {
         compileStats = NativeBimCacheBridge.compileFromIfc(sourceIfcPath, cachePath)
-        summary = NativeBimCacheBridge.describe(cachePath, sourceIfcPath)
+        summary = NativeBimCacheBridge.describeManifest(cachePath, sourceIfcPath)
       }
       val readySummary = summary
       val posted = view.post {
-        val pendingResult = pendingCachePreparation ?: return@post
-        pendingCachePreparation = null
+        val pendingResult = synchronized(cachePreparationLock) {
+          pendingCachePreparation.also { pendingCachePreparation = null }
+        } ?: return@post
         if (readySummary == null) {
           pendingResult.error(
             "native_cache_unavailable",
@@ -581,12 +594,14 @@ internal class RenderScenePlatformView(
         )
       }
       if (!posted) {
-        pendingCachePreparation?.error(
+        val pendingResult = synchronized(cachePreparationLock) {
+          pendingCachePreparation.also { pendingCachePreparation = null }
+        }
+        pendingResult?.error(
           "render_view_unavailable",
           "Native BIM cache preparation could not return to the viewport.",
           null,
         )
-        pendingCachePreparation = null
       }
     }.apply {
       name = "tbe-native-bim-cache-prepare"

@@ -1132,7 +1132,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     final rawScene = result.scene;
     final scene = rawScene == null
         ? null
-        : nativeGeometryAlreadyLoaded
+        : nativeGeometryAlreadyLoaded || _engineBackedMode
             ? rawScene
             : RenderSceneEditor.normalizeSceneGeometry(rawScene);
     _viewWorkspace.clearSheetCache();

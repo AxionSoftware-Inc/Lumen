@@ -5185,6 +5185,21 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
 }
 
 void Document::mark_rooms_dirty_for_wall(ElementId wall_id) {
+    const auto* wall_element = find_ptr(wall_id);
+    const auto* wall = wall_element == nullptr ? nullptr : wall_element->wall();
+    const auto level_id = wall == nullptr ? 0 : wall->level_id;
+    if (level_id != 0 && std::find(dirty_room_level_ids_.begin(), dirty_room_level_ids_.end(), level_id) == dirty_room_level_ids_.end()) {
+        dirty_room_level_ids_.push_back(level_id);
+    }
+
+    // Template/import authorship disables automatic joins until the whole
+    // batch exists. Room dependencies are likewise resolved at the batch
+    // boundary; rebuilding the graph once per wall makes large templates
+    // quadratic before the first frame can be shown.
+    if (!automatic_wall_join_enabled_) {
+        return;
+    }
+
     const auto dependent_rooms = dependency_graph().dependent_rooms(wall_id);
     for (const auto room_id : dependent_rooms) {
         if (std::find(dirty_room_ids_.begin(), dirty_room_ids_.end(), room_id) == dirty_room_ids_.end()) {
@@ -5200,12 +5215,6 @@ void Document::mark_rooms_dirty_for_wall(ElementId wall_id) {
                 system.dirty = true;
             }
         }
-    }
-    const auto* wall_element = find_ptr(wall_id);
-    const auto* wall = wall_element == nullptr ? nullptr : wall_element->wall();
-    const auto level_id = wall == nullptr ? 0 : wall->level_id;
-    if (level_id != 0 && std::find(dirty_room_level_ids_.begin(), dirty_room_level_ids_.end(), level_id) == dirty_room_level_ids_.end()) {
-        dirty_room_level_ids_.push_back(level_id);
     }
 }
 
@@ -7082,7 +7091,9 @@ void Document::refresh_dependencies_for_wall(ElementId wall_id) {
         auto_join_walls();
     }
     mark_rooms_dirty_for_wall(wall_id);
-    touch_related_rooms(wall_id);
+    if (automatic_wall_join_enabled_) {
+        touch_related_rooms(wall_id);
+    }
     invalidate_dependency_graph_cache();
 }
 
@@ -7110,7 +7121,9 @@ void Document::mark_wall_dirty(Element& wall) noexcept {
     wall_data->geometry.dirty = true;
     wall_data->layered_geometry.dirty = true;
     wall.touch();
-    touch_related_rooms(wall.id());
+    if (automatic_wall_join_enabled_) {
+        touch_related_rooms(wall.id());
+    }
 }
 
 void Document::replace_state(std::string name, std::vector<Element> elements, ElementId next_id) {

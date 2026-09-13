@@ -729,6 +729,10 @@ public:
     ApiVoidResult clear_project();
     ApiVoidResult load_project_json(std::string_view json);
     ApiVoidResult load_project_json_with_mode(std::string_view json, LoadMode mode);
+    // Returns the first level in document order without serializing the
+    // project.  Viewer startup uses this to avoid building a second Dart JSON
+    // object graph just to select the initial scene.
+    ApiResult<ElementIdDTO> primary_level_id() const;
     ApiResult<std::string> save_project_json() const;
     ApiResult<std::string> save_project_json_cached(bool allow_stale) const;
     ApiResult<std::string> get_engine_version() const;

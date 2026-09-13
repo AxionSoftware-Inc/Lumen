@@ -4497,6 +4497,21 @@ ApiVoidResult EngineSession::import_project_package(const std::string& path, Loa
     }
 }
 
+ApiResult<ElementIdDTO> EngineSession::primary_level_id() const {
+    try {
+        ElementIdDTO primary_level{};
+        for (const auto& element : impl_->document().elements()) {
+            if (element.level() != nullptr) {
+                primary_level.value = element.id();
+                break;
+            }
+        }
+        return success_result(primary_level);
+    } catch (const std::exception& error) {
+        return error_result<ElementIdDTO>(status_from_exception(error), error.what());
+    }
+}
+
 ApiResult<RenderSceneDTO> EngineSession::get_render_scene() const {
     try {
         auto recompute = recompute_impl(*impl_, ComputeMode::FinalExact);

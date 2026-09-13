@@ -1004,7 +1004,12 @@ internal class RenderSceneFilamentHostView(
     nativeCacheLoadRevision = requestRevision
     Thread {
       val loaded = NativeBimCacheBridge.open(cachePath, sourceIfcPath)
-      post { installNativeBimCache(loaded, sourceIfcPath, requestRevision) }
+      val posted = post { installNativeBimCache(loaded, sourceIfcPath, requestRevision) }
+      if (!posted) {
+        // A cache owns mmap/direct buffers until it is installed or closed.
+        // The view may be disposed while the background open is in flight.
+        loaded?.close()
+      }
     }.apply {
       name = "tbe-bim-cache-open"
       isDaemon = true
@@ -1022,7 +1027,10 @@ internal class RenderSceneFilamentHostView(
   ) {
     val requestRevision = nativeCacheLoadRevision + 1L
     nativeCacheLoadRevision = requestRevision
-    post { installNativeBimCache(loaded, sourceIfcPath, requestRevision) }
+    val posted = post { installNativeBimCache(loaded, sourceIfcPath, requestRevision) }
+    if (!posted) {
+      loaded.close()
+    }
   }
 
   private fun installNativeBimCache(
@@ -3547,6 +3555,7 @@ internal class RenderSceneFilamentHostView(
       openingVisibleInPlan(key.kind) &&
       !(projectionMode == "topDown" && key.kind == "wall") &&
       (displayStyle == "wireframe" || projectionMode != "isometric" ||
+        key.kind == "floor" || key.kind == "slab" ||
         currentScene?.proxyGeometry == true ||
         (isometricEdgeDetailVisible && (!key.curvedWall || isometricCurvedWallEdgeVisible)))
 
@@ -3640,6 +3649,23 @@ internal class RenderSceneFilamentHostView(
     val capped = RenderSceneEdgeTopology.capEdges(edges, allowed)
     nativeCacheEdgeBudgetRemaining -= capped.size
     return capped
+  }
+
+  private fun keepIsometricColumnEdges(
+    points: List<ScenePoint>,
+    edges: List<NativeVisualEdge>,
+  ): List<NativeVisualEdge> {
+    if (projectionMode != "isometric") return edges
+    return edges.filter { edge ->
+      val first = points.getOrNull(edge.first) ?: return@filter false
+      val second = points.getOrNull(edge.second) ?: return@filter false
+      val dx = kotlin.math.abs(second.x - first.x)
+      val dy = kotlin.math.abs(second.y - first.y)
+      val dz = kotlin.math.abs(second.z - first.z)
+      // A box column's vertical edges are the useful 3D linework. Horizontal
+      // top/bottom edges overlap slabs and make the column read too heavy.
+      dy > 0.05 && dy > max(dx, dz) * 3.0
+    }
   }
 
   /**
@@ -3792,7 +3818,12 @@ internal class RenderSceneFilamentHostView(
         localEdges
       }
       val localBounds = boundsForPoints(points)
-      val boundedEdges = capNativeCacheEdges(wallFaceEdges)
+      val stableEdges = if (rangeKind == "column") {
+        keepIsometricColumnEdges(points, wallFaceEdges)
+      } else {
+        wallFaceEdges
+      }
+      val boundedEdges = capNativeCacheEdges(stableEdges)
       if (boundedEdges.isEmpty()) return
       val localCenter = ScenePoint(
         (localBounds.min.x + localBounds.max.x) * 0.5,
@@ -3833,13 +3864,22 @@ internal class RenderSceneFilamentHostView(
       "Native cache edge topology: kind=${chunk.kind} primitives=${ranges.size} " +
         "edges=${edges.size} vertices=${edgePoints.size} triangles=${edgeTriangles.size}",
     )
+    val edgeKind = normalizeKind(chunk.kind)
     return RenderSceneEdgeGeometry.build(
       projectionMode,
       edgePoints,
       edges,
       edgeTriangles,
-      wallEdgePass = normalizeKind(chunk.kind) == "wall",
-      radiusScale = 2.2,
+      wallEdgePass = edgeKind == "wall",
+      // Cache edges used a visibility multiplier for imported geometry. Keep
+      // that behavior for other kinds, but use semantic widths for compact
+      // floor/slab and column contours.
+      radiusScale = if (edgeKind == "floor" || edgeKind == "slab" || edgeKind == "column") {
+        1.0
+      } else {
+        2.2
+      },
+      edgeKind = edgeKind,
     )
   }
 
@@ -3849,14 +3889,12 @@ internal class RenderSceneFilamentHostView(
     wallJunctionElevations: List<Double>,
   ): GeometryData? {
     val kind = normalizeKind(objectData.kind)
-    // In orbit view floors/ceilings are surfaces, not architectural linework.
-    // Their coplanar borders were being depth-tested as repeated heavy storey
-    // bands and could flicker while orbiting. Columns keep only their vertical
-    // edges below; those are readable without reintroducing the horizontal
-    // edges that overlap beams and slabs. Sections still get their section
-    // edges from the clipped wall geometry.
+    // In orbit view ceilings remain surfaces rather than architectural
+    // linework, because their borders become repeated heavy storey bands.
+    // Floors/slabs are different: their perimeter is the useful level
+    // boundary, so keep it with a thin, lifted semantic edge pass.
     if ((projectionMode == "isometric" || projectionMode == "section") &&
-      kind in setOf("floor", "ceiling", "slab")
+      kind == "ceiling"
     ) {
       return null
     }
@@ -3897,20 +3935,9 @@ internal class RenderSceneFilamentHostView(
     } else {
       edges
     }
-    val stableColumnEdges = if (projectionMode == "isometric" && kind == "column") {
-      stableSectionEdges.filter { edge ->
-        val first = points.getOrNull(edge.first) ?: return@filter false
-        val second = points.getOrNull(edge.second) ?: return@filter false
-        val dx = kotlin.math.abs(second.x - first.x)
-        val dy = kotlin.math.abs(second.y - first.y)
-        val dz = kotlin.math.abs(second.z - first.z)
-        // A box column's vertical edges are the useful 3D linework. Horizontal
-        // top/bottom edges are exactly the coplanar borders that used to flicker.
-        dy > 0.05 && dy > max(dx, dz) * 3.0
-      }
-    } else {
-      stableSectionEdges
-    }
+    val stableColumnEdges = if (kind == "column") {
+      keepIsometricColumnEdges(points, stableSectionEdges)
+    } else stableSectionEdges
     // Walls use welded crease topology only. A flat facade split into
     // triangles has identical adjacent normals, so it contributes no edge;
     // physical corners and opening reveals do.
@@ -3977,6 +4004,7 @@ internal class RenderSceneFilamentHostView(
       wallArcCenter = wallArcCenter,
       wallArcRadius = wallArcRadius,
       radiusScale = edgeRadiusScale,
+      edgeKind = kind,
     ) ?: return null
     if (!clipVolume.active && elementId != null) {
       edgeGeometryCache[elementId] = CachedEdgeGeometry(

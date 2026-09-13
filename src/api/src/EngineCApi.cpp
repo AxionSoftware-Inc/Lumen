@@ -130,6 +130,17 @@ TbeApiStatusCode tbe_project_load_json_with_mode(TbeEngineHandle* handle, const 
     return apply_result(handle, handle->session->load_project_json_with_mode(json, static_cast<tbe::api::LoadMode>(load_mode)));
 }
 
+TbeApiStatusCode tbe_get_primary_level_id(TbeEngineHandle* handle, uint64_t* out_level_id) {
+    if (handle == nullptr || handle->session == nullptr || out_level_id == nullptr) {
+        return null_handle_error(handle);
+    }
+    const auto result = handle->session->primary_level_id();
+    if (result.ok() && result.value.has_value()) {
+        *out_level_id = result.value->value;
+    }
+    return apply_result(handle, result);
+}
+
 TbeApiStatusCode tbe_project_save_json(TbeEngineHandle* handle, char** out_json) {
     if (handle == nullptr || handle->session == nullptr || out_json == nullptr) {
         return null_handle_error(handle);

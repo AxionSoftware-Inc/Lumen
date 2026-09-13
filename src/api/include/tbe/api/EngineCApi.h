@@ -154,6 +154,7 @@ void tbe_engine_destroy(TbeEngineHandle* handle);
 TbeApiStatusCode tbe_project_new(TbeEngineHandle* handle, const char* project_name);
 TbeApiStatusCode tbe_project_load_json(TbeEngineHandle* handle, const char* json);
 TbeApiStatusCode tbe_project_load_json_with_mode(TbeEngineHandle* handle, const char* json, int load_mode);
+TbeApiStatusCode tbe_get_primary_level_id(TbeEngineHandle* handle, uint64_t* out_level_id);
 TbeApiStatusCode tbe_project_save_json(TbeEngineHandle* handle, char** out_json);
 TbeApiStatusCode tbe_get_engine_version(TbeEngineHandle* handle, char** out_version);
 TbeApiStatusCode tbe_get_core_version(TbeEngineHandle* handle, char** out_version);

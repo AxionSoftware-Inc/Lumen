@@ -88,13 +88,55 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     RenderScene scene, {
     RenderSceneProjectionMode? projectionMode,
   }) {
-    final payload = Map<String, Object?>.from(scene.toJson());
     final effectiveProjectionMode = projectionMode ?? _projectionMode;
     final useLargeSceneProxyGeometry =
         effectiveProjectionMode != RenderSceneProjectionMode.topDown &&
-        scene.objects.length > 500;
-    if (effectiveProjectionMode != RenderSceneProjectionMode.topDown &&
-        !useLargeSceneProxyGeometry) {
+            scene.objects.length > 500;
+    if (useLargeSceneProxyGeometry) {
+      // Do not serialize the authoritative meshes just to throw them away
+      // below. Large 3D scenes use bounds-only native proxy geometry, so
+      // construct that compact payload directly and keep the mesh peak out of
+      // Dart, StandardMessageCodec and Kotlin.
+      final objects = <Map<String, Object?>>[
+        for (final object in scene.objects)
+          <String, Object?>{
+            if (object.elementId != null) 'element_id': object.elementId,
+            'kind': object.kind,
+            if (object.levelId != null) 'level_id': object.levelId,
+            'selectable': object.selectable,
+            'visible_by_default': object.visibleByDefault,
+            'revision': object.revision,
+            'bounds': object.bounds.toJson(),
+            'mesh': RenderSceneMesh.empty().toJson(),
+            'material_category': object.materialCategory,
+            if (object.metadata.isNotEmpty) 'metadata': object.metadata,
+          },
+      ];
+      return <String, Object?>{
+        'scene_version': scene.sceneVersion,
+        'units': scene.units,
+        'coordinate_system': scene.coordinateSystem,
+        'object_count': objects.length,
+        'vertex_count': 0,
+        'index_count': 0,
+        'bounds': scene.bounds.toJson(),
+        'levels': scene.levels.map((level) => level.toJson()).toList(),
+        'materials':
+            scene.materials.map((material) => material.toJson()).toList(),
+        'wall_types':
+            scene.wallTypes.map((wallType) => wallType.toJson()).toList(),
+        'floor_types':
+            scene.floorTypes.map((floorType) => floorType.toJson()).toList(),
+        'roof_types':
+            scene.roofTypes.map((roofType) => roofType.toJson()).toList(),
+        'sections': scene.sections.map((section) => section.toJson()).toList(),
+        'objects': objects,
+        'proxy_geometry': true,
+      };
+    }
+
+    final payload = Map<String, Object?>.from(scene.toJson());
+    if (effectiveProjectionMode != RenderSceneProjectionMode.topDown) {
       return payload;
     }
 
@@ -108,12 +150,10 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
           (object.kindKey == 'column' || object.kindKey == 'proxy') &&
               assetId != null &&
               assetId.toString().trim().isNotEmpty;
-      if (isFamilyPlanObject || useLargeSceneProxyGeometry) {
-        // A full stress-campus mesh is too large to materialize twice across
-        // Dart, StandardMessageCodec and Kotlin's scene objects. Native
-        // RenderScene falls back to a bounded box when the mesh is empty, so
-        // every level remains present in 3D without the heap spike that used
-        // to hide the upper floors or kill the Android process.
+      if (isFamilyPlanObject) {
+        // Native RenderScene falls back to a bounded box when this plan-only
+        // family mesh is empty, while its metadata remains available for
+        // picking and the persisted plan symbol remains available to Flutter.
         encoded['mesh'] = RenderSceneMesh.empty().toJson();
         encoded.remove('feature_edges');
       } else {
@@ -126,9 +166,6 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     payload['vertex_count'] = vertexCount;
     payload['index_count'] = indexCount;
     payload['objects'] = objects;
-    if (useLargeSceneProxyGeometry) {
-      payload['proxy_geometry'] = true;
-    }
     return payload;
   }
 

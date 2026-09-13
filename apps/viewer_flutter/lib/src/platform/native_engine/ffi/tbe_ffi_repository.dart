@@ -86,11 +86,12 @@ class ViewerRepository
     _currentJson = json;
     _currentJsonPath = sourcePath;
     _currentPackagePath = null;
-    _activeLevelId = _persistence.primaryLevelIdFromProjectJson(json);
+    _activeLevelId = 0;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
     _api.loadProjectJson(handle, json);
+    _activeLevelId = _api.primaryLevelId(handle);
     final snapshot = await _buildSnapshot(handle, projectName);
     return ViewerLoadResult(
       snapshot: snapshot,
@@ -131,11 +132,12 @@ class ViewerRepository
     _currentJson = null;
     _currentJsonPath = null;
     _currentPackagePath = packagePath;
-    _activeLevelId = _persistence.primaryLevelIdFromPackage(packagePath);
+    _activeLevelId = 0;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
     _api.importProjectPackage(handle, packagePath);
+    _activeLevelId = _api.primaryLevelId(handle);
     final snapshot = await _buildSnapshot(handle, _projectName!);
     return ViewerLoadResult(
       snapshot: snapshot,
@@ -249,7 +251,7 @@ class ViewerRepository
     // replacement. Keep the user's original save/reload target intact.
     _currentJsonPath = currentJsonPath;
     _currentPackagePath = currentPackagePath;
-    _activeLevelId = _persistence.primaryLevelIdFromProjectJson(json);
+    _activeLevelId = _api.primaryLevelId(handle);
     return json;
   }
 
@@ -274,8 +276,7 @@ class ViewerRepository
         _api.configureInteractiveSession(handle);
         _api.importIfc(handle, ifcPath);
         _currentJson = _api.saveProjectJson(handle);
-        _activeLevelId =
-            _persistence.primaryLevelIdFromProjectJson(_currentJson!);
+        _activeLevelId = _api.primaryLevelId(handle);
         final snapshot = await _buildSnapshot(handle, _projectName!);
         return ViewerLoadResult(
           snapshot: snapshot,
@@ -352,7 +353,7 @@ class ViewerRepository
     if (handle == null) throw TbeApiException('No loaded project');
     final json = _api.saveProjectJson(handle);
     _currentJson = json;
-    _activeLevelId = _persistence.primaryLevelIdFromProjectJson(json);
+    _activeLevelId = _api.primaryLevelId(handle);
     return json;
   }
 

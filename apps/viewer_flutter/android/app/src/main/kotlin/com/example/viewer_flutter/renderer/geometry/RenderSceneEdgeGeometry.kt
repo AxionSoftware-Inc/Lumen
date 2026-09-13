@@ -26,8 +26,15 @@ internal object RenderSceneEdgeGeometry {
   // source surface instead of straddling it at close zoom. The previous 10 mm
   // half-width was wider than the lift and effectively created a second face.
   private const val ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS = 0.003
+  // Floors/slabs and columns are compact solids. Their generic 10 mm ribbon
+  // reads as a dark bar at normal model-fit zoom, especially when a cache
+  // chunk contains several adjacent primitives.
+  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.004
+  private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.003
   private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.006
   private const val CURVED_WALL_EDGE_LIFT_METERS = 0.008
+  private const val FLOOR_EDGE_LIFT_METERS = 0.006
+  private const val COLUMN_EDGE_LIFT_METERS = 0.006
 
   private fun stableWallEdgeOffset(
     first: ScenePoint,
@@ -86,6 +93,46 @@ internal object RenderSceneEdgeGeometry {
       0.0,
       radialZ / radialLength * offset,
     )
+  }
+
+  private fun stableSemanticEdgeOffset(
+    edgeKind: String?,
+    first: ScenePoint,
+    second: ScenePoint,
+    bounds: SceneBounds,
+  ): ScenePoint? {
+    return when (edgeKind?.trim()?.lowercase()) {
+      "floor", "slab" -> {
+        // Authoritative cache edges do not carry triangle references. Lift a
+        // floor border away from whichever horizontal face it belongs to so
+        // it remains visible without disabling depth testing.
+        val averageY = (first.y + second.y) * 0.5
+        val distanceToTop = kotlin.math.abs(averageY - bounds.max.y)
+        val distanceToBottom = kotlin.math.abs(averageY - bounds.min.y)
+        val direction = if (distanceToTop <= distanceToBottom) 1.0 else -1.0
+        ScenePoint(0.0, direction * FLOOR_EDGE_LIFT_METERS, 0.0)
+      }
+      "column" -> {
+        // For a column edge without adjacent-triangle data, use the radial
+        // direction from the column centre. This keeps the contour just
+        // outside the face instead of leaving it coplanar with the mesh.
+        val centerX = (bounds.min.x + bounds.max.x) * 0.5
+        val centerZ = (bounds.min.z + bounds.max.z) * 0.5
+        val midpointX = (first.x + second.x) * 0.5 - centerX
+        val midpointZ = (first.z + second.z) * 0.5 - centerZ
+        val length = kotlin.math.sqrt(midpointX * midpointX + midpointZ * midpointZ)
+        if (!length.isFinite() || length <= 1.0e-9) {
+          null
+        } else {
+          ScenePoint(
+            midpointX / length * COLUMN_EDGE_LIFT_METERS,
+            0.0,
+            midpointZ / length * COLUMN_EDGE_LIFT_METERS,
+          )
+        }
+      }
+      else -> null
+    }
   }
 
   internal fun edgeSurfaceOffset(
@@ -163,6 +210,7 @@ internal object RenderSceneEdgeGeometry {
     wallArcCenter: ScenePoint? = null,
     wallArcRadius: Double? = null,
     radiusScale: Double = 1.0,
+    edgeKind: String? = null,
   ): GeometryData? {
     val validEdges = edges.filter { it.first in points.indices && it.second in points.indices }
     val isFloorPlan = projectionMode == "topDown"
@@ -392,6 +440,12 @@ internal object RenderSceneEdgeGeometry {
       } else {
         null
       }
+      val semanticSurfaceOffset = stableSemanticEdgeOffset(
+        edgeKind,
+        sourceFirst,
+        sourceSecond,
+        sourceBounds,
+      )
       val surfaceOffset = if (wallEdgePass && projectionMode != "section" &&
         wallArcCenter != null && wallArcRadius != null
       ) {
@@ -403,6 +457,8 @@ internal object RenderSceneEdgeGeometry {
         )
       } else if (wallEdgePass && projectionMode != "section" && edgeWallAxis != null) {
         stableWallEdgeOffset(sourceFirst, sourceSecond, edgeWallAxis.start, edgeWallAxis.end)
+      } else if (semanticSurfaceOffset != null) {
+        semanticSurfaceOffset
       } else {
         edgeSurfaceOffset(
           projectionMode,
@@ -466,7 +522,13 @@ internal object RenderSceneEdgeGeometry {
         widthLength = kotlin.math.sqrt(width.x * width.x + width.y * width.y + width.z * width.z)
       }
       if (widthLength <= 1e-8) continue
+      val semanticHalfWidth = when (edgeKind?.trim()?.lowercase()) {
+        "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
+        "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
+        else -> null
+      }
       val halfWidth = when {
+        semanticHalfWidth != null -> semanticHalfWidth
         isFloorPlan -> 0.006
         wallEdgePass && projectionMode == "isometric" -> ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS
         else -> 0.010
