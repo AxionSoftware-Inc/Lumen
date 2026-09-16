@@ -273,6 +273,7 @@ private data class InstanceFaceKey(
   val vertexCount: Int,
   val indexCount: Int,
   val shapeHash: Long,
+  val levelId: Long?,
 )
 
 private data class EdgeBatchEntry(
@@ -668,6 +669,10 @@ internal class RenderSceneFilamentHostView(
   private var isometricCurvedWallEdgeVisible = true
   private var topDownZoom = 1.0
   private var projectionMode = "topDown"
+  // Plan filtering is a renderer presentation concern. The semantic scene
+  // remains the source of truth, while cache chunks can be attached/detached
+  // by level without rebuilding the native scene.
+  private var activeLevelId: Long? = null
   private var orbitProjectionStyle = "orthographic"
   // VIEWPORT FREEZE (2026-08-27): keep the 4c61f3c Solid/Shaded contract
   // intact. Faces stay filled and every scene uses the depth-tested,
@@ -920,17 +925,57 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  fun loadScene(newScene: SceneState?) {
+  fun loadScene(newScene: SceneState?, preserveNativeCache: Boolean = false) {
     movePreviewElementId?.let { previousId ->
       applyMovePreviewTransform(previousId, ScenePoint(0.0, 0.0, 0.0))
     }
     movePreviewElementId = null
     movePreviewDelta = ScenePoint(0.0, 0.0, 0.0)
     selectionOverlay.setMovePreview(null, 0.0, 0.0)
-    nativeCacheLoadRevision += 1L
-    closeNativeBimCache()
+    val keepNativeGeometry = preserveNativeCache &&
+      (nativeBimCache != null || hasRetainedSceneGeometry())
+    if (!keepNativeGeometry) {
+      nativeCacheLoadRevision += 1L
+      closeNativeBimCache()
+    }
     if (newScene == null) {
       clearScene("RenderScene load failed or scene cleared.")
+      return
+    }
+    if (keepNativeGeometry) {
+      // A floor plan still needs its compact semantic scene for joined wall
+      // contours, door/window symbols and picking. Keep the already-resident
+      // native geometry as the GPU owner and replace only this compatibility
+      // overlay; rebuilding thousands of Filament resources here made closing
+      // a plan tab appear frozen and could race a second tab transition. This
+      // also applies to ordinary JSON scenes after a full 3D view is ready.
+      currentScene = currentScene ?: nativeBimCache?.let(::nativeCacheSceneState)
+      compatibilityScene = newScene
+      currentSceneFingerprint = null
+      resetClipVolumeState()
+      val overlayBounds = newScene.objects
+        .map { it.bounds }
+        .reduceOrNull(::unionBounds)
+        ?: sceneMetrics.bounds
+      selectionOverlay.setVisualScene(
+        newScene.objects.map(::toVisualObject),
+        newScene.levels.map { level -> level.name to level.elevationMeters },
+        overlayBounds,
+      )
+      selectionOverlay.setDisplayStyle(displayStyle)
+      syncVisibility()
+      refreshTintState()
+      configureCameraProjection()
+      updateOrbitCamera()
+      statusMessage = if (nativeBimCache != null) {
+        "Updated compatibility scene; native BIM cache retained."
+      } else {
+        "Updated compatibility scene; native JSON geometry retained."
+      }
+      Log.i(TAG, statusMessage)
+      updateStatus()
+      requestRender()
+      invalidate()
       return
     }
     // Keep the live camera while an authoritative edit is being committed.
@@ -1080,6 +1125,58 @@ internal class RenderSceneFilamentHostView(
     updateStatus()
     invalidate()
   }
+
+  /**
+   * Rebinds the lightweight cache-backed semantic overlay after a plan tab
+   * temporarily supplied a compatibility scene. GPU chunks stay resident;
+   * this is intentionally a state/overlay operation only.
+   */
+  fun restoreNativeBimCachePresentation() {
+    val cache = nativeBimCache ?: return
+    currentScene = nativeCacheSceneState(cache)
+    currentSceneFingerprint = null
+    val bounds = nativeCacheFullBounds ?: sceneMetrics.bounds
+    selectionOverlay.setVisualScene(
+      cache.primitives.map(::nativeCacheVisualObject),
+      currentScene?.levels?.map { level -> level.name to level.elevationMeters } ?: emptyList(),
+      bounds,
+    )
+    selectionOverlay.setDisplayStyle(displayStyle)
+    syncVisibility()
+    refreshTintState()
+    configureCameraProjection()
+    updateOrbitCamera()
+    requestRender()
+    invalidate()
+  }
+
+  /**
+   * Restores the authoritative overlay after a nearby plan temporarily used
+   * the resident ordinary JSON scene. The Filament batches are kept intact.
+   */
+  fun restoreRetainedNativeScenePresentation() {
+    if (nativeBimCache != null || !hasRetainedSceneGeometry()) return
+    val sceneState = currentScene ?: return
+    compatibilityScene = sceneState
+    currentSceneFingerprint = null
+    selectionOverlay.setVisualScene(
+      sceneState.objects.map(::toVisualObject),
+      sceneState.levels.map { level -> level.name to level.elevationMeters },
+      sceneMetrics.bounds,
+    )
+    selectionOverlay.setDisplayStyle(displayStyle)
+    syncVisibility()
+    refreshTintState()
+    configureCameraProjection()
+    updateOrbitCamera()
+    requestRender()
+    invalidate()
+  }
+
+  private fun hasRetainedSceneGeometry(): Boolean =
+    nativeBimCache == null &&
+      (renderables.isNotEmpty() || faceBatches.isNotEmpty() ||
+        instanceFaceGroups.isNotEmpty() || edgeBatches.isNotEmpty())
 
   private fun closeNativeBimCache() {
     nativeCacheUploadRevision += 1L
@@ -1469,6 +1566,12 @@ internal class RenderSceneFilamentHostView(
     // Static shadow visibility follows the view mode, but its geometry is not
     // rebuilt when the camera or projection changes.
     syncVisibility()
+    if (edgeGeometryNeedsRefresh && nativeBimCache != null) {
+      // A plan is level-scoped, while 3D/elevation uses the complete cache.
+      // Re-evaluate residency at the boundary without rebuilding the cache
+      // manifest or sending a compatibility mesh through Flutter.
+      refreshNativeCacheVisibility()
+    }
     resetCameraOrientationForProjection()
     configureCameraProjection()
     updateOrbitCamera()
@@ -1813,6 +1916,17 @@ internal class RenderSceneFilamentHostView(
     syncVisibility()
     updateStatus()
     invalidate()
+  }
+
+  fun setActiveLevel(levelId: Long?) {
+    if (activeLevelId == levelId) return
+    activeLevelId = levelId
+    if (nativeBimCache != null) {
+      refreshNativeCacheVisibility()
+      syncVisibility()
+      updateStatus()
+      invalidate()
+    }
   }
 
   /** One universal ClipVolume drives the native box and triangle clipping. */
@@ -2635,7 +2749,7 @@ internal class RenderSceneFilamentHostView(
     val revision = nativeCacheUploadRevision
     val initialDecision = nativeSpatialStreamingPolicy.decide(
       camera = nativeCacheStreamingCamera(),
-      chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks, visibleKinds),
+      chunks = nativeCacheStreamingChunks(cache),
       currentResident = nativeCacheResidentChunks,
     )
     nativeCacheTargetResidentBytes = initialDecision.targetResidentBytes
@@ -2785,7 +2899,7 @@ internal class RenderSceneFilamentHostView(
 
       val decision = nativeSpatialStreamingPolicy.decide(
         camera = nativeCacheStreamingCamera(),
-        chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks, visibleKinds),
+        chunks = nativeCacheStreamingChunks(cache),
         currentResident = nativeCacheResidentChunks,
       )
       nativeCacheTargetResidentBytes = decision.targetResidentBytes
@@ -2838,7 +2952,7 @@ internal class RenderSceneFilamentHostView(
 
     val decision = nativeSpatialStreamingPolicy.decide(
       camera = nativeCacheStreamingCamera(),
-      chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks, visibleKinds),
+      chunks = nativeCacheStreamingChunks(cache),
       currentResident = nativeCacheResidentChunks,
     )
     decision.evict.forEach { index ->
@@ -3051,7 +3165,25 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
-    nativeCacheKindMaskVisible(chunk.kindMask)
+    nativeCacheKindMaskVisible(chunk.kindMask) &&
+      nativeCacheLevelVisible(chunk.levelId) &&
+      openingVisibleInPlan(normalizeKind(chunk.kind))
+
+  private fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
+    nativeCacheKindMaskVisible(mask) && nativeCacheLevelVisible(levelId ?: 0L)
+
+  private fun nativeCacheLevelVisible(levelId: Long): Boolean =
+    levelVisible(if (levelId == 0L) null else levelId)
+
+  private fun nativeCacheStreamingChunks(
+    cache: NativeBimCacheBridge.NativeBimCache,
+  ): List<NativeSpatialStreamingPolicy.Chunk> =
+    nativeSpatialStreamingPolicy
+      .chunksFromCache(cache.chunks, visibleKinds)
+      .map { chunk ->
+        val levelId = cache.chunks.getOrNull(chunk.index)?.levelId ?: 0L
+        chunk.copy(visible = chunk.visible && nativeCacheLevelVisible(levelId))
+      }
 
   private fun nativeCacheFilamentPositions(chunk: NativeBimCacheChunk): ByteBuffer {
     val source = chunk.positions.duplicate()
@@ -3582,8 +3714,13 @@ internal class RenderSceneFilamentHostView(
   private fun openingVisibleInPlan(kind: String): Boolean =
     projectionMode != "topDown" || (kind != "door" && kind != "window")
 
+  private fun levelVisible(levelId: Long?): Boolean =
+    projectionMode != "topDown" || activeLevelId == null ||
+      levelId == null || levelId == 0L || levelId == activeLevelId
+
   private fun faceVisible(objectData: SceneObject): Boolean =
     displayStyle != "wireframe" && kindVisible(normalizeKind(objectData.kind)) &&
+      levelVisible(objectData.levelId) &&
       openingVisibleInPlan(normalizeKind(objectData.kind)) &&
       !isFamilyPlanObject(objectData) &&
       // Floorplan walls are drawn once by NativeSelectionOverlay as a 2D
@@ -3602,8 +3739,8 @@ internal class RenderSceneFilamentHostView(
   // only for selection/feedback and must not become the Solid renderer.
   private fun edgeVisible(key: EdgeBatchKey): Boolean =
     (displayStyle == "wireframe" || displayStyle == "solid" || displayStyle == "shaded") &&
-      (key.nativeKindMask?.let(::nativeCacheKindMaskVisible)
-        ?: kindVisible(key.kind)) &&
+      (key.nativeKindMask?.let { mask -> nativeCacheBatchVisible(mask, key.levelId) }
+        ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
       openingVisibleInPlan(key.kind) &&
       !(projectionMode == "topDown" && key.kind == "wall") &&
       (displayStyle == "wireframe" || projectionMode != "isometric" ||
@@ -4177,6 +4314,7 @@ internal class RenderSceneFilamentHostView(
       vertexCount = geometry.vertexCount,
       indexCount = geometry.indexCount,
       shapeHash = shapeHash,
+      levelId = objectData.levelId,
     )
     return NormalizedInstanceGeometry(
       key = key,
@@ -5667,7 +5805,10 @@ internal class RenderSceneFilamentHostView(
       }
     }
     for (batch in faceBatches) {
-      val visible = batch.nativeKindMask?.let(::nativeCacheKindMaskVisible)
+      val visible = batch.nativeKindMask?.let { mask ->
+        nativeCacheBatchVisible(mask, batch.key.levelId) &&
+          openingVisibleInPlan(batch.key.kind)
+      }
         ?: faceVisible(batch.representative)
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)

@@ -34,8 +34,12 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     bool includeVisibleKinds = true,
   }) async {
     if (_backend != RenderSceneViewportBackend.native) return;
+    await _invokeNow('setActiveLevelId', _activeLevelId);
     final currentScene = _scene;
-    if (includeScene && currentScene != null && !_nativeGeometryActive) {
+    if (includeScene &&
+        currentScene != null &&
+        !_nativeGeometryActive &&
+        !_nativeSceneRetained) {
       await _invokeNow(
         'loadRenderSceneJson',
         _nativeScenePayload(currentScene),

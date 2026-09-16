@@ -49,6 +49,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   // reload has advanced this token.
   int _sceneDataRevision = 0;
   bool _isViewNavigationBusy = false;
+  bool _tabCloseInFlight = false;
   bool _projectHasChanges = false;
   bool _canUndo = false;
   bool _canRedo = false;
@@ -618,10 +619,13 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         // native buffers that were just attached.
         final semanticScene = _scene;
         if (semanticScene != null) {
+          await _viewportController.setActiveLevelId(_activeLevelId);
           await _viewportController.updateRenderScene(
             _sceneForViewport(semanticScene),
             resetView: false,
             preserveNativeGeometry: true,
+            syncCompatibilitySceneWithNativeGeometry:
+                _projectionMode == RenderSceneProjectionMode.topDown,
             visibleKinds: _visibleKinds,
           );
           await _viewportController.setProjectionMode(_projectionMode);
@@ -647,6 +651,26 @@ class _ViewerHomePageState extends State<ViewerHomePage>
 
   Future<void> _runViewNavigation(Future<void> Function() operation) {
     return _viewNavigation.run(() async {
+      if (mounted) {
+        _updateViewportState(() => _isViewNavigationBusy = true);
+      }
+      try {
+        await operation();
+      } finally {
+        if (mounted) {
+          _updateViewportState(() => _isViewNavigationBusy = false);
+        }
+      }
+    });
+  }
+
+  /// Tab closing is destructive, so it must not use latest-request-wins.
+  /// Serialize it with the same renderer lane and keep the busy state visible
+  /// until the replacement view has finished activating.
+  Future<void> _runStrictViewNavigation(
+    Future<void> Function() operation,
+  ) {
+    return _viewNavigation.runStrict(() async {
       if (mounted) {
         _updateViewportState(() => _isViewNavigationBusy = true);
       }

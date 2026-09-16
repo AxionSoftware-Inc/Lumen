@@ -121,6 +121,9 @@ extension _ViewerViewState on _ViewerHomePageState {
 
   Future<void> _setActiveLevelNow(int? levelId) async {
     final initialScene = _scene;
+    final nativeCacheActive = _viewportController.hasNativeGeometry;
+    final retainedNativeSceneActive =
+        _viewportController.hasRetainableNativeScene;
     final wasGeneratedSection = _activeSectionView != null;
     if (initialScene == null ||
         levelId == null ||
@@ -128,11 +131,10 @@ extension _ViewerViewState on _ViewerHomePageState {
       return;
     }
 
-    // The active level is authoring/navigation state. It must never replace
-    // the authoritative full-building scene with the engine's level-scoped
-    // render snapshot. Doing so makes a later 3D transition reuse only the
-    // nearby storeys and is the root cause of roofs/floors disappearing after
-    // repeated 2D <-> 3D switching.
+    // The active level is authoring/navigation state. Without a native cache,
+    // keep the authoritative full-building scene instead of promoting the
+    // engine's level-scoped snapshot. The cache path is handled separately
+    // below because its complete geometry remains resident natively.
     var authoritativeScene = initialScene;
     if (wasGeneratedSection) {
       _updateViewportState(() => _activeSectionView = null);
@@ -150,21 +152,27 @@ extension _ViewerViewState on _ViewerHomePageState {
         throw StateError('Level $levelId activation failed: $detail');
       }
 
-      // Restore render scope immediately after the engine has accepted the
-      // active authoring level. Plan isolation belongs to the viewport policy,
-      // not to the document snapshot. This also guarantees that native BIM
-      // geometry cannot remain stuck in a level-only scope when 3D is opened.
-      final fullResult = await _sceneViews.setFullSceneRenderScope(true);
-      if (!mounted) return;
-      if (fullResult.scene != null) {
-        authoritativeScene = fullResult.scene!;
+      if (nativeCacheActive) {
+        // The native BIM cache is the complete 3D authority. For a plan, use
+        // the engine's nearby semantic snapshot and keep the cache resident;
+        // asking for a second full JSON scene here only delays tab switching.
+        authoritativeScene = levelResult.scene!;
       } else {
-        // Preserve the previous known-full scene rather than promoting the
-        // temporary level snapshot. Surface the engine warning without
-        // corrupting presentation state.
-        _engineLoadDiagnostic = fullResult.errors.isEmpty
-            ? 'Full-building render scope returned no scene.'
-            : fullResult.errors.join('\n');
+        // Restore render scope immediately after the engine has accepted the
+        // active authoring level. Without the native cache, `_scene` must stay
+        // complete so a later 3D transition cannot lose distant floors.
+        final fullResult = await _sceneViews.setFullSceneRenderScope(true);
+        if (!mounted) return;
+        if (fullResult.scene != null) {
+          authoritativeScene = fullResult.scene!;
+        } else {
+          // Preserve the previous known-full scene rather than promoting the
+          // temporary level snapshot. Surface the engine warning without
+          // corrupting presentation state.
+          _engineLoadDiagnostic = fullResult.errors.isEmpty
+              ? 'Full-building render scope returned no scene.'
+              : fullResult.errors.join('\n');
+        }
       }
     }
 
@@ -192,10 +200,16 @@ extension _ViewerViewState on _ViewerHomePageState {
       }
     });
 
-    // Only this presentation snapshot is level-filtered. `_scene` remains the
-    // complete building, so switching back to 3D is always lossless.
-    await _viewportController.loadRenderScene(
+    await _viewportController.setActiveLevelId(levelId);
+    // The native cache keeps the complete 3D geometry resident while the
+    // compatibility snapshot supplies only the active plan's semantic layer.
+    // Non-cache projects retain the full-scene invariant above.
+    await _viewportController.updateRenderScene(
       _sceneForViewport(authoritativeScene),
+      resetView: true,
+      preserveNativeGeometry: nativeCacheActive || retainedNativeSceneActive,
+      syncCompatibilitySceneWithNativeGeometry:
+          nativeCacheActive || retainedNativeSceneActive,
       payloadProjectionMode: _projectionMode,
     );
     await _viewportController.setVisibleKinds(_visibleKinds);

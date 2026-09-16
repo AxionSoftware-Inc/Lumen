@@ -351,6 +351,7 @@ extension _ViewerViewCommands on _ViewerHomePageState {
 
   Future<void> _setProjectionModeNow(RenderSceneProjectionMode mode) async {
     final wasGeneratedSection = _activeSectionView != null;
+    final previousProjectionMode = _projectionMode;
     if (wasGeneratedSection) {
       await _viewportController.setSectionView(null);
     }
@@ -440,6 +441,10 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       // but their current scene may still be the nearby +/-1-level snapshot;
       // short-circuiting here made 3D show only two or three floors while all
       // levels remained present in the browser.
+      if (mode != RenderSceneProjectionMode.topDown &&
+          previousProjectionMode == RenderSceneProjectionMode.topDown) {
+        await _viewportController.restoreNativeBimCachePresentation();
+      }
       if (scene != null) {
         await _viewportController.setVisibleKinds(_visibleKinds);
       }
@@ -458,6 +463,19 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       await _viewportController.fitCamera();
       return;
     }
+    if (_viewportController.hasRetainedNativeScene &&
+        mode == RenderSceneProjectionMode.isometric &&
+        previousProjectionMode == RenderSceneProjectionMode.topDown) {
+      // The full JSON scene is already resident in Filament from the last
+      // 3D view. Restore its semantic overlay and switch projection without
+      // asking the engine or rebuilding thousands of renderables.
+      await _viewportController.restoreRetainedNativeScenePresentation();
+      await _viewportController.setVisibleKinds(_visibleKinds);
+      await _viewportController.setProjectionMode(mode);
+      await _viewportController.setDisplayStyle(_displayStyle);
+      await _viewportController.fitCamera();
+      return;
+    }
     if (_engineBackedMode && repository != null) {
       final scope = ViewNavigationPolicy.scopeFor(
         mode: mode,
@@ -465,7 +483,7 @@ extension _ViewerViewCommands on _ViewerHomePageState {
         generatedSection: wasGeneratedSection,
       );
       if (!scope.refreshSceneScope) {
-        if (scene != null) {
+        if (scene != null && !_viewportController.hasRetainedNativeScene) {
           await _viewportController.updateRenderScene(_sceneForViewport(scene));
           await _viewportController.setVisibleKinds(_visibleKinds);
         }

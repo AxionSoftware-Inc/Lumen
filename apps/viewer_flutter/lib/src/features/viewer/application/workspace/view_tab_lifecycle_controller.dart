@@ -69,8 +69,8 @@ final class ViewTabLifecycleController {
     final nextIndex = index < tabs.length - 1 ? index + 1 : index - 1;
     final next = tabs[nextIndex];
 
-    store.removeTab(tabId);
     if (!wasActive) {
+      store.removeTab(tabId);
       return ViewTabCloseResult(
         closing: closing,
         active: store.activeTab,
@@ -81,14 +81,20 @@ final class ViewTabLifecycleController {
     store.setActiveTab(next.id);
     try {
       await activate(next);
+      // Commit the destructive removal only after the replacement view has
+      // activated successfully. A renderer failure can therefore recover the
+      // original tab instead of leaving the store and viewport out of sync.
+      store.removeTab(tabId);
       return ViewTabCloseResult(
         closing: closing,
         active: next,
         activated: true,
       );
     } catch (_) {
-      // Closing already committed. Keep state coherent by retaining the chosen
-      // neighbour as active; the caller owns the visible activation error.
+      // Keep the closing tab and restore it as the active semantic view. The
+      // caller owns the visible activation error, but the next user action
+      // now starts from a coherent tab/viewport pair.
+      store.setActiveTab(closing.id);
       rethrow;
     }
   }

@@ -408,11 +408,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         expectedSceneDataRevision: expectedSceneDataRevision,
       );
       final scene = _scene;
-      if (scene == null || !_canCommitStagedLoad(
-        session: session,
-        generation: generation,
-        expectedSceneDataRevision: expectedSceneDataRevision,
-      )) {
+      if (scene == null ||
+          !_canCommitStagedLoad(
+            session: session,
+            generation: generation,
+            expectedSceneDataRevision: expectedSceneDataRevision,
+          )) {
         return;
       }
       _updateViewportState(() {
@@ -1315,6 +1316,16 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   }
 
   Future<void> _closeOpenedViewTab(String tabId) async {
+    if (!mounted || _workspaceBusy || _tabCloseInFlight) return;
+    _tabCloseInFlight = true;
+    try {
+      await _runStrictViewNavigation(() => _closeOpenedViewTabNow(tabId));
+    } finally {
+      _tabCloseInFlight = false;
+    }
+  }
+
+  Future<void> _closeOpenedViewTabNow(String tabId) async {
     if (_openedViewTabs.length <= 1) {
       if (_openedViewTabs.any((tab) => tab.id == tabId)) {
         await _requestReturnToStart();
@@ -1322,10 +1333,21 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       return;
     }
     _saveActiveViewPresentation();
-    final result = await ViewTabLifecycleController(_viewWorkspace).close(
-      tabId,
-      activate: _activateViewTab,
-    );
+    ViewTabCloseResult? result;
+    try {
+      result = await ViewTabLifecycleController(_viewWorkspace).close(
+        tabId,
+        activate: _activateViewTab,
+      );
+    } catch (error) {
+      if (mounted) {
+        _updateViewportState(() {
+          _loadError = error.toString();
+          _statusMessage = 'View tab could not be closed.';
+        });
+      }
+      return;
+    }
     if (result == null || !result.found) return;
     final closing = result.closing;
     if (closing?.kind == OpenedViewKind.sheet &&
@@ -1532,15 +1554,21 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       return;
     }
 
+    await _viewportController.setActiveLevelId(_activeLevelId);
+
     if (nativeGeometryAlreadyLoaded) {
       await _viewportController.loadNativeSceneSummary(
         _sceneForViewport(scene),
       );
     } else if (preserveViewport) {
+      final preserveNativeScene = _viewportController.hasNativeGeometry ||
+          _viewportController.hasRetainedNativeScene;
       await _viewportController.updateRenderScene(
         _sceneForViewport(scene),
         resetView: false,
-        preserveNativeGeometry: _viewportController.hasNativeGeometry,
+        preserveNativeGeometry: preserveNativeScene,
+        syncCompatibilitySceneWithNativeGeometry: preserveNativeScene &&
+            _projectionMode == RenderSceneProjectionMode.topDown,
       );
     } else {
       await _viewportController.loadRenderScene(

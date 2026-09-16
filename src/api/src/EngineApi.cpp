@@ -2653,6 +2653,11 @@ RenderSceneDTO build_render_scene(
                 // object. Never emit a duplicate selectable opening object.
                 if (opening.kind == tbe::core::OpeningKind::StructuralVoid) continue;
                 const auto opening_kind = opening.kind == tbe::core::OpeningKind::Door ? ApiElementKind::Door : ApiElementKind::Window;
+                // Do not build opening meshes that the current startup stage
+                // will immediately discard. Large projects request these in
+                // the dedicated Openings stage, which keeps the structural
+                // first frame cheap without changing the source document.
+                if (!render_scene_stage_includes_kind(stage, opening_kind)) continue;
                 const auto* opening_element = document.find_ptr(opening.element_id);
                 const auto opening_level_id =
                     opening_element != nullptr && opening_element->door() != nullptr

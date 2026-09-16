@@ -370,6 +370,11 @@ internal class RenderScenePlatformView(
         result.success(null)
       }
 
+      "loadRenderSceneJsonPreserveNativeCache" -> {
+        view.loadScene(toSceneState(call.arguments), preserveNativeCache = true)
+        result.success(null)
+      }
+
       "loadNativeBimCache" -> {
         val payload = call.arguments as? Map<*, *>
         val cachePath = payload?.get("cachePath") as? String
@@ -431,6 +436,21 @@ internal class RenderScenePlatformView(
         if (kinds != null) {
           view.setVisibleKinds(kinds)
         }
+        result.success(null)
+      }
+
+      "setActiveLevelId" -> {
+        view.setActiveLevel(toLong(call.arguments))
+        result.success(null)
+      }
+
+      "restoreNativeBimCachePresentation" -> {
+        view.restoreNativeBimCachePresentation()
+        result.success(null)
+      }
+
+      "restoreRetainedNativeScenePresentation" -> {
+        view.restoreRetainedNativeScenePresentation()
         result.success(null)
       }
 

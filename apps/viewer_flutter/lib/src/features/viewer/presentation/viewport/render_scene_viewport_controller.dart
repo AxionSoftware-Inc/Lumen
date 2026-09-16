@@ -38,6 +38,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   Set<String> _selectedElementIds = <String>{};
   String? _activeElementId;
   int? _selectedLevelId;
+  int? _activeLevelId;
   String? _highlightedElementId;
 
   int _fitRevision = 0;
@@ -65,6 +66,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   // When true, Filament owns all large geometry through a validated
   // `.bimcache`; Flutter retains only the compact semantic envelope.
   bool _nativeGeometryActive = false;
+  // A normal JSON scene can also stay resident while a nearby-level plan is
+  // presented. This is separate from the IFC cache flag because the scene is
+  // still owned by the ordinary Filament batches.
+  bool _nativeSceneRetained = false;
+  bool _nativeSceneLoaded = false;
+  RenderSceneProjectionMode? _nativeSceneProjectionMode;
   // Keep the last cache request so a PlatformView recreation can restore the
   // native geometry without asking Dart to resend a large JSON mesh payload.
   Map<String, Object?>? _nativeCacheRequest;
@@ -217,6 +224,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       return;
     }
     _nativeGeometryActive = false;
+    _nativeSceneRetained = false;
+    _nativeSceneLoaded = false;
+    _nativeSceneProjectionMode = null;
     _nativeBridgeError = message;
     _backend = RenderSceneViewportBackend.fallback;
     notifyListeners();
@@ -226,6 +236,17 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   /// engine-backed `.bimcache`. Navigation must not replace that geometry
   /// with the legacy JSON scene just to change projection or scope.
   bool get hasNativeGeometry => _nativeGeometryActive;
+
+  /// True when the native renderer still owns a previously loaded full scene
+  /// while Flutter is showing a lightweight compatibility/plan snapshot.
+  bool get hasRetainedNativeScene => _nativeSceneRetained;
+
+  /// True when the last ordinary native load was a full 3D scene that can be
+  /// kept resident while a plan compatibility snapshot is presented.
+  bool get hasRetainableNativeScene =>
+      _nativeSceneRetained ||
+      (_nativeSceneLoaded &&
+          _nativeSceneProjectionMode == RenderSceneProjectionMode.isometric);
 
   /// Waits for the PlatformView channel created after a lightweight loading
   /// scene has mounted.  IFC import starts from the start screen, where the
@@ -281,6 +302,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     };
     _nativeCacheNeedsReplay = true;
     _nativeGeometryActive = false;
+    _nativeSceneRetained = false;
+    _nativeSceneLoaded = false;
+    _nativeSceneProjectionMode = null;
     await _loadRememberedNativeBimCache();
   }
 
@@ -297,6 +321,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     };
     _nativeCacheNeedsReplay = true;
     _nativeGeometryActive = false;
+    _nativeSceneRetained = false;
+    _nativeSceneLoaded = false;
+    _nativeSceneProjectionMode = null;
     return _runNativeBridgeBatch<Map<Object?, Object?>?>(() async {
       final channel = _channel;
       if (channel == null) return null;
@@ -347,6 +374,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     // scene is gone with the old view, so replay the remembered cache request
     // when the new channel attaches.
     _nativeGeometryActive = false;
+    _nativeSceneRetained = false;
+    _nativeSceneLoaded = false;
+    _nativeSceneProjectionMode = null;
     _nativeCacheNeedsReplay = _nativeCacheRequest != null;
     _nativeBridgeReady = null;
   }
@@ -367,6 +397,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     RenderScene scene, {
     bool resetView = false,
     bool preserveNativeGeometry = false,
+    bool syncCompatibilitySceneWithNativeGeometry = false,
     Set<String>? visibleKinds,
     RenderSceneProjectionMode? payloadProjectionMode,
   }) async {
@@ -380,6 +411,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     }
     if (!preserveNativeGeometry) {
       _nativeGeometryActive = false;
+      _nativeSceneRetained = false;
       _nativeCacheRequest = null;
       _nativeCacheNeedsReplay = false;
     }
@@ -422,11 +454,19 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       if (visibleKinds != null) {
         await _invokeNow('setVisibleKinds', _visibleKinds.toList());
       }
-      if (!_nativeGeometryActive) {
+      if (!_nativeGeometryActive || syncCompatibilitySceneWithNativeGeometry) {
         await _invokeNow(
-          'loadRenderSceneJson',
+          syncCompatibilitySceneWithNativeGeometry
+              ? 'loadRenderSceneJsonPreserveNativeCache'
+              : 'loadRenderSceneJson',
           _nativeScenePayload(scene, projectionMode: payloadProjectionMode),
         );
+        _nativeSceneLoaded = true;
+        if (!syncCompatibilitySceneWithNativeGeometry) {
+          _nativeSceneProjectionMode = payloadProjectionMode ?? _projectionMode;
+        } else {
+          _nativeSceneRetained = _nativeSceneLoaded;
+        }
       }
       // The authoritative scene was just sent above. The remaining bridge
       // synchronization is state-only; sending the same JSON again here made
@@ -441,11 +481,45 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   Future<void> loadNativeSceneSummary(RenderScene scene) =>
       updateRenderScene(scene, resetView: true, preserveNativeGeometry: true);
 
+  /// Keeps the active floor available to the Android cache residency policy.
+  /// Plans can then reuse the native cache without rebuilding the whole
+  /// building when a neighboring tab is opened or closed.
+  Future<void> setActiveLevelId(int? levelId) async {
+    if (_activeLevelId == levelId) return;
+    _activeLevelId = levelId;
+    await _invokeLatest('setActiveLevelId', levelId);
+  }
+
+  /// Restores the cache-backed semantic overlay after a compatibility plan
+  /// snapshot was used. No geometry or JSON mesh payload crosses the bridge.
+  Future<void> restoreNativeBimCachePresentation() async {
+    if (!_nativeGeometryActive) return;
+    await _runNativeBridgeBatch<void>(() async {
+      if (_nativeGeometryActive) {
+        await _invokeNow('restoreNativeBimCachePresentation', null);
+      }
+    });
+  }
+
+  /// Restores the full-scene overlay after a retained JSON scene was used to
+  /// display a nearby plan. No mesh payload crosses the bridge.
+  Future<void> restoreRetainedNativeScenePresentation() async {
+    if (!_nativeSceneRetained) return;
+    await _runNativeBridgeBatch<void>(() async {
+      if (_nativeSceneRetained) {
+        await _invokeNow('restoreRetainedNativeScenePresentation', null);
+      }
+    });
+  }
+
   @override
   Future<void> clearScene() async {
     _nativeSceneTransactionRevision += 1;
     _nativeCoalescedCommandRevisions.clear();
     _nativeGeometryActive = false;
+    _nativeSceneRetained = false;
+    _nativeSceneLoaded = false;
+    _nativeSceneProjectionMode = null;
     _nativeCacheRequest = null;
     _nativeCacheNeedsReplay = false;
     _scene = null;

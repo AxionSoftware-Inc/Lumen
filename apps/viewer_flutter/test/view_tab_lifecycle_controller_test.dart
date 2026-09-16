@@ -93,6 +93,31 @@ void main() {
     expect(store.tabById(middle.id), isNull);
   });
 
+  test('failed active-tab close preserves the original tab', () async {
+    final store = ViewWorkspaceStore.standard();
+    final controller = ViewTabLifecycleController(store);
+    final first = tab('first');
+    final second = tab('second');
+    store
+      ..addTab(first)
+      ..addTab(second)
+      ..setActiveTab(first.id);
+
+    await expectLater(
+      controller.close(
+        first.id,
+        activate: (view) async {
+          if (view.id == second.id) throw StateError('renderer failed');
+        },
+      ),
+      throwsStateError,
+    );
+
+    expect(store.tabById(first.id), isNotNull);
+    expect(store.activeTabId, first.id);
+    expect(store.tabs, hasLength(2));
+  });
+
   test('final tab cannot be closed by application controller', () async {
     final store = ViewWorkspaceStore.standard();
     final controller = ViewTabLifecycleController(store);
