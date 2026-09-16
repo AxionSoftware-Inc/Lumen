@@ -49,17 +49,13 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                 Expanded(
                   child: Row(
                     children: <Widget>[
-                      AuthoringToolPalette(
-                        mode: _interactionMode,
-                        enabled: scene != null &&
-                            !_workspaceBusy &&
-                            _sheetWorkspace.activeSheet == null &&
-                            !_isScheduleWorkspace,
-                        onModeChanged: _setInteractionMode,
-                      ),
+                      if (_authoringToolDockSide == AuthoringToolDockSide.left)
+                        _buildAuthoringToolPalette(scene),
                       Expanded(
                         child: _buildViewportPanel(context),
                       ),
+                      if (_authoringToolDockSide == AuthoringToolDockSide.right)
+                        _buildAuthoringToolPalette(scene),
                       if (_showSidePanel)
                         _buildWorkspaceSidePanel(
                           context: context,
@@ -76,6 +72,25 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
         ),
       ),
     );
+  }
+
+  Widget _buildAuthoringToolPalette(RenderScene? scene) {
+    return AuthoringToolPalette(
+      key: const ValueKey<String>('authoring-tool-palette'),
+      mode: _interactionMode,
+      enabled: scene != null &&
+          !_workspaceBusy &&
+          _sheetWorkspace.activeSheet == null &&
+          !_isScheduleWorkspace,
+      dockSide: _authoringToolDockSide,
+      onModeChanged: _setInteractionMode,
+      onDockSideChanged: _setAuthoringToolDockSide,
+    );
+  }
+
+  void _setAuthoringToolDockSide(AuthoringToolDockSide side) {
+    if (_authoringToolDockSide == side) return;
+    _updateViewportState(() => _authoringToolDockSide = side);
   }
 
   PreferredSizeWidget _buildAppBar(
@@ -507,6 +522,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           Map<String, OpenedViewTab>.unmodifiable(_viewPresentationById),
       onOpenSheet: _openSheetViewTab,
       onOpenSchedule: (kind) => unawaited(_openScheduleViewTab(kind)),
+      showDeferredInteriorAction: _hasDeferredProjectDetails,
+      onLoadInterior: _loadInteriorProjectDetails,
     );
   }
 
@@ -538,54 +555,64 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     final activeTab =
         _activeViewTabId == null ? null : _openedViewTabById(_activeViewTabId!);
     if (scene != null && activeTab?.kind == OpenedViewKind.schedule) {
-      return QuantityScheduleWorkspace(
-        scene: scene,
-        kind: activeTab?.scheduleKind ?? ProjectScheduleKind.rooms,
-        csvExportService: _dependencies.scheduleCsvExport,
+      return RepaintBoundary(
+        key: _projectPreviewBoundaryKey,
+        child: QuantityScheduleWorkspace(
+          scene: scene,
+          kind: activeTab?.scheduleKind ?? ProjectScheduleKind.rooms,
+          csvExportService: _dependencies.scheduleCsvExport,
+        ),
       );
     }
     if (sheet != null && scene != null) {
-      return SheetCanvas(
-        controller: _sheetWorkspace,
-        fallbackScene: _sheetSourceScene ?? scene,
-        resolvedScenes: _sheetViewScenes,
-        onPlaceView: _placeSheetView,
-        onClose: _closeActiveSheet,
-        onOpenPdf: _openDocumentationWorkspace,
+      return RepaintBoundary(
+        key: _projectPreviewBoundaryKey,
+        child: SheetCanvas(
+          controller: _sheetWorkspace,
+          fallbackScene: _sheetSourceScene ?? scene,
+          resolvedScenes: _sheetViewScenes,
+          onPlaceView: _placeSheetView,
+          onClose: _closeActiveSheet,
+          onOpenPdf: _openDocumentationWorkspace,
+        ),
       );
     }
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        Container(
-          color: Theme.of(context).colorScheme.surface,
-          child: RenderSceneViewport(
-            controller: _viewportController,
-            activeView: activeTab,
-            interactionMode: _interactionMode,
-            onSceneTap: _handleSceneTap,
-            onSceneDragStart: _handleSceneDragStart,
-            onSceneDragUpdate: _handleSceneDragUpdate,
-            onSceneDragEnd: _handleSceneDragEnd,
-            onSceneMultiTouchStart: _handleSceneMultiTouchStart,
-            onSceneSecondaryTap: _handleSceneSecondaryTap,
-            onSceneHover: _handleSceneHover,
-            authoringPickKinds: _authoringPickKinds,
-            directSurfaceDrag: _isSurfaceAuthoring &&
-                (_surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle ||
-                    _surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline),
-            planPickResolver: _engineBackedMode ? _resolvePlanPick : null,
-            onLevelElevationSubmitted: _moveSelectedLevelElevation,
-            draftSurfaceWallIds: _draftSurfaceWallIds,
-            draftWallThicknessMeters:
-                _ViewerHomePageState._defaultWallThicknessMeters,
-            draftWallHeightMeters:
-                _ViewerHomePageState._defaultWallHeightMeters,
-            draftWallEditElementId: _draftMoveTarget?.kindKey == 'wall'
-                ? _draftMoveTarget?.elementId
-                : null,
-            showDiagnostics: _showDiagnostics,
-            units: _projectUnitSettings,
+        RepaintBoundary(
+          key: _projectPreviewBoundaryKey,
+          child: Container(
+            color: Theme.of(context).colorScheme.surface,
+            child: RenderSceneViewport(
+              controller: _viewportController,
+              activeView: activeTab,
+              interactionMode: _interactionMode,
+              onViewCubeChanged: _setViewCubeView,
+              onSceneTap: _handleSceneTap,
+              onSceneDragStart: _handleSceneDragStart,
+              onSceneDragUpdate: _handleSceneDragUpdate,
+              onSceneDragEnd: _handleSceneDragEnd,
+              onSceneMultiTouchStart: _handleSceneMultiTouchStart,
+              onSceneSecondaryTap: _handleSceneSecondaryTap,
+              onSceneHover: _handleSceneHover,
+              authoringPickKinds: _authoringPickKinds,
+              directSurfaceDrag: _isSurfaceAuthoring &&
+                  (_surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle ||
+                      _surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline),
+              planPickResolver: _engineBackedMode ? _resolvePlanPick : null,
+              onLevelElevationSubmitted: _moveSelectedLevelElevation,
+              draftSurfaceWallIds: _draftSurfaceWallIds,
+              draftWallThicknessMeters:
+                  _ViewerHomePageState._defaultWallThicknessMeters,
+              draftWallHeightMeters:
+                  _ViewerHomePageState._defaultWallHeightMeters,
+              draftWallEditElementId: _draftMoveTarget?.kindKey == 'wall'
+                  ? _draftMoveTarget?.elementId
+                  : null,
+              showDiagnostics: _showDiagnostics,
+              units: _projectUnitSettings,
+            ),
           ),
         ),
         // The Section Box is drawn and manipulated in the native Filament

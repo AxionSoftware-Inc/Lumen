@@ -601,6 +601,12 @@ int main() {
         assert(primary_json.ok() && primary_json.value.has_value());
         assert(primary_json.value->find("\"kind\":\"Wall\"") != std::string::npos);
         assert(primary_json.value->find("\"kind\":\"Door\"") == std::string::npos);
+        const auto openings_json =
+            session->get_render_scene_json_openings(level_1.value->value);
+        assert(openings_json.ok() && openings_json.value.has_value());
+        assert(openings_json.value->find("\"kind\":\"Wall\"") != std::string::npos);
+        assert(openings_json.value->find("\"kind\":\"Door\"") != std::string::npos);
+        assert(openings_json.value->find("\"kind\":\"Stair\"") == std::string::npos);
         const auto full_nearby_json =
             session->get_render_scene_json_near_level(level_1.value->value);
         assert(full_nearby_json.ok() && full_nearby_json.value.has_value());

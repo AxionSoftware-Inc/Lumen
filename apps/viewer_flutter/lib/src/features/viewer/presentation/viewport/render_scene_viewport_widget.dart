@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -37,6 +38,7 @@ class RenderSceneViewport extends StatefulWidget {
     required this.controller,
     this.activeView,
     this.interactionMode = RenderSceneInteractionMode.select,
+    this.onViewCubeChanged,
     this.onSceneTap,
     this.onSceneDragStart,
     this.onSceneDragUpdate,
@@ -60,6 +62,7 @@ class RenderSceneViewport extends StatefulWidget {
   final RenderSceneViewportController controller;
   final OpenedViewTab? activeView;
   final RenderSceneInteractionMode interactionMode;
+  final ValueChanged<ViewportViewCubeView>? onViewCubeChanged;
   final ValueChanged<RenderSceneTapDetails>? onSceneTap;
   final ValueChanged<RenderSceneTapDetails>? onSceneDragStart;
   final ValueChanged<RenderSceneTapDetails>? onSceneDragUpdate;
@@ -200,6 +203,18 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
         fit: StackFit.expand,
         children: <Widget>[
           viewport,
+          if (widget.activeView?.kind == OpenedViewKind.threeD &&
+              widget.onViewCubeChanged != null &&
+              widget.controller.scene != null)
+            Positioned(
+              top: 12,
+              right: 12,
+              child: ViewportViewCube(
+                camera: widget.controller.camera,
+                enabled: widget.controller.scene != null,
+                onViewChanged: widget.onViewCubeChanged!,
+              ),
+            ),
           // Family representations are resolved independently from 3D family
           // geometry. Plan/elevation/section can therefore stay on a cheap
           // vector/generated path even when a family owns a detailed mesh.

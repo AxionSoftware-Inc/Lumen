@@ -267,6 +267,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         initialProjectJson: json,
         initialProjectName: launch.projectName,
         initialProjectPath: launch.projectPath,
+        projectPreviewRepository: widget.dependencies.projectPreviews,
+        projectPreviewKey: template?.name,
         viewportTheme: widget.viewportTheme.renderSceneTheme,
         onReturnToStart: _returnToStart,
       );
@@ -279,6 +281,7 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       onSelectTemplate: _selectTemplate,
       onSettings: () => _showSettings(context),
       templatePreferencesRepository: widget.dependencies.templatePreferences,
+      projectPreviewRepository: widget.dependencies.projectPreviews,
       recoveryEntry: recoveryEntry == null
           ? null
           : ProjectRecoverySummary(projectName: recoveryEntry.projectName),
@@ -324,6 +327,8 @@ class ViewerHomePage extends StatefulWidget {
     this.initialProjectJson,
     this.initialProjectName,
     this.initialProjectPath,
+    this.projectPreviewRepository,
+    this.projectPreviewKey,
     this.initialBlankProject = false,
     this.viewportTheme = RenderSceneViewportTheme.light,
     this.onReturnToStart,
@@ -337,6 +342,8 @@ class ViewerHomePage extends StatefulWidget {
   final String? initialProjectJson;
   final String? initialProjectName;
   final String? initialProjectPath;
+  final StartScreenProjectPreviewRepository? projectPreviewRepository;
+  final String? projectPreviewKey;
   final bool initialBlankProject;
   final RenderSceneViewportTheme viewportTheme;
   final Future<void> Function()? onReturnToStart;

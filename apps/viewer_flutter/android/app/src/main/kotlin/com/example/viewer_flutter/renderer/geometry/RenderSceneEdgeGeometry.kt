@@ -356,6 +356,17 @@ internal object RenderSceneEdgeGeometry {
       renderEdges[key] = if (previous == null || edge.junction) edge else previous
     }
     if (renderEdges.isEmpty()) return null
+    // Each edge is serialized as an individual ribbon. At a shared source
+    // vertex, square caps can therefore leave a tiny wedge between the two
+    // ribbons when their face offsets or directions differ. Count shared
+    // endpoints so only real corners receive a small tangent extension.
+    val endpointUseCounts = linkedMapOf<PointKey, Int>()
+    for (edge in renderEdges.values) {
+      val firstKey = pointKey(edge.first)
+      val secondKey = pointKey(edge.second)
+      endpointUseCounts[firstKey] = (endpointUseCounts[firstKey] ?: 0) + 1
+      endpointUseCounts[secondKey] = (endpointUseCounts[secondKey] ?: 0) + 1
+    }
     // A thin planar ribbon is one physical line. A square prism creates two
     // visible side contours at corners and can cross the near plane while
     // zooming, which is the source of the doubled lines and large artifacts
@@ -538,11 +549,34 @@ internal object RenderSceneEdgeGeometry {
         width.y / widthLength * halfWidth,
         width.z / widthLength * halfWidth,
       )
+      val firstJoinExtension = if ((endpointUseCounts[pointKey(sourceFirst)] ?: 0) > 1) {
+        halfWidth
+      } else {
+        0.0
+      }
+      val secondJoinExtension = if ((endpointUseCounts[pointKey(sourceSecond)] ?: 0) > 1) {
+        halfWidth
+      } else {
+        0.0
+      }
+      // Overlap the flat caps by one line half-width at shared vertices. This
+      // closes the corner without increasing the ribbon width or affecting
+      // free endpoints, so the visual line weight stays unchanged.
+      val joinedFirst = ScenePoint(
+        first.x - tangent.x * firstJoinExtension,
+        first.y - tangent.y * firstJoinExtension,
+        first.z - tangent.z * firstJoinExtension,
+      )
+      val joinedSecond = ScenePoint(
+        second.x + tangent.x * secondJoinExtension,
+        second.y + tangent.y * secondJoinExtension,
+        second.z + tangent.z * secondJoinExtension,
+      )
       val ribbonPoints = listOf(
-        ScenePoint(first.x + widthVector.x, first.y + widthVector.y, first.z + widthVector.z),
-        ScenePoint(first.x - widthVector.x, first.y - widthVector.y, first.z - widthVector.z),
-        ScenePoint(second.x + widthVector.x, second.y + widthVector.y, second.z + widthVector.z),
-        ScenePoint(second.x - widthVector.x, second.y - widthVector.y, second.z - widthVector.z),
+        ScenePoint(joinedFirst.x + widthVector.x, joinedFirst.y + widthVector.y, joinedFirst.z + widthVector.z),
+        ScenePoint(joinedFirst.x - widthVector.x, joinedFirst.y - widthVector.y, joinedFirst.z - widthVector.z),
+        ScenePoint(joinedSecond.x + widthVector.x, joinedSecond.y + widthVector.y, joinedSecond.z + widthVector.z),
+        ScenePoint(joinedSecond.x - widthVector.x, joinedSecond.y - widthVector.y, joinedSecond.z - widthVector.z),
       )
       for (point in ribbonPoints) {
         includeGeneratedPoint(point)

@@ -1527,6 +1527,21 @@ TbeApiStatusCode tbe_get_render_scene_json_primary(
     );
 }
 
+TbeApiStatusCode tbe_get_render_scene_json_openings(
+    TbeEngineHandle* handle,
+    uint64_t active_level_id,
+    char** out_json
+) {
+    if (handle == nullptr || handle->session == nullptr || out_json == nullptr) {
+        return null_handle_error(handle);
+    }
+    return copy_string_result(
+        handle,
+        handle->session->get_render_scene_json_openings(active_level_id),
+        out_json
+    );
+}
+
 TbeApiStatusCode tbe_get_render_scene_json_near_level(
     TbeEngineHandle* handle,
     uint64_t active_level_id,

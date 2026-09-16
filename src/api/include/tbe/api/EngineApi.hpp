@@ -764,6 +764,7 @@ public:
     ApiResult<RenderSceneDTO> get_render_scene() const;
     ApiResult<std::string> get_render_scene_json() const;
     ApiResult<std::string> get_render_scene_json_primary(std::uint64_t active_level_id) const;
+    ApiResult<std::string> get_render_scene_json_openings(std::uint64_t active_level_id) const;
     ApiResult<std::string> get_render_scene_json_near_level(std::uint64_t active_level_id, int adjacent_level_count = 1) const;
     // Builds a vertical section along a plan line. The returned scene uses
     // section distance as X and world elevation as Z, with layer-aware cut

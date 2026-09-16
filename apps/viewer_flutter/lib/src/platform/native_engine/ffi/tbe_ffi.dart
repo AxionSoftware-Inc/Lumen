@@ -49,6 +49,9 @@ class TbeViewerApi {
         _getRenderSceneJsonPrimary = library.lookupFunction<
             _PrimaryRenderSceneNative,
             _PrimaryRenderSceneDart>('tbe_get_render_scene_json_primary'),
+        _getRenderSceneJsonOpenings = library.lookupFunction<
+            _OpeningsRenderSceneNative,
+            _OpeningsRenderSceneDart>('tbe_get_render_scene_json_openings'),
         _getSectionSceneJson = library.lookupFunction<_SectionRenderSceneNative,
             _SectionRenderSceneDart>('tbe_get_section_scene_json'),
         _setPerformanceProfile =
@@ -248,6 +251,7 @@ class TbeViewerApi {
   final _StringGetterDart _getRenderSceneJson;
   final _NearbyRenderSceneDart _getRenderSceneJsonNearLevel;
   final _PrimaryRenderSceneDart _getRenderSceneJsonPrimary;
+  final _OpeningsRenderSceneDart _getRenderSceneJsonOpenings;
   final _SectionRenderSceneDart _getSectionSceneJson;
   final _SetIntOptionDart _setPerformanceProfile;
   final _SetIntOptionDart _setComputeMode;

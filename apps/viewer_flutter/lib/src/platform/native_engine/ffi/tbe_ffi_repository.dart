@@ -275,7 +275,11 @@ class ViewerRepository
         final handle = _handle!;
         _api.configureInteractiveSession(handle);
         _api.importIfc(handle, ifcPath);
-        _currentJson = _api.saveProjectJson(handle);
+        // Serializing the complete imported document here used to block the
+        // first viewport scene. The import session is authoritative already;
+        // persistence creates a snapshot on demand, and the import service
+        // writes its optional semantic cache after the first scene is ready.
+        _currentJson = null;
         _activeLevelId = _api.primaryLevelId(handle);
         final snapshot = await _buildSnapshot(handle, _projectName!);
         return ViewerLoadResult(
@@ -439,6 +443,13 @@ class ViewerRepository
 
   Future<RenderSceneLoadResult> _currentPrimaryRenderSceneNow() =>
       _sceneQueries.currentPrimaryRenderScene();
+
+  @override
+  Future<RenderSceneLoadResult> currentOpeningsRenderScene() =>
+      _authoringQueue.run(_currentOpeningsRenderSceneNow);
+
+  Future<RenderSceneLoadResult> _currentOpeningsRenderSceneNow() =>
+      _sceneQueries.currentOpeningsRenderScene();
 
   @override
   Future<RenderSceneLoadResult> sectionScene(

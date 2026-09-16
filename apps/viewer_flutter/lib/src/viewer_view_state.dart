@@ -28,8 +28,11 @@ extension _ViewerViewState on _ViewerHomePageState {
   RenderScene _sceneForViewport(RenderScene scene) =>
       _viewportScenePolicy.sceneForViewport(scene);
 
-  Set<String> _defaultVisibleKindsForProjection(RenderScene scene) =>
-      _viewportScenePolicy.defaultVisibleKinds(scene);
+  Set<String> _defaultVisibleKindsForProjection(RenderScene scene) {
+    final defaults = _viewportScenePolicy.defaultVisibleKinds(scene);
+    if (!_stagedProjectLoading || _interiorDetailsLoaded) return defaults;
+    return LargeProjectLoadPolicy.initialKinds(scene, defaults);
+  }
 
   Set<String> _ensurePlanCoreVisibility(Set<String> kinds, RenderScene scene) =>
       _viewportScenePolicy.ensurePlanCoreVisibility(kinds, scene);

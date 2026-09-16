@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -273,10 +274,21 @@ class ModelImportService<T extends ViewerEngineSession> {
         onProgress,
         ModelImportStage.checkpointing,
         0.78,
-        'Writing semantic checkpoint…',
+        'Scheduling semantic checkpoint…',
       );
-      final semanticJson = await adapter.semanticCheckpoint(launch);
-      await _cache.writeSemantic(source, semanticJson);
+      // The imported engine session and its primary scene are already valid.
+      // Checkpointing the full document is useful for the next open, but it
+      // must not hold the first interactive frame hostage on large IFCs.
+      final importedSession = launch;
+      unawaited(() async {
+        try {
+          final semanticJson = await adapter.semanticCheckpoint(importedSession);
+          await _cache.writeSemantic(source, semanticJson);
+        } catch (_) {
+          // Semantic cache is an optional acceleration artifact. A session
+          // may be replaced before the background snapshot completes.
+        }
+      }());
       _progress(
         onProgress,
         ModelImportStage.runtimeCache,

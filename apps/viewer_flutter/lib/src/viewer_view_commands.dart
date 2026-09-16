@@ -327,6 +327,28 @@ extension _ViewerViewCommands on _ViewerHomePageState {
     return _runViewNavigation(() => _setProjectionModeNow(mode));
   }
 
+  Future<void> _setViewCubeView(ViewportViewCubeView view) {
+    final activeTab =
+        _activeViewTabId == null ? null : _openedViewTabById(_activeViewTabId!);
+    if (!mounted ||
+        _workspaceBusy ||
+        activeTab?.kind != OpenedViewKind.threeD) {
+      return Future<void>.value();
+    }
+    return _runViewNavigation(() async {
+      _updateViewportState(() {
+        _activeSectionView = null;
+        _projectionMode = RenderSceneProjectionMode.isometric;
+        _statusMessage = '3D ${view.label} view';
+      });
+      await _viewportController.setOrbitOrientation(
+        yawRadians: view.yawRadians,
+        pitchRadians: view.pitchRadians,
+      );
+      await _viewportController.setDisplayStyle(_displayStyle);
+    });
+  }
+
   Future<void> _setProjectionModeNow(RenderSceneProjectionMode mode) async {
     final wasGeneratedSection = _activeSectionView != null;
     if (wasGeneratedSection) {

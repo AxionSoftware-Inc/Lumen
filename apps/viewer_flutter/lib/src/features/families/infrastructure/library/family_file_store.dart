@@ -11,6 +11,7 @@ import '../../domain/document/family_document.dart';
 import '../../domain/validation/family_validation.dart';
 import '../catalog/built_in_family_catalog.dart';
 import '../catalog/family_bundled_catalog.dart';
+import '../import/axion_family_package_importer.dart';
 
 /// Local-file implementation of the reusable Family Library boundary.
 ///
@@ -131,7 +132,10 @@ abstract final class FamilyFileStore {
         await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
     if (location == null) return null;
     final source = File(location.path);
-    final document = await _readDocument(source, throwOnInvalid: true);
+    final document = await AxionFamilyPackageImporter.tryFromManifestFile(
+          source.path,
+        ) ??
+        await _readDocument(source, throwOnInvalid: true);
     if (document == null) {
       throw const FormatException('Selected file is not a valid BIM family.');
     }
@@ -147,7 +151,10 @@ abstract final class FamilyFileStore {
     final file = File(normalized);
     try {
       if (!await file.exists()) return null;
-      final document = await _readDocument(file);
+      final document = await AxionFamilyPackageImporter.tryFromManifestFile(
+            file.path,
+          ) ??
+          await _readDocument(file);
       return document == null
           ? null
           : FamilyAssetFile(document: document, path: file.path);

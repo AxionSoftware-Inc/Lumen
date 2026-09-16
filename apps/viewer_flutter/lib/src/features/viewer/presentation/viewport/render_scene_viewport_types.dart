@@ -303,6 +303,10 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
   Future<void> fitCamera();
   Future<void> setVisibleKinds(Set<String> kinds);
   Future<void> setProjectionMode(RenderSceneProjectionMode mode);
+  Future<void> setOrbitOrientation({
+    required double yawRadians,
+    required double pitchRadians,
+  });
   Future<void> setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle style);
   Future<void> setDisplayStyle(RenderSceneDisplayStyle style);
   Future<void> setViewportTheme(RenderSceneViewportTheme theme);

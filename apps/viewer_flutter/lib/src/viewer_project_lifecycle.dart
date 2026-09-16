@@ -14,6 +14,8 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   Future<void> _createBlankProject() async {
     if (_isBusy) return;
     ++_sceneLoadGeneration;
+    _stagedProjectLoading = false;
+    _interiorDetailsLoaded = false;
     _currentProjectName = 'New Project';
     _updateViewportState(() {
       _isBusy = true;
@@ -30,6 +32,8 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         if (launch.createdSession) launch.session.dispose();
         return;
       }
+      _stagedProjectLoading = false;
+      _interiorDetailsLoaded = false;
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
@@ -135,6 +139,8 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       return;
     }
     ++_sceneLoadGeneration;
+    _stagedProjectLoading = false;
+    _interiorDetailsLoaded = false;
 
     _updateViewportState(() {
       _isBusy = true;
@@ -185,6 +191,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   }) async {
     if (_isBusy) return;
     final generation = ++_sceneLoadGeneration;
+    _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+      sourceBytes: json.length,
+    );
+    _interiorDetailsLoaded = false;
     _currentProjectName = projectName;
     _updateViewportState(() {
       _isBusy = true;
@@ -211,11 +221,19 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         sourceLabel: projectName,
         resetProjectChanges: true,
       );
-      _hydrateSecondaryScene(
-        session: launch.session,
-        generation: generation,
-        sourceLabel: projectName,
-      );
+      if (_stagedProjectLoading) {
+        _scheduleStagedProjectLoading(
+          session: launch.session,
+          generation: generation,
+          sourceLabel: projectName,
+        );
+      } else {
+        _hydrateSecondaryScene(
+          session: launch.session,
+          generation: generation,
+          sourceLabel: projectName,
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       _updateViewportState(() {
@@ -276,6 +294,147 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         });
       }
     }());
+  }
+
+  void _scheduleStagedProjectLoading({
+    required ViewerEngineSession session,
+    required int generation,
+    required String sourceLabel,
+  }) {
+    final expectedSceneDataRevision = _sceneDataRevision;
+    unawaited(() async {
+      // Let the structural scene reach the first frame before asking the
+      // engine for the nearby opening stage. This is deliberately short: the
+      // user sees walls/core immediately, then doors/windows arrive without a
+      // second large document snapshot.
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      if (!_canCommitStagedLoad(
+        session: session,
+        generation: generation,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      )) {
+        return;
+      }
+
+      try {
+        final result = await _sceneViews.refreshOpenings();
+        if (!_canCommitStagedLoad(
+          session: session,
+          generation: generation,
+          expectedSceneDataRevision: expectedSceneDataRevision,
+        )) {
+          return;
+        }
+        await _sceneCommitQueue.run(
+          () => _applyLoadResult(
+            result,
+            sourceLabel: '$sourceLabel · openings',
+            preserveViewport: true,
+            expectedSceneDataRevision: expectedSceneDataRevision,
+          ),
+        );
+        if (!_canCommitStagedLoad(
+          session: session,
+          generation: generation,
+          expectedSceneDataRevision: expectedSceneDataRevision,
+        )) {
+          return;
+        }
+        final scene = _scene;
+        if (scene == null) return;
+        final openingKinds = LargeProjectLoadPolicy.openingKindsFor(
+          scene,
+          _visibleKinds,
+        );
+        _updateViewportState(() {
+          _visibleKinds = openingKinds;
+          _statusMessage = '$sourceLabel · walls and openings ready';
+        });
+        await _viewportController.setVisibleKinds(openingKinds);
+      } catch (error) {
+        if (!_canCommitStagedLoad(
+          session: session,
+          generation: generation,
+          expectedSceneDataRevision: expectedSceneDataRevision,
+        )) {
+          return;
+        }
+        _updateViewportState(() {
+          _engineLoadDiagnostic = 'Opening stage deferred: $error';
+          _statusMessage = '$sourceLabel · core scene ready';
+        });
+      }
+    }());
+  }
+
+  bool _canCommitStagedLoad({
+    required ViewerEngineSession session,
+    required int generation,
+    required int expectedSceneDataRevision,
+  }) {
+    return mounted &&
+        generation == _sceneLoadGeneration &&
+        expectedSceneDataRevision == _sceneDataRevision &&
+        identical(_projectSession.session, session);
+  }
+
+  Future<void> _loadInteriorProjectDetails() async {
+    if (!_hasDeferredProjectDetails || _isBusy || !mounted) return;
+    final session = _projectSession.session;
+    if (session == null || !_engineBackedMode) return;
+    final generation = _sceneLoadGeneration;
+    final expectedSceneDataRevision = _sceneDataRevision;
+    _updateViewportState(() {
+      _isBusy = true;
+      _loadError = null;
+      _statusMessage = 'Loading interior elements and families...';
+    });
+    try {
+      // A detail request intentionally expands the engine scope to the full
+      // building. It is the only path that pays for room/family/decor/stair
+      // geometry during startup.
+      final result = await _sceneViews.setFullSceneRenderScope(true);
+      if (!_canCommitStagedLoad(
+        session: session,
+        generation: generation,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      )) {
+        return;
+      }
+      await _applyLoadResult(
+        result,
+        sourceLabel: 'Interior details',
+        preserveViewport: true,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+      final scene = _scene;
+      if (scene == null || !_canCommitStagedLoad(
+        session: session,
+        generation: generation,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      )) {
+        return;
+      }
+      _updateViewportState(() {
+        _interiorDetailsLoaded = true;
+        final detailKinds = _usesProjectionDefaultVisibility
+            ? _defaultVisibleKindsForProjection(scene)
+            : _sanitizeVisibleKinds(
+                visibleKinds: _visibleKinds,
+                scene: _sceneForViewport(scene),
+              );
+        _visibleKinds = _ensurePlanCoreVisibility(detailKinds, scene);
+        _statusMessage = 'Interior elements and families ready';
+      });
+      await _viewportController.setVisibleKinds(_visibleKinds);
+    } catch (error) {
+      if (!mounted || generation != _sceneLoadGeneration) return;
+      _updateViewportState(() {
+        _isBusy = false;
+        _loadError = error.toString();
+        _statusMessage = 'Interior details could not be loaded.';
+      });
+    }
   }
 
   Future<void> _createResidentialTemplate(
@@ -339,12 +498,23 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
+      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+        scene: launch.renderScene?.scene,
+      );
+      _interiorDetailsLoaded = false;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         launch.renderScene!,
         sourceLabel: '$label template',
         resetProjectChanges: true,
       );
+      if (_stagedProjectLoading) {
+        _scheduleStagedProjectLoading(
+          session: launch.session,
+          generation: _sceneLoadGeneration,
+          sourceLabel: '$label template',
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       _updateViewportState(() {
@@ -362,6 +532,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
+      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+        scene: launch.renderScene?.scene,
+      );
+      _interiorDetailsLoaded = false;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         launch.renderScene!,
@@ -579,6 +753,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     }
 
     if (!_projectHasChanges) {
+      await _saveStartScreenProjectPreview();
       try {
         await _recoveryStore.deleteForProject(_currentProjectName);
       } catch (_) {}
@@ -627,7 +802,154 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         await _recoveryStore.deleteForProject(_currentProjectName);
       } catch (_) {}
     }
+    await _saveStartScreenProjectPreview();
     await returnToStart();
+  }
+
+  /// Captures the last visible workspace view for the matching template card.
+  ///
+  /// The live Android renderer remains untouched. The boundary is captured at
+  /// a small target size and persisted as an optional image cache, so the next
+  /// start-screen build only decodes one small bitmap per card instead of
+  /// reopening a project or rendering a full model.
+  Future<void> _saveStartScreenProjectPreview() async {
+    final repository = widget.projectPreviewRepository;
+    final projectKey = widget.projectPreviewKey?.trim();
+    final scene = _scene;
+    if (repository == null ||
+        projectKey == null ||
+        projectKey.isEmpty ||
+        scene == null) {
+      return;
+    }
+
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      List<int>? imageBytes;
+      final renderObject =
+          _projectPreviewBoundaryKey.currentContext?.findRenderObject();
+      if (renderObject is RenderRepaintBoundary && renderObject.hasSize) {
+        final viewportWidth = renderObject.size.width;
+        if (viewportWidth > 1.0) {
+          final pixelRatio =
+              (640.0 / viewportWidth).clamp(0.25, 1.0).toDouble();
+          try {
+            final image = await renderObject.toImage(pixelRatio: pixelRatio);
+            try {
+              if (await _previewImageHasContent(image)) {
+                final byteData = await image.toByteData(
+                  format: ui.ImageByteFormat.png,
+                );
+                imageBytes = byteData?.buffer.asUint8List();
+              }
+            } finally {
+              image.dispose();
+            }
+          } catch (_) {
+            // PlatformView capture is not available on every Android
+            // composition mode. The semantic renderer below is the safe
+            // fallback and still uses the last tab's camera/view state.
+          }
+        }
+      }
+
+      imageBytes ??= await _renderSemanticStartScreenPreview(scene);
+      final bytes = imageBytes;
+      if (bytes == null || bytes.isEmpty) return;
+
+      final tab = _viewWorkspace.activeTab;
+      final tabLabel = tab?.label.trim();
+      final label = tabLabel == null || tabLabel.isEmpty
+          ? _projectionMode.modeLabel
+          : tabLabel;
+      await repository.save(
+        projectKey,
+        StartScreenProjectPreview(
+          imageBytes: bytes,
+          viewLabel: label,
+          capturedAt: DateTime.now().toUtc(),
+        ),
+      );
+    } catch (_) {
+      // Preview capture is an optional UX cache. Closing a project must never
+      // fail because PlatformView or bitmap capture is unavailable.
+    }
+  }
+
+  Future<bool> _previewImageHasContent(ui.Image image) async {
+    final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (rgba == null || image.width <= 0 || image.height <= 0) return false;
+    final pixelCount = image.width * image.height;
+    final stride = math.max(1, pixelCount ~/ 1024);
+    final firstRed = rgba.getUint8(0);
+    final firstGreen = rgba.getUint8(1);
+    final firstBlue = rgba.getUint8(2);
+    var samples = 0;
+    var opaque = 0;
+    var varied = 0;
+    for (var pixel = 0; pixel < pixelCount; pixel += stride) {
+      final offset = pixel * 4;
+      if (offset + 3 >= rgba.lengthInBytes) break;
+      final red = rgba.getUint8(offset);
+      final green = rgba.getUint8(offset + 1);
+      final blue = rgba.getUint8(offset + 2);
+      final alpha = rgba.getUint8(offset + 3);
+      samples += 1;
+      if (alpha > 20) opaque += 1;
+      if ((red - firstRed).abs() +
+              (green - firstGreen).abs() +
+              (blue - firstBlue).abs() >
+          12) {
+        varied += 1;
+      }
+    }
+    return samples > 0 &&
+        opaque / samples >= 0.8 &&
+        varied >= math.max(3, samples ~/ 200);
+  }
+
+  Future<List<int>?> _renderSemanticStartScreenPreview(
+    RenderScene scene,
+  ) async {
+    final viewportScene = _sceneForViewport(scene);
+    if (viewportScene.objects.isEmpty) return null;
+    const width = 640;
+    const height = 360;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final painter = FallbackRenderScenePainter(
+      scene: viewportScene,
+      visibleKinds: _visibleKinds,
+      selectedElementIds: const <String>{},
+      activeElementId: null,
+      selectedLevelId: null,
+      highlightedElementId: null,
+      projectionMode: _projectionMode,
+      interactionMode: RenderSceneInteractionMode.select,
+      orbitProjectionStyle: _orbitProjectionStyle,
+      displayStyle: _displayStyle,
+      viewportTheme: widget.viewportTheme,
+      camera: _viewportController.camera,
+      planCamera: _viewportController.planCamera,
+      draftWallStart: null,
+      draftWallEnd: null,
+      draftOpening: null,
+      draftSurface: null,
+      draftWallThicknessMeters:
+          _ViewerHomePageState._defaultWallThicknessMeters,
+      draftWallHeightMeters: _ViewerHomePageState._defaultWallHeightMeters,
+      showObjectLabels: false,
+      showReferenceGrid: false,
+      units: _projectUnitSettings,
+    );
+    painter.paint(canvas, const Size(640.0, 360.0));
+    final image = await recorder.endRecording().toImage(width, height);
+    try {
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      return byteData?.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
   }
 
   void _scheduleRecoveryAutosave() {

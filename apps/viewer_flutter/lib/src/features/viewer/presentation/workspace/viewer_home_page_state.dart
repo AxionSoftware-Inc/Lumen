@@ -11,6 +11,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
 
   final RenderSceneViewportController _viewportController =
       RenderSceneViewportController();
+  final GlobalKey _projectPreviewBoundaryKey = GlobalKey();
   final WallToolController _wallTool = WallToolController();
   final LevelToolController _levelTool = LevelToolController();
   final OpeningToolController _openingTool = OpeningToolController();
@@ -38,6 +39,11 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   String? _loadError;
   bool _isBusy = false;
   int _sceneLoadGeneration = 0;
+  // Large imports expose a useful structural scene first. The rest of the
+  // semantic envelope stays available from the engine and is requested only
+  // after the opening stage or an explicit interior-details action.
+  bool _stagedProjectLoading = false;
+  bool _interiorDetailsLoaded = false;
   // Monotonic presentation token for the authoritative document snapshot.
   // Deferred reads must never be allowed to commit after an edit, undo or
   // reload has advanced this token.
@@ -51,6 +57,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   Timer? _recoveryAutosaveTimer;
   bool _recoveryWriteInFlight = false;
   bool _showSidePanel = true;
+  AuthoringToolDockSide _authoringToolDockSide = AuthoringToolDockSide.left;
   WorkspaceSidePanelTab _sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
   bool _showDiagnostics = false;
   String? _engineLoadDiagnostic;
@@ -77,6 +84,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   Map<String, RenderScene> get _sheetViewScenes => _viewWorkspace.sheetScenes;
   RenderScene? get _sheetSourceScene => _viewWorkspace.sheetSourceScene;
   bool get _workspaceBusy => _isBusy || _isViewNavigationBusy;
+  bool get _hasDeferredProjectDetails =>
+      _stagedProjectLoading && !_interiorDetailsLoaded;
   double _planViewRangeMeters = 2.0;
 
   RenderSceneProjectionMode _projectionMode = kDefaultPlanProjectionMode;
@@ -477,6 +486,10 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       // working-set guarantee and lets Android's low-memory killer terminate
       // the app before the transactional candidate can be committed.
       final sourceStat = await File(path).stat();
+      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+        sourceBytes: sourceStat.size,
+      );
+      _interiorDetailsLoaded = false;
       final releaseActiveWorkspace =
           sourceStat.type == FileSystemEntityType.file &&
               sourceStat.size >= _nativeFirstIfcThresholdBytes &&
@@ -529,11 +542,19 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       // Semantic hydration is mandatory and independent from the renderer
       // cache. This fixes the old split-brain path where a successful .bimcache
       // prevented Flutter's authoritative scene from ever receiving details.
-      _hydrateSecondaryScene(
-        session: importedSession,
-        generation: generation,
-        sourceLabel: projectName,
-      );
+      if (_stagedProjectLoading) {
+        _scheduleStagedProjectLoading(
+          session: importedSession,
+          generation: generation,
+          sourceLabel: projectName,
+        );
+      } else {
+        _hydrateSecondaryScene(
+          session: importedSession,
+          generation: generation,
+          sourceLabel: projectName,
+        );
+      }
 
       if (runtimeCachePath != null &&
           source.format.supportsNativeRuntimeCache &&

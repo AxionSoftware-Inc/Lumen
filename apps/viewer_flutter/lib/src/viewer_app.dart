@@ -5,10 +5,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'core/application/concurrency/async_serial_queue.dart';
@@ -60,7 +62,9 @@ import 'features/projects/application/start_screen/start_screen_models.dart';
 import 'features/projects/application/start_screen/project_launch_controller.dart';
 import 'features/projects/application/start_screen/project_open_document_picker.dart';
 import 'features/projects/application/start_screen/start_screen_recovery_repository.dart';
+import 'features/projects/application/start_screen/start_screen_project_preview_repository.dart';
 import 'features/projects/application/import/ifc_import_policy.dart';
+import 'features/projects/application/import/large_project_load_policy.dart';
 import 'features/authoring/presentation/tools/level_tool_controller.dart';
 import 'features/authoring/application/geometry/opening_authoring_geometry.dart';
 import 'features/authoring/presentation/tools/opening_tool_controller.dart';
@@ -86,6 +90,7 @@ import 'core/application/engine/viewer_project_session.dart';
 import 'features/viewer/presentation/workspace/workspace_chrome.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_planar.dart';
+import 'features/viewer/presentation/viewport/render_scene_viewport_painter.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 import 'features/viewer/application/viewport/viewer_viewport_scene_policy.dart';

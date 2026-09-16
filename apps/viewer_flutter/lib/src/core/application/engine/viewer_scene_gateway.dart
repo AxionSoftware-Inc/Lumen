@@ -20,4 +20,6 @@ abstract interface class ViewerSceneGateway {
 abstract interface class ViewerPrimarySceneGateway
     implements ViewerSceneGateway {
   Future<RenderSceneLoadResult> currentPrimaryRenderScene();
+
+  Future<RenderSceneLoadResult> currentOpeningsRenderScene();
 }

@@ -139,6 +139,16 @@ typedef _PrimaryRenderSceneDart = int Function(
   int,
   ffi.Pointer<ffi.Pointer<Utf8>>,
 );
+typedef _OpeningsRenderSceneNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Pointer<ffi.Pointer<Utf8>>,
+);
+typedef _OpeningsRenderSceneDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  ffi.Pointer<ffi.Pointer<Utf8>>,
+);
 typedef _SectionRenderSceneNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   TbeVec2,

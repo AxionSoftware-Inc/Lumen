@@ -30,6 +30,8 @@ class ProjectBrowserPanel extends StatelessWidget {
     required this.onCreateSheet,
     required this.onOpenSheet,
     required this.onOpenSchedule,
+    this.showDeferredInteriorAction = false,
+    this.onLoadInterior,
   });
 
   final RenderScene? scene;
@@ -48,6 +50,8 @@ class ProjectBrowserPanel extends StatelessWidget {
   final VoidCallback onCreateSheet;
   final ValueChanged<String> onOpenSheet;
   final ValueChanged<ProjectScheduleKind> onOpenSchedule;
+  final bool showDeferredInteriorAction;
+  final VoidCallback? onLoadInterior;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +154,16 @@ class ProjectBrowserPanel extends StatelessWidget {
                             Text('Categories',
                                 style: theme.textTheme.labelLarge),
                             const SizedBox(height: 6),
+                            if (showDeferredInteriorAction &&
+                                onLoadInterior != null) ...<Widget>[
+                              OutlinedButton.icon(
+                                onPressed: onLoadInterior,
+                                icon: const Icon(Icons.layers_outlined,
+                                    size: 18),
+                                label: const Text('Load interior elements'),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
                             _KindFilterWrap(
                               availableKinds: availableKinds,
                               selectedKinds: visibleKinds,

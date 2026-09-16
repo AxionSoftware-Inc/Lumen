@@ -38,6 +38,14 @@ class SceneViewService {
     return repository.currentRenderScene();
   }
 
+  Future<RenderSceneLoadResult> refreshOpenings() {
+    final repository = _resolver.requireSceneGateway();
+    if (repository is ViewerPrimarySceneGateway) {
+      return repository.currentOpeningsRenderScene();
+    }
+    return repository.currentRenderScene();
+  }
+
   Future<RenderSceneLoadResult> activateLevel(int levelId) =>
       _resolver.requireSceneGateway().setActiveLevel(levelId);
 

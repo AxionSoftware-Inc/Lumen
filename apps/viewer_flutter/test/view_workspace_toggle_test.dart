@@ -6,6 +6,7 @@ import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/workspace/workspace_chrome.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 
 void main() {
   test('workspace seeds plan and canonical 3D navigation tabs together', () {
@@ -66,6 +67,62 @@ void main() {
     expect(find.text('3D'), findsNothing);
     await tester.tap(find.text('2D'));
     expect(requestedMode, RenderSceneProjectionMode.topDown);
+  });
+
+  testWidgets('ViewCube maps top, front and right faces to 3D orbit views',
+      (tester) async {
+    final requestedViews = <ViewportViewCubeView>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ViewportViewCube(
+              camera: const RenderSceneCameraState(
+                center: RenderScenePoint(x: 0, y: 0, z: 0),
+                distance: 10,
+                yawRadians: 0.785,
+                pitchRadians: 0.604,
+                zoomScale: 1,
+              ),
+              onViewChanged: requestedViews.add,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final paint = find
+        .descendant(
+          of: find.byType(ViewportViewCube),
+          matching: find.byType(CustomPaint),
+        )
+        .last;
+    final rect = tester.getRect(paint);
+
+    await tester.tapAt(
+      Offset(rect.left + rect.width * 0.5, rect.top + rect.height * 0.4),
+    );
+    await tester.tapAt(
+      Offset(rect.left + rect.width * 0.38, rect.top + rect.height * 0.66),
+    );
+    await tester.tapAt(
+      Offset(rect.left + rect.width * 0.62, rect.top + rect.height * 0.66),
+    );
+
+    expect(requestedViews.map((view) => view.label), <String>[
+      'Top',
+      'Front',
+      'Right',
+    ]);
+    expect(
+      requestedViews.every(
+        (view) =>
+            view.label == 'Top' ||
+            view.label == 'Front' ||
+            view.label == 'Right',
+      ),
+      isTrue,
+    );
   });
 }
 

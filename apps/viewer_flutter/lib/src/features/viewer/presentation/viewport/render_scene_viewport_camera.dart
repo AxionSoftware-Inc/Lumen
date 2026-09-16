@@ -117,10 +117,13 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
     _nativeCameraSyncSending = false;
   }
 
-  Map<String, Object?> _nativeCameraPayload() {
+  Map<String, Object?> _nativeCameraPayload({
+    bool forceOrbitCamera = false,
+  }) {
     final orbitCenter = _orbitCenter;
     final planCenter = _planCamera.center;
     return <String, Object?>{
+      if (forceOrbitCamera) 'forceOrbitCamera': true,
       'orbitCenter': <String, double>{
         'x': orbitCenter.x,
         'y': orbitCenter.y,

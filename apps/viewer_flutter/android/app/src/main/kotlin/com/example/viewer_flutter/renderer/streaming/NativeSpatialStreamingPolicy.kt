@@ -35,6 +35,8 @@ internal class NativeSpatialStreamingPolicy(
     val index: Int,
     val bounds: SceneBounds,
     val estimatedGpuBytes: Long,
+    val kind: String = "proxy",
+    val visible: Boolean = true,
   )
 
   data class Decision(
@@ -62,6 +64,7 @@ internal class NativeSpatialStreamingPolicy(
     val ranked = ArrayList<RankedChunk>(minOf(chunks.size, config.maxResidentChunks * 4))
     var nearest: RankedChunk? = null
     for (chunk in chunks) {
+      if (!chunk.visible) continue
       val center = center(chunk.bounds)
       val dx = center.x - camera.position.x
       val dy = center.y - camera.position.y
@@ -73,6 +76,7 @@ internal class NativeSpatialStreamingPolicy(
         chunk = chunk,
         distance = distance,
         viewDot = viewDot,
+        kindPriority = kindPriority(chunk.kind),
       )
       if (nearest == null || candidate.distance < nearest!!.distance) nearest = candidate
 
@@ -92,7 +96,8 @@ internal class NativeSpatialStreamingPolicy(
     if (ranked.isEmpty()) nearest?.let(ranked::add)
 
     ranked.sortWith(
-      compareByDescending<RankedChunk> { it.distance <= config.alwaysResidentDistanceMeters }
+      compareBy<RankedChunk> { it.kindPriority }
+        .thenByDescending { it.distance <= config.alwaysResidentDistanceMeters }
         .thenByDescending { it.viewDot }
         .thenBy { it.distance }
         .thenBy { it.chunk.index },
@@ -124,13 +129,18 @@ internal class NativeSpatialStreamingPolicy(
     )
   }
 
-  fun chunksFromCache(chunks: List<NativeBimCacheChunk>): List<Chunk> =
+  fun chunksFromCache(
+    chunks: List<NativeBimCacheChunk>,
+    visibleKinds: Set<String> = emptySet(),
+  ): List<Chunk> =
     chunks.mapIndexed { index, chunk ->
       Chunk(
         index = index,
         bounds = chunk.sourceBounds,
         // Metadata-only estimate: do not touch chunk.positions/indices here.
         estimatedGpuBytes = chunk.estimatedGpuBytes,
+        kind = chunk.kind,
+        visible = visibleKinds.isEmpty() || visibleKinds.contains(chunk.kind),
       )
     }
 
@@ -138,7 +148,16 @@ internal class NativeSpatialStreamingPolicy(
     val chunk: Chunk,
     val distance: Double,
     val viewDot: Double,
+    val kindPriority: Int,
   )
+
+  private fun kindPriority(kind: String): Int = when (kind.trim().lowercase()) {
+    "wall", "floor", "ceiling", "slab", "roof", "column", "beam" -> 0
+    "door", "window" -> 1
+    "room" -> 2
+    "stair" -> 3
+    else -> 4
+  }
 
   private fun center(bounds: SceneBounds): ScenePoint = ScenePoint(
     (bounds.min.x + bounds.max.x) * 0.5,

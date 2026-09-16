@@ -373,11 +373,21 @@ enum _WorkspaceMoreAction {
 
 enum WorkspaceToolTab { model, annotate }
 
-enum AnnotationWorkspaceTool { select, text, dimension, tag, detailLine, symbol }
+enum AuthoringToolDockSide { left, right }
+
+enum AnnotationWorkspaceTool {
+  select,
+  text,
+  dimension,
+  tag,
+  detailLine,
+  symbol
+}
 
 abstract final class WorkspaceToolSelection {
   static WorkspaceToolTab _tab = WorkspaceToolTab.model;
-  static AnnotationWorkspaceTool _annotationTool = AnnotationWorkspaceTool.select;
+  static AnnotationWorkspaceTool _annotationTool =
+      AnnotationWorkspaceTool.select;
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
   static WorkspaceToolTab get tab => _tab;
@@ -401,11 +411,15 @@ class AuthoringToolPalette extends StatefulWidget {
     required this.mode,
     required this.enabled,
     required this.onModeChanged,
+    required this.dockSide,
+    required this.onDockSideChanged,
   });
 
   final RenderSceneInteractionMode mode;
   final bool enabled;
   final ValueChanged<RenderSceneInteractionMode> onModeChanged;
+  final AuthoringToolDockSide dockSide;
+  final ValueChanged<AuthoringToolDockSide> onDockSideChanged;
 
   @override
   State<AuthoringToolPalette> createState() => _AuthoringToolPaletteState();
@@ -413,7 +427,8 @@ class AuthoringToolPalette extends StatefulWidget {
 
 class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
   WorkspaceToolTab _tab = WorkspaceToolSelection.tab;
-  AnnotationWorkspaceTool _annotationTool = WorkspaceToolSelection.annotationTool;
+  AnnotationWorkspaceTool _annotationTool =
+      WorkspaceToolSelection.annotationTool;
 
   void _setTab(WorkspaceToolTab value) {
     if (_tab == value) return;
@@ -438,71 +453,154 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
     setState(() => _annotationTool = value);
   }
 
+  void _moveDockToOtherSide() {
+    widget.onDockSideChanged(
+      widget.dockSide == AuthoringToolDockSide.left
+          ? AuthoringToolDockSide.right
+          : AuthoringToolDockSide.left,
+    );
+  }
+
+  void _handleDockDragEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0.0;
+    if (velocity.abs() < 180) return;
+    if (velocity > 0 && widget.dockSide == AuthoringToolDockSide.left) {
+      widget.onDockSideChanged(AuthoringToolDockSide.right);
+    } else if (velocity < 0 && widget.dockSide == AuthoringToolDockSide.right) {
+      widget.onDockSideChanged(AuthoringToolDockSide.left);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Align(
-      alignment: Alignment.topCenter,
+      alignment: widget.dockSide == AuthoringToolDockSide.left
+          ? Alignment.topLeft
+          : Alignment.topRight,
       child: Padding(
-        padding: const EdgeInsets.only(top: 28),
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
         child: SizedBox(
-          width: 104,
+          width: 176,
           child: Material(
-            elevation: 3,
-            color: theme.colorScheme.surface.withValues(alpha: 0.90),
-            borderRadius: BorderRadius.circular(14),
+            elevation: 2,
+            color: theme.colorScheme.surface.withValues(alpha: 0.97),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.fromLTRB(7, 5, 7, 7),
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
+                    _PaletteDockHeader(
+                      dockSide: widget.dockSide,
+                      onMoveToOtherSide: _moveDockToOtherSide,
+                      onDragEnd: _handleDockDragEnd,
+                    ),
+                    const SizedBox(height: 4),
                     _WorkspaceToolTabSelector(
                       active: _tab,
                       enabled: widget.enabled,
                       onChanged: _setTab,
                     ),
-                    const Divider(height: 16),
+                    const SizedBox(height: 7),
                     if (_tab == WorkspaceToolTab.model) ...<Widget>[
-                      for (final tool in _primaryTools)
-                        _PaletteToolButton(
-                          tool: tool,
-                          selected: widget.mode == tool.mode,
-                          enabled: widget.enabled,
-                          onPressed: () => widget.onModeChanged(tool.mode),
-                        ),
-                      const Divider(height: 20),
-                      PopupMenuButton<RenderSceneInteractionMode>(
-                        tooltip: 'More editing tools',
-                        enabled: widget.enabled,
-                        icon: const Icon(Icons.edit_note_outlined),
-                        onSelected: widget.onModeChanged,
-                        itemBuilder: (context) => <PopupMenuEntry<RenderSceneInteractionMode>>[
-                          for (final tool in _secondaryTools)
-                            CheckedPopupMenuItem<RenderSceneInteractionMode>(
-                              value: tool.mode,
-                              checked: widget.mode == tool.mode,
-                              child: Row(
-                                children: <Widget>[
-                                  Icon(tool.icon, size: 18),
-                                  const SizedBox(width: 10),
-                                  Text(tool.label),
-                                ],
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 2,
+                        runSpacing: 2,
+                        children: <Widget>[
+                          for (final tool in _primaryTools)
+                            SizedBox(
+                              width: 68,
+                              child: _PaletteToolButton(
+                                tool: tool,
+                                selected: widget.mode == tool.mode,
+                                enabled: widget.enabled,
+                                onPressed: () =>
+                                    widget.onModeChanged(tool.mode),
                               ),
                             ),
                         ],
                       ),
-                    ] else ...<Widget>[
-                      for (final tool in _annotationTools)
-                        _AnnotationPaletteToolButton(
-                          tool: tool,
-                          selected: _annotationTool == tool.tool,
+                      const SizedBox(height: 5),
+                      SizedBox(
+                        width: double.infinity,
+                        child: PopupMenuButton<RenderSceneInteractionMode>(
+                          tooltip: 'More model tools',
                           enabled: widget.enabled,
-                          onPressed: () => _setAnnotationTool(tool.tool),
+                          padding: EdgeInsets.zero,
+                          onSelected: widget.onModeChanged,
+                          itemBuilder: (context) =>
+                              <PopupMenuEntry<RenderSceneInteractionMode>>[
+                            for (final tool in _secondaryTools)
+                              CheckedPopupMenuItem<RenderSceneInteractionMode>(
+                                value: tool.mode,
+                                checked: widget.mode == tool.mode,
+                                child: Row(
+                                  children: <Widget>[
+                                    Icon(tool.icon, size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(tool.label),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.more_horiz,
+                                    size: 18,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'More tools',
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
+                      ),
+                    ] else ...<Widget>[
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 2,
+                        runSpacing: 2,
+                        children: <Widget>[
+                          for (final tool in _annotationTools)
+                            SizedBox(
+                              width: 68,
+                              child: _AnnotationPaletteToolButton(
+                                tool: tool,
+                                selected: _annotationTool == tool.tool,
+                                enabled: widget.enabled,
+                                onPressed: () => _setAnnotationTool(tool.tool),
+                              ),
+                            ),
+                        ],
+                      ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
                         child: Text(
                           'View-scoped',
                           textAlign: TextAlign.center,
@@ -523,6 +621,63 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
   }
 }
 
+class _PaletteDockHeader extends StatelessWidget {
+  const _PaletteDockHeader({
+    required this.dockSide,
+    required this.onMoveToOtherSide,
+    required this.onDragEnd,
+  });
+
+  final AuthoringToolDockSide dockSide;
+  final VoidCallback onMoveToOtherSide;
+  final ValueChanged<DragEndDetails> onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final targetSide =
+        dockSide == AuthoringToolDockSide.left ? 'right' : 'left';
+    return SizedBox(
+      height: 28,
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragEnd: onDragEnd,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Icon(
+                    Icons.drag_indicator,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 3),
+                  Text('Tools', style: theme.textTheme.labelMedium),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Move toolbar to $targetSide',
+            onPressed: onMoveToOtherSide,
+            icon: Icon(
+              dockSide == AuthoringToolDockSide.left
+                  ? Icons.chevron_right
+                  : Icons.chevron_left,
+              size: 18,
+            ),
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _WorkspaceToolTabSelector extends StatelessWidget {
   const _WorkspaceToolTabSelector({
     required this.active,
@@ -535,28 +690,40 @@ class _WorkspaceToolTabSelector extends StatelessWidget {
   final ValueChanged<WorkspaceToolTab> onChanged;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-        child: Column(
-          children: <Widget>[
-            _WorkspaceToolTabButton(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: _WorkspaceToolTabButton(
               label: 'Model',
               icon: Icons.view_in_ar_outlined,
               selected: active == WorkspaceToolTab.model,
               enabled: enabled,
               onPressed: () => onChanged(WorkspaceToolTab.model),
             ),
-            const SizedBox(height: 3),
-            _WorkspaceToolTabButton(
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: _WorkspaceToolTabButton(
               label: 'Annotate',
               icon: Icons.draw_outlined,
               selected: active == WorkspaceToolTab.annotate,
               enabled: enabled,
               onPressed: () => onChanged(WorkspaceToolTab.annotate),
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _WorkspaceToolTabButton extends StatelessWidget {
@@ -584,18 +751,19 @@ class _WorkspaceToolTabButton extends StatelessWidget {
           onTap: enabled ? onPressed : null,
           borderRadius: BorderRadius.circular(9),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+            child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Icon(icon, size: 16),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
                 ),
               ],
             ),
@@ -666,7 +834,8 @@ class ViewportControlDeck extends StatelessWidget {
               enabled: hasScene,
               icon: Icon(_displayIcon(displayStyle)),
               onSelected: onDisplayStyleChanged,
-              itemBuilder: (context) => <PopupMenuEntry<RenderSceneDisplayStyle>>[
+              itemBuilder: (context) =>
+                  <PopupMenuEntry<RenderSceneDisplayStyle>>[
                 for (final style in RenderSceneDisplayStyle.values)
                   CheckedPopupMenuItem<RenderSceneDisplayStyle>(
                     value: style,
@@ -677,7 +846,8 @@ class ViewportControlDeck extends StatelessWidget {
             ),
             if (is3D)
               _DeckIconButton(
-                tooltip: shadowsEnabled ? 'Turn shadows off' : 'Turn shadows on',
+                tooltip:
+                    shadowsEnabled ? 'Turn shadows off' : 'Turn shadows on',
                 selected: shadowsEnabled,
                 enabled: hasScene,
                 icon: shadowsEnabled ? Icons.wb_sunny_outlined : Icons.wb_sunny,
@@ -685,7 +855,9 @@ class ViewportControlDeck extends StatelessWidget {
               ),
             if (is3D)
               _DeckIconButton(
-                tooltip: hdriVisible ? 'Hide HDRI background' : 'Show HDRI background',
+                tooltip: hdriVisible
+                    ? 'Hide HDRI background'
+                    : 'Show HDRI background',
                 selected: hdriVisible,
                 enabled: hasScene,
                 icon: hdriVisible ? Icons.landscape : Icons.landscape_outlined,
@@ -693,10 +865,12 @@ class ViewportControlDeck extends StatelessWidget {
               ),
             if (is3D)
               _DeckIconButton(
-                tooltip: orbitStyle == RenderSceneOrbitProjectionStyle.perspective
-                    ? 'Perspective projection'
-                    : 'Orthographic projection',
-                selected: orbitStyle == RenderSceneOrbitProjectionStyle.orthographic,
+                tooltip:
+                    orbitStyle == RenderSceneOrbitProjectionStyle.perspective
+                        ? 'Perspective projection'
+                        : 'Orthographic projection',
+                selected:
+                    orbitStyle == RenderSceneOrbitProjectionStyle.orthographic,
                 enabled: hasScene,
                 icon: orbitStyle == RenderSceneOrbitProjectionStyle.perspective
                     ? Icons.threed_rotation
@@ -709,7 +883,8 @@ class ViewportControlDeck extends StatelessWidget {
               ),
             if (is3D)
               _DeckIconButton(
-                tooltip: hasSectionBox ? '3D Section Box active' : '3D Section Box',
+                tooltip:
+                    hasSectionBox ? '3D Section Box active' : '3D Section Box',
                 selected: hasSectionBox,
                 enabled: hasScene,
                 icon: Icons.crop_free_outlined,
@@ -902,32 +1077,52 @@ class _AnnotationTool {
 }
 
 const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
-  _AuthoringTool(RenderSceneInteractionMode.select, Icons.ads_click_outlined, 'Select'),
-  _AuthoringTool(RenderSceneInteractionMode.addWall, Icons.architecture_outlined, 'Wall'),
-  _AuthoringTool(RenderSceneInteractionMode.addDoor, Icons.door_front_door_outlined, 'Door'),
-  _AuthoringTool(RenderSceneInteractionMode.addWindow, Icons.window_outlined, 'Window'),
-  _AuthoringTool(RenderSceneInteractionMode.addRoom, Icons.meeting_room_outlined, 'Room'),
-  _AuthoringTool(RenderSceneInteractionMode.addFloor, Icons.layers_outlined, 'Floor'),
-  _AuthoringTool(RenderSceneInteractionMode.addCeiling, Icons.space_dashboard_outlined, 'Ceiling'),
-  _AuthoringTool(RenderSceneInteractionMode.addRoof, Icons.roofing_outlined, 'Roof'),
-  _AuthoringTool(RenderSceneInteractionMode.addStair, Icons.stairs_outlined, 'Stair'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.select, Icons.ads_click_outlined, 'Select'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.addWall, Icons.architecture_outlined, 'Wall'),
+  _AuthoringTool(RenderSceneInteractionMode.addDoor,
+      Icons.door_front_door_outlined, 'Door'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.addWindow, Icons.window_outlined, 'Window'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.addRoom, Icons.meeting_room_outlined, 'Room'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.addFloor, Icons.layers_outlined, 'Floor'),
+  _AuthoringTool(RenderSceneInteractionMode.addCeiling,
+      Icons.space_dashboard_outlined, 'Ceiling'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.addRoof, Icons.roofing_outlined, 'Roof'),
+  _AuthoringTool(
+      RenderSceneInteractionMode.addStair, Icons.stairs_outlined, 'Stair'),
 ];
 
 const List<_AuthoringTool> _secondaryTools = <_AuthoringTool>[
-  _AuthoringTool(RenderSceneInteractionMode.addLevel, Icons.add_chart_outlined, 'Add level'),
-  _AuthoringTool(RenderSceneInteractionMode.moveLevel, Icons.height_outlined, 'Move level'),
-  _AuthoringTool(RenderSceneInteractionMode.moveWall, Icons.open_with_outlined, 'Move wall'),
-  _AuthoringTool(RenderSceneInteractionMode.moveOpening, Icons.compare_arrows_outlined, 'Move opening'),
-  _AuthoringTool(RenderSceneInteractionMode.trimExtend, Icons.call_merge_outlined, 'Trim / Extend'),
+  _AuthoringTool(RenderSceneInteractionMode.addLevel, Icons.add_chart_outlined,
+      'Add level'),
+  _AuthoringTool(RenderSceneInteractionMode.moveLevel, Icons.height_outlined,
+      'Move level'),
+  _AuthoringTool(RenderSceneInteractionMode.moveWall, Icons.open_with_outlined,
+      'Move wall'),
+  _AuthoringTool(RenderSceneInteractionMode.moveOpening,
+      Icons.compare_arrows_outlined, 'Move opening'),
+  _AuthoringTool(RenderSceneInteractionMode.trimExtend,
+      Icons.call_merge_outlined, 'Trim / Extend'),
 ];
 
 const List<_AnnotationTool> _annotationTools = <_AnnotationTool>[
-  _AnnotationTool(AnnotationWorkspaceTool.select, Icons.ads_click_outlined, 'Select', 'Select and edit a persistent annotation in this view'),
-  _AnnotationTool(AnnotationWorkspaceTool.text, Icons.text_fields, 'Text', 'Place a view-scoped text note'),
-  _AnnotationTool(AnnotationWorkspaceTool.dimension, Icons.straighten_outlined, 'Dim', 'Create a persistent linear/aligned dimension'),
-  _AnnotationTool(AnnotationWorkspaceTool.tag, Icons.sell_outlined, 'Tag', 'Tag a BIM element without copying its data'),
-  _AnnotationTool(AnnotationWorkspaceTool.detailLine, Icons.timeline_outlined, 'Detail', 'Draw view-only detail linework'),
-  _AnnotationTool(AnnotationWorkspaceTool.symbol, Icons.category_outlined, 'Symbol', 'Place a shared annotation/detail symbol'),
+  _AnnotationTool(AnnotationWorkspaceTool.select, Icons.ads_click_outlined,
+      'Select', 'Select and edit a persistent annotation in this view'),
+  _AnnotationTool(AnnotationWorkspaceTool.text, Icons.text_fields, 'Text',
+      'Place a view-scoped text note'),
+  _AnnotationTool(AnnotationWorkspaceTool.dimension, Icons.straighten_outlined,
+      'Dim', 'Create a persistent linear/aligned dimension'),
+  _AnnotationTool(AnnotationWorkspaceTool.tag, Icons.sell_outlined, 'Tag',
+      'Tag a BIM element without copying its data'),
+  _AnnotationTool(AnnotationWorkspaceTool.detailLine, Icons.timeline_outlined,
+      'Detail', 'Draw view-only detail linework'),
+  _AnnotationTool(AnnotationWorkspaceTool.symbol, Icons.category_outlined,
+      'Symbol', 'Place a shared annotation/detail symbol'),
 ];
 
 IconData _displayIcon(RenderSceneDisplayStyle style) => switch (style) {

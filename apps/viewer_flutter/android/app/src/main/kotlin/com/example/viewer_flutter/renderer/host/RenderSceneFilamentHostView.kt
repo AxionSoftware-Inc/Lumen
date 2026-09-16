@@ -1492,6 +1492,10 @@ internal class RenderSceneFilamentHostView(
   /// Camera state is owned by Flutter so Filament and fallback receive the
   /// same tablet interaction policy. Coordinates are converted once here.
   fun setCamera(payload: Map<*, *>?) {
+    val forceOrbitCamera = payload?.get("forceOrbitCamera") == true
+    if (forceOrbitCamera && projectionMode == "isometric") {
+      nativeOrbitCameraActive = false
+    }
     val orbitCenterPayload = parsePoint(payload?.get("orbitCenter"))
     val planCenterPayload = parsePoint(payload?.get("planCenter"))
     if (isPlanarProjection() && planCenterPayload != null) {
@@ -1511,21 +1515,25 @@ internal class RenderSceneFilamentHostView(
         }
       }
     } else if (orbitCenterPayload != null &&
-      !(projectionMode == "isometric" && nativeOrbitCameraActive)
+      !(projectionMode == "isometric" && nativeOrbitCameraActive && !forceOrbitCamera)
     ) {
       orbitCenter = toFilamentPoint(orbitCenterPayload)
     }
     // Flutter and Filament now use the same orbit yaw convention.  Do not
     // mirror it here: doing so made a horizontal drag rotate the model in the
     // opposite direction in the native 3D viewport.
-    if (projectionMode == "isometric" && !nativeOrbitCameraActive) {
+    if (projectionMode == "isometric" &&
+      (!nativeOrbitCameraActive || forceOrbitCamera)
+    ) {
       orbitYawRadians = toDouble(payload?.get("orbitYawRadians"))
         ?: orbitYawRadians
       orbitPitchRadians = toDouble(payload?.get("orbitPitchRadians")) ?: orbitPitchRadians
     }
     val distance = toDouble(payload?.get("orbitDistance"))
     val zoom = toDouble(payload?.get("orbitZoomScale"))
-    if (distance != null && !isPlanarProjection() && !nativeOrbitCameraActive) {
+    if (distance != null && !isPlanarProjection() &&
+      (!nativeOrbitCameraActive || forceOrbitCamera)
+    ) {
       orbitDistance = (distance / (zoom ?: 1.0)).coerceIn(minimumOrbitDistance(), 250.0)
     }
     configureCameraProjection()
@@ -1801,6 +1809,7 @@ internal class RenderSceneFilamentHostView(
         "edgeAttached=${edgeBatches.count { it.attached }} " +
         "cache=${nativeBimCache != null}",
     )
+    refreshNativeCacheVisibility()
     syncVisibility()
     updateStatus()
     invalidate()
@@ -2626,7 +2635,7 @@ internal class RenderSceneFilamentHostView(
     val revision = nativeCacheUploadRevision
     val initialDecision = nativeSpatialStreamingPolicy.decide(
       camera = nativeCacheStreamingCamera(),
-      chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks),
+      chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks, visibleKinds),
       currentResident = nativeCacheResidentChunks,
     )
     nativeCacheTargetResidentBytes = initialDecision.targetResidentBytes
@@ -2776,7 +2785,7 @@ internal class RenderSceneFilamentHostView(
 
       val decision = nativeSpatialStreamingPolicy.decide(
         camera = nativeCacheStreamingCamera(),
-        chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks),
+        chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks, visibleKinds),
         currentResident = nativeCacheResidentChunks,
       )
       nativeCacheTargetResidentBytes = decision.targetResidentBytes
@@ -2810,6 +2819,49 @@ internal class RenderSceneFilamentHostView(
         requestRender(250L)
       }
     }, NATIVE_CACHE_REPRIORITIZE_DELAY_MS)
+  }
+
+  /**
+   * Category visibility is also a native residency boundary. Hidden interior
+   * chunks must not consume GPU memory just because the cache manifest is
+   * already open; making a category visible queues only its camera-relevant
+   * chunks again through the same bounded streaming policy.
+   */
+  private fun refreshNativeCacheVisibility() {
+    val cache = nativeBimCache ?: return
+    val currentEngine = engine ?: return
+    val currentScene = scene ?: return
+    val fallbackMaterial = material ?: return
+    nativeCacheUploadRevision += 1L
+    nativeCacheUploadPosted = false
+    nativeCachePendingChunks.clear()
+
+    val decision = nativeSpatialStreamingPolicy.decide(
+      camera = nativeCacheStreamingCamera(),
+      chunks = nativeSpatialStreamingPolicy.chunksFromCache(cache.chunks, visibleKinds),
+      currentResident = nativeCacheResidentChunks,
+    )
+    decision.evict.forEach { index ->
+      destroyNativeBimCacheChunk(currentEngine, currentScene, cache, index)
+    }
+    decision.loadOrder.forEach(nativeCachePendingChunks::addLast)
+    nativeCacheTargetResidentBytes = decision.targetResidentBytes
+    nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
+    val revision = nativeCacheUploadRevision
+    if (nativeCachePendingChunks.isNotEmpty()) {
+      uploadNativeBimCacheChunks(
+        engine = currentEngine,
+        scene = currentScene,
+        cache = cache,
+        fallbackMaterial = fallbackMaterial,
+        revision = revision,
+        maxChunks = NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS,
+      )
+    } else {
+      updateMetrics()
+      renderDirty = true
+      requestRender(250L)
+    }
   }
 
   /**

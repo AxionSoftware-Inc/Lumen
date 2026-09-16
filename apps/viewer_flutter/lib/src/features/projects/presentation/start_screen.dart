@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../../core/presentation/design_system/arvela_brand.dart';
 import '../application/start_screen/start_screen_models.dart';
+import '../application/start_screen/start_screen_project_preview_repository.dart';
 import '../application/templates/start_screen_template_preferences.dart';
 import '../application/templates/start_screen_template_preferences_repository.dart';
 
@@ -18,6 +20,7 @@ class StartScreen extends StatefulWidget {
     required this.onSelectTemplate,
     required this.onSettings,
     required this.templatePreferencesRepository,
+    required this.projectPreviewRepository,
     this.recoveryEntry,
     this.onRecover,
     this.onDismissRecovery,
@@ -31,6 +34,7 @@ class StartScreen extends StatefulWidget {
   final ValueChanged<ProjectTemplate> onSelectTemplate;
   final VoidCallback onSettings;
   final StartScreenTemplatePreferencesRepository templatePreferencesRepository;
+  final StartScreenProjectPreviewRepository projectPreviewRepository;
   final ProjectRecoverySummary? recoveryEntry;
   final VoidCallback? onRecover;
   final VoidCallback? onDismissRecovery;
@@ -44,16 +48,24 @@ class StartScreen extends StatefulWidget {
 class _StartScreenState extends State<StartScreen> {
   StartScreenTemplatePreferences _preferences =
       const StartScreenTemplatePreferences();
+  Map<String, StartScreenProjectPreview> _projectPreviews =
+      <String, StartScreenProjectPreview>{};
 
   @override
   void initState() {
     super.initState();
     unawaited(_loadTemplatePreferences());
+    unawaited(_loadProjectPreviews());
   }
 
   Future<void> _loadTemplatePreferences() async {
     final preferences = await widget.templatePreferencesRepository.load();
     if (mounted) setState(() => _preferences = preferences);
+  }
+
+  Future<void> _loadProjectPreviews() async {
+    final previews = await widget.projectPreviewRepository.load();
+    if (mounted) setState(() => _projectPreviews = previews);
   }
 
   Future<void> _saveTemplatePreferences(
@@ -282,6 +294,8 @@ class _StartScreenState extends State<StartScreen> {
                                   template: definition.template,
                                   title: _titleFor(definition),
                                   icon: definition.icon,
+                                  projectPreview: _projectPreviews[
+                                      definition.template.name],
                                   onPressed: widget.busy
                                       ? null
                                       : () => widget.onSelectTemplate(
@@ -681,6 +695,7 @@ class _TemplateCard extends StatelessWidget {
     required this.template,
     required this.title,
     required this.icon,
+    this.projectPreview,
     required this.onPressed,
     this.onLongPress,
   });
@@ -688,6 +703,7 @@ class _TemplateCard extends StatelessWidget {
   final ProjectTemplate template;
   final String title;
   final IconData icon;
+  final StartScreenProjectPreview? projectPreview;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
 
@@ -704,6 +720,7 @@ class _TemplateCard extends StatelessWidget {
         primary: colors.primary,
         secondary: colors.tertiary,
         surface: colors.surfaceContainerHighest,
+        projectPreview: projectPreview,
       ),
     );
   }
@@ -715,15 +732,59 @@ class _TemplatePreview extends StatelessWidget {
     required this.primary,
     required this.secondary,
     required this.surface,
+    this.projectPreview,
   });
 
   final ProjectTemplate template;
   final Color primary;
   final Color secondary;
   final Color surface;
+  final StartScreenProjectPreview? projectPreview;
 
   @override
   Widget build(BuildContext context) {
+    final savedPreview = projectPreview;
+    if (savedPreview != null && savedPreview.imageBytes.isNotEmpty) {
+      return Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Image.memory(
+            Uint8List.fromList(savedPreview.imageBytes),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
+            errorBuilder: (context, error, stackTrace) => _fallbackPreview(),
+          ),
+          Positioned(
+            left: 9,
+            bottom: 8,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                child: Text(
+                  'Last view · ${savedPreview.viewLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return _fallbackPreview();
+  }
+
+  Widget _fallbackPreview() {
     return CustomPaint(
       painter: _TemplatePreviewPainter(
         template: template,

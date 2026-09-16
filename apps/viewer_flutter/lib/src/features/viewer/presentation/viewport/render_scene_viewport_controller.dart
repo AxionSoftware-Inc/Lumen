@@ -536,6 +536,32 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   @override
+  Future<void> setOrbitOrientation({
+    required double yawRadians,
+    required double pitchRadians,
+  }) async {
+    if (_projectionMode != RenderSceneProjectionMode.isometric) {
+      await setProjectionMode(RenderSceneProjectionMode.isometric);
+    }
+
+    _orbitYawRadians = yawRadians;
+    _orbitPitchRadians = pitchRadians.clamp(
+      -math.pi / 2.0 + 0.12,
+      math.pi / 2.0 - 0.12,
+    );
+    notifyListeners();
+    // ViewCube selections are discrete navigation actions. Send this camera
+    // immediately instead of waiting for the next frame's coalesced gesture
+    // sync, so the native 3D model follows the cube without a stale frame.
+    await _runNativeBridgeBatch<void>(
+      () => _invokeNow(
+        'setCamera',
+        _nativeCameraPayload(forceOrbitCamera: true),
+      ),
+    );
+  }
+
+  @override
   Future<void> setOrbitProjectionStyle(
     RenderSceneOrbitProjectionStyle style,
   ) async {

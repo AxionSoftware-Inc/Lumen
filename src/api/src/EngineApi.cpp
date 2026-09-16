@@ -1299,8 +1299,27 @@ enum class RenderSceneDetail {
 // already visible. The source Document is never changed by this filter.
 enum class RenderSceneStage {
     Primary,
+    Openings,
     Full,
 };
+
+bool render_scene_stage_includes_kind(RenderSceneStage stage, ApiElementKind kind) {
+    if (stage == RenderSceneStage::Full) return true;
+    if (kind == ApiElementKind::Wall ||
+        kind == ApiElementKind::Slab ||
+        kind == ApiElementKind::FloorSystem ||
+        kind == ApiElementKind::CeilingSystem ||
+        kind == ApiElementKind::Roof ||
+        kind == ApiElementKind::Column ||
+        kind == ApiElementKind::Beam) {
+        return true;
+    }
+    if (stage == RenderSceneStage::Openings &&
+        (kind == ApiElementKind::Door || kind == ApiElementKind::Window)) {
+        return true;
+    }
+    return false;
+}
 
 bool has_exact_ifc_geometry(const Element& element) {
     const auto found = element.metadata().find("ifc_exact_geometry");
@@ -2403,11 +2422,7 @@ RenderSceneDTO build_render_scene(
                 return;
             }
         }
-        if (stage == RenderSceneStage::Primary &&
-            (object.kind == ApiElementKind::Door ||
-             object.kind == ApiElementKind::Window ||
-             object.kind == ApiElementKind::Room ||
-             object.kind == ApiElementKind::Proxy)) {
+        if (!render_scene_stage_includes_kind(stage, object.kind)) {
             return;
         }
         if (const auto* source = document.find_ptr(object.element_id.value); source != nullptr) {
@@ -2685,6 +2700,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* room = element.room(); room != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Room)) continue;
             const auto& polygon = room->interior_boundary_polygon.empty()
                 ? room->centerline_boundary_polygon
                 : room->interior_boundary_polygon;
@@ -2717,6 +2733,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* slab = element.slab(); slab != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Slab)) continue;
             const auto elevation = level_elevation(elevations, slab->level_id, 0.0) + slab->elevation_offset_meters;
             const auto* assembly = slab->assembly_id == 0
                 ? nullptr
@@ -2740,6 +2757,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* roof = element.roof(); roof != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Roof)) continue;
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Roof,
@@ -2766,6 +2784,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* column = element.column(); column != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Column)) continue;
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Column,
@@ -2785,6 +2804,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* beam = element.beam(); beam != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Beam)) continue;
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Beam,
@@ -2796,6 +2816,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* stair = element.stair(); stair != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Stair)) continue;
             std::string path_points;
             for (std::size_t point_index = 0; point_index < stair->path_points.size(); ++point_index) {
                 if (point_index != 0) path_points += ';';
@@ -2829,6 +2850,7 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* proxy = element.proxy(); proxy != nullptr) {
+            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Proxy)) continue;
             if (is_runtime_hidden_ifc_proxy(element, detail)) continue;
             const auto elevation = level_elevation(elevations, proxy->level_id, 0.0);
             // Small exact IFC detail stays visually faithful. The interactive
@@ -2872,6 +2894,7 @@ RenderSceneDTO build_render_scene(
     }
 
     for (const auto& [system_id, system] : document.floor_systems()) {
+        if (!render_scene_stage_includes_kind(stage, ApiElementKind::FloorSystem)) continue;
         const auto elevation = level_elevation(elevations, system.level_id, 0.0);
         const auto* assembly = system.assembly_id == 0
             ? nullptr
@@ -2893,6 +2916,7 @@ RenderSceneDTO build_render_scene(
     }
 
     for (const auto& [system_id, system] : document.ceiling_systems()) {
+        if (!render_scene_stage_includes_kind(stage, ApiElementKind::CeilingSystem)) continue;
         const auto elevation = level_elevation(elevations, system.level_id, 0.0) + system.height_offset_meters;
         auto mesh = make_flat_polygon_mesh(system.boundary_polygon, elevation, 0.02);
         append_object(make_object_dto(
@@ -4571,6 +4595,45 @@ ApiResult<std::string> EngineSession::get_render_scene_json_primary(
             &visible_levels,
             RenderSceneDetail::Interactive,
             RenderSceneStage::Primary)));
+    } catch (const std::exception& error) {
+        return error_result<std::string>(status_from_exception(error), error.what());
+    }
+}
+
+ApiResult<std::string> EngineSession::get_render_scene_json_openings(
+    std::uint64_t active_level_id
+) const {
+    try {
+        auto recompute = recompute_impl(*impl_, ComputeMode::InteractivePreview);
+        if (!recompute.ok()) {
+            return error_result<std::string>(recompute.status, recompute.message);
+        }
+        const auto& document = impl_->document();
+        std::vector<std::pair<double, ElementId>> levels;
+        for (const auto& element : document.elements()) {
+            if (const auto* level = element.level(); level != nullptr) {
+                levels.emplace_back(level->elevation_meters, element.id());
+            }
+        }
+        std::sort(levels.begin(), levels.end());
+        const auto active = std::find_if(levels.begin(), levels.end(), [active_level_id](const auto& entry) {
+            return entry.second == active_level_id;
+        });
+        if (active == levels.end()) {
+            return error_result<std::string>(ApiStatus::NotFound, "active render level does not exist");
+        }
+        const auto active_index = static_cast<int>(std::distance(levels.begin(), active));
+        std::set<ElementId> visible_levels;
+        for (auto index = std::max(0, active_index - 1);
+             index <= std::min(static_cast<int>(levels.size()) - 1, active_index + 1);
+             ++index) {
+            visible_levels.insert(levels[static_cast<std::size_t>(index)].second);
+        }
+        return success_result(render_scene_to_json(build_render_scene(
+            document,
+            &visible_levels,
+            RenderSceneDetail::Interactive,
+            RenderSceneStage::Openings)));
     } catch (const std::exception& error) {
         return error_result<std::string>(status_from_exception(error), error.what());
     }
