@@ -11,11 +11,21 @@ final class StartScreenProjectPreview {
     required this.imageBytes,
     required this.viewLabel,
     required this.capturedAt,
+    this.viewId,
+    this.viewKind,
+    this.viewLevelId,
+    this.viewProjectionMode,
   });
 
   final List<int> imageBytes;
   final String viewLabel;
   final DateTime capturedAt;
+  // The last active view is stored beside the optional bitmap so project
+  // entry can restore one view instead of recreating every default tab.
+  final String? viewId;
+  final String? viewKind;
+  final int? viewLevelId;
+  final String? viewProjectionMode;
 }
 
 /// Persistence boundary for the visual previews used by the start screen.

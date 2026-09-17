@@ -84,7 +84,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           !_isScheduleWorkspace,
       dockSide: _authoringToolDockSide,
       onModeChanged: _setInteractionMode,
-      onDockSideChanged: _setAuthoringToolDockSide,
     );
   }
 
@@ -589,6 +588,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               activeView: activeTab,
               interactionMode: _interactionMode,
               onViewCubeChanged: _setViewCubeView,
+              onViewCubeOrbitChanged: _previewViewCubeOrbit,
               onSceneTap: _handleSceneTap,
               onSceneDragStart: _handleSceneDragStart,
               onSceneDragUpdate: _handleSceneDragUpdate,

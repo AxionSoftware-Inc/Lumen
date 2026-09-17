@@ -24,32 +24,90 @@ class ViewWorkspaceStore {
   String? _activeTabId;
   RenderScene? _sheetSourceScene;
 
-  void resetForScene(RenderScene scene) {
+  /// Starts a scene with one view. A project may still open more views from
+  /// Project Browser, but project entry should not create a plan and 3D tab
+  /// pair that the user did not request.
+  void resetForScene(RenderScene scene, {OpenedViewTab? preferredView}) {
     final firstLevel = scene.levels.isEmpty ? null : scene.levels.first;
     final planId = firstLevel == null ? null : floorPlanId(firstLevel.levelId);
-    _tabs
-      ..clear()
-      ..addAll(<OpenedViewTab>[
-        if (firstLevel != null)
-          OpenedViewTab(
+    final fallback = firstLevel == null
+        ? OpenedViewTab(
+            id: threeDViewId,
+            label: '3D View',
+            kind: OpenedViewKind.threeD,
+            projectionMode: RenderSceneProjectionMode.isometric,
+          )
+        : OpenedViewTab(
             id: planId!,
             label: '${firstLevel.name} plan',
             kind: OpenedViewKind.floorPlan,
             projectionMode: RenderSceneProjectionMode.topDown,
             levelId: firstLevel.levelId,
-          ),
-        OpenedViewTab(
+          );
+    final initialView = _viewForScene(scene, preferredView) ?? fallback;
+    _tabs
+      ..clear()
+      ..add(initialView);
+    _savedPresentations.clear();
+    _sheetSourceScene = null;
+    _sheetScenes.clear();
+    _activeTabId = initialView.id;
+    _notifyActiveViewChanged();
+  }
+
+  OpenedViewTab? _viewForScene(
+    RenderScene scene,
+    OpenedViewTab? preferredView,
+  ) {
+    if (preferredView == null) return null;
+    switch (preferredView.kind) {
+      case OpenedViewKind.threeD:
+        return OpenedViewTab(
           id: threeDViewId,
           label: '3D View',
           kind: OpenedViewKind.threeD,
           projectionMode: RenderSceneProjectionMode.isometric,
-        ),
-      ]);
-    _savedPresentations.clear();
-    _sheetSourceScene = null;
-    _sheetScenes.clear();
-    _activeTabId = planId ?? threeDViewId;
-    _notifyActiveViewChanged();
+          displayStyle: preferredView.displayStyle,
+          shadowsEnabled: preferredView.shadowsEnabled,
+          orbitProjectionStyle: preferredView.orbitProjectionStyle,
+        );
+      case OpenedViewKind.floorPlan:
+        final levelId = preferredView.levelId;
+        final level = levelId == null ? null : scene.levelById(levelId);
+        if (level == null) return null;
+        return OpenedViewTab(
+          id: floorPlanId(level.levelId),
+          label: '${level.name} plan',
+          kind: OpenedViewKind.floorPlan,
+          projectionMode: RenderSceneProjectionMode.topDown,
+          levelId: level.levelId,
+          displayStyle: preferredView.displayStyle,
+          shadowsEnabled: preferredView.shadowsEnabled,
+          orbitProjectionStyle: preferredView.orbitProjectionStyle,
+        );
+      case OpenedViewKind.elevation:
+        final projection = preferredView.projectionMode;
+        if (projection == null ||
+            projection == RenderSceneProjectionMode.topDown ||
+            projection == RenderSceneProjectionMode.isometric) {
+          return null;
+        }
+        return OpenedViewTab(
+          id: preferredView.id,
+          label: preferredView.label,
+          kind: OpenedViewKind.elevation,
+          projectionMode: projection,
+          displayStyle: preferredView.displayStyle,
+          shadowsEnabled: preferredView.shadowsEnabled,
+          orbitProjectionStyle: preferredView.orbitProjectionStyle,
+        );
+      case OpenedViewKind.section:
+      case OpenedViewKind.sheet:
+      case OpenedViewKind.schedule:
+        // These views need project-owned descriptors/records and cannot be
+        // reconstructed from a lightweight start-screen preference alone.
+        return null;
+    }
   }
 
   static const String threeDViewId = 'view-3d-default';

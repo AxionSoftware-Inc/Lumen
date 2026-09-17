@@ -53,6 +53,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   bool _nativeCameraSyncPending = false;
   bool _nativeCameraSyncSending = false;
   bool _cameraNotificationScheduled = false;
+  final ValueNotifier<int> _cameraChanges = ValueNotifier<int>(0);
   bool _draftNotificationScheduled = false;
   bool _objectMoveBridgeScheduled = false;
   bool _objectMoveBridgePending = false;
@@ -79,7 +80,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   RenderSceneProjectionMode _projectionMode = kDefaultPlanProjectionMode;
   RenderSceneOrbitProjectionStyle _orbitProjectionStyle =
-      RenderSceneOrbitProjectionStyle.orthographic;
+      RenderSceneOrbitProjectionStyle.perspective;
   RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.solid;
   RenderSceneViewportTheme _viewportTheme = RenderSceneViewportTheme.light;
   bool _shadowsEnabled = false;
@@ -188,6 +189,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         pitchRadians: _orbitPitchRadians,
         zoomScale: _orbitZoomScale,
       );
+
+  /// Lightweight camera-only invalidation for overlays that must follow the
+  /// native Filament camera without rebuilding the entire viewport tree.
+  ValueListenable<int> get cameraChanges => _cameraChanges;
 
   @override
   RenderScenePoint? get draftWallStart => _draftWallStart;
@@ -635,6 +640,42 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     );
   }
 
+  /// Applies one live ViewCube drag sample without entering the serialized
+  /// discrete-navigation queue. Android's native viewport receives the
+  /// newest value once per Flutter frame; the fallback renderer gets a
+  /// coalesced notification as well. This is the same camera state used by
+  /// the viewport orbit, so the cube is only a second control surface.
+  void previewOrbitOrientation({
+    required double yawRadians,
+    required double pitchRadians,
+  }) {
+    if (_disposed) return;
+    final projectionChanged =
+        _projectionMode != RenderSceneProjectionMode.isometric;
+    if (projectionChanged) {
+      _projectionMode = RenderSceneProjectionMode.isometric;
+    }
+    _orbitYawRadians = yawRadians;
+    _orbitPitchRadians = pitchRadians.clamp(
+      -math.pi / 2.0 + 0.12,
+      math.pi / 2.0 - 0.12,
+    );
+
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        _backend == RenderSceneViewportBackend.native) {
+      // Native Filament already owns the live scene. Only the ViewCube needs
+      // a lightweight Flutter invalidation; rebuilding the whole viewport
+      // for every pointer sample would reintroduce orbit hitching.
+      _cameraChanges.value++;
+    } else {
+      _scheduleCameraNotification();
+    }
+    if (projectionChanged) {
+      notifyListeners();
+    }
+    _scheduleNativeCameraSync();
+  }
+
   @override
   Future<void> setOrbitProjectionStyle(
     RenderSceneOrbitProjectionStyle style,
@@ -1001,11 +1042,22 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectedElementIds = normalized;
     _activeElementId = resolvedActive;
     _selectedLevelId = null;
+    _updateOrbitCenterForSelection(normalized);
     notifyListeners();
     await _invokeLatest('setSelection', <String, Object?>{
       'ids': normalized.toList(),
       'activeId': resolvedActive,
     });
+    if (_projectionMode == RenderSceneProjectionMode.isometric) {
+      // Selection can originate from the Inspector or Project Browser, where
+      // no native pointer-down made the Android camera authoritative. Send the
+      // new pivot explicitly so both native and fallback cameras orbit the
+      // same selected object.
+      await _invokeLatest(
+        'setCamera',
+        _nativeCameraPayload(forceOrbitCamera: true),
+      );
+    }
     setSelectionRectangle(null);
   }
 
@@ -1020,6 +1072,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectedElementIds = <String>{};
     _activeElementId = null;
     _highlightedElementId = null;
+    if (levelId == null) {
+      _updateOrbitCenterForSelection(const <String>{});
+    }
     notifyListeners();
     await _invokeLatest('setSelection', <String, Object?>{
       'ids': const <String>[],
@@ -1031,6 +1086,30 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     // local null value makes [highlightElement] a no-op.
     if (nativeHighlightMustClear) {
       await _invokeLatest('highlightElement', null);
+    }
+  }
+
+  /// Makes 3D orbit selection-aware without changing the active plan/elevation
+  /// camera. A multi-selection orbits the centre of its combined bounds; an
+  /// empty selection returns to the fitted world centre.
+  void _updateOrbitCenterForSelection(Set<String> elementIds) {
+    if (_projectionMode != RenderSceneProjectionMode.isometric) return;
+    final scene = _scene;
+    if (elementIds.isEmpty) {
+      _orbitCenter = scene?.bounds.center ?? _sceneBounds.center;
+      return;
+    }
+    if (scene == null) return;
+    final selectedBounds = <RenderSceneBounds>[];
+    for (final id in elementIds) {
+      final elementId = int.tryParse(id);
+      final object = scene.objectById(elementId);
+      if (object != null && object.bounds.isFinite) {
+        selectedBounds.add(object.bounds);
+      }
+    }
+    if (selectedBounds.isNotEmpty) {
+      _orbitCenter = RenderSceneBounds.union(selectedBounds).center;
     }
   }
 
@@ -1085,6 +1164,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectionRectangleBridgeScheduled = false;
     _selectionRectangleBridgePending = false;
     _nativeCameraSyncPending = false;
+    _cameraChanges.dispose();
     super.dispose();
   }
 

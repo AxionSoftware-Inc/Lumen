@@ -249,6 +249,19 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     });
   }
 
+  String? _projectPreviewKey(
+    ProjectLaunchState launch, {
+    WorkspaceTemplate? template,
+  }) {
+    if (template != null) return template.name;
+    final path = launch.projectPath?.trim();
+    if (path != null && path.isNotEmpty) return 'project-path:$path';
+    final name = launch.projectName?.trim();
+    if (name != null && name.isNotEmpty) return 'project-name:$name';
+    if (launch.createBlank) return 'project:blank';
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final launch = _launch.state;
@@ -268,7 +281,7 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         initialProjectName: launch.projectName,
         initialProjectPath: launch.projectPath,
         projectPreviewRepository: widget.dependencies.projectPreviews,
-        projectPreviewKey: template?.name,
+        projectPreviewKey: _projectPreviewKey(launch, template: template),
         viewportTheme: widget.viewportTheme.renderSceneTheme,
         onReturnToStart: _returnToStart,
       );

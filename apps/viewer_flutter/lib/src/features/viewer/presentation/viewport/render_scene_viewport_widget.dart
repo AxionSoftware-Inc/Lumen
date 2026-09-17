@@ -39,6 +39,7 @@ class RenderSceneViewport extends StatefulWidget {
     this.activeView,
     this.interactionMode = RenderSceneInteractionMode.select,
     this.onViewCubeChanged,
+    this.onViewCubeOrbitChanged,
     this.onSceneTap,
     this.onSceneDragStart,
     this.onSceneDragUpdate,
@@ -63,6 +64,7 @@ class RenderSceneViewport extends StatefulWidget {
   final OpenedViewTab? activeView;
   final RenderSceneInteractionMode interactionMode;
   final ValueChanged<ViewportViewCubeView>? onViewCubeChanged;
+  final ValueChanged<ViewportViewCubeView>? onViewCubeOrbitChanged;
   final ValueChanged<RenderSceneTapDetails>? onSceneTap;
   final ValueChanged<RenderSceneTapDetails>? onSceneDragStart;
   final ValueChanged<RenderSceneTapDetails>? onSceneDragUpdate;
@@ -204,15 +206,19 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
         children: <Widget>[
           viewport,
           if (widget.activeView?.kind == OpenedViewKind.threeD &&
-              widget.onViewCubeChanged != null &&
+              (widget.onViewCubeChanged != null ||
+                  widget.onViewCubeOrbitChanged != null) &&
               widget.controller.scene != null)
             Positioned(
               top: 12,
               right: 12,
               child: ViewportViewCube(
                 camera: widget.controller.camera,
+                cameraChanges: widget.controller.cameraChanges,
+                cameraProvider: () => widget.controller.camera,
                 enabled: widget.controller.scene != null,
-                onViewChanged: widget.onViewCubeChanged!,
+                onViewChanged: widget.onViewCubeChanged ?? (_) {},
+                onOrbitChanged: widget.onViewCubeOrbitChanged,
               ),
             ),
           // Family representations are resolved independently from 3D family

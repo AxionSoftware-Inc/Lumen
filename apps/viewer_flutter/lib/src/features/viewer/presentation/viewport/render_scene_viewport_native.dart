@@ -6,6 +6,13 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
   /// Keep the resulting selection in this controller so Flutter, Inspector
   /// and the renderer continue to share one selection authority.
   Future<Object?> _handleNativeCallback(MethodCall call) async {
+    if (call.method == 'cameraChanged') {
+      final payload = call.arguments;
+      if (payload is Map<Object?, Object?>) {
+        _adoptNativeCamera(payload);
+      }
+      return null;
+    }
     if (call.method != 'objectTapped') {
       return null;
     }
@@ -15,6 +22,74 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     await highlightElement(elementId);
     return null;
   }
+
+  void _adoptNativeCamera(Map<Object?, Object?> payload) {
+    if (_disposed || _projectionMode != RenderSceneProjectionMode.isometric) {
+      return;
+    }
+
+    final centerPayload = payload['orbitCenter'];
+    final center = centerPayload is Map<Object?, Object?>
+        ? _nativePoint(centerPayload)
+        : null;
+    final yaw = _nativeNumber(payload['orbitYawRadians']);
+    final pitch = _nativeNumber(payload['orbitPitchRadians']);
+    final distance = _nativeNumber(payload['orbitDistance']);
+    final zoomScale = _nativeNumber(payload['orbitZoomScale']);
+    if (center == null ||
+        yaw == null ||
+        pitch == null ||
+        distance == null ||
+        !distance.isFinite ||
+        distance <= 0.0) {
+      return;
+    }
+
+    final nextPitch = pitch.clamp(
+      -math.pi / 2.0 + 0.12,
+      math.pi / 2.0 - 0.12,
+    );
+    final nextZoomScale =
+        zoomScale != null && zoomScale.isFinite && zoomScale > 0.0
+            ? zoomScale
+            : _orbitZoomScale;
+    final changed = !_sameCameraPoint(_orbitCenter, center) ||
+        !_sameCameraValue(_orbitYawRadians, yaw) ||
+        !_sameCameraValue(_orbitPitchRadians, nextPitch) ||
+        !_sameCameraValue(_orbitDistance, distance) ||
+        !_sameCameraValue(_orbitZoomScale, nextZoomScale);
+    if (!changed) return;
+
+    _orbitCenter = center;
+    _orbitYawRadians = yaw;
+    _orbitPitchRadians = nextPitch;
+    _orbitDistance = distance;
+    _orbitZoomScale = nextZoomScale;
+    // Native Android already rendered the new frame. Invalidate only the
+    // ViewCube instead of rebuilding the entire Flutter viewport for every
+    // touch sample on a large model.
+    _cameraChanges.value++;
+  }
+
+  RenderScenePoint? _nativePoint(Map<Object?, Object?> payload) {
+    final x = _nativeNumber(payload['x']);
+    final y = _nativeNumber(payload['y']);
+    final z = _nativeNumber(payload['z']);
+    if (x == null || y == null || z == null) return null;
+    return RenderScenePoint(x: x, y: y, z: z);
+  }
+
+  double? _nativeNumber(Object? value) => value is num
+      ? value.toDouble()
+      : double.tryParse(value?.toString() ?? '');
+
+  bool _sameCameraValue(double first, double second) =>
+      (first - second).abs() < 1.0e-6;
+
+  bool _sameCameraPoint(RenderScenePoint first, RenderScenePoint second) =>
+      _sameCameraValue(first.x, second.x) &&
+      _sameCameraValue(first.y, second.y) &&
+      _sameCameraValue(first.z, second.z);
 
   Future<void> _syncNativeBridge({
     bool includeScene = true,

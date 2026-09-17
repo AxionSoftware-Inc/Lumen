@@ -422,8 +422,8 @@ void registerArchitectureModuleTests() {
     expect(store.tabs.first.kind, OpenedViewKind.floorPlan);
     expect(store.tabs.first.label, '${firstLevel.name} plan');
     expect(store.tabs.first.projectionMode, RenderSceneProjectionMode.topDown);
-    expect(store.tabs, hasLength(2));
-    expect(store.tabById(ViewWorkspaceStore.threeDViewId), isNotNull);
+    expect(store.tabs, hasLength(1));
+    expect(store.tabById(ViewWorkspaceStore.threeDViewId), isNull);
   });
 }
 

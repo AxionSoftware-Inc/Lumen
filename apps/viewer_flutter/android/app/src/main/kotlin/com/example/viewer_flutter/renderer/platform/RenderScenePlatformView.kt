@@ -338,9 +338,16 @@ internal class RenderScenePlatformView(
   private val channel = MethodChannel(messenger, "tbe/render_scene_view_$viewId")
   private val cachePreparationLock = Any()
   private var pendingCachePreparation: MethodChannel.Result? = null
-  private val view = RenderSceneFilamentHostView(context, initialScene) { elementId ->
-    channel.invokeMethod("objectTapped", mapOf("elementId" to elementId))
-  }
+  private val view = RenderSceneFilamentHostView(
+    context = context,
+    initialScene = initialScene,
+    onObjectTapped = { elementId ->
+      channel.invokeMethod("objectTapped", mapOf("elementId" to elementId))
+    },
+    onCameraChanged = { camera ->
+      channel.invokeMethod("cameraChanged", camera)
+    },
+  )
 
   init {
     channel.setMethodCallHandler(this)
@@ -470,7 +477,7 @@ internal class RenderScenePlatformView(
       }
 
       "setOrbitProjectionStyle" -> {
-        view.setOrbitProjectionStyle(call.arguments as? String ?: "orthographic")
+        view.setOrbitProjectionStyle(call.arguments as? String ?: "perspective")
         result.success(null)
       }
 

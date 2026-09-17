@@ -180,6 +180,34 @@ void registerInteractionAuthoringTests() {
     expect(inspector.targetFor(scene).kind, InspectorTargetKind.empty);
   });
 
+  test('3D orbit pivot follows selection and returns to the world centre',
+      () async {
+    final repository = ViewerRepository(TbeViewerApi.load());
+    addTearDown(repository.dispose);
+    await repository.loadFromJson(
+      projectName: 'Selection orbit pivot',
+      json: File('assets/sample_project.json').readAsStringSync(),
+    );
+    final scene = (await repository.currentRenderScene()).scene!;
+    final viewport = RenderSceneViewportController(
+      backend: RenderSceneViewportBackend.fallback,
+    );
+    addTearDown(viewport.dispose);
+    await viewport.updateRenderScene(scene);
+    await viewport.setProjectionMode(RenderSceneProjectionMode.isometric);
+
+    final wall = scene.objects.firstWhere((object) => object.kindKey == 'wall');
+    await viewport.selectElement(wall.elementId!.toString());
+    expect(viewport.camera.center.x, closeTo(wall.bounds.center.x, 1e-9));
+    expect(viewport.camera.center.y, closeTo(wall.bounds.center.y, 1e-9));
+    expect(viewport.camera.center.z, closeTo(wall.bounds.center.z, 1e-9));
+
+    await viewport.selectElement(null);
+    expect(viewport.camera.center.x, closeTo(scene.bounds.center.x, 1e-9));
+    expect(viewport.camera.center.y, closeTo(scene.bounds.center.y, 1e-9));
+    expect(viewport.camera.center.z, closeTo(scene.bounds.center.z, 1e-9));
+  });
+
   test('Inspector commands persist level and opening edits through reload',
       () async {
     final repository = ViewerRepository(TbeViewerApi.load());

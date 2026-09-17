@@ -335,18 +335,76 @@ extension _ViewerViewCommands on _ViewerHomePageState {
         activeTab?.kind != OpenedViewKind.threeD) {
       return Future<void>.value();
     }
-    return _runViewNavigation(() async {
+    // ViewCube navigation changes only the camera. It must not use the
+    // workspace busy overlay used by scene/projection loads; the scene is
+    // already resident in the native renderer.
+    return _viewNavigation.runLatest((isCurrent) async {
       _updateViewportState(() {
         _activeSectionView = null;
         _projectionMode = RenderSceneProjectionMode.isometric;
         _statusMessage = '3D ${view.label} view';
       });
+      if (_viewportController.projectionMode !=
+          RenderSceneProjectionMode.isometric) {
+        await _viewportController.setProjectionMode(
+          RenderSceneProjectionMode.isometric,
+        );
+      }
+      final currentCamera = _viewportController.camera;
+      final isDirectOrbit = view.label == 'Orbit';
+      final frameCount = isDirectOrbit ? 1 : 16;
+      final yawDelta = _shortestOrbitAngleDelta(
+        currentCamera.yawRadians,
+        view.yawRadians,
+      );
+      for (var frame = 1; frame <= frameCount; frame++) {
+        if (!mounted || !isCurrent()) return;
+        final progress = isDirectOrbit
+            ? 1.0
+            : Curves.easeInOutCubic.transform(frame / frameCount);
+        _viewportController.previewOrbitOrientation(
+          yawRadians: currentCamera.yawRadians + yawDelta * progress,
+          pitchRadians: currentCamera.pitchRadians +
+              (view.pitchRadians - currentCamera.pitchRadians) * progress,
+        );
+        if (frame < frameCount) {
+          await Future<void>.delayed(const Duration(milliseconds: 16));
+        }
+      }
+      if (!mounted || !isCurrent()) return;
+      // One authoritative final write makes face taps deterministic even if
+      // the last frame callback was coalesced behind a renderer transaction.
       await _viewportController.setOrbitOrientation(
         yawRadians: view.yawRadians,
         pitchRadians: view.pitchRadians,
       );
-      await _viewportController.setDisplayStyle(_displayStyle);
     });
+  }
+
+  void _previewViewCubeOrbit(ViewportViewCubeView view) {
+    final activeTab =
+        _activeViewTabId == null ? null : _openedViewTabById(_activeViewTabId!);
+    if (!mounted ||
+        _workspaceBusy ||
+        activeTab?.kind != OpenedViewKind.threeD) {
+      return;
+    }
+    if (_projectionMode != RenderSceneProjectionMode.isometric) {
+      _updateViewportState(() {
+        _activeSectionView = null;
+        _projectionMode = RenderSceneProjectionMode.isometric;
+        _statusMessage = '3D orbit';
+      });
+      unawaited(
+        _viewportController.setProjectionMode(
+          RenderSceneProjectionMode.isometric,
+        ),
+      );
+    }
+    _viewportController.previewOrbitOrientation(
+      yawRadians: view.yawRadians,
+      pitchRadians: view.pitchRadians,
+    );
   }
 
   Future<void> _setProjectionModeNow(RenderSceneProjectionMode mode) async {
@@ -361,13 +419,18 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       objectCount: scene?.objectCount ?? 0,
       generatedSection: wasGeneratedSection,
     );
-    final standardTabId = _standardViewTabIdForProjection(mode);
-    final shouldActivateStandardTab = standardTabId != null &&
-        standardTabId != _activeViewTabId &&
-        _viewWorkspace.tabById(standardTabId) != null;
+    final standardTab = _standardViewTabForProjection(mode);
+    final standardTabId = standardTab?.id;
+    final shouldActivateStandardTab =
+        standardTabId != null && standardTabId != _activeViewTabId;
     if (_projectionMode == mode && !wasGeneratedSection) {
       if (shouldActivateStandardTab) {
-        _updateViewportState(() => _activeViewTabId = standardTabId);
+        _updateViewportState(() {
+          if (_viewWorkspace.tabById(standardTabId) == null) {
+            _viewWorkspace.addTab(standardTab!);
+          }
+          _activeViewTabId = standardTabId;
+        });
       }
       // A nearby-level plan snapshot can still be active even though the
       // selected tab is already 3D/elevation. Re-fetch the intended scope so
@@ -406,6 +469,9 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       _activeSectionView = null;
       _projectionMode = mode;
       if (shouldActivateStandardTab) {
+        if (_viewWorkspace.tabById(standardTabId) == null) {
+          _viewWorkspace.addTab(standardTab!);
+        }
         _activeViewTabId = standardTabId;
       }
       _statusMessage = mode.statusLabel;
@@ -512,13 +578,28 @@ extension _ViewerViewCommands on _ViewerHomePageState {
     await _viewportController.fitCamera();
   }
 
-  String? _standardViewTabIdForProjection(RenderSceneProjectionMode mode) {
+  OpenedViewTab? _standardViewTabForProjection(
+    RenderSceneProjectionMode mode,
+  ) {
     switch (mode) {
       case RenderSceneProjectionMode.topDown:
         final levelId = _activeLevelId;
-        return levelId == null ? null : ViewWorkspaceStore.floorPlanId(levelId);
+        if (levelId == null) return null;
+        final level = _scene?.levelById(levelId);
+        return OpenedViewTab(
+          id: ViewWorkspaceStore.floorPlanId(levelId),
+          label: '${level?.name ?? 'Level $levelId'} plan',
+          kind: OpenedViewKind.floorPlan,
+          projectionMode: RenderSceneProjectionMode.topDown,
+          levelId: levelId,
+        );
       case RenderSceneProjectionMode.isometric:
-        return ViewWorkspaceStore.threeDViewId;
+        return OpenedViewTab(
+          id: ViewWorkspaceStore.threeDViewId,
+          label: '3D View',
+          kind: OpenedViewKind.threeD,
+          projectionMode: RenderSceneProjectionMode.isometric,
+        );
       case RenderSceneProjectionMode.northElevation:
       case RenderSceneProjectionMode.southElevation:
       case RenderSceneProjectionMode.eastElevation:
@@ -1295,4 +1376,11 @@ extension _ViewerViewCommands on _ViewerHomePageState {
           : '${prettySceneKind(object.kind)} leveldan unlock qilindi.',
     );
   }
+}
+
+double _shortestOrbitAngleDelta(double from, double to) {
+  var delta = (to - from) % (math.pi * 2.0);
+  if (delta > math.pi) delta -= math.pi * 2.0;
+  if (delta <= -math.pi) delta += math.pi * 2.0;
+  return delta;
 }

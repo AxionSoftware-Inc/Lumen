@@ -46,6 +46,17 @@ final class FileStartScreenProjectPreviewRepository
           imageBytes: List<int>.unmodifiable(image),
           viewLabel: label,
           capturedAt: capturedAt,
+          viewId: value['view_id']?.toString().trim().isEmpty == true
+              ? null
+              : value['view_id']?.toString().trim(),
+          viewKind: value['view_kind']?.toString().trim().isEmpty == true
+              ? null
+              : value['view_kind']?.toString().trim(),
+          viewLevelId: _parseInt(value['view_level_id']),
+          viewProjectionMode:
+              value['view_projection_mode']?.toString().trim().isEmpty == true
+                  ? null
+                  : value['view_projection_mode']?.toString().trim(),
         );
       }
       return previews;
@@ -77,6 +88,10 @@ final class FileStartScreenProjectPreviewRepository
               'image': base64Encode(entry.value.imageBytes),
               'view_label': entry.value.viewLabel,
               'captured_at': entry.value.capturedAt.toIso8601String(),
+              'view_id': entry.value.viewId,
+              'view_kind': entry.value.viewKind,
+              'view_level_id': entry.value.viewLevelId,
+              'view_projection_mode': entry.value.viewProjectionMode,
             },
         }),
       );
@@ -98,5 +113,11 @@ final class FileStartScreenProjectPreviewRepository
     } catch (_) {
       return null;
     }
+  }
+
+  int? _parseInt(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
   }
 }

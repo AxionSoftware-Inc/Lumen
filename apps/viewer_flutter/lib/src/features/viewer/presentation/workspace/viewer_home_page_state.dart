@@ -51,6 +51,10 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool _isViewNavigationBusy = false;
   bool _tabCloseInFlight = false;
   bool _projectHasChanges = false;
+  // Loaded before the first project scene is committed. Project entry uses
+  // this lightweight preference to restore the last active view without
+  // recreating the old plan + 3D tab pair.
+  OpenedViewTab? _restoredInitialView;
   bool _canUndo = false;
   bool _canRedo = false;
   String _currentProjectName = ArvelaBrand.projectName;
@@ -326,32 +330,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _sheetWorkspace.addListener(_onSheetWorkspaceChanged);
     _viewportController.addListener(_onViewportChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      final initialTemplate = widget.initialTemplate;
-      final initialIfcPath = widget.initialIfcPath;
-      final initialProjectJson = widget.initialProjectJson;
-      if (widget.initialBlankProject) {
-        _createBlankProject();
-      } else if (initialTemplate != null) {
-        _createResidentialTemplate(_residentialTemplateKind(initialTemplate));
-      } else if (initialIfcPath != null) {
-        unawaited(() async {
-          await _loadIfcPath(
-            initialIfcPath,
-            projectName: widget.initialProjectName ?? 'IFC sample project',
-          );
-        }());
-      } else if (initialProjectJson != null) {
-        _loadProjectJson(
-          initialProjectJson,
-          projectName: widget.initialProjectName ?? 'Opened project',
-          sourcePath: widget.initialProjectPath,
-        );
-      } else {
-        _loadBundledSample();
-      }
+      if (!mounted) return;
+      unawaited(_startInitialLoad());
     });
   }
 

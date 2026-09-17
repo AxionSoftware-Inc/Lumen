@@ -11,6 +11,123 @@ const int _nativeFirstIfcThresholdBytes =
     IfcImportPolicy.nativeFirstThresholdBytes;
 
 extension _ViewerProjectLifecycle on _ViewerHomePageState {
+  Future<void> _startInitialLoad() async {
+    await _restoreSavedInitialView();
+    if (!mounted) return;
+
+    final initialTemplate = widget.initialTemplate;
+    final initialIfcPath = widget.initialIfcPath;
+    final initialProjectJson = widget.initialProjectJson;
+    if (widget.initialBlankProject) {
+      unawaited(_createBlankProject());
+    } else if (initialTemplate != null) {
+      unawaited(
+        _createResidentialTemplate(_residentialTemplateKind(initialTemplate)),
+      );
+    } else if (initialIfcPath != null) {
+      unawaited(
+        _loadIfcPath(
+          initialIfcPath,
+          projectName: widget.initialProjectName ?? 'IFC sample project',
+        ),
+      );
+    } else if (initialProjectJson != null) {
+      unawaited(
+        _loadProjectJson(
+          initialProjectJson,
+          projectName: widget.initialProjectName ?? 'Opened project',
+          sourcePath: widget.initialProjectPath,
+        ),
+      );
+    } else {
+      unawaited(_loadBundledSample());
+    }
+  }
+
+  Future<void> _restoreSavedInitialView() async {
+    final repository = widget.projectPreviewRepository;
+    final projectKey = widget.projectPreviewKey?.trim();
+    if (repository == null || projectKey == null || projectKey.isEmpty) return;
+    try {
+      final previews = await repository.load();
+      _restoredInitialView = _viewFromStartScreenPreview(previews[projectKey]);
+    } catch (_) {
+      // A missing/corrupt UX cache must never delay or prevent project entry.
+      _restoredInitialView = null;
+    }
+  }
+
+  OpenedViewTab? _viewFromStartScreenPreview(
+    StartScreenProjectPreview? preview,
+  ) {
+    if (preview == null) return null;
+    final kindName = preview.viewKind;
+    OpenedViewKind? kind;
+    if (kindName != null) {
+      for (final value in OpenedViewKind.values) {
+        if (value.name == kindName) {
+          kind = value;
+          break;
+        }
+      }
+    }
+    if (kind == null) return null;
+
+    RenderSceneProjectionMode? projection;
+    final projectionName = preview.viewProjectionMode;
+    if (projectionName != null) {
+      for (final value in RenderSceneProjectionMode.values) {
+        if (value.name == projectionName) {
+          projection = value;
+          break;
+        }
+      }
+    }
+
+    switch (kind) {
+      case OpenedViewKind.threeD:
+        return OpenedViewTab(
+          id: ViewWorkspaceStore.threeDViewId,
+          label: '3D View',
+          kind: OpenedViewKind.threeD,
+          projectionMode: RenderSceneProjectionMode.isometric,
+        );
+      case OpenedViewKind.floorPlan:
+        final levelId = preview.viewLevelId;
+        if (levelId == null) return null;
+        return OpenedViewTab(
+          id: ViewWorkspaceStore.floorPlanId(levelId),
+          label: preview.viewLabel.trim().isEmpty
+              ? 'Level $levelId plan'
+              : preview.viewLabel.trim(),
+          kind: OpenedViewKind.floorPlan,
+          projectionMode: RenderSceneProjectionMode.topDown,
+          levelId: levelId,
+        );
+      case OpenedViewKind.elevation:
+        if (projection == null ||
+            projection == RenderSceneProjectionMode.topDown ||
+            projection == RenderSceneProjectionMode.isometric) {
+          return null;
+        }
+        final id = preview.viewId?.trim();
+        return OpenedViewTab(
+          id: id == null || id.isEmpty ? 'elevation-${projection.name}' : id,
+          label: preview.viewLabel.trim().isEmpty
+              ? projection.shortLabel
+              : preview.viewLabel.trim(),
+          kind: OpenedViewKind.elevation,
+          projectionMode: projection,
+        );
+      case OpenedViewKind.section:
+      case OpenedViewKind.sheet:
+      case OpenedViewKind.schedule:
+        // These views require project-owned descriptors that are not part of
+        // the compact start-screen preference. Fall back to the first plan.
+        return null;
+    }
+  }
+
   Future<void> _createBlankProject() async {
     if (_isBusy) return;
     ++_sceneLoadGeneration;
@@ -869,6 +986,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           imageBytes: bytes,
           viewLabel: label,
           capturedAt: DateTime.now().toUtc(),
+          viewId: tab?.id,
+          viewKind: tab?.kind.name,
+          viewLevelId: tab?.levelId,
+          viewProjectionMode: tab?.projectionMode?.name,
         ),
       );
     } catch (_) {
@@ -1509,7 +1630,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           // Project entry is the single boundary that owns default view
           // state. Authoring refreshes, undo/redo, and detail hydration keep
           // the user's opened tabs and camera mode intact.
-          _viewWorkspace.resetForScene(scene);
+          _viewWorkspace.resetForScene(
+            scene,
+            preferredView: _restoredInitialView,
+          );
+          _restoredInitialView = null;
           _activeViewTabId = _viewWorkspace.activeTabId;
           _projectionMode =
               _openedViewTabById(_activeViewTabId ?? '')?.projectionMode ??
@@ -1525,7 +1650,9 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           // A new project gets a clean view context. Existing scene refreshes
           // retain the user's current level, including after an edit or
           // undo/redo.
-          preferred: resetViewWorkspace ? null : _activeLevelId,
+          preferred: resetViewWorkspace
+              ? _viewWorkspace.activeTab?.levelId
+              : _activeLevelId,
         );
         final activeLevel = scene.levelById(_activeLevelId) ??
             (scene.levels.isNotEmpty ? scene.levels.first : null);

@@ -35,6 +35,43 @@ internal object RenderSceneEdgeGeometry {
   private const val CURVED_WALL_EDGE_LIFT_METERS = 0.008
   private const val FLOOR_EDGE_LIFT_METERS = 0.006
   private const val COLUMN_EDGE_LIFT_METERS = 0.006
+  private const val MIN_STABLE_HALF_WIDTH_PIXELS = 0.56
+  // A very large BIM can still be fitted at only a few pixels per metre. Let
+  // the ribbon grow enough for that case, while the projected-width check
+  // below keeps the normal/close view at its authored semantic thickness.
+  private const val MAX_ADAPTIVE_RADIUS_SCALE = 64.0
+
+  /**
+   * Keeps a world-space ribbon above a reliable mobile raster sample at
+   * model-fit scale. The returned scale is intentionally per semantic kind:
+   * a 3 mm wall edge should not force a generic 10 mm imported edge to become
+   * unnecessarily heavy. Rebuilds are throttled by the host, so this remains
+   * a cheap pure calculation during streamed edge generation.
+   */
+  internal fun adaptiveRadiusScale(
+    edgeKind: String?,
+    radiusScale: Double,
+    pixelsPerMeter: Double,
+  ): Double {
+    if (!pixelsPerMeter.isFinite() || pixelsPerMeter <= 0.0 ||
+      !radiusScale.isFinite() || radiusScale <= 0.0
+    ) {
+      return radiusScale
+    }
+    val baseHalfWidth = when (edgeKind?.trim()?.lowercase()) {
+      "wall" -> ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS
+      "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
+      "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
+      else -> 0.010
+    }
+    val projectedHalfWidth = baseHalfWidth * radiusScale * pixelsPerMeter
+    if (!projectedHalfWidth.isFinite() || projectedHalfWidth <= 0.0) {
+      return radiusScale
+    }
+    val additionalScale = (MIN_STABLE_HALF_WIDTH_PIXELS / projectedHalfWidth)
+      .coerceIn(1.0, MAX_ADAPTIVE_RADIUS_SCALE)
+    return radiusScale * additionalScale
+  }
 
   private fun stableWallEdgeOffset(
     first: ScenePoint,

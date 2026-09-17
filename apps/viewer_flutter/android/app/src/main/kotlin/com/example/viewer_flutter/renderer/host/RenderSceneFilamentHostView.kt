@@ -73,11 +73,9 @@ private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 1
 private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
 private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
 private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 60_000
-// Below this projected width the architectural edge ribbon is smaller than a
-// stable raster sample on mobile GPUs. Hysteresis prevents the detail pass
-// from repeatedly attaching/detaching while a pinch hovers at the boundary.
-private const val EDGE_DETAIL_HIDE_WIDTH_PIXELS = 0.48
-private const val EDGE_DETAIL_SHOW_WIDTH_PIXELS = 0.72
+// Edge geometry is regenerated only after a meaningful camera-scale change;
+// rebuilding on every pinch sample would trade shimmer for upload churn.
+private const val EDGE_WIDTH_REBUILD_RATIO = 1.35
 // A curved wall's end-cap ribbon is useful at model scale, but it has no
 // architectural value once the orbit camera is inside the wall envelope. At
 // that distance a mobile depth buffer can alternate the ribbon with the wall
@@ -388,6 +386,7 @@ internal class RenderSceneFilamentHostView(
   context: Context,
   initialScene: SceneState? = null,
   private val onObjectTapped: (Long?) -> Unit = {},
+  private val onCameraChanged: (Map<String, Any?>) -> Unit = {},
 ) : FrameLayout(context), UiHelper.RendererCallback, Choreographer.FrameCallback {
   private class RendererBenchmarkRun(
     val mode: String,
@@ -665,7 +664,10 @@ internal class RenderSceneFilamentHostView(
   private var orbitYawRadians = Math.toRadians(45.0)
   private var orbitPitchRadians = Math.toRadians(22.0)
   private var orbitDistance = 12.0
-  private var isometricEdgeDetailVisible = true
+  // Pixels-per-metre used by the currently uploaded edge ribbons. Keeping
+  // this separate from the live camera lets pinch gestures use hysteresis
+  // instead of rebuilding the complete edge pass every frame.
+  private var edgeGeometryPixelsPerMeter = 0.0
   private var isometricCurvedWallEdgeVisible = true
   private var topDownZoom = 1.0
   private var projectionMode = "topDown"
@@ -673,11 +675,11 @@ internal class RenderSceneFilamentHostView(
   // remains the source of truth, while cache chunks can be attached/detached
   // by level without rebuilding the native scene.
   private var activeLevelId: Long? = null
-  private var orbitProjectionStyle = "orthographic"
+  private var orbitProjectionStyle = "perspective"
   // VIEWPORT FREEZE (2026-08-27): keep the 4c61f3c Solid/Shaded contract
   // intact. Faces stay filled and every scene uses the depth-tested,
-  // Revit-like edge pass. Large bounds-only scenes only bypass the distance
-  // LOD gate; they do not switch to an unoccluded wireframe-like pass.
+  // Revit-like edge pass. Edge ribbons adapt their world width at model-fit
+  // scale; they do not switch to an unoccluded wireframe-like pass.
   private var displayStyle = "solid"
   private var viewportTheme = "light"
   private var shadowsEnabled = false
@@ -714,6 +716,28 @@ internal class RenderSceneFilamentHostView(
   // Once a native gesture has started, that stale snapshot must not reset the
   // model behind the Inspector or make the viewport appear frozen.
   private var nativeOrbitCameraActive = false
+  private var liveCameraStateDirty = false
+  private var edgeGeometryScaleRefreshPending = false
+  private var edgeGeometryRefreshPosted = false
+  private val edgeGeometryRefresh = Runnable {
+    edgeGeometryRefreshPosted = false
+    if (disposed || !edgeGeometryScaleRefreshPending) return@Runnable
+    if (projectionMode != "isometric") {
+      edgeGeometryScaleRefreshPending = false
+      return@Runnable
+    }
+    if (touching || multiTouching || orbitInertiaActive) {
+      scheduleEdgeGeometryRefresh()
+      return@Runnable
+    }
+    edgeGeometryScaleRefreshPending = false
+    if (nativeBimCache != null) {
+      rebuildNativeBimCacheEdgeBatches()
+    } else {
+      rebuildEdgeBatchesForProjection()
+    }
+    requestRender(120L)
+  }
 
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
@@ -1679,6 +1703,9 @@ internal class RenderSceneFilamentHostView(
     val engine = engine ?: return
     val scene = scene ?: return
     val cache = nativeBimCache ?: return
+    edgeGeometryPixelsPerMeter = currentIsometricPixelsPerMeter() ?: 0.0
+    edgeGeometryScaleRefreshPending = false
+    nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
     destroyEdgeBatches(engine, scene)
     // Native cache edges are also needed in Solid/Shaded.  They are generated
     // from the complete chunk topology below, so this is an architectural
@@ -2106,15 +2133,24 @@ internal class RenderSceneFilamentHostView(
   }
 
   fun selectElement(elementId: Any?) {
+    val previousIds = selectedElementIds
+    val previousActive = selectedElementId
     selectedElementId = toLong(elementId)
     selectedElementIds = selectedElementId?.let { setOf(it) } ?: emptySet()
     selectionOverlay.setSelection(selectedElementIds, selectedElementId)
+    if (projectionMode == "isometric" &&
+      (previousIds != selectedElementIds || previousActive != selectedElementId)
+    ) {
+      updateOrbitTargetForSelection(selectedElementIds)
+    }
     refreshTintState()
     updateStatus()
     invalidate()
   }
 
   fun setSelection(selection: Map<*, *>?) {
+    val previousIds = selectedElementIds
+    val previousActive = selectedElementId
     val ids = (selection?.get("ids") as? List<*>)
       ?.mapNotNull { toLong(it) }
       ?.toSet()
@@ -2122,9 +2158,32 @@ internal class RenderSceneFilamentHostView(
     selectedElementIds = ids
     selectedElementId = toLong(selection?.get("activeId"))?.takeIf { ids.contains(it) }
     selectionOverlay.setSelection(selectedElementIds, selectedElementId)
+    if (projectionMode == "isometric" &&
+      (previousIds != selectedElementIds || previousActive != selectedElementId)
+    ) {
+      updateOrbitTargetForSelection(selectedElementIds)
+    }
     refreshTintState()
     updateStatus()
     invalidate()
+  }
+
+  private fun updateOrbitTargetForSelection(ids: Set<Long>) {
+    val targetBounds = if (ids.isEmpty()) {
+      sceneMetrics.bounds
+    } else {
+      selectionOverlay.boundsForSelection(ids) ?: return
+    }
+    val center = ScenePoint(
+      (targetBounds.min.x + targetBounds.max.x) * 0.5,
+      (targetBounds.min.y + targetBounds.max.y) * 0.5,
+      (targetBounds.min.z + targetBounds.max.z) * 0.5,
+    )
+    if (center == orbitCenter) return
+    orbitCenter = center
+    nativeOrbitCameraActive = true
+    updateOrbitCamera()
+    requestRender(250L)
   }
 
   fun setObjectMovePreview(payload: Map<*, *>?) {
@@ -2265,6 +2324,7 @@ internal class RenderSceneFilamentHostView(
     lastFrameCallbackElapsedRealtimeMs = SystemClock.elapsedRealtime()
     updateOrbitInertia(frameTimeNanos)
     driveAutomatedBenchmark(frameTimeNanos)
+    emitLiveCameraStateIfNeeded()
     val renderer = renderer
     val view = filamentView
     val swapChain = swapChain
@@ -2479,6 +2539,9 @@ internal class RenderSceneFilamentHostView(
     sectionBoxHandler.removeCallbacks(sectionBoxRebuild)
     sectionBoxHandler.removeCallbacks(shadowResume)
     sectionBoxHandler.removeCallbacks(frameWatchdog)
+    removeCallbacks(edgeGeometryRefresh)
+    edgeGeometryRefreshPosted = false
+    edgeGeometryScaleRefreshPending = false
     frameWatchdogPosted = false
     cancelFrame()
     uiHelper.detach()
@@ -2896,6 +2959,12 @@ internal class RenderSceneFilamentHostView(
     postDelayed({
       nativeCacheReprioritizePosted = false
       if (disposed || revision != nativeCacheUploadRevision || cache !== nativeBimCache) return@postDelayed
+      // Chunk eviction/upload is much heavier than a camera transform. Keep
+      // it out of the active gesture path and run it once the camera settles.
+      if (touching || multiTouching || orbitInertiaActive) {
+        scheduleNativeBimCacheReprioritization()
+        return@postDelayed
+      }
 
       val decision = nativeSpatialStreamingPolicy.decide(
         camera = nativeCacheStreamingCamera(),
@@ -3266,6 +3335,7 @@ internal class RenderSceneFilamentHostView(
       updateStatus()
       return
     }
+    edgeGeometryPixelsPerMeter = currentIsometricPixelsPerMeter() ?: 0.0
     nativeBimCache?.let { cache ->
       rebuildNativeBimCacheScene(engine, scene, cache, material)
       return
@@ -3481,6 +3551,8 @@ internal class RenderSceneFilamentHostView(
     val engine = engine ?: return
     val scene = scene ?: return
     val sceneState = currentScene ?: return
+    edgeGeometryPixelsPerMeter = currentIsometricPixelsPerMeter() ?: 0.0
+    edgeGeometryScaleRefreshPending = false
     // Bounds-only proxy scenes still receive a cheap twelve-segment outline;
     // only their source mesh is omitted by the Dart/native hand-off.
     destroyEdgeBatches(engine, scene)
@@ -3744,9 +3816,7 @@ internal class RenderSceneFilamentHostView(
       openingVisibleInPlan(key.kind) &&
       !(projectionMode == "topDown" && key.kind == "wall") &&
       (displayStyle == "wireframe" || projectionMode != "isometric" ||
-        key.kind == "floor" || key.kind == "slab" ||
-        currentScene?.proxyGeometry == true ||
-        (isometricEdgeDetailVisible && (!key.curvedWall || isometricCurvedWallEdgeVisible)))
+        !key.curvedWall || isometricCurvedWallEdgeVisible)
 
   private fun baseColorForObject(objectData: SceneObject): FloatArray =
     kindColor(normalizeKind(objectData.kind))
@@ -4054,6 +4124,11 @@ internal class RenderSceneFilamentHostView(
         "edges=${edges.size} vertices=${edgePoints.size} triangles=${edgeTriangles.size}",
     )
     val edgeKind = normalizeKind(chunk.kind)
+    val baseRadiusScale = if (edgeKind == "floor" || edgeKind == "slab" || edgeKind == "column") {
+      1.0
+    } else {
+      2.2
+    }
     return RenderSceneEdgeGeometry.build(
       projectionMode,
       edgePoints,
@@ -4063,11 +4138,11 @@ internal class RenderSceneFilamentHostView(
       // Cache edges used a visibility multiplier for imported geometry. Keep
       // that behavior for other kinds, but use semantic widths for compact
       // floor/slab and column contours.
-      radiusScale = if (edgeKind == "floor" || edgeKind == "slab" || edgeKind == "column") {
-        1.0
-      } else {
-        2.2
-      },
+      radiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
+        edgeKind,
+        baseRadiusScale,
+        edgeGeometryPixelsPerMeter,
+      ),
       edgeKind = edgeKind,
     )
   }
@@ -4180,6 +4255,11 @@ internal class RenderSceneFilamentHostView(
     } else {
       1.0
     }
+    val adaptiveEdgeRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
+      kind,
+      edgeRadiusScale,
+      edgeGeometryPixelsPerMeter,
+    )
     val generated = RenderSceneEdgeGeometry.build(
       projectionMode,
       points,
@@ -4192,7 +4272,7 @@ internal class RenderSceneFilamentHostView(
       wallAxisEnd = renderWallAxis?.end,
       wallArcCenter = wallArcCenter,
       wallArcRadius = wallArcRadius,
-      radiusScale = edgeRadiusScale,
+      radiusScale = adaptiveEdgeRadiusScale,
       edgeKind = kind,
     ) ?: return null
     if (!clipVolume.active && elementId != null) {
@@ -6560,6 +6640,7 @@ internal class RenderSceneFilamentHostView(
       if (updateIsometricEdgeDetailVisibility()) syncVisibility()
       syncVisualOverlay()
       scheduleNativeBimCacheReprioritization()
+      markLiveCameraStateDirty()
       return
     }
     val cosPitch = cos(orbitPitchRadians)
@@ -6577,48 +6658,93 @@ internal class RenderSceneFilamentHostView(
       1.0,
       0.0,
     )
+    if (updateIsometricEdgeWidthScale()) {
+      scheduleEdgeGeometryRefresh()
+    }
     if (updateIsometricEdgeDetailVisibility()) syncVisibility()
     syncVisualOverlay()
     scheduleNativeBimCacheReprioritization()
+    markLiveCameraStateDirty()
+  }
+
+  private fun markLiveCameraStateDirty() {
+    if (projectionMode == "isometric") liveCameraStateDirty = true
+  }
+
+  private fun emitLiveCameraStateIfNeeded() {
+    if (!liveCameraStateDirty || projectionMode != "isometric") return
+    liveCameraStateDirty = false
+    val sourceCenter = fromFilamentPoint(orbitCenter)
+    onCameraChanged(
+      mapOf(
+        "orbitCenter" to mapOf(
+          "x" to sourceCenter.x,
+          "y" to sourceCenter.y,
+          "z" to sourceCenter.z,
+        ),
+        "orbitYawRadians" to orbitYawRadians,
+        "orbitPitchRadians" to orbitPitchRadians,
+        "orbitDistance" to orbitDistance,
+        "orbitZoomScale" to 1.0,
+      ),
+    )
+  }
+
+  private fun scheduleEdgeGeometryRefresh() {
+    edgeGeometryScaleRefreshPending = true
+    if (edgeGeometryRefreshPosted || disposed) return
+    edgeGeometryRefreshPosted = true
+    postDelayed(edgeGeometryRefresh, 120L)
   }
 
   /**
-   * Keeps the native edge pass temporally stable at city/model-fit scale.
-   * Filament's depth-tested ribbons are intentionally world-sized so they
-   * look natural when inspected closely. Once their projected width drops
-   * below one reliable mobile raster sample, however, antialiasing can make
-   * the same line alternate between visible and invisible during a pinch.
-   * Hiding that unresolved detail with hysteresis gives a clean LOD boundary
-   * and leaves all faces, selection, and Wireframe unaffected.
+   * Updates the world-space edge width only after a meaningful camera-scale
+   * change. A fixed-width ribbon becomes sub-pixel when a model is fitted far
+   * away, which is the source of the thin/dotted edge shimmer on tablets.
+   * Adaptive ribbons keep the depth-tested architectural pass visible without
+   * adding a screen-space overlay that would draw through occluding faces.
    */
-  private fun updateIsometricEdgeDetailVisibility(): Boolean {
-    var changed = false
-    if (projectionMode != "isometric" || renderSurface.height <= 1) {
-      if (!isometricEdgeDetailVisible) {
-        isometricEdgeDetailVisible = true
-        changed = true
-      }
-      if (!isometricCurvedWallEdgeVisible) {
-        isometricCurvedWallEdgeVisible = true
-        changed = true
-      }
-      return changed
+  private fun updateIsometricEdgeWidthScale(): Boolean {
+    if (projectionMode != "isometric" || renderSurface.height <= 1) return false
+    val current = currentIsometricPixelsPerMeter() ?: return false
+    val previous = edgeGeometryPixelsPerMeter
+    if (!previous.isFinite() || previous <= 0.0) {
+      edgeGeometryPixelsPerMeter = current
+      return true
     }
+    val ratio = max(current / previous, previous / current)
+    if (!ratio.isFinite() || ratio < EDGE_WIDTH_REBUILD_RATIO) return false
+    // Keep existing ribbons during a live gesture. Rebuilding hundreds of
+    // native edge batches on the UI thread is correct but makes pinch/orbit
+    // feel frozen. The deferred refresh uses the final camera scale.
+    edgeGeometryScaleRefreshPending = true
+    return true
+  }
+
+  private fun currentIsometricPixelsPerMeter(): Double? {
+    if (projectionMode != "isometric" || renderSurface.height <= 1) return null
     val visibleHalfHeight = if (orbitProjectionStyle == "perspective") {
       orbitDistance * tan(Math.toRadians(45.0) * 0.5)
     } else {
       max(orbitDistance * 0.6, 2.0)
     }
-    val projectedWidth = 0.028 * renderSurface.height.toDouble() /
-      (2.0 * visibleHalfHeight)
-    val nextVisible = if (isometricEdgeDetailVisible) {
-      projectedWidth >= EDGE_DETAIL_HIDE_WIDTH_PIXELS
-    } else {
-      projectedWidth >= EDGE_DETAIL_SHOW_WIDTH_PIXELS
-    }
-    if (nextVisible != isometricEdgeDetailVisible) {
-      isometricEdgeDetailVisible = nextVisible
-      changed = true
+    if (!visibleHalfHeight.isFinite() || visibleHalfHeight <= 0.0) return null
+    return renderSurface.height.toDouble() / (2.0 * visibleHalfHeight)
+  }
+
+  /**
+   * Keeps the curved-wall close-range LOD boundary hysteretic. Ordinary
+   * architectural edges stay attached at every zoom because their ribbons
+   * are now adapted to the current projected scale.
+   */
+  private fun updateIsometricEdgeDetailVisibility(): Boolean {
+    var changed = false
+    if (projectionMode != "isometric" || renderSurface.height <= 1) {
+      if (!isometricCurvedWallEdgeVisible) {
+        isometricCurvedWallEdgeVisible = true
+        changed = true
+      }
+      return changed
     }
 
     val sceneBounds = sceneMetrics.bounds
@@ -7168,7 +7294,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   private var distance = 12.0
   private var topDownZoom = 8.0
   private var topDown = true
-  private var perspective = false
+  private var perspective = true
   private var showNativeLevels = true
   private var visualViewProjection: FloatArray? = null
   private var wireframe = false
@@ -7320,6 +7446,29 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     sceneBounds = bounds
     planWallPathDirty = true
     invalidate()
+  }
+
+  fun boundsForSelection(ids: Set<Long>): SceneBounds? {
+    return allObjects
+      .asSequence()
+      .filter { objectData ->
+        objectData.elementId != null && ids.contains(objectData.elementId)
+      }
+      .map { it.bounds }
+      .reduceOrNull { first, second ->
+        SceneBounds(
+          min = ScenePoint(
+            min(first.min.x, second.min.x),
+            min(first.min.y, second.min.y),
+            min(first.min.z, second.min.z),
+          ),
+          max = ScenePoint(
+            max(first.max.x, second.max.x),
+            max(first.max.y, second.max.y),
+            max(first.max.z, second.max.z),
+          ),
+        )
+      }
   }
 
   /// Native navigation changes the Filament camera without a Flutter frame.

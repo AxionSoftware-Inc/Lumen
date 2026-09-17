@@ -9,19 +9,28 @@ import 'package:viewer_flutter/src/features/viewer/presentation/workspace/worksp
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 
 void main() {
-  test('workspace seeds plan and canonical 3D navigation tabs together', () {
+  test('workspace opens one default view and can restore a preferred 3D view',
+      () {
     final store = ViewWorkspaceStore.standard();
     store.resetForScene(_sceneWithLevel());
 
     expect(store.activeTabId, ViewWorkspaceStore.floorPlanId(1));
-    expect(
-      store.tabs.map((tab) => tab.kind),
-      <OpenedViewKind>[OpenedViewKind.floorPlan, OpenedViewKind.threeD],
-    );
-    expect(store.tabById(ViewWorkspaceStore.threeDViewId), isNotNull);
+    expect(store.tabs, hasLength(1));
+    expect(store.tabs.single.kind, OpenedViewKind.floorPlan);
+    expect(store.tabById(ViewWorkspaceStore.threeDViewId), isNull);
 
-    store.setActiveTab(ViewWorkspaceStore.threeDViewId);
+    store.resetForScene(
+      _sceneWithLevel(),
+      preferredView: OpenedViewTab(
+        id: ViewWorkspaceStore.threeDViewId,
+        label: '3D View',
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+      ),
+    );
     expect(store.activeTabId, ViewWorkspaceStore.threeDViewId);
+    expect(store.tabs, hasLength(1));
+    expect(store.tabs.single.kind, OpenedViewKind.threeD);
   });
 
   testWidgets('viewport deck exposes one dynamic 2D/3D destination button',
@@ -67,6 +76,42 @@ void main() {
     expect(find.text('3D'), findsNothing);
     await tester.tap(find.text('2D'));
     expect(requestedMode, RenderSceneProjectionMode.topDown);
+  });
+
+  testWidgets(
+      'authoring palette keeps model tools in one column and swipes to annotations',
+      (tester) async {
+    WorkspaceToolSelection.tab = WorkspaceToolTab.model;
+    addTearDown(() => WorkspaceToolSelection.tab = WorkspaceToolTab.model);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AuthoringToolPalette(
+            mode: RenderSceneInteractionMode.select,
+            enabled: true,
+            dockSide: AuthoringToolDockSide.left,
+            onModeChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    final wall = tester.getRect(find.text('Wall'));
+    final door = tester.getRect(find.text('Door'));
+    expect(find.text('Tools'), findsNothing);
+    expect(find.text('Model'), findsNothing);
+    expect(find.text('Annotate'), findsNothing);
+    expect((wall.center.dx - door.center.dx).abs(), lessThan(1));
+
+    await tester.drag(
+      find.text('Select'),
+      const Offset(120, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Text'), findsOneWidget);
+    expect(find.text('Wall'), findsNothing);
   });
 
   testWidgets('ViewCube maps top, front and right faces to 3D orbit views',
@@ -123,6 +168,92 @@ void main() {
       ),
       isTrue,
     );
+
+    expect(
+      find.descendant(
+        of: find.byType(ViewportViewCube),
+        matching: find.byType(Material),
+      ),
+      findsNothing,
+    );
+
+    await tester.drag(
+      paint,
+      const Offset(24, -12),
+    );
+    expect(requestedViews.last.label, 'Orbit');
+  });
+
+  testWidgets(
+      'ViewCube streams orbit drag samples with viewport pitch direction',
+      (tester) async {
+    final liveViews = <ViewportViewCubeView>[];
+    const initialPitch = 0.4;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ViewportViewCube(
+              camera: const RenderSceneCameraState(
+                center: RenderScenePoint(x: 0, y: 0, z: 0),
+                distance: 10,
+                yawRadians: 0.785,
+                pitchRadians: initialPitch,
+                zoomScale: 1,
+              ),
+              onViewChanged: (_) {},
+              onOrbitChanged: liveViews.add,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final paint = find
+        .descendant(
+          of: find.byType(ViewportViewCube),
+          matching: find.byType(CustomPaint),
+        )
+        .last;
+    await tester.drag(paint, const Offset(0, 24));
+
+    expect(liveViews, isNotEmpty);
+    expect(liveViews.last.label, 'Orbit');
+    expect(liveViews.last.pitchRadians, greaterThan(initialPitch));
+  });
+
+  testWidgets('ViewCube does not resend an already active face',
+      (tester) async {
+    final requestedViews = <ViewportViewCubeView>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ViewportViewCube(
+              camera: const RenderSceneCameraState(
+                center: RenderScenePoint(x: 0, y: 0, z: 0),
+                distance: 10,
+                yawRadians: 0,
+                pitchRadians: 0,
+                zoomScale: 1,
+              ),
+              onViewChanged: requestedViews.add,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final paint = find
+        .descendant(
+          of: find.byType(ViewportViewCube),
+          matching: find.byType(CustomPaint),
+        )
+        .last;
+    final rect = tester.getRect(paint);
+    await tester.tapAt(rect.center);
+
+    expect(requestedViews, isEmpty);
   });
 }
 

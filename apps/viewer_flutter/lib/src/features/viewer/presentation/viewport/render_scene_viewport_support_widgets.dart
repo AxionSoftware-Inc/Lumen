@@ -1,6 +1,6 @@
 part of 'render_scene_viewport_widget.dart';
 
-enum _ViewCubeFace { top, front, right, isometric }
+enum _ViewCubeFace { top, bottom, front, back, right, left }
 
 @immutable
 class ViewportViewCubeView {
@@ -19,12 +19,21 @@ class ViewportViewCube extends StatefulWidget {
   const ViewportViewCube({
     super.key,
     required this.camera,
+    this.cameraChanges,
+    this.cameraProvider,
     required this.onViewChanged,
+    this.onOrbitChanged,
     this.enabled = true,
   });
 
   final RenderSceneCameraState camera;
+  final Listenable? cameraChanges;
+  final RenderSceneCameraState Function()? cameraProvider;
   final ValueChanged<ViewportViewCubeView> onViewChanged;
+
+  /// Called for every drag sample. This is intentionally separate from
+  /// [onViewChanged], whose face taps are discrete navigation actions.
+  final ValueChanged<ViewportViewCubeView>? onOrbitChanged;
   final bool enabled;
 
   @override
@@ -44,26 +53,39 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
   @override
   void initState() {
     super.initState();
-    _fromYaw = widget.camera.yawRadians;
-    _fromPitch = widget.camera.pitchRadians;
+    widget.cameraChanges?.addListener(_handleCameraChanged);
+    _fromYaw = _camera.yawRadians;
+    _fromPitch = _camera.pitchRadians;
     _rotationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 360),
+      duration: const Duration(milliseconds: 260),
     );
+  }
+
+  RenderSceneCameraState get _camera =>
+      widget.cameraProvider?.call() ?? widget.camera;
+
+  void _handleCameraChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant ViewportViewCube oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.cameraChanges != widget.cameraChanges) {
+      oldWidget.cameraChanges?.removeListener(_handleCameraChanged);
+      widget.cameraChanges?.addListener(_handleCameraChanged);
+    }
     if (!_rotationController.isAnimating && _dragYaw == null) {
-      _fromYaw = widget.camera.yawRadians;
-      _fromPitch = widget.camera.pitchRadians;
+      _fromYaw = _camera.yawRadians;
+      _fromPitch = _camera.pitchRadians;
       _targetView = null;
     }
   }
 
   @override
   void dispose() {
+    widget.cameraChanges?.removeListener(_handleCameraChanged);
     _rotationController.dispose();
     super.dispose();
   }
@@ -72,7 +94,7 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
     final dragYaw = _dragYaw;
     if (dragYaw != null) return dragYaw;
     final target = _targetView;
-    if (target == null) return widget.camera.yawRadians;
+    if (target == null) return _camera.yawRadians;
     final progress = Curves.easeInOut.transform(_rotationController.value);
     return _lerpAngle(_fromYaw, target.yawRadians, progress);
   }
@@ -81,15 +103,30 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
     final dragPitch = _dragPitch;
     if (dragPitch != null) return dragPitch;
     final target = _targetView;
-    if (target == null) return widget.camera.pitchRadians;
+    if (target == null) return _camera.pitchRadians;
     final progress = Curves.easeInOut.transform(_rotationController.value);
     return _fromPitch + (target.pitchRadians - _fromPitch) * progress;
   }
 
   void _handleTap(Offset position, Size size) {
-    final face = _ViewCubeGeometry(size).faceAt(position);
+    final face = _ViewCubeGeometry(
+      size,
+      yaw: _displayYaw,
+      pitch: _displayPitch,
+    ).faceAt(position);
     if (face == null) return;
-    _animateTo(_viewForFace(face));
+    final view = _viewForFace(face);
+    if (_isSameOrientation(
+      _camera.yawRadians,
+      _camera.pitchRadians,
+      view.yawRadians,
+      view.pitchRadians,
+    )) {
+      // The visible face is already the active view. Do not start another
+      // cube animation or send a redundant native camera command.
+      return;
+    }
+    _animateTo(view);
   }
 
   void _animateTo(ViewportViewCubeView view) {
@@ -114,25 +151,52 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
   void _handlePanUpdate(DragUpdateDetails details) {
     if (!widget.enabled) return;
     _dragged = true;
-    _dragYaw =
-        (_dragYaw ?? widget.camera.yawRadians) - details.delta.dx * 0.018;
+    // Match the native viewport's yaw convention as well as its pitch
+    // convention: dragging right rotates the camera to the right.
+    _dragYaw = (_dragYaw ?? _camera.yawRadians) + details.delta.dx * 0.018;
+    // Match the native viewport's orbit convention: dragging down raises the
+    // camera pitch and dragging up lowers it. The old minus sign made the
+    // ViewCube feel vertically inverted even though horizontal orbit matched.
     _dragPitch =
-        ((_dragPitch ?? widget.camera.pitchRadians) - details.delta.dy * 0.018)
+        ((_dragPitch ?? _camera.pitchRadians) + details.delta.dy * 0.018)
             .clamp(-math.pi / 2.0 + 0.12, math.pi / 2.0 - 0.12);
     setState(() {});
+    widget.onOrbitChanged?.call(
+      ViewportViewCubeView(
+        label: 'Orbit',
+        yawRadians: _dragYaw!,
+        pitchRadians: _dragPitch!,
+      ),
+    );
   }
 
   void _handlePanEnd(DragEndDetails details) {
-    if (!_dragged) return;
+    if (!_dragged) {
+      _dragYaw = null;
+      _dragPitch = null;
+      return;
+    }
     final yaw = _dragYaw;
     final pitch = _dragPitch;
-    if (yaw == null || pitch == null) return;
+    if (yaw == null || pitch == null) {
+      _dragYaw = null;
+      _dragPitch = null;
+      return;
+    }
     _dragYaw = null;
     _dragPitch = null;
-    widget.onViewChanged(
-      ViewportViewCubeView(
-          label: 'Orbit', yawRadians: yaw, pitchRadians: pitch),
+    _dragged = false;
+    setState(() {});
+    final view = ViewportViewCubeView(
+      label: 'Orbit',
+      yawRadians: yaw,
+      pitchRadians: pitch,
     );
+    if (widget.onOrbitChanged != null) {
+      widget.onOrbitChanged!(view);
+    } else {
+      widget.onViewChanged(view);
+    }
   }
 
   ViewportViewCubeView _viewForFace(_ViewCubeFace face) => switch (face) {
@@ -141,20 +205,30 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
             yawRadians: 0.0,
             pitchRadians: math.pi / 2.0 - 0.12,
           ),
+        _ViewCubeFace.bottom => const ViewportViewCubeView(
+            label: 'Bottom',
+            yawRadians: 0.0,
+            pitchRadians: -math.pi / 2.0 + 0.12,
+          ),
         _ViewCubeFace.front => const ViewportViewCubeView(
             label: 'Front',
-            yawRadians: -math.pi / 2.0,
+            yawRadians: 0.0,
             pitchRadians: 0.0,
           ),
         _ViewCubeFace.right => const ViewportViewCubeView(
             label: 'Right',
+            yawRadians: math.pi / 2.0,
+            pitchRadians: 0.0,
+          ),
+        _ViewCubeFace.back => const ViewportViewCubeView(
+            label: 'Back',
             yawRadians: math.pi,
             pitchRadians: 0.0,
           ),
-        _ViewCubeFace.isometric => const ViewportViewCubeView(
-            label: '3D',
-            yawRadians: math.pi / 4.0,
-            pitchRadians: math.pi / 5.2,
+        _ViewCubeFace.left => const ViewportViewCubeView(
+            label: 'Left',
+            yawRadians: -math.pi / 2.0,
+            pitchRadians: 0.0,
           ),
       };
 
@@ -162,91 +236,54 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Tooltip(
-      message: 'Drag to orbit · tap a face to view it in 3D',
-      child: Material(
-        elevation: 3,
-        color: colors.surface.withValues(alpha: 0.96),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.8)),
-        ),
-        clipBehavior: Clip.antiAlias,
+    final activeFace = _activeViewCubeFaceForAngles(
+      _displayYaw,
+      _displayPitch,
+    );
+    return Semantics(
+      container: true,
+      label: 'ViewCube · ${activeFace?.name ?? '3D orbit'}',
+      hint: 'Drag to orbit. Tap a visible face to look from that side.',
+      child: Tooltip(
+        message: 'Drag to orbit · tap a face to view it in 3D',
         child: SizedBox(
-          width: 148,
-          height: 152,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 7, 8, 6),
-            child: Column(
-              children: <Widget>[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    Icon(Icons.threed_rotation,
-                        size: 16, color: colors.primary),
-                    const SizedBox(width: 4),
-                    Text(
-                      'ViewCube',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+          width: 132,
+          height: 132,
+          child: LayoutBuilder(
+            builder: (context, constraints) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: widget.enabled
+                  ? (details) {
+                      if (!_dragged) {
+                        _handleTap(
+                          details.localPosition,
+                          constraints.biggest,
+                        );
+                      }
+                      _dragged = false;
+                    }
+                  : null,
+              onPanStart: _handlePanStart,
+              onPanUpdate: _handlePanUpdate,
+              onPanEnd: _handlePanEnd,
+              child: AnimatedBuilder(
+                animation: _rotationController,
+                builder: (context, child) {
+                  final yaw = _displayYaw;
+                  final pitch = _displayPitch;
+                  return CustomPaint(
+                    painter: _ViewCubePainter(
+                      yaw: yaw,
+                      pitch: pitch,
+                      activeFace: _activeViewCubeFaceForAngles(yaw, pitch),
+                      colors: colors,
+                      textStyle: theme.textTheme.labelSmall,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (_) => _dragged = false,
-                      onTapUp: widget.enabled
-                          ? (details) {
-                              if (!_dragged) {
-                                _handleTap(
-                                  details.localPosition,
-                                  constraints.biggest,
-                                );
-                              }
-                            }
-                          : null,
-                      onPanStart: _handlePanStart,
-                      onPanUpdate: _handlePanUpdate,
-                      onPanEnd: _handlePanEnd,
-                      child: AnimatedBuilder(
-                        animation: _rotationController,
-                        builder: (context, child) => Transform(
-                          alignment: Alignment.center,
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, 0.0012)
-                            ..rotateY(
-                              _shortestAngleDelta(math.pi / 4.0, _displayYaw) *
-                                  0.30,
-                            )
-                            ..rotateX(
-                              (_displayPitch - math.pi / 5.2) * 0.22,
-                            ),
-                          child: child,
-                        ),
-                        child: CustomPaint(
-                          painter: _ViewCubePainter(
-                            activeFace: _activeViewCubeFace(widget.camera),
-                            colors: colors,
-                            textStyle: theme.textTheme.labelSmall,
-                          ),
-                          child: const SizedBox.expand(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Text(
-                  'Drag to orbit',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                    fontSize: 9,
-                  ),
-                ),
-              ],
+                    child: child,
+                  );
+                },
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
         ),
@@ -255,16 +292,20 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
   }
 }
 
-_ViewCubeFace? _activeViewCubeFace(RenderSceneCameraState camera) {
-  final pitch = camera.pitchRadians;
+_ViewCubeFace? _activeViewCubeFaceForAngles(double yaw, double pitch) {
   if (pitch > math.pi / 2.0 - 0.25) return _ViewCubeFace.top;
+  if (pitch < -math.pi / 2.0 + 0.25) return _ViewCubeFace.bottom;
   if (pitch.abs() > 0.2) return null;
-  final yaw = _normalizeAngle(camera.yawRadians);
-  if ((_normalizeAngle(yaw + math.pi / 2.0)).abs() < 0.25) {
-    return _ViewCubeFace.front;
-  }
-  if ((_normalizeAngle(yaw - math.pi)).abs() < 0.25) {
+  final normalizedYaw = _normalizeAngle(yaw);
+  if (normalizedYaw.abs() < 0.25) return _ViewCubeFace.front;
+  if ((_normalizeAngle(normalizedYaw - math.pi / 2.0)).abs() < 0.25) {
     return _ViewCubeFace.right;
+  }
+  if ((_normalizeAngle(normalizedYaw - math.pi)).abs() < 0.25) {
+    return _ViewCubeFace.back;
+  }
+  if ((_normalizeAngle(normalizedYaw + math.pi / 2.0)).abs() < 0.25) {
+    return _ViewCubeFace.left;
   }
   return null;
 }
@@ -279,49 +320,89 @@ double _normalizeAngle(double angle) {
 double _shortestAngleDelta(double from, double to) =>
     _normalizeAngle(to - from);
 
+bool _isSameOrientation(
+  double firstYaw,
+  double firstPitch,
+  double secondYaw,
+  double secondPitch,
+) =>
+    _shortestAngleDelta(firstYaw, secondYaw).abs() < 0.01 &&
+    (firstPitch - secondPitch).abs() < 0.01;
+
 double _lerpAngle(double from, double to, double progress) =>
     from + _shortestAngleDelta(from, to) * progress;
 
 class _ViewCubeGeometry {
-  _ViewCubeGeometry(Size size) {
-    final halfSide = math.min(size.width, size.height) * 0.34;
-    final depth = halfSide * 0.62;
-    final center = Offset(size.width * 0.5, size.height * 0.54);
+  static const double _perspectiveDistance = 5.0;
 
-    topLeft = Offset(center.dx - halfSide, center.dy - depth * 0.45);
-    top = Offset(center.dx, center.dy - depth * 1.35);
-    topRight = Offset(center.dx + halfSide, center.dy - depth * 0.45);
-    middle = Offset(center.dx, center.dy + depth * 0.45);
-    frontLeft = Offset(center.dx - halfSide, center.dy + depth * 1.1);
-    frontBottom = Offset(center.dx, center.dy + depth * 1.95);
-    rightBottom = Offset(center.dx + halfSide, center.dy + depth * 1.1);
+  _ViewCubeGeometry(
+    Size size, {
+    required double yaw,
+    required double pitch,
+  }) {
+    final halfSide = math.min(size.width, size.height) * 0.28;
+    final center = Offset(size.width * 0.5, size.height * 0.52);
+    final eye = _CubeVector(
+      math.cos(pitch) * math.cos(yaw),
+      math.cos(pitch) * math.sin(yaw),
+      math.sin(pitch),
+    );
+    final forward = _CubeVector(-eye.x, -eye.y, -eye.z);
+    var right = _CubeVector(forward.y, -forward.x, 0.0);
+    final rightLength = right.length;
+    if (rightLength < 1e-6) {
+      right = const _CubeVector(1.0, 0.0, 0.0);
+    } else {
+      right = right / rightLength;
+    }
+    final up = right.cross(forward).normalized();
+
+    Offset project(_CubeVector point) {
+      // Keep the cube a real perspective cue instead of six flat
+      // orthographic polygons. The distance is deliberately long enough to
+      // stay readable while still making the near face visibly larger.
+      final depth = (_perspectiveDistance + point.dot(forward)).clamp(
+        0.25,
+        double.infinity,
+      );
+      final perspectiveScale = _perspectiveDistance / depth;
+      return Offset(
+        center.dx + point.dot(right) * halfSide * perspectiveScale,
+        center.dy - point.dot(up) * halfSide * perspectiveScale,
+      );
+    }
+
+    final faces = <_ViewCubeFaceShape>[];
+    for (final definition in _faceDefinitions) {
+      if (definition.normal.dot(eye) <= 0.0) continue;
+      final projected = definition.vertices.map(project).toList();
+      final path = _path(projected);
+      final depth = definition.vertices
+              .map((point) => point.dot(forward))
+              .reduce((a, b) => a + b) /
+          definition.vertices.length;
+      final faceCenter =
+          projected.reduce((a, b) => a + b) / projected.length.toDouble();
+      faces.add(
+        _ViewCubeFaceShape(
+          face: definition.face,
+          path: path,
+          depth: depth,
+          center: faceCenter,
+        ),
+      );
+    }
+    faces.sort((a, b) => b.depth.compareTo(a.depth));
+    _faces = List<_ViewCubeFaceShape>.unmodifiable(faces);
   }
 
-  late final Offset topLeft;
-  late final Offset top;
-  late final Offset topRight;
-  late final Offset middle;
-  late final Offset frontLeft;
-  late final Offset frontBottom;
-  late final Offset rightBottom;
+  late final List<_ViewCubeFaceShape> _faces;
 
-  Path get topPath => _path(<Offset>[topLeft, top, topRight, middle]);
-  Path get frontPath =>
-      _path(<Offset>[topLeft, middle, frontBottom, frontLeft]);
-  Path get rightPath =>
-      _path(<Offset>[middle, topRight, rightBottom, frontBottom]);
-
-  Rect get cubeBounds => Rect.fromPoints(
-        Offset(math.min(topLeft.dx, frontLeft.dx), top.dy),
-        Offset(math.max(topRight.dx, rightBottom.dx), frontBottom.dy),
-      );
+  List<_ViewCubeFaceShape> get faces => _faces;
 
   _ViewCubeFace? faceAt(Offset position) {
-    if (topPath.contains(position)) return _ViewCubeFace.top;
-    if (frontPath.contains(position)) return _ViewCubeFace.front;
-    if (rightPath.contains(position)) return _ViewCubeFace.right;
-    if (cubeBounds.inflate(8).contains(position)) {
-      return _ViewCubeFace.isometric;
+    for (final face in _faces.reversed) {
+      if (face.path.contains(position)) return face.face;
     }
     return null;
   }
@@ -335,74 +416,170 @@ class _ViewCubeGeometry {
   }
 }
 
+class _ViewCubeFaceShape {
+  const _ViewCubeFaceShape({
+    required this.face,
+    required this.path,
+    required this.depth,
+    required this.center,
+  });
+
+  final _ViewCubeFace face;
+  final Path path;
+  final double depth;
+  final Offset center;
+}
+
+class _CubeVector {
+  const _CubeVector(this.x, this.y, this.z);
+
+  final double x;
+  final double y;
+  final double z;
+
+  double get length => math.sqrt(x * x + y * y + z * z);
+
+  double dot(_CubeVector other) => x * other.x + y * other.y + z * other.z;
+
+  _CubeVector cross(_CubeVector other) => _CubeVector(
+        y * other.z - z * other.y,
+        z * other.x - x * other.z,
+        x * other.y - y * other.x,
+      );
+
+  _CubeVector normalized() {
+    final value = length;
+    return value < 1e-6 ? this : this / value;
+  }
+
+  _CubeVector operator /(double value) =>
+      _CubeVector(x / value, y / value, z / value);
+}
+
+class _ViewCubeFaceDefinition {
+  const _ViewCubeFaceDefinition({
+    required this.face,
+    required this.normal,
+    required this.vertices,
+  });
+
+  final _ViewCubeFace face;
+  final _CubeVector normal;
+  final List<_CubeVector> vertices;
+}
+
+const _faceDefinitions = <_ViewCubeFaceDefinition>[
+  _ViewCubeFaceDefinition(
+    face: _ViewCubeFace.top,
+    normal: _CubeVector(0.0, 0.0, 1.0),
+    vertices: <_CubeVector>[
+      _CubeVector(-1.0, -1.0, 1.0),
+      _CubeVector(1.0, -1.0, 1.0),
+      _CubeVector(1.0, 1.0, 1.0),
+      _CubeVector(-1.0, 1.0, 1.0),
+    ],
+  ),
+  _ViewCubeFaceDefinition(
+    face: _ViewCubeFace.bottom,
+    normal: _CubeVector(0.0, 0.0, -1.0),
+    vertices: <_CubeVector>[
+      _CubeVector(-1.0, 1.0, -1.0),
+      _CubeVector(1.0, 1.0, -1.0),
+      _CubeVector(1.0, -1.0, -1.0),
+      _CubeVector(-1.0, -1.0, -1.0),
+    ],
+  ),
+  _ViewCubeFaceDefinition(
+    face: _ViewCubeFace.front,
+    normal: _CubeVector(1.0, 0.0, 0.0),
+    vertices: <_CubeVector>[
+      _CubeVector(1.0, -1.0, -1.0),
+      _CubeVector(1.0, 1.0, -1.0),
+      _CubeVector(1.0, 1.0, 1.0),
+      _CubeVector(1.0, -1.0, 1.0),
+    ],
+  ),
+  _ViewCubeFaceDefinition(
+    face: _ViewCubeFace.back,
+    normal: _CubeVector(-1.0, 0.0, 0.0),
+    vertices: <_CubeVector>[
+      _CubeVector(-1.0, 1.0, -1.0),
+      _CubeVector(-1.0, -1.0, -1.0),
+      _CubeVector(-1.0, -1.0, 1.0),
+      _CubeVector(-1.0, 1.0, 1.0),
+    ],
+  ),
+  _ViewCubeFaceDefinition(
+    face: _ViewCubeFace.right,
+    normal: _CubeVector(0.0, 1.0, 0.0),
+    vertices: <_CubeVector>[
+      _CubeVector(1.0, 1.0, -1.0),
+      _CubeVector(-1.0, 1.0, -1.0),
+      _CubeVector(-1.0, 1.0, 1.0),
+      _CubeVector(1.0, 1.0, 1.0),
+    ],
+  ),
+  _ViewCubeFaceDefinition(
+    face: _ViewCubeFace.left,
+    normal: _CubeVector(0.0, -1.0, 0.0),
+    vertices: <_CubeVector>[
+      _CubeVector(-1.0, -1.0, -1.0),
+      _CubeVector(1.0, -1.0, -1.0),
+      _CubeVector(1.0, -1.0, 1.0),
+      _CubeVector(-1.0, -1.0, 1.0),
+    ],
+  ),
+];
+
 class _ViewCubePainter extends CustomPainter {
   const _ViewCubePainter({
+    required this.yaw,
+    required this.pitch,
     required this.activeFace,
     required this.colors,
     required this.textStyle,
   });
 
+  final double yaw;
+  final double pitch;
   final _ViewCubeFace? activeFace;
   final ColorScheme colors;
   final TextStyle? textStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final geometry = _ViewCubeGeometry(size);
-    _paintFace(
-      canvas,
-      geometry.topPath,
-      activeFace == _ViewCubeFace.top
-          ? colors.primary
-          : colors.primaryContainer,
-    );
-    _paintFace(
-      canvas,
-      geometry.frontPath,
-      activeFace == _ViewCubeFace.front
-          ? colors.primary
-          : colors.surfaceContainerHighest,
-    );
-    _paintFace(
-      canvas,
-      geometry.rightPath,
-      activeFace == _ViewCubeFace.right
-          ? colors.primary
-          : colors.secondaryContainer,
-    );
-
-    _paintLabel(
-      canvas,
-      'TOP',
-      _average(<Offset>[geometry.topLeft, geometry.topRight, geometry.middle]),
-      colors.onPrimaryContainer,
-      geometry.topPath,
-    );
-    _paintLabel(
-      canvas,
-      'FRONT',
-      _average(<Offset>[
-        geometry.topLeft,
-        geometry.middle,
-        geometry.frontBottom,
-        geometry.frontLeft
-      ]),
-      colors.onSurface,
-      geometry.frontPath,
-    );
-    _paintLabel(
-      canvas,
-      'RIGHT',
-      _average(<Offset>[
-        geometry.middle,
-        geometry.topRight,
-        geometry.rightBottom,
-        geometry.frontBottom
-      ]),
-      colors.onSecondaryContainer,
-      geometry.rightPath,
-    );
+    final geometry = _ViewCubeGeometry(size, yaw: yaw, pitch: pitch);
+    for (final face in geometry.faces) {
+      final isActive = face.face == activeFace;
+      final fill = isActive ? colors.primary : _faceColor(face.face);
+      _paintFace(canvas, face.path, fill);
+      _paintLabel(
+        canvas,
+        face.face.name.toUpperCase(),
+        face.center,
+        isActive ? colors.onPrimary : _labelColor(face.face),
+        face.path,
+      );
+    }
   }
+
+  Color _faceColor(_ViewCubeFace face) => switch (face) {
+        _ViewCubeFace.top => colors.primaryContainer,
+        _ViewCubeFace.bottom => colors.surfaceContainerHighest,
+        _ViewCubeFace.front => colors.surfaceContainerHighest,
+        _ViewCubeFace.back => colors.surfaceContainer,
+        _ViewCubeFace.right => colors.secondaryContainer,
+        _ViewCubeFace.left => colors.tertiaryContainer,
+      };
+
+  Color _labelColor(_ViewCubeFace face) => switch (face) {
+        _ViewCubeFace.top => colors.onPrimaryContainer,
+        _ViewCubeFace.bottom => colors.onSurfaceVariant,
+        _ViewCubeFace.front => colors.onSurface,
+        _ViewCubeFace.back => colors.onSurfaceVariant,
+        _ViewCubeFace.right => colors.onSecondaryContainer,
+        _ViewCubeFace.left => colors.onTertiaryContainer,
+      };
 
   void _paintFace(Canvas canvas, Path path, Color color) {
     canvas.drawPath(path, Paint()..color = color);
@@ -427,9 +604,9 @@ class _ViewCubePainter extends CustomPainter {
         text: label,
         style: textStyle?.copyWith(
           color: color,
-          fontSize: 8,
+          fontSize: 8.5,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0,
+          letterSpacing: 0.2,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -442,19 +619,12 @@ class _ViewCubePainter extends CustomPainter {
     canvas.restore();
   }
 
-  static Offset _average(List<Offset> points) {
-    var dx = 0.0;
-    var dy = 0.0;
-    for (final point in points) {
-      dx += point.dx;
-      dy += point.dy;
-    }
-    return Offset(dx / points.length, dy / points.length);
-  }
-
   @override
   bool shouldRepaint(covariant _ViewCubePainter oldDelegate) =>
-      oldDelegate.activeFace != activeFace || oldDelegate.colors != colors;
+      oldDelegate.yaw != yaw ||
+      oldDelegate.pitch != pitch ||
+      oldDelegate.activeFace != activeFace ||
+      oldDelegate.colors != colors;
 }
 
 class _InlineLevelElevationField extends StatefulWidget {
