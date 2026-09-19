@@ -37,6 +37,7 @@ class RenderSceneViewport extends StatefulWidget {
     super.key,
     required this.controller,
     this.activeView,
+    this.showViewCube = true,
     this.interactionMode = RenderSceneInteractionMode.select,
     this.onViewCubeChanged,
     this.onViewCubeOrbitChanged,
@@ -62,6 +63,12 @@ class RenderSceneViewport extends StatefulWidget {
 
   final RenderSceneViewportController controller;
   final OpenedViewTab? activeView;
+
+  /// Keeps the navigation cube as a viewport-only overlay.
+  ///
+  /// Project-card previews disable this overlay while capturing so the
+  /// ViewCube cannot become part of the saved camera/view image.
+  final bool showViewCube;
   final RenderSceneInteractionMode interactionMode;
   final ValueChanged<ViewportViewCubeView>? onViewCubeChanged;
   final ValueChanged<ViewportViewCubeView>? onViewCubeOrbitChanged;
@@ -205,7 +212,8 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
         fit: StackFit.expand,
         children: <Widget>[
           viewport,
-          if (widget.activeView?.kind == OpenedViewKind.threeD &&
+          if (widget.showViewCube &&
+              widget.activeView?.kind == OpenedViewKind.threeD &&
               (widget.onViewCubeChanged != null ||
                   widget.onViewCubeOrbitChanged != null) &&
               widget.controller.scene != null)

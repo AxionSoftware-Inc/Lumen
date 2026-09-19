@@ -12,6 +12,7 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
       y: (bounds.min.y + bounds.max.y) * 0.5,
       z: (bounds.min.z + bounds.max.z) * 0.5,
     );
+    _orbitCenterBeforeSelection = null;
     _orbitYawRadians = math.pi / 4;
     _orbitPitchRadians = math.pi / 5.2;
     _orbitDistance = math.max(maxExtent * 2.4, 10.0);
@@ -86,10 +87,14 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
     });
   }
 
-  void _scheduleNativeCameraSync() {
+  void _scheduleNativeCameraSync({bool forceOrbitCamera = false}) {
     if (_nativeCameraSyncScheduled) {
+      _nativeCameraSyncForceOrbitCamera =
+          _nativeCameraSyncForceOrbitCamera || forceOrbitCamera;
       return;
     }
+    _nativeCameraSyncForceOrbitCamera =
+        _nativeCameraSyncForceOrbitCamera || forceOrbitCamera;
     _nativeCameraSyncScheduled = true;
     // Pointer events can arrive several times before Flutter presents the
     // next frame. Send only the newest camera state once per frame; otherwise
@@ -107,11 +112,16 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
   Future<void> _flushNativeCameraSync() async {
     while (_nativeCameraSyncPending && !_disposed) {
       _nativeCameraSyncPending = false;
+      final forceOrbitCamera = _nativeCameraSyncForceOrbitCamera;
+      _nativeCameraSyncForceOrbitCamera = false;
       // Read the payload only after the command reaches the FIFO lane. If a
       // scene rebuild is ahead of it, the camera command then represents the
       // latest camera rather than another stale pointer sample.
       await _runNativeBridgeBatch<void>(
-        () => _invokeNow('setCamera', _nativeCameraPayload()),
+        () => _invokeNow(
+          'setCamera',
+          _nativeCameraPayload(forceOrbitCamera: forceOrbitCamera),
+        ),
       );
     }
     _nativeCameraSyncSending = false;

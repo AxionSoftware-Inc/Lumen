@@ -10,6 +10,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformViewRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
   private data class PendingTextExport(
@@ -21,7 +23,9 @@ class MainActivity : FlutterActivity() {
     private const val FILE_EXPORT_REQUEST_CODE = 4801
   }
 
+  @Volatile
   private var nativeEngineError: String? = null
+  private val nativeEngineReady = CountDownLatch(1)
   private var pendingTextExport: PendingTextExport? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,16 +33,26 @@ class MainActivity : FlutterActivity() {
     // while this activity is visible so long IFC loads and inspections do
     // not get interrupted by the system's screen timeout.
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    // The C++ authoring engine is packaged by Gradle as libtbe_capi.so. Load
-    // it through Android's namespace-aware loader before Dart FFI opens it;
-    // relying on a bare dlopen name is device/loader-version dependent.
-    try {
-      System.loadLibrary("tbe_capi")
-    } catch (error: UnsatisfiedLinkError) {
-      nativeEngineError = error.message ?: error.javaClass.simpleName
-    }
     super.onCreate(savedInstanceState)
+    // The native library can be expensive to initialize on a tablet. Never
+    // block Flutter's first frame on System.loadLibrary: the start screen
+    // must remain usable while the engine is being prepared in the background.
+    startNativeEngineLoad()
     NativeRendererBenchmarkHarness.handleIntent(this, intent)
+  }
+
+  private fun startNativeEngineLoad() {
+    Thread({
+      try {
+        // Android's classloader resolves the ABI-specific packaged library;
+        // relying on a bare dlopen name from Dart is device-dependent.
+        System.loadLibrary("tbe_capi")
+      } catch (error: UnsatisfiedLinkError) {
+        nativeEngineError = error.message ?: error.javaClass.simpleName
+      } finally {
+        nativeEngineReady.countDown()
+      }
+    }, "tbe-native-load").start()
   }
 
   override fun onNewIntent(intent: android.content.Intent) {
@@ -94,13 +108,24 @@ class MainActivity : FlutterActivity() {
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tbe/native_engine")
       .setMethodCallHandler { call, result ->
         when (call.method) {
-          "getLibraryInfo" -> result.success(
-            mapOf(
-              "path" to File(applicationInfo.nativeLibraryDir, "libtbe_capi.so").absolutePath,
-              "loaded" to (nativeEngineError == null),
-              "error" to nativeEngineError,
-            )
-          )
+          "getLibraryInfo" -> Thread({
+              val completed = try {
+                nativeEngineReady.await(30, TimeUnit.SECONDS)
+              } catch (_: InterruptedException) {
+                false
+              }
+              val error = nativeEngineError
+                ?: if (!completed) "Native engine load timed out" else null
+              runOnUiThread {
+                result.success(
+                  mapOf(
+                    "path" to File(applicationInfo.nativeLibraryDir, "libtbe_capi.so").absolutePath,
+                    "loaded" to (completed && error == null),
+                    "error" to error,
+                  )
+                )
+              }
+          }, "tbe-native-info").start()
           else -> result.notImplemented()
         }
       }

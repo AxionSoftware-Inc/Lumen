@@ -586,6 +586,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             child: RenderSceneViewport(
               controller: _viewportController,
               activeView: activeTab,
+              showViewCube: !_isCapturingProjectPreview,
               interactionMode: _interactionMode,
               onViewCubeChanged: _setViewCubeView,
               onViewCubeOrbitChanged: _previewViewCubeOrbit,

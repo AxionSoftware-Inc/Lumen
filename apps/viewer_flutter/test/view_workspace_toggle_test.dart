@@ -6,6 +6,7 @@ import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/workspace/workspace_chrome.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 
 void main() {
@@ -255,12 +256,58 @@ void main() {
 
     expect(requestedViews, isEmpty);
   });
+
+  testWidgets('preview mode keeps ViewCube out of the captured viewport',
+      (tester) async {
+    final controller = RenderSceneViewportController(
+      backend: RenderSceneViewportBackend.fallback,
+    );
+    await controller.updateRenderScene(_sceneWithLevel(), resetView: true);
+    final activeView = OpenedViewTab(
+      id: '3d',
+      label: '3D View',
+      kind: OpenedViewKind.threeD,
+      projectionMode: RenderSceneProjectionMode.isometric,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RenderSceneViewport(
+            controller: controller,
+            activeView: activeView,
+            showViewCube: false,
+            onViewCubeChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(ViewportViewCube), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RenderSceneViewport(
+            controller: controller,
+            activeView: activeView,
+            showViewCube: true,
+            onViewCubeChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(ViewportViewCube), findsOneWidget);
+  });
 }
 
 RenderScene _sceneWithLevel() => const RenderScene(
       sceneVersion: 1,
-      units: 'm',
-      coordinateSystem: 'x-east,y-north,z-up',
+      units: 'meters',
+      coordinateSystem: 'X/Y plan, Z up',
       objectCount: 0,
       vertexCount: 0,
       indexCount: 0,

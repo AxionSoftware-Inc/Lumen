@@ -51,6 +51,10 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool _isViewNavigationBusy = false;
   bool _tabCloseInFlight = false;
   bool _projectHasChanges = false;
+  // The project-card preview captures the composed viewport. Keep the
+  // navigation cube out of that image; it remains visible in the live
+  // viewport and continues to control the same camera.
+  bool _isCapturingProjectPreview = false;
   // Loaded before the first project scene is committed. Project entry uses
   // this lightweight preference to restore the last active view without
   // recreating the old plan + 3D tab pair.

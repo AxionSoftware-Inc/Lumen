@@ -941,6 +941,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       return;
     }
 
+    _updateViewportState(() => _isCapturingProjectPreview = true);
     try {
       await WidgetsBinding.instance.endOfFrame;
       List<int>? imageBytes;
@@ -995,6 +996,8 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     } catch (_) {
       // Preview capture is an optional UX cache. Closing a project must never
       // fail because PlatformView or bitmap capture is unavailable.
+    } finally {
+      _updateViewportState(() => _isCapturingProjectPreview = false);
     }
   }
 

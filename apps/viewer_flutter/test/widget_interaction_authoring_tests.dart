@@ -180,21 +180,23 @@ void registerInteractionAuthoringTests() {
     expect(inspector.targetFor(scene).kind, InspectorTargetKind.empty);
   });
 
-  test('3D orbit pivot follows selection and returns to the world centre',
+  test('3D orbit pivot follows selection and restores the previous pivot',
       () async {
-    final repository = ViewerRepository(TbeViewerApi.load());
-    addTearDown(repository.dispose);
-    await repository.loadFromJson(
-      projectName: 'Selection orbit pivot',
-      json: File('assets/sample_project.json').readAsStringSync(),
-    );
-    final scene = (await repository.currentRenderScene()).scene!;
+    final scene = parseRenderSceneJson(
+      File('assets/render_scene.json').readAsStringSync(),
+      source: 'assets/render_scene.json',
+    ).scene!;
     final viewport = RenderSceneViewportController(
       backend: RenderSceneViewportBackend.fallback,
     );
     addTearDown(viewport.dispose);
     await viewport.updateRenderScene(scene);
     await viewport.setProjectionMode(RenderSceneProjectionMode.isometric);
+    viewport.panOrbitBy(
+      const Offset(120, -60),
+      const Size(900, 600),
+    );
+    final previousPivot = viewport.camera.center;
 
     final wall = scene.objects.firstWhere((object) => object.kindKey == 'wall');
     await viewport.selectElement(wall.elementId!.toString());
@@ -203,9 +205,9 @@ void registerInteractionAuthoringTests() {
     expect(viewport.camera.center.z, closeTo(wall.bounds.center.z, 1e-9));
 
     await viewport.selectElement(null);
-    expect(viewport.camera.center.x, closeTo(scene.bounds.center.x, 1e-9));
-    expect(viewport.camera.center.y, closeTo(scene.bounds.center.y, 1e-9));
-    expect(viewport.camera.center.z, closeTo(scene.bounds.center.z, 1e-9));
+    expect(viewport.camera.center.x, closeTo(previousPivot.x, 1e-9));
+    expect(viewport.camera.center.y, closeTo(previousPivot.y, 1e-9));
+    expect(viewport.camera.center.z, closeTo(previousPivot.z, 1e-9));
   });
 
   test('Inspector commands persist level and opening edits through reload',

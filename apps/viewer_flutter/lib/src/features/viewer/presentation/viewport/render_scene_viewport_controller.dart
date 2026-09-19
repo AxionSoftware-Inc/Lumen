@@ -52,6 +52,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   bool _nativeCameraSyncScheduled = false;
   bool _nativeCameraSyncPending = false;
   bool _nativeCameraSyncSending = false;
+  bool _nativeCameraSyncForceOrbitCamera = false;
   bool _cameraNotificationScheduled = false;
   final ValueNotifier<int> _cameraChanges = ValueNotifier<int>(0);
   bool _draftNotificationScheduled = false;
@@ -96,6 +97,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   bool _viewportRefitScheduled = false;
 
   RenderScenePoint _orbitCenter = RenderScenePoint.zero();
+  // A temporary selection pivot must not overwrite the user's previous orbit
+  // target. Restore this center when the selection is cleared.
+  RenderScenePoint? _orbitCenterBeforeSelection;
   double _orbitYawRadians = math.pi / 4;
   double _orbitPitchRadians = math.pi / 5;
   double _orbitDistance = 24.0;
@@ -542,6 +546,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       zoom: 1.0,
     );
     _orbitCenter = RenderScenePoint.zero();
+    _orbitCenterBeforeSelection = null;
     _orbitDistance = 24.0;
     _orbitZoomScale = 1.0;
     _draftWallStart = null;
@@ -673,7 +678,11 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     if (projectionChanged) {
       notifyListeners();
     }
-    _scheduleNativeCameraSync();
+    // ViewCube drag is the same orbit camera as the viewport, but it is an
+    // external control surface. If the native viewport was orbited just
+    // before the cube drag, Android keeps its native gesture camera active
+    // and would otherwise ignore this shared camera state.
+    _scheduleNativeCameraSync(forceOrbitCamera: true);
   }
 
   @override
@@ -1026,6 +1035,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     String? activeElementId,
   }) async {
     final normalized = Set<String>.from(elementIds);
+    final hadElementSelection = _selectedElementIds.isNotEmpty;
     final stableFallback = normalized.toList()..sort();
     final resolvedActive =
         activeElementId != null && normalized.contains(activeElementId)
@@ -1042,7 +1052,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectedElementIds = normalized;
     _activeElementId = resolvedActive;
     _selectedLevelId = null;
-    _updateOrbitCenterForSelection(normalized);
+    if (_projectionMode == RenderSceneProjectionMode.isometric) {
+      if (!hadElementSelection && normalized.isNotEmpty) {
+        _orbitCenterBeforeSelection = _orbitCenter;
+      }
+      _updateOrbitCenterForSelection(normalized);
+    }
     notifyListeners();
     await _invokeLatest('setSelection', <String, Object?>{
       'ids': normalized.toList(),
@@ -1068,12 +1083,14 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       return;
     }
     final nativeHighlightMustClear = _highlightedElementId != null;
+    final hadElementSelection = _selectedElementIds.isNotEmpty;
     _selectedLevelId = levelId;
     _selectedElementIds = <String>{};
     _activeElementId = null;
     _highlightedElementId = null;
-    if (levelId == null) {
-      _updateOrbitCenterForSelection(const <String>{});
+    if (_projectionMode == RenderSceneProjectionMode.isometric &&
+        (levelId == null || hadElementSelection)) {
+      _restoreOrbitCenterAfterSelection();
     }
     notifyListeners();
     await _invokeLatest('setSelection', <String, Object?>{
@@ -1090,13 +1107,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   /// Makes 3D orbit selection-aware without changing the active plan/elevation
-  /// camera. A multi-selection orbits the centre of its combined bounds; an
-  /// empty selection returns to the fitted world centre.
+  /// camera. A multi-selection orbits the centre of its combined bounds.
   void _updateOrbitCenterForSelection(Set<String> elementIds) {
     if (_projectionMode != RenderSceneProjectionMode.isometric) return;
     final scene = _scene;
     if (elementIds.isEmpty) {
-      _orbitCenter = scene?.bounds.center ?? _sceneBounds.center;
+      _restoreOrbitCenterAfterSelection();
       return;
     }
     if (scene == null) return;
@@ -1111,6 +1127,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     if (selectedBounds.isNotEmpty) {
       _orbitCenter = RenderSceneBounds.union(selectedBounds).center;
     }
+  }
+
+  void _restoreOrbitCenterAfterSelection() {
+    _orbitCenter = _orbitCenterBeforeSelection ??
+        (_scene?.bounds.center ?? _sceneBounds.center);
+    _orbitCenterBeforeSelection = null;
   }
 
   @override
@@ -1164,6 +1186,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectionRectangleBridgeScheduled = false;
     _selectionRectangleBridgePending = false;
     _nativeCameraSyncPending = false;
+    _nativeCameraSyncForceOrbitCamera = false;
     _cameraChanges.dispose();
     super.dispose();
   }
