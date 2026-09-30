@@ -109,6 +109,49 @@ private val EXTERNAL_MESH_KIND_ALIASES = setOf(
   "foreignmesh",
 )
 
+private val IMPORT_FORMAT_METADATA_KEYS = setOf(
+  "format",
+  "file_format",
+  "fileformat",
+  "source_format",
+  "sourceformat",
+  "import_format",
+  "importformat",
+  "source_type",
+  "sourcetype",
+)
+
+private val IMPORT_FORMAT_METADATA_VALUES = setOf(
+  "obj",
+  "gltf",
+  "glb",
+  "mesh",
+  "external",
+)
+
+private data class CompiledMaterialKey(
+  val source: String,
+  val transparent: Boolean,
+  val lit: Boolean,
+  val grid: Boolean,
+  val depthCulling: Boolean,
+  val depthWrite: Boolean,
+)
+
+private val compiledMaterialPackages =
+  java.util.concurrent.ConcurrentHashMap<CompiledMaterialKey, ByteBuffer>()
+
+private data class CachedVisualObject(
+  val revision: Int,
+  val isSection: Boolean,
+  val isFamilyPlanSymbol: Boolean,
+  val largeIfcProxy: Boolean,
+  val positionCount: Int,
+  val indexCount: Int,
+  val featureEdgeCount: Int,
+  val visualObject: NativeVisualObject,
+)
+
 // Viewport wall-display contract:
 //   * Solid is an achromatic coordination view.  It must never inherit wall
 //     type colors; only neutral face fill, the embedded brick cue, and glass alpha
@@ -655,6 +698,7 @@ internal class RenderSceneFilamentHostView(
   private var gridBatch: GridBatchEntry? = null
   private var groundReceiver: GroundReceiverEntry? = null
   private val edgeGeometryCache = linkedMapOf<Long, CachedEdgeGeometry>()
+  private val visualObjectCache = linkedMapOf<Long, CachedVisualObject>()
   private var importedMeshEdgeBudgetRemaining = IMPORTED_MESH_EDGE_SEGMENT_BUDGET
   private var nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
   private val attachedEntities = linkedSetOf<Int>()
@@ -949,7 +993,12 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  fun loadScene(newScene: SceneState?, preserveNativeCache: Boolean = false) {
+  fun loadScene(
+    newScene: SceneState?,
+    preserveNativeCache: Boolean = false,
+    targetProjectionMode: String? = null,
+    preserveCameraOverride: Boolean? = null,
+  ) {
     movePreviewElementId?.let { previousId ->
       applyMovePreviewTransform(previousId, ScenePoint(0.0, 0.0, 0.0))
     }
@@ -973,6 +1022,11 @@ internal class RenderSceneFilamentHostView(
       // overlay; rebuilding thousands of Filament resources here made closing
       // a plan tab appear frozen and could race a second tab transition. This
       // also applies to ordinary JSON scenes after a full 3D view is ready.
+      if (targetProjectionMode != null && targetProjectionMode != projectionMode) {
+        projectionMode = targetProjectionMode
+        nativeOrbitCameraActive = false
+        filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
+      }
       currentScene = currentScene ?: nativeBimCache?.let(::nativeCacheSceneState)
       compatibilityScene = newScene
       currentSceneFingerprint = null
@@ -1007,9 +1061,23 @@ internal class RenderSceneFilamentHostView(
     // committed frame, especially on touch-driven wall/opening authoring.
     val previousScene = currentScene
     val previousSceneWasCompatibility = currentSceneFingerprint != null
-    val preserveCamera = currentScene != null && currentSceneFingerprint != null
+    val projectionChanged =
+      targetProjectionMode != null && targetProjectionMode != projectionMode
+    if (projectionChanged) {
+      projectionMode = targetProjectionMode!!
+      nativeOrbitCameraActive = false
+      filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
+      if (projectionMode != "isometric" && gridBatch != null) {
+        destroyGridBatch(engine, scene)
+      }
+    }
+    val preserveCamera = preserveCameraOverride
+      ?: (currentScene != null && currentSceneFingerprint != null && !projectionChanged)
     val fingerprint = sceneFingerprint(newScene)
-    if (currentSceneFingerprint == fingerprint && clipVolume.mode == ClipVolumeMode.NONE) {
+    if (!projectionChanged &&
+      currentSceneFingerprint == fingerprint &&
+      clipVolume.mode == ClipVolumeMode.NONE
+    ) {
       // Flutter may replay an unchanged authoritative snapshot while its
       // surrounding widgets settle. Reuse native GPU batches when every
       // element revision and geometry cardinality is identical.
@@ -1028,9 +1096,20 @@ internal class RenderSceneFilamentHostView(
     currentScene = newScene
     compatibilityScene = newScene
     currentSceneFingerprint = fingerprint
+    if (!preserveCamera) {
+      // Pre-fit the camera scale from the incoming scene bounds before
+      // rebuildScene() so adaptive 3D edge ribbons are generated at the
+      // fitted orbit distance on the first pass instead of scheduling a
+      // second full edge rebuild 120 ms later.
+      newScene.objects
+        .map { transformBounds(it.bounds) }
+        .reduceOrNull(::unionBounds)
+        ?.let(::applyFittedCameraParameters)
+    }
     val liveElementIds = newScene.objects.mapNotNull { it.elementId }.toSet()
     edgeGeometryCache.keys.retainAll(liveElementIds)
-    val incrementalChanges = if (previousSceneWasCompatibility) {
+    visualObjectCache.keys.retainAll(liveElementIds)
+    val incrementalChanges = if (previousSceneWasCompatibility && !projectionChanged) {
       applyIncrementalSceneUpdate(previousScene, newScene)
     } else {
       null
@@ -1458,6 +1537,7 @@ internal class RenderSceneFilamentHostView(
     selectionOverlay.clearVisualScene()
     destroyRenderables()
     edgeGeometryCache.clear()
+    visualObjectCache.clear()
     updateMetrics()
     updateStatus(message)
     Log.i(TAG, message)
@@ -1490,15 +1570,8 @@ internal class RenderSceneFilamentHostView(
     selectionOverlay.setSectionBox(false, clipVolume.boxMin, clipVolume.boxMax)
   }
 
-  fun fitCamera() {
-    val camera = camera ?: return
-    // An explicit fit is a new camera authority boundary. The next Flutter
-    // sync may safely apply its freshly reset fit snapshot.
+  private fun applyFittedCameraParameters(bounds: SceneBounds) {
     nativeOrbitCameraActive = false
-    val metrics = sceneMetrics
-    // sceneMetrics already comes from Filament-space renderable bounds.
-    // Transforming it again moves the fitted camera away from the mesh.
-    val bounds = metrics.bounds
     val width = max(bounds.max.x - bounds.min.x, 0.001)
     // Filament uses Y as vertical.  Section scenes are intentionally very
     // shallow in Z, so treating Z as elevation here fitted a 9-storey cut to
@@ -1529,6 +1602,16 @@ internal class RenderSceneFilamentHostView(
     }
     resetCameraOrientationForProjection()
     topDownZoom = max(radius * 1.2, 2.0)
+  }
+
+  fun fitCamera() {
+    if (camera == null) return
+    // An explicit fit is a new camera authority boundary. The next Flutter
+    // sync may safely apply its freshly reset fit snapshot.
+    val metrics = sceneMetrics
+    // sceneMetrics already comes from Filament-space renderable bounds.
+    // Transforming it again moves the fitted camera away from the mesh.
+    applyFittedCameraParameters(metrics.bounds)
     configureCameraProjection()
     updateOrbitCamera()
     interactiveUntilMs = SystemClock.uptimeMillis() + 500L
@@ -2143,7 +2226,7 @@ internal class RenderSceneFilamentHostView(
     ) {
       updateOrbitTargetForSelection(selectedElementIds)
     }
-    refreshTintState()
+    refreshSelectionTintState()
     updateStatus()
     invalidate()
   }
@@ -2163,7 +2246,7 @@ internal class RenderSceneFilamentHostView(
     ) {
       updateOrbitTargetForSelection(selectedElementIds)
     }
-    refreshTintState()
+    refreshSelectionTintState()
     updateStatus()
     invalidate()
   }
@@ -2265,8 +2348,10 @@ internal class RenderSceneFilamentHostView(
   }
 
   fun highlightElement(elementId: Any?) {
-    highlightedElementId = toLong(elementId)
-    refreshTintState()
+    val nextId = toLong(elementId)
+    if (highlightedElementId == nextId) return
+    highlightedElementId = nextId
+    refreshSelectionTintState()
     updateStatus()
     invalidate()
   }
@@ -2756,6 +2841,24 @@ internal class RenderSceneFilamentHostView(
     depthCulling: Boolean = true,
     depthWrite: Boolean = true,
   ): Material? {
+      val cacheKey = CompiledMaterialKey(
+        source = source,
+        transparent = transparent,
+        lit = lit,
+        grid = grid,
+        depthCulling = depthCulling,
+        depthWrite = depthWrite,
+      )
+      val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
+        synchronized(buffer) {
+          buffer.duplicate().apply { rewind() }
+        }
+      }
+      if (cachedBuffer != null) {
+        return Material.Builder()
+          .payload(cachedBuffer, cachedBuffer.remaining())
+          .build(engine)
+      }
       val builder = MaterialBuilder()
         .name(name)
         .shading(if (lit) MaterialBuilder.Shading.LIT else MaterialBuilder.Shading.UNLIT)
@@ -2790,8 +2893,16 @@ internal class RenderSceneFilamentHostView(
       val packageData: MaterialPackage = builder.build(engine)
       if (!packageData.isValid) return null
       val packageBuffer = packageData.buffer.duplicate().apply { rewind() }
+      val directCopy = ByteBuffer.allocateDirect(packageBuffer.remaining())
+        .order(ByteOrder.nativeOrder())
+        .apply {
+          put(packageBuffer)
+          flip()
+        }
+      compiledMaterialPackages[cacheKey] = directCopy
+      val buildPayload = directCopy.duplicate().apply { rewind() }
       return Material.Builder()
-        .payload(packageBuffer, packageBuffer.remaining())
+        .payload(buildPayload, buildPayload.remaining())
         .build(engine)
   }
 
@@ -3349,15 +3460,19 @@ internal class RenderSceneFilamentHostView(
     // mesh is correctly positioned. The wall's own vertical bounds below
     // select the relevant elevation, so the scene-wide set is both safer and
     // just as precise.
-    val wallJunctionElevations = objects
-      .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
-      .flatMap { system ->
-        // Some valid surface systems are transported as bounds-only fallback
-        // geometry. Their faces still render, but relying on mesh positions
-        // alone loses their elevation and makes nearby wall borders random.
-        system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
-      }
-      .distinct()
+    val wallJunctionElevations = if (projectionMode == "topDown" || projectionMode == "isometric") {
+      emptyList()
+    } else {
+      objects
+        .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
+        .flatMap { system ->
+          // Some valid surface systems are transported as bounds-only fallback
+          // geometry. Their faces still render, but relying on mesh positions
+          // alone loses their elevation and makes nearby wall borders random.
+          system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
+        }
+        .distinct()
+    }
 
     var failedObjects = 0
     val batchFaces = objects.size >= 256
@@ -3562,19 +3677,25 @@ internal class RenderSceneFilamentHostView(
     edgeGeometryCache.clear()
     resetImportedMeshEdgeBudget()
 
-    val wallJunctionElevations = sceneState.objects
-      .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
-      .flatMap { system ->
-        system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
-      }
-      .distinct()
+    val wallJunctionElevations = if (projectionMode == "topDown" || projectionMode == "isometric") {
+      emptyList()
+    } else {
+      sceneState.objects
+        .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
+        .flatMap { system ->
+          system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
+        }
+        .distinct()
+    }
     val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
     for (objectData in sceneState.objects) {
       if (isFamilyPlanObject(objectData)) continue
       try {
-        val geometry = objectGeometry(objectData) ?: continue
+        val geometry = if (clipVolume.active) objectGeometry(objectData) else null
+        if (clipVolume.active && geometry == null) continue
+        val bounds = geometry?.bounds ?: toVisualObject(objectData).bounds
         edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
-          edgeChunks.getOrPut(edgeBatchKey(objectData, geometry.bounds)) { mutableListOf() }
+          edgeChunks.getOrPut(edgeBatchKey(objectData, bounds)) { mutableListOf() }
             .add(edge)
         }
       } catch (error: Throwable) {
@@ -3828,40 +3949,22 @@ internal class RenderSceneFilamentHostView(
       rawKind.contains("external") ||
       rawKind.contains("mesh")
     ) return true
-    if (objectData.metadata.any { (key, value) ->
-      val normalizedKey = key.trim().lowercase()
-      if (normalizedKey !in setOf(
-          "format",
-          "file_format",
-          "fileformat",
-          "source_format",
-          "sourceformat",
-          "import_format",
-          "importformat",
-          "source_type",
-          "sourcetype",
-        )) {
-        false
-      } else {
+    if (objectData.metadata.isEmpty()) return false
+    for ((key, value) in objectData.metadata) {
+      if (key in IMPORT_FORMAT_METADATA_KEYS || key.trim().lowercase() in IMPORT_FORMAT_METADATA_KEYS) {
         val normalizedValue = value.trim().lowercase()
-        normalizedValue.contains("fbx") || normalizedValue in setOf(
-          "obj",
-          "gltf",
-          "glb",
-          "mesh",
-          "external",
-        )
+        if (normalizedValue.contains("fbx") || normalizedValue in IMPORT_FORMAT_METADATA_VALUES) {
+          return true
+        }
       }
-    }) return true
-    // Some import adapters only preserve a source filename/URI and do not
-    // copy it into a canonical format field. Recognize that contract too,
-    // without treating ordinary BIM names as external meshes.
-    return objectData.metadata.values.any { value ->
-      val normalizedValue = value.trim().lowercase()
-      normalizedValue.contains(".fbx") ||
-        normalizedValue.contains("/fbx/") ||
-        normalizedValue.contains("\\fbx\\")
+      if (value.contains(".fbx", ignoreCase = true) ||
+        value.contains("/fbx/", ignoreCase = true) ||
+        value.contains("\\fbx\\", ignoreCase = true)
+      ) {
+        return true
+      }
     }
+    return false
   }
 
   private fun importedMeshTriangleBudget(objectData: SceneObject): Int? {
@@ -4149,7 +4252,7 @@ internal class RenderSceneFilamentHostView(
 
   private fun edgeGeometryFor(
     objectData: SceneObject,
-    geometry: GeometryData,
+    geometry: GeometryData?,
     wallJunctionElevations: List<Double>,
   ): GeometryData? {
     val kind = normalizeKind(objectData.kind)
@@ -4168,10 +4271,11 @@ internal class RenderSceneFilamentHostView(
     // remaining window-specific source of flashing during orbit/zoom.
     if (kind == "window") return null
     val isSectionLike = projectionMode != "topDown" && projectionMode != "isometric"
-    val relevantJunctions = if (wallEdges) {
+    val relevantJunctions = if (wallEdges && isSectionLike && wallJunctionElevations.isNotEmpty()) {
+      val bounds = geometry?.bounds ?: toVisualObject(objectData).bounds
       wallJunctionElevations.filter { elevation ->
-        elevation >= geometry.bounds.min.y - 1.0e-5 &&
-          elevation <= geometry.bounds.max.y + 1.0e-5
+        elevation >= bounds.min.y - 1.0e-5 &&
+          elevation <= bounds.max.y + 1.0e-5
       }
     } else {
       emptyList()
@@ -4188,8 +4292,8 @@ internal class RenderSceneFilamentHostView(
     val visual = toVisualObject(objectData)
     val hasAuthoritativeFeatureEdges =
       !clipVolume.active && objectData.featureEdges.isNotEmpty()
-    val points = if (clipVolume.active) geometry.points else visual.points
-    val triangles = if (clipVolume.active) geometry.triangles else visual.triangles
+    val points = if (clipVolume.active) (geometry?.points ?: visual.points) else visual.points
+    val triangles = if (clipVolume.active) (geometry?.triangles ?: visual.triangles) else visual.triangles
     val edges = if (clipVolume.active) clippedFeatureEdges(points, triangles) else visual.featureEdges
     // A clipped triangle soup contains many one-triangle seams. They are
     // valid topology boundaries, but not architectural linework; at section
@@ -5954,16 +6058,11 @@ internal class RenderSceneFilamentHostView(
     requestRender()
   }
 
-  private fun refreshTintState() {
+  private fun refreshSelectionTintState() {
     for (entry in renderables.values) {
       val selected = entry.objectData.elementId != null && selectedElementIds.contains(entry.objectData.elementId)
       val active = entry.objectData.elementId != null && entry.objectData.elementId == selectedElementId
       val highlighted = entry.objectData.elementId != null && entry.objectData.elementId == highlightedElementId
-      // Keep Solid achromatic for ordinary faces; blue/orange here is only
-      // transient selection feedback.  Semantic wall colors are produced by
-      // displayBaseColor exclusively when Shaded is active. Windows stay
-      // opaque even while selected, so their panel keeps one stable depth
-      // relationship with the wall opening that hosts it.
       val solidColor = displayBaseColor(entry.objectData)
       val color = when {
         active -> floatArrayOf(0.08f, 0.28f, 0.82f, 1f)
@@ -5981,6 +6080,11 @@ internal class RenderSceneFilamentHostView(
         color[3],
       )
     }
+    requestRender()
+  }
+
+  private fun refreshTintState() {
+    refreshSelectionTintState()
     for (group in instanceFaceGroups) {
       val color = displayBaseColor(group.representative)
       applyDisplayStyle(group.materialInstance)
@@ -6712,8 +6816,25 @@ internal class RenderSceneFilamentHostView(
       edgeGeometryPixelsPerMeter = current
       return true
     }
+    if ((currentScene?.objects?.size ?: 0) > 600) {
+      // Large 3D scenes (such as multi-building campuses) already use compact
+      // proxy geometry; rebuilding thousands of edge batches on the UI thread
+      // after every pinch-zoom causes multi-second frame drops.
+      edgeGeometryPixelsPerMeter = current
+      return false
+    }
     val ratio = max(current / previous, previous / current)
     if (!ratio.isFinite() || ratio < EDGE_WIDTH_REBUILD_RATIO) return false
+    val previousRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale("wall", 1.0, previous)
+    val currentRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale("wall", 1.0, current)
+    val scaleRatio = max(
+      currentRadiusScale / max(previousRadiusScale, 1e-6),
+      previousRadiusScale / max(currentRadiusScale, 1e-6),
+    )
+    if (!scaleRatio.isFinite() || scaleRatio < 1.15) {
+      edgeGeometryPixelsPerMeter = current
+      return false
+    }
     // Keep existing ribbons during a live gesture. Rebuilding hundreds of
     // native edge batches on the UI thread is correct but makes pinch/orbit
     // feel frozen. The deferred refresh uses the final camera scale.
@@ -7053,13 +7174,15 @@ internal class RenderSceneFilamentHostView(
     if (points.isEmpty()) {
       return SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
     }
-    var minX = points.first().x
-    var minY = points.first().y
-    var minZ = points.first().z
-    var maxX = points.first().x
-    var maxY = points.first().y
-    var maxZ = points.first().z
-    for (point in points.drop(1)) {
+    val first = points[0]
+    var minX = first.x
+    var minY = first.y
+    var minZ = first.z
+    var maxX = first.x
+    var maxY = first.y
+    var maxZ = first.z
+    for (i in 1 until points.size) {
+      val point = points[i]
       minX = min(minX, point.x)
       minY = min(minY, point.y)
       minZ = min(minZ, point.z)
@@ -7094,6 +7217,26 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun toVisualObject(objectData: SceneObject): NativeVisualObject {
+    val elementId = objectData.elementId
+    val isSection = projectionMode == "section"
+    val isFamilyPlanSymbol = isFamilyPlanObject(objectData)
+    val largeIfcProxy = normalizeKind(objectData.kind) == "proxy" &&
+      !isImportedMeshObject(objectData) &&
+      (currentScene?.objects?.size ?: 0) >= 256
+    if (elementId != null) {
+      val cached = visualObjectCache[elementId]
+      if (cached != null &&
+        cached.revision == objectData.revision &&
+        cached.isSection == isSection &&
+        cached.isFamilyPlanSymbol == isFamilyPlanSymbol &&
+        cached.largeIfcProxy == largeIfcProxy &&
+        cached.positionCount == objectData.mesh.positions.size &&
+        cached.indexCount == objectData.mesh.indices.size &&
+        cached.featureEdgeCount == objectData.featureEdges.size
+      ) {
+        return cached.visualObject
+      }
+    }
     // Selection/edge overlays do not need the full render mesh. On large IFC
     // scenes, retaining a tiny deterministic sample here avoids rebuilding a
     // second triangle soup on the UI thread while Filament keeps its separate
@@ -7102,10 +7245,7 @@ internal class RenderSceneFilamentHostView(
     // Legacy IFC detail proxies are intentionally represented by their bounds
     // at city/campus scale. This keeps their newly restored outline path cheap;
     // FBX/generic mesh objects still use the sampled source topology above.
-    val largeIfcProxy = normalizeKind(objectData.kind) == "proxy" &&
-      !isImportedMeshObject(objectData) &&
-      (currentScene?.objects?.size ?: 0) >= 256
-    val meshGeometry = if (largeIfcProxy || isFamilyPlanObject(objectData)) {
+    val meshGeometry = if (largeIfcProxy || isFamilyPlanSymbol) {
       null
     } else {
       meshGeometryFor(objectData, overlayBudget)
@@ -7136,7 +7276,7 @@ internal class RenderSceneFilamentHostView(
         null
       }
       val points = sourcePoints + edgePoints
-      return NativeVisualObject(
+      val visual = NativeVisualObject(
         elementId = objectData.elementId,
         kind = normalizeKind(objectData.kind),
         selectable = objectData.selectable,
@@ -7154,6 +7294,19 @@ internal class RenderSceneFilamentHostView(
           )
         },
       )
+      if (elementId != null) {
+        visualObjectCache[elementId] = CachedVisualObject(
+          revision = objectData.revision,
+          isSection = isSection,
+          isFamilyPlanSymbol = isFamilyPlanSymbol,
+          largeIfcProxy = largeIfcProxy,
+          positionCount = objectData.mesh.positions.size,
+          indexCount = objectData.mesh.indices.size,
+          featureEdgeCount = objectData.featureEdges.size,
+          visualObject = visual,
+        )
+      }
+      return visual
     }
     var points = sourcePoints
     val triangles = sourceTriangles
@@ -7188,7 +7341,7 @@ internal class RenderSceneFilamentHostView(
       }
       featureEdges = envelopeEdges
     }
-    val wallAxis = if (normalizeKind(objectData.kind) == "wall" && projectionMode != "section") {
+    val wallAxis = if (normalizeKind(objectData.kind) == "wall" && !isSection) {
       wallAxisEndpoints(objectData.metadata)
     } else {
       null
@@ -7211,7 +7364,7 @@ internal class RenderSceneFilamentHostView(
     } else {
       featureEdges
     }
-    return NativeVisualObject(
+    val visual = NativeVisualObject(
       elementId = objectData.elementId,
       kind = normalizeKind(objectData.kind),
       selectable = objectData.selectable,
@@ -7224,6 +7377,19 @@ internal class RenderSceneFilamentHostView(
       triangles = triangles,
       featureEdges = overlayEdges,
     )
+    if (elementId != null) {
+      visualObjectCache[elementId] = CachedVisualObject(
+        revision = objectData.revision,
+        isSection = isSection,
+        isFamilyPlanSymbol = isFamilyPlanSymbol,
+        largeIfcProxy = largeIfcProxy,
+        positionCount = objectData.mesh.positions.size,
+        indexCount = objectData.mesh.indices.size,
+        featureEdgeCount = objectData.featureEdges.size,
+        visualObject = visual,
+      )
+    }
+    return visual
   }
 
   private fun triangleNormal(a: ScenePoint, b: ScenePoint, c: ScenePoint): DoubleArray {
@@ -7482,6 +7648,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      if (!projectedBoundsContains(objectData.bounds, x, y, tolerance)) continue
       val projected = objectData.points.map(::project)
       val validPoints = projected.filterNotNull()
       if (validPoints.isEmpty()) continue
@@ -7515,6 +7682,39 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       }
     }
     return bestId
+  }
+
+  private fun projectedBoundsContains(
+    bounds: SceneBounds,
+    x: Float,
+    y: Float,
+    tolerance: Float,
+  ): Boolean {
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    var anyPoint = false
+    val xs = doubleArrayOf(bounds.min.x, bounds.max.x)
+    val ys = doubleArrayOf(bounds.min.y, bounds.max.y)
+    val zs = doubleArrayOf(bounds.min.z, bounds.max.z)
+    for (px in xs) {
+      for (py in ys) {
+        for (pz in zs) {
+          val projected = project(ScenePoint(px, py, pz)) ?: continue
+          anyPoint = true
+          if (projected.x < minX) minX = projected.x
+          if (projected.y < minY) minY = projected.y
+          if (projected.x > maxX) maxX = projected.x
+          if (projected.y > maxY) maxY = projected.y
+        }
+      }
+    }
+    if (!anyPoint) return false
+    return x >= minX - tolerance &&
+      x <= maxX + tolerance &&
+      y >= minY - tolerance &&
+      y <= maxY + tolerance
   }
 
   fun pickByCameraRay(
@@ -7556,12 +7756,19 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      val isOpening = objectData.kind == "door" || objectData.kind == "window"
+      val maxDistance = if (isOpening) {
+        nearestOpeningDistance
+      } else {
+        max(nearestDistance + 0.35, nearestOpeningDistance)
+      }
+      if (!rayIntersectsBounds(near, direction, objectData.bounds, maxDistance)) continue
       for (triangle in objectData.triangles) {
         val first = objectData.points.getOrNull(triangle[0]) ?: continue
         val second = objectData.points.getOrNull(triangle[1]) ?: continue
         val third = objectData.points.getOrNull(triangle[2]) ?: continue
         val distance = rayTriangleDistance(near, direction, first, second, third) ?: continue
-        if (objectData.kind == "door" || objectData.kind == "window") {
+        if (isOpening) {
           if (distance < nearestOpeningDistance) {
             nearestOpeningDistance = distance
             nearestOpeningId = id
@@ -7640,12 +7847,19 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      val isOpening = objectData.kind == "door" || objectData.kind == "window"
+      val maxDistance = if (isOpening) {
+        nearestOpeningDistance
+      } else {
+        max(nearestDistance + 0.35, nearestOpeningDistance)
+      }
+      if (!rayIntersectsBounds(origin, direction, objectData.bounds, maxDistance)) continue
       for (triangle in objectData.triangles) {
         val first = objectData.points.getOrNull(triangle[0]) ?: continue
         val second = objectData.points.getOrNull(triangle[1]) ?: continue
         val third = objectData.points.getOrNull(triangle[2]) ?: continue
         val hitDistance = rayTriangleDistance(origin, direction, first, second, third) ?: continue
-        if (objectData.kind == "door" || objectData.kind == "window") {
+        if (isOpening) {
           if (hitDistance < nearestOpeningDistance) {
             nearestOpeningDistance = hitDistance
             nearestOpeningId = id
@@ -7662,6 +7876,38 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       nearestOpeningId,
       nearestOpeningDistance,
     )
+  }
+
+  private fun rayIntersectsBounds(
+    origin: ScenePoint,
+    direction: ScenePoint,
+    bounds: SceneBounds,
+    maxDistance: Double,
+  ): Boolean {
+    var tMin = 0.0
+    var tMax = maxDistance
+    val pad = 0.02
+    fun checkAxis(orig: Double, dir: Double, bMin: Double, bMax: Double): Boolean {
+      val minVal = bMin - pad
+      val maxVal = bMax + pad
+      if (kotlin.math.abs(dir) < 1e-9) {
+        return orig in minVal..maxVal
+      }
+      val inv = 1.0 / dir
+      var t0 = (minVal - orig) * inv
+      var t1 = (maxVal - orig) * inv
+      if (t0 > t1) {
+        val tmp = t0
+        t0 = t1
+        t1 = tmp
+      }
+      if (t0 > tMin) tMin = t0
+      if (t1 < tMax) tMax = t1
+      return tMin <= tMax
+    }
+    return checkAxis(origin.x, direction.x, bounds.min.x, bounds.max.x) &&
+      checkAxis(origin.y, direction.y, bounds.min.y, bounds.max.y) &&
+      checkAxis(origin.z, direction.z, bounds.min.z, bounds.max.z)
   }
 
   private fun preferredOpeningHit(
@@ -7688,19 +7934,29 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     second: ScenePoint,
     third: ScenePoint,
   ): Double? {
-    val edgeOne = ScenePoint(second.x - first.x, second.y - first.y, second.z - first.z)
-    val edgeTwo = ScenePoint(third.x - first.x, third.y - first.y, third.z - first.z)
-    val p = cross(direction, edgeTwo)
-    val determinant = dot(edgeOne, p)
+    val edgeOneX = second.x - first.x
+    val edgeOneY = second.y - first.y
+    val edgeOneZ = second.z - first.z
+    val edgeTwoX = third.x - first.x
+    val edgeTwoY = third.y - first.y
+    val edgeTwoZ = third.z - first.z
+    val pX = direction.y * edgeTwoZ - direction.z * edgeTwoY
+    val pY = direction.z * edgeTwoX - direction.x * edgeTwoZ
+    val pZ = direction.x * edgeTwoY - direction.y * edgeTwoX
+    val determinant = edgeOneX * pX + edgeOneY * pY + edgeOneZ * pZ
     if (kotlin.math.abs(determinant) < 1e-9) return null
     val inverse = 1.0 / determinant
-    val originToFirst = ScenePoint(origin.x - first.x, origin.y - first.y, origin.z - first.z)
-    val u = dot(originToFirst, p) * inverse
+    val tX = origin.x - first.x
+    val tY = origin.y - first.y
+    val tZ = origin.z - first.z
+    val u = (tX * pX + tY * pY + tZ * pZ) * inverse
     if (u < -1e-7 || u > 1.0000001) return null
-    val q = cross(originToFirst, edgeOne)
-    val v = dot(direction, q) * inverse
+    val qX = tY * edgeOneZ - tZ * edgeOneY
+    val qY = tZ * edgeOneX - tX * edgeOneZ
+    val qZ = tX * edgeOneY - tY * edgeOneX
+    val v = (direction.x * qX + direction.y * qY + direction.z * qZ) * inverse
     if (v < -1e-7 || u + v > 1.0000001) return null
-    val distance = dot(edgeTwo, q) * inverse
+    val distance = (edgeTwoX * qX + edgeTwoY * qY + edgeTwoZ * qZ) * inverse
     return distance.takeIf { it > 1e-6 }
   }
 

@@ -42,11 +42,12 @@ final class TbeSceneQueryRepository {
     final handle = _requireHandle();
     final levelId = _activeLevelId();
     final timer = Stopwatch()..start();
-    final json = levelId > 0
+    final nearby = !_fullSceneRenderScope() && levelId > 0;
+    final json = nearby
         ? _api.getRenderSceneJsonPrimary(handle, levelId)
         : _api.getRenderSceneJson(handle);
     timer.stop();
-    final source = levelId > 0
+    final source = nearby
         ? 'engine:primary active=$levelId · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:primary full fallback · '
@@ -58,11 +59,12 @@ final class TbeSceneQueryRepository {
     final handle = _requireHandle();
     final levelId = _activeLevelId();
     final timer = Stopwatch()..start();
-    final json = levelId > 0
+    final nearby = !_fullSceneRenderScope() && levelId > 0;
+    final json = nearby
         ? _api.getRenderSceneJsonOpenings(handle, levelId)
         : _api.getRenderSceneJson(handle);
     timer.stop();
-    final source = levelId > 0
+    final source = nearby
         ? 'engine:openings active=$levelId · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:openings full fallback · '

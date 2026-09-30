@@ -87,6 +87,7 @@ class ViewerRepository
     _currentJsonPath = sourcePath;
     _currentPackagePath = null;
     _activeLevelId = 0;
+    _fullSceneRenderScope = false;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
@@ -112,6 +113,7 @@ class ViewerRepository
         _currentJson = null;
         _currentJsonPath = null;
         _currentPackagePath = null;
+        _fullSceneRenderScope = false;
         _activeLevelId = _api.createLevel(handle, 'Level 1', 0.0, 3.2);
         _api.createLevel(handle, 'Level 2', 3.2, 3.2);
         return _currentRenderSceneNow();
@@ -133,6 +135,7 @@ class ViewerRepository
     _currentJsonPath = null;
     _currentPackagePath = packagePath;
     _activeLevelId = 0;
+    _fullSceneRenderScope = false;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
@@ -164,6 +167,7 @@ class ViewerRepository
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
+    _fullSceneRenderScope = false;
     _activeLevelId = _api.createResidentialTemplate(
       handle,
       buildingCount: buildingCount,
@@ -193,6 +197,7 @@ class ViewerRepository
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
+    _fullSceneRenderScope = false;
     _activeLevelId = _api.createShowcaseTemplate(
       handle,
       templateKind: templateKind,
@@ -271,6 +276,7 @@ class ViewerRepository
         _currentJson = null;
         _currentJsonPath = null;
         _currentPackagePath = null;
+        _fullSceneRenderScope = false;
         _handle ??= _api.createSession();
         final handle = _handle!;
         _api.configureInteractiveSession(handle);

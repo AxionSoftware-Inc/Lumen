@@ -132,8 +132,12 @@ internal object RenderSceneEdgeTopology {
     val directionX = axisX / axisLength
     val directionZ = axisZ / axisLength
     val boundaryTolerance = 0.03
-    fun pointKey(point: ScenePoint): String =
-      "${kotlin.math.round(point.x * 10000.0)}:${kotlin.math.round(point.y * 10000.0)}:${kotlin.math.round(point.z * 10000.0)}"
+    data class PointKey(val x: Long, val y: Long, val z: Long)
+    fun pointKey(point: ScenePoint): PointKey = PointKey(
+      kotlin.math.round(point.x * 10000.0).toLong(),
+      kotlin.math.round(point.y * 10000.0).toLong(),
+      kotlin.math.round(point.z * 10000.0).toLong(),
+    )
     val verticalEdgePoints = edges.asSequence()
       .filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
@@ -245,13 +249,15 @@ internal object RenderSceneEdgeTopology {
     if (points.isEmpty()) {
       return SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
     }
-    var minX = points.first().x
-    var minY = points.first().y
-    var minZ = points.first().z
+    val first = points[0]
+    var minX = first.x
+    var minY = first.y
+    var minZ = first.z
     var maxX = minX
     var maxY = minY
     var maxZ = minZ
-    for (point in points.drop(1)) {
+    for (i in 1 until points.size) {
+      val point = points[i]
       minX = min(minX, point.x)
       minY = min(minY, point.y)
       minZ = min(minZ, point.z)

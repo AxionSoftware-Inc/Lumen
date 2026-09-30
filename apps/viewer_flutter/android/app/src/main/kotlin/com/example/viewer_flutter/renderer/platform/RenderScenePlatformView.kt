@@ -373,12 +373,27 @@ internal class RenderScenePlatformView(
   override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
     when (call.method) {
       "loadRenderSceneJson", "loadRenderScene" -> {
-        view.loadScene(toSceneState(call.arguments))
+        val payload = call.arguments as? Map<*, *>
+        val targetProjectionMode = payload?.get("projectionMode") as? String
+        val preserveCamera = payload?.get("preserveCamera") as? Boolean
+        view.loadScene(
+          toSceneState(call.arguments),
+          targetProjectionMode = targetProjectionMode,
+          preserveCameraOverride = preserveCamera,
+        )
         result.success(null)
       }
 
       "loadRenderSceneJsonPreserveNativeCache" -> {
-        view.loadScene(toSceneState(call.arguments), preserveNativeCache = true)
+        val payload = call.arguments as? Map<*, *>
+        val targetProjectionMode = payload?.get("projectionMode") as? String
+        val preserveCamera = payload?.get("preserveCamera") as? Boolean
+        view.loadScene(
+          toSceneState(call.arguments),
+          preserveNativeCache = true,
+          targetProjectionMode = targetProjectionMode,
+          preserveCameraOverride = preserveCamera,
+        )
         result.success(null)
       }
 

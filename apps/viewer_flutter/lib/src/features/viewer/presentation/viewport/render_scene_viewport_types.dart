@@ -297,6 +297,7 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
 
   Future<void> loadRenderScene(
     RenderScene scene, {
+    Set<String>? visibleKinds,
     RenderSceneProjectionMode? payloadProjectionMode,
   });
   Future<void> clearScene();

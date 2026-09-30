@@ -550,7 +550,16 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       );
       if (!scope.refreshSceneScope) {
         if (scene != null && !_viewportController.hasRetainedNativeScene) {
-          await _viewportController.updateRenderScene(_sceneForViewport(scene));
+          final retainNativeScene = _viewportController.hasRetainableNativeScene;
+          await _viewportController.updateRenderScene(
+            _sceneForViewport(scene),
+            preserveNativeGeometry: retainNativeScene,
+            syncCompatibilitySceneWithNativeGeometry: retainNativeScene &&
+                mode == RenderSceneProjectionMode.topDown,
+            visibleKinds: _visibleKinds,
+            payloadProjectionMode: mode,
+          );
+        } else {
           await _viewportController.setVisibleKinds(_visibleKinds);
         }
         await _viewportController.setProjectionMode(mode);

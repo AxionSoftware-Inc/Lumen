@@ -364,11 +364,15 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _channel!.setMethodCallHandler(_handleNativeCallback);
     final ready = _nativeBridgeReady;
     if (ready != null && !ready.isCompleted) ready.complete();
-    await _syncNativeBridge();
+    await _syncNativeBridge(includeScene: !_nativeSceneLoaded);
 
     unawaited(
       Future<void>.delayed(const Duration(milliseconds: 250)).then((_) {
-        return _syncNativeBridge();
+        if (_disposed || _channel == null) return Future<void>.value();
+        return _syncNativeBridge(
+          includeScene: !_nativeSceneLoaded,
+          includeVisibleKinds: false,
+        );
       }),
     );
   }
@@ -393,11 +397,13 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   @override
   Future<void> loadRenderScene(
     RenderScene scene, {
+    Set<String>? visibleKinds,
     RenderSceneProjectionMode? payloadProjectionMode,
   }) async {
     await updateRenderScene(
       scene,
       resetView: true,
+      visibleKinds: visibleKinds,
       payloadProjectionMode: payloadProjectionMode,
     );
   }
@@ -421,11 +427,16 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     if (!preserveNativeGeometry) {
       _nativeGeometryActive = false;
       _nativeSceneRetained = false;
+      _nativeSceneLoaded = false;
+      _nativeSceneProjectionMode = null;
       _nativeCacheRequest = null;
       _nativeCacheNeedsReplay = false;
     }
     if (visibleKinds != null) {
       _visibleKinds = visibleKinds.toSet();
+    }
+    if (payloadProjectionMode != null) {
+      _projectionMode = payloadProjectionMode;
     }
     _scene = scene;
     _sceneBounds = scene.bounds;
@@ -449,6 +460,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     // frozen.
     await _runNativeBridgeBatch<void>(() async {
       if (_backend != RenderSceneViewportBackend.native ||
+          _channel == null ||
           nativeSceneTransactionRevision != _nativeSceneTransactionRevision) {
         return;
       }
@@ -457,7 +469,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       // authoring commit may have superseded this transaction while the
       // native cache was opening, so check again before sending a large mesh
       // payload to Android.
-      if (nativeSceneTransactionRevision != _nativeSceneTransactionRevision) {
+      if (_channel == null ||
+          nativeSceneTransactionRevision != _nativeSceneTransactionRevision) {
         return;
       }
       if (visibleKinds != null) {
@@ -468,9 +481,13 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
           syncCompatibilitySceneWithNativeGeometry
               ? 'loadRenderSceneJsonPreserveNativeCache'
               : 'loadRenderSceneJson',
-          _nativeScenePayload(scene, projectionMode: payloadProjectionMode),
+          _nativeScenePayload(
+            scene,
+            projectionMode: payloadProjectionMode,
+            preserveCamera: !resetView,
+          ),
         );
-        _nativeSceneLoaded = true;
+        _nativeSceneLoaded = _channel != null;
         if (!syncCompatibilitySceneWithNativeGeometry) {
           _nativeSceneProjectionMode = payloadProjectionMode ?? _projectionMode;
         } else {
@@ -487,8 +504,16 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     });
   }
 
-  Future<void> loadNativeSceneSummary(RenderScene scene) =>
-      updateRenderScene(scene, resetView: true, preserveNativeGeometry: true);
+  Future<void> loadNativeSceneSummary(
+    RenderScene scene, {
+    Set<String>? visibleKinds,
+  }) =>
+      updateRenderScene(
+        scene,
+        resetView: true,
+        preserveNativeGeometry: true,
+        visibleKinds: visibleKinds,
+      );
 
   /// Keeps the active floor available to the Android cache residency policy.
   /// Plans can then reuse the native cache without rebuilding the whole
@@ -616,7 +641,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     }
 
     notifyListeners();
-    await _syncNativeBridge();
+    await _syncNativeBridge(
+      includeScene: false,
+      includeVisibleKinds: false,
+    );
   }
 
   @override
@@ -695,7 +723,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
     _orbitProjectionStyle = style;
     notifyListeners();
-    await _syncNativeBridge();
+    await _syncNativeBridge(
+      includeScene: false,
+      includeVisibleKinds: false,
+    );
   }
 
   @override
@@ -771,7 +802,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       _nativeCacheNeedsReplay = _nativeCacheRequest != null;
     }
     notifyListeners();
-    await _syncNativeBridge();
+    await _syncNativeBridge(includeScene: !_nativeSceneLoaded);
   }
 
   @override
@@ -787,7 +818,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     }
 
     notifyListeners();
-    await _syncNativeBridge();
+    await _syncNativeBridge(
+      includeScene: false,
+      includeVisibleKinds: false,
+    );
   }
 
   @override

@@ -1049,13 +1049,10 @@ class _TemplatePreview extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.6,
-                    color: primary,
-                  ),
+                Icon(
+                  Icons.videocam_outlined,
+                  size: 13,
+                  color: primary,
                 ),
                 const SizedBox(width: 6),
                 Text(

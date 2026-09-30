@@ -265,6 +265,24 @@ internal object RenderSceneEdgeGeometry {
     } else {
       EdgeKey(second, first)
     }
+    data class PointKey(val x: Long, val y: Long, val z: Long) : Comparable<PointKey> {
+      override fun compareTo(other: PointKey): Int {
+        if (x != other.x) return x.compareTo(other.x)
+        if (y != other.y) return y.compareTo(other.y)
+        return z.compareTo(other.z)
+      }
+    }
+    data class RenderEdgeKey(val first: PointKey, val second: PointKey)
+    fun pointKey(point: ScenePoint) = PointKey(
+      kotlin.math.round(point.x * 100000.0).toLong(),
+      kotlin.math.round(point.y * 100000.0).toLong(),
+      kotlin.math.round(point.z * 100000.0).toLong(),
+    )
+    fun geometricEdgeKey(first: ScenePoint, second: ScenePoint): RenderEdgeKey {
+      val firstKey = pointKey(first)
+      val secondKey = pointKey(second)
+      return if (firstKey <= secondKey) RenderEdgeKey(firstKey, secondKey) else RenderEdgeKey(secondKey, firstKey)
+    }
     val junctionKeys = linkedSetOf<EdgeKey>()
     if (wallJunctionEdges) {
       // Do not depend solely on normal/crease classification here. A ceiling
@@ -273,15 +291,8 @@ internal object RenderSceneEdgeGeometry {
       // directly, then draw them in the dedicated junction pass below.
       val minimumY = sourceBounds.min.y
       val maximumY = sourceBounds.max.y
-      val planEdgeUseCounts = linkedMapOf<String, Int>()
+      val planEdgeUseCounts = linkedMapOf<RenderEdgeKey, Int>()
       val planEdgeCandidates = mutableListOf<Pair<Int, Int>>()
-      fun geometricEdgeKey(first: ScenePoint, second: ScenePoint): String {
-        fun pointKey(point: ScenePoint) =
-          "${kotlin.math.round(point.x * 100000.0)}:${kotlin.math.round(point.y * 100000.0)}:${kotlin.math.round(point.z * 100000.0)}"
-        val firstKey = pointKey(first)
-        val secondKey = pointKey(second)
-        return if (firstKey <= secondKey) "$firstKey|$secondKey" else "$secondKey|$firstKey"
-      }
       fun isJunctionPoint(point: ScenePoint) =
         kotlin.math.abs(point.y - minimumY) <= 1e-5 ||
           kotlin.math.abs(point.y - maximumY) <= 1e-5
@@ -331,8 +342,12 @@ internal object RenderSceneEdgeGeometry {
       valueTransform = { it.triangleIndices },
     )
     val allEdges = validEdges.toMutableList()
+    val existingEdgeKeys = HashSet<EdgeKey>(validEdges.size * 2)
+    for (edge in validEdges) {
+      existingEdgeKeys.add(edgeKey(edge.first, edge.second))
+    }
     for (key in junctionKeys) {
-      if (allEdges.none { edgeKey(it.first, it.second) == key }) {
+      if (existingEdgeKeys.add(key)) {
         allEdges.add(
           NativeVisualEdge(
             first = key.first,
@@ -344,11 +359,12 @@ internal object RenderSceneEdgeGeometry {
       }
     }
     val rawRenderEdges = allEdges.map { edge ->
+      val key = edgeKey(edge.first, edge.second)
       RenderEdge(
         points[edge.first],
         points[edge.second],
-        wallJunctionEdges && junctionKeys.contains(edgeKey(edge.first, edge.second)),
-        edgeTriangleIndices[edgeKey(edge.first, edge.second)] ?: IntArray(0),
+        wallJunctionEdges && junctionKeys.contains(key),
+        edgeTriangleIndices[key] ?: IntArray(0),
         edge.primitiveCenter,
         edge.wallAxis,
       )
@@ -372,18 +388,8 @@ internal object RenderSceneEdgeGeometry {
           .map { (first, second) -> RenderEdge(first, second, junction = true) },
       )
     }
-    data class PointKey(val x: Long, val y: Long, val z: Long)
-    data class RenderEdgeKey(val first: PointKey, val second: PointKey)
-    fun pointKey(point: ScenePoint) = PointKey(
-      kotlin.math.round(point.x * 100000.0).toLong(),
-      kotlin.math.round(point.y * 100000.0).toLong(),
-      kotlin.math.round(point.z * 100000.0).toLong(),
-    )
-    fun renderEdgeKey(edge: RenderEdge): RenderEdgeKey {
-      val first = pointKey(edge.first)
-      val second = pointKey(edge.second)
-      return if (first.toString() <= second.toString()) RenderEdgeKey(first, second) else RenderEdgeKey(second, first)
-    }
+    fun renderEdgeKey(edge: RenderEdge): RenderEdgeKey =
+      geometricEdgeKey(edge.first, edge.second)
     // A plane can cross both triangles of one face. Draw one physical border,
     // not two coincident dark prisms.
     val renderEdges = linkedMapOf<RenderEdgeKey, RenderEdge>()
@@ -684,19 +690,30 @@ internal object RenderSceneEdgeGeometry {
     elevations: List<Double>,
     bounds: SceneBounds,
   ): List<Pair<ScenePoint, ScenePoint>> {
-    val result = linkedMapOf<String, Pair<ScenePoint, ScenePoint>>()
+    data class PointKey(val x: Long, val y: Long, val z: Long) : Comparable<PointKey> {
+      override fun compareTo(other: PointKey): Int {
+        if (x != other.x) return x.compareTo(other.x)
+        if (y != other.y) return y.compareTo(other.y)
+        return z.compareTo(other.z)
+      }
+    }
+    data class SegmentKey(val first: PointKey, val second: PointKey)
+    fun key(point: ScenePoint) = PointKey(
+      kotlin.math.round(point.x * 100000.0).toLong(),
+      kotlin.math.round(point.y * 100000.0).toLong(),
+      kotlin.math.round(point.z * 100000.0).toLong(),
+    )
+    val result = linkedMapOf<SegmentKey, Pair<ScenePoint, ScenePoint>>()
     val epsilon = 1e-5
     for (elevation in elevations.distinct()) {
       if (elevation < bounds.min.y - epsilon || elevation > bounds.max.y + epsilon) continue
       for (triangle in triangles) {
         if (triangle.size != 3 || triangle.any { it !in points.indices }) continue
-        val trianglePoints = triangle.map { points[it] }
+        val p0 = points[triangle[0]]
+        val p1 = points[triangle[1]]
+        val p2 = points[triangle[2]]
         val hits = mutableListOf<ScenePoint>()
-        for ((first, second) in arrayOf(
-          trianglePoints[0] to trianglePoints[1],
-          trianglePoints[1] to trianglePoints[2],
-          trianglePoints[2] to trianglePoints[0],
-        )) {
+        for ((first, second) in arrayOf(p0 to p1, p1 to p2, p2 to p0)) {
           val firstDelta = first.y - elevation
           val secondDelta = second.y - elevation
           if (kotlin.math.abs(firstDelta) <= epsilon && kotlin.math.abs(secondDelta) <= epsilon) continue
@@ -717,10 +734,9 @@ internal object RenderSceneEdgeGeometry {
         if (hits.size >= 2 && kotlin.math.abs(hits[0].x - hits[1].x) + kotlin.math.abs(hits[0].z - hits[1].z) > epsilon) {
           val first = hits[0]
           val second = hits[1]
-          fun key(point: ScenePoint) = "${kotlin.math.round(point.x * 100000.0)}:${kotlin.math.round(point.y * 100000.0)}:${kotlin.math.round(point.z * 100000.0)}"
           val firstKey = key(first)
           val secondKey = key(second)
-          val segmentKey = if (firstKey <= secondKey) "$firstKey|$secondKey" else "$secondKey|$firstKey"
+          val segmentKey = if (firstKey <= secondKey) SegmentKey(firstKey, secondKey) else SegmentKey(secondKey, firstKey)
           result.putIfAbsent(segmentKey, first to second)
         }
       }

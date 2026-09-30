@@ -332,19 +332,22 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
-      final result = await _sceneViews.refreshPrimary();
+      final openFullScene = _initialViewRequiresFullScene;
+      final result = openFullScene
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : await _sceneViews.refreshPrimary();
       await _applyLoadResult(
         result,
         sourceLabel: projectName,
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading) {
+      if (_stagedProjectLoading && !openFullScene) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: generation,
           sourceLabel: projectName,
         );
-      } else {
+      } else if (!openFullScene) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: generation,
@@ -359,6 +362,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         _isBusy = false;
       });
     }
+  }
+
+  bool get _initialViewRequiresFullScene {
+    final restoredKind = _restoredInitialView?.kind;
+    return restoredKind == OpenedViewKind.threeD ||
+        restoredKind == OpenedViewKind.elevation;
   }
 
   void _hydrateSecondaryScene({
@@ -381,7 +390,9 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         _statusMessage = '$sourceLabel · loading details...';
       });
       try {
-        final result = await _sceneViews.refresh();
+        final result = _projectionMode == RenderSceneProjectionMode.topDown
+            ? await _sceneViews.refresh()
+            : await _sceneViews.setFullSceneRenderScope(true);
         if (!mounted ||
             generation != _sceneLoadGeneration ||
             !identical(_projectSession.session, session) ||
@@ -432,30 +443,43 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       )) {
         return;
       }
+      // If the active view is already 3D or an elevation, never overwrite the
+      // full building scene with a 2-floor nearby openings snapshot.
+      if (_projectionMode != RenderSceneProjectionMode.topDown) {
+        return;
+      }
 
       try {
-        final result = await _sceneViews.refreshOpenings();
-        if (!_canCommitStagedLoad(
-          session: session,
-          generation: generation,
-          expectedSceneDataRevision: expectedSceneDataRevision,
-        )) {
-          return;
-        }
-        await _sceneCommitQueue.run(
-          () => _applyLoadResult(
-            result,
-            sourceLabel: '$sourceLabel · openings',
-            preserveViewport: true,
+        final existingScene = _scene;
+        final alreadyHasOpenings = existingScene != null &&
+            existingScene.kindCounts.keys.any(
+              LargeProjectLoadPolicy.openingKinds.contains,
+            );
+        if (!alreadyHasOpenings) {
+          final result = await _sceneViews.refreshOpenings();
+          if (!_canCommitStagedLoad(
+                session: session,
+                generation: generation,
+                expectedSceneDataRevision: expectedSceneDataRevision,
+              ) ||
+              _projectionMode != RenderSceneProjectionMode.topDown) {
+            return;
+          }
+          await _sceneCommitQueue.run(
+            () => _applyLoadResult(
+              result,
+              sourceLabel: '$sourceLabel · openings',
+              preserveViewport: true,
+              expectedSceneDataRevision: expectedSceneDataRevision,
+            ),
+          );
+          if (!_canCommitStagedLoad(
+            session: session,
+            generation: generation,
             expectedSceneDataRevision: expectedSceneDataRevision,
-          ),
-        );
-        if (!_canCommitStagedLoad(
-          session: session,
-          generation: generation,
-          expectedSceneDataRevision: expectedSceneDataRevision,
-        )) {
-          return;
+          )) {
+            return;
+          }
         }
         final scene = _scene;
         if (scene == null) return;
@@ -616,17 +640,21 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
+      final openFullScene = _initialViewRequiresFullScene;
+      final initialRenderScene = openFullScene
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : launch.renderScene!;
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
-        scene: launch.renderScene?.scene,
+        scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = false;
+      _interiorDetailsLoaded = openFullScene;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
-        launch.renderScene!,
+        initialRenderScene,
         sourceLabel: '$label template',
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading) {
+      if (_stagedProjectLoading && !openFullScene) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: _sceneLoadGeneration,
@@ -650,13 +678,17 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
+      final openFullScene = _initialViewRequiresFullScene;
+      final initialRenderScene = openFullScene
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : launch.renderScene!;
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
-        scene: launch.renderScene?.scene,
+        scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = false;
+      _interiorDetailsLoaded = openFullScene;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
-        launch.renderScene!,
+        initialRenderScene,
         sourceLabel: 'Layered house',
         resetProjectChanges: true,
       );
@@ -1685,10 +1717,21 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     }
 
     await _viewportController.setActiveLevelId(_activeLevelId);
+    if (preserveViewport || nativeGeometryAlreadyLoaded) {
+      await _viewportController.setProjectionMode(_projectionMode);
+    }
+    await _viewportController.setOrbitProjectionStyle(_orbitProjectionStyle);
+    await _viewportController.setDisplayStyle(_displayStyle);
+    if (!preserveViewport) {
+      _interactionMode = RenderSceneInteractionMode.select;
+      await _viewportController.setInteractionMode(_interactionMode);
+      _viewportController.clearDraft();
+    }
 
     if (nativeGeometryAlreadyLoaded) {
       await _viewportController.loadNativeSceneSummary(
         _sceneForViewport(scene),
+        visibleKinds: _visibleKinds,
       );
     } else if (preserveViewport) {
       final preserveNativeScene = _viewportController.hasNativeGeometry ||
@@ -1699,21 +1742,15 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         preserveNativeGeometry: preserveNativeScene,
         syncCompatibilitySceneWithNativeGeometry: preserveNativeScene &&
             _projectionMode == RenderSceneProjectionMode.topDown,
+        visibleKinds: _visibleKinds,
       );
     } else {
       await _viewportController.loadRenderScene(
         _sceneForViewport(scene),
+        visibleKinds: _visibleKinds,
         payloadProjectionMode: _projectionMode,
       );
-    }
-    await _viewportController.setVisibleKinds(_visibleKinds);
-    await _viewportController.setProjectionMode(_projectionMode);
-    await _viewportController.setOrbitProjectionStyle(_orbitProjectionStyle);
-    await _viewportController.setDisplayStyle(_displayStyle);
-    if (!preserveViewport) {
-      _interactionMode = RenderSceneInteractionMode.select;
-      await _viewportController.setInteractionMode(_interactionMode);
-      _viewportController.clearDraft();
+      await _viewportController.setProjectionMode(_projectionMode);
       await _viewportController.fitCamera();
     }
     if (kDebugMode &&

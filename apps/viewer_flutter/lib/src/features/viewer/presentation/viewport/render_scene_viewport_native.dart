@@ -108,17 +108,22 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     bool includeScene = true,
     bool includeVisibleKinds = true,
   }) async {
-    if (_backend != RenderSceneViewportBackend.native) return;
+    if (_backend != RenderSceneViewportBackend.native || _channel == null) {
+      return;
+    }
     await _invokeNow('setActiveLevelId', _activeLevelId);
     final currentScene = _scene;
     if (includeScene &&
         currentScene != null &&
         !_nativeGeometryActive &&
-        !_nativeSceneRetained) {
+        !_nativeSceneRetained &&
+        !_nativeSceneLoaded) {
       await _invokeNow(
         'loadRenderSceneJson',
-        _nativeScenePayload(currentScene),
+        _nativeScenePayload(currentScene, preserveCamera: false),
       );
+      _nativeSceneLoaded = _channel != null;
+      _nativeSceneProjectionMode = _projectionMode;
     }
 
     if (includeVisibleKinds) {
@@ -166,6 +171,7 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
   Map<String, Object?> _nativeScenePayload(
     RenderScene scene, {
     RenderSceneProjectionMode? projectionMode,
+    bool? preserveCamera,
   }) {
     final effectiveProjectionMode = projectionMode ?? _projectionMode;
     final useLargeSceneProxyGeometry =
@@ -211,10 +217,16 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
         'sections': scene.sections.map((section) => section.toJson()).toList(),
         'objects': objects,
         'proxy_geometry': true,
+        'projectionMode': effectiveProjectionMode.name,
+        if (preserveCamera != null) 'preserveCamera': preserveCamera,
       };
     }
 
     final payload = Map<String, Object?>.from(scene.toJson());
+    payload['projectionMode'] = effectiveProjectionMode.name;
+    if (preserveCamera != null) {
+      payload['preserveCamera'] = preserveCamera;
+    }
     if (effectiveProjectionMode != RenderSceneProjectionMode.topDown) {
       return payload;
     }
