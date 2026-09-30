@@ -1,3 +1,4 @@
+import '../../core/application/engine/viewer_project_session.dart';
 import '../../features/projects/application/start_screen/project_open_document_picker.dart';
 import '../../features/projects/application/start_screen/start_screen_recovery_repository.dart';
 import '../../features/projects/application/start_screen/start_screen_project_preview_repository.dart';
@@ -6,6 +7,7 @@ import '../../features/projects/infrastructure/import/file_project_open_document
 import '../../features/projects/infrastructure/recovery/file_start_screen_recovery_repository.dart';
 import '../../features/projects/infrastructure/templates/file_start_screen_project_preview_repository.dart';
 import '../../features/projects/infrastructure/templates/start_screen_template_store.dart';
+import '../../platform/native_engine/native_viewer_session_factory.dart';
 
 /// Composition-owned adapters used before a workspace is opened.
 ///
@@ -17,6 +19,7 @@ final class ViewerStartDependencies {
     required this.recovery,
     required this.projectPreviews,
     required this.templatePreferences,
+    this.sessionFactory,
   });
 
   factory ViewerStartDependencies.production({required String projectLabel}) =>
@@ -26,10 +29,12 @@ final class ViewerStartDependencies {
         projectPreviews: const FileStartScreenProjectPreviewRepository(),
         templatePreferences:
             const FileStartScreenTemplatePreferencesRepository(),
+        sessionFactory: NativeViewerSessionFactory(),
       );
 
   final ProjectOpenDocumentPicker projectPicker;
   final StartScreenRecoveryRepository recovery;
   final StartScreenProjectPreviewRepository projectPreviews;
   final StartScreenTemplatePreferencesRepository templatePreferences;
+  final ViewerSessionFactory<ViewerEngineSession>? sessionFactory;
 }

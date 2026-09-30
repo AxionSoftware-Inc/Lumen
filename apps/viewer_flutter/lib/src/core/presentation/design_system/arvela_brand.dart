@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 /// local product names, fonts or wordmark styling.
 abstract final class ArvelaBrand {
   static const String name = 'Arvela';
+  static const String releaseVersion = 'v0.3.8';
   static const String projectName = 'Arvela Project';
   static const String displayFontFamily = 'Avenir Next';
   static const String bodyFontFamily = 'sans-serif';

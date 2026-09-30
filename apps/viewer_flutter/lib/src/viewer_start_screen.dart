@@ -155,6 +155,10 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   late final ProjectLaunchController _launch;
   late final StartScreenRecoveryRepository _recoveryRepository;
   late final ProjectOpenDocumentPicker _projectPicker;
+  final AsyncSerialQueue _previewRenderQueue = AsyncSerialQueue();
+  ViewerEngineSession? _previewSession;
+  bool _previewSessionFullScopeEnabled = false;
+  Timer? _previewSessionIdleTimer;
   StartScreenRecoveryCandidate? _recoveryEntry;
 
   @override
@@ -168,13 +172,34 @@ class _StartScreenGateState extends State<_StartScreenGate> {
 
   @override
   void dispose() {
+    _disposePreviewSession();
     _launch
       ..removeListener(_handleLaunchChanged)
       ..dispose();
     super.dispose();
   }
 
+  void _disposePreviewSession() {
+    _previewSessionIdleTimer?.cancel();
+    _previewSessionIdleTimer = null;
+    final session = _previewSession;
+    _previewSession = null;
+    _previewSessionFullScopeEnabled = false;
+    session?.dispose();
+  }
+
+  void _schedulePreviewSessionIdleDisposal() {
+    _previewSessionIdleTimer?.cancel();
+    _previewSessionIdleTimer = Timer(
+      const Duration(seconds: 2),
+      _disposePreviewSession,
+    );
+  }
+
   void _handleLaunchChanged() {
+    if (_launch.state.hasLaunchTarget) {
+      _disposePreviewSession();
+    }
     if (mounted) setState(() {});
   }
 
@@ -249,6 +274,191 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     });
   }
 
+  Future<StartScreenProjectPreview?> _renderDefaultTemplatePreview(
+    ProjectTemplate template,
+  ) {
+    final sessionFactory = widget.dependencies.sessionFactory;
+    if (sessionFactory == null) return Future<StartScreenProjectPreview?>.value();
+    return _previewRenderQueue.run<StartScreenProjectPreview?>(() async {
+      if (!mounted || _launch.state.hasLaunchTarget) return null;
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted || _launch.state.hasLaunchTarget) return null;
+
+      final session = _previewSession ??= await sessionFactory.create();
+      if (!mounted || _launch.state.hasLaunchTarget) {
+        _disposePreviewSession();
+        return null;
+      }
+
+      final showcaseKind = switch (template) {
+        ProjectTemplate.modern3 => 0,
+        ProjectTemplate.glassTower9 => 1,
+        ProjectTemplate.glassCampus6x9 => 2,
+        ProjectTemplate.professionalHouse => 3,
+        ProjectTemplate.town9 => 4,
+        _ => null,
+      };
+
+      var result = showcaseKind == null
+          ? await session.createResidentialTemplate(
+              buildingCount: template == ProjectTemplate.campus6x9 ? 10 : 1,
+              storyCount: template == ProjectTemplate.default3
+                  ? 3
+                  : template == ProjectTemplate.campus6x9
+                      ? 30
+                      : 9,
+            )
+          : await session.createShowcaseTemplate(
+              templateKind: showcaseKind,
+            );
+      if (!_previewSessionFullScopeEnabled) {
+        result = await session.setFullSceneRenderScope(true);
+        _previewSessionFullScopeEnabled = true;
+      }
+
+      final rawScene = result.scene;
+      if (rawScene == null || !mounted || _launch.state.hasLaunchTarget) {
+        return null;
+      }
+      _schedulePreviewSessionIdleDisposal();
+      final bytes = await _renderTemplateScenePreviewBytes(
+        rawScene,
+        template: template,
+      );
+      if (bytes == null || bytes.isEmpty) return null;
+      return StartScreenProjectPreview(
+        imageBytes: bytes,
+        viewLabel: '3D Camera View',
+        capturedAt: DateTime.now().toUtc(),
+      );
+    });
+  }
+
+  Future<List<int>?> _renderTemplateScenePreviewBytes(
+    RenderScene rawScene, {
+    required ProjectTemplate template,
+  }) async {
+    const policy = ViewerViewportScenePolicy(
+      projectionMode: RenderSceneProjectionMode.isometric,
+      activeLevelId: null,
+    );
+    final viewportScene = policy.sceneForViewport(rawScene);
+    if (viewportScene.objects.isEmpty) return null;
+
+    final defaults = policy.defaultVisibleKinds(viewportScene);
+    final baseKinds = template == ProjectTemplate.campus6x9
+        ? LargeProjectLoadPolicy.openingKindsFor(
+            viewportScene,
+            LargeProjectLoadPolicy.initialKinds(viewportScene, defaults),
+          )
+        : defaults;
+    final visibleKinds = <String>{...baseKinds}
+      ..remove('level')
+      ..remove('room');
+
+    const width = 640;
+    const height = 360;
+    const canvasSize = Size(640.0, 360.0);
+    final bounds = viewportScene.bounds;
+    final boundWidth = math.max(bounds.width, 0.001);
+    final boundDepth = math.max(bounds.depth, 0.001);
+    final boundHeight = math.max(bounds.height, 0.001);
+    final maxExtent = math.max(boundWidth, math.max(boundDepth, boundHeight));
+    final center = RenderScenePoint(
+      x: (bounds.min.x + bounds.max.x) * 0.5,
+      y: (bounds.min.y + bounds.max.y) * 0.5,
+      z: (bounds.min.z + bounds.max.z) * 0.5,
+    );
+    final distance = math.max(maxExtent * 2.2, 10.0);
+    const yawRadians = math.pi / 4;
+    const pitchRadians = math.pi / 5.2;
+    const planCamera = RenderScenePlanCameraState(
+      center: RenderScenePoint(x: 0, y: 0, z: 0),
+      zoom: 1.0,
+    );
+
+    final unitProjection = RenderSceneProjection(
+      sceneBounds: bounds,
+      canvasSize: canvasSize,
+      projectionMode: RenderSceneProjectionMode.isometric,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      planCamera: planCamera,
+      camera: RenderSceneCameraState(
+        center: center,
+        distance: distance,
+        yawRadians: yawRadians,
+        pitchRadians: pitchRadians,
+        zoomScale: 1.0,
+      ),
+      padding: FallbackRenderScenePainter.padding,
+    );
+    final corners = <RenderScenePoint>[
+      RenderScenePoint(x: bounds.min.x, y: bounds.min.y, z: bounds.min.z),
+      RenderScenePoint(x: bounds.max.x, y: bounds.min.y, z: bounds.min.z),
+      RenderScenePoint(x: bounds.min.x, y: bounds.max.y, z: bounds.min.z),
+      RenderScenePoint(x: bounds.max.x, y: bounds.max.y, z: bounds.min.z),
+      RenderScenePoint(x: bounds.min.x, y: bounds.min.y, z: bounds.max.z),
+      RenderScenePoint(x: bounds.max.x, y: bounds.min.y, z: bounds.max.z),
+      RenderScenePoint(x: bounds.min.x, y: bounds.max.y, z: bounds.max.z),
+      RenderScenePoint(x: bounds.max.x, y: bounds.max.y, z: bounds.max.z),
+    ];
+    var maxAbsX = 1.0;
+    var maxAbsY = 1.0;
+    for (final corner in corners) {
+      final offset =
+          unitProjection.project(corner).screen - unitProjection.viewportCenter;
+      maxAbsX = math.max(maxAbsX, offset.dx.abs());
+      maxAbsY = math.max(maxAbsY, offset.dy.abs());
+    }
+    final fitZoom = math
+        .min((width * 0.46) / maxAbsX, (height * 0.44) / maxAbsY)
+        .clamp(0.75, 3.6)
+        .toDouble();
+
+    final camera = RenderSceneCameraState(
+      center: center,
+      distance: distance,
+      yawRadians: yawRadians,
+      pitchRadians: pitchRadians,
+      zoomScale: fitZoom,
+    );
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final painter = FallbackRenderScenePainter(
+      scene: viewportScene,
+      visibleKinds: visibleKinds,
+      selectedElementIds: const <String>{},
+      activeElementId: null,
+      selectedLevelId: null,
+      highlightedElementId: null,
+      projectionMode: RenderSceneProjectionMode.isometric,
+      interactionMode: RenderSceneInteractionMode.select,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      displayStyle: RenderSceneDisplayStyle.solid,
+      viewportTheme: widget.viewportTheme.renderSceneTheme,
+      camera: camera,
+      planCamera: planCamera,
+      draftWallStart: null,
+      draftWallEnd: null,
+      draftOpening: null,
+      draftSurface: null,
+      draftWallThicknessMeters:
+          _ViewerHomePageState._defaultWallThicknessMeters,
+      draftWallHeightMeters: _ViewerHomePageState._defaultWallHeightMeters,
+      showObjectLabels: false,
+      showReferenceGrid: false,
+    );
+    painter.paint(canvas, canvasSize);
+    final image = await recorder.endRecording().toImage(width, height);
+    try {
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      return byteData?.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
+
   String? _projectPreviewKey(
     ProjectLaunchState launch, {
     WorkspaceTemplate? template,
@@ -295,6 +505,9 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       onSettings: () => _showSettings(context),
       templatePreferencesRepository: widget.dependencies.templatePreferences,
       projectPreviewRepository: widget.dependencies.projectPreviews,
+      onRenderDefaultPreview: widget.dependencies.sessionFactory == null
+          ? null
+          : _renderDefaultTemplatePreview,
       recoveryEntry: recoveryEntry == null
           ? null
           : ProjectRecoverySummary(projectName: recoveryEntry.projectName),

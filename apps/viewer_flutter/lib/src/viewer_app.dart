@@ -91,6 +91,7 @@ import 'features/viewer/presentation/workspace/workspace_chrome.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_painter.dart';
+import 'features/viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 import 'features/viewer/application/viewport/viewer_viewport_scene_policy.dart';
