@@ -51,6 +51,18 @@ class RenderScenePoint {
     final dz = z - other.z;
     return math.sqrt(dx * dx + dy * dy + dz * dz);
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderScenePoint &&
+        other.x == x &&
+        other.y == y &&
+        other.z == z;
+  }
+
+  @override
+  int get hashCode => Object.hash(x, y, z);
 }
 
 /// Semantic visual segment authored by the BIM engine.
@@ -84,6 +96,18 @@ class RenderSceneFeatureEdge {
       role: _sceneString(value['role'], fallback: 'silhouette'),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneFeatureEdge &&
+        other.start == start &&
+        other.end == end &&
+        other.role == role;
+  }
+
+  @override
+  int get hashCode => Object.hash(start, end, role);
 }
 
 class RenderSceneBounds {
@@ -105,14 +129,7 @@ class RenderSceneBounds {
   double get depth => (max.y - min.y).abs();
   double get height => (max.z - min.z).abs();
 
-  bool get isFinite => <double>[
-        min.x,
-        min.y,
-        min.z,
-        max.x,
-        max.y,
-        max.z,
-      ].every((value) => value.isFinite);
+  bool get isFinite => min.isFinite && max.isFinite;
 
   Map<String, Object?> toJson() => <String, Object?>{
         'min': min.toJson(),
@@ -188,6 +205,15 @@ class RenderSceneBounds {
           z: max.z > other.max.z ? max.z : other.max.z,
         ),
       );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneBounds && other.min == min && other.max == max;
+  }
+
+  @override
+  int get hashCode => Object.hash(min, max);
 }
 
 class RenderSceneMesh {

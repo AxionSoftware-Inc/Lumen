@@ -27,12 +27,10 @@ class OpenedViewTab {
     this.sheetId,
     this.scheduleKind,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
-    bool shadowsEnabled = false,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
   }) : presentation = ViewPresentation(
           displayStyle: displayStyle,
-          shadowsEnabled: shadowsEnabled,
           orbitProjectionStyle: orbitProjectionStyle,
         );
 
@@ -47,14 +45,12 @@ class OpenedViewTab {
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
-  bool get shadowsEnabled => presentation.shadowsEnabled;
   RenderSceneOrbitProjectionStyle get orbitProjectionStyle =>
       presentation.orbitProjectionStyle;
 
   OpenedViewTab copyWith({
     RenderSceneProjectionMode? projectionMode,
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     return OpenedViewTab(
@@ -67,7 +63,6 @@ class OpenedViewTab {
       sheetId: sheetId,
       scheduleKind: scheduleKind,
       displayStyle: displayStyle ?? this.displayStyle,
-      shadowsEnabled: shadowsEnabled ?? this.shadowsEnabled,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );
   }

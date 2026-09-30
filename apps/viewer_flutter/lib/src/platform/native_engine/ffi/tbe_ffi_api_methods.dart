@@ -62,11 +62,15 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     ffi.Pointer<ffi.Void> handle,
     int activeLevelId,
   ) {
+    final fn = _getRenderSceneJsonPrimary;
+    if (fn == null) {
+      return getRenderSceneJson(handle);
+    }
     final out = calloc<ffi.Pointer<Utf8>>();
     try {
       _check(
         handle,
-        _getRenderSceneJsonPrimary(handle, activeLevelId, out),
+        fn(handle, activeLevelId, out),
       );
       final value = out.value.toDartString();
       _freeString(out.value);
@@ -80,11 +84,15 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     ffi.Pointer<ffi.Void> handle,
     int activeLevelId,
   ) {
+    final fn = _getRenderSceneJsonOpenings;
+    if (fn == null) {
+      return '';
+    }
     final out = calloc<ffi.Pointer<Utf8>>();
     try {
       _check(
         handle,
-        _getRenderSceneJsonOpenings(handle, activeLevelId, out),
+        fn(handle, activeLevelId, out),
       );
       final value = out.value.toDartString();
       _freeString(out.value);

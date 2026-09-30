@@ -393,14 +393,17 @@ void registerArchitectureModuleTests() {
       store.savePresentation(
         tab.id,
         displayStyle: RenderSceneDisplayStyle.shaded,
-        shadowsEnabled: true,
+        orbitProjectionStyle: RenderSceneOrbitProjectionStyle.orthographic,
       ),
       isTrue,
     );
 
     final reopened = store.withSavedPresentation(tab);
     expect(reopened.displayStyle, RenderSceneDisplayStyle.shaded);
-    expect(reopened.shadowsEnabled, isTrue);
+    expect(
+      reopened.orbitProjectionStyle,
+      RenderSceneOrbitProjectionStyle.orthographic,
+    );
     expect(store.savedPresentations.keys, contains(tab.id));
     expect(store.removeTab(tab.id), isTrue);
     expect(store.tabById(tab.id), isNull);

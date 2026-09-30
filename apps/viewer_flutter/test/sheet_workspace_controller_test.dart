@@ -55,14 +55,12 @@ void main() {
       controller.updateViewPresentation(
         view.id,
         displayStyle: RenderSceneDisplayStyle.wireframe,
-        shadowsEnabled: true,
         orbitProjectionStyle: RenderSceneOrbitProjectionStyle.orthographic,
       );
 
       final updated = controller.activeSheet!.placements.single.view;
       expect(updated.id, view.id);
       expect(updated.displayStyle, RenderSceneDisplayStyle.wireframe);
-      expect(updated.shadowsEnabled, isTrue);
       expect(
         updated.orbitProjectionStyle,
         RenderSceneOrbitProjectionStyle.orthographic,

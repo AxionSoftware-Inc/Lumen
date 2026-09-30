@@ -51,9 +51,20 @@ class NativeDraftOverlayPainter extends CustomPainter {
   final int? selectedLevelId;
   final int? draftWallEditElementId;
 
+  bool get _hasActiveOverlayContent =>
+      (projectionMode.supportsPlanFootprintEditing &&
+          activeElementId != null) ||
+      (draftSurface != null && draftSurface!.points.length >= 2) ||
+      pickedWallIds.isNotEmpty ||
+      (draftOpening != null && draftOpening!.hostWallId != null) ||
+      (draftWallArc != null && projectionMode.supportsPlanFootprintEditing) ||
+      (draftWallStart != null && draftWallEnd != null);
+
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 1 || size.height <= 1) return;
+    if (size.width <= 1 || size.height <= 1 || !_hasActiveOverlayContent) {
+      return;
+    }
     final projection = RenderSceneProjection(
       sceneBounds: scene.bounds,
       canvasSize: size,
@@ -68,151 +79,31 @@ class NativeDraftOverlayPainter extends CustomPainter {
     // is not above it. Keep the same two endpoint handles in this lightweight
     // overlay; selection and drag feedback therefore remain visible on the
     // real tablet renderer as well.
-    if (projectionMode.supportsPlanFootprintEditing &&
-        activeElementId != null) {
-      final selected = scene.objectByStableId(activeElementId!);
-      if (selected != null && selected.kindKey == 'wall') {
-        final start = RenderSceneEditor.wallStartPoint(selected);
-        final end = RenderSceneEditor.wallEndPoint(selected);
-        if (start != null && end != null) {
-          final fill = Paint()
-            ..style = PaintingStyle.fill
-            ..color = const Color(0xFFFFFFFF);
-          final stroke = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0
-            ..color = const Color(0xFF2563EB);
-          final midpoint = draftWallArc?.control ??
-              RenderSceneEditor.wallMidpointPoint(selected);
-          final handles = <RenderScenePoint>[start, end];
-          if (midpoint != null) handles.add(midpoint);
-          for (final point in handles) {
-            final screen = projection.project(point).screen;
-            canvas.drawCircle(screen, 7.0, fill);
-            canvas.drawCircle(screen, 7.0, stroke);
-          }
-        }
-      }
-    }
+    paintSelectedWallHandles(
+      canvas,
+      projection,
+      scene: scene,
+      projectionMode: projectionMode,
+      activeElementId: activeElementId,
+      draftWallArc: draftWallArc,
+      radius: 7.0,
+    );
 
     final surface = draftSurface;
-    if (surface != null && surface.points.length >= 2) {
-      final points = surface.points
-          .map((point) => projection.project(point).screen)
-          .toList(growable: false);
-      final isBoundarySketch = surface.boundarySketch;
-      final strokeColor = isBoundarySketch
-          ? const Color(0xFFE11D72)
-          : switch (surface.kind) {
-              'room-valid' => const Color(0xFF16A34A),
-              'room-invalid' => const Color(0xFFDC2626),
-              _ => const Color(0xFF2563EB).withValues(alpha: 0.9),
-            };
-      final fillColor = isBoundarySketch
-          ? const Color(0xFFFFD1E4).withValues(alpha: 0.28)
-          : switch (surface.kind) {
-              'room-valid' => const Color(0xFF22C55E).withValues(alpha: 0.25),
-              'room-invalid' => const Color(0xFFEF4444).withValues(alpha: 0.22),
-              _ => const Color(0xFF2563EB).withValues(alpha: 0.10),
-            };
-      final committedCount = (surface.committedPointCount ?? points.length)
-          .clamp(0, points.length);
-      final committed = points.take(committedCount).toList(growable: false);
-      final path = Path()..moveTo(points.first.dx, points.first.dy);
-      for (final point in points.skip(1)) {
-        path.lineTo(point.dx, point.dy);
-      }
-      if (surface.closed && points.length >= 3) path.close();
-      if (surface.closed && points.length >= 3) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.fill
-            ..color = fillColor,
-        );
-      }
-      if (isBoundarySketch && !surface.closed && committed.length >= 2) {
-        final committedPath = Path()
-          ..moveTo(committed.first.dx, committed.first.dy);
-        for (final point in committed.skip(1)) {
-          committedPath.lineTo(point.dx, point.dy);
-        }
-        canvas.drawPath(
-          committedPath,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3.0
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = strokeColor,
-        );
-        if (points.length > committed.length) {
-          canvas.drawLine(
-            committed.last,
-            points.last,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 3.0
-              ..strokeCap = StrokeCap.round
-              ..color = strokeColor.withValues(alpha: 0.62),
-          );
-        }
-      } else {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = isBoundarySketch ? 3.0 : 2.2
-            ..strokeJoin = StrokeJoin.round
-            ..color = strokeColor,
-        );
-      }
-      for (var index = 0; index < points.length; index += 1) {
-        final point = points[index];
-        if (isBoundarySketch && index >= committedCount) {
-          canvas.drawCircle(
-            point,
-            8.0,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.0
-              ..color = strokeColor.withValues(alpha: 0.75),
-          );
-          canvas.drawCircle(point, 4.5, Paint()..color = Colors.white);
-          canvas.drawCircle(
-            point,
-            4.5,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.0
-              ..color = strokeColor,
-          );
-        } else {
-          canvas.drawCircle(
-            point,
-            isBoundarySketch ? 5.5 : 4.5,
-            Paint()..color = strokeColor,
-          );
-        }
-      }
-      if (isBoundarySketch && !surface.closed && points.length >= 3) {
-        canvas.drawCircle(
-          points.first,
-          10.0,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0
-            ..color = strokeColor.withValues(alpha: 0.58),
-        );
-      }
+    if (surface != null) {
+      paintDraftSurface(
+        canvas,
+        projection,
+        surface,
+        nativePalette: true,
+      );
     }
 
     // Keep each picked wall visible independently. This is important before
     // a closed footprint exists, and makes an accidental repeated pick clear.
-    for (final wall in scene.objects) {
-      if (wall.kindKey != 'wall' ||
-          wall.elementId == null ||
-          !pickedWallIds.contains(wall.elementId)) {
+    for (final wallId in pickedWallIds) {
+      final wall = scene.objectById(wallId);
+      if (wall == null || wall.kindKey != 'wall') {
         continue;
       }
       final start = RenderSceneEditor.wallStartPoint(wall);
@@ -323,48 +214,12 @@ class NativeDraftOverlayPainter extends CustomPainter {
 
     final start = draftWallStart;
     final end = draftWallEnd;
-    final arc = draftWallArc;
-    if (arc != null && projectionMode.supportsPlanFootprintEditing) {
-      final points = arc.points
-          .map((point) => projection.project(point).screen)
-          .toList(growable: false);
-      if (points.length >= 2) {
-        final path = Path()..moveTo(points.first.dx, points.first.dy);
-        for (final point in points.skip(1)) {
-          path.lineTo(point.dx, point.dy);
-        }
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 14.0
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = const Color(0xFF0EA5E9).withValues(alpha: 0.28),
-        );
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = const Color(0xFF0284C7),
-        );
-      }
-      for (final point in <RenderScenePoint?>[
-        arc.start,
-        arc.end,
-        arc.control,
-      ]) {
-        if (point == null) continue;
-        canvas.drawCircle(
-          projection.project(point).screen,
-          5.5,
-          Paint()..color = const Color(0xFF0369A1),
-        );
-      }
-    }
+    paintDraftWallArc(
+      canvas,
+      projection,
+      projectionMode: projectionMode,
+      draftWallArc: draftWallArc,
+    );
     if (start == null || end == null || start.distanceTo(end) <= 1e-6) {
       return;
     }
@@ -390,7 +245,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
         ..color = const Color(0xFFE0F2FE)
         ..strokeWidth = 1.4,
     );
-    _drawWallLengthLabel(
+    paintWallLengthLabel(
       canvas,
       Offset((a.dx + b.dx) * 0.5, (a.dy + b.dy) * 0.5),
       WallAuthoringGeometry.formatWallLengthMeters(
@@ -401,22 +256,261 @@ class NativeDraftOverlayPainter extends CustomPainter {
     if (projectionMode == RenderSceneProjectionMode.topDown &&
         (interactionMode == RenderSceneInteractionMode.addWall ||
             draftWallEditElementId != null)) {
-      _drawDraftWallAngle(
+      paintDraftWallAngle(
         canvas,
         projection,
         start,
         end,
+        scene: scene,
         excludeWallId: draftWallEditElementId,
         levelId: selectedLevelId,
       );
     }
   }
 
-  void _drawDraftWallAngle(
+  static void paintSelectedWallHandles(
+    Canvas canvas,
+    RenderSceneProjection projection, {
+    required RenderScene scene,
+    required RenderSceneProjectionMode projectionMode,
+    required String? activeElementId,
+    required RenderSceneWallArcDraft? draftWallArc,
+    double radius = 6.5,
+  }) {
+    if (!projectionMode.supportsPlanFootprintEditing ||
+        activeElementId == null) {
+      return;
+    }
+    final selected = scene.objectByStableId(activeElementId);
+    if (selected == null || selected.kindKey != 'wall') {
+      return;
+    }
+    final start = RenderSceneEditor.wallStartPoint(selected);
+    final end = RenderSceneEditor.wallEndPoint(selected);
+    if (start == null || end == null) {
+      return;
+    }
+    final fill = Paint()
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xFFFFFFFF);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..color = const Color(0xFF2563EB);
+    final midpoint =
+        draftWallArc?.control ?? RenderSceneEditor.wallMidpointPoint(selected);
+    final handles = <RenderScenePoint>[start, end];
+    if (midpoint != null) handles.add(midpoint);
+    for (final point in handles) {
+      final screen = projection.project(point).screen;
+      canvas.drawCircle(screen, radius, fill);
+      canvas.drawCircle(screen, radius, stroke);
+    }
+  }
+
+  static void paintDraftWallArc(
+    Canvas canvas,
+    RenderSceneProjection projection, {
+    required RenderSceneProjectionMode projectionMode,
+    required RenderSceneWallArcDraft? draftWallArc,
+  }) {
+    if (draftWallArc == null || !projectionMode.supportsPlanFootprintEditing) {
+      return;
+    }
+    final points = draftWallArc.points
+        .map((point) => projection.project(point).screen)
+        .toList(growable: false);
+    if (points.length >= 2) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (final point in points.skip(1)) {
+        path.lineTo(point.dx, point.dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 14.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFF0EA5E9).withValues(alpha: 0.28),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFF0284C7),
+      );
+    }
+    for (final point in <RenderScenePoint?>[
+      draftWallArc.start,
+      draftWallArc.end,
+      draftWallArc.control,
+    ]) {
+      if (point == null) continue;
+      canvas.drawCircle(
+        projection.project(point).screen,
+        5.5,
+        Paint()..color = const Color(0xFF0369A1),
+      );
+    }
+  }
+
+  static void paintDraftSurface(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    RenderSceneSurfaceDraft surface, {
+    required bool nativePalette,
+  }) {
+    if (surface.points.length < 2) return;
+    final projected = surface.points
+        .map((point) => projection.project(point).screen)
+        .toList(growable: false);
+    if (projected.length < 2) return;
+    final isBoundarySketch = surface.boundarySketch;
+    final strokeColor = isBoundarySketch
+        ? const Color(0xFFE11D72)
+        : switch (surface.kind) {
+            'room-valid' => const Color(0xFF16A34A),
+            'room-invalid' => const Color(0xFFDC2626),
+            'ceiling' when !nativePalette => const Color(0xFF2563EB),
+            'roof' when !nativePalette => const Color(0xFFD97706),
+            _ => nativePalette
+                ? const Color(0xFF2563EB).withValues(alpha: 0.9)
+                : const Color(0xFF059669),
+          };
+    final fillColor = isBoundarySketch
+        ? const Color(0xFFFFD1E4).withValues(alpha: 0.28)
+        : switch (surface.kind) {
+            'room-valid' => const Color(0xFF22C55E).withValues(alpha: 0.25),
+            'room-invalid' => const Color(0xFFEF4444).withValues(alpha: 0.22),
+            'ceiling' when !nativePalette =>
+              const Color(0xFF60A5FA).withValues(alpha: 0.18),
+            'roof' when !nativePalette =>
+              const Color(0xFFF59E0B).withValues(alpha: 0.18),
+            _ => nativePalette
+                ? const Color(0xFF2563EB).withValues(alpha: 0.10)
+                : const Color(0xFF10B981).withValues(alpha: 0.18),
+          };
+    final committedCount = (surface.committedPointCount ?? projected.length)
+        .clamp(0, projected.length);
+    final committed = projected.take(committedCount).toList(growable: false);
+    final path = Path()..moveTo(projected.first.dx, projected.first.dy);
+    for (var index = 1; index < projected.length; index += 1) {
+      path.lineTo(projected[index].dx, projected[index].dy);
+    }
+    if (surface.closed && projected.length >= 3) {
+      path.close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = fillColor,
+      );
+    }
+    if (isBoundarySketch && !surface.closed && committed.length >= 2) {
+      final committedPath = Path()
+        ..moveTo(committed.first.dx, committed.first.dy);
+      for (final point in committed.skip(1)) {
+        committedPath.lineTo(point.dx, point.dy);
+      }
+      canvas.drawPath(
+        committedPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = strokeColor,
+      );
+      if (projected.length > committed.length) {
+        canvas.drawLine(
+          committed.last,
+          projected.last,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.0
+            ..strokeCap = StrokeCap.round
+            ..color = strokeColor.withValues(alpha: 0.62),
+        );
+      }
+    } else {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isBoundarySketch
+              ? 3.0
+              : (nativePalette ? 2.2 : 2.0)
+          ..strokeJoin = StrokeJoin.round
+          ..color = strokeColor,
+      );
+    }
+    for (var index = 0; index < projected.length; index += 1) {
+      final point = projected[index];
+      if (isBoundarySketch && index >= committedCount) {
+        canvas.drawCircle(
+          point,
+          8.0,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..color = strokeColor.withValues(alpha: 0.75),
+        );
+        canvas.drawCircle(point, 4.5, Paint()..color = Colors.white);
+        canvas.drawCircle(
+          point,
+          4.5,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..color = strokeColor,
+        );
+      } else {
+        canvas.drawCircle(
+          point,
+          isBoundarySketch ? 5.5 : 4.5,
+          Paint()..color = strokeColor,
+        );
+      }
+    }
+    if (isBoundarySketch && !surface.closed && projected.length >= 3) {
+      canvas.drawCircle(
+        projected.first,
+        10.0,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..color = strokeColor.withValues(alpha: 0.58),
+      );
+    }
+    if (!nativePalette && surface.kind == 'roof' && projected.length >= 3) {
+      final center = Offset(
+        projected.fold<double>(0.0, (sum, point) => sum + point.dx) /
+            projected.length,
+        projected.fold<double>(0.0, (sum, point) => sum + point.dy) /
+            projected.length,
+      );
+      final directionPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..color = strokeColor.withValues(alpha: 0.9);
+      for (final point in projected) {
+        canvas.drawLine(point, center, directionPaint);
+      }
+      canvas.drawCircle(center, 4.0, Paint()..color = strokeColor);
+    }
+  }
+
+  static void paintDraftWallAngle(
     Canvas canvas,
     RenderSceneProjection projection,
     RenderScenePoint start,
     RenderScenePoint end, {
+    required RenderScene scene,
     required int? excludeWallId,
     required int? levelId,
   }) {
@@ -500,7 +594,11 @@ class NativeDraftOverlayPainter extends CustomPainter {
     painter.paint(canvas, rect.topLeft + const Offset(6, 4));
   }
 
-  void _drawWallLengthLabel(Canvas canvas, Offset midpoint, String text) {
+  static void paintWallLengthLabel(
+    Canvas canvas,
+    Offset midpoint,
+    String text,
+  ) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
@@ -575,6 +673,9 @@ class NativeDraftOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant NativeDraftOverlayPainter oldDelegate) {
+    if (!_hasActiveOverlayContent && !oldDelegate._hasActiveOverlayContent) {
+      return false;
+    }
     return oldDelegate.scene != scene ||
         oldDelegate.projectionMode != projectionMode ||
         oldDelegate.interactionMode != interactionMode ||
@@ -587,7 +688,6 @@ class NativeDraftOverlayPainter extends CustomPainter {
         oldDelegate.draftOpening != draftOpening ||
         oldDelegate.draftSurface != draftSurface ||
         !setEquals(oldDelegate.pickedWallIds, pickedWallIds) ||
-        !setEquals(oldDelegate.visibleKinds, visibleKinds) ||
         oldDelegate.wallThicknessMeters != wallThicknessMeters ||
         oldDelegate.units != units ||
         oldDelegate.activeElementId != activeElementId ||

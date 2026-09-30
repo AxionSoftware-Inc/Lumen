@@ -1249,7 +1249,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   void _updateViewPresentation(
     String viewId, {
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     if (!mounted) return;
@@ -1257,23 +1256,19 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     if (current == null) return;
     final updated = current.copyWith(
       displayStyle: displayStyle,
-      shadowsEnabled: shadowsEnabled,
       orbitProjectionStyle: orbitProjectionStyle,
     );
     _viewWorkspace.savePresentation(
       viewId,
       displayStyle: updated.displayStyle,
-      shadowsEnabled: updated.shadowsEnabled,
       orbitProjectionStyle: updated.orbitProjectionStyle,
     );
     _sheetWorkspace.updateViewPresentation(
       viewId,
       displayStyle: updated.displayStyle,
-      shadowsEnabled: updated.shadowsEnabled,
       orbitProjectionStyle: updated.orbitProjectionStyle,
     );
     if (updated.displayStyle == current.displayStyle &&
-        updated.shadowsEnabled == current.shadowsEnabled &&
         updated.orbitProjectionStyle == current.orbitProjectionStyle) {
       return;
     }
@@ -1282,7 +1277,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
 
   void _updateActiveViewPresentation({
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     final activeId = _activeViewTabId;
@@ -1290,7 +1284,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     _updateViewPresentation(
       activeId,
       displayStyle: displayStyle,
-      shadowsEnabled: shadowsEnabled,
       orbitProjectionStyle: orbitProjectionStyle,
     );
   }
@@ -1298,7 +1291,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   void _saveActiveViewPresentation() {
     _updateActiveViewPresentation(
       displayStyle: _displayStyle,
-      shadowsEnabled: _viewportController.shadowsEnabled,
       orbitProjectionStyle: _orbitProjectionStyle,
     );
   }
@@ -1313,7 +1305,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       tab.orbitProjectionStyle,
     );
     await _viewportController.setDisplayStyle(tab.displayStyle);
-    await _viewportController.setShadowsEnabled(tab.shadowsEnabled);
   }
 
   OpenedViewTab _tabWithSavedPresentation(OpenedViewTab tab) {

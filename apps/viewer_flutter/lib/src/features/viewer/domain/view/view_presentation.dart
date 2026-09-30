@@ -8,22 +8,18 @@ import 'view_configuration.dart';
 final class ViewPresentation {
   const ViewPresentation({
     this.displayStyle = RenderSceneDisplayStyle.solid,
-    this.shadowsEnabled = false,
     this.orbitProjectionStyle = RenderSceneOrbitProjectionStyle.perspective,
   });
 
   final RenderSceneDisplayStyle displayStyle;
-  final bool shadowsEnabled;
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
 
   ViewPresentation copyWith({
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     return ViewPresentation(
       displayStyle: displayStyle ?? this.displayStyle,
-      shadowsEnabled: shadowsEnabled ?? this.shadowsEnabled,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );
   }

@@ -54,18 +54,10 @@ class RenderSceneViewportHitTest {
     for (final object in scene.objectsForKinds(controller.visibleKinds)) {
       final id = object.elementId?.toString();
       if (id == null) continue;
-      final bounds = object.bounds;
-      final points = <Offset>[
-        for (final x in <double>[bounds.min.x, bounds.max.x])
-          for (final y in <double>[bounds.min.y, bounds.max.y])
-            for (final z in <double>[bounds.min.z, bounds.max.z])
-              projection.project(RenderScenePoint(x: x, y: y, z: z)).screen,
-      ];
-      final minX = points.map((point) => point.dx).reduce(_min);
-      final minY = points.map((point) => point.dy).reduce(_min);
-      final maxX = points.map((point) => point.dx).reduce(_max);
-      final maxY = points.map((point) => point.dy).reduce(_max);
-      yield MapEntry<String, Rect>(id, Rect.fromLTRB(minX, minY, maxX, maxY));
+      yield MapEntry<String, Rect>(
+        id,
+        projectBoundsRect(object.bounds, projection),
+      );
     }
   }
 
@@ -190,8 +182,4 @@ class RenderSceneViewportHitTest {
       padding: padding,
     );
   }
-
-  static double _min(double a, double b) => a < b ? a : b;
-
-  static double _max(double a, double b) => a > b ? a : b;
 }

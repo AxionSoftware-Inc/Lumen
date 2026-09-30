@@ -63,8 +63,6 @@ class ProjectBrowserViews extends StatelessWidget {
         section: section,
         displayStyle:
             presentation?.displayStyle ?? RenderSceneDisplayStyle.solid,
-        shadowsEnabled:
-            projectionMode.is3D && (presentation?.shadowsEnabled ?? false),
         orbitProjectionStyle: presentation?.orbitProjectionStyle ??
             RenderSceneOrbitProjectionStyle.perspective,
       );

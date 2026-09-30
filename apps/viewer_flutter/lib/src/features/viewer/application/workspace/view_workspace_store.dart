@@ -68,7 +68,6 @@ class ViewWorkspaceStore {
           kind: OpenedViewKind.threeD,
           projectionMode: RenderSceneProjectionMode.isometric,
           displayStyle: preferredView.displayStyle,
-          shadowsEnabled: preferredView.shadowsEnabled,
           orbitProjectionStyle: preferredView.orbitProjectionStyle,
         );
       case OpenedViewKind.floorPlan:
@@ -82,7 +81,6 @@ class ViewWorkspaceStore {
           projectionMode: RenderSceneProjectionMode.topDown,
           levelId: level.levelId,
           displayStyle: preferredView.displayStyle,
-          shadowsEnabled: preferredView.shadowsEnabled,
           orbitProjectionStyle: preferredView.orbitProjectionStyle,
         );
       case OpenedViewKind.elevation:
@@ -98,7 +96,6 @@ class ViewWorkspaceStore {
           kind: OpenedViewKind.elevation,
           projectionMode: projection,
           displayStyle: preferredView.displayStyle,
-          shadowsEnabled: preferredView.shadowsEnabled,
           orbitProjectionStyle: preferredView.orbitProjectionStyle,
         );
       case OpenedViewKind.section:
@@ -138,7 +135,6 @@ class ViewWorkspaceStore {
     if (saved == null) return tab;
     return tab.copyWith(
       displayStyle: saved.displayStyle,
-      shadowsEnabled: saved.shadowsEnabled,
       orbitProjectionStyle: saved.orbitProjectionStyle,
     );
   }
@@ -178,14 +174,12 @@ class ViewWorkspaceStore {
   bool savePresentation(
     String viewId, {
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     final current = tabById(viewId);
     if (current == null) return false;
     final updated = current.copyWith(
       displayStyle: displayStyle,
-      shadowsEnabled: shadowsEnabled,
       orbitProjectionStyle: orbitProjectionStyle,
     );
     _savedPresentations[viewId] = updated;

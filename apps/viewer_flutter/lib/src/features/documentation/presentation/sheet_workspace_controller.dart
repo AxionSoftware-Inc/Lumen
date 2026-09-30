@@ -111,7 +111,6 @@ class SheetWorkspaceController extends ChangeNotifier {
   void updateViewPresentation(
     String viewId, {
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     var changed = false;
@@ -124,7 +123,6 @@ class SheetWorkspaceController extends ChangeNotifier {
             placement.copyWith(
               view: placement.view.copyWith(
                 displayStyle: displayStyle,
-                shadowsEnabled: shadowsEnabled,
                 orbitProjectionStyle: orbitProjectionStyle,
               ),
             ),
@@ -134,7 +132,6 @@ class SheetWorkspaceController extends ChangeNotifier {
         final placement = entry.$2;
         final previous = sheet.placements[entry.$1];
         return placement.view.displayStyle != previous.view.displayStyle ||
-            placement.view.shadowsEnabled != previous.view.shadowsEnabled ||
             placement.view.orbitProjectionStyle !=
                 previous.view.orbitProjectionStyle;
       });

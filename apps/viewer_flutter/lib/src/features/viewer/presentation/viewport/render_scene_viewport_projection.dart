@@ -71,6 +71,12 @@ class RenderSceneProjection {
   late final Rect projectedBounds;
   late final double screenScale;
   late final Offset screenOffset;
+  late final RenderSceneCameraBasis _cameraBasis = buildCameraBasis(
+    center: camera.center,
+    yawRadians: camera.yawRadians,
+    pitchRadians: camera.pitchRadians,
+    distance: camera.distance,
+  );
 
   Offset get viewportCenter =>
       Offset(canvasSize.width * 0.5, canvasSize.height * 0.5);
@@ -115,12 +121,7 @@ class RenderSceneProjection {
 
     switch (projectionMode) {
       case RenderSceneProjectionMode.isometric:
-        final basis = buildCameraBasis(
-          center: camera.center,
-          yawRadians: camera.yawRadians,
-          pitchRadians: camera.pitchRadians,
-          distance: camera.distance,
-        );
+        final basis = _cameraBasis;
 
         final relative = subtractPoint(point, basis.eye);
         final x = dotPoint(relative, basis.right);
@@ -224,6 +225,21 @@ double? _pickScoreForObject({
   required RenderSceneProjection projection,
   double additionalHitSlop = 0.0,
 }) {
+  // Broad-phase AABB rejection first: avoid projecting every triangle of an
+  // object's mesh when the tap is outside its inflated projected bounding box.
+  final pickInflation = switch (object.kindKey) {
+        'door' || 'window' => 16.0,
+        'stair' || 'column' || 'beam' => 14.0,
+        'floor' || 'ceiling' || 'roof' || 'slab' => 12.0,
+        _ => 10.0,
+      } +
+      additionalHitSlop;
+  final rect =
+      projectBoundsRect(object.bounds, projection).inflate(pickInflation);
+  if (!rect.contains(localPosition)) {
+    return null;
+  }
+
   final mesh = object.mesh;
   double? bestTriangleDistance;
   if (mesh.hasGeometry) {
@@ -255,21 +271,6 @@ double? _pickScoreForObject({
         }
       }
     }
-  }
-  // Use the projected envelope as a normal hit surface, not just a last-resort
-  // tolerance around mesh lines. This keeps a wall face, opening face or slab
-  // selectable by tapping inside it in 2D, elevation and 3D.
-  final pickInflation = switch (object.kindKey) {
-        'door' || 'window' => 16.0,
-        'stair' || 'column' || 'beam' => 14.0,
-        'floor' || 'ceiling' || 'roof' || 'slab' => 12.0,
-        _ => 10.0,
-      } +
-      additionalHitSlop;
-  final rect =
-      projectBoundsRect(object.bounds, projection).inflate(pickInflation);
-  if (!rect.contains(localPosition)) {
-    return null;
   }
   final envelopeDistance = (rect.center - localPosition).distance;
   if (bestTriangleDistance == null) {
@@ -324,19 +325,35 @@ bool _pointInTriangle(Offset p, Offset a, Offset b, Offset c) {
 
 Rect projectBoundsRect(
     RenderSceneBounds bounds, RenderSceneProjection projection) {
-  final corners = boundsCorners(bounds);
-  final projected = corners.map(projection.project).toList(growable: false);
+  if (projection.projectionMode.isPlanar) {
+    final pMin = projection.project(bounds.min).screen;
+    final pMax = projection.project(bounds.max).screen;
+    return Rect.fromLTRB(
+      math.min(pMin.dx, pMax.dx),
+      math.min(pMin.dy, pMax.dy),
+      math.max(pMin.dx, pMax.dx),
+      math.max(pMin.dy, pMax.dy),
+    );
+  }
 
-  var minX = projected.first.screen.dx;
-  var minY = projected.first.screen.dy;
-  var maxX = projected.first.screen.dx;
-  var maxY = projected.first.screen.dy;
+  var minX = double.infinity;
+  var minY = double.infinity;
+  var maxX = -double.infinity;
+  var maxY = -double.infinity;
 
-  for (final point in projected.skip(1)) {
-    minX = math.min(minX, point.screen.dx);
-    minY = math.min(minY, point.screen.dy);
-    maxX = math.max(maxX, point.screen.dx);
-    maxY = math.max(maxY, point.screen.dy);
+  final min = bounds.min;
+  final max = bounds.max;
+  for (var mask = 0; mask < 8; mask++) {
+    final point = RenderScenePoint(
+      x: (mask & 1) == 0 ? min.x : max.x,
+      y: (mask & 2) == 0 ? min.y : max.y,
+      z: (mask & 4) == 0 ? min.z : max.z,
+    );
+    final screen = projection.project(point).screen;
+    if (screen.dx < minX) minX = screen.dx;
+    if (screen.dy < minY) minY = screen.dy;
+    if (screen.dx > maxX) maxX = screen.dx;
+    if (screen.dy > maxY) maxY = screen.dy;
   }
 
   return Rect.fromLTRB(minX, minY, maxX, maxY);
@@ -344,12 +361,7 @@ Rect projectBoundsRect(
 
 double projectObjectDepth(
     RenderSceneBounds bounds, RenderSceneProjection projection) {
-  final corners = boundsCorners(bounds);
-  var depth = 0.0;
-  for (final corner in corners) {
-    depth += projection.project(corner).depth;
-  }
-  return depth / corners.length;
+  return projection.project(bounds.center).depth;
 }
 
 List<RenderScenePoint> boundsCorners(RenderSceneBounds bounds) {

@@ -56,14 +56,20 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   bool _cameraNotificationScheduled = false;
   final ValueNotifier<int> _cameraChanges = ValueNotifier<int>(0);
   bool _draftNotificationScheduled = false;
-  bool _objectMoveBridgeScheduled = false;
-  bool _objectMoveBridgePending = false;
-  bool _objectMoveBridgeSending = false;
-  RenderSceneObjectMoveDraft? _pendingObjectMoveBridgeDraft;
-  bool _selectionRectangleBridgeScheduled = false;
-  bool _selectionRectangleBridgePending = false;
-  bool _selectionRectangleBridgeSending = false;
-  Map<String, Object?>? _pendingSelectionRectanglePayload;
+  late final _FrameCoalescedBridgeSender<RenderSceneObjectMoveDraft?>
+      _objectMoveBridge =
+      _FrameCoalescedBridgeSender<RenderSceneObjectMoveDraft?>(
+    (pending) => _invoke('setObjectMovePreview', <String, Object?>{
+      'elementId': pending?.object.elementId,
+      'deltaX': pending?.delta.x ?? 0.0,
+      'deltaY': pending?.delta.y ?? 0.0,
+    }),
+  );
+  late final _FrameCoalescedBridgeSender<Map<String, Object?>?>
+      _selectionRectangleBridge =
+      _FrameCoalescedBridgeSender<Map<String, Object?>?>(
+    (payload) => _invoke('setSelectionRectangle', payload),
+  );
   bool _disposed = false;
   // When true, Filament owns all large geometry through a validated
   // `.bimcache`; Flutter retains only the compact semantic envelope.
@@ -84,8 +90,6 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       RenderSceneOrbitProjectionStyle.perspective;
   RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.solid;
   RenderSceneViewportTheme _viewportTheme = RenderSceneViewportTheme.light;
-  bool _shadowsEnabled = false;
-  bool _hdriVisible = false;
   RenderSceneViewportBackend _backend;
   RenderSceneInteractionMode _interactionMode =
       RenderSceneInteractionMode.select;
@@ -104,6 +108,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   double _orbitPitchRadians = math.pi / 5;
   double _orbitDistance = 24.0;
   double _orbitZoomScale = 1.0;
+  RenderSceneCameraState? _cachedCameraState;
 
   RenderScenePlanCameraState _planCamera = const RenderScenePlanCameraState(
     center: RenderScenePoint(x: 0, y: 0, z: 0),
@@ -171,12 +176,6 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderSceneViewportTheme get viewportTheme => _viewportTheme;
 
   @override
-  bool get shadowsEnabled => _shadowsEnabled;
-
-  @override
-  bool get hdriVisible => _hdriVisible;
-
-  @override
   RenderSceneViewportBackend get backend => _backend;
 
   @override
@@ -186,13 +185,24 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderScenePlanCameraState get planCamera => _planCamera;
 
   @override
-  RenderSceneCameraState get camera => RenderSceneCameraState(
-        center: _orbitCenter,
-        distance: _orbitDistance,
-        yawRadians: _orbitYawRadians,
-        pitchRadians: _orbitPitchRadians,
-        zoomScale: _orbitZoomScale,
-      );
+  RenderSceneCameraState get camera {
+    final cached = _cachedCameraState;
+    if (cached != null &&
+        cached.center == _orbitCenter &&
+        cached.distance == _orbitDistance &&
+        cached.yawRadians == _orbitYawRadians &&
+        cached.pitchRadians == _orbitPitchRadians &&
+        cached.zoomScale == _orbitZoomScale) {
+      return cached;
+    }
+    return _cachedCameraState = RenderSceneCameraState(
+      center: _orbitCenter,
+      distance: _orbitDistance,
+      yawRadians: _orbitYawRadians,
+      pitchRadians: _orbitPitchRadians,
+      zoomScale: _orbitZoomScale,
+    );
+  }
 
   /// Lightweight camera-only invalidation for overlays that must follow the
   /// native Filament camera without rebuilding the entire viewport tree.
@@ -579,9 +589,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _draftOpening = null;
     _draftSurface = null;
     _draftObjectMove = null;
-    _pendingObjectMoveBridgeDraft = null;
+    _objectMoveBridge.reset();
     _selectionRectangle = null;
     _selectionRectangleCrossing = false;
+    _selectionRectangleBridge.reset();
 
     notifyListeners();
 
@@ -748,22 +759,6 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     await _invokeLatest('setViewportTheme', theme.name);
   }
 
-  @override
-  Future<void> setHdriVisible(bool visible) async {
-    if (_hdriVisible == visible) return;
-    _hdriVisible = visible;
-    notifyListeners();
-    await _invokeLatest('setHdriVisible', visible);
-  }
-
-  @override
-  Future<void> setShadowsEnabled(bool enabled) async {
-    if (_shadowsEnabled == enabled) return;
-    _shadowsEnabled = enabled;
-    notifyListeners();
-    await _invokeLatest('setShadowsEnabled', enabled);
-  }
-
   /// Native ClipVolume for the live 3D viewport. It clips render triangles
   /// only; the document and quantity model remain whole and authoritative.
   Future<void> setSectionBox(RenderSceneBounds? bounds) async {
@@ -856,11 +851,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   void setObjectMoveDraft(RenderSceneObjectMoveDraft? draft) {
+    if (_draftObjectMove == draft) return;
     _draftObjectMove = draft;
     _scheduleDraftNotification();
-    _pendingObjectMoveBridgeDraft = draft;
-    _objectMoveBridgePending = true;
-    _scheduleObjectMoveBridge();
+    _objectMoveBridge.schedule(draft);
   }
 
   @override
@@ -884,15 +878,13 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectionRectangle = rectangle;
     _selectionRectangleCrossing = rectangle == null ? false : crossing;
     notifyListeners();
-    _pendingSelectionRectanglePayload = <String, Object?>{
+    _selectionRectangleBridge.schedule(<String, Object?>{
       'left': rectangle?.left,
       'top': rectangle?.top,
       'right': rectangle?.right,
       'bottom': rectangle?.bottom,
       'crossing': _selectionRectangleCrossing,
-    };
-    _selectionRectangleBridgePending = true;
-    _scheduleSelectionRectangleBridge();
+    });
   }
 
   @override
@@ -995,7 +987,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _orbitPitchRadians =
         (_orbitPitchRadians + delta.dy / minDimension * math.pi * 0.95)
             .clamp(-math.pi / 2.0 + 0.12, math.pi / 2.0 - 0.12);
-    notifyListeners();
+    _cameraChanges.value++;
+    _scheduleCameraNotification();
     _scheduleNativeCameraSync();
   }
 
@@ -1014,7 +1007,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     final moveRight = scalePoint(basis.right, -delta.dx * worldScale);
     final moveUp = scalePoint(basis.up, delta.dy * worldScale);
     _orbitCenter = addPoint(_orbitCenter, addPoint(moveRight, moveUp));
-    notifyListeners();
+    _cameraChanges.value++;
+    _scheduleCameraNotification();
     _scheduleNativeCameraSync();
   }
 
@@ -1028,7 +1022,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     // so the camera scale never reaches zero; native camera code applies the
     // matching epsilon to the orbit distance.
     _orbitZoomScale = math.max(_orbitZoomScale * scaleDelta, 0.005);
-    notifyListeners();
+    _cameraChanges.value++;
+    _scheduleCameraNotification();
     _scheduleNativeCameraSync();
   }
 
@@ -1202,7 +1197,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   /// sample rebuilt the viewport and its Android platform-view wrapper several
   /// times per frame, which made planar navigation feel sticky on tablets.
   void _scheduleCameraNotification() {
-    if (_cameraNotificationScheduled || _disposed) return;
+    if (_cameraNotificationScheduled || _disposed || !hasListeners) return;
     _cameraNotificationScheduled = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _cameraNotificationScheduled = false;
@@ -1215,10 +1210,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _disposed = true;
     _cameraNotificationScheduled = false;
     _draftNotificationScheduled = false;
-    _objectMoveBridgeScheduled = false;
-    _objectMoveBridgePending = false;
-    _selectionRectangleBridgeScheduled = false;
-    _selectionRectangleBridgePending = false;
+    _objectMoveBridge.dispose();
+    _selectionRectangleBridge.dispose();
     _nativeCameraSyncPending = false;
     _nativeCameraSyncForceOrbitCamera = false;
     _cameraChanges.dispose();
@@ -1226,75 +1219,65 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   void _scheduleDraftNotification() {
-    if (_draftNotificationScheduled || _disposed) return;
+    if (_draftNotificationScheduled || _disposed || !hasListeners) return;
     _draftNotificationScheduled = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _draftNotificationScheduled = false;
       if (!_disposed) notifyListeners();
     });
   }
+}
 
-  /// Method-channel calls are asynchronous. Sending one call for every
-  /// pointer sample lets Android queue stale transforms behind the newest
-  /// one, which is perceived as lag even when the renderer itself is idle.
-  /// Keep one in flight and retain only the latest frame-sized sample.
-  void _scheduleObjectMoveBridge() {
-    if (_objectMoveBridgeScheduled || _disposed) return;
-    _objectMoveBridgeScheduled = true;
+/// Frame-coalesced single-in-flight sender for high-frequency MethodChannel
+/// preview updates (e.g., object-move drag preview and selection marquee).
+class _FrameCoalescedBridgeSender<T> {
+  _FrameCoalescedBridgeSender(this._send);
+
+  final Future<void> Function(T payload) _send;
+  bool _scheduled = false;
+  bool _pending = false;
+  bool _sending = false;
+  bool _disposed = false;
+  late T _latestPayload;
+
+  void schedule(T payload) {
+    if (_disposed) return;
+    _latestPayload = payload;
+    _pending = true;
+    _ensureScheduled();
+  }
+
+  void reset() {
+    _pending = false;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _scheduled = false;
+    _pending = false;
+  }
+
+  void _ensureScheduled() {
+    if (_scheduled || _disposed) return;
+    _scheduled = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _objectMoveBridgeScheduled = false;
-      if (!_disposed && _objectMoveBridgePending) {
-        _flushObjectMoveBridge();
+      _scheduled = false;
+      if (!_disposed && _pending) {
+        _flush();
       }
     });
   }
 
-  void _flushObjectMoveBridge() {
-    if (_disposed || !_objectMoveBridgePending || _objectMoveBridgeSending) {
-      return;
-    }
-    _objectMoveBridgePending = false;
-    final pending = _pendingObjectMoveBridgeDraft;
-    _objectMoveBridgeSending = true;
+  void _flush() {
+    if (_disposed || !_pending || _sending) return;
+    _pending = false;
+    final payload = _latestPayload;
+    _sending = true;
     unawaited(
-      _invoke('setObjectMovePreview', <String, Object?>{
-        'elementId': pending?.object.elementId,
-        'deltaX': pending?.delta.x ?? 0.0,
-        'deltaY': pending?.delta.y ?? 0.0,
-      }).whenComplete(() {
-        _objectMoveBridgeSending = false;
-        if (_objectMoveBridgePending && !_disposed) {
-          _scheduleObjectMoveBridge();
-        }
-      }),
-    );
-  }
-
-  void _scheduleSelectionRectangleBridge() {
-    if (_selectionRectangleBridgeScheduled || _disposed) return;
-    _selectionRectangleBridgeScheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _selectionRectangleBridgeScheduled = false;
-      if (!_disposed && _selectionRectangleBridgePending) {
-        _flushSelectionRectangleBridge();
-      }
-    });
-  }
-
-  void _flushSelectionRectangleBridge() {
-    if (_disposed ||
-        !_selectionRectangleBridgePending ||
-        _selectionRectangleBridgeSending) {
-      return;
-    }
-    _selectionRectangleBridgePending = false;
-    final payload = _pendingSelectionRectanglePayload;
-    _selectionRectangleBridgeSending = true;
-    unawaited(
-      _invoke('setSelectionRectangle', payload).whenComplete(() {
-        _selectionRectangleBridgeSending = false;
-        if (_selectionRectangleBridgePending && !_disposed) {
-          _scheduleSelectionRectangleBridge();
+      _send(payload).whenComplete(() {
+        _sending = false;
+        if (_pending && !_disposed) {
+          _ensureScheduled();
         }
       }),
     );

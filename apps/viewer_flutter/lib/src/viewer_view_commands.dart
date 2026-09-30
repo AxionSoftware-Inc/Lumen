@@ -691,29 +691,6 @@ extension _ViewerViewCommands on _ViewerHomePageState {
     }
   }
 
-  Future<void> _setShadowsEnabled(bool enabled) async {
-    final viewId = _activeViewTabId;
-    await _viewportController.setShadowsEnabled(enabled);
-    if (viewId != null) {
-      _updateViewPresentation(viewId, shadowsEnabled: enabled);
-    }
-    if (!mounted) return;
-    _updateViewportState(() {
-      _statusMessage =
-          enabled ? 'Real shadows enabled' : 'Real shadows disabled';
-    });
-  }
-
-  Future<void> _setHdriVisible(bool visible) async {
-    await _viewportController.setHdriVisible(visible);
-    if (!mounted) return;
-    _updateViewportState(() {
-      _statusMessage = visible
-          ? 'HDRI background visible'
-          : 'HDRI background hidden; environment lighting remains active';
-    });
-  }
-
   Future<void> _showSectionBoxDialog() async {
     final bounds = _viewportController.sceneBounds;
     if (!bounds.isFinite || _projectionMode.is3D == false) return;

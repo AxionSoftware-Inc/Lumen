@@ -66,8 +66,10 @@ void registerInteractionAuthoringTests() {
     await tester.runAsync(() async {
       await controller.attachNativeBridge(79);
       await Future.wait<void>(<Future<void>>[
-        controller.setHdriVisible(true),
-        controller.setShadowsEnabled(true),
+        controller.setDisplayStyle(RenderSceneDisplayStyle.shaded),
+        controller.setOrbitProjectionStyle(
+          RenderSceneOrbitProjectionStyle.orthographic,
+        ),
         controller.selectElement('27'),
       ]);
     });

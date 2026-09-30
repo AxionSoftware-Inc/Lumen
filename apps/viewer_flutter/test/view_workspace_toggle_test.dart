@@ -50,10 +50,6 @@ void main() {
                 orbitStyle: RenderSceneOrbitProjectionStyle.perspective,
                 onProjectionChanged: (value) => requestedMode = value,
                 onDisplayStyleChanged: (_) {},
-                shadowsEnabled: false,
-                onShadowsChanged: (_) {},
-                hdriVisible: false,
-                onHdriChanged: (_) {},
                 onOrbitStyleChanged: (_) {},
                 onFit: () {},
                 hasSectionBox: false,
@@ -103,6 +99,7 @@ void main() {
     expect(find.text('Tools'), findsNothing);
     expect(find.text('Model'), findsNothing);
     expect(find.text('Annotate'), findsNothing);
+    expect(find.text('More tools'), findsNothing);
     expect((wall.center.dx - door.center.dx).abs(), lessThan(1));
 
     await tester.drag(
@@ -112,6 +109,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Text'), findsOneWidget);
+    expect(find.text('View-scoped'), findsNothing);
     expect(find.text('Wall'), findsNothing);
   });
 

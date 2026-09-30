@@ -852,9 +852,7 @@ internal class RenderSceneFilamentHostView(
       camera = filamentEngine.createCamera(EntityManager.get().create())
       filamentView?.scene = scene
       filamentView?.camera = camera
-      createSunLight(filamentEngine)
       filamentView?.setShadowingEnabled(false)
-      filamentView?.setShadowType(View.ShadowType.PCF)
       colorGrading = ColorGrading.Builder()
         // Keep Solid on the same linear presentation curve as the proven
         // tablet renderer. ACES compresses the near-white unlit BIM faces
@@ -869,7 +867,6 @@ internal class RenderSceneFilamentHostView(
       colorSkybox = Skybox.Builder().color(0.91f, 0.92f, 0.91f, 1.0f).build(filamentEngine)
       skybox = colorSkybox
       scene?.skybox = colorSkybox
-      loadHdriEnvironment(filamentEngine)
       applyViewportTheme()
       statusMessage = "Filament renderer created."
       Log.i(TAG, statusMessage)
@@ -1827,22 +1824,6 @@ internal class RenderSceneFilamentHostView(
     invalidate()
   }
 
-  fun setHdriVisible(visible: Boolean) {
-    val available = hdriSkybox != null
-    hdriVisible = visible && available
-    applyViewportTheme()
-    syncVisibility()
-    requestRender(180L)
-    invalidate()
-    updateStatus(
-      when {
-        hdriVisible -> "HDRI background visible."
-        visible && !available -> "HDRI background is unavailable; neutral background kept."
-        else -> "HDRI background hidden; IBL lighting remains active."
-      },
-    )
-  }
-
   private fun applyViewportTheme() {
     val background = when (viewportTheme) {
       "standardDark" -> intArrayOf(32, 36, 39)
@@ -1867,20 +1848,15 @@ internal class RenderSceneFilamentHostView(
     selectionOverlay.setViewportTheme(viewportTheme)
     val engine = engine ?: return
     val nativeScene = scene ?: return
-    if (hdriVisible && hdriSkybox != null) {
-      skybox = hdriSkybox
-      nativeScene.skybox = hdriSkybox
-    } else {
-      val previousColorSkybox = colorSkybox
-      val nextColorSkybox = Skybox.Builder()
-        .color(sky[0], sky[1], sky[2], sky[3])
-        .build(engine)
-      colorSkybox = nextColorSkybox
-      skybox = nextColorSkybox
-      nativeScene.skybox = nextColorSkybox
-      previousColorSkybox?.let { old ->
-        if (old !== hdriSkybox && old !== nextColorSkybox) engine.destroySkybox(old)
-      }
+    val previousColorSkybox = colorSkybox
+    val nextColorSkybox = Skybox.Builder()
+      .color(sky[0], sky[1], sky[2], sky[3])
+      .build(engine)
+    colorSkybox = nextColorSkybox
+    skybox = nextColorSkybox
+    nativeScene.skybox = nextColorSkybox
+    previousColorSkybox?.let { old ->
+      if (old !== hdriSkybox && old !== nextColorSkybox) engine.destroySkybox(old)
     }
   }
 
@@ -1913,47 +1889,6 @@ internal class RenderSceneFilamentHostView(
     floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
   } else {
     floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
-  }
-
-  fun setShadowsEnabled(enabled: Boolean) {
-    if (shadowsEnabled == enabled) return
-    shadowsEnabled = enabled
-    sectionBoxHandler.removeCallbacks(shadowResume)
-    val nativeEngine = engine
-    val nativeScene = scene
-    sunLightEntity?.let { entity ->
-      nativeEngine?.let { runtimeEngine ->
-        val lightInstance = runtimeEngine.lightManager.getInstance(entity)
-        if (lightInstance != 0) {
-          runtimeEngine.lightManager.setShadowCaster(lightInstance, enabled)
-        }
-      }
-      if (enabled) nativeScene?.addEntity(entity) else nativeScene?.removeEntity(entity)
-    }
-    // Rebuild once on an explicit toggle so the receiver and shadow state are
-    // removed from the current frame immediately. Camera movement never
-    // enters this path.
-    if (nativeEngine != null && nativeScene != null && materialBuilderReady) {
-      rebuildScene()
-    }
-    Log.i(TAG, "Shadow toggle: enabled=$enabled, receiver=${groundReceiver != null}, static=${staticShadowBatch != null}")
-    filamentView?.setShadowingEnabled(realShadowVisible())
-    syncVisibility()
-    // TextureView can retain the previous shadow-receiver frame after the
-    // receiver entity is removed. Submit a short burst of clean frames so the
-    // cleared background is actually presented. This is only for an explicit
-    // toggle; camera movement still uses the event-driven shadow pause path.
-    requestRender(300L)
-    renderSurface.invalidate()
-    sectionBoxHandler.postDelayed({
-      if (!disposed) {
-        renderDirty = true
-        renderSurface.invalidate()
-        requestRender()
-      }
-    }, 120L)
-    updateStatus(if (enabled) "Real shadows enabled." else "Real shadows disabled.")
-    invalidate()
   }
 
   private fun refreshFaceMaterials() {

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../families/application/representation/family_plan_symbol.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import 'render_scene_level_overlay.dart';
+import 'render_scene_native_overlay_painter.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import 'render_scene_viewport_planar.dart';
@@ -138,6 +139,10 @@ class FallbackRenderScenePainter extends CustomPainter
 
     final packets = <_RenderPacket>[];
     final filteredObjects = scene.objectsForKinds(visibleKinds);
+    final materialColors = <int, Color>{
+      for (final material in scene.materials)
+        material.id: _materialColor(material.displayColor),
+    };
     // Keep structural/active silhouettes at city scale, but avoid drawing a
     // distracting soup of passive secondary edges.
     final denseModel = filteredObjects.length > 420 ||
@@ -227,10 +232,7 @@ class FallbackRenderScenePainter extends CustomPainter
               depthWeight,
             ),
             strokeWidth: strokeWidth,
-            materialColors: {
-              for (final material in scene.materials)
-                material.id: _materialColor(material.displayColor),
-            },
+            materialColors: materialColors,
             // Keep the architectural display colors stable in both Shaded
             // and Solid modes. Assembly/material colors are still used by
             // the lightweight layer hatch renderer below.
@@ -399,7 +401,7 @@ class FallbackRenderScenePainter extends CustomPainter
     Iterable<_OutlineSegment> source,
   ) {
     const minimumLengthPixels = 0.75;
-    final seen = <String>{};
+    final seen = <int>{};
     final stable = <_OutlineSegment>[];
     for (final segment in source) {
       final dx = segment.b.dx - segment.a.dx;
@@ -409,11 +411,11 @@ class FallbackRenderScenePainter extends CustomPainter
           (dx * dx + dy * dy) < minimumLengthPixels * minimumLengthPixels) {
         continue;
       }
-      int quantize(double value) => (value * 4.0).round();
-      final first = '${quantize(segment.a.dx)}:${quantize(segment.a.dy)}';
-      final second = '${quantize(segment.b.dx)}:${quantize(segment.b.dy)}';
+      int quantize(double value) => (value * 4.0).round() & 0xFFFF;
+      final first = (quantize(segment.a.dx) << 16) | quantize(segment.a.dy);
+      final second = (quantize(segment.b.dx) << 16) | quantize(segment.b.dy);
       final key =
-          first.compareTo(second) <= 0 ? '$first|$second' : '$second|$first';
+          first <= second ? ((first << 32) | second) : ((second << 32) | first);
       if (seen.add(key)) {
         stable.add(segment);
       }
@@ -431,7 +433,7 @@ class FallbackRenderScenePainter extends CustomPainter
       return const <_OutlineSegment>[];
     }
 
-    final edgeMap = <String, List<_EdgeRecord>>{};
+    final edgeMap = <int, List<_EdgeRecord>>{};
     for (var i = 0; i + 2 < indices.length; i += 3) {
       final ia = indices[i];
       final ib = indices[i + 1];
@@ -452,7 +454,7 @@ class FallbackRenderScenePainter extends CustomPainter
           RenderScenePoint end) {
         final low = math.min(startIndex, endIndex);
         final high = math.max(startIndex, endIndex);
-        final key = '$low:$high';
+        final key = (low << 30) | high;
         edgeMap.putIfAbsent(key, () => <_EdgeRecord>[]).add(
               _EdgeRecord(start: start, end: end),
             );

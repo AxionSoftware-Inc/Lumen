@@ -84,12 +84,10 @@ class SheetViewReference {
     this.levelId,
     this.section,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
-    bool shadowsEnabled = false,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
   }) : presentation = ViewPresentation(
           displayStyle: displayStyle,
-          shadowsEnabled: shadowsEnabled,
           orbitProjectionStyle: orbitProjectionStyle,
         );
 
@@ -102,13 +100,11 @@ class SheetViewReference {
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
-  bool get shadowsEnabled => presentation.shadowsEnabled;
   RenderSceneOrbitProjectionStyle get orbitProjectionStyle =>
       presentation.orbitProjectionStyle;
 
   SheetViewReference copyWith({
     RenderSceneDisplayStyle? displayStyle,
-    bool? shadowsEnabled,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
   }) {
     return SheetViewReference(
@@ -119,7 +115,6 @@ class SheetViewReference {
       levelId: levelId,
       section: section,
       displayStyle: displayStyle ?? this.displayStyle,
-      shadowsEnabled: shadowsEnabled ?? this.shadowsEnabled,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );
   }

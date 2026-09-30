@@ -366,16 +366,11 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               _scheduleTouchRectangleSelect(event);
               if (!_isSecondaryDrag &&
                   widget.interactionMode == RenderSceneInteractionMode.select) {
-                final picked = pickObjectAt(
-                  scene: scene,
-                  size: size,
-                  localPosition: event.localPosition,
-                  projectionMode: controller.projectionMode,
-                  orbitProjectionStyle: controller.orbitProjectionStyle,
-                  planCamera: controller.planCamera,
-                  camera: controller.camera,
-                  visibleKinds: controller.visibleKinds,
-                  padding: FallbackRenderScenePainter.padding,
+                final picked = _pickObject(
+                  scene,
+                  size,
+                  event.localPosition,
+                  touchFriendly: _usesTouchNavigation(event),
                 );
                 _pointerDownObject = picked;
                 _pointerDownModelPoint =
@@ -397,16 +392,11 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                           RenderSceneInteractionMode.moveLevel ||
                       widget.interactionMode ==
                           RenderSceneInteractionMode.moveOpening)) {
-                final picked = pickObjectAt(
-                  scene: scene,
-                  size: size,
-                  localPosition: event.localPosition,
-                  projectionMode: controller.projectionMode,
-                  orbitProjectionStyle: controller.orbitProjectionStyle,
-                  planCamera: controller.planCamera,
-                  camera: controller.camera,
-                  visibleKinds: controller.visibleKinds,
-                  padding: FallbackRenderScenePainter.padding,
+                final picked = _pickObject(
+                  scene,
+                  size,
+                  event.localPosition,
+                  touchFriendly: _usesTouchNavigation(event),
                 );
                 final modelPoint =
                     controller.screenToModelPlan(event.localPosition, size);
@@ -466,6 +456,10 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               );
             },
             onPointerHover: (PointerHoverEvent event) {
+              if (widget.interactionMode == RenderSceneInteractionMode.select &&
+                  !widget.annotationGestureMode) {
+                return;
+              }
               _emitHover(scene, size, event.localPosition, event.position);
             },
             onPointerMove: (PointerMoveEvent event) {
@@ -537,16 +531,11 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 // start/end handle intent for the wall editor.
                 final initialObject = _pointerDownObject;
                 final picked = initialObject ??
-                    pickObjectAt(
-                      scene: scene,
-                      size: size,
-                      localPosition: event.localPosition,
-                      projectionMode: controller.projectionMode,
-                      orbitProjectionStyle: controller.orbitProjectionStyle,
-                      planCamera: controller.planCamera,
-                      camera: controller.camera,
-                      visibleKinds: controller.visibleKinds,
-                      padding: FallbackRenderScenePainter.padding,
+                    _pickObject(
+                      scene,
+                      size,
+                      event.localPosition,
+                      touchFriendly: _usesTouchNavigation(event),
                     );
                 final modelPoint = initialObject != null
                     ? (_pointerDownModelPoint ??

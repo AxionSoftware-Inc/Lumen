@@ -371,18 +371,12 @@ mixin _FallbackScenePlanPainterMixin {
         ..color = const Color(0xFF7C2D12).withValues(alpha: 0.82);
       final baseZ = positions.map((point) => point.z).reduce(math.min);
       final ridgeZ = positions.map((point) => point.z).reduce(math.max);
-      final drawnEdges = <String>{};
+      final drawnEdges = <int>{};
       for (var index = 0; index + 2 < indices.length; index += 3) {
-        final triangle = <int>[
-          indices[index],
-          indices[index + 1],
-          indices[index + 2],
-        ];
-        for (final edge in <(int, int)>[
-          (triangle[0], triangle[1]),
-          (triangle[1], triangle[2]),
-          (triangle[2], triangle[0]),
-        ]) {
+        final i0 = indices[index];
+        final i1 = indices[index + 1];
+        final i2 = indices[index + 2];
+        for (final edge in <(int, int)>[(i0, i1), (i1, i2), (i2, i0)]) {
           final firstIndex = edge.$1;
           final secondIndex = edge.$2;
           if (firstIndex < 0 ||
@@ -402,7 +396,7 @@ mixin _FallbackScenePlanPainterMixin {
           }
           final low = math.min(firstIndex, secondIndex);
           final high = math.max(firstIndex, secondIndex);
-          if (!drawnEdges.add('$low:$high')) continue;
+          if (!drawnEdges.add((low << 30) | high)) continue;
           canvas.drawLine(
             projection.project(first).screen,
             projection.project(second).screen,

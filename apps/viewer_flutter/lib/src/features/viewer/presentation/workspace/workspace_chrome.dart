@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../annotations/application/annotation_workspace_runtime.dart';
@@ -461,7 +463,7 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
     _toolbarSwipeStart = null;
     if (start == null) return;
     final delta = event.position - start;
-    if (delta.dx.abs() < 48 || delta.dx.abs() < delta.dy.abs() * 1.2) return;
+    if (delta.dx.abs() < 24 || delta.dx.abs() < delta.dy.abs() * 1.2) return;
     _setTab(
       _tab == WorkspaceToolTab.model
           ? WorkspaceToolTab.annotate
@@ -485,7 +487,7 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
           onPointerCancel:
               widget.enabled ? (_) => _toolbarSwipeStart = null : null,
           child: SizedBox(
-            width: 132,
+            width: 58,
             child: Material(
               elevation: 2,
               color: theme.colorScheme.surface.withValues(alpha: 0.97),
@@ -498,7 +500,7 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
               ),
               clipBehavior: Clip.antiAlias,
               child: Padding(
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
                   child: Column(
@@ -544,13 +546,13 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
                                 key: const ValueKey<WorkspaceToolTab>(
                                   WorkspaceToolTab.model,
                                 ),
-                                child: _buildModelTools(theme),
+                                child: _buildModelTools(),
                               )
                             : KeyedSubtree(
                                 key: const ValueKey<WorkspaceToolTab>(
                                   WorkspaceToolTab.annotate,
                                 ),
-                                child: _buildAnnotationTools(theme),
+                                child: _buildAnnotationTools(),
                               ),
                       ),
                     ],
@@ -564,7 +566,7 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
     );
   }
 
-  Widget _buildModelTools(ThemeData theme) {
+  Widget _buildModelTools() {
     return Column(
       key: const ValueKey<String>('model-tools'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -576,65 +578,11 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
             enabled: widget.enabled,
             onPressed: () => widget.onModeChanged(tool.mode),
           ),
-        const SizedBox(height: 5),
-        SizedBox(
-          width: double.infinity,
-          child: PopupMenuButton<RenderSceneInteractionMode>(
-            tooltip: 'More model tools',
-            enabled: widget.enabled,
-            padding: EdgeInsets.zero,
-            onSelected: widget.onModeChanged,
-            itemBuilder: (context) =>
-                <PopupMenuEntry<RenderSceneInteractionMode>>[
-              for (final tool in _secondaryTools)
-                CheckedPopupMenuItem<RenderSceneInteractionMode>(
-                  value: tool.mode,
-                  checked: widget.mode == tool.mode,
-                  child: Row(
-                    children: <Widget>[
-                      Icon(tool.icon, size: 18),
-                      const SizedBox(width: 10),
-                      Text(tool.label),
-                    ],
-                  ),
-                ),
-            ],
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: theme.colorScheme.outlineVariant),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    Icon(
-                      Icons.more_horiz,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        'More tools',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
 
-  Widget _buildAnnotationTools(ThemeData theme) {
+  Widget _buildAnnotationTools() {
     return Column(
       key: const ValueKey<String>('annotation-tools'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -646,16 +594,6 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
             enabled: widget.enabled,
             onPressed: () => _setAnnotationTool(tool.tool),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
-          child: Text(
-            'View-scoped',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -670,10 +608,6 @@ class ViewportControlDeck extends StatelessWidget {
     required this.orbitStyle,
     required this.onProjectionChanged,
     required this.onDisplayStyleChanged,
-    required this.shadowsEnabled,
-    required this.onShadowsChanged,
-    required this.hdriVisible,
-    required this.onHdriChanged,
     required this.onOrbitStyleChanged,
     required this.onFit,
     required this.hasSectionBox,
@@ -686,10 +620,6 @@ class ViewportControlDeck extends StatelessWidget {
   final RenderSceneOrbitProjectionStyle orbitStyle;
   final ValueChanged<RenderSceneProjectionMode> onProjectionChanged;
   final ValueChanged<RenderSceneDisplayStyle> onDisplayStyleChanged;
-  final bool shadowsEnabled;
-  final ValueChanged<bool> onShadowsChanged;
-  final bool hdriVisible;
-  final ValueChanged<bool> onHdriChanged;
   final ValueChanged<RenderSceneOrbitProjectionStyle> onOrbitStyleChanged;
   final VoidCallback onFit;
   final bool hasSectionBox;
@@ -711,7 +641,7 @@ class ViewportControlDeck extends StatelessWidget {
               tooltip: is3D ? 'Open floor plan view' : 'Open 3D view',
               label: is3D ? '2D' : '3D',
               enabled: hasScene,
-              icon: is3D ? Icons.grid_view_outlined : Icons.view_in_ar_outlined,
+              glyph: is3D ? _BimGlyphKind.view2d : _BimGlyphKind.view3d,
               onPressed: () => onProjectionChanged(
                 is3D
                     ? RenderSceneProjectionMode.topDown
@@ -721,7 +651,7 @@ class ViewportControlDeck extends StatelessWidget {
             PopupMenuButton<RenderSceneDisplayStyle>(
               tooltip: 'Display style',
               enabled: hasScene,
-              icon: Icon(_displayIcon(displayStyle)),
+              icon: _BimGlyph(_displayGlyph(displayStyle), size: 20),
               onSelected: onDisplayStyleChanged,
               itemBuilder: (context) =>
                   <PopupMenuEntry<RenderSceneDisplayStyle>>[
@@ -729,29 +659,17 @@ class ViewportControlDeck extends StatelessWidget {
                   CheckedPopupMenuItem<RenderSceneDisplayStyle>(
                     value: style,
                     checked: style == displayStyle,
-                    child: Text(_displayLabel(style)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _BimGlyph(_displayGlyph(style), size: 18),
+                        const SizedBox(width: 10),
+                        Text(_displayLabel(style)),
+                      ],
+                    ),
                   ),
               ],
             ),
-            if (is3D)
-              _DeckIconButton(
-                tooltip:
-                    shadowsEnabled ? 'Turn shadows off' : 'Turn shadows on',
-                selected: shadowsEnabled,
-                enabled: hasScene,
-                icon: shadowsEnabled ? Icons.wb_sunny_outlined : Icons.wb_sunny,
-                onPressed: () => onShadowsChanged(!shadowsEnabled),
-              ),
-            if (is3D)
-              _DeckIconButton(
-                tooltip: hdriVisible
-                    ? 'Hide HDRI background'
-                    : 'Show HDRI background',
-                selected: hdriVisible,
-                enabled: hasScene,
-                icon: hdriVisible ? Icons.landscape : Icons.landscape_outlined,
-                onPressed: () => onHdriChanged(!hdriVisible),
-              ),
             if (is3D)
               _DeckIconButton(
                 tooltip:
@@ -761,9 +679,9 @@ class ViewportControlDeck extends StatelessWidget {
                 selected:
                     orbitStyle == RenderSceneOrbitProjectionStyle.orthographic,
                 enabled: hasScene,
-                icon: orbitStyle == RenderSceneOrbitProjectionStyle.perspective
-                    ? Icons.threed_rotation
-                    : Icons.crop_square,
+                glyph: orbitStyle == RenderSceneOrbitProjectionStyle.perspective
+                    ? _BimGlyphKind.projectionPerspective
+                    : _BimGlyphKind.projectionOrthographic,
                 onPressed: () => onOrbitStyleChanged(
                   orbitStyle == RenderSceneOrbitProjectionStyle.perspective
                       ? RenderSceneOrbitProjectionStyle.orthographic
@@ -776,14 +694,14 @@ class ViewportControlDeck extends StatelessWidget {
                     hasSectionBox ? '3D Section Box active' : '3D Section Box',
                 selected: hasSectionBox,
                 enabled: hasScene,
-                icon: Icons.crop_free_outlined,
+                glyph: _BimGlyphKind.sectionBox,
                 onPressed: onSectionBox,
               ),
             const VerticalDivider(width: 14),
             _DeckIconButton(
               tooltip: 'Fit view',
               enabled: hasScene,
-              icon: Icons.fit_screen_outlined,
+              glyph: _BimGlyphKind.fitView,
               onPressed: onFit,
             ),
           ],
@@ -807,40 +725,53 @@ class _PaletteToolButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1),
-        child: Tooltip(
-          message: tool.label,
-          child: InkWell(
-            onTap: enabled ? onPressed : null,
-            borderRadius: BorderRadius.circular(10),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              decoration: BoxDecoration(
-                color: selected
-                    ? Theme.of(context).colorScheme.secondaryContainer
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-              ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = !enabled
+        ? colors.onSurface.withValues(alpha: 0.38)
+        : selected
+            ? colors.onSecondaryContainer
+            : colors.onSurface;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Tooltip(
+        message: tool.label,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? colors.secondaryContainer : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: IconTheme(
+              data: IconThemeData(color: foreground, size: 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Icon(tool.icon, size: 20),
-                  const SizedBox(height: 1),
+                  _BimGlyph(tool.glyph, size: 20),
+                  const SizedBox(height: 2),
                   Text(
                     tool.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelSmall,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: foreground,
+                          fontSize: 10.5,
+                          height: 1.1,
+                        ),
                   ),
                 ],
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _AnnotationPaletteToolButton extends StatelessWidget {
@@ -857,40 +788,53 @@ class _AnnotationPaletteToolButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1),
-        child: Tooltip(
-          message: tool.description,
-          child: InkWell(
-            onTap: enabled ? onPressed : null,
-            borderRadius: BorderRadius.circular(10),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              decoration: BoxDecoration(
-                color: selected
-                    ? Theme.of(context).colorScheme.tertiaryContainer
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-              ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = !enabled
+        ? colors.onSurface.withValues(alpha: 0.38)
+        : selected
+            ? colors.onTertiaryContainer
+            : colors.onSurface;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Tooltip(
+        message: tool.description,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? colors.tertiaryContainer : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: IconTheme(
+              data: IconThemeData(color: foreground, size: 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Icon(tool.icon, size: 20),
-                  const SizedBox(height: 1),
+                  _BimGlyph(tool.glyph, size: 20),
+                  const SizedBox(height: 2),
                   Text(
                     tool.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelSmall,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: foreground,
+                          fontSize: 10.5,
+                          height: 1.1,
+                        ),
                   ),
                 ],
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _DeckViewToggleButton extends StatelessWidget {
@@ -898,14 +842,14 @@ class _DeckViewToggleButton extends StatelessWidget {
     required this.tooltip,
     required this.label,
     required this.enabled,
-    required this.icon,
+    required this.glyph,
     required this.onPressed,
   });
 
   final String tooltip;
   final String label;
   final bool enabled;
-  final IconData icon;
+  final _BimGlyphKind glyph;
   final VoidCallback onPressed;
 
   @override
@@ -913,9 +857,10 @@ class _DeckViewToggleButton extends StatelessWidget {
         message: tooltip,
         child: FilledButton.tonalIcon(
           onPressed: enabled ? onPressed : null,
-          icon: Icon(icon, size: 19),
+          icon: _BimGlyph(glyph, size: 19),
           label: Text(label),
           style: FilledButton.styleFrom(
+            splashFactory: InkRipple.splashFactory,
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
             minimumSize: const Size(68, 40),
@@ -928,14 +873,14 @@ class _DeckIconButton extends StatelessWidget {
   const _DeckIconButton({
     required this.tooltip,
     required this.enabled,
-    required this.icon,
+    required this.glyph,
     required this.onPressed,
     this.selected = false,
   });
 
   final String tooltip;
   final bool enabled;
-  final IconData icon;
+  final _BimGlyphKind glyph;
   final VoidCallback onPressed;
   final bool selected;
 
@@ -943,81 +888,122 @@ class _DeckIconButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton.filledTonal(
         tooltip: tooltip,
         isSelected: selected,
+        style: IconButton.styleFrom(
+          splashFactory: InkRipple.splashFactory,
+        ),
         onPressed: enabled ? onPressed : null,
-        icon: Icon(icon, size: 20),
+        icon: _BimGlyph(glyph, size: 20),
       );
 }
 
 class _AuthoringTool {
-  const _AuthoringTool(this.mode, this.icon, this.label);
+  const _AuthoringTool(this.mode, this.glyph, this.label);
 
   final RenderSceneInteractionMode mode;
-  final IconData icon;
+  final _BimGlyphKind glyph;
   final String label;
 }
 
 class _AnnotationTool {
-  const _AnnotationTool(this.tool, this.icon, this.label, this.description);
+  const _AnnotationTool(this.tool, this.glyph, this.label, this.description);
 
   final AnnotationWorkspaceTool tool;
-  final IconData icon;
+  final _BimGlyphKind glyph;
   final String label;
   final String description;
 }
 
 const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
   _AuthoringTool(
-      RenderSceneInteractionMode.select, Icons.ads_click_outlined, 'Select'),
+    RenderSceneInteractionMode.select,
+    _BimGlyphKind.selectCursor,
+    'Select',
+  ),
   _AuthoringTool(
-      RenderSceneInteractionMode.addWall, Icons.architecture_outlined, 'Wall'),
-  _AuthoringTool(RenderSceneInteractionMode.addDoor,
-      Icons.door_front_door_outlined, 'Door'),
+    RenderSceneInteractionMode.addWall,
+    _BimGlyphKind.wall,
+    'Wall',
+  ),
   _AuthoringTool(
-      RenderSceneInteractionMode.addWindow, Icons.window_outlined, 'Window'),
+    RenderSceneInteractionMode.addDoor,
+    _BimGlyphKind.door,
+    'Door',
+  ),
   _AuthoringTool(
-      RenderSceneInteractionMode.addRoom, Icons.meeting_room_outlined, 'Room'),
+    RenderSceneInteractionMode.addWindow,
+    _BimGlyphKind.window,
+    'Window',
+  ),
   _AuthoringTool(
-      RenderSceneInteractionMode.addFloor, Icons.layers_outlined, 'Floor'),
-  _AuthoringTool(RenderSceneInteractionMode.addCeiling,
-      Icons.space_dashboard_outlined, 'Ceiling'),
+    RenderSceneInteractionMode.addRoom,
+    _BimGlyphKind.room,
+    'Room',
+  ),
   _AuthoringTool(
-      RenderSceneInteractionMode.addRoof, Icons.roofing_outlined, 'Roof'),
+    RenderSceneInteractionMode.addFloor,
+    _BimGlyphKind.floor,
+    'Floor',
+  ),
   _AuthoringTool(
-      RenderSceneInteractionMode.addStair, Icons.stairs_outlined, 'Stair'),
-];
-
-const List<_AuthoringTool> _secondaryTools = <_AuthoringTool>[
-  _AuthoringTool(RenderSceneInteractionMode.addLevel, Icons.add_chart_outlined,
-      'Add level'),
-  _AuthoringTool(RenderSceneInteractionMode.moveLevel, Icons.height_outlined,
-      'Move level'),
-  _AuthoringTool(RenderSceneInteractionMode.moveWall, Icons.open_with_outlined,
-      'Move wall'),
-  _AuthoringTool(RenderSceneInteractionMode.moveOpening,
-      Icons.compare_arrows_outlined, 'Move opening'),
-  _AuthoringTool(RenderSceneInteractionMode.trimExtend,
-      Icons.call_merge_outlined, 'Trim / Extend'),
+    RenderSceneInteractionMode.addCeiling,
+    _BimGlyphKind.ceiling,
+    'Ceiling',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addRoof,
+    _BimGlyphKind.roof,
+    'Roof',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addStair,
+    _BimGlyphKind.stair,
+    'Stair',
+  ),
 ];
 
 const List<_AnnotationTool> _annotationTools = <_AnnotationTool>[
-  _AnnotationTool(AnnotationWorkspaceTool.select, Icons.ads_click_outlined,
-      'Select', 'Select and edit a persistent annotation in this view'),
-  _AnnotationTool(AnnotationWorkspaceTool.text, Icons.text_fields, 'Text',
-      'Place a view-scoped text note'),
-  _AnnotationTool(AnnotationWorkspaceTool.dimension, Icons.straighten_outlined,
-      'Dim', 'Create a persistent linear/aligned dimension'),
-  _AnnotationTool(AnnotationWorkspaceTool.tag, Icons.sell_outlined, 'Tag',
-      'Tag a BIM element without copying its data'),
-  _AnnotationTool(AnnotationWorkspaceTool.detailLine, Icons.timeline_outlined,
-      'Detail', 'Draw view-only detail linework'),
-  _AnnotationTool(AnnotationWorkspaceTool.symbol, Icons.category_outlined,
-      'Symbol', 'Place a shared annotation/detail symbol'),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.select,
+    _BimGlyphKind.selectCursor,
+    'Select',
+    'Select and edit a persistent annotation in this view',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.text,
+    _BimGlyphKind.textNote,
+    'Text',
+    'Place a view-scoped text note',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.dimension,
+    _BimGlyphKind.dimension,
+    'Dim',
+    'Create a persistent linear/aligned dimension',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.tag,
+    _BimGlyphKind.tag,
+    'Tag',
+    'Tag a BIM element without copying its data',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.detailLine,
+    _BimGlyphKind.detailLine,
+    'Detail',
+    'Draw view-only detail linework',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.symbol,
+    _BimGlyphKind.symbol,
+    'Symbol',
+    'Place a shared annotation/detail symbol',
+  ),
 ];
 
-IconData _displayIcon(RenderSceneDisplayStyle style) => switch (style) {
-      RenderSceneDisplayStyle.shaded => Icons.gradient_outlined,
-      RenderSceneDisplayStyle.solid => Icons.circle_outlined,
-      RenderSceneDisplayStyle.wireframe => Icons.grid_4x4_outlined,
+_BimGlyphKind _displayGlyph(RenderSceneDisplayStyle style) => switch (style) {
+      RenderSceneDisplayStyle.shaded => _BimGlyphKind.displayShaded,
+      RenderSceneDisplayStyle.solid => _BimGlyphKind.displaySolid,
+      RenderSceneDisplayStyle.wireframe => _BimGlyphKind.displayWireframe,
     };
 
 String _displayLabel(RenderSceneDisplayStyle style) => switch (style) {
@@ -1025,3 +1011,508 @@ String _displayLabel(RenderSceneDisplayStyle style) => switch (style) {
       RenderSceneDisplayStyle.solid => 'Solid',
       RenderSceneDisplayStyle.wireframe => 'Wireframe',
     };
+
+enum _BimGlyphKind {
+  selectCursor,
+  wall,
+  door,
+  window,
+  room,
+  floor,
+  ceiling,
+  roof,
+  stair,
+  textNote,
+  dimension,
+  tag,
+  detailLine,
+  symbol,
+  view2d,
+  view3d,
+  displayShaded,
+  displaySolid,
+  displayWireframe,
+  projectionPerspective,
+  projectionOrthographic,
+  sectionBox,
+  fitView,
+}
+
+class _BimGlyph extends StatelessWidget {
+  const _BimGlyph(this.kind, {this.size = 20});
+
+  final _BimGlyphKind kind;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconTheme = IconTheme.of(context);
+    final color =
+        iconTheme.color ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        painter: _BimGlyphPainter(kind: kind, color: color),
+      ),
+    );
+  }
+}
+
+class _BimGlyphPainter extends CustomPainter {
+  const _BimGlyphPainter({
+    required this.kind,
+    required this.color,
+  });
+
+  final _BimGlyphKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    Offset pt(double nx, double ny) => Offset(nx * w, ny * h);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (w * 0.082).clamp(1.35, 1.85)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final thinStroke = Paint()
+      ..color = color.withValues(alpha: (color.a * 0.72).clamp(0.0, 1.0))
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (w * 0.062).clamp(1.0, 1.4)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    final softFill = Paint()
+      ..color = color.withValues(alpha: (color.a * 0.22).clamp(0.0, 1.0))
+      ..style = PaintingStyle.fill;
+
+    final mediumFill = Paint()
+      ..color = color.withValues(alpha: (color.a * 0.42).clamp(0.0, 1.0))
+      ..style = PaintingStyle.fill;
+
+    switch (kind) {
+      case _BimGlyphKind.selectCursor:
+        final cursor = Path()
+          ..moveTo(w * 0.24, h * 0.14)
+          ..lineTo(w * 0.24, h * 0.78)
+          ..lineTo(w * 0.43, h * 0.62)
+          ..lineTo(w * 0.56, h * 0.86)
+          ..lineTo(w * 0.67, h * 0.80)
+          ..lineTo(w * 0.54, h * 0.56)
+          ..lineTo(w * 0.78, h * 0.56)
+          ..close();
+        canvas.drawPath(cursor, softFill);
+        canvas.drawPath(cursor, stroke);
+
+      case _BimGlyphKind.wall:
+        // Isometric 3D architectural wall segment with brick/course joints.
+        final topFace = Path()
+          ..moveTo(w * 0.14, h * 0.34)
+          ..lineTo(w * 0.30, h * 0.20)
+          ..lineTo(w * 0.86, h * 0.20)
+          ..lineTo(w * 0.70, h * 0.34)
+          ..close();
+        final frontFace = Path()
+          ..moveTo(w * 0.14, h * 0.34)
+          ..lineTo(w * 0.70, h * 0.34)
+          ..lineTo(w * 0.70, h * 0.80)
+          ..lineTo(w * 0.14, h * 0.80)
+          ..close();
+        final sideFace = Path()
+          ..moveTo(w * 0.70, h * 0.34)
+          ..lineTo(w * 0.86, h * 0.20)
+          ..lineTo(w * 0.86, h * 0.66)
+          ..lineTo(w * 0.70, h * 0.80)
+          ..close();
+        canvas.drawPath(topFace, softFill);
+        canvas.drawPath(sideFace, mediumFill);
+        canvas.drawPath(topFace, stroke);
+        canvas.drawPath(frontFace, stroke);
+        canvas.drawPath(sideFace, stroke);
+        canvas.drawLine(pt(0.14, 0.57), pt(0.70, 0.57), thinStroke);
+        canvas.drawLine(pt(0.42, 0.34), pt(0.42, 0.57), thinStroke);
+        canvas.drawLine(pt(0.30, 0.57), pt(0.30, 0.80), thinStroke);
+        canvas.drawLine(pt(0.54, 0.57), pt(0.54, 0.80), thinStroke);
+
+      case _BimGlyphKind.door:
+        // CAD/BIM door frame with open leaf and swing arc.
+        canvas.drawLine(pt(0.14, 0.82), pt(0.26, 0.82), stroke);
+        canvas.drawLine(pt(0.74, 0.82), pt(0.86, 0.82), stroke);
+        final panel = Rect.fromLTRB(w * 0.26, h * 0.18, w * 0.70, h * 0.82);
+        canvas.drawRect(panel, softFill);
+        canvas.drawRect(panel, stroke);
+        canvas.drawCircle(pt(0.61, 0.52), w * 0.035, fill);
+
+      case _BimGlyphKind.window:
+        // Architectural 4-pane window with sill.
+        final frame = RRect.fromRectAndRadius(
+          Rect.fromLTRB(w * 0.18, h * 0.18, w * 0.82, h * 0.76),
+          Radius.circular(w * 0.04),
+        );
+        canvas.drawRRect(frame, softFill);
+        canvas.drawRRect(frame, stroke);
+        canvas.drawLine(pt(0.50, 0.18), pt(0.50, 0.76), stroke);
+        canvas.drawLine(pt(0.18, 0.47), pt(0.82, 0.47), stroke);
+        canvas.drawLine(pt(0.12, 0.82), pt(0.88, 0.82), stroke);
+
+      case _BimGlyphKind.room:
+        // Room enclosure boundary with corner ticks and center room tag diamond.
+        final roomRect = Rect.fromLTRB(w * 0.16, h * 0.18, w * 0.84, h * 0.82);
+        canvas.drawRect(roomRect, stroke);
+        final diamond = Path()
+          ..moveTo(w * 0.50, h * 0.34)
+          ..lineTo(w * 0.66, h * 0.50)
+          ..lineTo(w * 0.50, h * 0.66)
+          ..lineTo(w * 0.34, h * 0.50)
+          ..close();
+        canvas.drawPath(diamond, softFill);
+        canvas.drawPath(diamond, stroke);
+        canvas.drawLine(pt(0.16, 0.32), pt(0.28, 0.32), thinStroke);
+        canvas.drawLine(pt(0.72, 0.68), pt(0.84, 0.68), thinStroke);
+
+      case _BimGlyphKind.floor:
+        // Isometric horizontal floor slab with slab thickness edge.
+        final slabTop = Path()
+          ..moveTo(w * 0.12, h * 0.52)
+          ..lineTo(w * 0.50, h * 0.30)
+          ..lineTo(w * 0.88, h * 0.52)
+          ..lineTo(w * 0.50, h * 0.74)
+          ..close();
+        final slabLeft = Path()
+          ..moveTo(w * 0.12, h * 0.52)
+          ..lineTo(w * 0.50, h * 0.74)
+          ..lineTo(w * 0.50, h * 0.84)
+          ..lineTo(w * 0.12, h * 0.62)
+          ..close();
+        final slabRight = Path()
+          ..moveTo(w * 0.50, h * 0.74)
+          ..lineTo(w * 0.88, h * 0.52)
+          ..lineTo(w * 0.88, h * 0.62)
+          ..lineTo(w * 0.50, h * 0.84)
+          ..close();
+        canvas.drawPath(slabTop, softFill);
+        canvas.drawPath(slabLeft, mediumFill);
+        canvas.drawPath(slabRight, mediumFill);
+        canvas.drawPath(slabTop, stroke);
+        canvas.drawPath(slabLeft, stroke);
+        canvas.drawPath(slabRight, stroke);
+        canvas.drawLine(pt(0.31, 0.41), pt(0.69, 0.63), thinStroke);
+        canvas.drawLine(pt(0.69, 0.41), pt(0.31, 0.63), thinStroke);
+
+      case _BimGlyphKind.ceiling:
+        // Overhead suspended ceiling grid plane with hanger lines above.
+        canvas.drawLine(pt(0.30, 0.14), pt(0.30, 0.32), thinStroke);
+        canvas.drawLine(pt(0.70, 0.14), pt(0.70, 0.32), thinStroke);
+        final ceilingPlane = Path()
+          ..moveTo(w * 0.12, h * 0.50)
+          ..lineTo(w * 0.30, h * 0.32)
+          ..lineTo(w * 0.88, h * 0.32)
+          ..lineTo(w * 0.70, h * 0.50)
+          ..close();
+        canvas.drawPath(ceilingPlane, softFill);
+        canvas.drawPath(ceilingPlane, stroke);
+        canvas.drawLine(pt(0.41, 0.50), pt(0.59, 0.32), thinStroke);
+        canvas.drawLine(pt(0.21, 0.41), pt(0.79, 0.41), thinStroke);
+        // Subtle room walls below to indicate overhead placement.
+        canvas.drawLine(pt(0.18, 0.58), pt(0.18, 0.82), thinStroke);
+        canvas.drawLine(pt(0.82, 0.58), pt(0.82, 0.82), thinStroke);
+
+      case _BimGlyphKind.roof:
+        // Pitched gable roof with ridge depth.
+        final frontSlope = Path()
+          ..moveTo(w * 0.12, h * 0.62)
+          ..lineTo(w * 0.44, h * 0.26)
+          ..lineTo(w * 0.88, h * 0.44)
+          ..lineTo(w * 0.56, h * 0.80)
+          ..close();
+        final gableEnd = Path()
+          ..moveTo(w * 0.12, h * 0.62)
+          ..lineTo(w * 0.44, h * 0.26)
+          ..lineTo(w * 0.56, h * 0.80)
+          ..close();
+        canvas.drawPath(frontSlope, softFill);
+        canvas.drawPath(gableEnd, mediumFill);
+        canvas.drawPath(frontSlope, stroke);
+        canvas.drawLine(pt(0.44, 0.26), pt(0.56, 0.80), stroke);
+        canvas.drawLine(pt(0.64, 0.34), pt(0.74, 0.60), thinStroke);
+
+      case _BimGlyphKind.stair:
+        // Architectural stepped stair profile with stringer and direction arrow.
+        final steps = Path()
+          ..moveTo(w * 0.16, h * 0.80)
+          ..lineTo(w * 0.16, h * 0.64)
+          ..lineTo(w * 0.38, h * 0.64)
+          ..lineTo(w * 0.38, h * 0.48)
+          ..lineTo(w * 0.60, h * 0.48)
+          ..lineTo(w * 0.60, h * 0.32)
+          ..lineTo(w * 0.84, h * 0.32)
+          ..lineTo(w * 0.84, h * 0.46)
+          ..lineTo(w * 0.32, h * 0.80)
+          ..close();
+        canvas.drawPath(steps, softFill);
+        canvas.drawPath(steps, stroke);
+        // Upward travel arrow above steps.
+        canvas.drawLine(pt(0.22, 0.44), pt(0.56, 0.18), thinStroke);
+        canvas.drawLine(pt(0.43, 0.18), pt(0.56, 0.18), thinStroke);
+        canvas.drawLine(pt(0.56, 0.18), pt(0.54, 0.31), thinStroke);
+
+      case _BimGlyphKind.textNote:
+        // Architectural 'A' / 'T' text note frame.
+        final box = RRect.fromRectAndRadius(
+          Rect.fromLTRB(w * 0.16, h * 0.16, w * 0.84, h * 0.84),
+          Radius.circular(w * 0.08),
+        );
+        canvas.drawRRect(box, softFill);
+        canvas.drawRRect(box, thinStroke);
+        canvas.drawLine(pt(0.30, 0.32), pt(0.70, 0.32), stroke);
+        canvas.drawLine(pt(0.50, 0.32), pt(0.50, 0.70), stroke);
+        canvas.drawLine(pt(0.40, 0.70), pt(0.60, 0.70), stroke);
+
+      case _BimGlyphKind.dimension:
+        // CAD linear dimension with extension lines and 45-degree architectural ticks.
+        canvas.drawLine(pt(0.18, 0.24), pt(0.18, 0.78), thinStroke);
+        canvas.drawLine(pt(0.82, 0.24), pt(0.82, 0.78), thinStroke);
+        canvas.drawLine(pt(0.14, 0.46), pt(0.86, 0.46), stroke);
+        canvas.drawLine(pt(0.12, 0.54), pt(0.24, 0.38), stroke);
+        canvas.drawLine(pt(0.76, 0.54), pt(0.88, 0.38), stroke);
+
+      case _BimGlyphKind.tag:
+        // BIM element tag with leader line and hexagonal callout badge.
+        canvas.drawLine(pt(0.14, 0.78), pt(0.34, 0.54), stroke);
+        canvas.drawCircle(pt(0.14, 0.78), w * 0.045, fill);
+        final badge = Path()
+          ..moveTo(w * 0.34, h * 0.54)
+          ..lineTo(w * 0.44, h * 0.34)
+          ..lineTo(w * 0.80, h * 0.34)
+          ..lineTo(w * 0.88, h * 0.54)
+          ..lineTo(w * 0.80, h * 0.74)
+          ..lineTo(w * 0.44, h * 0.74)
+          ..close();
+        canvas.drawPath(badge, softFill);
+        canvas.drawPath(badge, stroke);
+        canvas.drawLine(pt(0.52, 0.54), pt(0.74, 0.54), thinStroke);
+
+      case _BimGlyphKind.detailLine:
+        // CAD polyline with vertex grip points.
+        canvas.drawLine(pt(0.18, 0.74), pt(0.46, 0.30), stroke);
+        canvas.drawLine(pt(0.46, 0.30), pt(0.82, 0.54), stroke);
+        for (final vertex in <Offset>[
+          pt(0.18, 0.74),
+          pt(0.46, 0.30),
+          pt(0.82, 0.54),
+        ]) {
+          canvas.drawCircle(vertex, w * 0.065, fill);
+        }
+
+      case _BimGlyphKind.symbol:
+        // BIM datum / elevation target symbol (circle + crosshair + filled quadrant).
+        final center = pt(0.50, 0.50);
+        final radius = w * 0.28;
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius),
+          -math.pi / 2,
+          math.pi / 2,
+          true,
+          mediumFill,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius),
+          math.pi / 2,
+          math.pi / 2,
+          true,
+          mediumFill,
+        );
+        canvas.drawCircle(center, radius, stroke);
+        canvas.drawLine(pt(0.12, 0.50), pt(0.88, 0.50), stroke);
+        canvas.drawLine(pt(0.50, 0.12), pt(0.50, 0.88), stroke);
+
+      case _BimGlyphKind.view2d:
+        // 2D floor plan blueprint layout.
+        final outer = Rect.fromLTRB(w * 0.16, h * 0.18, w * 0.84, h * 0.82);
+        canvas.drawRect(outer, softFill);
+        canvas.drawRect(outer, stroke);
+        canvas.drawLine(pt(0.52, 0.18), pt(0.52, 0.56), stroke);
+        canvas.drawLine(pt(0.16, 0.56), pt(0.38, 0.56), stroke);
+        canvas.drawLine(pt(0.52, 0.56), pt(0.84, 0.56), stroke);
+
+      case _BimGlyphKind.view3d:
+        // Isometric 3D cube.
+        _paintIsometricCube(
+          canvas,
+          size,
+          stroke: stroke,
+          topPaint: softFill,
+          leftPaint: null,
+          rightPaint: mediumFill,
+          wireframeBackEdges: null,
+        );
+
+      case _BimGlyphKind.displayShaded:
+        _paintIsometricCube(
+          canvas,
+          size,
+          stroke: stroke,
+          topPaint: softFill,
+          leftPaint: mediumFill,
+          rightPaint: Paint()
+            ..color = color.withValues(alpha: (color.a * 0.65).clamp(0.0, 1.0))
+            ..style = PaintingStyle.fill,
+          wireframeBackEdges: null,
+        );
+
+      case _BimGlyphKind.displaySolid:
+        _paintIsometricCube(
+          canvas,
+          size,
+          stroke: stroke,
+          topPaint: mediumFill,
+          leftPaint: mediumFill,
+          rightPaint: mediumFill,
+          wireframeBackEdges: null,
+        );
+
+      case _BimGlyphKind.displayWireframe:
+        _paintIsometricCube(
+          canvas,
+          size,
+          stroke: stroke,
+          topPaint: null,
+          leftPaint: null,
+          rightPaint: null,
+          wireframeBackEdges: thinStroke,
+        );
+
+      case _BimGlyphKind.projectionPerspective:
+        // Converging perspective frustum cube.
+        final front = Rect.fromLTRB(w * 0.16, h * 0.34, w * 0.64, h * 0.82);
+        final back = Rect.fromLTRB(w * 0.44, h * 0.16, w * 0.82, h * 0.54);
+        canvas.drawRect(back, thinStroke);
+        canvas.drawLine(front.topLeft, back.topLeft, thinStroke);
+        canvas.drawLine(front.topRight, back.topRight, stroke);
+        canvas.drawLine(front.bottomRight, back.bottomRight, stroke);
+        canvas.drawLine(front.bottomLeft, back.bottomLeft, thinStroke);
+        canvas.drawRect(front, softFill);
+        canvas.drawRect(front, stroke);
+
+      case _BimGlyphKind.projectionOrthographic:
+        // Parallel axonometric projection cube.
+        _paintIsometricCube(
+          canvas,
+          size,
+          stroke: stroke,
+          topPaint: softFill,
+          leftPaint: null,
+          rightPaint: null,
+          wireframeBackEdges: thinStroke,
+        );
+
+      case _BimGlyphKind.sectionBox:
+        // 3D section box with cut plane and grip arrows.
+        _paintIsometricCube(
+          canvas,
+          size,
+          stroke: stroke,
+          topPaint: softFill,
+          leftPaint: null,
+          rightPaint: mediumFill,
+          wireframeBackEdges: null,
+        );
+        // Corner crop brackets around the cube to signify active section clipping.
+        canvas.drawLine(pt(0.10, 0.26), pt(0.10, 0.12), thinStroke);
+        canvas.drawLine(pt(0.10, 0.12), pt(0.24, 0.12), thinStroke);
+        canvas.drawLine(pt(0.90, 0.74), pt(0.90, 0.88), thinStroke);
+        canvas.drawLine(pt(0.90, 0.88), pt(0.76, 0.88), thinStroke);
+
+      case _BimGlyphKind.fitView:
+        // View extents brackets with centered diamond.
+        canvas.drawLine(pt(0.16, 0.34), pt(0.16, 0.16), stroke);
+        canvas.drawLine(pt(0.16, 0.16), pt(0.34, 0.16), stroke);
+
+        canvas.drawLine(pt(0.84, 0.34), pt(0.84, 0.16), stroke);
+        canvas.drawLine(pt(0.84, 0.16), pt(0.66, 0.16), stroke);
+
+        canvas.drawLine(pt(0.16, 0.66), pt(0.16, 0.84), stroke);
+        canvas.drawLine(pt(0.16, 0.84), pt(0.34, 0.84), stroke);
+
+        canvas.drawLine(pt(0.84, 0.66), pt(0.84, 0.84), stroke);
+        canvas.drawLine(pt(0.84, 0.84), pt(0.66, 0.84), stroke);
+
+        final target = Path()
+          ..moveTo(w * 0.50, h * 0.34)
+          ..lineTo(w * 0.66, h * 0.50)
+          ..lineTo(w * 0.50, h * 0.66)
+          ..lineTo(w * 0.34, h * 0.50)
+          ..close();
+        canvas.drawPath(target, softFill);
+        canvas.drawPath(target, stroke);
+    }
+  }
+
+  void _paintIsometricCube(
+    Canvas canvas,
+    Size size, {
+    required Paint stroke,
+    required Paint? topPaint,
+    required Paint? leftPaint,
+    required Paint? rightPaint,
+    required Paint? wireframeBackEdges,
+  }) {
+    final w = size.width;
+    final h = size.height;
+    final top = Offset(w * 0.50, h * 0.14);
+    final upperLeft = Offset(w * 0.16, h * 0.32);
+    final upperRight = Offset(w * 0.84, h * 0.32);
+    final center = Offset(w * 0.50, h * 0.50);
+    final lowerLeft = Offset(w * 0.16, h * 0.68);
+    final lowerRight = Offset(w * 0.84, h * 0.68);
+    final bottom = Offset(w * 0.50, h * 0.86);
+
+    final topFace = Path()
+      ..moveTo(top.dx, top.dy)
+      ..lineTo(upperRight.dx, upperRight.dy)
+      ..lineTo(center.dx, center.dy)
+      ..lineTo(upperLeft.dx, upperLeft.dy)
+      ..close();
+    final leftFace = Path()
+      ..moveTo(upperLeft.dx, upperLeft.dy)
+      ..lineTo(center.dx, center.dy)
+      ..lineTo(bottom.dx, bottom.dy)
+      ..lineTo(lowerLeft.dx, lowerLeft.dy)
+      ..close();
+    final rightFace = Path()
+      ..moveTo(center.dx, center.dy)
+      ..lineTo(upperRight.dx, upperRight.dy)
+      ..lineTo(lowerRight.dx, lowerRight.dy)
+      ..lineTo(bottom.dx, bottom.dy)
+      ..close();
+
+    if (topPaint != null) canvas.drawPath(topFace, topPaint);
+    if (leftPaint != null) canvas.drawPath(leftFace, leftPaint);
+    if (rightPaint != null) canvas.drawPath(rightFace, rightPaint);
+
+    if (wireframeBackEdges != null) {
+      final backCenter = Offset(w * 0.50, h * 0.50);
+      canvas.drawLine(top, backCenter, wireframeBackEdges);
+      canvas.drawLine(lowerLeft, backCenter, wireframeBackEdges);
+      canvas.drawLine(lowerRight, backCenter, wireframeBackEdges);
+    }
+
+    canvas.drawPath(topFace, stroke);
+    canvas.drawPath(leftFace, stroke);
+    canvas.drawPath(rightFace, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BimGlyphPainter oldDelegate) {
+    return oldDelegate.kind != kind || oldDelegate.color != color;
+  }
+}

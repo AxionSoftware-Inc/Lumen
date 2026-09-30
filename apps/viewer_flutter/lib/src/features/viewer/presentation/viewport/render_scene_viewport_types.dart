@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/view/view_configuration.dart';
@@ -19,6 +20,17 @@ class RenderSceneObjectMoveDraft {
 
   final RenderSceneObject object;
   final RenderScenePoint delta;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneObjectMoveDraft &&
+        identical(other.object, object) &&
+        other.delta == delta;
+  }
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(object), delta);
 }
 
 enum RenderSceneViewportBackend {
@@ -169,6 +181,17 @@ class RenderSceneWallDraft {
 
   final RenderScenePoint start;
   final RenderScenePoint end;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneWallDraft &&
+        other.start == start &&
+        other.end == end;
+  }
+
+  @override
+  int get hashCode => Object.hash(start, end);
 }
 
 @immutable
@@ -186,6 +209,26 @@ class RenderSceneWallArcDraft {
   final RenderScenePoint? control;
   final RenderScenePoint? center;
   final List<RenderScenePoint> points;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneWallArcDraft &&
+        other.start == start &&
+        other.end == end &&
+        other.control == control &&
+        other.center == center &&
+        listEquals(other.points, points);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        start,
+        end,
+        control,
+        center,
+        Object.hashAll(points),
+      );
 }
 
 @immutable
@@ -209,6 +252,32 @@ class RenderSceneOpeningDraft {
   final double sillHeightMeters;
   final bool valid;
   final String message;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneOpeningDraft &&
+        other.kind == kind &&
+        other.hostWallId == hostWallId &&
+        other.offsetMeters == offsetMeters &&
+        other.widthMeters == widthMeters &&
+        other.heightMeters == heightMeters &&
+        other.sillHeightMeters == sillHeightMeters &&
+        other.valid == valid &&
+        other.message == message;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        kind,
+        hostWallId,
+        offsetMeters,
+        widthMeters,
+        heightMeters,
+        sillHeightMeters,
+        valid,
+        message,
+      );
 }
 
 @immutable
@@ -226,6 +295,26 @@ class RenderSceneSurfaceDraft {
   final bool closed;
   final bool boundarySketch;
   final int? committedPointCount;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneSurfaceDraft &&
+        other.kind == kind &&
+        other.closed == closed &&
+        other.boundarySketch == boundarySketch &&
+        other.committedPointCount == committedPointCount &&
+        listEquals(other.points, points);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        kind,
+        closed,
+        boundarySketch,
+        committedPointCount,
+        Object.hashAll(points),
+      );
 }
 
 @immutable
@@ -243,6 +332,26 @@ class RenderSceneCameraState {
   final double yawRadians;
   final double pitchRadians;
   final double zoomScale;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneCameraState &&
+        other.center == center &&
+        other.distance == distance &&
+        other.yawRadians == yawRadians &&
+        other.pitchRadians == pitchRadians &&
+        other.zoomScale == zoomScale;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        center,
+        distance,
+        yawRadians,
+        pitchRadians,
+        zoomScale,
+      );
 }
 
 @immutable
@@ -264,6 +373,17 @@ class RenderScenePlanCameraState {
       zoom: zoom ?? this.zoom,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderScenePlanCameraState &&
+        other.center == center &&
+        other.zoom == zoom;
+  }
+
+  @override
+  int get hashCode => Object.hash(center, zoom);
 }
 
 abstract class RenderSceneViewportActions extends ChangeNotifier
@@ -282,8 +402,6 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
   RenderSceneOrbitProjectionStyle get orbitProjectionStyle;
   RenderSceneDisplayStyle get displayStyle;
   RenderSceneViewportTheme get viewportTheme;
-  bool get shadowsEnabled;
-  bool get hdriVisible;
   RenderSceneViewportBackend get backend;
   RenderSceneInteractionMode get interactionMode;
   RenderScenePlanCameraState get planCamera;
@@ -311,8 +429,6 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
   Future<void> setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle style);
   Future<void> setDisplayStyle(RenderSceneDisplayStyle style);
   Future<void> setViewportTheme(RenderSceneViewportTheme theme);
-  Future<void> setHdriVisible(bool visible);
-  Future<void> setShadowsEnabled(bool enabled);
   Future<void> setBackend(RenderSceneViewportBackend backend);
   Future<void> setInteractionMode(RenderSceneInteractionMode mode);
   void setWallDraft(RenderScenePoint? start, RenderScenePoint? end);

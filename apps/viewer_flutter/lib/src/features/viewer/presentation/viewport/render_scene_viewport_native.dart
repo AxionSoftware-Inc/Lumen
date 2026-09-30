@@ -137,8 +137,6 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     });
     await _invokeNow('setDisplayStyle', _displayStyle.name);
     await _invokeNow('setViewportTheme', _viewportTheme.name);
-    await _invokeNow('setHdriVisible', _hdriVisible);
-    await _invokeNow('setShadowsEnabled', _shadowsEnabled);
     await _invokeNow('setProjectionMode', _projectionMode.name);
     await _invokeNow('setOrbitProjectionStyle', _orbitProjectionStyle.name);
     await _invokeNow('setCamera', _nativeCameraPayload());
@@ -222,42 +220,73 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
       };
     }
 
-    final payload = Map<String, Object?>.from(scene.toJson());
-    payload['projectionMode'] = effectiveProjectionMode.name;
-    if (preserveCamera != null) {
-      payload['preserveCamera'] = preserveCamera;
-    }
-    if (effectiveProjectionMode != RenderSceneProjectionMode.topDown) {
+    if (effectiveProjectionMode != RenderSceneProjectionMode.topDown ||
+        !scene.objects.any(_isFamilyPlanObject)) {
+      final payload = Map<String, Object?>.from(scene.toJson());
+      payload['projectionMode'] = effectiveProjectionMode.name;
+      if (preserveCamera != null) {
+        payload['preserveCamera'] = preserveCamera;
+      }
       return payload;
     }
 
+    final emptyMeshJson = RenderSceneMesh.empty().toJson();
     final objects = <Map<String, Object?>>[];
     var vertexCount = 0;
     var indexCount = 0;
     for (final object in scene.objects) {
-      final encoded = Map<String, Object?>.from(object.toJson());
-      final assetId = object.metadata['family_asset_id'];
-      final isFamilyPlanObject =
-          (object.kindKey == 'column' || object.kindKey == 'proxy') &&
-              assetId != null &&
-              assetId.toString().trim().isNotEmpty;
-      if (isFamilyPlanObject) {
+      if (_isFamilyPlanObject(object)) {
         // Native RenderScene falls back to a bounded box when this plan-only
         // family mesh is empty, while its metadata remains available for
         // picking and the persisted plan symbol remains available to Flutter.
-        encoded['mesh'] = RenderSceneMesh.empty().toJson();
-        encoded.remove('feature_edges');
+        objects.add(<String, Object?>{
+          if (object.elementId != null) 'element_id': object.elementId,
+          'kind': object.kind,
+          if (object.levelId != null) 'level_id': object.levelId,
+          'selectable': object.selectable,
+          'visible_by_default': object.visibleByDefault,
+          'revision': object.revision,
+          'bounds': object.bounds.toJson(),
+          'mesh': emptyMeshJson,
+          'material_category': object.materialCategory,
+          if (object.metadata.isNotEmpty) 'metadata': object.metadata,
+        });
       } else {
         vertexCount += object.mesh.positions.length;
         indexCount += object.mesh.indices.length;
+        objects.add(object.toJson());
       }
-      objects.add(encoded);
     }
-    payload['object_count'] = objects.length;
-    payload['vertex_count'] = vertexCount;
-    payload['index_count'] = indexCount;
-    payload['objects'] = objects;
-    return payload;
+    return <String, Object?>{
+      'scene_version': scene.sceneVersion,
+      'units': scene.units,
+      'coordinate_system': scene.coordinateSystem,
+      'object_count': objects.length,
+      'vertex_count': vertexCount,
+      'index_count': indexCount,
+      'bounds': scene.bounds.toJson(),
+      'levels': scene.levels.map((level) => level.toJson()).toList(),
+      'materials':
+          scene.materials.map((material) => material.toJson()).toList(),
+      'wall_types':
+          scene.wallTypes.map((wallType) => wallType.toJson()).toList(),
+      'floor_types':
+          scene.floorTypes.map((floorType) => floorType.toJson()).toList(),
+      'roof_types':
+          scene.roofTypes.map((roofType) => roofType.toJson()).toList(),
+      'sections': scene.sections.map((section) => section.toJson()).toList(),
+      'objects': objects,
+      'projectionMode': effectiveProjectionMode.name,
+      if (preserveCamera != null) 'preserveCamera': preserveCamera,
+    };
+  }
+
+  bool _isFamilyPlanObject(RenderSceneObject object) {
+    if (object.kindKey != 'column' && object.kindKey != 'proxy') {
+      return false;
+    }
+    final assetId = object.metadata['family_asset_id'];
+    return assetId != null && assetId.toString().trim().isNotEmpty;
   }
 
   Future<void> _loadRememberedNativeBimCache() async {

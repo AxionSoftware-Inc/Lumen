@@ -62,68 +62,14 @@ final class RenderSceneLevelOverlayPainter extends CustomPainter {
       camera: camera,
       padding: padding,
     );
-    final overlays = buildLevelOverlayEntries(
+    paintLevelOverlayEntries(
+      canvas: canvas,
       scene: scene,
       projectionMode: projectionMode,
       projection: projection,
+      selectedLevelId: selectedLevelId,
+      units: units,
     );
-    const textStyle = TextStyle(
-      color: Color(0xFF334155),
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-    );
-    for (final overlay in overlays) {
-      final selected = overlay.level.levelId == selectedLevelId;
-      _drawDashedLine(
-        canvas,
-        overlay.lineStart,
-        overlay.lineEnd,
-        Paint()
-          ..color =
-              (selected ? const Color(0xFF2563EB) : const Color(0xFF0F766E))
-                  .withValues(alpha: 0.96)
-          ..strokeWidth = selected ? 3.2 : 1.6,
-      );
-      final painter = TextPainter(
-        text: TextSpan(
-          text:
-              '${overlay.level.name} ${units.formatLength(overlay.level.elevationMeters)}',
-          style: selected
-              ? textStyle.copyWith(
-                  color: const Color(0xFF1D4ED8),
-                  fontSize: 13,
-                )
-              : textStyle,
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout(maxWidth: 220);
-      painter.paint(canvas, overlay.labelOrigin);
-    }
-  }
-
-  void _drawDashedLine(
-    Canvas canvas,
-    Offset start,
-    Offset end,
-    Paint paint,
-  ) {
-    final vector = end - start;
-    final length = vector.distance;
-    if (length <= 1e-6) return;
-    final direction = vector / length;
-    const dashLength = 12.0;
-    const gapLength = 6.0;
-    var distance = 0.0;
-    while (distance < length) {
-      final dashEnd = (distance + dashLength).clamp(0.0, length);
-      canvas.drawLine(
-        start + direction * distance,
-        start + direction * dashEnd,
-        paint,
-      );
-      distance += dashLength + gapLength;
-    }
   }
 
   @override
@@ -136,6 +82,79 @@ final class RenderSceneLevelOverlayPainter extends CustomPainter {
       selectedLevelId != oldDelegate.selectedLevelId ||
       padding != oldDelegate.padding ||
       units != oldDelegate.units;
+}
+
+void paintLevelOverlayEntries({
+  required Canvas canvas,
+  required RenderScene scene,
+  required RenderSceneProjectionMode projectionMode,
+  required RenderSceneProjection projection,
+  required int? selectedLevelId,
+  required ProjectUnitSettings units,
+}) {
+  final overlays = buildLevelOverlayEntries(
+    scene: scene,
+    projectionMode: projectionMode,
+    projection: projection,
+  );
+  if (overlays.isEmpty) return;
+  const textStyle = TextStyle(
+    color: Color(0xFF334155),
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  );
+  for (final overlay in overlays) {
+    final selected = overlay.level.levelId == selectedLevelId;
+    _drawLevelDashedLine(
+      canvas,
+      overlay.lineStart,
+      overlay.lineEnd,
+      Paint()
+        ..color =
+            (selected ? const Color(0xFF2563EB) : const Color(0xFF0F766E))
+                .withValues(alpha: 0.96)
+        ..strokeWidth = selected ? 3.2 : 1.6,
+    );
+    final painter = TextPainter(
+      text: TextSpan(
+        text:
+            '${overlay.level.name} ${units.formatLength(overlay.level.elevationMeters)}',
+        style: selected
+            ? textStyle.copyWith(
+                color: const Color(0xFF1D4ED8),
+                fontSize: 13,
+              )
+            : textStyle,
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout(maxWidth: 220);
+    painter.paint(canvas, overlay.labelOrigin);
+  }
+}
+
+void _drawLevelDashedLine(
+  Canvas canvas,
+  Offset start,
+  Offset end,
+  Paint paint,
+) {
+  final vector = end - start;
+  final length = vector.distance;
+  if (length <= 1e-6) return;
+  final direction = vector / length;
+  const dashLength = 12.0;
+  const gapLength = 6.0;
+  var distance = 0.0;
+  while (distance < length) {
+    final dashEnd = (distance + dashLength).clamp(0.0, length);
+    canvas.drawLine(
+      start + direction * distance,
+      start + direction * dashEnd,
+      paint,
+    );
+    distance += dashLength + gapLength;
+  }
 }
 
 List<RenderSceneLevelOverlayEntry> buildLevelOverlayEntries({

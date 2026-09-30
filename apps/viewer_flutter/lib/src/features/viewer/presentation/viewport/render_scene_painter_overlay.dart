@@ -32,48 +32,12 @@ mixin _FallbackSceneOverlayMixin {
     final opening = draftOpening;
     final surface = draftSurface;
 
-    final arc = draftWallArc;
-    if (arc != null && projectionMode.supportsPlanFootprintEditing) {
-      final points = arc.points
-          .map((point) => projection.project(point).screen)
-          .toList(growable: false);
-      if (points.length >= 2) {
-        final path = Path()..moveTo(points.first.dx, points.first.dy);
-        for (final point in points.skip(1)) {
-          path.lineTo(point.dx, point.dy);
-        }
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 14.0
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = const Color(0xFF0EA5E9).withValues(alpha: 0.28),
-        );
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = const Color(0xFF0284C7),
-        );
-      }
-      for (final point in <RenderScenePoint?>[
-        arc.start,
-        arc.end,
-        arc.control,
-      ]) {
-        if (point == null) continue;
-        canvas.drawCircle(
-          projection.project(point).screen,
-          5.5,
-          Paint()..color = const Color(0xFF0369A1),
-        );
-      }
-    }
+    NativeDraftOverlayPainter.paintDraftWallArc(
+      canvas,
+      projection,
+      projectionMode: projectionMode,
+      draftWallArc: draftWallArc,
+    );
 
     if (wallStart != null && wallEnd != null) {
       final wallLength = wallStart.distanceTo(wallEnd);
@@ -119,7 +83,7 @@ mixin _FallbackSceneOverlayMixin {
       );
       canvas.drawCircle(a, 5, Paint()..color = const Color(0xFFEF4444));
       canvas.drawCircle(b, 5, Paint()..color = const Color(0xFFEF4444));
-      _drawWallLengthLabel(
+      NativeDraftOverlayPainter.paintWallLengthLabel(
         canvas,
         Offset((a.dx + b.dx) * 0.5, (a.dy + b.dy) * 0.5),
         WallAuthoringGeometry.formatWallLengthMeters(wallLength, units: units),
@@ -127,11 +91,12 @@ mixin _FallbackSceneOverlayMixin {
       if (projectionMode == RenderSceneProjectionMode.topDown &&
           (interactionMode == RenderSceneInteractionMode.addWall ||
               draftWallEditElementId != null)) {
-        _drawDraftWallAngle(
+        NativeDraftOverlayPainter.paintDraftWallAngle(
           canvas,
           projection,
           wallStart,
           wallEnd,
+          scene: scene,
           excludeWallId: draftWallEditElementId,
           levelId: selectedLevelId,
         );
@@ -139,141 +104,12 @@ mixin _FallbackSceneOverlayMixin {
     }
 
     if (surface != null) {
-      final projected = surface.points
-          .map((point) => projection.project(point).screen)
-          .toList(growable: false);
-      if (projected.length >= 2) {
-        final isBoundarySketch = surface.boundarySketch;
-        final fillColor = isBoundarySketch
-            ? const Color(0xFFFFD1E4).withValues(alpha: 0.28)
-            : switch (surface.kind) {
-                'room-valid' => const Color(0xFF22C55E).withValues(alpha: 0.25),
-                'room-invalid' =>
-                  const Color(0xFFEF4444).withValues(alpha: 0.22),
-                'ceiling' => const Color(0xFF60A5FA).withValues(alpha: 0.18),
-                'roof' => const Color(0xFFF59E0B).withValues(alpha: 0.18),
-                _ => const Color(0xFF10B981).withValues(alpha: 0.18),
-              };
-        final strokeColor = isBoundarySketch
-            ? const Color(0xFFE11D72)
-            : switch (surface.kind) {
-                'room-valid' => const Color(0xFF16A34A),
-                'room-invalid' => const Color(0xFFDC2626),
-                'ceiling' => const Color(0xFF2563EB),
-                'roof' => const Color(0xFFD97706),
-                _ => const Color(0xFF059669),
-              };
-        final committedCount = (surface.committedPointCount ?? projected.length)
-            .clamp(0, projected.length);
-        final committed =
-            projected.take(committedCount).toList(growable: false);
-        final path = Path()..moveTo(projected[0].dx, projected[0].dy);
-        for (var index = 1; index < projected.length; index += 1) {
-          path.lineTo(projected[index].dx, projected[index].dy);
-        }
-        if (surface.closed && projected.length >= 3) path.close();
-        if (surface.closed && projected.length >= 3) {
-          canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.fill
-              ..color = fillColor,
-          );
-        }
-        if (isBoundarySketch && !surface.closed && committed.length >= 2) {
-          final committedPath = Path()
-            ..moveTo(committed.first.dx, committed.first.dy);
-          for (final point in committed.skip(1)) {
-            committedPath.lineTo(point.dx, point.dy);
-          }
-          canvas.drawPath(
-            committedPath,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 3.0
-              ..strokeCap = StrokeCap.round
-              ..strokeJoin = StrokeJoin.round
-              ..color = strokeColor,
-          );
-          if (projected.length > committed.length) {
-            canvas.drawLine(
-              committed.last,
-              projected.last,
-              Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 3.0
-                ..strokeCap = StrokeCap.round
-                ..color = strokeColor.withValues(alpha: 0.62),
-            );
-          }
-        } else {
-          canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = isBoundarySketch ? 3.0 : 2.0
-              ..strokeJoin = StrokeJoin.round
-              ..color = strokeColor,
-          );
-        }
-        for (var index = 0; index < projected.length; index += 1) {
-          final point = projected[index];
-          if (isBoundarySketch && index >= committedCount) {
-            canvas.drawCircle(
-              point,
-              8.0,
-              Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 2.0
-                ..color = strokeColor.withValues(alpha: 0.75),
-            );
-            canvas.drawCircle(point, 4.5, Paint()..color = Colors.white);
-            canvas.drawCircle(
-              point,
-              4.5,
-              Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 2.0
-                ..color = strokeColor,
-            );
-          } else {
-            canvas.drawCircle(point, isBoundarySketch ? 5.5 : 4.5,
-                Paint()..color = strokeColor);
-          }
-        }
-        if (isBoundarySketch && !surface.closed && projected.length >= 3) {
-          canvas.drawCircle(
-            projected.first,
-            10.0,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.0
-              ..color = strokeColor.withValues(alpha: 0.58),
-          );
-        }
-
-        // A roof direction/ridge preview is defined for the whole boundary.
-        // Keep every picked/polyline point connected to the common centre so
-        // concave and six-point footprints do not leave half of the roof
-        // guidance missing.
-        if (surface.kind == 'roof' && projected.length >= 3) {
-          final center = Offset(
-            projected.fold<double>(0.0, (sum, point) => sum + point.dx) /
-                projected.length,
-            projected.fold<double>(0.0, (sum, point) => sum + point.dy) /
-                projected.length,
-          );
-          final directionPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..strokeCap = StrokeCap.round
-            ..color = strokeColor.withValues(alpha: 0.9);
-          for (final point in projected) {
-            canvas.drawLine(point, center, directionPaint);
-          }
-          canvas.drawCircle(center, 4.0, Paint()..color = strokeColor);
-        }
-      }
+      NativeDraftOverlayPainter.paintDraftSurface(
+        canvas,
+        projection,
+        surface,
+        nativePalette: false,
+      );
     }
 
     if (opening == null || opening.hostWallId == null) {
@@ -487,119 +323,6 @@ mixin _FallbackSceneOverlayMixin {
     );
   }
 
-  void _drawDraftWallAngle(
-    Canvas canvas,
-    RenderSceneProjection projection,
-    RenderScenePoint start,
-    RenderScenePoint end, {
-    required int? excludeWallId,
-    required int? levelId,
-  }) {
-    final preview = WallAuthoringGeometry.findDraftAngle(
-      scene: scene,
-      start: start,
-      end: end,
-      excludeWallId: excludeWallId,
-      levelId: levelId,
-    );
-    if (preview == null) return;
-
-    final vertex = projection.project(preview.vertex).screen;
-    final wallPoint = projection.project(preview.wallPoint).screen;
-    final referencePoint = projection.project(preview.referencePoint).screen;
-    final firstAngle = math.atan2(
-      wallPoint.dy - vertex.dy,
-      wallPoint.dx - vertex.dx,
-    );
-    final secondAngle = math.atan2(
-      referencePoint.dy - vertex.dy,
-      referencePoint.dx - vertex.dx,
-    );
-    var sweep = secondAngle - firstAngle;
-    while (sweep > math.pi) {
-      sweep -= math.pi * 2;
-    }
-    while (sweep < -math.pi) {
-      sweep += math.pi * 2;
-    }
-    if (sweep.abs() < 0.04 || sweep.abs() > math.pi - 0.04) return;
-
-    const radius = 25.0;
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFF7C3AED);
-    canvas.drawArc(
-      Rect.fromCircle(center: vertex, radius: radius),
-      firstAngle,
-      sweep,
-      false,
-      arcPaint,
-    );
-
-    final midpointAngle = firstAngle + sweep * 0.5;
-    final labelCenter = vertex +
-        Offset(
-              math.cos(midpointAngle),
-              math.sin(midpointAngle),
-            ) *
-            (radius + 13);
-    final painter = TextPainter(
-      text: TextSpan(
-        text: '${preview.degrees.round()}°',
-        style: const TextStyle(
-          color: Color(0xFF4C1D95),
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final rect = Rect.fromCenter(
-      center: labelCenter,
-      width: painter.width + 12,
-      height: painter.height + 8,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(7)),
-      Paint()..color = const Color(0xFFF5F3FF).withValues(alpha: 0.96),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(7)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0
-        ..color = const Color(0xFFC4B5FD),
-    );
-    painter.paint(canvas, rect.topLeft + const Offset(6, 4));
-  }
-
-  void _drawWallLengthLabel(Canvas canvas, Offset midpoint, String text) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: const TextStyle(
-          color: Color(0xFF0F172A),
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final rect = Rect.fromCenter(
-      center: midpoint + const Offset(0, -22),
-      width: painter.width + 16,
-      height: painter.height + 10,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(7)),
-      Paint()..color = const Color(0xFFF8FAFC).withValues(alpha: 0.96),
-    );
-    painter.paint(canvas, rect.topLeft + const Offset(8, 5));
-  }
-
   List<List<RenderScenePoint>> _draftWallTriangles(
     RenderScenePoint start,
     RenderScenePoint end,
@@ -776,41 +499,15 @@ mixin _FallbackSceneOverlayMixin {
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
-    if (!projectionMode.supportsPlanFootprintEditing ||
-        activeElementId == null) {
-      return;
-    }
-    // Endpoint handles remain plan-only on purpose. The projection/navigation
-    // math is unified across planar views, but handle editing here still targets
-    // footprint wall endpoints rather than elevation grips.
-    final object = scene.objectByStableId(activeElementId!);
-    if (object == null || object.kindKey != 'wall') {
-      return;
-    }
-    final start = RenderSceneEditor.wallStartPoint(object);
-    final end = RenderSceneEditor.wallEndPoint(object);
-    if (start == null || end == null) {
-      return;
-    }
-    // During an arc edit the transient third point is authoritative for the
-    // handle position; using the committed midpoint as well would paint a
-    // second, jumping handle under the finger.
-    final midpoint =
-        draftWallArc?.control ?? RenderSceneEditor.wallMidpointPoint(object);
-    final handles = <RenderScenePoint>[start, end];
-    if (midpoint != null) handles.add(midpoint);
-    final fill = Paint()
-      ..style = PaintingStyle.fill
-      ..color = const Color(0xFFFFFFFF);
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..color = const Color(0xFF2563EB);
-    for (final point in handles) {
-      final screen = projection.project(point).screen;
-      canvas.drawCircle(screen, 6.5, fill);
-      canvas.drawCircle(screen, 6.5, stroke);
-    }
+    NativeDraftOverlayPainter.paintSelectedWallHandles(
+      canvas,
+      projection,
+      scene: scene,
+      projectionMode: projectionMode,
+      activeElementId: activeElementId,
+      draftWallArc: draftWallArc,
+      radius: 6.5,
+    );
   }
 
   void _drawActiveObjectGizmo(
@@ -875,43 +572,14 @@ mixin _FallbackSceneOverlayMixin {
   }
 
   void _drawLevels(Canvas canvas, RenderSceneProjection projection) {
-    const textStyle = TextStyle(
-      color: Color(0xFF334155),
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-    );
-    final overlays = buildLevelOverlayEntries(
+    paintLevelOverlayEntries(
+      canvas: canvas,
       scene: scene,
       projectionMode: projectionMode,
       projection: projection,
+      selectedLevelId: selectedLevelId,
+      units: units,
     );
-    for (final overlay in overlays) {
-      final isSelected = overlay.level.levelId == selectedLevelId;
-      _drawDashedLine(
-        canvas,
-        overlay.lineStart,
-        overlay.lineEnd,
-        Paint()
-          ..color =
-              (isSelected ? const Color(0xFF2563EB) : const Color(0xFF0F766E))
-                  .withValues(alpha: 0.96)
-          ..strokeWidth = isSelected ? 3.2 : 1.6,
-        dashLength: 12,
-        gapLength: 6,
-      );
-      final painter = TextPainter(
-        text: TextSpan(
-          text:
-              '${overlay.level.name} ${units.formatLength(overlay.level.elevationMeters)}',
-          style: isSelected
-              ? textStyle.copyWith(color: const Color(0xFF1D4ED8), fontSize: 13)
-              : textStyle,
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout(maxWidth: 220);
-      painter.paint(canvas, overlay.labelOrigin);
-    }
   }
 
   double _niceGridSpacing(double maxExtent) {
@@ -921,29 +589,6 @@ mixin _FallbackSceneOverlayMixin {
     if (maxExtent <= 180) return 10;
     if (maxExtent <= 400) return 20;
     return 50;
-  }
-
-  void _drawDashedLine(
-    Canvas canvas,
-    Offset start,
-    Offset end,
-    Paint paint, {
-    required double dashLength,
-    required double gapLength,
-  }) {
-    final vector = end - start;
-    final length = vector.distance;
-    if (length <= 1e-6) {
-      return;
-    }
-    final direction = vector / length;
-    var offset = 0.0;
-    while (offset < length) {
-      final dashStart = start + direction * offset;
-      final dashEnd = start + direction * math.min(offset + dashLength, length);
-      canvas.drawLine(dashStart, dashEnd, paint);
-      offset += dashLength + gapLength;
-    }
   }
 
   Color _materialColor(String value) {
