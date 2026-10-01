@@ -195,6 +195,7 @@ struct WallJoin {
     Point2 point{};
     Line2 other_axis{};
     WallJoinKind kind{WallJoinKind::End};
+    double other_thickness_meters{0.0};
 };
 
 struct HostedOpening {

@@ -1531,6 +1531,72 @@ int main() {
     assert(near(tee_branch_profile.polygon[0].x, 0.1));
     assert(near(tee_branch_profile.polygon[3].x, 0.1));
 
+    // A branch wall with different thickness than the host wall must retract
+    // by the host wall's half thickness (0.15m), NOT its own (0.05m).
+    tbe::core::Document diff_thick_doc{"Different Thickness Join"};
+    const auto diff_level = diff_thick_doc.create_level("Level 1", 0.0, 3.0);
+    const auto thick_host = diff_thick_doc.create_wall(
+        "Thick Host",
+        {{-5.0, 0.0}, {5.0, 0.0}},
+        0.30,
+        3.0,
+        diff_level
+    );
+    const auto thin_branch = diff_thick_doc.create_wall(
+        "Thin Branch",
+        {{0.0, 0.0}, {0.0, 3.0}},
+        0.10,
+        3.0,
+        diff_level
+    );
+    diff_thick_doc.auto_join_walls();
+    const auto* thin_branch_elem = diff_thick_doc.find_ptr(thin_branch)->wall();
+    assert(thin_branch_elem != nullptr);
+    assert(thin_branch_elem->joins.size() == 1);
+    assert(thin_branch_elem->joins.front().kind == tbe::core::WallJoinKind::Tee);
+    assert(near(thin_branch_elem->joins.front().other_thickness_meters, 0.30));
+
+    tbe::core::GeometryService diff_thick_geom;
+    const auto thin_branch_profile = diff_thick_geom.build_wall_profile(*thin_branch_elem);
+    assert(near(thin_branch_profile.polygon[0].x, 0.15));
+    assert(near(thin_branch_profile.polygon[3].x, 0.15));
+
+    // Corner L-join where two walls have different thicknesses (0.10m and 0.30m).
+    // Wall 1 extends by other_half (0.15m), Wall 2 extends by other_half (0.05m).
+    tbe::core::Document corner_doc{"Corner Different Thickness"};
+    const auto corner_level = corner_doc.create_level("Level 1", 0.0, 3.0);
+    const auto thin_corner = corner_doc.create_wall(
+        "Thin Corner",
+        {{0.0, 0.0}, {4.0, 0.0}},
+        0.10,
+        3.0,
+        corner_level
+    );
+    const auto thick_corner = corner_doc.create_wall(
+        "Thick Corner",
+        {{0.0, 0.0}, {0.0, 4.0}},
+        0.30,
+        3.0,
+        corner_level
+    );
+    corner_doc.auto_join_walls();
+    const auto* thin_corner_wall = corner_doc.find_ptr(thin_corner)->wall();
+    const auto* thick_corner_wall = corner_doc.find_ptr(thick_corner)->wall();
+    assert(thin_corner_wall != nullptr && thick_corner_wall != nullptr);
+    assert(thin_corner_wall->joins.size() == 1);
+    assert(thick_corner_wall->joins.size() == 1);
+    assert(near(thin_corner_wall->joins.front().other_thickness_meters, 0.30));
+    assert(near(thick_corner_wall->joins.front().other_thickness_meters, 0.10));
+
+    const auto thin_corner_profile = diff_thick_geom.build_wall_profile(*thin_corner_wall);
+    const auto thick_corner_profile = diff_thick_geom.build_wall_profile(*thick_corner_wall);
+    assert(thin_corner_profile.has_miter_join);
+    assert(thick_corner_profile.has_miter_join);
+    // At start (x=0), thin wall extends by 0.15m in -X direction
+    assert(near(thin_corner_profile.polygon[0].x, -0.15));
+    // At start (x=0), thick wall extends by 0.05m in -X direction (which is -Y in world)
+    assert(near(thick_corner_profile.polygon[3].x, -0.05));
+
     // Moving one side of a closed room inward/outward stretches only the two
     // adjacent walls. The opposite side and the rest of the model stay fixed,
     // while the join graph and room enclosure remain valid.

@@ -132,6 +132,7 @@ void registerArchitectureModuleTests() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: InkRipple.splashFactory),
         home: StatefulBuilder(
           builder: (context, setState) => Scaffold(
             body: SizedBox(

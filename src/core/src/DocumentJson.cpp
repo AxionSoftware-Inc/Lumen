@@ -746,6 +746,7 @@ std::string Document::to_json() const {
             for (const auto& join : wall->joins) {
                 ensure_finite_point(join.point, "wall.join.point");
                 ensure_finite_line(join.other_axis, "wall.join.other_axis");
+                ensure_finite(join.other_thickness_meters, "wall.join.other_thickness");
             }
             for (const auto& opening : wall->openings) {
                 ensure_finite(opening.offset_meters, "wall.opening.offset");
@@ -1069,7 +1070,11 @@ std::string Document::to_json() const {
                 write_point(out, join.point);
                 out << ",\"other_axis\":";
                 write_line(out, join.other_axis);
-                out << ",\"kind\":\"" << join_kind_to_string(join.kind) << "\"}";
+                out << ",\"kind\":\"" << join_kind_to_string(join.kind) << "\"";
+                if (join.other_thickness_meters > 0.0) {
+                    out << ",\"other_thickness\":" << join.other_thickness_meters;
+                }
+                out << "}";
             }
             out << "],\"openings\":[";
             for (std::size_t opening_index = 0; opening_index < wall->openings.size(); ++opening_index) {
@@ -1519,11 +1524,13 @@ Document Document::from_json(std::string_view json) {
 
             for (const auto& join_value : as_array(field(wall, "joins"))) {
                 const auto& join = as_object(join_value);
+                const auto other_thickness_it = join.find("other_thickness");
                 data.joins.push_back(WallJoin{
                     .other_wall_id = as_id(field(join, "other_wall_id")),
                     .point = parse_point(field(join, "point")),
                     .other_axis = parse_line(field(join, "other_axis")),
                     .kind = parse_join_kind(as_string(field(join, "kind"))),
+                    .other_thickness_meters = other_thickness_it != join.end() ? as_number(other_thickness_it->second) : 0.0,
                 });
             }
             for (const auto& opening_value : as_array(field(wall, "openings"))) {

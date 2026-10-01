@@ -165,7 +165,22 @@ private const val WALL_SURFACE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     float3 world = getWorldPosition();
-    material.normal = normalize(cross(dFdx(world), dFdy(world)));
+    float3 surfaceNormal = normalize(cross(dFdx(world), dFdy(world)));
+    material.normal = surfaceNormal;
+
+    // For a vertical wall face the XZ projection of its normal points across
+    // the wall thickness. A perpendicular vector is therefore the local wall
+    // tangent. dot(world.xz, tangent) is a stable metre-based U coordinate for
+    // every wall rotation, including end caps. Horizontal faces use world.x as
+    // a deterministic fallback because their XZ normal projection vanishes.
+    float2 horizontalNormal = surfaceNormal.xz;
+    float horizontalNormalLength = length(horizontalNormal);
+    float surfaceU = world.x;
+    if (horizontalNormalLength > 0.0001) {
+        float2 localTangent = float2(-horizontalNormal.y, horizontalNormal.x) / horizontalNormalLength;
+        surfaceU = dot(world.xz, localTangent);
+    }
+
     float variant = materialParams.surfaceKind;
     float brickMask = 1.0 - step(0.5, variant);
     float plasterMask = step(0.5, variant) * (1.0 - step(1.5, variant));
@@ -188,7 +203,7 @@ void material(inout MaterialInputs material) {
     float rowDistance = min(rowCell, 1.0 - rowCell);
     float rowAa = max(fwidth(rowCoord) * 1.25, 0.0005);
     float jointY = 1.0 - smoothstep(0.022 - rowAa, 0.022 + rowAa, rowDistance);
-    float brickCoord = (world.x + mod(row, 2.0) * brickWidth * 0.5) / brickWidth;
+    float brickCoord = (surfaceU + mod(row, 2.0) * brickWidth * 0.5) / brickWidth;
     float brickCell = fract(brickCoord);
     float brickDistance = min(brickCell, 1.0 - brickCell);
     float brickAa = max(fwidth(brickCoord) * 1.25, 0.0005);
@@ -196,20 +211,24 @@ void material(inout MaterialInputs material) {
     float mortar = max(jointY, jointX) * mix(0.66, 0.52, materialParams.displayShade);
     float3 brick = materialParams.baseColor.rgb * (1.0 - mortar);
 
-    float plasterVariation = 0.026 * sin(world.x * 31.0 + world.y * 17.0 + world.z * 23.0);
+    float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
+    float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
+
+    float plasterVariation = 0.020 * (0.5 * sin(world.x * 2.1 + world.z * 1.7) + 0.5 * sin(world.y * 2.7 - world.x * 1.1)) * detailFade * materialParams.displayShade;
     float3 plaster = materialParams.baseColor.rgb * (1.0 + plasterVariation);
 
-    float speckle = fract(sin(dot(world.xz, float2(12.9898, 78.233))) * 43758.5453);
-    float3 concrete = materialParams.baseColor.rgb * (1.0 + (speckle - 0.5) * 0.08);
+    // No hash speckle: broad deterministic grain stays matte while orbiting.
+    float concreteGrain = 0.5 * sin(world.x * 1.55 + world.y * 0.83) + 0.5 * sin(world.z * 2.05 - world.x * 0.74);
+    float3 concrete = materialParams.baseColor.rgb * (1.0 + concreteGrain * 0.025 * detailFade * materialParams.displayShade);
 
-    float glassLine = step(0.965, fract((world.x + world.y + world.z) * 0.42));
+    float glassLine = step(0.965, fract((surfaceU + world.y) * 0.42));
     // Keep Solid glass neutral; introduce the light cyan tint only in Shaded.
     float3 glassTint = mix(float3(0.84, 0.84, 0.84), float3(0.38, 0.68, 0.76), materialParams.displayShade);
     float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.28);
     glass *= 1.0 - glassLine * 0.18;
 
     float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask;
-    float directionalShade = mix(1.0, 0.84 + 0.16 * sin(world.x * 0.45 + world.z * 0.31), materialParams.displayShade);
+    float directionalShade = mix(1.0, 0.84 + 0.16 * sin(surfaceU * 0.45 + world.z * 0.31), materialParams.displayShade);
     material.baseColor = float4(surface * directionalShade, materialParams.baseColor.a);
 }
 """

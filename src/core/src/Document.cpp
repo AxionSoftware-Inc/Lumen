@@ -4258,12 +4258,14 @@ void Document::auto_join_walls() {
                     .point = join_point,
                     .other_axis = first_other_axis,
                     .kind = WallJoinKind::End,
+                    .other_thickness_meters = second_wall->thickness_meters,
                 });
                 second_wall->joins.push_back(WallJoin{
                     .other_wall_id = first->id(),
                     .point = join_point,
                     .other_axis = second_other_axis,
                     .kind = WallJoinKind::End,
+                    .other_thickness_meters = first_wall->thickness_meters,
                 });
                 mark_wall_dirty(*first);
                 mark_wall_dirty(*second);
@@ -4456,6 +4458,7 @@ void Document::auto_join_walls() {
                     .point = *intersection,
                     .other_axis = second_wall->axis,
                     .kind = kind,
+                    .other_thickness_meters = second_wall->thickness_meters,
                 });
             }
             if (!duplicate_join(second_wall->joins, first->id())) {
@@ -4464,6 +4467,7 @@ void Document::auto_join_walls() {
                     .point = *intersection,
                     .other_axis = first_wall->axis,
                     .kind = kind,
+                    .other_thickness_meters = first_wall->thickness_meters,
                 });
             }
             mark_wall_dirty(*first);

@@ -31,22 +31,30 @@ double cross(Point2 left, Point2 right) {
     return (left.x * right.y) - (left.y * right.x);
 }
 
-// The distance from an endpoint to a true mitre intersection.  Extending a
-// wall by half of its thickness only happens to be correct for a 90 degree
-// corner; every other angle needs the half-angle relation below.  Keeping a
-// finite limit prevents an almost reversed pair of lines from generating a
-// kilometre-long spike while the user is still sketching a wall.
-std::optional<double> miter_extension(double half_thickness, Point2 first, Point2 second) {
+// The distance from an endpoint to a true mitre intersection. Two walls meeting
+// at an angle theta with half-thicknesses h1 and h2 meet at:
+//   (h2 - h1 * cos(theta)) / sin(theta)
+// When h1 == h2, this reduces to h * sin(theta) / (1 + cos(theta)) = h * tan(theta / 2).
+// Keeping a finite limit prevents an almost reversed pair of lines from generating
+// a kilometre-long spike while the user is still sketching a wall.
+std::optional<double> miter_extension(
+    double half_thickness,
+    double other_half_thickness,
+    Point2 first,
+    Point2 second
+) {
     const auto sine = cross(first, second);
     const auto cosine = dot(first, second);
-    const auto denominator = 1.0 + cosine;
-    if (std::abs(sine) <= epsilon || denominator <= epsilon) {
+    const auto abs_sine = std::abs(sine);
+    if (abs_sine <= epsilon) {
         return std::nullopt;
     }
 
-    const auto extension = half_thickness * std::abs(sine) / denominator;
+    const auto effective_other = other_half_thickness > 0.0 ? other_half_thickness : half_thickness;
+    const auto extension = (effective_other - (half_thickness * cosine)) / abs_sine;
     constexpr auto miter_limit = 4.0;
-    if (!std::isfinite(extension) || extension > half_thickness * miter_limit) {
+    const auto max_h = std::max(half_thickness, effective_other);
+    if (!std::isfinite(extension) || extension < 0.0 || extension > max_h * miter_limit) {
         return std::nullopt;
     }
     return extension;
@@ -152,6 +160,7 @@ std::optional<ArcEndCap> arc_end_cap(
     const auto other_normal = Point2{.x = -other.y, .y = other.x};
     const auto side_relation = turn > 0.0 ? 1.0 : -1.0;
     const auto half_thickness = wall.thickness_meters / 2.0;
+    const auto other_half_thickness = (join.other_thickness_meters > 0.0 ? join.other_thickness_meters : wall.thickness_meters) / 2.0;
     std::optional<Point2> positive_side;
     std::optional<Point2> negative_side;
     for (const auto side : {-1.0, 1.0}) {
@@ -161,10 +170,10 @@ std::optional<ArcEndCap> arc_end_cap(
         // used by straight walls, expressed in the arc tangent frame.
         const auto other_side = add(
             endpoint,
-            scale(other_normal, half_thickness * side * side_relation));
+            scale(other_normal, other_half_thickness * side * side_relation));
         const auto cap = line_intersection(arc_side, away, other_side, other);
         if (!cap.has_value() || !std::isfinite(cap->x) || !std::isfinite(cap->y) ||
-            point_distance(*cap, endpoint) > half_thickness * 4.0) {
+            point_distance(*cap, endpoint) > std::max(half_thickness, other_half_thickness) * 4.0) {
             return std::nullopt;
         }
         if (side > 0.0) {
@@ -795,16 +804,26 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
     std::optional<EndpointMiter> end_miter;
     bool tee_at_start = false;
     bool tee_at_end = false;
+    double tee_start_trim = 0.0;
+    double tee_end_trim = 0.0;
 
     for (const auto& join : wall.joins) {
         if (join.kind == WallJoinKind::Tee || join.kind == WallJoinKind::Cross) {
             ++profile.t_junction_placeholders;
             if (join.kind == WallJoinKind::Tee) {
                 const auto join_x = local_x(join.point, wall.axis);
+                const auto other_half = (join.other_thickness_meters > 0.0 ? join.other_thickness_meters : wall.thickness_meters) * 0.5;
+                const auto other_dir = unit_direction(join.other_axis);
+                const auto sin_theta = std::abs(cross(direction, other_dir));
+                const auto retract = (sin_theta > 0.05) ? (other_half / sin_theta) : other_half;
+                const auto bounded_retract = std::min(retract, other_half * 4.0);
+
                 if (std::abs(join_x) <= 1.0e-6) {
                     tee_at_start = true;
+                    tee_start_trim = std::max(tee_start_trim, bounded_retract);
                 } else if (std::abs(join_x - length) <= 1.0e-6) {
                     tee_at_end = true;
+                    tee_end_trim = std::max(tee_end_trim, bounded_retract);
                 }
             }
             continue;
@@ -820,7 +839,8 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
 
         const auto other_direction = direction_away_from(join.point, join.other_axis);
         const auto turn = cross(direction, other_direction);
-        const auto extension = miter_extension(half_thickness, direction, other_direction);
+        const auto other_half = (join.other_thickness_meters > 0.0 ? join.other_thickness_meters : wall.thickness_meters) * 0.5;
+        const auto extension = miter_extension(half_thickness, other_half, direction, other_direction);
         if (!extension.has_value()) {
             continue;
         }
@@ -853,16 +873,14 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
 
     // A Tee is different from an end-to-end corner: the branch wall must stop
     // at the face of the continuous wall, not run through its centreline.
-    // Otherwise both wall meshes occupy the same half-thickness and their
-    // coincident edges show as doubled lines in plan/3D. Keep the host wall
-    // untouched and retract only the endpoint wall by half its thickness.
+    // Retract the endpoint by the host wall's half thickness accounting for angle.
     if (tee_at_start) {
-        const auto trimmed_start = half_thickness;
+        const auto trimmed_start = tee_start_trim > 0.0 ? tee_start_trim : half_thickness;
         profile.polygon[0].x = std::max(profile.polygon[0].x, trimmed_start);
         profile.polygon[3].x = std::max(profile.polygon[3].x, trimmed_start);
     }
     if (tee_at_end) {
-        const auto trimmed_end = length - half_thickness;
+        const auto trimmed_end = length - (tee_end_trim > 0.0 ? tee_end_trim : half_thickness);
         profile.polygon[1].x = std::min(profile.polygon[1].x, trimmed_end);
         profile.polygon[2].x = std::min(profile.polygon[2].x, trimmed_end);
     }
@@ -973,6 +991,14 @@ GeneratedGeometry GeometryService::build_wall_geometry(
             // resolving an endpoint mitre.  Passing the layer thickness as
             // the wall thickness would halve the mitre extension again.
             layer_wall.thickness_meters = layer.thickness_meters * 2.0;
+            if (wall.thickness_meters > epsilon) {
+                const auto ratio = layer_wall.thickness_meters / wall.thickness_meters;
+                for (auto& join : layer_wall.joins) {
+                    if (join.other_thickness_meters > 0.0) {
+                        join.other_thickness_meters *= ratio;
+                    }
+                }
+            }
             layer_profiles.push_back(build_wall_profile(layer_wall));
         }
     }

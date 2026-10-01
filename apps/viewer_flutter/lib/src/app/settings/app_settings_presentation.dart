@@ -62,6 +62,7 @@ ThemeData viewerThemeFor(AppThemeMode mode) {
         brightness: Brightness.light,
       ),
       scaffoldBackgroundColor: const Color(0xFFF3F6F4),
+      splashFactory: InkRipple.splashFactory,
       useMaterial3: true,
       visualDensity: VisualDensity.standard,
     ));
@@ -93,6 +94,7 @@ ThemeData viewerThemeFor(AppThemeMode mode) {
       foregroundColor: scheme.onSurface,
       surfaceTintColor: Colors.transparent,
     ),
+    splashFactory: InkRipple.splashFactory,
     useMaterial3: true,
     visualDensity: VisualDensity.standard,
   ));
