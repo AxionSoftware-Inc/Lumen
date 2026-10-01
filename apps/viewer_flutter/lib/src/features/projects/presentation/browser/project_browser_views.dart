@@ -24,6 +24,7 @@ class ProjectBrowserViews extends StatelessWidget {
     required this.viewPresentationById,
     required this.sheets,
     this.activeSheetId,
+    this.onPlaceViewOnActiveSheet,
     required this.onCreateSheet,
     required this.onOpenSheet,
   });
@@ -37,6 +38,7 @@ class ProjectBrowserViews extends StatelessWidget {
   final Map<String, OpenedViewTab> viewPresentationById;
   final List<ProjectSheet> sheets;
   final String? activeSheetId;
+  final ValueChanged<SheetViewReference>? onPlaceViewOnActiveSheet;
   final VoidCallback onCreateSheet;
   final ValueChanged<String> onOpenSheet;
 
@@ -85,6 +87,14 @@ class ProjectBrowserViews extends StatelessWidget {
           leading: Icon(icon, size: 18),
           selected: selected,
           title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: (onPlaceViewOnActiveSheet != null && dragView != null)
+              ? IconButton(
+                  icon: const Icon(Icons.add_to_photos_outlined, size: 18),
+                  tooltip: 'Varaqqa joylashtirish',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onPlaceViewOnActiveSheet!(dragView),
+                )
+              : null,
           onTap: onTap,
         ),
       );
@@ -204,6 +214,14 @@ class ProjectBrowserViews extends StatelessWidget {
             storageKey: 'project-browser-sheets',
             icon: Icons.description_outlined,
             title: Text('Sheets (${sheets.length})'),
+            trailing: IconButton(
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              tooltip: 'Yangi varaq (A3)',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: onCreateSheet,
+            ),
             children: <Widget>[
               ListTile(
                 dense: true,
@@ -236,12 +254,14 @@ class _ProjectBrowserGroup extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.children,
+    this.trailing,
   });
 
   final String storageKey;
   final IconData icon;
   final Widget title;
   final List<Widget> children;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -255,6 +275,7 @@ class _ProjectBrowserGroup extends StatelessWidget {
           collapsedBackgroundColor: Colors.transparent,
           leading: Icon(icon, size: 18),
           title: title,
+          trailing: trailing,
           children: children,
         ),
       );

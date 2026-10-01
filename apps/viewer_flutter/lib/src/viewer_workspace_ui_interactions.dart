@@ -553,6 +553,17 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
               message:
                   'Level elevation updated to ${_projectUnitSettings.formatLength(elevation)}.',
             );
+          } else if (_scene != null) {
+            final nextScene = RenderSceneEditor.setLevelElevation(
+              scene: _scene!,
+              levelId: levelId,
+              elevationMeters: elevation,
+            );
+            await _applySceneChange(
+              nextScene,
+              message:
+                  'Level elevation updated to ${_projectUnitSettings.formatLength(elevation)}.',
+            );
           }
           await _clearDraft();
         } else if (_draftMoveTarget?.kindKey == 'wall' &&

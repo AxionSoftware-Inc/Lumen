@@ -174,10 +174,94 @@ class SheetWorkspaceController extends ChangeNotifier {
     );
   }
 
+  void updateSheetMetadata(
+    String sheetId, {
+    String? title,
+    String? number,
+  }) {
+    final index = _sheets.indexWhere((sheet) => sheet.id == sheetId);
+    if (index < 0) return;
+    final current = _sheets[index];
+    final updated = current.copyWith(
+      title: title?.trim().isEmpty == true ? current.title : title?.trim(),
+      number: number?.trim().isEmpty == true ? current.number : number?.trim(),
+    );
+    _sheets[index] = updated;
+    notifyListeners();
+  }
+
+  (double, double) calculateOptimalPlacementSlot() {
+    final sheet = activeSheet;
+    if (sheet == null || sheet.placements.isEmpty) {
+      return (0.48, 0.42);
+    }
+    final count = sheet.placements.length;
+    if (count == 1) {
+      final first = sheet.placements.first;
+      if (first.left < 0.45) {
+        return (0.72, 0.42);
+      } else {
+        return (0.28, 0.42);
+      }
+    }
+    final slotIndex = count % 4;
+    return switch (slotIndex) {
+      0 => (0.28, 0.26),
+      1 => (0.72, 0.26),
+      2 => (0.28, 0.60),
+      _ => (0.72, 0.60),
+    };
+  }
+
+  void applyPlacementPreset(String placementId, SheetViewportLayoutPreset preset) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final next = <SheetViewportPlacement>[
+      for (final placement in sheet.placements)
+        if (placement.id == placementId)
+          switch (preset) {
+            SheetViewportLayoutPreset.center => placement.copyWith(
+                left: 0.24,
+                top: 0.12,
+                width: 0.52,
+                height: 0.60,
+              ),
+            SheetViewportLayoutPreset.leftHalf => placement.copyWith(
+                left: 0.03,
+                top: 0.05,
+                width: 0.45,
+                height: 0.78,
+              ),
+            SheetViewportLayoutPreset.rightHalf => placement.copyWith(
+                left: 0.51,
+                top: 0.05,
+                width: 0.45,
+                height: 0.78,
+              ),
+            SheetViewportLayoutPreset.fullSheet => placement.copyWith(
+                left: 0.03,
+                top: 0.04,
+                width: 0.94,
+                height: 0.80,
+              ),
+          }
+        else
+          placement,
+    ];
+    _replaceSheet(sheet.copyWith(placements: next));
+  }
+
   void _replaceSheet(ProjectSheet replacement) {
     final index = _sheets.indexWhere((sheet) => sheet.id == replacement.id);
     if (index < 0) return;
     _sheets[index] = replacement;
     notifyListeners();
   }
+}
+
+enum SheetViewportLayoutPreset {
+  center,
+  leftHalf,
+  rightHalf,
+  fullSheet,
 }

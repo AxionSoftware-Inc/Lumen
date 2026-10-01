@@ -510,6 +510,12 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       activeViewTabId: _activeViewTabId,
       sheets: _sheetWorkspace.sheets,
       activeSheetId: _sheetWorkspace.activeSheetId,
+      onPlaceViewOnActiveSheet: _sheetWorkspace.activeSheetId == null
+          ? null
+          : (view) async {
+              final slot = _sheetWorkspace.calculateOptimalPlacementSlot();
+              await _placeSheetView(view, slot.$1, slot.$2);
+            },
       onCreateSheet: _createSheet,
       onClose: () => _updateViewportState(() => _showSidePanel = false),
       onVisibleKindsChanged: _setVisibleKinds,
@@ -898,12 +904,24 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                               _surfaceTool.roofOverhangMeters = value;
                             });
                           },
-                          onStairWidthChanged: _stairTool.setWidth,
-                          onStairLandingDepthChanged:
-                              _stairTool.setLandingDepth,
-                          onStairLayoutChanged: _stairTool.setLayoutKind,
-                          onStairRailingChanged: _stairTool.setRailingEnabled,
-                          onStairBaseLevelChanged: (value) {
+                          onStairWidthChanged: (value) =>
+                              _updateViewportState(() {
+                            _stairTool.setWidth(value);
+                          }),
+                          onStairLandingDepthChanged: (value) =>
+                              _updateViewportState(() {
+                            _stairTool.setLandingDepth(value);
+                          }),
+                          onStairLayoutChanged: (value) =>
+                              _updateViewportState(() {
+                            _stairTool.setLayoutKind(value);
+                          }),
+                          onStairRailingChanged: (value) =>
+                              _updateViewportState(() {
+                            _stairTool.setRailingEnabled(value);
+                          }),
+                          onStairBaseLevelChanged: (value) =>
+                              _updateViewportState(() {
                             _stairTool.setBaseLevelId(value);
                             if (value == null) return;
                             final nextTop = scene.levels
@@ -917,8 +935,16 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             _stairTool.setTopLevelId(
                               nextTop.firstOrNull?.levelId,
                             );
-                          },
-                          onStairTopLevelChanged: _stairTool.setTopLevelId,
+                          }),
+                          onStairTopLevelChanged: (value) =>
+                              _updateViewportState(() {
+                            _stairTool.setTopLevelId(value);
+                          }),
+                          stairFlipTurnDirection: _stairTool.flipTurnDirection,
+                          onStairFlipTurnDirectionChanged: (value) =>
+                              _updateViewportState(() {
+                            _stairTool.setFlipTurnDirection(value);
+                          }),
                           onConfirm: _confirmDraft,
                           onCancel: _cancelDraft,
                           onResetMode: () => _setInteractionMode(

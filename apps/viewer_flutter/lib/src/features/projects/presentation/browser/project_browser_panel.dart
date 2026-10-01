@@ -27,6 +27,7 @@ class ProjectBrowserPanel extends StatelessWidget {
     required this.viewPresentationById,
     required this.sheets,
     this.activeSheetId,
+    this.onPlaceViewOnActiveSheet,
     required this.onCreateSheet,
     required this.onOpenSheet,
     required this.onOpenSchedule,
@@ -47,6 +48,7 @@ class ProjectBrowserPanel extends StatelessWidget {
   final Map<String, OpenedViewTab> viewPresentationById;
   final List<ProjectSheet> sheets;
   final String? activeSheetId;
+  final ValueChanged<SheetViewReference>? onPlaceViewOnActiveSheet;
   final VoidCallback onCreateSheet;
   final ValueChanged<String> onOpenSheet;
   final ValueChanged<ProjectScheduleKind> onOpenSchedule;
@@ -96,6 +98,7 @@ class ProjectBrowserPanel extends StatelessWidget {
                         viewPresentationById: viewPresentationById,
                         sheets: sheets,
                         activeSheetId: activeSheetId,
+                        onPlaceViewOnActiveSheet: onPlaceViewOnActiveSheet,
                         onCreateSheet: onCreateSheet,
                         onOpenSheet: onOpenSheet,
                       ),

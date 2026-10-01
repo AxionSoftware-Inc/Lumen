@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../projects/presentation/browser/project_browser_views.dart';
+import '../../viewer/application/workspace/view_workspace_store.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_painter.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
@@ -42,6 +44,25 @@ class SheetCanvas extends StatelessWidget {
       builder: (context, _) {
         final sheet = controller.activeSheet;
         if (sheet == null) return const SizedBox.shrink();
+
+        void showAddView() {
+          _showAddViewModal(
+            context: context,
+            sheet: sheet,
+            scene: fallbackScene,
+            controller: controller,
+            onPlaceView: onPlaceView,
+          );
+        }
+
+        void showEditSheet() {
+          _showEditSheetDialog(
+            context: context,
+            sheet: sheet,
+            controller: controller,
+          );
+        }
+
         return ColoredBox(
           color: const Color(0xFFE8ECEA),
           child: Column(
@@ -50,6 +71,8 @@ class SheetCanvas extends StatelessWidget {
                 sheet: sheet,
                 onClose: onClose,
                 onOpenPdf: onOpenPdf,
+                onAddView: showAddView,
+                onEditSheet: showEditSheet,
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -77,6 +100,8 @@ class SheetCanvas extends StatelessWidget {
                           fallbackScene: fallbackScene,
                           resolvedScenes: resolvedScenes,
                           onPlaceView: onPlaceView,
+                          onAddView: showAddView,
+                          onEditSheet: showEditSheet,
                         ),
                       ),
                     );
@@ -96,11 +121,15 @@ class _SheetContextBar extends StatelessWidget {
     required this.sheet,
     required this.onClose,
     required this.onOpenPdf,
+    required this.onAddView,
+    required this.onEditSheet,
   });
 
   final ProjectSheet sheet;
   final VoidCallback onClose;
   final VoidCallback onOpenPdf;
+  final VoidCallback onAddView;
+  final VoidCallback onEditSheet;
 
   @override
   Widget build(BuildContext context) {
@@ -122,21 +151,46 @@ class _SheetContextBar extends StatelessWidget {
             Icon(Icons.description_outlined, color: theme.colorScheme.primary),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    '${sheet.number} · ${sheet.title}',
-                    style: theme.textTheme.titleSmall,
+              child: InkWell(
+                onTap: onEditSheet,
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Text(
+                            '${sheet.number} · ${sheet.title}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 14,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ],
+                      ),
+                      Text(
+                        'Teginib tahrirlang yoki View qo\'shing (A3 landscape)',
+                        style: theme.textTheme.labelSmall,
+                      ),
+                    ],
                   ),
-                  Text(
-                    'Long-press Project Browser views and drag them onto the sheet',
-                    style: theme.textTheme.labelSmall,
-                  ),
-                ],
+                ),
               ),
             ),
+            FilledButton.tonalIcon(
+              onPressed: onAddView,
+              icon: const Icon(Icons.add_to_photos_outlined, size: 18),
+              label: const Text('View qo\'shish'),
+            ),
+            const SizedBox(width: 8),
             TextButton.icon(
               onPressed: onOpenPdf,
               icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
@@ -150,6 +204,228 @@ class _SheetContextBar extends StatelessWidget {
   }
 }
 
+List<SheetViewReference> _buildAvailableViews(RenderScene scene) {
+  final views = <SheetViewReference>[
+    SheetViewReference(
+      id: ViewWorkspaceStore.threeDViewId,
+      label: '3D Ko\'rinish',
+      kind: SheetViewKind.threeD,
+      projectionMode: RenderSceneProjectionMode.isometric,
+    ),
+  ];
+
+  for (final level in scene.levels) {
+    views.add(
+      SheetViewReference(
+        id: ViewWorkspaceStore.floorPlanId(level.levelId),
+        label: '${level.name} plan',
+        kind: SheetViewKind.floorPlan,
+        projectionMode: RenderSceneProjectionMode.topDown,
+        levelId: level.levelId,
+      ),
+    );
+  }
+
+  for (final mode in <RenderSceneProjectionMode>[
+    RenderSceneProjectionMode.northElevation,
+    RenderSceneProjectionMode.southElevation,
+    RenderSceneProjectionMode.eastElevation,
+    RenderSceneProjectionMode.westElevation,
+  ]) {
+    views.add(
+      SheetViewReference(
+        id: 'elevation-${mode.name}',
+        label: '${mode.shortLabel} Elevation',
+        kind: SheetViewKind.elevation,
+        projectionMode: mode,
+      ),
+    );
+  }
+
+  for (final section in projectBrowserSections(scene)) {
+    views.add(
+      SheetViewReference(
+        id: 'section-${section.name}',
+        label: section.name,
+        kind: SheetViewKind.section,
+        projectionMode: projectionModeForSection(section),
+        section: section,
+      ),
+    );
+  }
+
+  return views;
+}
+
+Future<void> _showAddViewModal({
+  required BuildContext context,
+  required ProjectSheet sheet,
+  required RenderScene scene,
+  required SheetWorkspaceController controller,
+  required SheetViewDropCallback onPlaceView,
+}) async {
+  final available = _buildAvailableViews(scene);
+  final placedIds = sheet.placements.map((p) => p.view.id).toSet();
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.add_to_photos_outlined, color: theme.colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Varaqqa View joylashtirish',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Quyidagi ko\'rinishlardan birini tanlang. U avtomatik varaqdagi bo\'sh o\'ringa joylashtiriladi.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: available.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final view = available[index];
+                    final isPlaced = placedIds.contains(view.id);
+                    final icon = switch (view.kind) {
+                      SheetViewKind.threeD => Icons.view_in_ar_outlined,
+                      SheetViewKind.floorPlan => Icons.grid_4x4_outlined,
+                      SheetViewKind.elevation => Icons.stacked_line_chart_outlined,
+                      SheetViewKind.section => Icons.view_column_outlined,
+                    };
+                    return ListTile(
+                      leading: Icon(icon, color: isPlaced ? Colors.grey : theme.colorScheme.primary),
+                      title: Text(view.label, style: TextStyle(fontWeight: isPlaced ? FontWeight.normal : FontWeight.w600)),
+                      subtitle: Text(
+                        switch (view.kind) {
+                          SheetViewKind.threeD => '3D Aksonometriya / Izometriya',
+                          SheetViewKind.floorPlan => 'Qavat rejasi (Top-down plan)',
+                          SheetViewKind.elevation => 'Fasad ko\'rinishi',
+                          SheetViewKind.section => 'Arxitekturaviy qirqim',
+                        },
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: isPlaced
+                          ? const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(Icons.check_circle, size: 16, color: Color(0xFF10B981)),
+                                SizedBox(width: 4),
+                                Text('Joylashtirilgan', style: TextStyle(fontSize: 11, color: Color(0xFF10B981))),
+                              ],
+                            )
+                          : FilledButton.tonal(
+                              onPressed: () {
+                                Navigator.of(sheetContext).pop();
+                                final slot = controller.calculateOptimalPlacementSlot();
+                                unawaited(onPlaceView(view, slot.$1, slot.$2));
+                              },
+                              child: const Text('Qo\'shish'),
+                            ),
+                      onTap: isPlaced
+                          ? null
+                          : () {
+                              Navigator.of(sheetContext).pop();
+                              final slot = controller.calculateOptimalPlacementSlot();
+                              unawaited(onPlaceView(view, slot.$1, slot.$2));
+                            },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+Future<void> _showEditSheetDialog({
+  required BuildContext context,
+  required ProjectSheet sheet,
+  required SheetWorkspaceController controller,
+}) async {
+  final titleController = TextEditingController(text: sheet.title);
+  final numberController = TextEditingController(text: sheet.number);
+  final updated = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: const Row(
+          children: <Widget>[
+            Icon(Icons.description_outlined),
+            SizedBox(width: 8),
+            Text('Varaq ma\'lumotlari'),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Varaq nomi (Title)',
+                  border: OutlineInputBorder(),
+                ),
+                autofocus: true,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: numberController,
+                decoration: const InputDecoration(
+                  labelText: 'Varaq raqami (Number)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Saqlash'),
+          ),
+        ],
+      );
+    },
+  );
+  if (updated == true) {
+    controller.updateSheetMetadata(
+      sheet.id,
+      title: titleController.text.trim(),
+      number: numberController.text.trim(),
+    );
+  }
+}
+
 class _SheetPaper extends StatefulWidget {
   const _SheetPaper({
     required this.sheet,
@@ -157,6 +433,8 @@ class _SheetPaper extends StatefulWidget {
     required this.fallbackScene,
     required this.resolvedScenes,
     required this.onPlaceView,
+    required this.onAddView,
+    required this.onEditSheet,
   });
 
   final ProjectSheet sheet;
@@ -164,6 +442,8 @@ class _SheetPaper extends StatefulWidget {
   final RenderScene fallbackScene;
   final Map<String, RenderScene> resolvedScenes;
   final SheetViewDropCallback onPlaceView;
+  final VoidCallback onAddView;
+  final VoidCallback onEditSheet;
 
   @override
   State<_SheetPaper> createState() => _SheetPaperState();
@@ -230,11 +510,17 @@ class _SheetPaperState extends State<_SheetPaper> {
                   ),
                   if (widget.sheet.placements.isEmpty)
                     Center(
-                      child: _EmptySheetHint(active: _dragHover),
+                      child: _EmptySheetHint(
+                        active: _dragHover,
+                        onAddView: widget.onAddView,
+                      ),
                     ),
                   for (final placement in widget.sheet.placements)
                     _buildPlacement(placement, paperSize),
-                  _SheetTitleBlock(sheet: widget.sheet),
+                  _SheetTitleBlock(
+                    sheet: widget.sheet,
+                    onTap: widget.onEditSheet,
+                  ),
                 ],
               ),
             );
@@ -269,15 +555,21 @@ class _SheetPaperState extends State<_SheetPaper> {
           delta.dy / paperSize.height,
         ),
         onRemove: () => widget.controller.removePlacement(placement.id),
+        onPreset: (preset) =>
+            widget.controller.applyPlacementPreset(placement.id, preset),
       ),
     );
   }
 }
 
 class _EmptySheetHint extends StatelessWidget {
-  const _EmptySheetHint({required this.active});
+  const _EmptySheetHint({
+    required this.active,
+    this.onAddView,
+  });
 
   final bool active;
+  final VoidCallback? onAddView;
 
   @override
   Widget build(BuildContext context) {
@@ -302,10 +594,18 @@ class _EmptySheetHint extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Long-press a Floor Plan, Elevation, Section, or 3D View\nin the Project Browser and drag it here.',
+            'Long-press a Floor Plan or Section in the browser\nand drag it onto this sheet.',
             textAlign: TextAlign.center,
             style: TextStyle(color: color, fontSize: 11),
           ),
+          if (onAddView != null) ...<Widget>[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: onAddView,
+              icon: const Icon(Icons.add_to_photos_outlined, size: 18),
+              label: const Text('View tanlash va qo\'shish'),
+            ),
+          ],
         ],
       ),
     );
@@ -319,6 +619,7 @@ class _PlacedSheetViewport extends StatelessWidget {
     required this.onMove,
     required this.onResize,
     required this.onRemove,
+    required this.onPreset,
   });
 
   final SheetViewportPlacement placement;
@@ -326,17 +627,29 @@ class _PlacedSheetViewport extends StatelessWidget {
   final ValueChanged<Offset> onMove;
   final ValueChanged<Offset> onResize;
   final VoidCallback onRemove;
+  final ValueChanged<SheetViewportLayoutPreset> onPreset;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFF94A3B8), width: 1.2),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 4,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
       child: Stack(
         fit: StackFit.expand,
         clipBehavior: Clip.none,
         children: <Widget>[
+          // Preview area
           Positioned.fill(
-            bottom: 24,
+            bottom: 26,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (details) => onMove(details.delta),
@@ -348,58 +661,148 @@ class _PlacedSheetViewport extends StatelessWidget {
               ),
             ),
           ),
+          // Title / drag bar at bottom
           Positioned(
             left: 0,
-            right: 28,
+            right: 36,
             bottom: 0,
-            height: 24,
+            height: 26,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (details) => onMove(details.delta),
               child: DecoratedBox(
                 decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: Color(0xFF111827))),
+                  color: Color(0xFFF8FAFC),
+                  border: Border(top: BorderSide(color: Color(0xFF94A3B8), width: 1)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    placement.view.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 9),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: <Widget>[
+                      const Icon(Icons.drag_indicator, size: 14, color: Color(0xFF64748B)),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          placement.view.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
+          // Preset layout button at top-left
           Positioned(
-            right: 0,
-            top: -5,
-            child: InkResponse(
-              radius: 14,
-              onTap: onRemove,
-              child: const DecoratedBox(
+            left: 2,
+            top: 2,
+            child: PopupMenuButton<SheetViewportLayoutPreset>(
+              tooltip: 'Format va joylashuv (Preset)',
+              padding: EdgeInsets.zero,
+              icon: Container(
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: Colors.white.withValues(alpha: 0.9),
                   shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
                 ),
-                child: Padding(
-                  padding: EdgeInsets.all(3),
-                  child: Icon(Icons.close, size: 13),
+                child: const Icon(Icons.dashboard_customize_outlined, size: 14, color: Color(0xFF475569)),
+              ),
+              onSelected: onPreset,
+              itemBuilder: (context) => const <PopupMenuEntry<SheetViewportLayoutPreset>>[
+                PopupMenuItem(
+                  value: SheetViewportLayoutPreset.center,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.crop_square_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('Markaz (Standard)'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: SheetViewportLayoutPreset.leftHalf,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.splitscreen_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('Chap yarim'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: SheetViewportLayoutPreset.rightHalf,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.splitscreen_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('O\'ng yarim'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: SheetViewportLayoutPreset.fullSheet,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.fullscreen_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('Butun varaq'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Close / Remove button at top-right (enlarged touch target >= 40dp)
+          Positioned(
+            right: -6,
+            top: -6,
+            width: 40,
+            height: 40,
+            child: Center(
+              child: InkResponse(
+                radius: 18,
+                onTap: onRemove,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
+                    boxShadow: const <BoxShadow>[
+                      BoxShadow(color: Color(0x22000000), blurRadius: 4, offset: Offset(0, 1)),
+                    ],
+                  ),
+                  child: const Icon(Icons.close, size: 15, color: Color(0xFFDC2626)),
                 ),
               ),
             ),
           ),
+          // Resize corner handle at bottom-right (generous 36x36 dp touch target)
           Positioned(
             right: 0,
             bottom: 0,
-            width: 28,
-            height: 28,
+            width: 36,
+            height: 36,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (details) => onResize(details.delta),
-              child: const Icon(Icons.drag_handle, size: 16),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF1F5F9),
+                  border: Border(
+                    top: BorderSide(color: Color(0xFF94A3B8), width: 1),
+                    left: BorderSide(color: Color(0xFF94A3B8), width: 1),
+                  ),
+                ),
+                child: const Center(
+                  child: Icon(Icons.filter_none, size: 14, color: Color(0xFF475569)),
+                ),
+              ),
             ),
           ),
         ],
@@ -471,9 +874,13 @@ class _SheetViewPreview extends StatelessWidget {
 }
 
 class _SheetTitleBlock extends StatelessWidget {
-  const _SheetTitleBlock({required this.sheet});
+  const _SheetTitleBlock({
+    required this.sheet,
+    this.onTap,
+  });
 
   final ProjectSheet sheet;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -482,69 +889,86 @@ class _SheetTitleBlock extends StatelessWidget {
       right: 8,
       bottom: 8,
       height: 52,
-      child: IgnorePointer(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.fromBorderSide(
-                    BorderSide(color: Color(0xFF111827)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Expanded(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.fromBorderSide(
+                  BorderSide(color: Color(0xFF111827)),
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(6),
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Text(
+                    'ARVELA · PROJECT DOCUMENTATION',
+                    style: TextStyle(fontSize: 8, letterSpacing: 0.5),
                   ),
                 ),
-                child: Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Align(
-                    alignment: Alignment.bottomLeft,
-                    child: Text(
-                      'ARVELA · PROJECT DOCUMENTATION',
-                      style: TextStyle(fontSize: 8, letterSpacing: 0.5),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 170,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTap,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: Color(0xFF111827)),
+                      right: BorderSide(color: Color(0xFF111827)),
+                      bottom: BorderSide(color: Color(0xFF111827)),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                sheet.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Text(
+                                'Tahrirlash',
+                                style: TextStyle(
+                                  fontSize: 7,
+                                  color: Color(0xFF2563EB),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          sheet.number,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
-            SizedBox(
-              width: 170,
-              child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: Color(0xFF111827)),
-                    right: BorderSide(color: Color(0xFF111827)),
-                    bottom: BorderSide(color: Color(0xFF111827)),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          sheet.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        sheet.number,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

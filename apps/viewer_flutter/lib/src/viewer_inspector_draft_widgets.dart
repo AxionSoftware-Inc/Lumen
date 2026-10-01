@@ -207,6 +207,8 @@ class _DraftEditorCard extends StatefulWidget {
     required this.onStairRailingChanged,
     required this.onStairBaseLevelChanged,
     required this.onStairTopLevelChanged,
+    this.stairFlipTurnDirection = false,
+    this.onStairFlipTurnDirectionChanged,
     required this.onConfirm,
     required this.onCancel,
     required this.onResetMode,
@@ -229,6 +231,8 @@ class _DraftEditorCard extends StatefulWidget {
   final double draftStairLandingDepthMeters;
   final int stairLayoutKind;
   final bool stairRailingEnabled;
+  final bool stairFlipTurnDirection;
+  final ValueChanged<bool>? onStairFlipTurnDirectionChanged;
   final List<RenderSceneLevel> stairLevels;
   final int? stairBaseLevelId;
   final int? stairTopLevelId;
@@ -500,6 +504,33 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                       widget.onStairLandingDepthChanged(parsed);
                     }
                   },
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: <Widget>[
+                    const Text('Burilish:', style: TextStyle(fontSize: 12)),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('↰ Chapga'),
+                      selected: !widget.stairFlipTurnDirection,
+                      onSelected: widget.onStairFlipTurnDirectionChanged == null
+                          ? null
+                          : (_) => widget.onStairFlipTurnDirectionChanged!(false),
+                    ),
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: const Text('↱ O\'ngga'),
+                      selected: widget.stairFlipTurnDirection,
+                      onSelected: widget.onStairFlipTurnDirectionChanged == null
+                          ? null
+                          : (_) => widget.onStairFlipTurnDirectionChanged!(true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Planshetda 2 nuqta (boshlanish va 1-parvoz) qo\'yib, ✓ bosish orqali to\'liq zinapoyani avtomatik hosil qilish mumkin.',
+                  style: TextStyle(fontSize: 10, color: Color(0xFF64748B)),
                 ),
                 SwitchListTile.adaptive(
                   dense: true,

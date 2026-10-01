@@ -38,6 +38,11 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
     );
     if (_stairTool.hasCompleteLayout) {
       await _commitStairDraft();
+    } else if (_stairTool.canAutoGenerateLayout) {
+      final remaining =
+          _stairTool.requiredPointCount - _stairTool.pathPoints.length;
+      _updateViewportState(() => _editStatusMessage =
+          '1-parvoz belgilandi! Tugatish uchun (✓) bosing yoki yana $remaining nuqta qo\'ying.');
     } else {
       final remaining =
           _stairTool.requiredPointCount - _stairTool.pathPoints.length;
@@ -47,6 +52,11 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
   }
 
   Future<void> _commitStairDraft() async {
+    if (_stairTool.layoutKind != 0 &&
+        !_stairTool.hasCompleteLayout &&
+        _stairTool.canAutoGenerateLayout) {
+      _stairTool.applyGuidedLayout();
+    }
     final scene = _scene;
     final start = _stairTool.start;
     final end = _stairTool.end;

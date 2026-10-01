@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
@@ -14,6 +16,8 @@ class StairToolController extends ChangeNotifier {
   double _landingDepthMeters = 1.0;
   int _layoutKind = 0;
   bool _railingEnabled = false;
+  bool _flipTurnDirection = false;
+  double _secondFlightLengthMeters = 2.4;
   int? _baseLevelId;
   int? _topLevelId;
 
@@ -26,6 +30,8 @@ class StairToolController extends ChangeNotifier {
   double get landingDepthMeters => _landingDepthMeters;
   int get layoutKind => _layoutKind;
   bool get railingEnabled => _railingEnabled;
+  bool get flipTurnDirection => _flipTurnDirection;
+  double get secondFlightLengthMeters => _secondFlightLengthMeters;
   int? get baseLevelId => _baseLevelId;
   int? get topLevelId => _topLevelId;
   bool get hasStart => _points.isNotEmpty;
@@ -37,6 +43,7 @@ class StairToolController extends ChangeNotifier {
           ? 3
           : 4;
   bool get hasCompleteLayout => _points.length >= requiredPointCount;
+  bool get canAutoGenerateLayout => _layoutKind != 0 && _points.length >= 2;
 
   void begin(RenderScenePoint point) {
     _points
@@ -57,9 +64,33 @@ class StairToolController extends ChangeNotifier {
       begin(point);
       return;
     }
-    if (_points.last.distanceTo(point) < 0.08) return;
-    _points.add(point);
-    _previewEnd = point;
+    var adjustedPoint = point;
+    if (_layoutKind == 1 && _points.length == 2) {
+      final p0 = _points[0];
+      final p1 = _points[1];
+      final dx = p1.x - p0.x;
+      final dy = p1.y - p0.y;
+      final len = math.sqrt(dx * dx + dy * dy);
+      if (len > 1e-4) {
+        final nx = -dy / len;
+        final ny = dx / len;
+        final vx = point.x - p1.x;
+        final vy = point.y - p1.y;
+        final dotNormal = vx * nx + vy * ny;
+        final dist = dotNormal.abs();
+        if (dist >= 0.8) {
+          final sign = dotNormal >= 0 ? 1.0 : -1.0;
+          adjustedPoint = RenderScenePoint(
+            x: p1.x + nx * sign * dist,
+            y: p1.y + ny * sign * dist,
+            z: point.z,
+          );
+        }
+      }
+    }
+    if (_points.last.distanceTo(adjustedPoint) < 0.08) return;
+    _points.add(adjustedPoint);
+    _previewEnd = adjustedPoint;
     notifyListeners();
   }
 
@@ -102,6 +133,86 @@ class StairToolController extends ChangeNotifier {
     if (_railingEnabled == value) return;
     _railingEnabled = value;
     notifyListeners();
+  }
+
+  void setFlipTurnDirection(bool value) {
+    if (_flipTurnDirection == value) return;
+    _flipTurnDirection = value;
+    notifyListeners();
+  }
+
+  void toggleFlipTurnDirection() {
+    _flipTurnDirection = !_flipTurnDirection;
+    notifyListeners();
+  }
+
+  void setSecondFlightLength(double value) {
+    if (!value.isFinite ||
+        value < 0.8 ||
+        value > 10.0 ||
+        (value - _secondFlightLengthMeters).abs() < 1e-9) {
+      return;
+    }
+    _secondFlightLengthMeters = value;
+    notifyListeners();
+  }
+
+  List<RenderScenePoint> computeGuidedLayoutPoints() {
+    if (_points.isEmpty) return const <RenderScenePoint>[];
+    if (_layoutKind == 0 || _points.length < 2) {
+      return List<RenderScenePoint>.unmodifiable(_points);
+    }
+    final p0 = _points[0];
+    final p1 = _points[1];
+    final dx = p1.x - p0.x;
+    final dy = p1.y - p0.y;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 1e-4) return List<RenderScenePoint>.unmodifiable(_points);
+
+    final ux = dx / len;
+    final uy = dy / len;
+    final turnSign = _flipTurnDirection ? -1.0 : 1.0;
+    // Perpendicular normal: left (-uy, ux), right (uy, -ux)
+    final nx = -uy * turnSign;
+    final ny = ux * turnSign;
+
+    if (_layoutKind == 1) {
+      // L-shape: flight 1 (p0 -> p1), then perpendicular flight 2 (p1 -> p2)
+      final flight2Len = _secondFlightLengthMeters;
+      final p2 = RenderScenePoint(
+        x: p1.x + nx * flight2Len,
+        y: p1.y + ny * flight2Len,
+        z: p1.z,
+      );
+      return <RenderScenePoint>[p0, p1, p2];
+    } else if (_layoutKind == 2) {
+      // U-shape: switchback flight 1 (p0 -> p1), landing (p1 -> p2), return flight 2 (p2 -> p3)
+      final lateralSpacing = _widthMeters + math.max(_landingDepthMeters * 0.4, 0.4);
+      final p2 = RenderScenePoint(
+        x: p1.x + nx * lateralSpacing,
+        y: p1.y + ny * lateralSpacing,
+        z: p1.z,
+      );
+      final returnLen = _secondFlightLengthMeters;
+      final p3 = RenderScenePoint(
+        x: p2.x - ux * returnLen,
+        y: p2.y - uy * returnLen,
+        z: p2.z,
+      );
+      return <RenderScenePoint>[p0, p1, p2, p3];
+    }
+    return List<RenderScenePoint>.unmodifiable(_points);
+  }
+
+  void applyGuidedLayout() {
+    final guided = computeGuidedLayoutPoints();
+    if (guided.length >= requiredPointCount) {
+      _points
+        ..clear()
+        ..addAll(guided);
+      _previewEnd = _points.last;
+      notifyListeners();
+    }
   }
 
   void setBaseLevelId(int? value) {

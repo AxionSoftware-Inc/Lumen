@@ -433,7 +433,7 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
         }
         return SurfaceAuthoringGeometry.isUsableRectangle(start, end);
       case RenderSceneInteractionMode.addStair:
-        return _stairTool.hasCompleteLayout;
+        return _stairTool.hasCompleteLayout || _stairTool.canAutoGenerateLayout;
     }
   }
 

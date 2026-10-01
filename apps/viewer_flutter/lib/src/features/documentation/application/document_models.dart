@@ -173,11 +173,12 @@ class ProjectSheet {
 
   ProjectSheet copyWith({
     String? title,
+    String? number,
     List<SheetViewportPlacement>? placements,
   }) {
     return ProjectSheet(
       id: id,
-      number: number,
+      number: number ?? this.number,
       title: title ?? this.title,
       placements: placements ?? this.placements,
     );
