@@ -379,11 +379,14 @@ enum AuthoringToolDockSide { left, right }
 
 enum AnnotationWorkspaceTool {
   select,
-  text,
   dimension,
+  leaderNote,
+  spotElevation,
   tag,
+  revisionCloud,
+  text,
   detailLine,
-  symbol
+  symbol,
 }
 
 abstract final class WorkspaceToolSelection {
@@ -969,22 +972,40 @@ const List<_AnnotationTool> _annotationTools = <_AnnotationTool>[
     'Select and edit a persistent annotation in this view',
   ),
   _AnnotationTool(
-    AnnotationWorkspaceTool.text,
-    _BimGlyphKind.textNote,
-    'Text',
-    'Place a view-scoped text note',
-  ),
-  _AnnotationTool(
     AnnotationWorkspaceTool.dimension,
     _BimGlyphKind.dimension,
     'Dim',
     'Create a persistent linear/aligned dimension',
   ),
   _AnnotationTool(
+    AnnotationWorkspaceTool.leaderNote,
+    _BimGlyphKind.leaderNote,
+    'Leader',
+    'Place a callout text note with pointer arrow',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.spotElevation,
+    _BimGlyphKind.spotElevation,
+    'Elevation',
+    'Place an architectural spot elevation benchmark',
+  ),
+  _AnnotationTool(
     AnnotationWorkspaceTool.tag,
     _BimGlyphKind.tag,
     'Tag',
     'Tag a BIM element without copying its data',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.revisionCloud,
+    _BimGlyphKind.revisionCloud,
+    'Cloud',
+    'Draw a scalloped revision cloud markup',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.text,
+    _BimGlyphKind.textNote,
+    'Text',
+    'Place a view-scoped text note',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.detailLine,
@@ -996,7 +1017,7 @@ const List<_AnnotationTool> _annotationTools = <_AnnotationTool>[
     AnnotationWorkspaceTool.symbol,
     _BimGlyphKind.symbol,
     'Symbol',
-    'Place a shared annotation/detail symbol',
+    'Place North arrow, datum or callout symbols',
   ),
 ];
 
@@ -1027,6 +1048,9 @@ enum _BimGlyphKind {
   tag,
   detailLine,
   symbol,
+  leaderNote,
+  spotElevation,
+  revisionCloud,
   view2d,
   view3d,
   displayShaded,
@@ -1334,6 +1358,53 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawCircle(center, radius, stroke);
         canvas.drawLine(pt(0.12, 0.50), pt(0.88, 0.50), stroke);
         canvas.drawLine(pt(0.50, 0.12), pt(0.50, 0.88), stroke);
+
+      case _BimGlyphKind.leaderNote:
+        // Leader line with pointer arrow and text shoulder
+        canvas.drawLine(pt(0.16, 0.80), pt(0.48, 0.44), stroke);
+        canvas.drawLine(pt(0.48, 0.44), pt(0.86, 0.44), stroke);
+        final leaderArrow = Path()
+          ..moveTo(w * 0.16, h * 0.80)
+          ..lineTo(w * 0.28, h * 0.74)
+          ..lineTo(w * 0.22, h * 0.68)
+          ..close();
+        canvas.drawPath(leaderArrow, fill);
+        canvas.drawLine(pt(0.52, 0.28), pt(0.82, 0.28), thinStroke);
+        canvas.drawLine(pt(0.52, 0.36), pt(0.74, 0.36), thinStroke);
+
+      case _BimGlyphKind.spotElevation:
+        // Spot elevation benchmark marker
+        final tri = Path()
+          ..moveTo(w * 0.38, h * 0.72)
+          ..lineTo(w * 0.22, h * 0.42)
+          ..lineTo(w * 0.54, h * 0.42)
+          ..close();
+        canvas.drawPath(tri, stroke);
+        final triRight = Path()
+          ..moveTo(w * 0.38, h * 0.72)
+          ..lineTo(w * 0.38, h * 0.42)
+          ..lineTo(w * 0.54, h * 0.42)
+          ..close();
+        canvas.drawPath(triRight, fill);
+        canvas.drawLine(pt(0.14, 0.72), pt(0.62, 0.72), stroke);
+        canvas.drawLine(pt(0.38, 0.42), pt(0.86, 0.42), stroke);
+        canvas.drawLine(pt(0.66, 0.26), pt(0.78, 0.26), thinStroke);
+        canvas.drawLine(pt(0.72, 0.20), pt(0.72, 0.32), thinStroke);
+
+      case _BimGlyphKind.revisionCloud:
+        // Scalloped revision cloud loop
+        final cloud = Path();
+        cloud.moveTo(w * 0.22, h * 0.45);
+        cloud.arcToPoint(pt(0.38, 0.24), radius: Radius.circular(w * 0.16));
+        cloud.arcToPoint(pt(0.64, 0.24), radius: Radius.circular(w * 0.16));
+        cloud.arcToPoint(pt(0.82, 0.44), radius: Radius.circular(w * 0.18));
+        cloud.arcToPoint(pt(0.76, 0.72), radius: Radius.circular(w * 0.18));
+        cloud.arcToPoint(pt(0.48, 0.78), radius: Radius.circular(w * 0.18));
+        cloud.arcToPoint(pt(0.24, 0.72), radius: Radius.circular(w * 0.18));
+        cloud.arcToPoint(pt(0.22, 0.45), radius: Radius.circular(w * 0.16));
+        cloud.close();
+        canvas.drawPath(cloud, softFill);
+        canvas.drawPath(cloud, stroke);
 
       case _BimGlyphKind.view2d:
         // 2D floor plan blueprint layout.

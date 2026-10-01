@@ -115,17 +115,53 @@ void main() {
         y: 3,
         z: 0,
         assetKey: 'builtin:north-arrow',
+      )
+      ..addLeaderNote(
+        viewId: 7,
+        levelId: 3,
+        startX: 1,
+        startY: 1,
+        startZ: 0,
+        elbowX: 2,
+        elbowY: 2,
+        elbowZ: 0,
+        endX: 3,
+        endY: 2,
+        endZ: 0,
+        text: 'Insulation detail',
+      )
+      ..addSpotElevation(
+        viewId: 7,
+        levelId: 3,
+        x: 4,
+        y: 4,
+        z: 3.5,
+        elevationMeters: 3.5,
+      )
+      ..addRevisionCloud(
+        viewId: 7,
+        levelId: 3,
+        minX: 0,
+        minY: 0,
+        minZ: 0,
+        maxX: 5,
+        maxY: 5,
+        maxZ: 0,
+        comment: 'REV 2',
       );
 
     final encoded = AnnotationStoreCodec.encode(controller.store);
     final decoded = AnnotationStoreCodec.decode(encoded);
 
-    expect(decoded.length, 5);
-    expect(decoded.queryView(7), hasLength(5));
+    expect(decoded.length, 8);
+    expect(decoded.queryView(7), hasLength(8));
     expect(decoded.text.annotationIndices, hasLength(1));
     expect(decoded.dimensions.annotationIndices, hasLength(1));
     expect(decoded.tags.annotationIndices, hasLength(1));
     expect(decoded.detailLines.annotationIndices, hasLength(1));
     expect(decoded.symbols.annotationIndices, hasLength(1));
+    expect(decoded.leaderNotes.annotationIndices, hasLength(1));
+    expect(decoded.spotElevations.annotationIndices, hasLength(1));
+    expect(decoded.revisionClouds.annotationIndices, hasLength(1));
   });
 }

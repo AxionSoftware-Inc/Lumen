@@ -5,62 +5,88 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
     final controller = _annotationTextController!;
     final focusNode = _annotationTextFocusNode!;
     final theme = Theme.of(context);
-    return Positioned.fill(
-      child: Material(
-        color: Colors.black.withValues(alpha: 0.42),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Card(
-                  elevation: 8,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: 24,
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Card(
+              elevation: 12,
+              shadowColor: Colors.black45,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color:
+                      theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
                       children: <Widget>[
-                        Text(
-                          _annotationTextTitle,
-                          style: theme.textTheme.headlineSmall,
+                        Icon(
+                          Icons.edit_note,
+                          color: theme.colorScheme.primary,
+                          size: 24,
                         ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: controller,
-                          focusNode: focusNode,
-                          autofocus: true,
-                          minLines: 1,
-                          maxLines: 3,
-                          textInputAction: TextInputAction.done,
-                          decoration: InputDecoration(
-                            labelText: _annotationTextHint,
-                            border: const OutlineInputBorder(),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _annotationTextTitle,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                          onSubmitted: (_) =>
-                              _finishAnnotationTextEditor(controller.text),
                         ),
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: <Widget>[
-                            TextButton(
-                              onPressed: _cancelAnnotationTextEditor,
-                              child: const Text('Cancel'),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton(
-                              onPressed: () => _finishAnnotationTextEditor(
-                                controller.text,
-                              ),
-                              child: Text(_annotationTextActionLabel),
-                            ),
-                          ],
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 20),
+                          tooltip: 'Cancel',
+                          onPressed: _cancelAnnotationTextEditor,
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      autofocus: true,
+                      minLines: 1,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: _annotationTextHint,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) =>
+                          _finishAnnotationTextEditor(controller.text),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: <Widget>[
+                        TextButton(
+                          onPressed: _cancelAnnotationTextEditor,
+                          child: const Text('Cancel'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: () => _finishAnnotationTextEditor(
+                            controller.text,
+                          ),
+                          child: Text(_annotationTextActionLabel),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -342,7 +368,7 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
       controller: widget.controller,
       canvasSize: size,
       screenPoint: screenPoint,
-      tolerancePixels: 24,
+      tolerancePixels: 32,
     );
   }
 
@@ -354,10 +380,17 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
     _clearAnnotationInteractionPreview();
     final tool = WorkspaceToolSelection.annotationTool;
     if (tool == AnnotationWorkspaceTool.dimension ||
-        tool == AnnotationWorkspaceTool.detailLine) {
-      final kind = tool == AnnotationWorkspaceTool.dimension
-          ? AnnotationDraftKind.dimension
-          : AnnotationDraftKind.detailLine;
+        tool == AnnotationWorkspaceTool.detailLine ||
+        tool == AnnotationWorkspaceTool.leaderNote ||
+        tool == AnnotationWorkspaceTool.revisionCloud) {
+      final kind = switch (tool) {
+        AnnotationWorkspaceTool.dimension => AnnotationDraftKind.dimension,
+        AnnotationWorkspaceTool.detailLine => AnnotationDraftKind.detailLine,
+        AnnotationWorkspaceTool.leaderNote => AnnotationDraftKind.leaderNote,
+        AnnotationWorkspaceTool.revisionCloud =>
+          AnnotationDraftKind.revisionCloud,
+        _ => AnnotationDraftKind.detailLine,
+      };
       final existing = AnnotationWorkspaceRuntime.draftStart;
       final start = details.gestureStartPosition ?? details.screenPosition;
       final snap = _resolveAnnotationSnap(
@@ -478,7 +511,7 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
             referenceBId: snap?.elementId,
           );
           _showAnnotationMessage('Dimension placed and aligned.');
-        } else {
+        } else if (draft.kind == AnnotationDraftKind.detailLine) {
           AnnotationWorkspaceRuntime.document.addDetailLine(
             viewId: AnnotationWorkspaceRuntime.activeViewId,
             levelId: levelId,
@@ -490,6 +523,18 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
             endZ: point.z,
           );
           _showAnnotationMessage('Detail line placed and aligned.');
+        } else if (draft.kind == AnnotationDraftKind.leaderNote) {
+          unawaited(_finishLeaderNoteDrag(
+            draft: draft,
+            point: point,
+            levelId: levelId,
+          ));
+        } else if (draft.kind == AnnotationDraftKind.revisionCloud) {
+          unawaited(_finishRevisionCloudDrag(
+            draft: draft,
+            point: point,
+            levelId: levelId,
+          ));
         }
       }
       _clearAnnotationInteractionPreview();
@@ -523,6 +568,59 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
     }
     _clearAnnotationInteractionPreview();
     _rebuildViewport();
+  }
+
+  Future<void> _finishLeaderNoteDrag({
+    required AnnotationDraftPoint draft,
+    required RenderScenePoint point,
+    required int levelId,
+  }) async {
+    final noteText = await _promptText(
+      title: 'Leader note',
+      hint: 'Enter note text',
+    );
+    if (!mounted || noteText == null || noteText.isEmpty) return;
+    AnnotationWorkspaceRuntime.document.addLeaderNote(
+      viewId: AnnotationWorkspaceRuntime.activeViewId,
+      levelId: levelId,
+      startX: draft.point.x,
+      startY: draft.point.y,
+      startZ: draft.point.z,
+      elbowX: (draft.point.x + point.x) * 0.5,
+      elbowY: point.y,
+      elbowZ: point.z,
+      endX: point.x,
+      endY: point.y,
+      endZ: point.z,
+      text: noteText,
+      targetElementId: draft.referenceElementId,
+    );
+    _showAnnotationMessage('Leader note placed.');
+  }
+
+  Future<void> _finishRevisionCloudDrag({
+    required AnnotationDraftPoint draft,
+    required RenderScenePoint point,
+    required int levelId,
+  }) async {
+    final comment = await _promptText(
+      title: 'Revision Cloud',
+      hint: 'Revision comment (e.g. REV 1)',
+      initialValue: 'REV 1',
+    );
+    if (!mounted || comment == null || comment.isEmpty) return;
+    AnnotationWorkspaceRuntime.document.addRevisionCloud(
+      viewId: AnnotationWorkspaceRuntime.activeViewId,
+      levelId: levelId,
+      minX: math.min(draft.point.x, point.x),
+      minY: math.min(draft.point.y, point.y),
+      minZ: math.min(draft.point.z, point.z),
+      maxX: math.max(draft.point.x, point.x),
+      maxY: math.max(draft.point.y, point.y),
+      maxZ: math.max(draft.point.z, point.z),
+      comment: comment,
+    );
+    _showAnnotationMessage('Revision cloud placed.');
   }
 
   void _routeSceneTap(RenderSceneTapDetails details) {
@@ -619,9 +717,11 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
     final pickedId = details.pickedObject?.elementId;
 
     // Single-tap tools do not own a two-point draft. Clear any unfinished
-    // Dimension/Detail Line command before placing one of these annotations.
+    // multi-tap command before placing one of these annotations.
     if (tool != AnnotationWorkspaceTool.dimension &&
         tool != AnnotationWorkspaceTool.detailLine &&
+        tool != AnnotationWorkspaceTool.leaderNote &&
+        tool != AnnotationWorkspaceTool.revisionCloud &&
         AnnotationWorkspaceRuntime.draftStart != null) {
       AnnotationWorkspaceRuntime.cancelDraft();
     }
@@ -681,6 +781,66 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
         );
         _clearAnnotationInteractionPreview();
         _showAnnotationMessage('Dimension placed.');
+      case AnnotationWorkspaceTool.leaderNote:
+        final start = AnnotationWorkspaceRuntime.draftStart;
+        if (start == null || start.kind != AnnotationDraftKind.leaderNote) {
+          AnnotationWorkspaceRuntime.draftStart = AnnotationDraftPoint(
+            kind: AnnotationDraftKind.leaderNote,
+            point: point,
+            referenceElementId: pickedId,
+          );
+          _annotationDraftStartScreen =
+              snap?.screenPoint ?? details.screenPosition;
+          _annotationDraftEndScreen = _annotationDraftStartScreen;
+          _annotationSnapPreview = snap;
+          _rebuildViewport();
+          _showAnnotationMessage('Leader arrow set. Tap note text location.');
+          return;
+        }
+        AnnotationWorkspaceRuntime.cancelDraft();
+        final elbowX = (start.point.x + point.x) * 0.5;
+        final elbowY = point.y;
+        final elbowZ = point.z;
+        final noteText = await _promptText(
+          title: 'Leader note',
+          hint: 'Enter note text',
+        );
+        if (!mounted || noteText == null || noteText.isEmpty) {
+          _clearAnnotationInteractionPreview();
+          return;
+        }
+        AnnotationWorkspaceRuntime.document.addLeaderNote(
+          viewId: viewId,
+          levelId: levelId,
+          startX: start.point.x,
+          startY: start.point.y,
+          startZ: start.point.z,
+          elbowX: elbowX,
+          elbowY: elbowY,
+          elbowZ: elbowZ,
+          endX: point.x,
+          endY: point.y,
+          endZ: point.z,
+          text: noteText,
+          targetElementId: start.referenceElementId ?? pickedId,
+        );
+        _clearAnnotationInteractionPreview();
+        _showAnnotationMessage('Leader note placed.');
+      case AnnotationWorkspaceTool.spotElevation:
+        AnnotationWorkspaceRuntime.document.addSpotElevation(
+          viewId: viewId,
+          levelId: levelId,
+          x: point.x,
+          y: point.y,
+          z: point.z,
+          elevationMeters: point.z,
+          prefix: 'EL. ',
+          leaderEndX: point.x + 0.35,
+          leaderEndY: point.y + 0.35,
+          leaderEndZ: point.z,
+        );
+        _clearAnnotationInteractionPreview();
+        _showAnnotationMessage('Spot elevation placed.');
       case AnnotationWorkspaceTool.tag:
         final object = details.pickedObject;
         final elementId = object?.elementId;
@@ -711,6 +871,52 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
         );
         _showAnnotationMessage('Tag placed.');
         _clearAnnotationInteractionPreview();
+      case AnnotationWorkspaceTool.revisionCloud:
+        final start = AnnotationWorkspaceRuntime.draftStart;
+        if (start == null || start.kind != AnnotationDraftKind.revisionCloud) {
+          AnnotationWorkspaceRuntime.draftStart = AnnotationDraftPoint(
+            kind: AnnotationDraftKind.revisionCloud,
+            point: point,
+            referenceElementId: pickedId,
+          );
+          _annotationDraftStartScreen =
+              snap?.screenPoint ?? details.screenPosition;
+          _annotationDraftEndScreen = _annotationDraftStartScreen;
+          _annotationSnapPreview = snap;
+          _rebuildViewport();
+          _showAnnotationMessage(
+              'Revision cloud corner 1 set. Tap opposite corner.');
+          return;
+        }
+        AnnotationWorkspaceRuntime.cancelDraft();
+        final revComment = await _promptText(
+          title: 'Revision Cloud',
+          hint: 'Revision comment (e.g. REV 1)',
+          initialValue: 'REV 1',
+        );
+        if (!mounted || revComment == null || revComment.isEmpty) {
+          _clearAnnotationInteractionPreview();
+          return;
+        }
+        final minX = math.min(start.point.x, point.x);
+        final maxX = math.max(start.point.x, point.x);
+        final minY = math.min(start.point.y, point.y);
+        final maxY = math.max(start.point.y, point.y);
+        final minZ = math.min(start.point.z, point.z);
+        final maxZ = math.max(start.point.z, point.z);
+        AnnotationWorkspaceRuntime.document.addRevisionCloud(
+          viewId: viewId,
+          levelId: levelId,
+          minX: minX,
+          minY: minY,
+          minZ: minZ,
+          maxX: maxX,
+          maxY: maxY,
+          maxZ: maxZ,
+          comment: revComment,
+        );
+        _clearAnnotationInteractionPreview();
+        _showAnnotationMessage('Revision cloud placed.');
       case AnnotationWorkspaceTool.detailLine:
         final start = AnnotationWorkspaceRuntime.draftStart;
         if (start == null || start.kind != AnnotationDraftKind.detailLine) {
@@ -791,6 +997,24 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
         return row == null
             ? null
             : store.strings[store.tags.labelStringIds[row]];
+      case AnnotationKind.leaderNote:
+        final row = _rowForAnnotation(
+            store.leaderNotes.annotationIndices, annotationIndex);
+        return row == null
+            ? null
+            : store.strings[store.leaderNotes.stringIds[row]];
+      case AnnotationKind.spotElevation:
+        final row = _rowForAnnotation(
+            store.spotElevations.annotationIndices, annotationIndex);
+        return row == null
+            ? null
+            : store.strings[store.spotElevations.prefixStringIds[row]];
+      case AnnotationKind.revisionCloud:
+        final row = _rowForAnnotation(
+            store.revisionClouds.annotationIndices, annotationIndex);
+        return row == null
+            ? null
+            : store.strings[store.revisionClouds.commentStringIds[row]];
       case AnnotationKind.linearDimension:
       case AnnotationKind.detailLine:
       case AnnotationKind.symbol:
@@ -814,6 +1038,15 @@ extension _RenderSceneViewportAnnotationHost on _RenderSceneViewportState {
     final changed = AnnotationWorkspaceRuntime.document
         .replaceAnnotationLabel(selectedId, value);
     if (changed) _showAnnotationMessage('Annotation updated.');
+  }
+
+  void _duplicateSelectedAnnotation() {
+    final selectedId = AnnotationWorkspaceRuntime.selectedAnnotationId.value;
+    if (selectedId == null) return;
+    final duplicated =
+        AnnotationWorkspaceRuntime.document.duplicateAnnotation(selectedId);
+    if (!duplicated) return;
+    _showAnnotationMessage('Annotation duplicated.');
   }
 
   void _toggleSelectedMove() {

@@ -211,9 +211,128 @@ final class AnnotationDocumentController extends ApplicationChangeNotifier {
     return id;
   }
 
+  int addLeaderNote({
+    required int viewId,
+    required int levelId,
+    required double startX,
+    required double startY,
+    required double startZ,
+    required double elbowX,
+    required double elbowY,
+    required double elbowZ,
+    required double endX,
+    required double endY,
+    required double endZ,
+    required String text,
+    int? targetElementId,
+    AnnotationStyle style = const AnnotationStyle(name: 'Default Leader Note'),
+  }) {
+    _beginMutation();
+    final id = _builder.addLeaderNote(
+      viewId: viewId,
+      levelId: levelId,
+      startX: startX,
+      startY: startY,
+      startZ: startZ,
+      elbowX: elbowX,
+      elbowY: elbowY,
+      elbowZ: elbowZ,
+      endX: endX,
+      endY: endY,
+      endZ: endZ,
+      text: text,
+      targetElementId: targetElementId,
+      style: style,
+    );
+    _publish();
+    return id;
+  }
+
+  int addSpotElevation({
+    required int viewId,
+    required int levelId,
+    required double x,
+    required double y,
+    required double z,
+    required double elevationMeters,
+    String prefix = 'EL. ',
+    double? leaderEndX,
+    double? leaderEndY,
+    double? leaderEndZ,
+    AnnotationStyle style = const AnnotationStyle(name: 'Default Spot Elevation'),
+  }) {
+    _beginMutation();
+    final id = _builder.addSpotElevation(
+      viewId: viewId,
+      levelId: levelId,
+      x: x,
+      y: y,
+      z: z,
+      elevationMeters: elevationMeters,
+      prefix: prefix,
+      leaderEndX: leaderEndX,
+      leaderEndY: leaderEndY,
+      leaderEndZ: leaderEndZ,
+      style: style,
+    );
+    _publish();
+    return id;
+  }
+
+  int addRevisionCloud({
+    required int viewId,
+    required int levelId,
+    required double minX,
+    required double minY,
+    required double minZ,
+    required double maxX,
+    required double maxY,
+    required double maxZ,
+    double arcRadius = 0.25,
+    String comment = 'REV 1',
+    AnnotationStyle style = const AnnotationStyle(
+      name: 'Default Revision Cloud',
+      lineWeight: 2,
+    ),
+  }) {
+    _beginMutation();
+    final id = _builder.addRevisionCloud(
+      viewId: viewId,
+      levelId: levelId,
+      minX: minX,
+      minY: minY,
+      minZ: minZ,
+      maxX: maxX,
+      maxY: maxY,
+      maxZ: maxZ,
+      arcRadius: arcRadius,
+      comment: comment,
+      style: style,
+    );
+    _publish();
+    return id;
+  }
+
   /// Deletes one persistent annotation without touching BIM geometry history.
   bool deleteAnnotation(int annotationId) => _commitPackedRewrite(
         AnnotationStoreEditor.deleteById(_store, annotationId),
+      );
+
+  /// Duplicates one persistent annotation.
+  bool duplicateAnnotation(
+    int annotationId, {
+    double dx = 0.25,
+    double dy = 0.25,
+    double dz = 0.0,
+  }) =>
+      _commitPackedRewrite(
+        AnnotationStoreEditor.duplicateById(
+          _store,
+          annotationId,
+          dx: dx,
+          dy: dy,
+          dz: dz,
+        ),
       );
 
   /// Commits a translation after a drag preview finishes. Pointer-move frames
@@ -298,6 +417,18 @@ final class AnnotationDocumentController extends ApplicationChangeNotifier {
     final symbolRows = <int, int>{};
     for (var row = 0; row < store.symbols.annotationIndices.length; row++) {
       symbolRows[store.symbols.annotationIndices[row]] = row;
+    }
+    final leaderNoteRows = <int, int>{};
+    for (var row = 0; row < store.leaderNotes.annotationIndices.length; row++) {
+      leaderNoteRows[store.leaderNotes.annotationIndices[row]] = row;
+    }
+    final spotElevationRows = <int, int>{};
+    for (var row = 0; row < store.spotElevations.annotationIndices.length; row++) {
+      spotElevationRows[store.spotElevations.annotationIndices[row]] = row;
+    }
+    final revisionCloudRows = <int, int>{};
+    for (var row = 0; row < store.revisionClouds.annotationIndices.length; row++) {
+      revisionCloudRows[store.revisionClouds.annotationIndices[row]] = row;
     }
 
     for (var annotationIndex = 0;
@@ -400,6 +531,67 @@ final class AnnotationDocumentController extends ApplicationChangeNotifier {
             assetKey: store.strings[store.symbols.assetStringIds[row]],
             rotationRadians: store.symbols.rotations[row],
             scale: store.symbols.scales[row],
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.leaderNote:
+          final row = leaderNoteRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          final targetElementId = store.leaderNotes.targetElementIds[row];
+          builder.addLeaderNote(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            startX: store.leaderNotes.startPoints[p],
+            startY: store.leaderNotes.startPoints[p + 1],
+            startZ: store.leaderNotes.startPoints[p + 2],
+            elbowX: store.leaderNotes.elbowPoints[p],
+            elbowY: store.leaderNotes.elbowPoints[p + 1],
+            elbowZ: store.leaderNotes.elbowPoints[p + 2],
+            endX: store.leaderNotes.endPoints[p],
+            endY: store.leaderNotes.endPoints[p + 1],
+            endZ: store.leaderNotes.endPoints[p + 2],
+            text: store.strings[store.leaderNotes.stringIds[row]],
+            targetElementId: targetElementId < 0 ? null : targetElementId,
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.spotElevation:
+          final row = spotElevationRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          builder.addSpotElevation(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            x: common.x,
+            y: common.y,
+            z: common.z,
+            elevationMeters: store.spotElevations.elevationValues[row],
+            prefix: store.strings[store.spotElevations.prefixStringIds[row]],
+            leaderEndX: store.spotElevations.leaderEndPoints[p],
+            leaderEndY: store.spotElevations.leaderEndPoints[p + 1],
+            leaderEndZ: store.spotElevations.leaderEndPoints[p + 2],
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.revisionCloud:
+          final row = revisionCloudRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          builder.addRevisionCloud(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            minX: store.revisionClouds.minPoints[p],
+            minY: store.revisionClouds.minPoints[p + 1],
+            minZ: store.revisionClouds.minPoints[p + 2],
+            maxX: store.revisionClouds.maxPoints[p],
+            maxY: store.revisionClouds.maxPoints[p + 1],
+            maxZ: store.revisionClouds.maxPoints[p + 2],
+            arcRadius: store.revisionClouds.arcRadii[row],
+            comment: store.strings[store.revisionClouds.commentStringIds[row]],
             style: style,
             flags: common.flags,
           );

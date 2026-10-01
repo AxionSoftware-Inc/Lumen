@@ -56,10 +56,27 @@ abstract final class AnnotationStoreEditor {
         replacementStyle: style,
       );
 
+  static AnnotationStore duplicateById(
+    AnnotationStore store,
+    int annotationId, {
+    double dx = 0.25,
+    double dy = 0.25,
+    double dz = 0.0,
+  }) =>
+      _rewrite(
+        store,
+        annotationId: annotationId,
+        duplicateTarget: true,
+        dx: dx,
+        dy: dy,
+        dz: dz,
+      );
+
   static AnnotationStore _rewrite(
     AnnotationStore store, {
     required int annotationId,
     bool deleteTarget = false,
+    bool duplicateTarget = false,
     double dx = 0,
     double dy = 0,
     double dz = 0,
@@ -75,6 +92,9 @@ abstract final class AnnotationStoreEditor {
     final tagRows = _rowMap(store.tags.annotationIndices);
     final detailRows = _rowMap(store.detailLines.annotationIndices);
     final symbolRows = _rowMap(store.symbols.annotationIndices);
+    final leaderNoteRows = _rowMap(store.leaderNotes.annotationIndices);
+    final spotElevationRows = _rowMap(store.spotElevations.annotationIndices);
+    final revisionCloudRows = _rowMap(store.revisionClouds.annotationIndices);
 
     for (var annotationIndex = 0;
         annotationIndex < store.length;
@@ -88,10 +108,13 @@ abstract final class AnnotationStoreEditor {
       }
 
       final anchor = annotationIndex * 3;
-      final translateX = target ? dx : 0.0;
-      final translateY = target ? dy : 0.0;
-      final translateZ = target ? dz : 0.0;
-      if (target && (dx != 0 || dy != 0 || dz != 0)) targetMutated = true;
+      final translateX = target && !duplicateTarget ? dx : 0.0;
+      final translateY = target && !duplicateTarget ? dy : 0.0;
+      final translateZ = target && !duplicateTarget ? dz : 0.0;
+      if (target &&
+          ((dx != 0 || dy != 0 || dz != 0) || duplicateTarget)) {
+        targetMutated = true;
+      }
 
       final currentStyle = store.styles[store.styleIds[annotationIndex]];
       final style = target && replacementStyle != null
@@ -135,6 +158,20 @@ abstract final class AnnotationStoreEditor {
             rotationRadians: store.text.rotations[row],
             flags: common.flags,
           );
+          if (target && duplicateTarget) {
+            builder.addText(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              x: store.anchors[anchor] + dx,
+              y: store.anchors[anchor + 1] + dy,
+              z: store.anchors[anchor + 2] + dz,
+              value: value,
+              style: style,
+              rotationRadians: store.text.rotations[row],
+              flags: common.flags,
+            );
+          }
         case AnnotationKind.linearDimension:
           final row = dimensionRows[annotationIndex];
           if (row == null) continue;
@@ -160,6 +197,27 @@ abstract final class AnnotationStoreEditor {
             style: style,
             flags: common.flags,
           );
+          if (target && duplicateTarget) {
+            builder.addLinearDimension(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              anchorX: store.anchors[anchor] + dx,
+              anchorY: store.anchors[anchor + 1] + dy,
+              anchorZ: store.anchors[anchor + 2] + dz,
+              startX: store.dimensions.startPoints[p] + dx,
+              startY: store.dimensions.startPoints[p + 1] + dy,
+              startZ: store.dimensions.startPoints[p + 2] + dz,
+              endX: store.dimensions.endPoints[p] + dx,
+              endY: store.dimensions.endPoints[p + 1] + dy,
+              endZ: store.dimensions.endPoints[p + 2] + dz,
+              referenceAId: referenceA < 0 ? null : referenceA,
+              referenceBId: referenceB < 0 ? null : referenceB,
+              offsetMeters: store.dimensions.offsets[row],
+              style: style,
+              flags: common.flags,
+            );
+          }
         case AnnotationKind.tag:
           final row = tagRows[annotationIndex];
           if (row == null) continue;
@@ -182,6 +240,20 @@ abstract final class AnnotationStoreEditor {
             style: style,
             flags: common.flags,
           );
+          if (target && duplicateTarget) {
+            builder.addTag(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              x: store.anchors[anchor] + dx,
+              y: store.anchors[anchor + 1] + dy,
+              z: store.anchors[anchor + 2] + dz,
+              targetElementId: store.tags.targetElementIds[row],
+              label: value,
+              style: style,
+              flags: common.flags,
+            );
+          }
         case AnnotationKind.detailLine:
           final row = detailRows[annotationIndex];
           if (row == null) continue;
@@ -199,6 +271,21 @@ abstract final class AnnotationStoreEditor {
             style: style,
             flags: common.flags,
           );
+          if (target && duplicateTarget) {
+            builder.addDetailLine(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              startX: store.detailLines.startPoints[p] + dx,
+              startY: store.detailLines.startPoints[p + 1] + dy,
+              startZ: store.detailLines.startPoints[p + 2] + dz,
+              endX: store.detailLines.endPoints[p] + dx,
+              endY: store.detailLines.endPoints[p + 1] + dy,
+              endZ: store.detailLines.endPoints[p + 2] + dz,
+              style: style,
+              flags: common.flags,
+            );
+          }
         case AnnotationKind.symbol:
           final row = symbolRows[annotationIndex];
           if (row == null) continue;
@@ -215,6 +302,159 @@ abstract final class AnnotationStoreEditor {
             style: style,
             flags: common.flags,
           );
+          if (target && duplicateTarget) {
+            builder.addSymbol(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              x: store.anchors[anchor] + dx,
+              y: store.anchors[anchor + 1] + dy,
+              z: store.anchors[anchor + 2] + dz,
+              assetKey: store.strings[store.symbols.assetStringIds[row]],
+              rotationRadians: store.symbols.rotations[row],
+              scale: store.symbols.scales[row],
+              style: style,
+              flags: common.flags,
+            );
+          }
+        case AnnotationKind.leaderNote:
+          final row = leaderNoteRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          final oldValue = store.strings[store.leaderNotes.stringIds[row]];
+          final value = target && replacementLabel != null
+              ? replacementLabel
+              : oldValue;
+          if (target && replacementLabel != null && value != oldValue) {
+            targetMutated = true;
+          }
+          final targetElementId = store.leaderNotes.targetElementIds[row];
+          builder.addLeaderNote(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            startX: store.leaderNotes.startPoints[p] + translateX,
+            startY: store.leaderNotes.startPoints[p + 1] + translateY,
+            startZ: store.leaderNotes.startPoints[p + 2] + translateZ,
+            elbowX: store.leaderNotes.elbowPoints[p] + translateX,
+            elbowY: store.leaderNotes.elbowPoints[p + 1] + translateY,
+            elbowZ: store.leaderNotes.elbowPoints[p + 2] + translateZ,
+            endX: store.leaderNotes.endPoints[p] + translateX,
+            endY: store.leaderNotes.endPoints[p + 1] + translateY,
+            endZ: store.leaderNotes.endPoints[p + 2] + translateZ,
+            text: value,
+            targetElementId: targetElementId < 0 ? null : targetElementId,
+            style: style,
+            flags: common.flags,
+          );
+          if (target && duplicateTarget) {
+            builder.addLeaderNote(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              startX: store.leaderNotes.startPoints[p] + dx,
+              startY: store.leaderNotes.startPoints[p + 1] + dy,
+              startZ: store.leaderNotes.startPoints[p + 2] + dz,
+              elbowX: store.leaderNotes.elbowPoints[p] + dx,
+              elbowY: store.leaderNotes.elbowPoints[p + 1] + dy,
+              elbowZ: store.leaderNotes.elbowPoints[p + 2] + dz,
+              endX: store.leaderNotes.endPoints[p] + dx,
+              endY: store.leaderNotes.endPoints[p + 1] + dy,
+              endZ: store.leaderNotes.endPoints[p + 2] + dz,
+              text: value,
+              targetElementId: targetElementId < 0 ? null : targetElementId,
+              style: style,
+              flags: common.flags,
+            );
+          }
+        case AnnotationKind.spotElevation:
+          final row = spotElevationRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          final oldPrefix =
+              store.strings[store.spotElevations.prefixStringIds[row]];
+          final prefix = target && replacementLabel != null
+              ? replacementLabel
+              : oldPrefix;
+          if (target && replacementLabel != null && prefix != oldPrefix) {
+            targetMutated = true;
+          }
+          builder.addSpotElevation(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            x: common.x,
+            y: common.y,
+            z: common.z,
+            elevationMeters: store.spotElevations.elevationValues[row],
+            prefix: prefix,
+            leaderEndX: store.spotElevations.leaderEndPoints[p] + translateX,
+            leaderEndY: store.spotElevations.leaderEndPoints[p + 1] + translateY,
+            leaderEndZ: store.spotElevations.leaderEndPoints[p + 2] + translateZ,
+            style: style,
+            flags: common.flags,
+          );
+          if (target && duplicateTarget) {
+            builder.addSpotElevation(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              x: store.anchors[anchor] + dx,
+              y: store.anchors[anchor + 1] + dy,
+              z: store.anchors[anchor + 2] + dz,
+              elevationMeters: store.spotElevations.elevationValues[row],
+              prefix: prefix,
+              leaderEndX: store.spotElevations.leaderEndPoints[p] + dx,
+              leaderEndY: store.spotElevations.leaderEndPoints[p + 1] + dy,
+              leaderEndZ: store.spotElevations.leaderEndPoints[p + 2] + dz,
+              style: style,
+              flags: common.flags,
+            );
+          }
+        case AnnotationKind.revisionCloud:
+          final row = revisionCloudRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          final oldComment =
+              store.strings[store.revisionClouds.commentStringIds[row]];
+          final comment = target && replacementLabel != null
+              ? replacementLabel
+              : oldComment;
+          if (target && replacementLabel != null && comment != oldComment) {
+            targetMutated = true;
+          }
+          builder.addRevisionCloud(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            minX: store.revisionClouds.minPoints[p] + translateX,
+            minY: store.revisionClouds.minPoints[p + 1] + translateY,
+            minZ: store.revisionClouds.minPoints[p + 2] + translateZ,
+            maxX: store.revisionClouds.maxPoints[p] + translateX,
+            maxY: store.revisionClouds.maxPoints[p + 1] + translateY,
+            maxZ: store.revisionClouds.maxPoints[p + 2] + translateZ,
+            arcRadius: store.revisionClouds.arcRadii[row],
+            comment: comment,
+            style: style,
+            flags: common.flags,
+          );
+          if (target && duplicateTarget) {
+            builder.addRevisionCloud(
+              annotationId: null,
+              viewId: common.viewId,
+              levelId: common.levelId,
+              minX: store.revisionClouds.minPoints[p] + dx,
+              minY: store.revisionClouds.minPoints[p + 1] + dy,
+              minZ: store.revisionClouds.minPoints[p + 2] + dz,
+              maxX: store.revisionClouds.maxPoints[p] + dx,
+              maxY: store.revisionClouds.maxPoints[p + 1] + dy,
+              maxZ: store.revisionClouds.maxPoints[p + 2] + dz,
+              arcRadius: store.revisionClouds.arcRadii[row],
+              comment: comment,
+              style: style,
+              flags: common.flags,
+            );
+          }
       }
     }
 

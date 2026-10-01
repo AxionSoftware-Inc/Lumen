@@ -11,6 +11,7 @@ class AnnotationInteractionOverlay extends StatelessWidget {
     this.snapPoint,
     this.draftStart,
     this.draftEnd,
+    this.draftKind,
     this.dragStart,
     this.dragEnd,
   });
@@ -18,6 +19,7 @@ class AnnotationInteractionOverlay extends StatelessWidget {
   final Offset? snapPoint;
   final Offset? draftStart;
   final Offset? draftEnd;
+  final String? draftKind;
   final Offset? dragStart;
   final Offset? dragEnd;
 
@@ -35,6 +37,7 @@ class AnnotationInteractionOverlay extends StatelessWidget {
           snapPoint: snapPoint,
           draftStart: draftStart,
           draftEnd: draftEnd,
+          draftKind: draftKind,
           dragStart: dragStart,
           dragEnd: dragEnd,
         ),
@@ -50,6 +53,7 @@ final class _AnnotationInteractionPainter extends CustomPainter {
     this.snapPoint,
     this.draftStart,
     this.draftEnd,
+    this.draftKind,
     this.dragStart,
     this.dragEnd,
   });
@@ -58,6 +62,7 @@ final class _AnnotationInteractionPainter extends CustomPainter {
   final Offset? snapPoint;
   final Offset? draftStart;
   final Offset? draftEnd;
+  final String? draftKind;
   final Offset? dragStart;
   final Offset? dragEnd;
 
@@ -73,13 +78,48 @@ final class _AnnotationInteractionPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     if (draftStart != null && draftEnd != null) {
-      canvas.drawLine(draftStart!, draftEnd!, linePaint);
+      if (draftKind == 'revisionCloud') {
+        final rect = Rect.fromPoints(draftStart!, draftEnd!);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(8)),
+          Paint()
+            ..color = color.withValues(alpha: 0.12)
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(8)),
+          linePaint,
+        );
+      } else if (draftKind == 'leaderNote') {
+        final start = draftStart!;
+        final end = draftEnd!;
+        final elbow = Offset((start.dx + end.dx) * 0.5, end.dy);
+        canvas.drawLine(start, elbow, linePaint);
+        canvas.drawLine(elbow, end, linePaint);
+        // Arrow tip at start
+        canvas.drawCircle(
+          start,
+          4,
+          Paint()..color = color..style = PaintingStyle.fill,
+        );
+      } else {
+        canvas.drawLine(draftStart!, draftEnd!, linePaint);
+      }
     }
     if (dragStart != null && dragEnd != null) {
       canvas.drawLine(dragStart!, dragEnd!, previewPaint);
     }
     if (snapPoint != null) {
       final point = snapPoint!;
+      // Tablet-friendly outer touch ring
+      canvas.drawCircle(
+        point,
+        18,
+        Paint()
+          ..color = color.withValues(alpha: 0.22)
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke,
+      );
       canvas.drawCircle(point, 8, linePaint);
       canvas.drawLine(
         Offset(point.dx - 13, point.dy),

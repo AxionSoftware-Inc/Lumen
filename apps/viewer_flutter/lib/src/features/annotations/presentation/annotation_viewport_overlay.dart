@@ -110,6 +110,12 @@ final class _AnnotationPainter extends CustomPainter {
     final detailRow =
         _rowLookup(store.length, store.detailLines.annotationIndices);
     final symbolRow = _rowLookup(store.length, store.symbols.annotationIndices);
+    final leaderNoteRow =
+        _rowLookup(store.length, store.leaderNotes.annotationIndices);
+    final spotElevationRow =
+        _rowLookup(store.length, store.spotElevations.annotationIndices);
+    final revisionCloudRow =
+        _rowLookup(store.length, store.revisionClouds.annotationIndices);
 
     for (final batch in plan.batches) {
       final style = store.styles[batch.styleId];
@@ -159,6 +165,30 @@ final class _AnnotationPainter extends CustomPainter {
             final row = symbolRow[annotationIndex];
             if (row < 0) continue;
             _paintSymbol(canvas, projection, annotationIndex, row, style);
+          }
+        case AnnotationKind.leaderNote:
+          for (final annotationIndex in batch.annotationIndices) {
+            final row = leaderNoteRow[annotationIndex];
+            if (row < 0) continue;
+            _paintLeaderNote(canvas, projection, row, style);
+          }
+        case AnnotationKind.spotElevation:
+          for (final annotationIndex in batch.annotationIndices) {
+            final row = spotElevationRow[annotationIndex];
+            if (row < 0) continue;
+            _paintSpotElevation(
+              canvas,
+              projection,
+              annotationIndex,
+              row,
+              style,
+            );
+          }
+        case AnnotationKind.revisionCloud:
+          for (final annotationIndex in batch.annotationIndices) {
+            final row = revisionCloudRow[annotationIndex];
+            if (row < 0) continue;
+            _paintRevisionCloud(canvas, projection, row, style);
           }
       }
     }
@@ -303,18 +333,336 @@ final class _AnnotationPainter extends CustomPainter {
     final point = projection.project(_anchor(annotationIndex)).screen;
     final scale = store.symbols.scales[row].clamp(0.25, 8.0);
     final rotation = store.symbols.rotations[row];
-    final radius = 8.0 * scale;
-    final paint = Paint()
+    final radius = 10.0 * scale;
+    final strokePaint = Paint()
       ..color = lineColor
-      ..strokeWidth = math.max(style.lineWeight.toDouble(), 1)
+      ..strokeWidth = math.max(style.lineWeight.toDouble(), 1.5)
       ..style = PaintingStyle.stroke;
+    final fillPaint = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.fill;
+    final assetKey = store.strings[store.symbols.assetStringIds[row]];
+
     canvas.save();
     canvas.translate(point.dx, point.dy);
     canvas.rotate(rotation);
-    canvas.drawCircle(Offset.zero, radius, paint);
-    canvas.drawLine(Offset(-radius, 0), Offset(radius, 0), paint);
-    canvas.drawLine(Offset(0, -radius), Offset(0, radius), paint);
+
+    if (assetKey == 'builtin:north_arrow') {
+      // Architectural North Arrow
+      canvas.drawCircle(Offset.zero, radius, strokePaint);
+      final needle = Path()
+        ..moveTo(0, -radius * 1.3)
+        ..lineTo(-radius * 0.38, radius * 0.8)
+        ..lineTo(0, radius * 0.4)
+        ..close();
+      canvas.drawPath(needle, fillPaint);
+      final rightNeedle = Path()
+        ..moveTo(0, -radius * 1.3)
+        ..lineTo(radius * 0.38, radius * 0.8)
+        ..lineTo(0, radius * 0.4)
+        ..close();
+      canvas.drawPath(rightNeedle, strokePaint);
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: 'N',
+          style: TextStyle(
+            color: textColor,
+            fontSize: math.max(10, radius * 0.75),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      textPainter.paint(
+        canvas,
+        Offset(-textPainter.width * 0.5, -radius * 1.3 - textPainter.height - 2),
+      );
+    } else if (assetKey == 'builtin:section_callout') {
+      canvas.drawCircle(Offset.zero, radius, strokePaint);
+      canvas.drawLine(Offset(-radius, 0), Offset(radius, 0), strokePaint);
+      final arrow = Path()
+        ..moveTo(0, -radius)
+        ..lineTo(-radius * 0.4, -radius - radius * 0.6)
+        ..lineTo(radius * 0.4, -radius - radius * 0.6)
+        ..close();
+      canvas.drawPath(arrow, fillPaint);
+    } else if (assetKey == 'builtin:elevation_marker') {
+      final marker = Path()
+        ..moveTo(0, -radius * 1.2)
+        ..lineTo(radius, 0)
+        ..lineTo(0, radius * 1.2)
+        ..lineTo(-radius, 0)
+        ..close();
+      canvas.drawPath(marker, strokePaint);
+      final pointer = Path()
+        ..moveTo(0, -radius * 1.2)
+        ..lineTo(radius * 0.5, -radius * 0.5)
+        ..lineTo(-radius * 0.5, -radius * 0.5)
+        ..close();
+      canvas.drawPath(pointer, fillPaint);
+    } else {
+      // Classic CAD datum marker with quadrant fills
+      canvas.drawCircle(Offset.zero, radius, strokePaint);
+      canvas.drawLine(Offset(-radius, 0), Offset(radius, 0), strokePaint);
+      canvas.drawLine(Offset(0, -radius), Offset(0, radius), strokePaint);
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset.zero, radius: radius),
+        -math.pi * 0.5,
+        math.pi * 0.5,
+        true,
+        fillPaint,
+      );
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset.zero, radius: radius),
+        math.pi * 0.5,
+        math.pi * 0.5,
+        true,
+        fillPaint,
+      );
+    }
     canvas.restore();
+  }
+
+  void _paintLeaderNote(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    int row,
+    AnnotationStyle style,
+  ) {
+    final p = row * 3;
+    final start = projection
+        .project(RenderScenePoint(
+          x: store.leaderNotes.startPoints[p],
+          y: store.leaderNotes.startPoints[p + 1],
+          z: store.leaderNotes.startPoints[p + 2],
+        ))
+        .screen;
+    final elbow = projection
+        .project(RenderScenePoint(
+          x: store.leaderNotes.elbowPoints[p],
+          y: store.leaderNotes.elbowPoints[p + 1],
+          z: store.leaderNotes.elbowPoints[p + 2],
+        ))
+        .screen;
+    final end = projection
+        .project(RenderScenePoint(
+          x: store.leaderNotes.endPoints[p],
+          y: store.leaderNotes.endPoints[p + 1],
+          z: store.leaderNotes.endPoints[p + 2],
+        ))
+        .screen;
+
+    final strokeWidth = math.max(style.lineWeight.toDouble(), 1.5);
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke;
+    final fillPaint = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.fill;
+
+    canvas.drawLine(start, elbow, linePaint);
+    canvas.drawLine(elbow, end, linePaint);
+
+    final delta = elbow - start;
+    final dist = delta.distance;
+    if (dist > 1e-4) {
+      final unit = delta / dist;
+      final normal = Offset(-unit.dy, unit.dx);
+      const arrowLen = 10.0;
+      const arrowHalfWidth = 4.0;
+      final arrowBase = start + unit * arrowLen;
+      final arrowPath = Path()
+        ..moveTo(start.dx, start.dy)
+        ..lineTo(arrowBase.dx + normal.dx * arrowHalfWidth,
+            arrowBase.dy + normal.dy * arrowHalfWidth)
+        ..lineTo(arrowBase.dx - normal.dx * arrowHalfWidth,
+            arrowBase.dy - normal.dy * arrowHalfWidth)
+        ..close();
+      canvas.drawPath(arrowPath, fillPaint);
+    }
+
+    final text = store.strings[store.leaderNotes.stringIds[row]];
+    _paintLabel(
+      canvas,
+      end,
+      text,
+      style,
+      background: true,
+      centered: false,
+    );
+  }
+
+  void _paintSpotElevation(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    int annotationIndex,
+    int row,
+    AnnotationStyle style,
+  ) {
+    final anchorPoint = projection.project(_anchor(annotationIndex)).screen;
+    final p = row * 3;
+    final leaderEnd = projection
+        .project(RenderScenePoint(
+          x: store.spotElevations.leaderEndPoints[p],
+          y: store.spotElevations.leaderEndPoints[p + 1],
+          z: store.spotElevations.leaderEndPoints[p + 2],
+        ))
+        .screen;
+
+    final strokeWidth = math.max(style.lineWeight.toDouble(), 1.5);
+    final strokePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke;
+    final fillPaint = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.fill;
+
+    if ((leaderEnd - anchorPoint).distance > 4) {
+      canvas.drawLine(anchorPoint, leaderEnd, strokePaint);
+    }
+
+    const radius = 6.0;
+    canvas.drawCircle(anchorPoint, radius, strokePaint);
+    canvas.drawLine(Offset(anchorPoint.dx - radius - 2, anchorPoint.dy),
+        Offset(anchorPoint.dx + radius + 2, anchorPoint.dy), strokePaint);
+    canvas.drawLine(Offset(anchorPoint.dx, anchorPoint.dy - radius - 2),
+        Offset(anchorPoint.dx, anchorPoint.dy + radius + 2), strokePaint);
+    canvas.drawArc(
+      Rect.fromCircle(center: anchorPoint, radius: radius),
+      -math.pi * 0.5,
+      math.pi * 0.5,
+      true,
+      fillPaint,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: anchorPoint, radius: radius),
+      math.pi * 0.5,
+      math.pi * 0.5,
+      true,
+      fillPaint,
+    );
+
+    final elev = store.spotElevations.elevationValues[row];
+    final prefix = store.strings[store.spotElevations.prefixStringIds[row]];
+    final sign = elev >= 0 ? '+' : '';
+    final elevStr = '$prefix$sign${elev.toStringAsFixed(3)} m';
+
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: elevStr,
+        style: TextStyle(
+          color: textColor,
+          fontSize: math.max(11, style.textHeightMeters * 5000),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final textOrigin = leaderEnd + const Offset(4, -14);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          textOrigin.dx - 4,
+          textOrigin.dy - 2,
+          textPainter.width + 8,
+          textPainter.height + 4,
+        ),
+        const Radius.circular(4),
+      ),
+      Paint()..color = tagBackground,
+    );
+    textPainter.paint(canvas, textOrigin);
+    canvas.drawLine(
+      Offset(leaderEnd.dx, leaderEnd.dy),
+      Offset(textOrigin.dx + textPainter.width + 4, leaderEnd.dy),
+      strokePaint,
+    );
+  }
+
+  void _paintRevisionCloud(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    int row,
+    AnnotationStyle style,
+  ) {
+    final p = row * 3;
+    final p1 = projection
+        .project(RenderScenePoint(
+          x: store.revisionClouds.minPoints[p],
+          y: store.revisionClouds.minPoints[p + 1],
+          z: store.revisionClouds.minPoints[p + 2],
+        ))
+        .screen;
+    final p2 = projection
+        .project(RenderScenePoint(
+          x: store.revisionClouds.maxPoints[p],
+          y: store.revisionClouds.maxPoints[p + 1],
+          z: store.revisionClouds.maxPoints[p + 2],
+        ))
+        .screen;
+
+    final left = math.min(p1.dx, p2.dx);
+    final right = math.max(p1.dx, p2.dx);
+    final top = math.min(p1.dy, p2.dy);
+    final bottom = math.max(p1.dy, p2.dy);
+
+    final width = right - left;
+    final height = bottom - top;
+    if (width < 8 || height < 8) return;
+
+    final path = Path();
+    const step = 20.0;
+
+    void addScallopedSide(Offset from, Offset to, Offset outward) {
+      final len = (to - from).distance;
+      final count = math.max((len / step).round(), 1);
+      final segDelta = (to - from) / count.toDouble();
+      var current = from;
+      for (var i = 0; i < count; i++) {
+        final next = current + segDelta;
+        final mid = (current + next) * 0.5;
+        final bulge = mid + outward * 7.0;
+        path.quadraticBezierTo(bulge.dx, bulge.dy, next.dx, next.dy);
+        current = next;
+      }
+    }
+
+    path.moveTo(left, top);
+    addScallopedSide(
+        Offset(left, top), Offset(right, top), const Offset(0, -1));
+    addScallopedSide(
+        Offset(right, top), Offset(right, bottom), const Offset(1, 0));
+    addScallopedSide(
+        Offset(right, bottom), Offset(left, bottom), const Offset(0, 1));
+    addScallopedSide(
+        Offset(left, bottom), Offset(left, top), const Offset(-1, 0));
+    path.close();
+
+    final cloudFill = Paint()
+      ..color = lineColor.withValues(alpha: 0.05)
+      ..style = PaintingStyle.fill;
+    final cloudStroke = Paint()
+      ..color = lineColor
+      ..strokeWidth = math.max(style.lineWeight.toDouble() + 0.5, 2.0)
+      ..style = PaintingStyle.stroke;
+
+    canvas.drawPath(path, cloudFill);
+    canvas.drawPath(path, cloudStroke);
+
+    final comment = store.strings[store.revisionClouds.commentStringIds[row]];
+    if (comment.isNotEmpty) {
+      _paintLabel(
+        canvas,
+        Offset(left + 6, top - 12),
+        comment,
+        style,
+        background: true,
+        centered: false,
+      );
+    }
   }
 
   void _paintLabel(

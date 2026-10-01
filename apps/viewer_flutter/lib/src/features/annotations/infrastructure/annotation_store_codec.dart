@@ -62,6 +62,27 @@ abstract final class AnnotationStoreCodec {
           'rotations': store.symbols.rotations.toList(growable: false),
           'scales': store.symbols.scales.toList(growable: false),
         },
+        'leader_notes': <String, Object?>{
+          'rows': store.leaderNotes.annotationIndices.toList(growable: false),
+          'targets': store.leaderNotes.targetElementIds.toList(growable: false),
+          'start': store.leaderNotes.startPoints.toList(growable: false),
+          'elbow': store.leaderNotes.elbowPoints.toList(growable: false),
+          'end': store.leaderNotes.endPoints.toList(growable: false),
+          'strings': store.leaderNotes.stringIds.toList(growable: false),
+        },
+        'spot_elevations': <String, Object?>{
+          'rows': store.spotElevations.annotationIndices.toList(growable: false),
+          'elevations': store.spotElevations.elevationValues.toList(growable: false),
+          'prefixes': store.spotElevations.prefixStringIds.toList(growable: false),
+          'leader_ends': store.spotElevations.leaderEndPoints.toList(growable: false),
+        },
+        'revision_clouds': <String, Object?>{
+          'rows': store.revisionClouds.annotationIndices.toList(growable: false),
+          'min': store.revisionClouds.minPoints.toList(growable: false),
+          'max': store.revisionClouds.maxPoints.toList(growable: false),
+          'radii': store.revisionClouds.arcRadii.toList(growable: false),
+          'comments': store.revisionClouds.commentStringIds.toList(growable: false),
+        },
       };
 
   static AnnotationStore decode(String source) {
@@ -148,11 +169,35 @@ abstract final class AnnotationStoreCodec {
     final symbolScales = _doubles(symbols['scales']);
     _requireEqual('symbol', symbolRows.length, symbolAssets.length, symbolRotations.length, symbolScales.length);
 
+    final leaderNotes = _map(root['leader_notes']);
+    final leaderRows = _ints(leaderNotes['rows']);
+    final leaderTargets = _ints(leaderNotes['targets']);
+    final leaderStart = _doubles(leaderNotes['start']);
+    final leaderElbow = _doubles(leaderNotes['elbow']);
+    final leaderEnd = _doubles(leaderNotes['end']);
+    final leaderStrings = _ints(leaderNotes['strings']);
+
+    final spotElevations = _map(root['spot_elevations']);
+    final spotRows = _ints(spotElevations['rows']);
+    final spotElevationsValues = _doubles(spotElevations['elevations']);
+    final spotPrefixes = _ints(spotElevations['prefixes']);
+    final spotLeaderEnds = _doubles(spotElevations['leader_ends']);
+
+    final revisionClouds = _map(root['revision_clouds']);
+    final cloudRows = _ints(revisionClouds['rows']);
+    final cloudMin = _doubles(revisionClouds['min']);
+    final cloudMax = _doubles(revisionClouds['max']);
+    final cloudRadii = _doubles(revisionClouds['radii']);
+    final cloudComments = _ints(revisionClouds['comments']);
+
     final textByRow = _indexPayload(textRows);
     final dimensionByRow = _indexPayload(dimensionRows);
     final tagByRow = _indexPayload(tagRows);
     final detailByRow = _indexPayload(detailRows);
     final symbolByRow = _indexPayload(symbolRows);
+    final leaderByRow = _indexPayload(leaderRows);
+    final spotByRow = _indexPayload(spotRows);
+    final cloudByRow = _indexPayload(cloudRows);
     final builder = AnnotationStoreBuilder();
 
     for (var row = 0; row < count; row++) {
@@ -251,6 +296,66 @@ abstract final class AnnotationStoreCodec {
             assetKey: _stringAt(strings, symbolAssets[payload]),
             rotationRadians: symbolRotations[payload],
             scale: symbolScales[payload],
+            style: style,
+            flags: flags[row],
+          );
+        case AnnotationKind.leaderNote:
+          final payload = leaderByRow[row];
+          if (payload == null) throw FormatException('Missing leader-note payload for row $row.');
+          final p = payload * 3;
+          builder.addLeaderNote(
+            annotationId: ids[row],
+            viewId: views[row],
+            levelId: levels[row],
+            startX: leaderStart[p],
+            startY: leaderStart[p + 1],
+            startZ: leaderStart[p + 2],
+            elbowX: leaderElbow[p],
+            elbowY: leaderElbow[p + 1],
+            elbowZ: leaderElbow[p + 2],
+            endX: leaderEnd[p],
+            endY: leaderEnd[p + 1],
+            endZ: leaderEnd[p + 2],
+            text: _stringAt(strings, leaderStrings[payload]),
+            targetElementId: leaderTargets[payload] < 0 ? null : leaderTargets[payload],
+            style: style,
+            flags: flags[row],
+          );
+        case AnnotationKind.spotElevation:
+          final payload = spotByRow[row];
+          if (payload == null) throw FormatException('Missing spot-elevation payload for row $row.');
+          final p = payload * 3;
+          builder.addSpotElevation(
+            annotationId: ids[row],
+            viewId: views[row],
+            levelId: levels[row],
+            x: anchors[anchorOffset],
+            y: anchors[anchorOffset + 1],
+            z: anchors[anchorOffset + 2],
+            elevationMeters: spotElevationsValues[payload],
+            prefix: _stringAt(strings, spotPrefixes[payload]),
+            leaderEndX: spotLeaderEnds.length > p ? spotLeaderEnds[p] : anchors[anchorOffset],
+            leaderEndY: spotLeaderEnds.length > p + 1 ? spotLeaderEnds[p + 1] : anchors[anchorOffset + 1],
+            leaderEndZ: spotLeaderEnds.length > p + 2 ? spotLeaderEnds[p + 2] : anchors[anchorOffset + 2],
+            style: style,
+            flags: flags[row],
+          );
+        case AnnotationKind.revisionCloud:
+          final payload = cloudByRow[row];
+          if (payload == null) throw FormatException('Missing revision-cloud payload for row $row.');
+          final p = payload * 3;
+          builder.addRevisionCloud(
+            annotationId: ids[row],
+            viewId: views[row],
+            levelId: levels[row],
+            minX: cloudMin[p],
+            minY: cloudMin[p + 1],
+            minZ: cloudMin[p + 2],
+            maxX: cloudMax[p],
+            maxY: cloudMax[p + 1],
+            maxZ: cloudMax[p + 2],
+            arcRadius: cloudRadii[payload],
+            comment: _stringAt(strings, cloudComments[payload]),
             style: style,
             flags: flags[row],
           );

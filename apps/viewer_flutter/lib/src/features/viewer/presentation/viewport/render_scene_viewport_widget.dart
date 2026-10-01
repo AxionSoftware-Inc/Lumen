@@ -197,7 +197,10 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
         ? null
         : AnnotationWorkspaceRuntime.document.store.kindAt(selectedIndex);
     final canEditSelectedLabel = selectedKind == AnnotationKind.text ||
-        selectedKind == AnnotationKind.tag;
+        selectedKind == AnnotationKind.tag ||
+        selectedKind == AnnotationKind.leaderNote ||
+        selectedKind == AnnotationKind.spotElevation ||
+        selectedKind == AnnotationKind.revisionCloud;
     final moveArmed = AnnotationWorkspaceRuntime.moveSelectedArmed.value;
     return Semantics(
       container: true,
@@ -253,6 +256,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
               snapPoint: _annotationSnapPreview?.screenPoint,
               draftStart: _annotationDraftStartScreen,
               draftEnd: _annotationDraftEndScreen,
+              draftKind: AnnotationWorkspaceRuntime.draftStart?.kind.name,
               dragStart: _annotationDragStartScreen,
               dragEnd: _annotationDragEndScreen,
             ),
@@ -266,6 +270,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
             onEditLabel: canEditSelectedLabel
                 ? () => unawaited(_editSelectedLabel())
                 : null,
+            onDuplicate: _duplicateSelectedAnnotation,
             onMove: _toggleSelectedMove,
             onDelete: _deleteSelectedAnnotation,
             onClear: AnnotationWorkspaceRuntime.clearSelection,

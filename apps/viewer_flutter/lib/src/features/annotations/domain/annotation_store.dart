@@ -8,6 +8,9 @@ enum AnnotationKind {
   tag,
   detailLine,
   symbol,
+  leaderNote,
+  spotElevation,
+  revisionCloud,
 }
 
 abstract final class AnnotationFlags {
@@ -114,6 +117,54 @@ final class AnnotationSymbolTable {
   final Float32List scales;
 }
 
+final class AnnotationLeaderNoteTable {
+  const AnnotationLeaderNoteTable({
+    required this.annotationIndices,
+    required this.targetElementIds,
+    required this.startPoints,
+    required this.elbowPoints,
+    required this.endPoints,
+    required this.stringIds,
+  });
+
+  final Uint32List annotationIndices;
+  final Int64List targetElementIds;
+  final Float64List startPoints;
+  final Float64List elbowPoints;
+  final Float64List endPoints;
+  final Uint32List stringIds;
+}
+
+final class AnnotationSpotElevationTable {
+  const AnnotationSpotElevationTable({
+    required this.annotationIndices,
+    required this.elevationValues,
+    required this.prefixStringIds,
+    required this.leaderEndPoints,
+  });
+
+  final Uint32List annotationIndices;
+  final Float64List elevationValues;
+  final Uint32List prefixStringIds;
+  final Float64List leaderEndPoints;
+}
+
+final class AnnotationRevisionCloudTable {
+  const AnnotationRevisionCloudTable({
+    required this.annotationIndices,
+    required this.minPoints,
+    required this.maxPoints,
+    required this.arcRadii,
+    required this.commentStringIds,
+  });
+
+  final Uint32List annotationIndices;
+  final Float64List minPoints;
+  final Float64List maxPoints;
+  final Float32List arcRadii;
+  final Uint32List commentStringIds;
+}
+
 /// Structure-of-arrays annotation database.
 ///
 /// Common rows contain identity/view/style/anchor only. Kind-specific payloads
@@ -144,6 +195,9 @@ final class AnnotationStore {
     required this.tags,
     required this.detailLines,
     required this.symbols,
+    required this.leaderNotes,
+    required this.spotElevations,
+    required this.revisionClouds,
     required this.viewKeys,
     required this.viewOffsets,
     required this.viewAnnotationIndices,
@@ -166,6 +220,9 @@ final class AnnotationStore {
   final AnnotationTagTable tags;
   final AnnotationDetailLineTable detailLines;
   final AnnotationSymbolTable symbols;
+  final AnnotationLeaderNoteTable leaderNotes;
+  final AnnotationSpotElevationTable spotElevations;
+  final AnnotationRevisionCloudTable revisionClouds;
 
   /// CSR view index: annotation rendering never scans unrelated views/floors.
   final Int64List viewKeys;
@@ -239,6 +296,24 @@ final class AnnotationStoreBuilder {
   final List<int> _symbolAssetStringIds = <int>[];
   final List<double> _symbolRotations = <double>[];
   final List<double> _symbolScales = <double>[];
+
+  final List<int> _leaderNoteAnnotationIndices = <int>[];
+  final List<int> _leaderNoteTargets = <int>[];
+  final List<double> _leaderNoteStartPoints = <double>[];
+  final List<double> _leaderNoteElbowPoints = <double>[];
+  final List<double> _leaderNoteEndPoints = <double>[];
+  final List<int> _leaderNoteStringIds = <int>[];
+
+  final List<int> _spotElevationAnnotationIndices = <int>[];
+  final List<double> _spotElevationValues = <double>[];
+  final List<int> _spotElevationPrefixStringIds = <int>[];
+  final List<double> _spotElevationLeaderEndPoints = <double>[];
+
+  final List<int> _revisionCloudAnnotationIndices = <int>[];
+  final List<double> _revisionCloudMinPoints = <double>[];
+  final List<double> _revisionCloudMaxPoints = <double>[];
+  final List<double> _revisionCloudArcRadii = <double>[];
+  final List<int> _revisionCloudCommentStringIds = <int>[];
 
   int _nextId = 1;
 
@@ -413,6 +488,118 @@ final class AnnotationStoreBuilder {
     return _ids[index];
   }
 
+  int addLeaderNote({
+    int? annotationId,
+    required int viewId,
+    required int levelId,
+    required double startX,
+    required double startY,
+    required double startZ,
+    required double elbowX,
+    required double elbowY,
+    required double elbowZ,
+    required double endX,
+    required double endY,
+    required double endZ,
+    required String text,
+    int? targetElementId,
+    AnnotationStyle style = const AnnotationStyle(name: 'Default Leader Note'),
+    int flags = 0,
+  }) {
+    final index = _addCommon(
+      annotationId: annotationId,
+      viewId: viewId,
+      levelId: levelId,
+      kind: AnnotationKind.leaderNote,
+      style: style,
+      x: endX,
+      y: endY,
+      z: endZ,
+      flags: flags,
+    );
+    _leaderNoteAnnotationIndices.add(index);
+    _leaderNoteTargets.add(targetElementId ?? -1);
+    _leaderNoteStartPoints.addAll(<double>[startX, startY, startZ]);
+    _leaderNoteElbowPoints.addAll(<double>[elbowX, elbowY, elbowZ]);
+    _leaderNoteEndPoints.addAll(<double>[endX, endY, endZ]);
+    _leaderNoteStringIds.add(internString(text));
+    return _ids[index];
+  }
+
+  int addSpotElevation({
+    int? annotationId,
+    required int viewId,
+    required int levelId,
+    required double x,
+    required double y,
+    required double z,
+    required double elevationMeters,
+    String prefix = 'EL. ',
+    double? leaderEndX,
+    double? leaderEndY,
+    double? leaderEndZ,
+    AnnotationStyle style = const AnnotationStyle(name: 'Default Spot Elevation'),
+    int flags = 0,
+  }) {
+    final index = _addCommon(
+      annotationId: annotationId,
+      viewId: viewId,
+      levelId: levelId,
+      kind: AnnotationKind.spotElevation,
+      style: style,
+      x: x,
+      y: y,
+      z: z,
+      flags: flags,
+    );
+    _spotElevationAnnotationIndices.add(index);
+    _spotElevationValues.add(elevationMeters);
+    _spotElevationPrefixStringIds.add(internString(prefix));
+    _spotElevationLeaderEndPoints.addAll(<double>[
+      leaderEndX ?? x,
+      leaderEndY ?? y,
+      leaderEndZ ?? z,
+    ]);
+    return _ids[index];
+  }
+
+  int addRevisionCloud({
+    int? annotationId,
+    required int viewId,
+    required int levelId,
+    required double minX,
+    required double minY,
+    required double minZ,
+    required double maxX,
+    required double maxY,
+    required double maxZ,
+    double arcRadius = 0.25,
+    String comment = 'REV 1',
+    AnnotationStyle style = const AnnotationStyle(
+      name: 'Default Revision Cloud',
+      lineWeight: 2,
+    ),
+    int flags = 0,
+  }) {
+    final index = _addCommon(
+      annotationId: annotationId,
+      viewId: viewId,
+      levelId: levelId,
+      kind: AnnotationKind.revisionCloud,
+      style: style,
+      x: (minX + maxX) * 0.5,
+      y: (minY + maxY) * 0.5,
+      z: (minZ + maxZ) * 0.5,
+      flags: flags,
+    );
+    _revisionCloudAnnotationIndices.add(index);
+    _revisionCloudMinPoints.addAll(<double>[minX, minY, minZ]);
+    _revisionCloudMaxPoints.addAll(<double>[maxX, maxY, maxZ]);
+    _revisionCloudArcRadii.add(arcRadius > 0 ? arcRadius : 0.25);
+    _revisionCloudCommentStringIds.add(internString(comment));
+    return _ids[index];
+  }
+
   int _addCommon({
     required int? annotationId,
     required int viewId,
@@ -496,6 +683,27 @@ final class AnnotationStoreBuilder {
         assetStringIds: Uint32List.fromList(_symbolAssetStringIds),
         rotations: Float32List.fromList(_symbolRotations),
         scales: Float32List.fromList(_symbolScales),
+      ),
+      leaderNotes: AnnotationLeaderNoteTable(
+        annotationIndices: Uint32List.fromList(_leaderNoteAnnotationIndices),
+        targetElementIds: Int64List.fromList(_leaderNoteTargets),
+        startPoints: Float64List.fromList(_leaderNoteStartPoints),
+        elbowPoints: Float64List.fromList(_leaderNoteElbowPoints),
+        endPoints: Float64List.fromList(_leaderNoteEndPoints),
+        stringIds: Uint32List.fromList(_leaderNoteStringIds),
+      ),
+      spotElevations: AnnotationSpotElevationTable(
+        annotationIndices: Uint32List.fromList(_spotElevationAnnotationIndices),
+        elevationValues: Float64List.fromList(_spotElevationValues),
+        prefixStringIds: Uint32List.fromList(_spotElevationPrefixStringIds),
+        leaderEndPoints: Float64List.fromList(_spotElevationLeaderEndPoints),
+      ),
+      revisionClouds: AnnotationRevisionCloudTable(
+        annotationIndices: Uint32List.fromList(_revisionCloudAnnotationIndices),
+        minPoints: Float64List.fromList(_revisionCloudMinPoints),
+        maxPoints: Float64List.fromList(_revisionCloudMaxPoints),
+        arcRadii: Float32List.fromList(_revisionCloudArcRadii),
+        commentStringIds: Uint32List.fromList(_revisionCloudCommentStringIds),
       ),
       viewKeys: Int64List.fromList(viewKeys),
       viewOffsets: viewOffsets,

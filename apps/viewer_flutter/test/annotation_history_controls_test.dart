@@ -16,6 +16,7 @@ void main() {
   Future<void> pumpControls(WidgetTester tester, {bool visible = true}) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
         home: Scaffold(
           body: AnnotationHistoryControls(visible: visible),
         ),

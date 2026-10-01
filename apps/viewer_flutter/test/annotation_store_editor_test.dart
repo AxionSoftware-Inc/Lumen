@@ -145,4 +145,95 @@ void main() {
         'Large Note');
     expect(document.replaceAnnotationStyle(id, style), isFalse);
   });
+
+  test('duplicateAnnotation duplicates leader note with offset', () {
+    final document = AnnotationDocumentController();
+    final id = document.addLeaderNote(
+      viewId: 1,
+      levelId: 1,
+      startX: 1,
+      startY: 2,
+      startZ: 0,
+      elbowX: 3,
+      elbowY: 4,
+      elbowZ: 0,
+      endX: 5,
+      endY: 4,
+      endZ: 0,
+      text: 'Callout',
+    );
+
+    expect(document.duplicateAnnotation(id, dx: 2, dy: 3), isTrue);
+    expect(document.store.length, 2);
+    expect(document.store.leaderNotes.annotationIndices, hasLength(2));
+    // Check second leader note end point translated
+    expect(
+      document.store.leaderNotes.endPoints.sublist(3, 6),
+      <double>[7, 7, 0],
+    );
+  });
+
+  test('moving and editing spot elevation updates datum and prefix', () {
+    final document = AnnotationDocumentController();
+    final id = document.addSpotElevation(
+      viewId: 1,
+      levelId: 1,
+      x: 5,
+      y: 5,
+      z: 3.0,
+      elevationMeters: 3.0,
+      prefix: 'T.O.W. ',
+      leaderEndX: 6,
+      leaderEndY: 6,
+      leaderEndZ: 3.0,
+    );
+
+    expect(document.moveAnnotation(id, dx: 1, dy: 2, dz: 0), isTrue);
+    expect(document.store.anchors.sublist(0, 3), <double>[6, 7, 3.0]);
+    expect(
+      document.store.spotElevations.leaderEndPoints.sublist(0, 3),
+      <double>[7, 8, 3.0],
+    );
+
+    expect(document.replaceAnnotationLabel(id, 'B.O.W. '), isTrue);
+    final row = document.store.spotElevations.annotationIndices.indexOf(0);
+    expect(
+      document.store.strings[document.store.spotElevations.prefixStringIds[row]],
+      'B.O.W. ',
+    );
+  });
+
+  test('moving and editing revision cloud translates bounds and updates comment',
+      () {
+    final document = AnnotationDocumentController();
+    final id = document.addRevisionCloud(
+      viewId: 1,
+      levelId: 1,
+      minX: 1,
+      minY: 1,
+      minZ: 0,
+      maxX: 4,
+      maxY: 4,
+      maxZ: 0,
+      comment: 'REV 1',
+    );
+
+    expect(document.moveAnnotation(id, dx: 5, dy: 5, dz: 0), isTrue);
+    expect(
+      document.store.revisionClouds.minPoints.sublist(0, 3),
+      <double>[6, 6, 0],
+    );
+    expect(
+      document.store.revisionClouds.maxPoints.sublist(0, 3),
+      <double>[9, 9, 0],
+    );
+
+    expect(document.replaceAnnotationLabel(id, 'REV 2 - APPROVED'), isTrue);
+    final row = document.store.revisionClouds.annotationIndices.indexOf(0);
+    expect(
+      document.store.strings[
+          document.store.revisionClouds.commentStringIds[row]],
+      'REV 2 - APPROVED',
+    );
+  });
 }

@@ -93,7 +93,7 @@ abstract final class AnnotationWorkspaceRuntime {
 ///
 /// Keep this independent from WorkspaceToolSelection so annotation command
 /// identity is not owned by presentation chrome.
-enum AnnotationDraftKind { dimension, detailLine }
+enum AnnotationDraftKind { dimension, detailLine, leaderNote, revisionCloud }
 
 final class AnnotationDraftPoint {
   const AnnotationDraftPoint({

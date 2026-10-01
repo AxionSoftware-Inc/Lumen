@@ -32,7 +32,7 @@ abstract final class AnnotationHitTester {
     required RenderSceneViewportController controller,
     required Size canvasSize,
     required Offset screenPoint,
-    double tolerancePixels = 14,
+    double tolerancePixels = 32,
   }) {
     if (store.isEmpty || controller.scene == null || tolerancePixels <= 0) {
       return null;
@@ -51,6 +51,9 @@ abstract final class AnnotationHitTester {
     );
     final dimensionRows = _rowMap(store.dimensions.annotationIndices);
     final detailRows = _rowMap(store.detailLines.annotationIndices);
+    final leaderNoteRows = _rowMap(store.leaderNotes.annotationIndices);
+    final spotElevationRows = _rowMap(store.spotElevations.annotationIndices);
+    final revisionCloudRows = _rowMap(store.revisionClouds.annotationIndices);
 
     AnnotationHit? best;
     for (final annotationIndex in visible) {
@@ -67,6 +70,25 @@ abstract final class AnnotationHitTester {
         AnnotationKind.detailLine => _detailLineDistance(
             store,
             detailRows[annotationIndex],
+            projection,
+            screenPoint,
+          ),
+        AnnotationKind.leaderNote => _leaderNoteDistance(
+            store,
+            leaderNoteRows[annotationIndex],
+            projection,
+            screenPoint,
+          ),
+        AnnotationKind.spotElevation => _spotElevationDistance(
+            store,
+            annotationIndex,
+            spotElevationRows[annotationIndex],
+            projection,
+            screenPoint,
+          ),
+        AnnotationKind.revisionCloud => _revisionCloudDistance(
+            store,
+            revisionCloudRows[annotationIndex],
             projection,
             screenPoint,
           ),
@@ -158,6 +180,109 @@ abstract final class AnnotationHitTester {
         ))
         .screen;
     return _distanceToSegment(point, a, b);
+  }
+
+  static double _leaderNoteDistance(
+    AnnotationStore store,
+    int? row,
+    RenderSceneProjection projection,
+    Offset point,
+  ) {
+    if (row == null) return double.infinity;
+    final p = row * 3;
+    final start = projection
+        .project(RenderScenePoint(
+          x: store.leaderNotes.startPoints[p],
+          y: store.leaderNotes.startPoints[p + 1],
+          z: store.leaderNotes.startPoints[p + 2],
+        ))
+        .screen;
+    final elbow = projection
+        .project(RenderScenePoint(
+          x: store.leaderNotes.elbowPoints[p],
+          y: store.leaderNotes.elbowPoints[p + 1],
+          z: store.leaderNotes.elbowPoints[p + 2],
+        ))
+        .screen;
+    final end = projection
+        .project(RenderScenePoint(
+          x: store.leaderNotes.endPoints[p],
+          y: store.leaderNotes.endPoints[p + 1],
+          z: store.leaderNotes.endPoints[p + 2],
+        ))
+        .screen;
+    final d1 = _distanceToSegment(point, start, elbow);
+    final d2 = _distanceToSegment(point, elbow, end);
+    final d3 = (end - point).distance;
+    return math.min(math.min(d1, d2), d3);
+  }
+
+  static double _spotElevationDistance(
+    AnnotationStore store,
+    int annotationIndex,
+    int? row,
+    RenderSceneProjection projection,
+    Offset point,
+  ) {
+    final anchorDist =
+        _anchorDistance(store, annotationIndex, projection, point);
+    if (row == null) return anchorDist;
+    final p = row * 3;
+    final leaderEnd = projection
+        .project(RenderScenePoint(
+          x: store.spotElevations.leaderEndPoints[p],
+          y: store.spotElevations.leaderEndPoints[p + 1],
+          z: store.spotElevations.leaderEndPoints[p + 2],
+        ))
+        .screen;
+    final leaderDist = (leaderEnd - point).distance;
+    return math.min(anchorDist, leaderDist);
+  }
+
+  static double _revisionCloudDistance(
+    AnnotationStore store,
+    int? row,
+    RenderSceneProjection projection,
+    Offset point,
+  ) {
+    if (row == null) return double.infinity;
+    final p = row * 3;
+    final minScreen = projection
+        .project(RenderScenePoint(
+          x: store.revisionClouds.minPoints[p],
+          y: store.revisionClouds.minPoints[p + 1],
+          z: store.revisionClouds.minPoints[p + 2],
+        ))
+        .screen;
+    final maxScreen = projection
+        .project(RenderScenePoint(
+          x: store.revisionClouds.maxPoints[p],
+          y: store.revisionClouds.maxPoints[p + 1],
+          z: store.revisionClouds.maxPoints[p + 2],
+        ))
+        .screen;
+    final left = math.min(minScreen.dx, maxScreen.dx);
+    final right = math.max(minScreen.dx, maxScreen.dx);
+    final top = math.min(minScreen.dy, maxScreen.dy);
+    final bottom = math.max(minScreen.dy, maxScreen.dy);
+
+    if (point.dx >= left &&
+        point.dx <= right &&
+        point.dy >= top &&
+        point.dy <= bottom) {
+      return 0.0;
+    }
+
+    final tl = Offset(left, top);
+    final tr = Offset(right, top);
+    final br = Offset(right, bottom);
+    final bl = Offset(left, bottom);
+
+    final d1 = _distanceToSegment(point, tl, tr);
+    final d2 = _distanceToSegment(point, tr, br);
+    final d3 = _distanceToSegment(point, br, bl);
+    final d4 = _distanceToSegment(point, bl, tl);
+    return math.min(math.min(d1, d2), math.min(d3, d4));
   }
 
   static double _distanceToSegment(Offset p, Offset a, Offset b) {
