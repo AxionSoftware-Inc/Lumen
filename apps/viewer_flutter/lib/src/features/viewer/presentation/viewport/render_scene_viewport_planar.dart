@@ -325,9 +325,15 @@ extension RenderSceneProjectionPlanarDescriptorX on RenderSceneProjectionMode {
 }
 
 RenderSceneProjectionMode projectionModeForSection(RenderSceneSection section) {
-  final dx = (section.end.x - section.start.x).abs();
-  final dy = (section.end.y - section.start.y).abs();
-  return dx >= dy
-      ? RenderSceneProjectionMode.southElevation
-      : RenderSceneProjectionMode.eastElevation;
+  final rawDx = section.end.x - section.start.x;
+  final rawDy = section.end.y - section.start.y;
+  if (rawDx.abs() >= rawDy.abs()) {
+    return rawDx >= 0
+        ? RenderSceneProjectionMode.southElevation
+        : RenderSceneProjectionMode.northElevation;
+  } else {
+    return rawDy >= 0
+        ? RenderSceneProjectionMode.eastElevation
+        : RenderSceneProjectionMode.westElevation;
+  }
 }

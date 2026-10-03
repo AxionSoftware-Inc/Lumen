@@ -52,6 +52,26 @@ extension _ViewerViewportInput on _ViewerHomePageState {
             return;
           }
         }
+        if (_projectionMode == RenderSceneProjectionMode.topDown &&
+            modelPoint != null) {
+          final pickedElevation = _pickElevationMarkerAt(scene, modelPoint);
+          if (pickedElevation != null) {
+            await _openElevationViewTab(pickedElevation);
+            _updateViewportState(() {
+              _statusMessage =
+                  '${pickedElevation.shortLabel} elevation ochildi.';
+            });
+            return;
+          }
+          final pickedSection = _pickSectionMarkerAt(scene, modelPoint);
+          if (pickedSection != null) {
+            await _openSectionViewTab(pickedSection);
+            _updateViewportState(() {
+              _statusMessage = '${pickedSection.name} kesimi ochildi.';
+            });
+            return;
+          }
+        }
         await _clearSelection();
         return;
       case RenderSceneInteractionMode.addWall:
@@ -1014,5 +1034,84 @@ extension _ViewerViewportInput on _ViewerHomePageState {
         verticalValue: elevation,
       ),
     );
+  }
+
+  RenderSceneProjectionMode? _pickElevationMarkerAt(
+    RenderScene scene,
+    RenderScenePoint modelPoint, {
+    double tolerance = 2.0,
+  }) {
+    final bounds = scene.bounds;
+    if (!bounds.isFinite || bounds.width <= 0.1 || bounds.depth <= 0.1) {
+      return null;
+    }
+    final margin = math.max(bounds.width, bounds.depth) * 0.10 + 2.0;
+    final centerX = bounds.center.x;
+    final centerY = bounds.center.y;
+
+    final markers = <RenderSceneProjectionMode, (double, double)>{
+      RenderSceneProjectionMode.northElevation: (centerX, bounds.max.y + margin),
+      RenderSceneProjectionMode.southElevation: (centerX, bounds.min.y - margin),
+      RenderSceneProjectionMode.eastElevation: (bounds.max.x + margin, centerY),
+      RenderSceneProjectionMode.westElevation: (bounds.min.x - margin, centerY),
+    };
+
+    for (final entry in markers.entries) {
+      final dx = modelPoint.x - entry.value.$1;
+      final dy = modelPoint.y - entry.value.$2;
+      if (math.sqrt(dx * dx + dy * dy) <= tolerance) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
+  RenderSceneSection? _pickSectionMarkerAt(
+    RenderScene scene,
+    RenderScenePoint modelPoint, {
+    double tolerance = 1.2,
+  }) {
+    final sections = projectBrowserSections(scene);
+    RenderSceneSection? best;
+    var bestDist = tolerance;
+    for (final section in sections) {
+      final dist = _distanceToLineSegment2D(
+        modelPoint.x,
+        modelPoint.y,
+        section.start.x,
+        section.start.y,
+        section.end.x,
+        section.end.y,
+      );
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = section;
+      }
+    }
+    return best;
+  }
+
+  double _distanceToLineSegment2D(
+    double px,
+    double py,
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+  ) {
+    final dx = x2 - x1;
+    final dy = y2 - y1;
+    final lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-9) {
+      final ex = px - x1;
+      final ey = py - y1;
+      return math.sqrt(ex * ex + ey * ey);
+    }
+    final t = (((px - x1) * dx + (py - y1) * dy) / lenSq).clamp(0.0, 1.0);
+    final projX = x1 + t * dx;
+    final projY = y1 + t * dy;
+    final rx = px - projX;
+    final ry = py - projY;
+    return math.sqrt(rx * rx + ry * ry);
   }
 }

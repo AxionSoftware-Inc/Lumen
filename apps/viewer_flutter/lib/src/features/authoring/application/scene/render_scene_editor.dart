@@ -24,6 +24,92 @@ class RenderSceneEditor {
 
   static List<RenderSceneLevel> levels(RenderScene scene) => scene.levels;
 
+  static List<RenderSceneSection> sections(RenderScene scene) => scene.sections;
+
+  static RenderScene addSection({
+    required RenderScene scene,
+    required RenderSceneSection section,
+  }) {
+    final baseSections = scene.sections.isNotEmpty
+        ? scene.sections
+        : <RenderSceneSection>[
+            RenderSceneSection(
+              name: 'Section A',
+              start: RenderScenePoint(
+                x: scene.bounds.min.x - 1.0,
+                y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
+                z: 0,
+              ),
+              end: RenderScenePoint(
+                x: scene.bounds.max.x + 1.0,
+                y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
+                z: 0,
+              ),
+            ),
+            RenderSceneSection(
+              name: 'Section B',
+              start: RenderScenePoint(
+                x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
+                y: scene.bounds.min.y - 1.0,
+                z: 0,
+              ),
+              end: RenderScenePoint(
+                x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
+                y: scene.bounds.max.y + 1.0,
+                z: 0,
+              ),
+            ),
+          ];
+    final nextSections = List<RenderSceneSection>.from(baseSections);
+    final existingIndex =
+        nextSections.indexWhere((item) => item.name == section.name);
+    if (existingIndex >= 0) {
+      nextSections[existingIndex] = section;
+    } else {
+      nextSections.add(section);
+    }
+    return scene.copyWith(sections: nextSections);
+  }
+
+  static RenderScene removeSection({
+    required RenderScene scene,
+    required String sectionName,
+  }) {
+    final baseSections = scene.sections.isNotEmpty
+        ? scene.sections
+        : <RenderSceneSection>[
+            RenderSceneSection(
+              name: 'Section A',
+              start: RenderScenePoint(
+                x: scene.bounds.min.x - 1.0,
+                y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
+                z: 0,
+              ),
+              end: RenderScenePoint(
+                x: scene.bounds.max.x + 1.0,
+                y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
+                z: 0,
+              ),
+            ),
+            RenderSceneSection(
+              name: 'Section B',
+              start: RenderScenePoint(
+                x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
+                y: scene.bounds.min.y - 1.0,
+                z: 0,
+              ),
+              end: RenderScenePoint(
+                x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
+                y: scene.bounds.max.y + 1.0,
+                z: 0,
+              ),
+            ),
+          ];
+    final nextSections = List<RenderSceneSection>.from(baseSections)
+      ..removeWhere((item) => item.name == sectionName);
+    return scene.copyWith(sections: nextSections);
+  }
+
   static RenderSceneLevel? levelById(RenderScene scene, int? levelId) {
     return scene.levelById(levelId);
   }

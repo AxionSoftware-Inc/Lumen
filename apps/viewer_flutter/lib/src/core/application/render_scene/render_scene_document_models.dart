@@ -38,6 +38,44 @@ class RenderScene {
   final String source;
   final RenderSceneDiagnostics diagnostics;
 
+  RenderScene copyWith({
+    int? sceneVersion,
+    String? units,
+    String? coordinateSystem,
+    int? objectCount,
+    int? vertexCount,
+    int? indexCount,
+    RenderSceneBounds? bounds,
+    List<RenderSceneObject>? objects,
+    List<RenderSceneLevel>? levels,
+    List<RenderSceneMaterial>? materials,
+    List<WallTypeDefinition>? wallTypes,
+    List<FloorTypeDefinition>? floorTypes,
+    List<FloorTypeDefinition>? roofTypes,
+    List<RenderSceneSection>? sections,
+    String? source,
+    RenderSceneDiagnostics? diagnostics,
+  }) {
+    return RenderScene(
+      sceneVersion: sceneVersion ?? this.sceneVersion,
+      units: units ?? this.units,
+      coordinateSystem: coordinateSystem ?? this.coordinateSystem,
+      objectCount: objectCount ?? this.objectCount,
+      vertexCount: vertexCount ?? this.vertexCount,
+      indexCount: indexCount ?? this.indexCount,
+      bounds: bounds ?? this.bounds,
+      objects: objects ?? this.objects,
+      levels: levels ?? this.levels,
+      materials: materials ?? this.materials,
+      wallTypes: wallTypes ?? this.wallTypes,
+      floorTypes: floorTypes ?? this.floorTypes,
+      roofTypes: roofTypes ?? this.roofTypes,
+      sections: sections ?? this.sections,
+      source: source ?? this.source,
+      diagnostics: diagnostics ?? this.diagnostics,
+    );
+  }
+
   // Selection/inspector lookups used to linearly scan every BIM object. Keep
   // the immutable scene API, but attach a lazy weak index only after the first
   // lookup. Expando does not keep a dead scene alive and scenes that never use

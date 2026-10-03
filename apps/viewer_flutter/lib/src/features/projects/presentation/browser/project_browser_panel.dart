@@ -24,6 +24,8 @@ class ProjectBrowserPanel extends StatelessWidget {
     required this.onOpenFloorPlan,
     required this.onOpenElevation,
     required this.onOpenSection,
+    this.onCreateSection,
+    this.onDeleteSection,
     required this.viewPresentationById,
     required this.sheets,
     this.activeSheetId,
@@ -45,6 +47,8 @@ class ProjectBrowserPanel extends StatelessWidget {
   final Future<void> Function(int levelId) onOpenFloorPlan;
   final Future<void> Function(RenderSceneProjectionMode mode) onOpenElevation;
   final Future<void> Function(RenderSceneSection section) onOpenSection;
+  final VoidCallback? onCreateSection;
+  final ValueChanged<RenderSceneSection>? onDeleteSection;
   final Map<String, OpenedViewTab> viewPresentationById;
   final List<ProjectSheet> sheets;
   final String? activeSheetId;
@@ -95,6 +99,8 @@ class ProjectBrowserPanel extends StatelessWidget {
                         onOpenFloorPlan: onOpenFloorPlan,
                         onOpenElevation: onOpenElevation,
                         onOpenSection: onOpenSection,
+                        onCreateSection: onCreateSection,
+                        onDeleteSection: onDeleteSection,
                         viewPresentationById: viewPresentationById,
                         sheets: sheets,
                         activeSheetId: activeSheetId,

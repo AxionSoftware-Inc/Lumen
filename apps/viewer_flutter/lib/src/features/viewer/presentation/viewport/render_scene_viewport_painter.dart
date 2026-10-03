@@ -131,10 +131,15 @@ class FallbackRenderScenePainter extends CustomPainter
     if (showReferenceGrid) {
       _drawGrid(canvas, projection);
       _drawAxes(canvas, projection);
+    }
+    // Level datums in elevation/section and architectural plan guides (sections & elevation markers)
+    // belong to drawing presentation, preserved on sheets and clean views.
+    if (projectionMode.isElevation || showReferenceGrid) {
       _drawLevels(canvas, projection);
-      if (projectionMode == RenderSceneProjectionMode.topDown) {
-        _drawSectionGuides(canvas, projection);
-      }
+    }
+    if (projectionMode == RenderSceneProjectionMode.topDown) {
+      _drawSectionGuides(canvas, projection);
+      _drawElevationCallouts(canvas, projection);
     }
 
     final packets = <_RenderPacket>[];

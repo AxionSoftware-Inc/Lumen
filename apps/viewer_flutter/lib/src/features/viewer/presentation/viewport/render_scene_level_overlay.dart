@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/domain/units/project_unit_settings.dart';
@@ -14,6 +16,7 @@ class RenderSceneLevelOverlayEntry {
     required this.lineEnd,
     required this.labelOrigin,
     required this.hitBounds,
+    this.headCenter,
   });
 
   final RenderSceneLevel level;
@@ -21,6 +24,7 @@ class RenderSceneLevelOverlayEntry {
   final Offset lineEnd;
   final Offset labelOrigin;
   final Rect hitBounds;
+  final Offset? headCenter;
 }
 
 /// Paints level annotations from the same projection/camera state as the
@@ -105,24 +109,34 @@ void paintLevelOverlayEntries({
   );
   for (final overlay in overlays) {
     final selected = overlay.level.levelId == selectedLevelId;
+    final color =
+        (selected ? const Color(0xFF2563EB) : const Color(0xFF0F766E))
+            .withValues(alpha: 0.96);
     _drawLevelDashedLine(
       canvas,
       overlay.lineStart,
       overlay.lineEnd,
       Paint()
-        ..color =
-            (selected ? const Color(0xFF2563EB) : const Color(0xFF0F766E))
-                .withValues(alpha: 0.96)
-        ..strokeWidth = selected ? 3.2 : 1.6,
+        ..color = color
+        ..strokeWidth = selected ? 3.0 : 1.6,
     );
+    if (overlay.headCenter != null) {
+      _drawLevelDatumHead(
+        canvas,
+        overlay.headCenter!,
+        color,
+        selected: selected,
+      );
+    }
     final painter = TextPainter(
       text: TextSpan(
         text:
-            '${overlay.level.name} ${units.formatLength(overlay.level.elevationMeters)}',
+            '${overlay.level.name}  ${units.formatLength(overlay.level.elevationMeters)}',
         style: selected
             ? textStyle.copyWith(
                 color: const Color(0xFF1D4ED8),
                 fontSize: 13,
+                fontWeight: FontWeight.bold,
               )
             : textStyle,
       ),
@@ -131,6 +145,60 @@ void paintLevelOverlayEntries({
     )..layout(maxWidth: 220);
     painter.paint(canvas, overlay.labelOrigin);
   }
+}
+
+void _drawLevelDatumHead(
+  Canvas canvas,
+  Offset center,
+  Color color, {
+  bool selected = false,
+}) {
+  const radius = 9.0;
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill,
+  );
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = selected ? 2.2 : 1.4,
+  );
+  final crossPaint = Paint()
+    ..color = color
+    ..strokeWidth = 1.0;
+  canvas.drawLine(
+    Offset(center.dx - radius, center.dy),
+    Offset(center.dx + radius, center.dy),
+    crossPaint,
+  );
+  canvas.drawLine(
+    Offset(center.dx, center.dy - radius),
+    Offset(center.dx, center.dy + radius),
+    crossPaint,
+  );
+  final fillPaint = Paint()
+    ..color = color
+    ..style = PaintingStyle.fill;
+  canvas.drawArc(
+    Rect.fromCircle(center: center, radius: radius),
+    -math.pi / 2,
+    math.pi / 2,
+    true,
+    fillPaint,
+  );
+  canvas.drawArc(
+    Rect.fromCircle(center: center, radius: radius),
+    math.pi / 2,
+    math.pi / 2,
+    true,
+    fillPaint,
+  );
 }
 
 void _drawLevelDashedLine(
@@ -185,6 +253,7 @@ List<RenderSceneLevelOverlayEntry> buildLevelOverlayEntries({
         lineStart: a.screen,
         lineEnd: b.screen,
         labelOrigin: a.screen + const Offset(6, -18),
+        headCenter: a.screen,
         hitBounds: Rect.fromPoints(a.screen, b.screen).inflate(12),
       );
     }).toList(growable: false);
@@ -217,20 +286,25 @@ List<RenderSceneLevelOverlayEntry> buildLevelOverlayEntries({
     // endpoint is already close to the viewport edge. The opposite side can
     // be covered by the Project Browser in wide section/elevation layouts.
     final labelEndpoint = a.screen.dx <= b.screen.dx ? a.screen : b.screen;
-    final labelOrigin = labelEndpoint.dx >= 180
-        ? labelEndpoint + const Offset(-170, -18)
-        : labelEndpoint + const Offset(12, -18);
+    final onLeft = labelEndpoint.dx >= 180;
+    final headCenter = onLeft
+        ? labelEndpoint + const Offset(-12, 0)
+        : labelEndpoint + const Offset(12, 0);
+    final labelOrigin = onLeft
+        ? labelEndpoint + const Offset(-182, -18)
+        : labelEndpoint + const Offset(28, -18);
     return RenderSceneLevelOverlayEntry(
       level: level,
       lineStart: a.screen,
       lineEnd: b.screen,
-      // Keep the datum text outside the model envelope using the extended
-      // endpoint rather than anchoring it to the building geometry.
       labelOrigin: labelOrigin,
-      // The datum line is an annotation, not a pan handle. Only the label
-      // area should start level dragging; otherwise a normal section pan
-      // crossing any level line is mistaken for an elevation edit.
-      hitBounds: Rect.fromLTWH(labelOrigin.dx, labelOrigin.dy - 6, 220, 34),
+      headCenter: headCenter,
+      hitBounds: Rect.fromLTWH(
+        onLeft ? labelEndpoint.dx - 192 : labelEndpoint.dx - 4,
+        labelEndpoint.dy - 18,
+        224,
+        36,
+      ),
     );
   }).toList(growable: false);
 }

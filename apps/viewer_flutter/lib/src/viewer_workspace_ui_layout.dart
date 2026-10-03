@@ -523,6 +523,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onOpenFloorPlan: _openFloorPlanViewTab,
       onOpenElevation: _openElevationViewTab,
       onOpenSection: _openSectionViewTab,
+      onCreateSection: _showSectionDialog,
+      onDeleteSection: _deleteSection,
       viewPresentationById:
           Map<String, OpenedViewTab>.unmodifiable(_viewPresentationById),
       onOpenSheet: _openSheetViewTab,

@@ -943,12 +943,12 @@ mixin _FallbackScenePlanPainterMixin {
             RenderSceneSection(
               name: 'Section A',
               start: RenderScenePoint(
-                x: scene.bounds.min.x,
+                x: scene.bounds.min.x - 1.0,
                 y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
                 z: 0,
               ),
               end: RenderScenePoint(
-                x: scene.bounds.max.x,
+                x: scene.bounds.max.x + 1.0,
                 y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
                 z: 0,
               ),
@@ -957,53 +957,233 @@ mixin _FallbackScenePlanPainterMixin {
               name: 'Section B',
               start: RenderScenePoint(
                 x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
-                y: scene.bounds.min.y,
+                y: scene.bounds.min.y - 1.0,
                 z: 0,
               ),
               end: RenderScenePoint(
                 x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
-                y: scene.bounds.max.y,
+                y: scene.bounds.max.y + 1.0,
                 z: 0,
               ),
             ),
           ];
+
+    const sectionColor = Color(0xFF0284C7);
+    final linePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..color = sectionColor.withValues(alpha: 0.92);
+
     for (final section in sections) {
-      final start = RenderScenePoint(
-        x: section.start.x,
-        y: section.start.y,
-        z: z,
-      );
+      final start =
+          RenderScenePoint(x: section.start.x, y: section.start.y, z: z);
       final end = RenderScenePoint(x: section.end.x, y: section.end.y, z: z);
-      final delta = end - start;
-      final length = delta.distanceTo(RenderScenePoint.zero());
-      if (length <= 1e-8) continue;
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..color = const Color(0xFFB42318).withValues(alpha: 0.92);
-      const dash = 0.45;
-      const gap = 0.22;
-      for (var cursor = 0.0; cursor < length; cursor += dash + gap) {
-        final from = cursor / length;
-        final to = math.min(cursor + dash, length) / length;
-        final a = start +
-            RenderScenePoint(
-              x: delta.x * from,
-              y: delta.y * from,
-              z: 0,
-            );
-        final b = start +
-            RenderScenePoint(
-              x: delta.x * to,
-              y: delta.y * to,
-              z: 0,
-            );
+      final pStart = projection.project(start).screen;
+      final pEnd = projection.project(end).screen;
+      final sDelta = pEnd - pStart;
+      final sLen = sDelta.distance;
+      if (sLen <= 8.0) continue;
+
+      final sAlong = sDelta / sLen;
+      // Normal pointing to cut view direction (left of walk direction)
+      final sInward = Offset(-sAlong.dy, sAlong.dx);
+
+      // 1. Dashed architectural cut line
+      const dash = 12.0;
+      const gap = 5.0;
+      const dot = 3.0;
+      var dist = 16.0;
+      final maxDist = sLen - 16.0;
+      while (dist < maxDist) {
+        final d1 = math.min(dist + dash, maxDist);
         canvas.drawLine(
-          projection.project(a).screen,
-          projection.project(b).screen,
-          paint,
+          pStart + sAlong * dist,
+          pStart + sAlong * d1,
+          linePaint,
         );
+        dist += dash + gap;
+        if (dist >= maxDist) break;
+        final d2 = math.min(dist + dot, maxDist);
+        canvas.drawLine(
+          pStart + sAlong * dist,
+          pStart + sAlong * d2,
+          linePaint,
+        );
+        dist += dot + gap;
       }
+
+      // 2. Section Head (Bubble) at start
+      const bubbleRadius = 13.0;
+      final bubbleCenter = pStart;
+      canvas.drawCircle(
+        bubbleCenter,
+        bubbleRadius,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawCircle(
+        bubbleCenter,
+        bubbleRadius,
+        Paint()
+          ..color = sectionColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+
+      // Direction pointer arrow on the bubble
+      final arrowTip = bubbleCenter + sInward * (bubbleRadius + 9.0);
+      final arrowBase1 =
+          bubbleCenter + sInward * bubbleRadius + sAlong * 6.0;
+      final arrowBase2 =
+          bubbleCenter + sInward * bubbleRadius - sAlong * 6.0;
+      final arrowPath = Path()
+        ..moveTo(arrowBase1.dx, arrowBase1.dy)
+        ..lineTo(arrowTip.dx, arrowTip.dy)
+        ..lineTo(arrowBase2.dx, arrowBase2.dy)
+        ..close();
+      canvas.drawPath(
+        arrowPath,
+        Paint()
+          ..color = sectionColor
+          ..style = PaintingStyle.fill,
+      );
+
+      // Symbol text inside bubble (e.g. "A", "B", "1")
+      final labelSymbol = _sectionSymbol(section.name);
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: labelSymbol,
+          style: const TextStyle(
+            color: Color(0xFF0369A1),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      textPainter.paint(
+        canvas,
+        bubbleCenter -
+            Offset(textPainter.width * 0.5, textPainter.height * 0.5),
+      );
+
+      // 3. Section Tail at end (perpendicular tick)
+      const tailHalfWidth = 10.0;
+      canvas.drawLine(
+        pEnd - sInward * tailHalfWidth,
+        pEnd + sInward * tailHalfWidth,
+        Paint()
+          ..color = sectionColor
+          ..strokeWidth = 2.4,
+      );
+    }
+  }
+
+  static String _sectionSymbol(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'S';
+    final parts = trimmed.split(RegExp(r'\s+'));
+    if (parts.length > 1) {
+      return parts.last;
+    }
+    return trimmed.length > 3 ? trimmed.substring(0, 2) : trimmed;
+  }
+
+  void _drawElevationCallouts(
+    Canvas canvas,
+    RenderSceneProjection projection,
+  ) {
+    final bounds = scene.bounds;
+    if (!bounds.isFinite || bounds.width <= 0.1 || bounds.depth <= 0.1) return;
+    final z = scene.levelById(selectedLevelId)?.elevationMeters ?? 0.0;
+    final margin = math.max(bounds.width, bounds.depth) * 0.10 + 2.0;
+    final centerX = bounds.center.x;
+    final centerY = bounds.center.y;
+
+    final markers = <(RenderScenePoint, String, Offset)>[
+      // North: pointing down (towards South / model)
+      (
+        RenderScenePoint(x: centerX, y: bounds.max.y + margin, z: z),
+        'N',
+        const Offset(0, 1),
+      ),
+      // South: pointing up (towards North / model)
+      (
+        RenderScenePoint(x: centerX, y: bounds.min.y - margin, z: z),
+        'S',
+        const Offset(0, -1),
+      ),
+      // East: pointing left (towards West / model)
+      (
+        RenderScenePoint(x: bounds.max.x + margin, y: centerY, z: z),
+        'E',
+        const Offset(-1, 0),
+      ),
+      // West: pointing right (towards East / model)
+      (
+        RenderScenePoint(x: bounds.min.x - margin, y: centerY, z: z),
+        'W',
+        const Offset(1, 0),
+      ),
+    ];
+
+    const markerColor = Color(0xFF0F766E);
+    const radius = 12.0;
+
+    for (final (pt, label, arrowDir) in markers) {
+      final center = projection.project(pt).screen;
+
+      // Circle backing
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = markerColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8,
+      );
+
+      // Pointing triangle toward building
+      final tip = center + arrowDir * (radius + 8.0);
+      final perp = Offset(-arrowDir.dy, arrowDir.dx);
+      final b1 = center + arrowDir * radius + perp * 5.5;
+      final b2 = center + arrowDir * radius - perp * 5.5;
+      final arrowPath = Path()
+        ..moveTo(b1.dx, b1.dy)
+        ..lineTo(tip.dx, tip.dy)
+        ..lineTo(b2.dx, b2.dy)
+        ..close();
+      canvas.drawPath(
+        arrowPath,
+        Paint()
+          ..color = markerColor
+          ..style = PaintingStyle.fill,
+      );
+
+      // Letter text
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            color: Color(0xFF0F766E),
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      textPainter.paint(
+        canvas,
+        center - Offset(textPainter.width * 0.5, textPainter.height * 0.5),
+      );
     }
   }
 

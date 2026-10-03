@@ -27,6 +27,8 @@ class ProjectBrowserViews extends StatelessWidget {
     this.onPlaceViewOnActiveSheet,
     required this.onCreateSheet,
     required this.onOpenSheet,
+    this.onCreateSection,
+    this.onDeleteSection,
   });
 
   final RenderScene scene;
@@ -41,6 +43,8 @@ class ProjectBrowserViews extends StatelessWidget {
   final ValueChanged<SheetViewReference>? onPlaceViewOnActiveSheet;
   final VoidCallback onCreateSheet;
   final ValueChanged<String> onOpenSheet;
+  final VoidCallback? onCreateSection;
+  final ValueChanged<RenderSceneSection>? onDeleteSection;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +80,29 @@ class ProjectBrowserViews extends StatelessWidget {
       required IconData icon,
       required Future<void> Function() onTap,
       SheetViewReference? dragView,
+      VoidCallback? onDelete,
     }) {
+      final actions = <Widget>[
+        if (onDelete != null)
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 16),
+            tooltip: 'Kesimni o\'chirish',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: onDelete,
+          ),
+        if (onPlaceViewOnActiveSheet != null && dragView != null)
+          IconButton(
+            icon: const Icon(Icons.add_to_photos_outlined, size: 18),
+            tooltip: 'Varaqqa joylashtirish',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: () => onPlaceViewOnActiveSheet!(dragView),
+          ),
+      ];
+
       final tile = Material(
         color: Colors.transparent,
         child: ListTile(
@@ -87,12 +113,10 @@ class ProjectBrowserViews extends StatelessWidget {
           leading: Icon(icon, size: 18),
           selected: selected,
           title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: (onPlaceViewOnActiveSheet != null && dragView != null)
-              ? IconButton(
-                  icon: const Icon(Icons.add_to_photos_outlined, size: 18),
-                  tooltip: 'Varaqqa joylashtirish',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => onPlaceViewOnActiveSheet!(dragView),
+          trailing: actions.isNotEmpty
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: actions,
                 )
               : null,
           onTap: onTap,
@@ -193,6 +217,17 @@ class ProjectBrowserViews extends StatelessWidget {
             storageKey: 'project-browser-sections',
             icon: Icons.content_cut_outlined,
             title: Text('Sections (${sections.length})'),
+            trailing: onCreateSection != null
+                ? IconButton(
+                    icon: const Icon(Icons.add_circle_outline, size: 20),
+                    tooltip: 'Yangi qirqim (Section)',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    onPressed: onCreateSection,
+                  )
+                : null,
             children: <Widget>[
               for (final section in sections)
                 viewRow(
@@ -200,6 +235,9 @@ class ProjectBrowserViews extends StatelessWidget {
                   icon: Icons.straighten,
                   selected: activeViewTabId == 'section-${section.name}',
                   onTap: () => onOpenSection(section),
+                  onDelete: onDeleteSection != null
+                      ? () => onDeleteSection!(section)
+                      : null,
                   dragView: viewReference(
                     id: 'section-${section.name}',
                     label: section.name,
@@ -207,6 +245,16 @@ class ProjectBrowserViews extends StatelessWidget {
                     projectionMode: projectionModeForSection(section),
                     section: section,
                   ),
+                ),
+              if (onCreateSection != null)
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  minLeadingWidth: 24,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  leading: const Icon(Icons.add, size: 18),
+                  title: const Text("Yangi qirqim qo'shish"),
+                  onTap: onCreateSection,
                 ),
             ],
           ),

@@ -50,6 +50,7 @@ import 'features/projects/application/project_persistence_service.dart';
 import 'features/projects/infrastructure/project_recovery_store.dart';
 import 'features/projects/application/project_session_controller.dart';
 import 'features/projects/presentation/browser/project_browser_panel.dart';
+import 'features/projects/presentation/browser/project_browser_views.dart';
 import 'features/schedules/presentation/quantity_schedule_dialog.dart';
 import 'features/authoring/application/scene/render_scene_editor.dart';
 import 'features/schedules/application/render_scene_estimator.dart';
