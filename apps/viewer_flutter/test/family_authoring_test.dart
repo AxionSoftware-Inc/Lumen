@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -336,6 +337,40 @@ f 5 1 4 8
     expect(ys.reduce(math.max) - ys.reduce(math.min), closeTo(3.0, 1e-9));
     expect(zs.reduce(math.max) - zs.reduce(math.min), closeTo(4.0, 1e-9));
     expect(ys.reduce(math.min), closeTo(0.0, 1e-9));
+  });
+
+  test('FBX import creates a centred, type-scalable mesh family', () {
+    const fbx = '''
+; FBX 7.4.0
+Objects:  {
+    Geometry: 1, "Geometry::Box", "Mesh" {
+        Vertices: *12 {
+            a: 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 4.0, 0.0, 0.0, 4.0, 0.0
+        }
+        PolygonVertexIndex: *4 {
+            a: 0, 1, 2, -4
+        }
+    }
+    Model: 2, "Model::Chair", "Mesh" {
+        Properties70:  {
+            P: "Lcl Translation", "Lcl Translation", "", "A", 0.0, 0.0, 0.0
+        }
+    }
+}
+Connections:  {
+    C: "OO", 1, 2
+    C: "OO", 2, 0
+}
+''';
+    final imported = FamilyMeshImporter.fromFbxBytes(
+      Uint8List.fromList(utf8.encode(fbx)),
+      name: 'FBX Chair.fbx',
+    );
+
+    expect(imported.vertexCount, 4);
+    expect(imported.faceCount, 2);
+    expect(imported.document.category, FamilyCategory.genericModel);
+    expect(FamilyDocumentValidator.validate(imported.document).isValid, isTrue);
   });
 
   test('curated exterior column and cabinet contain usable project meshes', () {

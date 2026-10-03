@@ -31,6 +31,7 @@ abstract final class BimElementInspectorKeys {
   static const linear = 'linear';
   static const family = 'family';
   static const generic = 'generic';
+  static const room = 'room';
 }
 
 final class BimElementTypeDefinition {

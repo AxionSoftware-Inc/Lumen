@@ -200,9 +200,9 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     Set<String> allowedKinds,
     double toleranceMeters,
   ) {
-    final repository = _engineRepository;
     final scene = _scene;
-    if (!_engineBackedMode || repository == null || scene == null) return null;
+    if (scene == null) return null;
+    final repository = _engineRepository;
     try {
       // Plan symbols extend beyond the small opening mesh. Resolve them
       // before the native wall-body candidate so tapping a door swing or
@@ -215,22 +215,36 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         );
         if (opening != null) return opening;
       }
-      final candidates = repository.hitTest(
-        point.x,
-        point.y,
-        toleranceMeters: toleranceMeters,
-      );
-      for (final candidate in candidates) {
-        final object = scene.objectById(candidate.elementId);
-        if (object == null) continue;
-        if (_visibleKinds.isNotEmpty &&
-            !_visibleKinds.contains(object.kindKey)) {
-          continue;
+      if (_engineBackedMode && repository != null) {
+        final candidates = repository.hitTest(
+          point.x,
+          point.y,
+          toleranceMeters: toleranceMeters,
+        );
+        for (final candidate in candidates) {
+          final object = scene.objectById(candidate.elementId);
+          if (object == null) continue;
+          if (_visibleKinds.isNotEmpty &&
+              !_visibleKinds.contains(object.kindKey)) {
+            continue;
+          }
+          if (allowedKinds.isNotEmpty && !allowedKinds.contains(object.kindKey)) {
+            continue;
+          }
+          return object;
         }
-        if (allowedKinds.isNotEmpty && !allowedKinds.contains(object.kindKey)) {
-          continue;
+      }
+      // Tap inside room interior selects the room element
+      if (allowedKinds.isEmpty || allowedKinds.contains('room')) {
+        final room = RenderSceneEditor.roomContainingPoint(
+          scene,
+          point,
+          levelId: _activeLevelId,
+        );
+        if (room != null &&
+            (_visibleKinds.isEmpty || _visibleKinds.contains('room'))) {
+          return room;
         }
-        return object;
       }
     } catch (_) {
       // The mesh picker remains a safe fallback while a project is loading or
@@ -428,6 +442,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       final typeGroup = XTypeGroup(
         label: 'BIM / 3D models',
         extensions: importService.registry.extensions,
+        mimeTypes: const <String>['*/*'],
       );
       final file = await openFile(
         acceptedTypeGroups: <XTypeGroup>[typeGroup],

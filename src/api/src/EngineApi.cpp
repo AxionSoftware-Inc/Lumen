@@ -2722,6 +2722,16 @@ RenderSceneDTO build_render_scene(
                     boundary_polygon += std::to_string(polygon[index].x) + ',' +
                         std::to_string(polygon[index].y);
                 }
+                const auto area = room->interior_area_square_meters > 0.0
+                    ? room->interior_area_square_meters
+                    : room->centerline_area_square_meters;
+                const auto perimeter = room->interior_perimeter_meters > 0.0
+                    ? room->interior_perimeter_meters
+                    : room->centerline_perimeter_meters;
+                const auto raw_name = element.name();
+                const auto room_name = raw_name.empty()
+                    ? ("Room " + std::to_string(element.id()))
+                    : std::string(raw_name);
                 append_object(make_object_dto(
                     element.id(),
                     ApiElementKind::Room,
@@ -2732,6 +2742,11 @@ RenderSceneDTO build_render_scene(
                     {
                         {"boundary_wall_ids", boundary_ids},
                         {"boundary_polygon", boundary_polygon},
+                        {"area_m2", std::to_string(area)},
+                        {"perimeter_m", std::to_string(perimeter)},
+                        {"room_name", room_name},
+                        {"name", room_name},
+                        {"room_number", std::to_string(element.id())},
                     }
                 ));
             }
@@ -2881,6 +2896,8 @@ RenderSceneDTO build_render_scene(
                 std::move(proxy_mesh),
                 material_category_name(ApiElementKind::Proxy),
                 {
+                    {"name", std::string(element.name())},
+                    {"element_name", std::string(element.name())},
                     {"position_x", std::to_string(proxy->position.x)},
                     {"position_y", std::to_string(proxy->position.y)},
                     {"width_meters", std::to_string(proxy->width_meters)},

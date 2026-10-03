@@ -92,6 +92,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
     BimElementInspectorKeys.stair: _buildStairInspector,
     BimElementInspectorKeys.linear: _buildLinearInspector,
     BimElementInspectorKeys.family: _buildFamilyInspector,
+    BimElementInspectorKeys.room: _buildRoomInspector,
   };
 
   @override

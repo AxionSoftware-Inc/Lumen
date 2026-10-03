@@ -1362,6 +1362,208 @@ extension _ViewerViewCommands on _ViewerHomePageState {
           : '${prettySceneKind(object.kind)} leveldan unlock qilindi.',
     );
   }
+
+  Future<void> _showImportModal() async {
+    final choice = await ImportActionModal.show(
+      context,
+      hasActiveProject: _scene != null,
+    );
+    if (!mounted || choice == null) return;
+
+    switch (choice) {
+      case ImportActionChoice.model3D:
+        await _importIfc();
+      case ImportActionChoice.cadAddToProject:
+        await _addCadDrawingToProject();
+      case ImportActionChoice.cadOpenProject:
+        await _openCadAsProject();
+      case ImportActionChoice.imageAddToProject:
+        await _addImageUnderlayToProject();
+      case ImportActionChoice.imageOpenProject:
+        await _openImageAsProject();
+    }
+  }
+
+  Future<void> _openCadAsProject() async {
+    if (_workspaceBusy) return;
+    try {
+      const typeGroup = XTypeGroup(
+        label: 'AutoCAD DWG / DXF chizma',
+        extensions: <String>['dwg', 'dxf'],
+        mimeTypes: <String>['*/*'],
+      );
+      final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+      if (file == null || !mounted) return;
+      await _loadIfcPath(file.path, projectName: file.name);
+    } catch (error) {
+      if (!mounted) return;
+      _updateViewportState(() {
+        _loadError = error.toString();
+        _statusMessage = 'CAD faylini ochishda xatolik.';
+      });
+    }
+  }
+
+  Future<void> _addCadDrawingToProject() async {
+    final session = _engineRepository;
+    final scene = _scene;
+    if (!_engineBackedMode || session == null || scene == null || _workspaceBusy) {
+      return;
+    }
+
+    try {
+      const typeGroup = XTypeGroup(
+        label: 'AutoCAD DWG / DXF chizma',
+        extensions: <String>['dwg', 'dxf'],
+        mimeTypes: <String>['*/*'],
+      );
+      final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+      if (file == null || !mounted) return;
+
+      _updateViewportState(() {
+        _isBusy = true;
+        _loadError = null;
+        _statusMessage = 'Reading ${file.name}...';
+      });
+
+      final bytes = await File(file.path).readAsBytes();
+      final drawing = CadDrawingParser.parseBytes(bytes, name: file.name);
+      final meshData = drawing.toTriangulatedMesh();
+      final rawVerts = meshData['vertices'] as List<List<double>>;
+      final vertices = rawVerts
+          .map((v) => RenderScenePoint(x: v[0], y: v[1], z: v[2]))
+          .toList(growable: false);
+      final indices = meshData['indices'] as List<int>;
+
+      final activeLevelId = _activeLevelId ??
+          (scene.levels.isNotEmpty ? scene.levels.first.levelId : 1);
+
+      final result = await session.createFamilyProxy(
+        name: 'CAD: ${file.name}',
+        levelId: activeLevelId,
+        position: RenderScenePoint(x: drawing.center.x, y: drawing.center.y, z: 0.0),
+        widthMeters: drawing.width,
+        depthMeters: drawing.depth,
+        heightMeters: drawing.height,
+        vertices: vertices,
+        indices: indices,
+      );
+
+      final createdId = session.lastCreatedElementId;
+
+      await _applyEngineSceneResult(
+        result,
+        message: 'CAD chizmasi (${file.name}) joriy qavatga qo\'shildi.',
+        revealElementId: createdId,
+        selectElementId: createdId,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _updateViewportState(() {
+        _loadError = error.toString();
+        _statusMessage = 'CAD chizmasini qo\'shishda xatolik.';
+      });
+    } finally {
+      if (mounted) _updateViewportState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _openImageAsProject() async {
+    if (_workspaceBusy) return;
+    try {
+      const typeGroup = XTypeGroup(
+        label: 'Taglik rasm (PNG, JPG, BMP)',
+        extensions: <String>['png', 'jpg', 'jpeg', 'webp', 'bmp'],
+        mimeTypes: <String>['image/*', '*/*'],
+      );
+      final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+      if (file == null || !mounted) return;
+      await _loadIfcPath(file.path, projectName: file.name);
+    } catch (error) {
+      if (!mounted) return;
+      _updateViewportState(() {
+        _loadError = error.toString();
+        _statusMessage = 'Rasmni ochishda xatolik.';
+      });
+    }
+  }
+
+  Future<void> _addImageUnderlayToProject() async {
+    final session = _engineRepository;
+    final scene = _scene;
+    if (!_engineBackedMode || session == null || scene == null || _workspaceBusy) {
+      return;
+    }
+
+    try {
+      const typeGroup = XTypeGroup(
+        label: 'Taglik rasm (PNG, JPG, BMP)',
+        extensions: <String>['png', 'jpg', 'jpeg', 'webp', 'bmp'],
+        mimeTypes: <String>['image/*', '*/*'],
+      );
+      final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+      if (file == null || !mounted) return;
+
+      _updateViewportState(() {
+        _isBusy = true;
+        _loadError = null;
+        _statusMessage = 'Reading ${file.name}...';
+      });
+
+      final bytes = await File(file.path).readAsBytes();
+      final dimensions = ImageModelImportAdapter.extractDimensions(bytes);
+      final pWidth = dimensions.$1;
+      final pHeight = dimensions.$2;
+
+      const targetWidth = 10.0;
+      final targetDepth = (pWidth > 0 && pHeight > 0)
+          ? targetWidth * (pHeight / pWidth)
+          : 7.5;
+
+      const halfW = targetWidth * 0.5;
+      final halfD = targetDepth * 0.5;
+      final vertices = <RenderScenePoint>[
+        RenderScenePoint(x: -halfW, y: -halfD, z: 0.0),
+        RenderScenePoint(x: halfW, y: -halfD, z: 0.0),
+        RenderScenePoint(x: halfW, y: halfD, z: 0.0),
+        RenderScenePoint(x: -halfW, y: halfD, z: 0.0),
+      ];
+      final indices = <int>[0, 1, 2, 0, 2, 3];
+
+      final activeLevelId = _activeLevelId ??
+          (scene.levels.isNotEmpty ? scene.levels.first.levelId : 1);
+
+      await UnderlayImageCache.registerBytes(file.path, bytes);
+
+      final result = await session.createFamilyProxy(
+        name: 'Image: ${file.name}',
+        levelId: activeLevelId,
+        position: const RenderScenePoint(x: 0.0, y: 0.0, z: 0.0),
+        widthMeters: targetWidth,
+        depthMeters: targetDepth,
+        heightMeters: 0.01,
+        vertices: vertices,
+        indices: indices,
+      );
+
+      final createdId = session.lastCreatedElementId;
+
+      await _applyEngineSceneResult(
+        result,
+        message: 'Taglik rasm (${file.name}) joriy qavatga joylashtirildi (${targetWidth.toStringAsFixed(1)}m x ${targetDepth.toStringAsFixed(1)}m).',
+        revealElementId: createdId,
+        selectElementId: createdId,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _updateViewportState(() {
+        _loadError = error.toString();
+        _statusMessage = 'Rasmni taglik sifatida qo\'shishda xatolik.';
+      });
+    } finally {
+      if (mounted) _updateViewportState(() => _isBusy = false);
+    }
+  }
 }
 
 double _shortestOrbitAngleDelta(double from, double to) {

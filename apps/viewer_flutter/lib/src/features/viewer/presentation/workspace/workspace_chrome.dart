@@ -28,6 +28,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onUndo,
     required this.onRedo,
     required this.onDocumentation,
+    this.onImport,
     required this.onImportIfc,
     required this.onLoadFamily,
     required this.onExportIfc,
@@ -55,6 +56,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onDocumentation;
+  final Future<void> Function()? onImport;
   final Future<void> Function() onImportIfc;
   final Future<void> Function() onLoadFamily;
   final Future<void> Function() onExportIfc;
@@ -118,6 +120,11 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
           onPressed: busy || !engineBacked || !hasScene ? null : onLoadFamily,
           icon: const Icon(Icons.widgets_outlined),
         ),
+        IconButton(
+          tooltip: 'Import (3D, DWG, Image)',
+          onPressed: busy || !engineBacked ? null : () => (onImport ?? onImportIfc)(),
+          icon: const Icon(Icons.file_download_outlined),
+        ),
         PopupMenuButton<_WorkspaceMoreAction>(
           tooltip: 'Workspace actions',
           icon: const Icon(Icons.more_vert),
@@ -130,7 +137,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
               case _WorkspaceMoreAction.documentation:
                 onDocumentation();
               case _WorkspaceMoreAction.importIfc:
-                onImportIfc();
+                (onImport ?? onImportIfc)();
               case _WorkspaceMoreAction.loadFamily:
                 onLoadFamily();
               case _WorkspaceMoreAction.exportIfc:
@@ -179,8 +186,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
               value: _WorkspaceMoreAction.importIfc,
               enabled: !busy && engineBacked,
               child: const ListTile(
-                leading: Icon(Icons.file_open_outlined),
-                title: Text('Import IFC'),
+                leading: Icon(Icons.file_download_outlined),
+                title: Text('Import (3D, DWG, Image)...'),
               ),
             ),
             PopupMenuItem(

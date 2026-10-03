@@ -117,6 +117,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onUndo: () => unawaited(_undoProject()),
       onRedo: () => unawaited(_redoProject()),
       onDocumentation: _openDocumentationWorkspace,
+      onImport: _showImportModal,
       onImportIfc: _importIfc,
       onLoadFamily: _loadFamilyIntoProject,
       onExportIfc: _exportIfc,
@@ -609,7 +610,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               directSurfaceDrag: _isSurfaceAuthoring &&
                   (_surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle ||
                       _surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline),
-              planPickResolver: _engineBackedMode ? _resolvePlanPick : null,
+              planPickResolver: _resolvePlanPick,
               onLevelElevationSubmitted: _moveSelectedLevelElevation,
               draftSurfaceWallIds: _draftSurfaceWallIds,
               draftWallThicknessMeters:

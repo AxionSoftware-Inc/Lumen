@@ -130,6 +130,41 @@ class ModelImportRegistry {
             supportsNativeRuntimeCache: true,
             runtimeCacheVersion: 7,
           ),
+          ModelImportFormatDescriptor(
+            id: 'fbx',
+            label: 'FBX 3D model',
+            extensions: <String>['fbx'],
+            semanticCacheVersion: 1,
+            supportsNativeRuntimeCache: false,
+          ),
+          ModelImportFormatDescriptor(
+            id: 'obj',
+            label: 'Wavefront OBJ model',
+            extensions: <String>['obj'],
+            semanticCacheVersion: 1,
+            supportsNativeRuntimeCache: false,
+          ),
+          ModelImportFormatDescriptor(
+            id: 'gltf',
+            label: 'glTF / GLB model',
+            extensions: <String>['gltf', 'glb'],
+            semanticCacheVersion: 1,
+            supportsNativeRuntimeCache: false,
+          ),
+          ModelImportFormatDescriptor(
+            id: 'dwg',
+            label: 'AutoCAD DWG / DXF chizma',
+            extensions: <String>['dwg', 'dxf'],
+            semanticCacheVersion: 1,
+            supportsNativeRuntimeCache: false,
+          ),
+          ModelImportFormatDescriptor(
+            id: 'image',
+            label: 'Taglik rasm (PNG, JPG, BMP)',
+            extensions: <String>['png', 'jpg', 'jpeg', 'webp', 'bmp'],
+            semanticCacheVersion: 1,
+            supportsNativeRuntimeCache: false,
+          ),
         ],
       );
 

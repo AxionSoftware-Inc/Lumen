@@ -66,9 +66,18 @@ class ModelImportAudit {
       ? 1.0
       : importedSourceProducts / sourcePhysicalProducts;
 
+  String get formatLabel {
+    if (sourceTypeCounts.containsKey('FBX_MODEL')) return 'FBX';
+    if (sourceTypeCounts.containsKey('OBJ_MODEL')) return 'OBJ';
+    if (sourceTypeCounts.containsKey('GLTF_MODEL')) return 'glTF';
+    if (sourceTypeCounts.containsKey('DWG_MODEL')) return 'DWG';
+    if (sourceTypeCounts.containsKey('IMAGE_MODEL')) return 'Image';
+    return 'IFC';
+  }
+
   String get compactSummary {
     final percent = (coverageRatio * 100).clamp(0, 100).toStringAsFixed(1);
-    return 'IFC coverage $importedSourceProducts/$sourcePhysicalProducts '
+    return '$formatLabel coverage $importedSourceProducts/$sourcePhysicalProducts '
         '($percent%) · exact $exactSourceMeshProducts · '
         'proxy $proxyProducts · missing $unmatchedSourceProducts';
   }
@@ -114,8 +123,14 @@ class ModelImportAudit {
 
     for (final object in scene.objects) {
       final metadata = object.metadata;
-      final guid = _metadataText(metadata, 'ifc_guid');
-      final sourceEntity = _metadataText(metadata, 'ifc_entity').toUpperCase();
+      var guid = _metadataText(metadata, 'ifc_guid');
+      var sourceEntity = _metadataText(metadata, 'ifc_entity').toUpperCase();
+      if (guid.isEmpty) guid = _metadataText(metadata, 'element_name');
+      if (guid.isEmpty) guid = object.elementIdRaw ?? '';
+      if (sourceEntity.isEmpty) {
+        final fmt = _metadataText(metadata, 'source_format').toUpperCase();
+        if (fmt.isNotEmpty) sourceEntity = '${fmt}_MODEL';
+      }
       if (guid.isEmpty && sourceEntity.isEmpty) continue;
 
       if (sourceEntity.isNotEmpty) {
@@ -131,7 +146,8 @@ class ModelImportAudit {
       }
 
       final isProxy = object.kindKey == 'proxy';
-      final isExact = _metadataBool(metadata, 'ifc_exact_geometry');
+      final isExact = _metadataBool(metadata, 'ifc_exact_geometry') ||
+          (object.mesh.hasGeometry && _metadataText(metadata, 'source_format').isNotEmpty);
       if (isProxy) {
         proxies += 1;
       } else {

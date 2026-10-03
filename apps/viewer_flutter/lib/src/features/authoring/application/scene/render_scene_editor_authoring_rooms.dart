@@ -1,6 +1,54 @@
 part of 'render_scene_editor.dart';
 
+class _ExistingRoomData {
+  _ExistingRoomData({
+    required this.elementId,
+    required this.levelId,
+    this.name,
+    this.number,
+    this.centroid,
+  });
+
+  final int elementId;
+  final int? levelId;
+  final String? name;
+  final String? number;
+  final RenderScenePoint? centroid;
+}
+
 void _rebuildDetectedRooms(List<Map<String, Object?>> objects) {
+  // Preserve any existing user-named rooms across rebuilds
+  final existingRooms = <_ExistingRoomData>[];
+  for (final object in objects) {
+    final kind = (object['kind']?.toString() ?? '').toLowerCase();
+    if (kind != 'room') continue;
+    final elementId =
+        _toInt(object['element_id']) ?? _toInt(object['elementId']);
+    final metadata =
+        object['metadata'] is Map ? object['metadata'] as Map : null;
+    final name =
+        metadata?['name']?.toString() ?? metadata?['room_name']?.toString();
+    final number = metadata?['room_number']?.toString();
+    final bounds = object['bounds'] is Map ? object['bounds'] as Map : null;
+    final levelId = _toInt(object['level_id']) ?? _toInt(object['levelId']);
+    RenderScenePoint? centroid;
+    if (bounds != null) {
+      final b = RenderSceneBounds.fromJson(bounds);
+      if (b != null && b.isFinite) {
+        centroid = b.center;
+      }
+    }
+    if (elementId != null) {
+      existingRooms.add(_ExistingRoomData(
+        elementId: elementId,
+        levelId: levelId,
+        name: name,
+        number: number,
+        centroid: centroid,
+      ));
+    }
+  }
+
   objects.removeWhere(
     (object) => (object['kind']?.toString() ?? '').toLowerCase() == 'room',
   );
@@ -41,6 +89,32 @@ void _rebuildDetectedRooms(List<Map<String, Object?>> objects) {
   var nextId = _nextElementId(objects);
   for (final entry in wallsByLevel.entries) {
     final walls = entry.value;
+    if (walls.length < 3) {
+      continue;
+    }
+
+    final levelId = entry.key;
+    final baseZ = walls.isEmpty ? 0.0 : walls.first.geometry.start.z;
+
+    // 1. Try planar graph cycle detection (works for orthogonal, angled, L, U shapes, T-junctions)
+    final planarRooms = _detectPlanarRooms(
+      walls: walls,
+      levelId: levelId,
+      baseZ: baseZ,
+      nextId: nextId,
+      existingRooms: existingRooms,
+    );
+
+    if (planarRooms.isNotEmpty) {
+      for (final r in planarRooms) {
+        final id = _toInt(r['element_id']) ?? 0;
+        if (id >= nextId) nextId = id + 1;
+        objects.add(r);
+      }
+      continue;
+    }
+
+    // 2. Fallback to orthogonal grid slice if planar graph found no faces
     if (walls.length < 4) {
       continue;
     }
@@ -59,11 +133,6 @@ void _rebuildDetectedRooms(List<Map<String, Object?>> objects) {
       continue;
     }
 
-    // Flood fill needs a real exterior cell. With only the wall-axis
-    // coordinates, a simple four-wall room consists of one boundary cell
-    // and was incorrectly seeded as "outside". Add a cheap envelope around
-    // the storey so closed cells remain enclosed and open cells still leak
-    // to the exterior through missing walls.
     final xPadding = math.max(1.0, (xs.last - xs.first).abs() * 0.05);
     final yPadding = math.max(1.0, (ys.last - ys.first).abs() * 0.05);
     xs
@@ -219,6 +288,409 @@ void _rebuildDetectedRooms(List<Map<String, Object?>> objects) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Planar Graph Face Detection & Triangulation
+// ---------------------------------------------------------------------------
+
+class _PlanarVertex {
+  _PlanarVertex(this.id, this.x, this.y);
+  final int id;
+  final double x;
+  final double y;
+  final List<_PlanarHalfEdge> outgoing = [];
+
+  RenderScenePoint toPoint({double z = 0.0}) =>
+      RenderScenePoint(x: x, y: y, z: z);
+}
+
+class _PlanarHalfEdge {
+  _PlanarHalfEdge({
+    required this.from,
+    required this.to,
+    required this.wallId,
+    required this.angle,
+  });
+
+  final _PlanarVertex from;
+  final _PlanarVertex to;
+  final int wallId;
+  final double angle;
+  late _PlanarHalfEdge twin;
+  _PlanarHalfEdge? next;
+  bool visited = false;
+}
+
+class _SegmentRef {
+  _SegmentRef({
+    required this.start,
+    required this.end,
+    required this.wallId,
+  });
+
+  RenderScenePoint start;
+  RenderScenePoint end;
+  final int wallId;
+  final List<double> splitParams = [];
+}
+
+List<Map<String, Object?>> _detectPlanarRooms({
+  required List<_WallEntry> walls,
+  required int? levelId,
+  required double baseZ,
+  required int nextId,
+  required List<_ExistingRoomData> existingRooms,
+}) {
+  final segments = <_SegmentRef>[];
+  for (final wall in walls) {
+    final s = wall.geometry.start;
+    final e = wall.geometry.end;
+    if (s.distanceTo(e) > 0.05) {
+      segments.add(_SegmentRef(start: s, end: e, wallId: wall.objectId));
+    }
+  }
+  if (segments.length < 3) return const <Map<String, Object?>>[];
+
+  // T-junction projection and intersection splits
+  for (var i = 0; i < segments.length; i++) {
+    final segI = segments[i];
+    final ab = segI.end - segI.start;
+    final lenSq = ab.x * ab.x + ab.y * ab.y;
+    if (lenSq < 1e-6) continue;
+
+    for (var j = 0; j < segments.length; j++) {
+      if (i == j) continue;
+      final segJ = segments[j];
+
+      // Check endpoints of segJ against segI for T-junctions
+      void checkEndpoint(RenderScenePoint p, bool isStart) {
+        final t = ((p.x - segI.start.x) * ab.x + (p.y - segI.start.y) * ab.y) / lenSq;
+        if (t >= 0.01 && t <= 0.99) {
+          final projX = segI.start.x + t * ab.x;
+          final projY = segI.start.y + t * ab.y;
+          final distSq = (p.x - projX) * (p.x - projX) + (p.y - projY) * (p.y - projY);
+          if (distSq <= 0.20 * 0.20) {
+            segI.splitParams.add(t);
+            final snapped = RenderScenePoint(x: projX, y: projY, z: p.z);
+            if (isStart) {
+              segJ.start = snapped;
+            } else {
+              segJ.end = snapped;
+            }
+          }
+        }
+      }
+
+      checkEndpoint(segJ.start, true);
+      checkEndpoint(segJ.end, false);
+
+      // Check crossing intersections
+      if (i < j) {
+        final cd = segJ.end - segJ.start;
+        final cross = ab.x * cd.y - ab.y * cd.x;
+        if (cross.abs() > 1e-6) {
+          final qpx = segJ.start.x - segI.start.x;
+          final qpy = segJ.start.y - segI.start.y;
+          final t = (qpx * cd.y - qpy * cd.x) / cross;
+          final u = (qpx * ab.y - qpy * ab.x) / cross;
+          if (t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99) {
+            segI.splitParams.add(t);
+            segJ.splitParams.add(u);
+          }
+        }
+      }
+    }
+  }
+
+  // Canonicalize vertices within snapping tolerance
+  final vertices = <_PlanarVertex>[];
+  int getOrCreateVertex(double x, double y) {
+    for (var k = 0; k < vertices.length; k++) {
+      final v = vertices[k];
+      final dx = v.x - x;
+      final dy = v.y - y;
+      if (dx * dx + dy * dy <= 0.12 * 0.12) {
+        return k;
+      }
+    }
+    final id = vertices.length;
+    vertices.add(_PlanarVertex(id, x, y));
+    return id;
+  }
+
+  for (final seg in segments) {
+    seg.splitParams.add(0.0);
+    seg.splitParams.add(1.0);
+    seg.splitParams.sort();
+    final cleanParams = <double>[];
+    for (final p in seg.splitParams) {
+      if (cleanParams.isEmpty || (p - cleanParams.last).abs() > 1e-4) {
+        cleanParams.add(p);
+      }
+    }
+    final ab = seg.end - seg.start;
+    for (var k = 0; k < cleanParams.length - 1; k++) {
+      final t1 = cleanParams[k];
+      final t2 = cleanParams[k + 1];
+      final p1 = RenderScenePoint(
+        x: seg.start.x + ab.x * t1,
+        y: seg.start.y + ab.y * t1,
+        z: seg.start.z,
+      );
+      final p2 = RenderScenePoint(
+        x: seg.start.x + ab.x * t2,
+        y: seg.start.y + ab.y * t2,
+        z: seg.start.z,
+      );
+      if (p1.distanceTo(p2) < 0.03) continue;
+      final u = getOrCreateVertex(p1.x, p1.y);
+      final v = getOrCreateVertex(p2.x, p2.y);
+      if (u == v) continue;
+
+      final vU = vertices[u];
+      final vV = vertices[v];
+      final eUV = _PlanarHalfEdge(
+        from: vU,
+        to: vV,
+        wallId: seg.wallId,
+        angle: math.atan2(vV.y - vU.y, vV.x - vU.x),
+      );
+      final eVU = _PlanarHalfEdge(
+        from: vV,
+        to: vU,
+        wallId: seg.wallId,
+        angle: math.atan2(vU.y - vV.y, vU.x - vV.x),
+      );
+      eUV.twin = eVU;
+      eVU.twin = eUV;
+      vU.outgoing.add(eUV);
+      vV.outgoing.add(eVU);
+    }
+  }
+
+  // Sort outgoing edges counter-clockwise at each vertex
+  for (final v in vertices) {
+    if (v.outgoing.isEmpty) continue;
+    v.outgoing.sort((a, b) => a.angle.compareTo(b.angle));
+  }
+
+  // Link incoming.next to previous outgoing edge in CCW order around vertex
+  for (final v in vertices) {
+    final count = v.outgoing.length;
+    if (count < 2) continue;
+    for (var k = 0; k < count; k++) {
+      final twin = v.outgoing[k];
+      final incoming = twin.twin;
+      final prevIndex = (k - 1 + count) % count;
+      incoming.next = v.outgoing[prevIndex];
+    }
+  }
+
+  // Discover bounded interior faces
+  var currentNextId = nextId;
+  final detectedRooms = <Map<String, Object?>>[];
+  for (final v in vertices) {
+    for (final e in v.outgoing) {
+      if (e.visited || e.next == null) continue;
+      final cycle = <_PlanarHalfEdge>[];
+      var curr = e;
+      while (!curr.visited) {
+        curr.visited = true;
+        cycle.add(curr);
+        final nxt = curr.next;
+        if (nxt == null) break;
+        curr = nxt;
+      }
+      if (curr == e && cycle.length >= 3) {
+        final rawPolygon = cycle
+            .map((edge) => edge.from.toPoint(z: baseZ))
+            .toList(growable: false);
+        final signedArea = _signedPolygonArea2d(rawPolygon);
+        if (signedArea > 0.20) {
+          final simplified = _simplifyCollinearPoints(rawPolygon);
+          if (simplified.length >= 3) {
+            final area = signedArea;
+            var perimeter = 0.0;
+            for (var i = 0; i < simplified.length; i++) {
+              perimeter += simplified[i].distanceTo(simplified[(i + 1) % simplified.length]);
+            }
+            final boundaryWallIds = cycle
+                .map((edge) => edge.wallId)
+                .toSet()
+                .toList()
+              ..sort();
+            if (boundaryWallIds.length >= 3) {
+              final indices = _triangulatePolygon2d(simplified);
+              if (indices.isNotEmpty) {
+                var minX = double.infinity;
+                var minY = double.infinity;
+                var maxX = double.negativeInfinity;
+                var maxY = double.negativeInfinity;
+                for (final p in simplified) {
+                  minX = math.min(minX, p.x);
+                  minY = math.min(minY, p.y);
+                  maxX = math.max(maxX, p.x);
+                  maxY = math.max(maxY, p.y);
+                }
+                final bounds = RenderSceneBounds.normalized(
+                  min: RenderScenePoint(x: minX, y: minY, z: baseZ),
+                  max: RenderScenePoint(x: maxX, y: maxY, z: baseZ + 0.02),
+                );
+
+                // Match existing user-named room
+                _ExistingRoomData? matched;
+                for (final er in existingRooms) {
+                  if (er.levelId == levelId && er.centroid != null) {
+                    if (_pointInPlanPolygon(er.centroid!, simplified)) {
+                      matched = er;
+                      break;
+                    }
+                  }
+                }
+                final int roomId;
+                final String roomName;
+                final String roomNumber;
+                if (matched != null) {
+                  roomId = matched.elementId;
+                  roomName = matched.name ?? 'Room $roomId';
+                  roomNumber = matched.number ?? '$roomId';
+                  existingRooms.remove(matched);
+                } else {
+                  roomId = currentNextId++;
+                  roomName = 'Room $roomId';
+                  roomNumber = '$roomId';
+                }
+
+                final positions = simplified
+                    .map((p) =>
+                        RenderScenePoint(x: p.x, y: p.y, z: baseZ + 0.01).toJson())
+                    .toList(growable: false);
+
+                detectedRooms.add(<String, Object?>{
+                  'element_id': roomId,
+                  'kind': 'Room',
+                  'level_id': levelId,
+                  'selectable': true,
+                  'visible_by_default': true,
+                  'revision': 1,
+                  'bounds': bounds.toJson(),
+                  'mesh': <String, Object?>{
+                    'positions': positions,
+                    'indices': indices,
+                  },
+                  'material_category': 'room',
+                  'metadata': <String, Object?>{
+                    'area_m2': area,
+                    'perimeter_m': perimeter,
+                    'boundary_wall_ids': boundaryWallIds,
+                    'boundary_polygon':
+                        simplified.map((point) => point.toJson()).toList(),
+                    'room_name': roomName,
+                    'name': roomName,
+                    'room_number': roomNumber,
+                    'level_locked': true,
+                  },
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return detectedRooms;
+}
+
+double _signedPolygonArea2d(List<RenderScenePoint> points) {
+  if (points.length < 3) return 0.0;
+  var sum = 0.0;
+  for (var i = 0; i < points.length; i++) {
+    final a = points[i];
+    final b = points[(i + 1) % points.length];
+    sum += (a.x * b.y) - (b.x * a.y);
+  }
+  return sum * 0.5;
+}
+
+List<RenderScenePoint> _simplifyCollinearPoints(List<RenderScenePoint> points) {
+  if (points.length < 3) return points;
+  final simplified = <RenderScenePoint>[];
+  for (var i = 0; i < points.length; i++) {
+    final prev = points[(i - 1 + points.length) % points.length];
+    final curr = points[i];
+    final next = points[(i + 1) % points.length];
+    final cross = (curr.x - prev.x) * (next.y - curr.y) -
+        (curr.y - prev.y) * (next.x - curr.x);
+    if (cross.abs() > 1e-4) {
+      simplified.add(curr);
+    }
+  }
+  return simplified;
+}
+
+List<int> _triangulatePolygon2d(List<RenderScenePoint> points) {
+  final indices = <int>[];
+  final n = points.length;
+  if (n < 3) return indices;
+  if (n == 3) return const <int>[0, 1, 2];
+
+  final vertexIndices = List<int>.generate(n, (i) => i);
+  var count = n;
+  var attempts = 0;
+  var i = 0;
+
+  bool isEar(int prevIdx, int currIdx, int nextIdx) {
+    final a = points[prevIdx];
+    final b = points[currIdx];
+    final c = points[nextIdx];
+    final cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (cross <= 1e-9) return false;
+
+    for (final testIdx in vertexIndices) {
+      if (testIdx == prevIdx || testIdx == currIdx || testIdx == nextIdx) {
+        continue;
+      }
+      final p = points[testIdx];
+      if (_pointInTriangle2d(p, a, b, c)) return false;
+    }
+    return true;
+  }
+
+  while (count > 3 && attempts < count * 2) {
+    final prev = vertexIndices[(i - 1 + count) % count];
+    final curr = vertexIndices[i % count];
+    final next = vertexIndices[(i + 1) % count];
+
+    if (isEar(prev, curr, next)) {
+      indices.addAll(<int>[prev, curr, next]);
+      vertexIndices.removeAt(i % count);
+      count--;
+      attempts = 0;
+    } else {
+      i++;
+      attempts++;
+    }
+  }
+  if (count == 3) {
+    indices.addAll(<int>[vertexIndices[0], vertexIndices[1], vertexIndices[2]]);
+  }
+  return indices;
+}
+
+bool _pointInTriangle2d(
+  RenderScenePoint p,
+  RenderScenePoint a,
+  RenderScenePoint b,
+  RenderScenePoint c,
+) {
+  final cross1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  final cross2 = (c.x - b.x) * (p.y - b.y) - (c.y - b.y) * (p.x - b.x);
+  final cross3 = (a.x - c.x) * (p.y - c.y) - (a.y - c.y) * (p.x - c.x);
+  final hasNeg = (cross1 < -1e-9) || (cross2 < -1e-9) || (cross3 < -1e-9);
+  final hasPos = (cross1 > 1e-9) || (cross2 > 1e-9) || (cross3 > 1e-9);
+  return !(hasNeg && hasPos);
+}
+
 Map<String, Object?>? _buildRoomObjectFromCells({
   required int elementId,
   required List<_GridCell> cells,
@@ -297,6 +769,7 @@ Map<String, Object?>? _buildRoomObjectFromCells({
   if (boundaryPolygon.length < 3) {
     return null;
   }
+  final name = 'Room $elementId';
   return <String, Object?>{
     'element_id': elementId,
     'kind': 'Room',
@@ -316,6 +789,9 @@ Map<String, Object?>? _buildRoomObjectFromCells({
       'boundary_wall_ids': boundaryWallIds.toList()..sort(),
       'boundary_polygon':
           boundaryPolygon.map((point) => point.toJson()).toList(),
+      'room_name': name,
+      'name': name,
+      'room_number': '$elementId',
       'cell_count': cells.length,
       'level_locked': true,
     },

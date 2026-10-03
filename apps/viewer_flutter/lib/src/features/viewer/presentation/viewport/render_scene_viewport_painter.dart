@@ -13,6 +13,8 @@ import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../elements/application/parameters/room_element_parameters.dart';
+import 'underlay_image_cache.dart';
 
 part 'render_scene_painter_plan.dart';
 part 'render_scene_painter_render.dart';
@@ -323,10 +325,13 @@ class FallbackRenderScenePainter extends CustomPainter
       // the beginning let asphalt/grass/floor pattern strokes cover it in
       // screen space; at high zoom that looked like z-fighting even though
       // the model itself was valid.
+      _drawPlanUnderlays(canvas, projection, filteredObjects);
       _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
+      _drawPlanRooms(canvas, projection, filteredObjects);
       _drawPlanWallFootprints(canvas, projection, filteredObjects);
       _drawPlanOpeningSymbols(canvas, projection, filteredObjects);
       _drawPlanFamilySymbols(canvas, projection, filteredObjects);
+      _drawPlanRoomTags(canvas, projection, filteredObjects);
     } else {
       _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
     }

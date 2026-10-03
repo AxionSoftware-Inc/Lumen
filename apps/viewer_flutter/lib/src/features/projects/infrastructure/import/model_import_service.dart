@@ -7,7 +7,13 @@ import '../../../../core/application/engine/viewer_scene_gateway.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../application/import/model_import_audit.dart';
 import '../../application/import/model_import_models.dart';
+import 'adapters/dwg_model_import_adapter.dart';
+import 'adapters/fbx_model_import_adapter.dart';
+import 'adapters/gltf_model_import_adapter.dart';
+import 'adapters/image_model_import_adapter.dart';
+import 'adapters/obj_model_import_adapter.dart';
 import 'ifc_source_inventory_reader.dart';
+import 'mesh_source_inventory_reader.dart';
 import 'model_import_cache.dart';
 
 abstract interface class ModelImportAdapter<T extends ViewerEngineSession> {
@@ -56,24 +62,37 @@ class ModelImportService<T extends ViewerEngineSession> {
     required Iterable<ModelImportAdapter<T>> adapters,
     ModelImportCacheStore? cache,
     IfcSourceInventoryReader? ifcInventoryReader,
+    MeshSourceInventoryReader? meshInventoryReader,
   })  : _lifecycle = lifecycle,
         _adapters = <String, ModelImportAdapter<T>>{
           for (final adapter in adapters) adapter.descriptor.id: adapter,
         },
         _cache = cache ?? ModelImportCacheStore(),
         _ifcInventoryReader =
-            ifcInventoryReader ?? const IfcSourceInventoryReader();
+            ifcInventoryReader ?? const IfcSourceInventoryReader(),
+        _meshInventoryReader =
+            meshInventoryReader ?? const MeshSourceInventoryReader();
 
   factory ModelImportService.standard({
     required ModelImportSessionLoader<T> lifecycle,
   }) {
     final registry = ModelImportRegistry.standard();
     final ifc = registry.formats.firstWhere((format) => format.id == 'ifc');
+    final fbx = registry.formats.firstWhere((format) => format.id == 'fbx');
+    final obj = registry.formats.firstWhere((format) => format.id == 'obj');
+    final gltf = registry.formats.firstWhere((format) => format.id == 'gltf');
+    final dwg = registry.formats.firstWhere((format) => format.id == 'dwg');
+    final image = registry.formats.firstWhere((format) => format.id == 'image');
     return ModelImportService<T>(
       lifecycle: lifecycle,
       registry: registry,
       adapters: <ModelImportAdapter<T>>[
         IfcModelImportAdapter<T>(lifecycle: lifecycle, descriptor: ifc),
+        FbxModelImportAdapter<T>(lifecycle: lifecycle, descriptor: fbx),
+        ObjModelImportAdapter<T>(lifecycle: lifecycle, descriptor: obj),
+        GltfModelImportAdapter<T>(lifecycle: lifecycle, descriptor: gltf),
+        DwgModelImportAdapter<T>(lifecycle: lifecycle, descriptor: dwg),
+        ImageModelImportAdapter<T>(lifecycle: lifecycle, descriptor: image),
       ],
     );
   }
@@ -82,6 +101,7 @@ class ModelImportService<T extends ViewerEngineSession> {
   final Map<String, ModelImportAdapter<T>> _adapters;
   final ModelImportCacheStore _cache;
   final IfcSourceInventoryReader _ifcInventoryReader;
+  final MeshSourceInventoryReader _meshInventoryReader;
   final ModelImportRegistry registry;
 
   void _progress(
@@ -184,21 +204,19 @@ class ModelImportService<T extends ViewerEngineSession> {
       );
     }
 
-    if (source.format.id != 'ifc') {
-      throw UnsupportedError(
-        '${source.format.label} does not yet provide a source coverage audit.',
-      );
-    }
-
     _progress(
       onProgress,
       ModelImportStage.inventory,
       0.08,
-      'Inventorying IFC products…',
+      'Inventorying ${source.format.label} products…',
     );
     var sourceInventory = await _cache.readIfcInventory(source);
     if (sourceInventory == null) {
-      sourceInventory = await _ifcInventoryReader.readPath(source.path);
+      if (source.format.id == 'ifc') {
+        sourceInventory = await _ifcInventoryReader.readPath(source.path);
+      } else {
+        sourceInventory = await _meshInventoryReader.readSource(source);
+      }
       await _cache.writeIfcInventory(source, sourceInventory);
     }
 
@@ -256,7 +274,7 @@ class ModelImportService<T extends ViewerEngineSession> {
         onProgress,
         ModelImportStage.parsing,
         0.20,
-        'Parsing IFC semantics and geometry…',
+        'Parsing ${source.format.label} semantics and geometry…',
       );
       launch = await adapter.importSource(source);
       _progress(

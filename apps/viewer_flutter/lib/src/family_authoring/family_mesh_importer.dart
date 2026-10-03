@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 
 import '../features/families/domain/document/family_document.dart';
+import '../features/projects/infrastructure/import/fbx/fbx_document.dart';
 
 /// Result of importing a render-ready mesh into the independent Family format.
 final class FamilyMeshImportResult {
@@ -22,13 +23,80 @@ final class FamilyMeshImportResult {
   final int faceCount;
 }
 
-/// Imports Blender glTF 2.0 models and keeps the legacy OBJ parser for
+/// Imports Blender glTF 2.0 models, FBX models, and keeps the legacy OBJ parser for
 /// programmatic/backward-compatible callers.
 ///
-/// glTF has no universal authoring-unit declaration. Callers therefore provide
+/// glTF/FBX has no universal authoring-unit declaration. Callers therefore provide
 /// [unitScale] as metres per source unit (m=1, cm=0.01, mm=0.001). Geometry is
 /// centred on X/Z and placed on the family ground plane after scaling.
 abstract final class FamilyMeshImporter {
+  static Future<FamilyMeshImportResult?> pickFbx({
+    double unitScale = 1.0,
+  }) async {
+    _validateUnitScale(unitScale, 'FBX');
+    const typeGroup = XTypeGroup(
+      label: 'FBX 3D model',
+      extensions: <String>['fbx'],
+    );
+    final location =
+        await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+    if (location == null) return null;
+    return fromFbxFile(location.path, unitScale: unitScale);
+  }
+
+  static Future<FamilyMeshImportResult> fromFbxFile(
+    String path, {
+    double unitScale = 1.0,
+  }) async {
+    _validateUnitScale(unitScale, 'FBX');
+    final bytes = await File(path).readAsBytes();
+    return fromFbxBytes(
+      bytes,
+      name: _fileStem(path),
+      path: path,
+      unitScale: unitScale,
+    );
+  }
+
+  static FamilyMeshImportResult fromFbxBytes(
+    Uint8List bytes, {
+    required String name,
+    String path = '',
+    double unitScale = 1.0,
+  }) {
+    _validateUnitScale(unitScale, 'FBX');
+    final doc = FbxDocument.fromBytes(bytes, defaultName: name);
+    if (doc.elements.isEmpty) {
+      throw const FormatException('The FBX file contains no renderable meshes.');
+    }
+
+    final allVertices = <List<double>>[];
+    final allFaces = <List<int>>[];
+    var vertexOffset = 0;
+
+    for (final elem in doc.elements) {
+      for (final v in elem.vertices) {
+        allVertices.add(<double>[v.x * unitScale, v.y * unitScale, v.z * unitScale]);
+      }
+      for (var i = 0; i + 2 < elem.indices.length; i += 3) {
+        allFaces.add(<int>[
+          elem.indices[i] + vertexOffset,
+          elem.indices[i + 1] + vertexOffset,
+          elem.indices[i + 2] + vertexOffset,
+        ]);
+      }
+      vertexOffset += elem.vertices.length;
+    }
+
+    return _buildFamilyDocument(
+      allVertices,
+      allFaces,
+      name: name,
+      path: path,
+      sourceFormat: 'fbx',
+      sourceUnitScale: unitScale,
+    );
+  }
   static Future<FamilyMeshImportResult?> pickGltf({
     double unitScale = 1.0,
   }) async {

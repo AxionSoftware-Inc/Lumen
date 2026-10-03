@@ -3,6 +3,7 @@ import '../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/assemblies/wall_type_catalog.dart';
 import 'geometry/wall_authoring_geometry.dart';
+import 'scene/render_scene_editor.dart';
 import 'viewer_authoring_ports.dart';
 
 /// Engine-first authoring commands used by Inspector and workspace features.
@@ -230,6 +231,25 @@ class AuthoringCommandService {
             layoutKind: layoutKind,
             railingEnabled: railingEnabled,
           );
+
+  Future<RenderSceneLoadResult> updateRoomName({
+    required RenderScene scene,
+    required int roomId,
+    String? name,
+    String? number,
+  }) async {
+    final nextScene = RenderSceneEditor.updateRoom(
+      scene: scene,
+      roomId: roomId,
+      name: name,
+      number: number,
+    );
+    return RenderSceneLoadResult(
+      scene: nextScene,
+      warnings: const <String>[],
+      errors: const <String>[],
+    );
+  }
 
   Future<RenderSceneLoadResult> deleteElement(int elementId) =>
       _requirePorts().elements.deleteElement(elementId: elementId);

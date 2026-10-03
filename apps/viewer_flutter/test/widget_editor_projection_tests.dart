@@ -670,32 +670,32 @@ void registerEditorProjectionTests() {
 
   test('projectionModeForSection correctly determines architectural view direction', () {
     // Horizontal cuts (Longitudinal)
-    final secSouth = RenderSceneSection(
+    const secSouth = RenderSceneSection(
       name: 'Sec South',
-      start: const RenderScenePoint(x: -5, y: 2, z: 0),
-      end: const RenderScenePoint(x: 5, y: 2, z: 0),
+      start: RenderScenePoint(x: -5, y: 2, z: 0),
+      end: RenderScenePoint(x: 5, y: 2, z: 0),
     );
     expect(projectionModeForSection(secSouth), RenderSceneProjectionMode.southElevation);
 
-    final secNorth = RenderSceneSection(
+    const secNorth = RenderSceneSection(
       name: 'Sec North',
-      start: const RenderScenePoint(x: 5, y: 2, z: 0),
-      end: const RenderScenePoint(x: -5, y: 2, z: 0),
+      start: RenderScenePoint(x: 5, y: 2, z: 0),
+      end: RenderScenePoint(x: -5, y: 2, z: 0),
     );
     expect(projectionModeForSection(secNorth), RenderSceneProjectionMode.northElevation);
 
     // Vertical cuts (Transverse)
-    final secEast = RenderSceneSection(
+    const secEast = RenderSceneSection(
       name: 'Sec East',
-      start: const RenderScenePoint(x: 2, y: -5, z: 0),
-      end: const RenderScenePoint(x: 2, y: 5, z: 0),
+      start: RenderScenePoint(x: 2, y: -5, z: 0),
+      end: RenderScenePoint(x: 2, y: 5, z: 0),
     );
     expect(projectionModeForSection(secEast), RenderSceneProjectionMode.eastElevation);
 
-    final secWest = RenderSceneSection(
+    const secWest = RenderSceneSection(
       name: 'Sec West',
-      start: const RenderScenePoint(x: 2, y: 5, z: 0),
-      end: const RenderScenePoint(x: 2, y: -5, z: 0),
+      start: RenderScenePoint(x: 2, y: 5, z: 0),
+      end: RenderScenePoint(x: 2, y: -5, z: 0),
     );
     expect(projectionModeForSection(secWest), RenderSceneProjectionMode.westElevation);
   });
@@ -706,10 +706,10 @@ void registerEditorProjectionTests() {
     expect(result.scene, isNotNull);
     final baseScene = result.scene!;
 
-    final customSection = RenderSceneSection(
+    const customSection = RenderSceneSection(
       name: 'Section Custom',
-      start: const RenderScenePoint(x: -10, y: 0, z: 0),
-      end: const RenderScenePoint(x: 10, y: 0, z: 0),
+      start: RenderScenePoint(x: -10, y: 0, z: 0),
+      end: RenderScenePoint(x: 10, y: 0, z: 0),
     );
 
     final withSection = RenderSceneEditor.addSection(
@@ -719,10 +719,10 @@ void registerEditorProjectionTests() {
     expect(withSection.sections.any((s) => s.name == 'Section Custom'), isTrue);
 
     // Update section with same name
-    final updatedSection = RenderSceneSection(
+    const updatedSection = RenderSceneSection(
       name: 'Section Custom',
-      start: const RenderScenePoint(x: -12, y: 1, z: 0),
-      end: const RenderScenePoint(x: 12, y: 1, z: 0),
+      start: RenderScenePoint(x: -12, y: 1, z: 0),
+      end: RenderScenePoint(x: 12, y: 1, z: 0),
     );
     final withUpdated = RenderSceneEditor.addSection(
       scene: withSection,

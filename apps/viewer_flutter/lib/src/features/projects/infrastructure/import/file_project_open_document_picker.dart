@@ -13,6 +13,7 @@ final class FileProjectOpenDocumentPicker implements ProjectOpenDocumentPicker {
     final typeGroup = XTypeGroup(
       label: label,
       extensions: const <String>['json', 'tbe.json'],
+      mimeTypes: const <String>['*/*'],
     );
     final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
     if (file == null) return null;

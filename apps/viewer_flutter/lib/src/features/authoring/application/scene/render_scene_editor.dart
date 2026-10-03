@@ -594,6 +594,39 @@ class RenderSceneEditor {
     return _parseSceneMap(map, source: '${scene.source} ~ detected rooms');
   }
 
+  static RenderScene updateRoom({
+    required RenderScene scene,
+    required int roomId,
+    String? name,
+    String? number,
+  }) {
+    final map = _sceneMap(scene);
+    final objects = _objectsFromSceneMap(map);
+    var modified = false;
+    for (final object in objects) {
+      final id = _toInt(object['element_id']) ?? _toInt(object['elementId']);
+      final kind = (object['kind']?.toString() ?? '').toLowerCase();
+      if (id == roomId && kind == 'room') {
+        final metadata = Map<String, Object?>.from(
+          object['metadata'] is Map ? object['metadata'] as Map : const {},
+        );
+        if (name != null) {
+          metadata['name'] = name;
+          metadata['room_name'] = name;
+        }
+        if (number != null) {
+          metadata['room_number'] = number;
+        }
+        object['metadata'] = metadata;
+        modified = true;
+        break;
+      }
+    }
+    if (!modified) return scene;
+    map['objects'] = objects;
+    return _parseSceneMap(map, source: '${scene.source} ~ update room $roomId');
+  }
+
   static List<int> roomBoundaryWallIds(RenderSceneObject room) {
     final raw = room.metadata['boundary_wall_ids'];
     if (raw is List) {

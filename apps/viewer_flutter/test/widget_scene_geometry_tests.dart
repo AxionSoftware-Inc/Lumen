@@ -398,6 +398,93 @@ void registerSceneGeometryTests() {
         isNull);
   });
 
+  test('RoomElementParameters extracts metadata and calculates area and perimeter', () {
+    final scene = parseRenderSceneJson(
+      File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+      source: 'room parameters test',
+    ).scene!;
+    final detected = RenderSceneEditor.detectRooms(scene);
+    final room = RenderSceneEditor.roomContainingPoint(
+      detected,
+      const RenderScenePoint(x: 3, y: 2, z: 0),
+    );
+    expect(room, isNotNull);
+    final params = RoomElementParameters.fromObject(room!);
+    expect(params.areaSquareMeters, isNotNull);
+    expect(params.areaSquareMeters!, greaterThan(1.0));
+    expect(params.perimeterMeters, isNotNull);
+    expect(params.perimeterMeters!, greaterThan(1.0));
+    expect(params.name, isNotEmpty);
+    expect(params.number, isNotEmpty);
+    expect(params.boundaryWallCount, greaterThanOrEqualTo(3));
+  });
+
+  test('RenderSceneEditor.updateRoom modifies room name and number', () {
+    final scene = parseRenderSceneJson(
+      File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+      source: 'update room test',
+    ).scene!;
+    final detected = RenderSceneEditor.detectRooms(scene);
+    final room = RenderSceneEditor.roomContainingPoint(
+      detected,
+      const RenderScenePoint(x: 3, y: 2, z: 0),
+    );
+    expect(room, isNotNull);
+    final roomId = room!.elementId!;
+
+    final updated = RenderSceneEditor.updateRoom(
+      scene: detected,
+      roomId: roomId,
+      name: 'Master Bedroom',
+      number: '102',
+    );
+    final updatedRoom = updated.objectById(roomId);
+    expect(updatedRoom, isNotNull);
+    final params = RoomElementParameters.fromObject(updatedRoom!);
+    expect(params.name, 'Master Bedroom');
+    expect(params.number, '102');
+  });
+
+  test('Planar graph detects non-orthogonal angled room', () {
+    var scene = parseRenderSceneJson(
+      File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+      source: 'angled room test',
+    ).scene!;
+    for (final wall in scene.objects
+        .where((object) => object.kindKey == 'wall')
+        .toList(growable: false)) {
+      scene = RenderSceneEditor.deleteObject(scene: scene, target: wall);
+    }
+    // Right triangle with vertices (0,0), (4,0), (4,3)
+    const points = <RenderScenePoint>[
+      RenderScenePoint(x: 0, y: 0, z: 0),
+      RenderScenePoint(x: 4, y: 0, z: 0),
+      RenderScenePoint(x: 4, y: 3, z: 0),
+    ];
+    for (var index = 0; index < points.length; index += 1) {
+      scene = RenderSceneEditor.addWall(
+        scene: scene,
+        start: points[index],
+        end: points[(index + 1) % points.length],
+        levelId: 1,
+        topLevelId: 2,
+      );
+    }
+    final detected = RenderSceneEditor.detectRooms(scene);
+    final room = RenderSceneEditor.roomContainingPoint(
+      detected,
+      const RenderScenePoint(x: 2.5, y: 1.0, z: 0),
+      levelId: 1,
+    );
+    expect(room, isNotNull);
+    final polygon = RenderSceneEditor.roomBoundaryPolygon(detected, room!);
+    expect(polygon, isNotNull);
+    expect(polygon!.length, 3);
+    final params = RoomElementParameters.fromObject(room);
+    expect(params.areaSquareMeters, closeTo(6.0, 0.05));
+    expect(params.boundaryWallCount, 3);
+  });
+
   test('wall move propagation is immediate and endpoint edits stay local', () {
     final scene = parseRenderSceneJson(
       File('test/fixtures/render_scene_sample.json').readAsStringSync(),

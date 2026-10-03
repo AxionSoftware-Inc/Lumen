@@ -13,6 +13,321 @@ mixin _FallbackScenePlanPainterMixin {
   Color _materialColor(String value);
   Color _floorSurfaceColor(RenderSceneObject object);
   RenderSceneObjectMoveDraft? get draftObjectMove;
+  ProjectUnitSettings get units;
+  RenderSceneInteractionMode get interactionMode;
+  RenderSceneSurfaceDraft? get draftSurface;
+
+  void _drawPlanRooms(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    for (final object in objects) {
+      if (object.kindKey != 'room') continue;
+      if (selectedLevelId != null && object.levelId != selectedLevelId) {
+        continue;
+      }
+      final polygon = RenderSceneEditor.roomBoundaryPolygon(scene, object);
+      if (polygon == null || polygon.length < 3) continue;
+
+      final screenPoints = polygon
+          .map((p) => projection.project(p).screen)
+          .toList(growable: false);
+      if (screenPoints.length < 3) continue;
+
+      final path = Path()..moveTo(screenPoints[0].dx, screenPoints[0].dy);
+      for (var i = 1; i < screenPoints.length; i++) {
+        path.lineTo(screenPoints[i].dx, screenPoints[i].dy);
+      }
+      path.close();
+
+      final idStr = object.elementId?.toString();
+      final isSelected = idStr != null && selectedElementIds.contains(idStr);
+      final isHighlighted = idStr != null && idStr == highlightedElementId;
+
+      // 1. Fill and outline colors
+      final Color fillColor;
+      final Color strokeColor;
+      final double strokeWidth;
+      if (isSelected) {
+        fillColor = const Color(0xFF2563EB).withValues(alpha: 0.22);
+        strokeColor = const Color(0xFF2563EB);
+        strokeWidth = 2.0;
+      } else if (isHighlighted) {
+        fillColor = const Color(0xFFDC2626).withValues(alpha: 0.22);
+        strokeColor = const Color(0xFFDC2626);
+        strokeWidth = 2.0;
+      } else {
+        fillColor = const Color(0xFF0284C7).withValues(alpha: 0.08);
+        strokeColor = const Color(0xFF0284C7).withValues(alpha: 0.35);
+        strokeWidth = 1.0;
+      }
+
+      // Draw Room Fill
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = fillColor,
+      );
+
+      // Draw Room Boundary Outline
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..color = strokeColor,
+      );
+
+      // 2. Revit-style clipped "X" reference crosshair
+      final bounds = path.getBounds();
+      if (bounds.width > 12 && bounds.height > 12) {
+        canvas.save();
+        canvas.clipPath(path);
+        final crossPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected || isHighlighted ? 1.4 : 0.8
+          ..color = isSelected
+              ? const Color(0xFF2563EB).withValues(alpha: 0.55)
+              : isHighlighted
+                  ? const Color(0xFFDC2626).withValues(alpha: 0.55)
+                  : const Color(0xFF0284C7).withValues(alpha: 0.22);
+
+        canvas.drawLine(
+          Offset(bounds.left, bounds.top),
+          Offset(bounds.right, bounds.bottom),
+          crossPaint,
+        );
+        canvas.drawLine(
+          Offset(bounds.left, bounds.bottom),
+          Offset(bounds.right, bounds.top),
+          crossPaint,
+        );
+        canvas.restore();
+      }
+    }
+  }
+
+  void _drawPlanRoomTags(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    for (final object in objects) {
+      if (object.kindKey != 'room') continue;
+      if (selectedLevelId != null && object.levelId != selectedLevelId) {
+        continue;
+      }
+      final polygon = RenderSceneEditor.roomBoundaryPolygon(scene, object);
+      if (polygon == null || polygon.length < 3) continue;
+
+      // Compute centroid in model coordinates
+      var sumA = 0.0;
+      var sumX = 0.0;
+      var sumY = 0.0;
+      for (var i = 0; i < polygon.length; i++) {
+        final a = polygon[i];
+        final b = polygon[(i + 1) % polygon.length];
+        final factor = (a.x * b.y) - (b.x * a.y);
+        sumA += factor;
+        sumX += (a.x + b.x) * factor;
+        sumY += (a.y + b.y) * factor;
+      }
+      final double cx;
+      final double cy;
+      if (sumA.abs() > 1e-6) {
+        cx = sumX / (3.0 * sumA);
+        cy = sumY / (3.0 * sumA);
+      } else {
+        cx = object.bounds.center.x;
+        cy = object.bounds.center.y;
+      }
+
+      final centerPoint = RenderScenePoint(x: cx, y: cy, z: object.bounds.min.z);
+      final centerScreen = projection.project(centerPoint).screen;
+
+      final idStr = object.elementId?.toString();
+      final isSelected = idStr != null && selectedElementIds.contains(idStr);
+      final isHighlighted = idStr != null && idStr == highlightedElementId;
+
+      final params = RoomElementParameters.fromObject(object);
+      final roomName = params.name.isNotEmpty ? params.name : 'Room';
+      final roomNumber = params.number.isNotEmpty ? params.number : '${object.elementId ?? ''}';
+      final areaM2 = params.areaSquareMeters;
+      final areaStr = areaM2 != null ? '${areaM2.toStringAsFixed(1)} m²' : '';
+
+      final badgeBorderColor = isSelected
+          ? const Color(0xFF2563EB)
+          : isHighlighted
+              ? const Color(0xFFDC2626)
+              : const Color(0xFF94A3B8);
+
+      final badgeBgColor = isSelected
+          ? const Color(0xFFEFF6FF)
+          : const Color(0xF2FFFFFF);
+
+      // Layout texts
+      final nameSpan = TextSpan(
+        text: roomName,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: isSelected
+              ? const Color(0xFF1E40AF)
+              : const Color(0xFF0F172A),
+        ),
+      );
+      final namePainter = TextPainter(
+        text: nameSpan,
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final numberSpan = TextSpan(
+        text: roomNumber,
+        style: const TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF64748B),
+        ),
+      );
+      final numberPainter = TextPainter(
+        text: numberSpan,
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      TextPainter? areaPainter;
+      if (areaStr.isNotEmpty) {
+        final areaSpan = TextSpan(
+          text: areaStr,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF0284C7),
+          ),
+        );
+        areaPainter = TextPainter(
+          text: areaSpan,
+          textDirection: TextDirection.ltr,
+        )..layout();
+      }
+
+      final maxTextWidth = math.max(
+        namePainter.width,
+        math.max(numberPainter.width, areaPainter?.width ?? 0.0),
+      );
+      final totalTextHeight = namePainter.height +
+          numberPainter.height +
+          (areaPainter != null ? areaPainter.height + 2.0 : 0.0) +
+          2.0;
+
+      const paddingH = 7.0;
+      const paddingV = 5.0;
+      final badgeWidth = maxTextWidth + paddingH * 2.0;
+      final badgeHeight = totalTextHeight + paddingV * 2.0;
+
+      final badgeRect = Rect.fromCenter(
+        center: centerScreen,
+        width: badgeWidth,
+        height: badgeHeight,
+      );
+
+      // Draw Tag Badge Background
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(badgeRect, const Radius.circular(5)),
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = badgeBgColor,
+      );
+
+      // Badge Border
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(badgeRect, const Radius.circular(5)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected || isHighlighted ? 1.5 : 0.9
+          ..color = badgeBorderColor,
+      );
+
+      // Paint Lines
+      var yOffset = badgeRect.top + paddingV;
+      namePainter.paint(
+        canvas,
+        Offset(badgeRect.center.dx - namePainter.width * 0.5, yOffset),
+      );
+      yOffset += namePainter.height + 1.0;
+
+      numberPainter.paint(
+        canvas,
+        Offset(badgeRect.center.dx - numberPainter.width * 0.5, yOffset),
+      );
+      yOffset += numberPainter.height + 1.0;
+
+      if (areaPainter != null) {
+        areaPainter.paint(
+          canvas,
+          Offset(badgeRect.center.dx - areaPainter.width * 0.5, yOffset),
+        );
+      }
+    }
+  }
+
+  void _drawPlanUnderlays(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    for (final object in objects) {
+      if (object.kindKey != 'proxy') continue;
+      final format = object.metadata['source_format']?.toString().toLowerCase() ?? '';
+      final imagePath = object.metadata['image_path']?.toString() ?? '';
+      final isImage = format == 'image' ||
+          imagePath.isNotEmpty ||
+          object.metadata['ifc_entity'] == 'IMAGE_MODEL';
+
+      if (isImage && imagePath.isNotEmpty) {
+        final img = UnderlayImageCache.getImage(imagePath);
+        final p1 = projection.project(RenderScenePoint(x: object.bounds.min.x, y: object.bounds.max.y, z: object.bounds.min.z)).screen;
+        final p2 = projection.project(RenderScenePoint(x: object.bounds.max.x, y: object.bounds.min.y, z: object.bounds.min.z)).screen;
+        final rect = Rect.fromPoints(p1, p2);
+
+        if (img != null) {
+          final srcRect = Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble());
+          canvas.drawImageRect(
+            img,
+            srcRect,
+            rect,
+            Paint()..filterQuality = FilterQuality.medium,
+          );
+        } else {
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = const Color(0x1A64748B),
+          );
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.0
+              ..color = const Color(0xFF64748B),
+          );
+        }
+
+        final id = object.elementId?.toString();
+        if (id != null && selectedElementIds.contains(id)) {
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.0
+              ..color = const Color(0xFF2563EB),
+          );
+        }
+      }
+    }
+  }
 
   bool _isFamilyPlanObject(RenderSceneObject object) {
     if (object.kindKey != 'column' && object.kindKey != 'proxy') return false;
@@ -27,10 +342,56 @@ mixin _FallbackScenePlanPainterMixin {
   ) {
     final movingId = draftObjectMove?.object.elementId;
     for (final object in objects) {
-      if (!_isFamilyPlanObject(object) || object.elementId == movingId) {
-        continue;
+      if (object.elementId == movingId) continue;
+      if (_isFamilyPlanObject(object)) {
+        _drawPlanFamilySymbol(canvas, projection, object);
+      } else if (object.kindKey == 'proxy') {
+        _drawPlanCadProxy(canvas, projection, object);
       }
-      _drawPlanFamilySymbol(canvas, projection, object);
+    }
+  }
+
+  void _drawPlanCadProxy(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    RenderSceneObject object,
+  ) {
+    final format = object.metadata['source_format']?.toString().toLowerCase() ?? '';
+    if (format == 'image') return;
+
+    final id = object.elementId?.toString();
+    final isSelected = id != null && selectedElementIds.contains(id);
+    final color = isSelected
+        ? const Color(0xFF2563EB)
+        : id != null && id == highlightedElementId
+            ? const Color(0xFFDC2626)
+            : const Color(0xFF475569);
+
+    final positions = object.mesh.positions;
+    final indices = object.mesh.indices;
+    if (positions.isEmpty || indices.isEmpty) return;
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSelected ? 1.8 : 1.0
+      ..color = color;
+
+    for (var i = 0; i + 2 < indices.length; i += 3) {
+      final i1 = indices[i];
+      final i2 = indices[i + 1];
+      final i3 = indices[i + 2];
+      if (i1 >= positions.length || i2 >= positions.length || i3 >= positions.length) continue;
+
+      final p1 = projection.project(positions[i1]).screen;
+      final p2 = projection.project(positions[i2]).screen;
+      final p3 = projection.project(positions[i3]).screen;
+
+      final path = Path()
+        ..moveTo(p1.dx, p1.dy)
+        ..lineTo(p2.dx, p2.dy)
+        ..lineTo(p3.dx, p3.dy)
+        ..close();
+      canvas.drawPath(path, paint);
     }
   }
 

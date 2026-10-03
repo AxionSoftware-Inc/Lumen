@@ -17,6 +17,7 @@ import '../../application/parameters/linear_element_parameters.dart';
 import '../../domain/types/opening_type_catalog.dart';
 import '../../application/opening_element_parameters.dart';
 import '../../application/parameters/roof_element_parameters.dart';
+import '../../application/parameters/room_element_parameters.dart';
 import '../../application/parameters/stair_element_parameters.dart';
 import '../../application/parameters/surface_element_parameters.dart';
 import '../../application/wall_element_parameters.dart';
@@ -35,6 +36,7 @@ part 'elements/inspectors/roof_inspector.dart';
 part 'elements/inspectors/stair_inspector.dart';
 part 'elements/inspectors/linear_inspector.dart';
 part 'elements/inspectors/family_inspector.dart';
+part 'elements/inspectors/room_inspector.dart';
 
 typedef ApplyInspectorResult = Future<void> Function(
   RenderSceneLoadResult result,
