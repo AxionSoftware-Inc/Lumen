@@ -136,14 +136,42 @@ internal object RenderSceneEdgeGeometry {
   ): ScenePoint? {
     return when (edgeKind?.trim()?.lowercase()) {
       "floor", "slab" -> {
-        // Authoritative cache edges do not carry triangle references. Lift a
-        // floor border away from whichever horizontal face it belongs to so
-        // it remains visible without disabling depth testing.
-        val averageY = (first.y + second.y) * 0.5
-        val distanceToTop = kotlin.math.abs(averageY - bounds.max.y)
-        val distanceToBottom = kotlin.math.abs(averageY - bounds.min.y)
-        val direction = if (distanceToTop <= distanceToBottom) 1.0 else -1.0
-        ScenePoint(0.0, direction * FLOOR_EDGE_LIFT_METERS, 0.0)
+        // Compute outward horizontal normal from slab center and vertical direction from face.
+        val centerX = (bounds.min.x + bounds.max.x) * 0.5
+        val centerZ = (bounds.min.z + bounds.max.z) * 0.5
+        val midX = (first.x + second.x) * 0.5
+        val midY = (first.y + second.y) * 0.5
+        val midZ = (first.z + second.z) * 0.5
+        val dirX = midX - centerX
+        val dirZ = midZ - centerZ
+        val horizLen = kotlin.math.sqrt(dirX * dirX + dirZ * dirZ)
+        val dy = kotlin.math.abs(second.y - first.y)
+        val dxz = kotlin.math.sqrt(
+          (second.x - first.x) * (second.x - first.x) +
+            (second.z - first.z) * (second.z - first.z),
+        )
+        val isVertical = dy > dxz * 1.5
+        if (isVertical) {
+          // Vertical corner edge of the slab thickness: offset horizontally outward
+          if (horizLen > 1.0e-6) {
+            ScenePoint(
+              dirX / horizLen * FLOOR_EDGE_LIFT_METERS,
+              0.0,
+              dirZ / horizLen * FLOOR_EDGE_LIFT_METERS,
+            )
+          } else {
+            ScenePoint(0.0, 0.0, 0.0)
+          }
+        } else {
+          // Horizontal perimeter edge: offset both vertically and outward horizontally (45-degree bisector)
+          val distToTop = kotlin.math.abs(midY - bounds.max.y)
+          val distToBottom = kotlin.math.abs(midY - bounds.min.y)
+          val dirY = if (distToTop <= distToBottom) 1.0 else -1.0
+          val lift = FLOOR_EDGE_LIFT_METERS * 0.7071
+          val normX = if (horizLen > 1.0e-6) dirX / horizLen * lift else 0.0
+          val normZ = if (horizLen > 1.0e-6) dirZ / horizLen * lift else 0.0
+          ScenePoint(normX, dirY * lift, normZ)
+        }
       }
       "column" -> {
         // For a column edge without adjacent-triangle data, use the radial
@@ -503,6 +531,16 @@ internal object RenderSceneEdgeGeometry {
         )
       } else if (wallEdgePass && projectionMode != "section" && edgeWallAxis != null) {
         stableWallEdgeOffset(sourceFirst, sourceSecond, edgeWallAxis.start, edgeWallAxis.end)
+      } else if (edge.triangleIndices.isNotEmpty()) {
+        edgeSurfaceOffset(
+          projectionMode,
+          edge.first,
+          edge.second,
+          edge.triangleIndices,
+          points,
+          triangles,
+          edge.primitiveCenter ?: sourceCenter,
+        )
       } else if (semanticSurfaceOffset != null) {
         semanticSurfaceOffset
       } else {
@@ -584,13 +622,14 @@ internal object RenderSceneEdgeGeometry {
         width.y / widthLength * halfWidth,
         width.z / widthLength * halfWidth,
       )
-      val firstJoinExtension = if ((endpointUseCounts[pointKey(sourceFirst)] ?: 0) > 1) {
-        halfWidth
+      val isFloorOrSlab = edgeKind?.trim()?.lowercase() in setOf("floor", "slab")
+      val firstJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[pointKey(sourceFirst)] ?: 0) > 1) {
+        halfWidth * 0.5
       } else {
         0.0
       }
-      val secondJoinExtension = if ((endpointUseCounts[pointKey(sourceSecond)] ?: 0) > 1) {
-        halfWidth
+      val secondJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[pointKey(sourceSecond)] ?: 0) > 1) {
+        halfWidth * 0.5
       } else {
         0.0
       }

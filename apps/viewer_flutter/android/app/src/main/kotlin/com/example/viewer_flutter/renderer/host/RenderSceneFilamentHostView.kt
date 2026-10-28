@@ -8101,8 +8101,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       // deterministic feature-edge fallback is the only lightweight way to
       // preserve a readable model outline on tablet GPUs. Keep that fallback
       // enabled only for explicitly identified external meshes.
-      val drawSelected = selected && topDown
-      if (!wireframe && !drawSelected && (!externalMesh || !showObjectEdges)) continue
+      if (!wireframe && !selected && (!externalMesh || !showObjectEdges)) continue
       // Do not project sampled geometry for the normal path. Filament already
       // owns the batched architectural edges; this Android overlay is only
       // needed for wireframe or selected-object feedback.
