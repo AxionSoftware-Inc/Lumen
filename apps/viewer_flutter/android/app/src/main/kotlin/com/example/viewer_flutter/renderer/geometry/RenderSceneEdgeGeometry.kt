@@ -33,10 +33,9 @@ internal object RenderSceneEdgeGeometry {
   private const val FLOOR_EDGE_LIFT_METERS = 0.002
   private const val COLUMN_EDGE_LIFT_METERS = 0.002
   private const val MIN_STABLE_HALF_WIDTH_PIXELS = 0.56
-  // A very large BIM can still be fitted at only a few pixels per metre. Let
-  // the ribbon grow enough for that case, while the projected-width check
-  // below keeps the normal/close view at its authored semantic thickness.
-  private const val MAX_ADAPTIVE_RADIUS_SCALE = 64.0
+  // Keep ribbons at physical world dimensions (2mm - 2.5mm) so zooming never
+  // inflates them into giant black slabs or causes corner tearing.
+  private const val MAX_ADAPTIVE_RADIUS_SCALE = 1.0
 
   /**
    * Keeps a world-space ribbon above a reliable mobile raster sample at
@@ -59,7 +58,7 @@ internal object RenderSceneEdgeGeometry {
       "wall" -> ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS
       "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
       "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
-      else -> 0.010
+      else -> 0.0025
     }
     val projectedHalfWidth = baseHalfWidth * radiusScale * pixelsPerMeter
     if (!projectedHalfWidth.isFinite() || projectedHalfWidth <= 0.0) {

@@ -3925,7 +3925,7 @@ internal class RenderSceneFilamentHostView(
   private fun importedMeshTriangleBudget(objectData: SceneObject): Int? {
     val sourceTriangleCount = objectData.mesh.indices.size / 3
     if (!isImportedMeshObject(objectData) || sourceTriangleCount <= 0) {
-      return if ((currentScene?.objects?.size ?: 0) > 600) 16 else null
+      return null
     }
     // Preserve all topology for ordinary-sized meshes. Only large external
     // meshes use deterministic sampling for the edge overlay; the Filament
@@ -4182,11 +4182,7 @@ internal class RenderSceneFilamentHostView(
         "edges=${edges.size} vertices=${edgePoints.size} triangles=${edgeTriangles.size}",
     )
     val edgeKind = normalizeKind(chunk.kind)
-    val baseRadiusScale = if (edgeKind == "floor" || edgeKind == "slab" || edgeKind == "column") {
-      1.0
-    } else {
-      2.2
-    }
+    val baseRadiusScale = 1.0
     return RenderSceneEdgeGeometry.build(
       projectionMode,
       edgePoints,
@@ -4307,13 +4303,7 @@ internal class RenderSceneFilamentHostView(
     // otherwise-correct 10 mm edge ribbon falls below one reliable tablet
     // raster sample, so keep the same depth-tested pass but give only this
     // proxy representation a readable line weight.
-    val edgeRadiusScale = if (currentScene?.proxyGeometry == true &&
-      projectionMode == "isometric"
-    ) {
-      10.0
-    } else {
-      1.0
-    }
+    val edgeRadiusScale = 1.0
     val adaptiveEdgeRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
       kind,
       edgeRadiusScale,
@@ -8111,7 +8101,8 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       // deterministic feature-edge fallback is the only lightweight way to
       // preserve a readable model outline on tablet GPUs. Keep that fallback
       // enabled only for explicitly identified external meshes.
-      if (!wireframe && !selected && (!externalMesh || !showObjectEdges)) continue
+      val drawSelected = selected && topDown
+      if (!wireframe && !drawSelected && (!externalMesh || !showObjectEdges)) continue
       // Do not project sampled geometry for the normal path. Filament already
       // owns the batched architectural edges; this Android overlay is only
       // needed for wireframe or selected-object feedback.
