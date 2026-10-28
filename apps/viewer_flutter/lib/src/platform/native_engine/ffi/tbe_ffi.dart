@@ -92,6 +92,11 @@ class TbeViewerApi {
                 'tbe_update_level'),
         _moveLevelElevation = library.lookupFunction<_MoveLevelElevationNative,
             _MoveLevelElevationDart>('tbe_move_level_elevation'),
+        _copyElementsToLevels = library.lookupFunction<
+            _CopyElementsToLevelsNative,
+            _CopyElementsToLevelsDart>('tbe_copy_elements_to_levels'),
+        _copyLevelElements = library.lookupFunction<_CopyLevelElementsNative,
+            _CopyLevelElementsDart>('tbe_copy_level_elements'),
         _setWallType =
             library.lookupFunction<_SetWallTypeNative, _SetWallTypeDart>(
                 'tbe_set_wall_type'),
@@ -107,6 +112,11 @@ class TbeViewerApi {
         _setWallAxis =
             library.lookupFunction<_SetWallAxisNative, _SetWallAxisDart>(
                 'tbe_set_wall_axis'),
+        _setWallJoinAllowed = library.lookupFunction<
+            _SetWallJoinAllowedNative,
+            _SetWallJoinAllowedDart>('tbe_set_wall_join_allowed'),
+        _flipWall = library.lookupFunction<_FlipWallNative, _FlipWallDart>(
+            'tbe_flip_wall'),
         _setCurvedWallGeometry = library.lookupFunction<
             _SetCurvedWallGeometryNative,
             _SetCurvedWallGeometryDart>('tbe_set_curved_wall_geometry'),
@@ -269,11 +279,15 @@ class TbeViewerApi {
   final _CreateLevelDart _createLevel;
   final _UpdateLevelDart _updateLevel;
   final _MoveLevelElevationDart _moveLevelElevation;
+  final _CopyElementsToLevelsDart _copyElementsToLevels;
+  final _CopyLevelElementsDart _copyLevelElements;
   final _SetWallTypeDart _setWallType;
   final _CreateWallTypeDart _createWallType;
   final _UpsertWallTypeForWallDart _upsertWallTypeForWall;
   final _SetWallLevelConstraintsDart _setWallLevelConstraints;
   final _SetWallAxisDart _setWallAxis;
+  final _SetWallJoinAllowedDart _setWallJoinAllowed;
+  final _FlipWallDart _flipWall;
   final _SetCurvedWallGeometryDart _setCurvedWallGeometry;
   final _AutoJoinWallsDart _autoJoinWalls;
   final _TrimExtendWallsDart _trimExtendWalls;

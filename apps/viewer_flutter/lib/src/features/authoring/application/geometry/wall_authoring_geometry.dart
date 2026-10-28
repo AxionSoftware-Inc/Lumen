@@ -845,8 +845,12 @@ final class WallAuthoringGeometry {
         ..add(segment.start)
         ..add(segment.end);
     }
+    final draggingAwayFromOrigin = point.distanceTo(originalPoint) > 0.15;
     for (final candidate in candidates) {
       if (candidate == null) continue;
+      if (draggingAwayFromOrigin && candidate.distanceTo(originalPoint) <= 0.08) {
+        continue;
+      }
       final distance = candidate.distanceTo(point);
       if (distance < bestDistance) {
         bestDistance = distance;

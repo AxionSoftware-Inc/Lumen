@@ -94,6 +94,94 @@ class RenderSceneProjection {
     );
   }
 
+  /// Projects a triangle into screen coordinates, clipping against the near
+  /// plane in 3D perspective mode so triangles straddling the near plane do
+  /// not vanish or invert during orbit navigation.
+  List<(RenderSceneProjectedPoint, RenderSceneProjectedPoint, RenderSceneProjectedPoint)>
+      projectTriangle(List<RenderScenePoint> triangle) {
+    if (triangle.length < 3) return const [];
+    final p0 = triangle[0];
+    final p1 = triangle[1];
+    final p2 = triangle[2];
+
+    if (!projectionMode.is3D ||
+        orbitProjectionStyle == RenderSceneOrbitProjectionStyle.orthographic) {
+      return [
+        (project(p0), project(p1), project(p2)),
+      ];
+    }
+
+    final basis = _cameraBasis;
+    final d0 = dotPoint(subtractPoint(p0, basis.eye), basis.forward);
+    final d1 = dotPoint(subtractPoint(p1, basis.eye), basis.forward);
+    final d2 = dotPoint(subtractPoint(p2, basis.eye), basis.forward);
+
+    const near = 0.05;
+    final in0 = d0 >= near;
+    final in1 = d1 >= near;
+    final in2 = d2 >= near;
+    final inCount = (in0 ? 1 : 0) + (in1 ? 1 : 0) + (in2 ? 1 : 0);
+
+    if (inCount == 3) {
+      return [
+        (project(p0), project(p1), project(p2)),
+      ];
+    }
+
+    if (inCount == 0) {
+      return const [];
+    }
+
+    RenderScenePoint interpolate(
+      RenderScenePoint a,
+      RenderScenePoint b,
+      double da,
+      double db,
+    ) {
+      final span = db - da;
+      final t = span.abs() > 1e-9 ? ((near - da) / span).clamp(0.0, 1.0) : 0.0;
+      return addPoint(a, scalePoint(subtractPoint(b, a), t));
+    }
+
+    if (inCount == 1) {
+      final RenderScenePoint vi;
+      final double di;
+      final RenderScenePoint vo1, vo2;
+      final double do1, do2;
+      if (in0) {
+        vi = p0; di = d0; vo1 = p1; do1 = d1; vo2 = p2; do2 = d2;
+      } else if (in1) {
+        vi = p1; di = d1; vo1 = p0; do1 = d0; vo2 = p2; do2 = d2;
+      } else {
+        vi = p2; di = d2; vo1 = p0; do1 = d0; vo2 = p1; do2 = d1;
+      }
+      final i1 = interpolate(vi, vo1, di, do1);
+      final i2 = interpolate(vi, vo2, di, do2);
+      return [
+        (project(vi), project(i1), project(i2)),
+      ];
+    }
+
+    // inCount == 2
+    final RenderScenePoint vi1, vi2;
+    final double di1, di2;
+    final RenderScenePoint vo;
+    final double dOut;
+    if (!in0) {
+      vo = p0; dOut = d0; vi1 = p1; di1 = d1; vi2 = p2; di2 = d2;
+    } else if (!in1) {
+      vo = p1; dOut = d1; vi1 = p0; di1 = d0; vi2 = p2; di2 = d2;
+    } else {
+      vo = p2; dOut = d2; vi1 = p0; di1 = d0; vi2 = p1; di2 = d1;
+    }
+    final i1 = interpolate(vi1, vo, di1, dOut);
+    final i2 = interpolate(vi2, vo, di2, dOut);
+    return [
+      (project(vi1), project(vi2), project(i2)),
+      (project(vi1), project(i2), project(i1)),
+    ];
+  }
+
   RenderScenePoint? unprojectPlan(Offset localPosition) {
     final descriptor = projectionMode.planarDescriptor;
     if (descriptor == null) {
@@ -126,7 +214,8 @@ class RenderSceneProjection {
         final relative = subtractPoint(point, basis.eye);
         final x = dotPoint(relative, basis.right);
         final y = dotPoint(relative, basis.up);
-        final depth = math.max(0.001, dotPoint(relative, basis.forward));
+        final forwardDistance = dotPoint(relative, basis.forward);
+        final depth = forwardDistance;
 
         if (orbitProjectionStyle ==
             RenderSceneOrbitProjectionStyle.orthographic) {
@@ -136,7 +225,8 @@ class RenderSceneProjection {
           );
         }
 
-        final perspectiveScale = camera.zoomScale / depth;
+        final safeDepth = math.max(0.001, depth);
+        final perspectiveScale = camera.zoomScale / safeDepth;
         return RenderSceneProjectedPoint(
           screen: Offset(x * perspectiveScale, -y * perspectiveScale),
           depth: depth,

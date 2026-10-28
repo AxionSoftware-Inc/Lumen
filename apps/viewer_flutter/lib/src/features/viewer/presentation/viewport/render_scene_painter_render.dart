@@ -1,5 +1,18 @@
 part of 'render_scene_viewport_painter.dart';
 
+class _SubdividedTriangleGroup {
+  const _SubdividedTriangleGroup({
+    required this.triangles,
+    required this.materialId,
+  });
+
+  final List<List<RenderScenePoint>> triangles;
+  final int? materialId;
+}
+
+final Expando<List<_SubdividedTriangleGroup>> _subdividedObjectTrianglesCache =
+    Expando<List<_SubdividedTriangleGroup>>('subdividedObjectTrianglesCache');
+
 mixin _FallbackSceneRenderMixin {
   RenderSceneProjectionMode get projectionMode;
   RenderSceneDisplayStyle get displayStyle;
@@ -13,72 +26,133 @@ mixin _FallbackSceneRenderMixin {
     required Map<int, Color> materialColors,
     required bool honorMaterialColors,
   }) {
-    final rawTriangles = <List<RenderScenePoint>>[];
     final mesh = object.mesh;
-    if (mesh.hasGeometry) {
-      for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
-        final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
-        final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
-        final c = safeMeshPoint(mesh.positions, mesh.indices[i + 2]);
-        if (a != null && b != null && c != null) {
-          rawTriangles.add(<RenderScenePoint>[a, b, c]);
+    final List<_SubdividedTriangleGroup> groups;
+    final cached = _subdividedObjectTrianglesCache[object];
+    if (cached != null) {
+      groups = cached;
+    } else {
+      final rawTriangles = <List<RenderScenePoint>>[];
+      if (mesh.hasGeometry) {
+        for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
+          final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
+          final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
+          final c = safeMeshPoint(mesh.positions, mesh.indices[i + 2]);
+          if (a != null && b != null && c != null) {
+            rawTriangles.add(<RenderScenePoint>[a, b, c]);
+          }
         }
       }
-    }
 
-    if (rawTriangles.isEmpty) {
-      rawTriangles.addAll(fallbackBoxTriangles(object.bounds));
+      if (rawTriangles.isEmpty) {
+        rawTriangles.addAll(fallbackBoxTriangles(object.bounds));
+      }
+
+      final computedGroups = <_SubdividedTriangleGroup>[];
+      for (var triangleIndex = 0;
+          triangleIndex < rawTriangles.length;
+          triangleIndex += 1) {
+        final origTriangle = rawTriangles[triangleIndex];
+        final subTriangles = _subdivideTriangle(origTriangle);
+        final materialId = triangleIndex < mesh.triangleMaterialIds.length
+            ? mesh.triangleMaterialIds[triangleIndex]
+            : null;
+        computedGroups.add(_SubdividedTriangleGroup(
+          triangles: subTriangles,
+          materialId: materialId,
+        ));
+      }
+      groups = computedGroups;
+      _subdividedObjectTrianglesCache[object] = groups;
     }
 
     final rendered = <_TriangleRender>[];
-    for (var triangleIndex = 0;
-        triangleIndex < rawTriangles.length;
-        triangleIndex += 1) {
-      final triangle = rawTriangles[triangleIndex];
-      if (displayStyle != RenderSceneDisplayStyle.wireframe &&
-          !_isTriangleVisible(triangle, projection)) {
-        continue;
-      }
-
-      final a = projection.project(triangle[0]);
-      final b = projection.project(triangle[1]);
-      final c = projection.project(triangle[2]);
-
-      final area = triangleArea(a.screen, b.screen, c.screen).abs();
-      if (area < 0.25) {
-        continue;
-      }
-
-      final materialId = triangleIndex < mesh.triangleMaterialIds.length
-          ? mesh.triangleMaterialIds[triangleIndex]
-          : null;
+    for (final group in groups) {
+      final materialId = group.materialId;
       final materialColor = honorMaterialColors && materialId != null
           ? materialColors[materialId]
           : null;
-      rendered.add(
-        _TriangleRender(
-          a: a.screen,
-          b: b.screen,
-          c: c.screen,
-          depth: (a.depth + b.depth + c.depth) / 3.0,
-          fillColor: _shadeTriangleColor(
-            baseColor:
-                materialColor?.withValues(alpha: fillColor.a) ?? fillColor,
-            triangle: triangle,
-          ),
-          strokeColor: _shadeTriangleColor(
-            baseColor:
-                materialColor?.withValues(alpha: strokeColor.a) ?? strokeColor,
-            triangle: triangle,
-            minShade: 0.82,
-            maxShade: 1.0,
-          ),
-          strokeWidth: strokeWidth,
-        ),
-      );
+
+      for (final triangle in group.triangles) {
+        if (displayStyle != RenderSceneDisplayStyle.wireframe &&
+            !_isTriangleVisible(triangle, projection)) {
+          continue;
+        }
+
+        final projectedTriangles = projection.projectTriangle(triangle);
+        for (final (a, b, c) in projectedTriangles) {
+          final area = triangleArea(a.screen, b.screen, c.screen).abs();
+          if (area < 0.25) {
+            continue;
+          }
+
+          rendered.add(
+            _TriangleRender(
+              a: a.screen,
+              b: b.screen,
+              c: c.screen,
+              depth: (a.depth + b.depth + c.depth) / 3.0,
+              fillColor: _shadeTriangleColor(
+                baseColor:
+                    materialColor?.withValues(alpha: fillColor.a) ?? fillColor,
+                triangle: triangle,
+              ),
+              strokeColor: _shadeTriangleColor(
+                baseColor:
+                    materialColor?.withValues(alpha: strokeColor.a) ?? strokeColor,
+                triangle: triangle,
+                minShade: 0.82,
+                maxShade: 1.0,
+              ),
+              strokeWidth: strokeWidth,
+            ),
+          );
+        }
+      }
     }
     rendered.sort((a, b) => b.depth.compareTo(a.depth));
     return rendered;
+  }
+
+  List<List<RenderScenePoint>> _subdivideTriangle(
+    List<RenderScenePoint> tri, {
+    int maxDepth = 2,
+    double maxEdgeLength = 3.5,
+  }) {
+    if (maxDepth <= 0 || tri.length < 3) return [tri];
+    final a = tri[0];
+    final b = tri[1];
+    final c = tri[2];
+    if (a.distanceTo(b) <= maxEdgeLength &&
+        b.distanceTo(c) <= maxEdgeLength &&
+        c.distanceTo(a) <= maxEdgeLength) {
+      return [tri];
+    }
+    final mAB = RenderScenePoint(
+      x: (a.x + b.x) * 0.5,
+      y: (a.y + b.y) * 0.5,
+      z: (a.z + b.z) * 0.5,
+    );
+    final mBC = RenderScenePoint(
+      x: (b.x + c.x) * 0.5,
+      y: (b.y + c.y) * 0.5,
+      z: (b.z + c.z) * 0.5,
+    );
+    final mCA = RenderScenePoint(
+      x: (c.x + a.x) * 0.5,
+      y: (c.y + a.y) * 0.5,
+      z: (c.z + a.z) * 0.5,
+    );
+    return [
+      ..._subdivideTriangle([a, mAB, mCA],
+          maxDepth: maxDepth - 1, maxEdgeLength: maxEdgeLength),
+      ..._subdivideTriangle([mAB, b, mBC],
+          maxDepth: maxDepth - 1, maxEdgeLength: maxEdgeLength),
+      ..._subdivideTriangle([mCA, mBC, c],
+          maxDepth: maxDepth - 1, maxEdgeLength: maxEdgeLength),
+      ..._subdivideTriangle([mAB, mBC, mCA],
+          maxDepth: maxDepth - 1, maxEdgeLength: maxEdgeLength),
+    ];
   }
 
   Color _shadeTriangleColor({
@@ -112,29 +186,13 @@ mixin _FallbackSceneRenderMixin {
     List<RenderScenePoint> triangle,
     RenderSceneProjection projection,
   ) {
-    if (projectionMode != RenderSceneProjectionMode.isometric) {
-      return true;
-    }
     if (triangle.length < 3) {
       return false;
     }
-
-    final a = triangle[0];
-    final b = triangle[1];
-    final c = triangle[2];
-    final normal = crossPoint(b - a, c - a);
-    if (lengthPoint(normal) <= 1e-8) {
-      return false;
-    }
-
-    final basis = buildCameraBasis(
-      center: camera.center,
-      yawRadians: camera.yawRadians,
-      pitchRadians: camera.pitchRadians,
-      distance: camera.distance,
-    );
-    final toEye = basis.eye - a;
-    return dotPoint(normal, toEye) > 1e-8;
+    // Architecture walls and surfaces must stay visible from both sides.
+    // Backface culling hides single-layer or thin walls when orbiting the camera.
+    // Painter's algorithm depth sorting (packets.sort) already orders faces correctly.
+    return true;
   }
 
   double _fillAlphaForObject({
@@ -357,19 +415,8 @@ mixin _FallbackSceneRenderMixin {
     if (projectionMode.isPlanar) {
       return true;
     }
-    if (isSelected || isHighlighted) {
-      return true;
-    }
-    if (denseModel) {
-      return kind == 'wall' || kind == 'door' || kind == 'window';
-    }
-    switch (kind) {
-      case 'wall':
-      case 'door':
-      case 'window':
-        return false;
-      default:
-        return true;
-    }
+    // In 3D solid mode, unselected objects must not emit 2D canvas outlines
+    // over the front solid surfaces, which prevents wireframe/X-ray bleed.
+    return isSelected || isHighlighted;
   }
 }

@@ -765,6 +765,7 @@ internal class RenderSceneFilamentHostView(
   // pointer is released. Keeping this state also lets us reset the orbit
   // baseline to the pointer that remains on the surface.
   private var multiTouching = false
+  private var multiTouchPinchActive = false
   private var multiTouchFocusX = 0f
   private var multiTouchFocusY = 0f
   private var multiTouchFocusValid = false
@@ -5756,13 +5757,9 @@ internal class RenderSceneFilamentHostView(
       val isHorizontalWallBoundary = edge.junction
       val radius = if (isHorizontalWallBoundary) junctionRadius else normalRadius
       val junctionOffset = when {
-        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.05
-        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.05
-        // A ceiling intersection is intentionally just below the ceiling
-        // plane. Leaving the prism centred on that plane makes it coplanar
-        // with the ceiling surface, so depth testing hides it when looking
-        // into a room through a removed exterior wall.
-        isHorizontalWallBoundary -> -0.035
+        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.002
+        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.002
+        isHorizontalWallBoundary -> -0.002
         else -> 0.0
       }
       val isHorizontalJunction = isHorizontalWallBoundary &&
@@ -5849,7 +5846,7 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {
-    val offset = 0.05
+    val offset = 0.002
     val candidates = listOf(
       kotlin.math.abs(point.x - bounds.min.x) to ScenePoint(-offset, 0.0, 0.0),
       kotlin.math.abs(point.x - bounds.max.x) to ScenePoint(offset, 0.0, 0.0),
@@ -6430,6 +6427,7 @@ internal class RenderSceneFilamentHostView(
           nativeOrbitCameraActive = true
         }
         multiTouching = false
+        multiTouchPinchActive = false
         multiTouchFocusValid = false
         lastOrbitMotionTimeMs = SystemClock.uptimeMillis()
         lastTouchX = event.x
@@ -6448,6 +6446,7 @@ internal class RenderSceneFilamentHostView(
         // it does not emit onScale for a pure focus translation.
         cancelOrbitInertia()
         multiTouching = true
+        multiTouchPinchActive = true
         multiTouchFocusX = pointerFocusX(event)
         multiTouchFocusY = pointerFocusY(event)
         multiTouchFocusValid = true
@@ -6456,7 +6455,7 @@ internal class RenderSceneFilamentHostView(
         return true
       }
       MotionEvent.ACTION_MOVE -> {
-        if (event.pointerCount > 1 || multiTouching || scaleGestureDetector.isInProgress) {
+        if (event.pointerCount > 1 || multiTouching || multiTouchPinchActive || scaleGestureDetector.isInProgress) {
           if (event.pointerCount > 1) {
             val focusX = pointerFocusX(event)
             val focusY = pointerFocusY(event)
@@ -6521,23 +6520,27 @@ internal class RenderSceneFilamentHostView(
         orbitYawVelocity = 0.0
         orbitPitchVelocity = 0.0
         lastOrbitMotionTimeMs = 0L
+        cancelOrbitInertia()
         val releasedIndex = event.actionIndex
         val remainingCount = event.pointerCount - 1
         if (remainingCount > 1) {
           multiTouchFocusX = pointerFocusX(event, releasedIndex)
           multiTouchFocusY = pointerFocusY(event, releasedIndex)
           multiTouchFocusValid = true
+          multiTouching = true
+          multiTouchPinchActive = true
         } else {
           multiTouchFocusValid = false
+          multiTouching = false
+          // Keep pinch suppression active so releasing the remaining finger
+          // does not register as single-finger orbit or trigger inertia.
+          multiTouchPinchActive = true
         }
         val remainingIndex = (0 until event.pointerCount)
           .firstOrNull { index -> index != releasedIndex }
         if (remainingIndex != null) {
           lastTouchX = event.getX(remainingIndex)
           lastTouchY = event.getY(remainingIndex)
-          multiTouching = event.pointerCount - 1 > 1
-        } else {
-          multiTouching = false
         }
         return true
       }
@@ -6546,13 +6549,14 @@ internal class RenderSceneFilamentHostView(
         // pickNormalized. Keeping selection on that one path prevents the
         // native TextureView and Flutter overlay from racing with different
         // results for the same pointer-up event.
-        if (event.actionMasked == MotionEvent.ACTION_UP && touchMoved && activeSectionHandle == null) {
+        if (event.actionMasked == MotionEvent.ACTION_UP && touchMoved && activeSectionHandle == null && !multiTouchPinchActive) {
           startOrbitInertia()
         } else {
           cancelOrbitInertia()
         }
         activeSectionHandle = null
         multiTouching = false
+        multiTouchPinchActive = false
         multiTouchFocusValid = false
         lastOrbitMotionTimeMs = 0L
         touching = false

@@ -211,6 +211,21 @@ TbeApiStatusCode tbe_update_level(
     int update_default_wall_height
 );
 TbeApiStatusCode tbe_move_level_elevation(TbeEngineHandle* handle, uint64_t level_id, double elevation_meters);
+TbeApiStatusCode tbe_copy_elements_to_levels(
+    TbeEngineHandle* handle,
+    const uint64_t* element_ids,
+    size_t element_count,
+    const uint64_t* target_level_ids,
+    size_t target_level_count,
+    TbeElementIdListResult* out_result
+);
+TbeApiStatusCode tbe_copy_level_elements(
+    TbeEngineHandle* handle,
+    uint64_t source_level_id,
+    const uint64_t* target_level_ids,
+    size_t target_level_count,
+    TbeElementIdListResult* out_result
+);
 
 TbeApiStatusCode tbe_create_wall(
     TbeEngineHandle* handle,
@@ -290,6 +305,16 @@ TbeApiStatusCode tbe_set_wall_axis(
     uint64_t wall_id,
     TbeVec2 start,
     TbeVec2 end
+);
+TbeApiStatusCode tbe_set_wall_join_allowed(
+    TbeEngineHandle* handle,
+    uint64_t wall_id,
+    int start_allowed,
+    int end_allowed
+);
+TbeApiStatusCode tbe_flip_wall(
+    TbeEngineHandle* handle,
+    uint64_t wall_id
 );
 TbeApiStatusCode tbe_set_curved_wall_geometry(
     TbeEngineHandle* handle,

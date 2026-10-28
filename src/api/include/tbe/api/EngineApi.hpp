@@ -800,6 +800,14 @@ public:
         std::optional<double> default_wall_height_meters = std::nullopt
     );
     ApiVoidResult move_level_elevation(std::uint64_t level_id, double elevation_meters);
+    ApiResult<std::vector<ElementIdDTO>> copy_elements_to_levels(
+        const std::vector<ElementIdDTO>& element_ids,
+        const std::vector<ElementIdDTO>& target_level_ids
+    );
+    ApiResult<std::vector<ElementIdDTO>> copy_level_elements(
+        ElementIdDTO source_level_id,
+        const std::vector<ElementIdDTO>& target_level_ids
+    );
     ApiResult<ElementIdDTO> create_wall(
         std::string name,
         Vec2 start,
@@ -864,6 +872,8 @@ public:
     ApiResult<std::vector<RoomDTO>> detect_rooms();
     ApiVoidResult auto_join_walls();
     ApiVoidResult set_wall_axis(std::uint64_t wall_id, Vec2 start, Vec2 end);
+    ApiVoidResult set_wall_join_allowed(std::uint64_t wall_id, bool start_allowed, bool end_allowed);
+    ApiVoidResult flip_wall(std::uint64_t wall_id);
     ApiVoidResult set_curved_wall_geometry(
         std::uint64_t wall_id,
         Vec2 start,

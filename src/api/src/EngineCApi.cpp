@@ -329,6 +329,95 @@ TbeApiStatusCode tbe_move_level_elevation(TbeEngineHandle* handle, uint64_t leve
     return apply_result(handle, handle->session->move_level_elevation(level_id, elevation_meters));
 }
 
+TbeApiStatusCode tbe_copy_elements_to_levels(
+    TbeEngineHandle* handle,
+    const uint64_t* element_ids,
+    size_t element_count,
+    const uint64_t* target_level_ids,
+    size_t target_level_count,
+    TbeElementIdListResult* out_result
+) {
+    if (handle == nullptr || handle->session == nullptr || out_result == nullptr) {
+        return null_handle_error(handle);
+    }
+    out_result->count = 0;
+    out_result->element_ids = nullptr;
+    if (element_ids == nullptr || element_count == 0 || target_level_ids == nullptr || target_level_count == 0) {
+        handle->last_error = "element ids and target level ids must not be empty";
+        return TBE_API_INVALID_ARGUMENT;
+    }
+    std::vector<tbe::api::ElementIdDTO> elem_dtos;
+    elem_dtos.reserve(element_count);
+    for (size_t i = 0; i < element_count; ++i) {
+        elem_dtos.push_back(tbe::api::ElementIdDTO{.value = element_ids[i]});
+    }
+
+    std::vector<tbe::api::ElementIdDTO> target_dtos;
+    target_dtos.reserve(target_level_count);
+    for (size_t i = 0; i < target_level_count; ++i) {
+        target_dtos.push_back(tbe::api::ElementIdDTO{.value = target_level_ids[i]});
+    }
+
+    const auto result = handle->session->copy_elements_to_levels(elem_dtos, target_dtos);
+    if (result.ok() && result.value.has_value()) {
+        const auto& ids = *result.value;
+        out_result->count = static_cast<uint64_t>(ids.size());
+        if (!ids.empty()) {
+            auto* out_buf = static_cast<uint64_t*>(std::malloc(sizeof(uint64_t) * ids.size()));
+            if (out_buf == nullptr) {
+                handle->last_error = "failed to allocate result buffer";
+                return TBE_API_INTERNAL_ERROR;
+            }
+            for (size_t i = 0; i < ids.size(); ++i) {
+                out_buf[i] = ids[i].value;
+            }
+            out_result->element_ids = out_buf;
+        }
+    }
+    return apply_result(handle, result);
+}
+
+TbeApiStatusCode tbe_copy_level_elements(
+    TbeEngineHandle* handle,
+    uint64_t source_level_id,
+    const uint64_t* target_level_ids,
+    size_t target_level_count,
+    TbeElementIdListResult* out_result
+) {
+    if (handle == nullptr || handle->session == nullptr || out_result == nullptr) {
+        return null_handle_error(handle);
+    }
+    out_result->count = 0;
+    out_result->element_ids = nullptr;
+    if (source_level_id == 0 || target_level_ids == nullptr || target_level_count == 0) {
+        handle->last_error = "source level id and target level ids must not be empty";
+        return TBE_API_INVALID_ARGUMENT;
+    }
+    std::vector<tbe::api::ElementIdDTO> target_dtos;
+    target_dtos.reserve(target_level_count);
+    for (size_t i = 0; i < target_level_count; ++i) {
+        target_dtos.push_back(tbe::api::ElementIdDTO{.value = target_level_ids[i]});
+    }
+
+    const auto result = handle->session->copy_level_elements(tbe::api::ElementIdDTO{.value = source_level_id}, target_dtos);
+    if (result.ok() && result.value.has_value()) {
+        const auto& ids = *result.value;
+        out_result->count = static_cast<uint64_t>(ids.size());
+        if (!ids.empty()) {
+            auto* out_buf = static_cast<uint64_t*>(std::malloc(sizeof(uint64_t) * ids.size()));
+            if (out_buf == nullptr) {
+                handle->last_error = "failed to allocate result buffer";
+                return TBE_API_INTERNAL_ERROR;
+            }
+            for (size_t i = 0; i < ids.size(); ++i) {
+                out_buf[i] = ids[i].value;
+            }
+            out_result->element_ids = out_buf;
+        }
+    }
+    return apply_result(handle, result);
+}
+
 TbeApiStatusCode tbe_create_wall(
     TbeEngineHandle* handle,
     const char* name,
@@ -551,6 +640,32 @@ TbeApiStatusCode tbe_set_wall_axis(
         tbe::api::Vec2{.x = start.x, .y = start.y},
         tbe::api::Vec2{.x = end.x, .y = end.y}
     ));
+}
+
+TbeApiStatusCode tbe_set_wall_join_allowed(
+    TbeEngineHandle* handle,
+    uint64_t wall_id,
+    int start_allowed,
+    int end_allowed
+) {
+    if (handle == nullptr || handle->session == nullptr) {
+        return null_handle_error(handle);
+    }
+    return apply_result(handle, handle->session->set_wall_join_allowed(
+        wall_id,
+        start_allowed != 0,
+        end_allowed != 0
+    ));
+}
+
+TbeApiStatusCode tbe_flip_wall(
+    TbeEngineHandle* handle,
+    uint64_t wall_id
+) {
+    if (handle == nullptr || handle->session == nullptr) {
+        return null_handle_error(handle);
+    }
+    return apply_result(handle, handle->session->flip_wall(wall_id));
 }
 
 TbeApiStatusCode tbe_set_curved_wall_geometry(

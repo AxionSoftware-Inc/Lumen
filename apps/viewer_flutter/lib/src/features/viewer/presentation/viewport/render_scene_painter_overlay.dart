@@ -381,7 +381,7 @@ mixin _FallbackSceneOverlayMixin {
           elementId != null && selectedElementIds.contains(elementId);
       final isHighlighted =
           elementId == highlightedElementId && highlightedElementId != null;
-      if (!isSelected && !isHighlighted && objects.length > 80) {
+      if (!isSelected && !isHighlighted) {
         continue;
       }
 
@@ -443,21 +443,50 @@ mixin _FallbackSceneOverlayMixin {
       return;
     }
 
+    final pTopLeft = projection.unprojectPlan(Offset.zero);
+    final pBottomRight = projection.unprojectPlan(
+      Offset(projection.canvasSize.width, projection.canvasSize.height),
+    );
+
+    double visMinH = double.negativeInfinity;
+    double visMaxH = double.infinity;
+    double visMinV = double.negativeInfinity;
+    double visMaxV = double.infinity;
+
+    if (pTopLeft != null && pBottomRight != null) {
+      final h0 = descriptor.axisValue(pTopLeft, descriptor.horizontalAxis);
+      final h1 = descriptor.axisValue(pBottomRight, descriptor.horizontalAxis);
+      final v0 = descriptor.axisValue(pTopLeft, descriptor.verticalAxis);
+      final v1 = descriptor.axisValue(pBottomRight, descriptor.verticalAxis);
+      visMinH = math.min(h0, h1);
+      visMaxH = math.max(h0, h1);
+      visMinV = math.min(v0, v1);
+      visMaxV = math.max(v0, v1);
+    }
+
+    final modelMinH = descriptor.minAxis(bounds, descriptor.horizontalAxis);
+    final modelMaxH = descriptor.maxAxis(bounds, descriptor.horizontalAxis);
+    final modelMinV = descriptor.minAxis(bounds, descriptor.verticalAxis);
+    final modelMaxV = descriptor.maxAxis(bounds, descriptor.verticalAxis);
+
+    final margin = spacing * 2.0;
+    final clampedMinH = math.max(modelMinH, visMinH - margin);
+    final clampedMaxH = math.min(modelMaxH, visMaxH + margin);
+    final clampedMinV = math.max(modelMinV, visMinV - margin);
+    final clampedMaxV = math.min(modelMaxV, visMaxV + margin);
+
+    if (clampedMinH > clampedMaxH || clampedMinV > clampedMaxV) {
+      return;
+    }
+
     final minHorizontal =
-        (descriptor.minAxis(bounds, descriptor.horizontalAxis) / spacing)
-                .floor() *
-            spacing;
+        (clampedMinH / spacing).floor() * spacing;
     final maxHorizontal =
-        (descriptor.maxAxis(bounds, descriptor.horizontalAxis) / spacing)
-                .ceil() *
-            spacing;
+        (clampedMaxH / spacing).ceil() * spacing;
     final minVertical =
-        (descriptor.minAxis(bounds, descriptor.verticalAxis) / spacing)
-                .floor() *
-            spacing;
+        (clampedMinV / spacing).floor() * spacing;
     final maxVertical =
-        (descriptor.maxAxis(bounds, descriptor.verticalAxis) / spacing).ceil() *
-            spacing;
+        (clampedMaxV / spacing).ceil() * spacing;
 
     for (var h = minHorizontal; h <= maxHorizontal; h += spacing) {
       final a = projection.project(

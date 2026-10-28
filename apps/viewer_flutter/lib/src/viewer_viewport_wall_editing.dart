@@ -711,7 +711,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
       final hadBoundaryStart = _draftSurfacePoints.isNotEmpty;
       _beginSurfaceBoundarySegment(modelPoint);
       if (hadBoundaryStart) {
-        _commitSurfaceBoundarySegment(modelPoint);
+        await _commitSurfaceBoundarySegment(modelPoint);
       }
       return;
     }

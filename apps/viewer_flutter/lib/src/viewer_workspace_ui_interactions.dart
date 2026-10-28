@@ -277,9 +277,15 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
     );
     _updateViewportState(() {
       _scene = nextScene;
+      if (_activeSectionView?.name == section.name) {
+        _activeSectionView = null;
+      }
       _projectHasChanges = true;
       _statusMessage = "${section.name} o'chirildi";
     });
+    if (_activeSectionView == null) {
+      await _viewportController.setSectionView(null);
+    }
     await _viewportController.updateRenderScene(_sceneForViewport(nextScene));
   }
 
@@ -723,7 +729,7 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           return;
         }
         if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
-          _commitSurfaceBoundarySegment(details.modelPoint);
+          await _commitSurfaceBoundarySegment(details.modelPoint);
           return;
         }
         if (_surfaceDrawMode != RenderSceneSurfaceDrawMode.rectangle) return;

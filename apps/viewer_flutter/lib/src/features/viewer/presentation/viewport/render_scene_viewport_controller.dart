@@ -919,6 +919,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _planCamera = _planCamera.copyWith(
       center: descriptor.planarPan(_planCamera.center, delta, zoom),
     );
+    _cameraChanges.value++;
     _scheduleCameraNotification();
     _scheduleNativeCameraSync();
   }
@@ -969,6 +970,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       center: nextCenter,
       zoom: nextZoom,
     );
+    _cameraChanges.value++;
     _scheduleCameraNotification();
     _scheduleNativeCameraSync();
   }
@@ -1199,7 +1201,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   void _scheduleCameraNotification() {
     if (_cameraNotificationScheduled || _disposed || !hasListeners) return;
     _cameraNotificationScheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
+    scheduleMicrotask(() {
       _cameraNotificationScheduled = false;
       if (!_disposed) notifyListeners();
     });

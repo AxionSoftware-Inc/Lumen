@@ -231,6 +231,18 @@ public:
         double height_meters,
         MeshBuffer mesh = {}
     );
+    /// Copies elements to one or more target levels. Hosted openings (doors/windows)
+    /// whose host walls are among the copied elements are automatically rebound to the
+    /// newly created target walls.
+    std::vector<ElementId> copy_elements_to_levels(
+        const std::vector<ElementId>& element_ids,
+        const std::vector<ElementId>& target_level_ids
+    );
+    /// Copies all model elements hosted on source_level_id to target_level_ids.
+    std::vector<ElementId> copy_level_elements(
+        ElementId source_level_id,
+        const std::vector<ElementId>& target_level_ids
+    );
     /// Converts legacy Wall-kind assemblies and dual-source wall records into
     /// the single canonical WallTypeData source. This is idempotent and is
     /// called after project load as well as by wall authoring adapters.
@@ -251,6 +263,10 @@ public:
     /// Applies an axis edit transactionally. A rigid body move carries only
     /// immediate joined endpoints; an endpoint-handle edit stays local.
     void set_wall_axis_with_joins(ElementId wall_id, Line2 axis);
+    /// Allows or disallows automatic joining at wall endpoints (Revit-like Allow/Disallow Join).
+    void set_wall_join_allowed(ElementId wall_id, bool start_allowed, bool end_allowed);
+    /// Flips wall direction: swaps start and end, preserves openings by adjusting their offsets.
+    void flip_wall(ElementId wall_id);
     /// Atomically trims or extends the explicitly chosen endpoint of two
     /// same-storey wall axes to their infinite-line intersection.
     void trim_extend_walls(

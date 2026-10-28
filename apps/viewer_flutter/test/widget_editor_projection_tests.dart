@@ -739,5 +739,64 @@ void registerEditorProjectionTests() {
     expect(withoutSection.sections.any((s) => s.name == 'Section Custom'), isFalse);
     expect(withoutSection.sections.isNotEmpty, isTrue); // Fallback preserved
   });
+
+  test('buildLevelOverlayEntries returns empty list in 3D modes and populates in elevation modes', () {
+    final json = File('assets/render_scene.json').readAsStringSync();
+    final result = parseRenderSceneJson(json, source: 'assets/render_scene.json');
+    expect(result.scene, isNotNull);
+    final scene = result.scene!;
+
+    final projection3D = RenderSceneProjection(
+      sceneBounds: scene.bounds,
+      canvasSize: const Size(1000, 800),
+      projectionMode: RenderSceneProjectionMode.isometric,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      planCamera: const RenderScenePlanCameraState(
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+        zoom: 40,
+      ),
+      camera: const RenderSceneCameraState(
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+        yawRadians: 0,
+        pitchRadians: 0,
+        distance: 20,
+        zoomScale: 1.0,
+      ),
+      padding: 24,
+    );
+
+    final entries3D = buildLevelOverlayEntries(
+      scene: scene,
+      projectionMode: RenderSceneProjectionMode.isometric,
+      projection: projection3D,
+    );
+    expect(entries3D, isEmpty);
+
+    final projectionElevation = RenderSceneProjection(
+      sceneBounds: scene.bounds,
+      canvasSize: const Size(1000, 800),
+      projectionMode: RenderSceneProjectionMode.southElevation,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.orthographic,
+      planCamera: const RenderScenePlanCameraState(
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+        zoom: 40,
+      ),
+      camera: const RenderSceneCameraState(
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+        yawRadians: 0,
+        pitchRadians: 0,
+        distance: 20,
+        zoomScale: 1.0,
+      ),
+      padding: 24,
+    );
+
+    final entriesElevation = buildLevelOverlayEntries(
+      scene: scene,
+      projectionMode: RenderSceneProjectionMode.southElevation,
+      projection: projectionElevation,
+    );
+    expect(entriesElevation.length, equals(scene.levels.length));
+  });
 }
 

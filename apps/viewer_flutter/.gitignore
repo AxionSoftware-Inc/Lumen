@@ -9,3 +9,5 @@ android/.gradle/
 android/key.properties
 android/*.jks
 android/*.keystore
+*.xcworkspace/xcshareddata/
+*.xcodeproj/project.xcworkspace/xcshareddata/

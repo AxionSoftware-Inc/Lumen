@@ -101,6 +101,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
   RenderSceneObject? _pointerDownObject;
   RenderScenePoint? _pointerDownModelPoint;
   int? _activePointer;
+  final Set<int> _activePointers = <int>{};
   bool _isSecondaryDrag = false;
   int _activePointerCount = 0;
   bool _multiTouchOccurred = false;
@@ -328,13 +329,17 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               );
             },
             onPointerDown: (PointerDownEvent event) {
+              _activePointers.add(event.pointer);
+              _activePointerCount = _activePointers.length;
               if (nativeOwnedInteraction) {
                 // The native Filament host owns the live 3D camera and its
                 // exact ray picker. Do not also send the same pointer to the
                 // fallback scene tap callback: that callback has no native
                 // mesh and would interpret the tap as an empty-space miss,
                 // clearing the selection immediately after Filament found it.
-                _activePointerCount += 1;
+                if (_activePointers.length > 1) {
+                  _multiTouchOccurred = true;
+                }
                 _activePointer = event.pointer;
                 _pointerDownPosition = event.localPosition;
                 _lastPointerPosition = event.localPosition;
@@ -342,8 +347,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                     event.buttons == kMiddleMouseButton;
                 return;
               }
-              _activePointerCount += 1;
-              if (_activePointerCount > 1) {
+              if (_activePointers.length > 1) {
                 _multiTouchOccurred = true;
                 // A second finger belongs to pan/zoom navigation. Cancel the
                 // active one-finger authoring gesture so lifting the second
@@ -360,8 +364,11 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               _lastPointerPosition = event.localPosition;
               _pointerDownObject = null;
               _pointerDownModelPoint = null;
+              final isKeyboardPan = HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.space) ||
+                  HardwareKeyboard.instance.isAltPressed;
               _isSecondaryDrag = event.buttons == kSecondaryMouseButton ||
-                  event.buttons == kMiddleMouseButton;
+                  event.buttons == kMiddleMouseButton ||
+                  (event.buttons == kPrimaryMouseButton && isKeyboardPan);
               _sceneDragStarted = false;
               _scheduleTouchRectangleSelect(event);
               if (!_isSecondaryDrag &&
@@ -467,13 +474,13 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 _lastPointerPosition = event.localPosition;
                 return;
               }
-              if (_activePointer != event.pointer) {
-                return;
-              }
-              if (_activePointerCount > 1) {
+              if (_activePointers.length > 1 || _multiTouchOccurred) {
                 _longPressTimer?.cancel();
                 _touchRectangleArmed = false;
                 _lastPointerPosition = event.localPosition;
+                return;
+              }
+              if (_activePointer != event.pointer) {
                 return;
               }
 
@@ -494,6 +501,31 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                   event.position,
                   touchFriendly: _usesTouchNavigation(event),
                 ));
+              }
+              if (_isSecondaryDrag) {
+                _gesture.handleSecondaryDrag(
+                  delta,
+                  target: controller,
+                  viewportSize: size,
+                  nativeOwned: nativeOwnedInteraction,
+                );
+                _lastPointerPosition = event.localPosition;
+                return;
+              }
+              if (controller.projectionMode.is3D &&
+                  widget.interactionMode == RenderSceneInteractionMode.select &&
+                  !widget.annotationGestureMode &&
+                  !_sceneDragStarted) {
+                final isPan = HardwareKeyboard.instance.isShiftPressed ||
+                    HardwareKeyboard.instance
+                        .isLogicalKeyPressed(LogicalKeyboardKey.space);
+                if (isPan) {
+                  controller.panOrbitBy(delta, size);
+                } else {
+                  controller.orbitBy(delta, size);
+                }
+                _lastPointerPosition = event.localPosition;
+                return;
               }
               if (widget.interactionMode == RenderSceneInteractionMode.select &&
                   !_isSecondaryDrag &&
@@ -517,6 +549,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 _touchRectangleArmed = false;
               }
               if (!_sceneDragStarted &&
+                  !_isSecondaryDrag &&
                   widget.interactionMode == RenderSceneInteractionMode.select &&
                   (!controller.projectionMode.is3D ||
                       widget.annotationGestureMode) &&
@@ -619,43 +652,33 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                   event.position,
                   touchFriendly: _usesTouchNavigation(event),
                 );
-              } else if (_isSecondaryDrag) {
-                _gesture.handleSecondaryDrag(
-                  delta,
-                  target: controller,
-                  viewportSize: size,
-                  nativeOwned: nativeOwnedInteraction,
-                );
               }
 
               _lastPointerPosition = event.localPosition;
             },
             onPointerUp: (PointerUpEvent event) async {
+              _activePointers.remove(event.pointer);
+              _activePointerCount = _activePointers.length;
+
               if (nativeOwnedInteraction) {
                 final down = _pointerDownPosition;
                 final moved = down == null
                     ? double.infinity
                     : (event.localPosition - down).distance;
-                if (_activePointer == event.pointer &&
-                    _activePointerCount <= 1 &&
+                if (!_multiTouchOccurred &&
+                    _activePointers.isEmpty &&
+                    _activePointer == event.pointer &&
                     !_isSecondaryDrag &&
                     moved < _tapDistanceThreshold(event)) {
                   await controller.pickNativeAt(event.localPosition, size);
                 }
-                _clearPointerState();
-                return;
-              }
-              if (_activePointerCount > 0) {
-                _activePointerCount -= 1;
-              }
-
-              if (_activePointer != event.pointer) {
-                if (_activePointerCount <= 0) {
+                if (_activePointers.isEmpty) {
                   _clearPointerState();
                 }
                 return;
               }
-              if (_activePointerCount > 0) {
+
+              if (_activePointers.isNotEmpty) {
                 return;
               }
 
@@ -663,6 +686,11 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 // Do not turn the final finger-up of a pinch into a one-finger
                 // tap. This is especially important before the first boundary
                 // point, when the gesture must leave the draft untouched.
+                _clearPointerState();
+                return;
+              }
+
+              if (_activePointer != event.pointer) {
                 _clearPointerState();
                 return;
               }
@@ -803,7 +831,13 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
 
               _clearPointerState();
             },
-            onPointerCancel: (_) => _clearPointerState(),
+            onPointerCancel: (PointerCancelEvent event) {
+              _activePointers.remove(event.pointer);
+              _activePointerCount = _activePointers.length;
+              if (_activePointers.isEmpty) {
+                _clearPointerState();
+              }
+            },
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
@@ -811,6 +845,8 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                     RepaintBoundary(
                       child: CustomPaint(
                         painter: FallbackRenderScenePainter(
+                          controller: controller,
+                          repaint: controller,
                           scene: scene,
                           visibleKinds: controller.visibleKinds,
                           selectedElementIds: controller.selectedElementIds,
@@ -952,6 +988,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
     _longPressTimer?.cancel();
     _longPressTimer = null;
     _touchRectangleArmed = false;
+    _activePointers.clear();
     _activePointer = null;
     _pointerDownPosition = null;
     _pointerDownObject = null;

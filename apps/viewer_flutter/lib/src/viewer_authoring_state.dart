@@ -481,7 +481,7 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
         ? _defaultVisibleKindsForProjection(nextScene)
         : _sanitizeVisibleKinds(
             visibleKinds: _visibleKinds,
-            scene: nextViewportScene,
+            scene: nextScene,
           );
     final resolvedVisibleKinds = _ensurePlanCoreVisibility(
       nextVisibleKinds,

@@ -2265,5 +2265,85 @@ int main() {
         assert(tbe_set_unit_settings(handle, "imperial", "inch", "degrees") == TBE_API_OK);
         tbe_engine_destroy(handle);
     }
+
+    {
+        // Batch copy Level 1 across 20 target levels simultaneously
+        auto session_res = tbe::api::create_session("Batch Copy 20 Levels Test");
+        assert(session_res.ok() && session_res.value.has_value());
+        auto session = std::move(*session_res.value);
+        assert(session->new_project("Multi-Story Tower").ok());
+
+        // Create Level 1
+        const auto l1 = session->create_level("Level 1", 0.0, 3.2);
+        assert(l1.ok() && l1.value.has_value());
+        const auto level1_id = l1.value->value;
+
+        // Add 4 walls + 1 door + 1 window + 1 slab on Level 1
+        const auto w1 = session->create_wall("Wall 1", {.x = 0, .y = 0}, {.x = 10, .y = 0}, 0.2, 3.2, level1_id);
+        const auto w2 = session->create_wall("Wall 2", {.x = 10, .y = 0}, {.x = 10, .y = 8}, 0.2, 3.2, level1_id);
+        const auto w3 = session->create_wall("Wall 3", {.x = 10, .y = 8}, {.x = 0, .y = 8}, 0.2, 3.2, level1_id);
+        const auto w4 = session->create_wall("Wall 4", {.x = 0, .y = 8}, {.x = 0, .y = 0}, 0.2, 3.2, level1_id);
+        assert(w1.ok() && w2.ok() && w3.ok() && w4.ok());
+
+        const auto door = session->create_door("Door 1", w1.value->value, 2.0, 0.9, 2.1);
+        const auto win = session->create_window("Window 1", w2.value->value, 3.0, 1.2, 1.5, 0.9);
+        const auto col = session->create_column(level1_id, {.x = 5, .y = 4}, 0.4, 0.4, 3.2, 0);
+        assert(door.ok() && win.ok() && col.ok());
+
+        // Create 20 target levels (Level 2 to Level 21)
+        std::vector<tbe::api::ElementIdDTO> target_level_dtos;
+        for (int i = 2; i <= 21; ++i) {
+            const auto target_lvl = session->create_level("Level " + std::to_string(i), (i - 1) * 3.2, 3.2);
+            assert(target_lvl.ok() && target_lvl.value.has_value());
+            target_level_dtos.push_back(*target_lvl.value);
+        }
+        assert(target_level_dtos.size() == 20);
+
+        // Perform batch copy of Level 1 to all 20 levels in one single call!
+        const auto copy_res = session->copy_level_elements(tbe::api::ElementIdDTO{.value = level1_id}, target_level_dtos);
+        assert(copy_res.ok() && copy_res.value.has_value());
+        // 4 walls + 1 door + 1 window + 1 col = 7 elements per level * 20 levels = 140 elements created!
+        assert(copy_res.value->size() == 140);
+
+        // Verify elements on Level 15
+        const auto scene_res = session->get_render_scene();
+        assert(scene_res.ok() && scene_res.value.has_value());
+        int level15_wall_count = 0;
+        int level15_door_count = 0;
+        int level15_window_count = 0;
+        int level15_col_count = 0;
+        const auto l15_id = target_level_dtos[13].value; // Level 15 is index 13 (starts from Level 2)
+
+        for (const auto& obj : scene_res.value->objects) {
+            if (obj.level_id.value == l15_id) {
+                if (obj.kind == tbe::api::ApiElementKind::Wall) level15_wall_count++;
+                else if (obj.kind == tbe::api::ApiElementKind::Door) level15_door_count++;
+                else if (obj.kind == tbe::api::ApiElementKind::Window) level15_window_count++;
+                else if (obj.kind == tbe::api::ApiElementKind::Column) level15_col_count++;
+            }
+        }
+        assert(level15_wall_count == 4);
+        assert(level15_door_count == 1);
+        assert(level15_window_count == 1);
+        assert(level15_col_count == 1);
+
+        // Test C-API as well: tbe_copy_elements_to_levels
+        auto* handle = tbe_engine_create();
+        assert(handle != nullptr);
+        uint64_t c_l1 = 0, c_l2 = 0;
+        assert(tbe_create_level(handle, "C Level 1", 0.0, 3.0, &c_l1) == TBE_API_OK);
+        assert(tbe_create_level(handle, "C Level 2", 3.0, 3.0, &c_l2) == TBE_API_OK);
+        uint64_t c_w1 = 0;
+        assert(tbe_create_wall(handle, "C Wall", c_l1, TbeVec2{0, 0}, TbeVec2{5, 0}, 0.2, 3.0, &c_w1) == TBE_API_OK);
+        
+        TbeElementIdListResult c_res{};
+        assert(tbe_copy_elements_to_levels(handle, &c_w1, 1, &c_l2, 1, &c_res) == TBE_API_OK);
+        assert(c_res.count == 1);
+        assert(c_res.element_ids != nullptr);
+        assert(c_res.element_ids[0] != c_w1);
+        tbe_free_memory(c_res.element_ids);
+        tbe_engine_destroy(handle);
+    }
+
     return 0;
 }

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../scene/render_scene_editor.dart';
 
@@ -43,30 +41,16 @@ abstract final class RoomPlacementPreviewPlanner {
     final valid = room != null &&
         polygon != null &&
         polygon.length >= 3 &&
-        RenderSceneEditor.roomBoundaryWallIds(room).length >= 3;
+        RenderSceneEditor.roomBoundaryWallIds(room).isNotEmpty;
 
     return RoomPlacementPreviewPlan(
       room: valid ? room : null,
       previewPoints: polygon != null && valid
           ? List<RenderScenePoint>.unmodifiable(polygon)
-          : _invalidMarker(scene, point),
+          : const <RenderScenePoint>[],
       valid: valid,
       areaSquareMeters: valid ? _areaSquareMeters(room) : null,
     );
-  }
-
-  static List<RenderScenePoint> _invalidMarker(
-    RenderScene scene,
-    RenderScenePoint point,
-  ) {
-    final span = math.max(scene.bounds.width, scene.bounds.depth);
-    final half = (span * 0.012).clamp(0.12, 0.35).toDouble();
-    return List<RenderScenePoint>.unmodifiable(<RenderScenePoint>[
-      RenderScenePoint(x: point.x - half, y: point.y - half, z: point.z + 0.02),
-      RenderScenePoint(x: point.x + half, y: point.y - half, z: point.z + 0.02),
-      RenderScenePoint(x: point.x + half, y: point.y + half, z: point.z + 0.02),
-      RenderScenePoint(x: point.x - half, y: point.y + half, z: point.z + 0.02),
-    ]);
   }
 
   static double? _areaSquareMeters(RenderSceneObject room) {

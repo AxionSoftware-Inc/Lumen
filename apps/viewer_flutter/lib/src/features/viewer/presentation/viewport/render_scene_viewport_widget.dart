@@ -113,9 +113,77 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
   bool _annotationDragMoved = false;
   bool _annotationDraftDragging = false;
 
+  RenderScene? _structuralScene;
+  RenderSceneProjectionMode? _structuralProjectionMode;
+  RenderSceneDisplayStyle? _structuralDisplayStyle;
+  RenderSceneViewportTheme? _structuralViewportTheme;
+  Set<String>? _structuralVisibleKinds;
+  Set<String>? _structuralSelectedElementIds;
+  String? _structuralActiveElementId;
+  int? _structuralSelectedLevelId;
+  Rect? _structuralSelectionRectangle;
+  bool? _structuralSelectionRectangleCrossing;
+  String? _structuralHighlightedElementId;
+  RenderScenePoint? _structuralDraftWallStart;
+  RenderScenePoint? _structuralDraftWallEnd;
+  RenderSceneWallArcDraft? _structuralDraftWallArc;
+  RenderSceneOpeningDraft? _structuralDraftOpening;
+  RenderSceneSurfaceDraft? _structuralDraftSurface;
+  RenderSceneObjectMoveDraft? _structuralDraftObjectMove;
+  RenderSceneViewportBackend? _structuralBackend;
+  bool? _structuralNativeClipOwnsInteraction;
+
+  void _rememberStructuralControllerState() {
+    final c = widget.controller;
+    _structuralScene = c.scene;
+    _structuralProjectionMode = c.projectionMode;
+    _structuralDisplayStyle = c.displayStyle;
+    _structuralViewportTheme = c.viewportTheme;
+    _structuralVisibleKinds = Set<String>.from(c.visibleKinds);
+    _structuralSelectedElementIds = Set<String>.from(c.selectedElementIds);
+    _structuralActiveElementId = c.activeElementId;
+    _structuralSelectedLevelId = c.selectedLevelId;
+    _structuralSelectionRectangle = c.selectionRectangle;
+    _structuralSelectionRectangleCrossing = c.selectionRectangleCrossing;
+    _structuralHighlightedElementId = c.highlightedElementId;
+    _structuralDraftWallStart = c.draftWallStart;
+    _structuralDraftWallEnd = c.draftWallEnd;
+    _structuralDraftWallArc = c.draftWallArc;
+    _structuralDraftOpening = c.draftOpening;
+    _structuralDraftSurface = c.draftSurface;
+    _structuralDraftObjectMove = c.draftObjectMove;
+    _structuralBackend = c.backend;
+    _structuralNativeClipOwnsInteraction = c.nativeOwnsClipGestures;
+  }
+
+  bool _hasStructuralControllerChanges() {
+    final c = widget.controller;
+    if (_structuralScene != c.scene) return true;
+    if (_structuralProjectionMode != c.projectionMode) return true;
+    if (_structuralDisplayStyle != c.displayStyle) return true;
+    if (_structuralViewportTheme != c.viewportTheme) return true;
+    if (_structuralBackend != c.backend) return true;
+    if (_structuralNativeClipOwnsInteraction != c.nativeOwnsClipGestures) return true;
+    if (_structuralActiveElementId != c.activeElementId) return true;
+    if (_structuralSelectedLevelId != c.selectedLevelId) return true;
+    if (_structuralHighlightedElementId != c.highlightedElementId) return true;
+    if (_structuralSelectionRectangle != c.selectionRectangle) return true;
+    if (_structuralSelectionRectangleCrossing != c.selectionRectangleCrossing) return true;
+    if (_structuralDraftWallStart != c.draftWallStart) return true;
+    if (_structuralDraftWallEnd != c.draftWallEnd) return true;
+    if (_structuralDraftWallArc != c.draftWallArc) return true;
+    if (_structuralDraftOpening != c.draftOpening) return true;
+    if (_structuralDraftSurface != c.draftSurface) return true;
+    if (_structuralDraftObjectMove != c.draftObjectMove) return true;
+    if (!setEquals(_structuralVisibleKinds, c.visibleKinds)) return true;
+    if (!setEquals(_structuralSelectedElementIds, c.selectedElementIds)) return true;
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
+    _rememberStructuralControllerState();
     widget.controller.addListener(_handleControllerChanged);
     AnnotationWorkspaceRuntime.document.addListener(_handleAnnotationChanged);
     AnnotationWorkspaceRuntime.selectedAnnotationId
@@ -130,6 +198,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_handleControllerChanged);
+      _rememberStructuralControllerState();
       widget.controller.addListener(_handleControllerChanged);
     }
   }
@@ -153,11 +222,16 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
 
   void _rebuildViewport([VoidCallback? fn]) {
     if (mounted) {
+      _rememberStructuralControllerState();
       setState(fn ?? () {});
     }
   }
 
-  void _handleControllerChanged() => _rebuildViewport();
+  void _handleControllerChanged() {
+    if (_hasStructuralControllerChanges()) {
+      _rebuildViewport();
+    }
+  }
 
   void _handleAnnotationChanged() => _rebuildViewport();
 

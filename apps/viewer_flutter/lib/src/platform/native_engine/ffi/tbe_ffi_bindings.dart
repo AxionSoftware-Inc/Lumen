@@ -254,6 +254,36 @@ typedef _MoveLevelElevationDart = int Function(
   int,
   double,
 );
+typedef _CopyElementsToLevelsNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint64>,
+  ffi.Size,
+  ffi.Pointer<ffi.Uint64>,
+  ffi.Size,
+  ffi.Pointer<TbeElementIdListResult>,
+);
+typedef _CopyElementsToLevelsDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint64>,
+  int,
+  ffi.Pointer<ffi.Uint64>,
+  int,
+  ffi.Pointer<TbeElementIdListResult>,
+);
+typedef _CopyLevelElementsNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Pointer<ffi.Uint64>,
+  ffi.Size,
+  ffi.Pointer<TbeElementIdListResult>,
+);
+typedef _CopyLevelElementsDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  ffi.Pointer<ffi.Uint64>,
+  int,
+  ffi.Pointer<TbeElementIdListResult>,
+);
 typedef _SetWallTypeNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Uint64,
@@ -363,6 +393,26 @@ typedef _SetWallAxisDart = int Function(
   int,
   TbeVec2,
   TbeVec2,
+);
+typedef _SetWallJoinAllowedNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Int32,
+  ffi.Int32,
+);
+typedef _SetWallJoinAllowedDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  int,
+  int,
+);
+typedef _FlipWallNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+);
+typedef _FlipWallDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
 );
 typedef _SetCurvedWallGeometryNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,

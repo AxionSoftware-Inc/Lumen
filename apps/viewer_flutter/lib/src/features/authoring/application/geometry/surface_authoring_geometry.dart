@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../domain/surface_draw_mode.dart';
 import '../scene/render_scene_editor.dart';
@@ -47,6 +49,27 @@ final class SurfaceAuthoringGeometry {
     return mode != RenderSceneSurfaceDrawMode.polyline || boundaryClosed;
   }
 
+  static List<RenderScenePoint> cleanBoundaryPoints(
+    List<RenderScenePoint> points, {
+    double minimumSegmentMeters = PlanSketchGeometry.minimumSegmentMeters,
+  }) {
+    if (points.length <= 1) return List<RenderScenePoint>.from(points);
+    final cleaned = <RenderScenePoint>[];
+    for (final p in points) {
+      if (cleaned.isEmpty ||
+          PlanSketchGeometry.planDistance(cleaned.last, p) >=
+              minimumSegmentMeters) {
+        cleaned.add(p);
+      }
+    }
+    if (cleaned.length >= 3 &&
+        PlanSketchGeometry.planDistance(cleaned.first, cleaned.last) <
+            minimumSegmentMeters) {
+      cleaned.removeLast();
+    }
+    return cleaned;
+  }
+
   static List<RenderScenePoint> profilePoints({
     required RenderSceneSurfaceDrawMode mode,
     RenderScenePoint? start,
@@ -59,7 +82,7 @@ final class SurfaceAuthoringGeometry {
             ? const <RenderScenePoint>[]
             : <RenderScenePoint>[start, end];
       case RenderSceneSurfaceDrawMode.polyline:
-        return List<RenderScenePoint>.from(points);
+        return cleanBoundaryPoints(points);
       case RenderSceneSurfaceDrawMode.pickWalls:
       case RenderSceneSurfaceDrawMode.autoRoom:
         return const <RenderScenePoint>[];
@@ -75,10 +98,14 @@ final class SurfaceAuthoringGeometry {
   }
 
   static bool isValidBoundary(
-    List<RenderScenePoint> points, {
+    List<RenderScenePoint> rawPoints, {
     required bool closed,
     double minimumSegmentMeters = PlanSketchGeometry.minimumSegmentMeters,
   }) {
+    final points = cleanBoundaryPoints(
+      rawPoints,
+      minimumSegmentMeters: minimumSegmentMeters,
+    );
     if (!closed || points.length < 3) return false;
     for (var index = 0; index < points.length; index += 1) {
       final current = points[index];
@@ -140,11 +167,64 @@ final class SurfaceAuthoringGeometry {
   static bool isNearFirstPoint(
     List<RenderScenePoint> points,
     RenderScenePoint point, {
-    double toleranceMeters = 0.45,
+    double toleranceMeters = 1.2,
   }) {
     final first = points.firstOrNull;
     return first != null &&
         PlanSketchGeometry.planDistance(first, point) <= toleranceMeters;
+  }
+
+  static List<RenderScenePoint> offsetPolygon(
+    List<RenderScenePoint> rawPoints,
+    double offsetMeters,
+  ) {
+    final points = cleanBoundaryPoints(rawPoints);
+    if (points.length < 3 || offsetMeters.abs() <= 1e-4) {
+      return points;
+    }
+    final isCcw = signedArea(points) > 0.0;
+    final shifted = <({RenderScenePoint start, RenderScenePoint end})>[];
+    for (var i = 0; i < points.length; i++) {
+      final start = points[i];
+      final end = points[(i + 1) % points.length];
+      final dx = end.x - start.x;
+      final dy = end.y - start.y;
+      final len = math.sqrt(dx * dx + dy * dy);
+      if (len <= 1e-6) continue;
+      final udx = dx / len;
+      final udy = dy / len;
+      final ox = isCcw ? udy * offsetMeters : -udy * offsetMeters;
+      final oy = isCcw ? -udx * offsetMeters : udx * offsetMeters;
+      shifted.add((
+        start: RenderScenePoint(x: start.x + ox, y: start.y + oy, z: start.z),
+        end: RenderScenePoint(x: end.x + ox, y: end.y + oy, z: end.z),
+      ));
+    }
+    if (shifted.length < 3) return points;
+    final result = <RenderScenePoint>[];
+    for (var i = 0; i < shifted.length; i++) {
+      final prev = shifted[(i + shifted.length - 1) % shifted.length];
+      final curr = shifted[i];
+      final p1 = prev.start;
+      final p2 = prev.end;
+      final p3 = curr.start;
+      final p4 = curr.end;
+      final denom =
+          (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
+      if (denom.abs() <= 1e-6) {
+        result.add(curr.start);
+      } else {
+        final t =
+            ((p1.x - p3.x) * (p3.y - p4.y) - (p1.y - p3.y) * (p3.x - p4.x)) /
+                denom;
+        result.add(RenderScenePoint(
+          x: p1.x + t * (p2.x - p1.x),
+          y: p1.y + t * (p2.y - p1.y),
+          z: curr.start.z,
+        ));
+      }
+    }
+    return result.length >= 3 ? result : points;
   }
 
   static double signedArea(List<RenderScenePoint> points) {

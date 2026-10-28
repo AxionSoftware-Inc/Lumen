@@ -212,8 +212,8 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
   }
 
   /// Commits exactly one endpoint for the current finger gesture. Releasing
-  /// near the first point closes the contour instead of adding another point.
-  void _commitSurfaceBoundarySegment(RenderScenePoint? rawPoint) {
+  /// near the first point closes the contour and auto-finishes the draft.
+  Future<void> _commitSurfaceBoundarySegment(RenderScenePoint? rawPoint) async {
     if (rawPoint == null || _surfaceTool.boundaryClosed) return;
 
     final points = _draftSurfacePoints;
@@ -229,10 +229,16 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
         SurfaceAuthoringGeometry.isNearFirstPoint(
           points,
           snapped,
-          toleranceMeters: PlanSketchGeometry.defaultEndpointToleranceMeters,
+          toleranceMeters: 1.2,
         )) {
       _draftSurfaceEnd = first;
-      _toggleBoundaryClosed();
+      if (!_surfaceTool.boundaryClosed) {
+        _toggleBoundaryClosed();
+      }
+      _syncSurfaceDraftPreview();
+      if (_draftCanConfirm) {
+        await _confirmDraft();
+      }
       return;
     }
 
@@ -610,18 +616,31 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
             });
             return;
           }
+          final isPickWalls =
+              _surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls;
+          final rawWallPolygon = isPickWalls
+              ? (SurfaceAuthoringGeometry.wallBoundaryPolygon(
+                    scene,
+                    _draftSurfaceWallIds,
+                    toleranceMeters: 0.45,
+                  ) ??
+                  SurfaceAuthoringGeometry.wallBoundaryPolygon(
+                    scene,
+                    _draftSurfaceWallIds,
+                    toleranceMeters: 1.5,
+                  ) ??
+                  _roomPolygonForPickedWalls(
+                      scene, _draftSurfaceWallIds.toSet()))
+              : null;
           final pickedWallProfile = _viewportController.draftSurface;
-          final keepSemanticRoofWalls =
-              _surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls &&
-                  _interactionMode == RenderSceneInteractionMode.addRoof;
-          final resolvedPickPolygon =
-              _surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls &&
-                      !keepSemanticRoofWalls
-                  ? pickedWallProfile?.points ?? const <RenderScenePoint>[]
-                  : const <RenderScenePoint>[];
-          if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls &&
-              !keepSemanticRoofWalls &&
-              resolvedPickPolygon.length < 3) {
+          final resolvedPickPolygon = isPickWalls
+              ? (rawWallPolygon ??
+                  pickedWallProfile?.points ??
+                  const <RenderScenePoint>[])
+              : const <RenderScenePoint>[];
+          if (isPickWalls &&
+              resolvedPickPolygon.length < 3 &&
+              _draftSurfaceWallIds.length < 3) {
             _updateViewportState(() {
               _editStatusMessage =
                   'The picked wall loop is not closed. All walls must form one continuous blue contour.';
@@ -631,7 +650,7 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
           try {
             var result = await _authoringCommands.createProfile(
               targetKind: targetKind,
-              draftMode: keepSemanticRoofWalls
+              draftMode: isPickWalls
                   ? 2
                   : _surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle
                       ? 1
@@ -640,7 +659,7 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
               points: resolvedPickPolygon.isNotEmpty
                   ? resolvedPickPolygon
                   : _surfaceProfilePointsForCommit(),
-              wallIds: keepSemanticRoofWalls
+              wallIds: isPickWalls
                   ? _draftSurfaceWallIds.toList(growable: false)
                   : const <int>[],
               closed: true,
@@ -660,14 +679,23 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
             final createdId = _authoringCommands.lastCreatedElementId;
             if (createdId != null &&
                 _interactionMode == RenderSceneInteractionMode.addRoof) {
-              result = await _authoringCommands.updateRoofProperties(
-                roofId: createdId,
-                roofType: _surfaceTool.roofType,
-                slopeDegrees: _surfaceTool.roofType == 0
-                    ? null
-                    : _surfaceTool.roofSlopeDegrees,
-                overhangMeters: _surfaceTool.roofOverhangMeters,
-              );
+              try {
+                result = await _authoringCommands.updateRoofProperties(
+                  roofId: createdId,
+                  roofType: _surfaceTool.roofType,
+                  slopeDegrees: _surfaceTool.roofType == 0
+                      ? null
+                      : _surfaceTool.roofSlopeDegrees,
+                  overhangMeters: _surfaceTool.roofOverhangMeters,
+                );
+              } catch (_) {
+                result = await _authoringCommands.updateRoofProperties(
+                  roofId: createdId,
+                  roofType: 0,
+                  slopeDegrees: null,
+                  overhangMeters: _surfaceTool.roofOverhangMeters,
+                );
+              }
             }
             final created =
                 createdId == null ? null : result.scene?.objectById(createdId);
@@ -695,9 +723,19 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
         RenderScene nextScene;
         if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls) {
           final polygon = SurfaceAuthoringGeometry.wallBoundaryPolygon(
-            scene,
-            _draftSurfaceWallIds,
-          );
+                scene,
+                _draftSurfaceWallIds,
+                toleranceMeters: 0.45,
+              ) ??
+              SurfaceAuthoringGeometry.wallBoundaryPolygon(
+                scene,
+                _draftSurfaceWallIds,
+                toleranceMeters: 1.5,
+              ) ??
+              _roomPolygonForPickedWalls(
+                scene,
+                _draftSurfaceWallIds.toSet(),
+              );
           if (polygon == null || polygon.length < 3) {
             _updateViewportState(() {
               _editStatusMessage =
@@ -1007,7 +1045,7 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
     // picked segments to form one closed loop; it cannot create a bounding
     // rectangle from an incomplete selection.
     final selectedWallIds = _draftSurfaceWallIds.toSet();
-    final polygon = SurfaceAuthoringGeometry.wallBoundaryPolygon(
+    final rawPolygon = SurfaceAuthoringGeometry.wallBoundaryPolygon(
           scene,
           _draftSurfaceWallIds,
           toleranceMeters: 0.45,
@@ -1018,7 +1056,14 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
           toleranceMeters: 1.5,
         ) ??
         _roomPolygonForPickedWalls(scene, selectedWallIds);
-    if (polygon != null && polygon.length >= 3) {
+    if (rawPolygon != null && rawPolygon.length >= 3) {
+      final polygon = (_interactionMode == RenderSceneInteractionMode.addRoof &&
+              _surfaceTool.roofOverhangMeters > 0.0)
+          ? SurfaceAuthoringGeometry.offsetPolygon(
+              rawPolygon,
+              _surfaceTool.roofOverhangMeters,
+            )
+          : rawPolygon;
       _viewportController.setSurfaceDraft(
         RenderSceneSurfaceDraft(
           kind: _surfaceKindKey(),

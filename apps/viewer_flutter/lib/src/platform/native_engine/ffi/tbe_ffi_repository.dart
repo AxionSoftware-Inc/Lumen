@@ -564,6 +564,30 @@ class ViewerRepository
       );
 
   @override
+  Future<RenderSceneLoadResult> copyElementsToLevels({
+    required List<int> elementIds,
+    required List<int> targetLevelIds,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.copyElementsToLevels(
+          elementIds: elementIds,
+          targetLevelIds: targetLevelIds,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> copyLevelElements({
+    required int sourceLevelId,
+    required List<int> targetLevelIds,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.copyLevelElements(
+          sourceLevelId: sourceLevelId,
+          targetLevelIds: targetLevelIds,
+        ),
+      );
+
+  @override
   Future<RenderSceneLoadResult> moveElement({
     required int elementId,
     required double deltaX,
@@ -765,6 +789,28 @@ class ViewerRepository
   }) =>
       _authoringQueue.run(
         () => _mutations.setWallAxis(wallId: wallId, start: start, end: end),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> setWallJoinAllowed({
+    required int wallId,
+    required bool startAllowed,
+    required bool endAllowed,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.setWallJoinAllowed(
+          wallId: wallId,
+          startAllowed: startAllowed,
+          endAllowed: endAllowed,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> flipWall({
+    required int wallId,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.flipWall(wallId: wallId),
       );
 
   @override

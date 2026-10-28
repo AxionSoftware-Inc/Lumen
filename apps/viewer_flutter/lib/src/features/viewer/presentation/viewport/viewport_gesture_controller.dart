@@ -14,15 +14,18 @@ final class ViewportGestureController {
   double _previousScale = 1.0;
   Offset? _previousFocalPoint;
   double _trackpadPreviousScale = 1.0;
+  bool _trackpadActive = false;
+  int _previousPointerCount = 0;
 
   void handleScaleStart(
     ScaleStartDetails details, {
     required ViewportCameraTarget target,
     required bool nativeOwned,
   }) {
-    if (nativeOwned) return;
+    if (nativeOwned || _trackpadActive) return;
     _previousScale = 1.0;
     _previousFocalPoint = details.localFocalPoint;
+    _previousPointerCount = details.pointerCount;
   }
 
   void handleScaleUpdate(
@@ -31,7 +34,25 @@ final class ViewportGestureController {
     required Size viewportSize,
     required bool nativeOwned,
   }) {
-    if (nativeOwned || details.pointerCount < 2) return;
+    if (nativeOwned || _trackpadActive) return;
+
+    if (details.pointerCount < 2) {
+      _previousPointerCount = details.pointerCount;
+      _previousFocalPoint = null;
+      _previousScale = 1.0;
+      return;
+    }
+
+    // When transitioning from single-touch (pointerCount == 1) to multi-touch,
+    // re-baseline the focal point and scale to avoid jumping by the offset between
+    // the single finger and the new two-finger centroid.
+    if (_previousPointerCount == 1) {
+      _previousPointerCount = details.pointerCount;
+      _previousFocalPoint = details.localFocalPoint;
+      _previousScale = details.scale;
+      return;
+    }
+    _previousPointerCount = details.pointerCount;
 
     final previousFocal = _previousFocalPoint ?? details.localFocalPoint;
     final focalDelta = details.localFocalPoint - previousFocal;
@@ -50,9 +71,10 @@ final class ViewportGestureController {
   }
 
   void handleScaleEnd({required bool nativeOwned}) {
-    if (nativeOwned) return;
+    if (nativeOwned || _trackpadActive) return;
     _previousScale = 1.0;
     _previousFocalPoint = null;
+    _previousPointerCount = 0;
   }
 
   void handlePointerSignal(
@@ -77,6 +99,7 @@ final class ViewportGestureController {
 
   void handleTrackpadStart({required bool nativeOwned}) {
     if (nativeOwned) return;
+    _trackpadActive = true;
     _trackpadPreviousScale = 1.0;
   }
 
@@ -87,16 +110,21 @@ final class ViewportGestureController {
     required bool nativeOwned,
   }) {
     if (nativeOwned) return;
+    _trackpadActive = true;
 
     if (target.projectionMode.isPlanar) {
       if (event.panDelta.distanceSquared > 0.0) {
         target.panPlanBy(event.panDelta);
       }
-      target.zoomPlanBy(
-        (event.scale / _trackpadPreviousScale).clamp(0.5, 1.5).toDouble(),
-        focalPoint: viewportSize.center(Offset.zero),
-        viewportSize: viewportSize,
-      );
+      final scaleDelta =
+          (event.scale / _trackpadPreviousScale).clamp(0.5, 1.5).toDouble();
+      if ((scaleDelta - 1.0).abs() > 1e-6) {
+        target.zoomPlanBy(
+          scaleDelta,
+          focalPoint: event.localPosition,
+          viewportSize: viewportSize,
+        );
+      }
       _trackpadPreviousScale = event.scale;
       return;
     }
@@ -114,6 +142,7 @@ final class ViewportGestureController {
   }
 
   void handleTrackpadEnd({required bool nativeOwned}) {
+    _trackpadActive = false;
     if (nativeOwned) return;
     _trackpadPreviousScale = 1.0;
   }
@@ -124,7 +153,11 @@ final class ViewportGestureController {
     required Size viewportSize,
     required bool nativeOwned,
   }) {
-    if (nativeOwned || target.projectionMode.isPlanar) return;
+    if (nativeOwned) return;
+    if (target.projectionMode.isPlanar) {
+      target.panPlanBy(delta);
+      return;
+    }
     target.panOrbitBy(delta, viewportSize);
   }
 
@@ -132,6 +165,7 @@ final class ViewportGestureController {
     _previousScale = 1.0;
     _previousFocalPoint = null;
     _trackpadPreviousScale = 1.0;
+    _trackpadActive = false;
   }
 
   void _applyCameraDelta({

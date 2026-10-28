@@ -61,6 +61,16 @@ abstract interface class ViewerWallAuthoringGateway {
     required RenderScenePoint end,
   });
 
+  Future<RenderSceneLoadResult> setWallJoinAllowed({
+    required int wallId,
+    required bool startAllowed,
+    required bool endAllowed,
+  });
+
+  Future<RenderSceneLoadResult> flipWall({
+    required int wallId,
+  });
+
   Future<RenderSceneLoadResult> setCurvedWallGeometry({
     required int wallId,
     required WallArcGeometry geometry,

@@ -364,9 +364,15 @@ RenderScene _addHorizontalSystemForPolygon({
   double? roofOverhangMeters,
 }) {
   final resolvedLevelId = levelId ?? _primaryLevelId(scene);
-  final footprint = polygon
+  var footprint = polygon
       .map((point) => RenderScenePoint(x: point.x, y: point.y, z: 0.0))
       .toList(growable: false);
+  if (kind == 'Roof' && roofOverhangMeters != null && roofOverhangMeters > 0.0) {
+    footprint = SurfaceAuthoringGeometry.offsetPolygon(
+      footprint,
+      roofOverhangMeters,
+    );
+  }
   if (footprint.length < 3 ||
       resolvedLevelId == null ||
       resolvedLevelId <= 0 ||

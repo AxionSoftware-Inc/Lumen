@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/assemblies/wall_type_catalog.dart';
 import '../../../../core/domain/elements/bim_element_kind_catalog.dart';
+import '../geometry/surface_authoring_geometry.dart';
 import '../geometry/wall_authoring_geometry.dart';
 import 'render_scene_level_binding.dart';
 

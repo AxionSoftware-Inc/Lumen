@@ -1,5 +1,138 @@
 part of 'render_scene_viewport_painter.dart';
 
+class _CachedRoomPlanGeometry {
+  const _CachedRoomPlanGeometry({
+    required this.polygon,
+    required this.centroid,
+  });
+
+  final List<RenderScenePoint> polygon;
+  final RenderScenePoint centroid;
+}
+
+class _CachedRoomTagBadge {
+  _CachedRoomTagBadge({
+    required this.namePainter,
+    required this.numberPainter,
+    required this.areaPainter,
+    required this.badgeWidth,
+    required this.badgeHeight,
+  });
+
+  final TextPainter namePainter;
+  final TextPainter numberPainter;
+  final TextPainter? areaPainter;
+  final double badgeWidth;
+  final double badgeHeight;
+}
+
+class _CachedWallPlanGeometry {
+  const _CachedWallPlanGeometry({
+    required this.start,
+    required this.end,
+    required this.axis,
+    required this.length,
+    required this.thickness,
+    required this.curved,
+    required this.corners,
+    required this.profile,
+    required this.sideLines,
+    required this.layerBands,
+  });
+
+  final RenderScenePoint start;
+  final RenderScenePoint end;
+  final RenderScenePoint axis;
+  final double length;
+  final double thickness;
+  final bool curved;
+  final List<RenderScenePoint> corners;
+  final List<_LayerProfileEntry> profile;
+  final List<(RenderScenePoint, RenderScenePoint)> sideLines;
+  final List<(_PlanLayerBandKey, List<RenderScenePoint>)> layerBands;
+}
+
+class _CachedOpeningPlanGeometry {
+  const _CachedOpeningPlanGeometry({
+    required this.cutCorners,
+    required this.firstOuter,
+    required this.firstInner,
+    required this.secondOuter,
+    required this.secondInner,
+    required this.first,
+    required this.second,
+    required this.openEnd,
+    required this.isWindow,
+    required this.glassLines,
+  });
+
+  final List<RenderScenePoint> cutCorners;
+  final RenderScenePoint firstOuter;
+  final RenderScenePoint firstInner;
+  final RenderScenePoint secondOuter;
+  final RenderScenePoint secondInner;
+  final RenderScenePoint first;
+  final RenderScenePoint second;
+  final RenderScenePoint openEnd;
+  final bool isWindow;
+  final List<(RenderScenePoint, RenderScenePoint)> glassLines;
+}
+
+final Expando<_CachedRoomPlanGeometry> _roomPlanGeometryCache =
+    Expando<_CachedRoomPlanGeometry>('roomPlanGeometryCache');
+
+final Expando<Map<bool, _CachedRoomTagBadge>> _roomTagBadgeCache =
+    Expando<Map<bool, _CachedRoomTagBadge>>('roomTagBadgeCache');
+
+final Expando<_CachedWallPlanGeometry> _wallPlanGeometryCache =
+    Expando<_CachedWallPlanGeometry>('wallPlanGeometryCache');
+
+final Expando<_CachedOpeningPlanGeometry> _openingPlanGeometryCache =
+    Expando<_CachedOpeningPlanGeometry>('openingPlanGeometryCache');
+
+final Expando<List<RenderScenePoint>> _floorFootprintCache =
+    Expando<List<RenderScenePoint>>('floorFootprintCache');
+
+final Expando<List<FamilyPlanSymbolPath>> _familyPlanSymbolCache =
+    Expando<List<FamilyPlanSymbolPath>>('familyPlanSymbolCache');
+
+final Expando<List<RenderScenePoint>> _authoritativeWallFootprintCache =
+    Expando<List<RenderScenePoint>>('authoritativeWallFootprintCache');
+
+final Map<String, TextPainter> _sectionGuideTextPainters = <String, TextPainter>{};
+TextPainter _getSectionGuideTextPainter(String symbol) {
+  return _sectionGuideTextPainters.putIfAbsent(symbol, () {
+    return TextPainter(
+      text: TextSpan(
+        text: symbol,
+        style: const TextStyle(
+          color: Color(0xFF0369A1),
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  });
+}
+
+final Map<String, TextPainter> _elevationCalloutTextPainters = <String, TextPainter>{};
+TextPainter _getElevationCalloutTextPainter(String label) {
+  return _elevationCalloutTextPainters.putIfAbsent(label, () {
+    return TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Color(0xFF0F766E),
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  });
+}
+
 mixin _FallbackScenePlanPainterMixin {
   RenderScene get scene;
   Set<String> get selectedElementIds;
@@ -17,6 +150,129 @@ mixin _FallbackScenePlanPainterMixin {
   RenderSceneInteractionMode get interactionMode;
   RenderSceneSurfaceDraft? get draftSurface;
 
+  _CachedRoomPlanGeometry? _resolveRoomPlanGeometry(RenderSceneObject room) {
+    final cached = _roomPlanGeometryCache[room];
+    if (cached != null) return cached;
+
+    final polygon = RenderSceneEditor.roomBoundaryPolygon(scene, room);
+    if (polygon == null || polygon.length < 3) return null;
+
+    var sumA = 0.0;
+    var sumX = 0.0;
+    var sumY = 0.0;
+    for (var i = 0; i < polygon.length; i++) {
+      final a = polygon[i];
+      final b = polygon[(i + 1) % polygon.length];
+      final factor = (a.x * b.y) - (b.x * a.y);
+      sumA += factor;
+      sumX += (a.x + b.x) * factor;
+      sumY += (a.y + b.y) * factor;
+    }
+    final double cx;
+    final double cy;
+    if (sumA.abs() > 1e-6) {
+      cx = sumX / (3.0 * sumA);
+      cy = sumY / (3.0 * sumA);
+    } else {
+      cx = room.bounds.center.x;
+      cy = room.bounds.center.y;
+    }
+
+    final centroid = RenderScenePoint(x: cx, y: cy, z: room.bounds.min.z);
+    final result = _CachedRoomPlanGeometry(polygon: polygon, centroid: centroid);
+    _roomPlanGeometryCache[room] = result;
+    return result;
+  }
+
+  _CachedRoomTagBadge _resolveRoomTagBadge(
+    RenderSceneObject room,
+    bool isSelected,
+  ) {
+    var map = _roomTagBadgeCache[room];
+    if (map == null) {
+      map = <bool, _CachedRoomTagBadge>{};
+      _roomTagBadgeCache[room] = map;
+    }
+    final cached = map[isSelected];
+    if (cached != null) return cached;
+
+    final params = RoomElementParameters.fromObject(room);
+    final roomName = params.name.isNotEmpty ? params.name : 'Room';
+    final roomNumber = params.number.isNotEmpty
+        ? params.number
+        : '${room.elementId ?? ''}';
+    final areaM2 = params.areaSquareMeters;
+    final areaStr = areaM2 != null ? '${areaM2.toStringAsFixed(1)} m²' : '';
+
+    final nameSpan = TextSpan(
+      text: roomName,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.bold,
+        color: isSelected
+            ? const Color(0xFF1E40AF)
+            : const Color(0xFF0F172A),
+      ),
+    );
+    final namePainter = TextPainter(
+      text: nameSpan,
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final numberSpan = TextSpan(
+      text: roomNumber,
+      style: const TextStyle(
+        fontSize: 9.5,
+        fontWeight: FontWeight.w600,
+        color: Color(0xFF64748B),
+      ),
+    );
+    final numberPainter = TextPainter(
+      text: numberSpan,
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    TextPainter? areaPainter;
+    if (areaStr.isNotEmpty) {
+      final areaSpan = TextSpan(
+        text: areaStr,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF0284C7),
+        ),
+      );
+      areaPainter = TextPainter(
+        text: areaSpan,
+        textDirection: TextDirection.ltr,
+      )..layout();
+    }
+
+    final maxTextWidth = math.max(
+      namePainter.width,
+      math.max(numberPainter.width, areaPainter?.width ?? 0.0),
+    );
+    final totalTextHeight = namePainter.height +
+        numberPainter.height +
+        (areaPainter != null ? areaPainter.height + 2.0 : 0.0) +
+        2.0;
+
+    const paddingH = 7.0;
+    const paddingV = 5.0;
+    final badgeWidth = maxTextWidth + paddingH * 2.0;
+    final badgeHeight = totalTextHeight + paddingV * 2.0;
+
+    final badge = _CachedRoomTagBadge(
+      namePainter: namePainter,
+      numberPainter: numberPainter,
+      areaPainter: areaPainter,
+      badgeWidth: badgeWidth,
+      badgeHeight: badgeHeight,
+    );
+    map[isSelected] = badge;
+    return badge;
+  }
+
   void _drawPlanRooms(
     Canvas canvas,
     RenderSceneProjection projection,
@@ -27,10 +283,10 @@ mixin _FallbackScenePlanPainterMixin {
       if (selectedLevelId != null && object.levelId != selectedLevelId) {
         continue;
       }
-      final polygon = RenderSceneEditor.roomBoundaryPolygon(scene, object);
-      if (polygon == null || polygon.length < 3) continue;
+      final geometry = _resolveRoomPlanGeometry(object);
+      if (geometry == null || geometry.polygon.length < 3) continue;
 
-      final screenPoints = polygon
+      final screenPoints = geometry.polygon
           .map((p) => projection.project(p).screen)
           .toList(growable: false);
       if (screenPoints.length < 3) continue;
@@ -119,43 +375,31 @@ mixin _FallbackScenePlanPainterMixin {
       if (selectedLevelId != null && object.levelId != selectedLevelId) {
         continue;
       }
-      final polygon = RenderSceneEditor.roomBoundaryPolygon(scene, object);
-      if (polygon == null || polygon.length < 3) continue;
+      final geometry = _resolveRoomPlanGeometry(object);
+      if (geometry == null || geometry.polygon.length < 3) continue;
 
-      // Compute centroid in model coordinates
-      var sumA = 0.0;
-      var sumX = 0.0;
-      var sumY = 0.0;
-      for (var i = 0; i < polygon.length; i++) {
-        final a = polygon[i];
-        final b = polygon[(i + 1) % polygon.length];
-        final factor = (a.x * b.y) - (b.x * a.y);
-        sumA += factor;
-        sumX += (a.x + b.x) * factor;
-        sumY += (a.y + b.y) * factor;
-      }
-      final double cx;
-      final double cy;
-      if (sumA.abs() > 1e-6) {
-        cx = sumX / (3.0 * sumA);
-        cy = sumY / (3.0 * sumA);
-      } else {
-        cx = object.bounds.center.x;
-        cy = object.bounds.center.y;
-      }
+      final centerScreen = projection.project(geometry.centroid).screen;
 
-      final centerPoint = RenderScenePoint(x: cx, y: cy, z: object.bounds.min.z);
-      final centerScreen = projection.project(centerPoint).screen;
+      final pMin = projection.project(RenderScenePoint(
+        x: object.bounds.min.x,
+        y: object.bounds.min.y,
+        z: object.bounds.min.z,
+      )).screen;
+      final pMax = projection.project(RenderScenePoint(
+        x: object.bounds.max.x,
+        y: object.bounds.max.y,
+        z: object.bounds.min.z,
+      )).screen;
+      if ((pMax.dx - pMin.dx).abs() < 24.0 ||
+          (pMax.dy - pMin.dy).abs() < 24.0) {
+        continue;
+      }
 
       final idStr = object.elementId?.toString();
       final isSelected = idStr != null && selectedElementIds.contains(idStr);
       final isHighlighted = idStr != null && idStr == highlightedElementId;
 
-      final params = RoomElementParameters.fromObject(object);
-      final roomName = params.name.isNotEmpty ? params.name : 'Room';
-      final roomNumber = params.number.isNotEmpty ? params.number : '${object.elementId ?? ''}';
-      final areaM2 = params.areaSquareMeters;
-      final areaStr = areaM2 != null ? '${areaM2.toStringAsFixed(1)} m²' : '';
+      final badge = _resolveRoomTagBadge(object, isSelected);
 
       final badgeBorderColor = isSelected
           ? const Color(0xFF2563EB)
@@ -167,69 +411,10 @@ mixin _FallbackScenePlanPainterMixin {
           ? const Color(0xFFEFF6FF)
           : const Color(0xF2FFFFFF);
 
-      // Layout texts
-      final nameSpan = TextSpan(
-        text: roomName,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: isSelected
-              ? const Color(0xFF1E40AF)
-              : const Color(0xFF0F172A),
-        ),
-      );
-      final namePainter = TextPainter(
-        text: nameSpan,
-        textDirection: TextDirection.ltr,
-      )..layout();
-
-      final numberSpan = TextSpan(
-        text: roomNumber,
-        style: const TextStyle(
-          fontSize: 9.5,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF64748B),
-        ),
-      );
-      final numberPainter = TextPainter(
-        text: numberSpan,
-        textDirection: TextDirection.ltr,
-      )..layout();
-
-      TextPainter? areaPainter;
-      if (areaStr.isNotEmpty) {
-        final areaSpan = TextSpan(
-          text: areaStr,
-          style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF0284C7),
-          ),
-        );
-        areaPainter = TextPainter(
-          text: areaSpan,
-          textDirection: TextDirection.ltr,
-        )..layout();
-      }
-
-      final maxTextWidth = math.max(
-        namePainter.width,
-        math.max(numberPainter.width, areaPainter?.width ?? 0.0),
-      );
-      final totalTextHeight = namePainter.height +
-          numberPainter.height +
-          (areaPainter != null ? areaPainter.height + 2.0 : 0.0) +
-          2.0;
-
-      const paddingH = 7.0;
-      const paddingV = 5.0;
-      final badgeWidth = maxTextWidth + paddingH * 2.0;
-      final badgeHeight = totalTextHeight + paddingV * 2.0;
-
       final badgeRect = Rect.fromCenter(
         center: centerScreen,
-        width: badgeWidth,
-        height: badgeHeight,
+        width: badge.badgeWidth,
+        height: badge.badgeHeight,
       );
 
       // Draw Tag Badge Background
@@ -250,23 +435,24 @@ mixin _FallbackScenePlanPainterMixin {
       );
 
       // Paint Lines
+      const paddingV = 5.0;
       var yOffset = badgeRect.top + paddingV;
-      namePainter.paint(
+      badge.namePainter.paint(
         canvas,
-        Offset(badgeRect.center.dx - namePainter.width * 0.5, yOffset),
+        Offset(badgeRect.center.dx - badge.namePainter.width * 0.5, yOffset),
       );
-      yOffset += namePainter.height + 1.0;
+      yOffset += badge.namePainter.height + 1.0;
 
-      numberPainter.paint(
+      badge.numberPainter.paint(
         canvas,
-        Offset(badgeRect.center.dx - numberPainter.width * 0.5, yOffset),
+        Offset(badgeRect.center.dx - badge.numberPainter.width * 0.5, yOffset),
       );
-      yOffset += numberPainter.height + 1.0;
+      yOffset += badge.numberPainter.height + 1.0;
 
-      if (areaPainter != null) {
-        areaPainter.paint(
+      if (badge.areaPainter != null) {
+        badge.areaPainter!.paint(
           canvas,
-          Offset(badgeRect.center.dx - areaPainter.width * 0.5, yOffset),
+          Offset(badgeRect.center.dx - badge.areaPainter!.width * 0.5, yOffset),
         );
       }
     }
@@ -343,6 +529,11 @@ mixin _FallbackScenePlanPainterMixin {
     final movingId = draftObjectMove?.object.elementId;
     for (final object in objects) {
       if (object.elementId == movingId) continue;
+      if (selectedLevelId != null &&
+          object.levelId != null &&
+          object.levelId != selectedLevelId) {
+        continue;
+      }
       if (_isFamilyPlanObject(object)) {
         _drawPlanFamilySymbol(canvas, projection, object);
       } else if (object.kindKey == 'proxy') {
@@ -409,7 +600,9 @@ mixin _FallbackScenePlanPainterMixin {
             : const Color(0xFF475569);
     final center = object.bounds.center;
     final svg = object.metadata['family_plan_svg'];
-    final symbols = svg is String ? FamilyPlanSymbolPath.parse(svg) : const [];
+    final symbols = svg is String && svg.isNotEmpty
+        ? (_familyPlanSymbolCache[object] ??= FamilyPlanSymbolPath.parse(svg))
+        : const <FamilyPlanSymbolPath>[];
     if (symbols.isNotEmpty) {
       for (final symbol in symbols) {
         final path = Path();
@@ -492,6 +685,9 @@ mixin _FallbackScenePlanPainterMixin {
   List<RenderScenePoint> _authoritativeWallFootprint(
     RenderSceneObject wall,
   ) {
+    final cached = _authoritativeWallFootprintCache[wall];
+    if (cached != null) return cached;
+
     final raw =
         wall.metadata['profile_corners'] ?? wall.metadata['profileCorners'];
     if (raw is List) {
@@ -500,7 +696,10 @@ mixin _FallbackScenePlanPainterMixin {
           .whereType<RenderScenePoint>()
           .where((point) => point.x.isFinite && point.y.isFinite)
           .toList(growable: false);
-      if (points.length >= 3) return points;
+      if (points.length >= 3) {
+        _authoritativeWallFootprintCache[wall] = points;
+        return points;
+      }
     }
     if (raw is String && raw.trim().isNotEmpty) {
       final points = raw
@@ -517,19 +716,30 @@ mixin _FallbackScenePlanPainterMixin {
           })
           .whereType<RenderScenePoint>()
           .toList(growable: false);
-      if (points.length >= 3) return points;
+      if (points.length >= 3) {
+        _authoritativeWallFootprintCache[wall] = points;
+        return points;
+      }
     }
-    return const <RenderScenePoint>[];
+    const empty = <RenderScenePoint>[];
+    _authoritativeWallFootprintCache[wall] = empty;
+    return empty;
   }
 
   List<RenderScenePoint> _surfaceFootprint(RenderSceneObject object) {
+    final cached = _floorFootprintCache[object];
+    if (cached != null) return cached;
+
     final raw = object.metadata['footprint_points'];
     if (raw is List) {
       final points = raw
           .map(RenderScenePoint.fromJson)
           .whereType<RenderScenePoint>()
           .toList(growable: false);
-      if (points.length >= 3) return points;
+      if (points.length >= 3) {
+        _floorFootprintCache[object] = points;
+        return points;
+      }
     }
     if (raw is String && raw.trim().isNotEmpty) {
       final points = raw
@@ -546,14 +756,19 @@ mixin _FallbackScenePlanPainterMixin {
           })
           .whereType<RenderScenePoint>()
           .toList(growable: false);
-      if (points.length >= 3) return points;
+      if (points.length >= 3) {
+        _floorFootprintCache[object] = points;
+        return points;
+      }
     }
-    return <RenderScenePoint>[
+    final fallback = <RenderScenePoint>[
       RenderScenePoint(x: object.bounds.min.x, y: object.bounds.min.y, z: 0.0),
       RenderScenePoint(x: object.bounds.max.x, y: object.bounds.min.y, z: 0.0),
       RenderScenePoint(x: object.bounds.max.x, y: object.bounds.max.y, z: 0.0),
       RenderScenePoint(x: object.bounds.min.x, y: object.bounds.max.y, z: 0.0),
     ];
+    _floorFootprintCache[object] = fallback;
+    return fallback;
   }
 
   Path _projectedSurfacePath(
@@ -579,12 +794,19 @@ mixin _FallbackScenePlanPainterMixin {
     Iterable<RenderSceneObject> objects,
   ) {
     if (displayStyle == RenderSceneDisplayStyle.wireframe) return;
+    final visibleBounds = Offset.zero & projection.canvasSize;
     for (final floor in objects.where(
       (object) => object.kindKey == 'floor' || object.kindKey == 'slab',
     )) {
+      if (selectedLevelId != null &&
+          floor.levelId != null &&
+          floor.levelId != selectedLevelId) {
+        continue;
+      }
       final footprintPath = _projectedSurfacePath(floor, projection);
       final rect = footprintPath.getBounds();
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
+      if (!rect.overlaps(visibleBounds)) continue;
       final key =
           '${floor.metadata['floor_type'] ?? ''} ${floor.metadata['floor_type_name'] ?? ''}'
               .toLowerCase();
@@ -610,24 +832,37 @@ mixin _FallbackScenePlanPainterMixin {
         ..color = lineColor;
       canvas.save();
       canvas.clipPath(footprintPath);
+      final maxSpan = math.max(rect.width, rect.height);
+      final minDynamicSpacing = maxSpan / 36.0;
       if (isWood) {
-        final plankSpacing = math.max(7.0, math.min(22.0, rect.height / 8.0));
-        for (var y = rect.top; y <= rect.bottom; y += plankSpacing) {
-          canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), paint);
+        final plankSpacing = math.max(14.0, math.max(minDynamicSpacing, rect.height / 8.0));
+        final startY = math.max(rect.top, visibleBounds.top - plankSpacing);
+        final endY = math.min(rect.bottom, visibleBounds.bottom + plankSpacing);
+        final alignedStartY = rect.top + ((startY - rect.top) / plankSpacing).floor() * plankSpacing;
+        final minX = math.max(rect.left, visibleBounds.left);
+        final maxX = math.min(rect.right, visibleBounds.right);
+        for (var y = alignedStartY; y <= endY; y += plankSpacing) {
+          if (y < rect.top) continue;
+          canvas.drawLine(Offset(minX, y), Offset(maxX, y), paint);
           final seamOffset = ((y - rect.top) / plankSpacing).floor().isEven
               ? rect.left + rect.width * 0.36
               : rect.left + rect.width * 0.68;
-          canvas.drawLine(
-            Offset(seamOffset, y),
-            Offset(seamOffset, y + plankSpacing),
-            paint,
-          );
+          if (seamOffset >= minX && seamOffset <= maxX) {
+            canvas.drawLine(
+              Offset(seamOffset, y),
+              Offset(seamOffset, y + plankSpacing),
+              paint,
+            );
+          }
         }
       } else if (isAsphalt) {
-        final spacing = math.max(9.0, math.min(28.0, rect.shortestSide / 7.0));
-        for (var x = rect.left - rect.height;
-            x <= rect.right + rect.height;
-            x += spacing) {
+        final spacing = math.max(16.0, math.max(minDynamicSpacing, rect.shortestSide / 7.0));
+        final minX = math.max(rect.left - rect.height, visibleBounds.left - math.min(rect.height, visibleBounds.height * 2) - spacing);
+        final maxX = math.min(rect.right + rect.height, visibleBounds.right + spacing);
+        final base = rect.left - rect.height;
+        final alignedStartX = base + ((minX - base) / spacing).floor() * spacing;
+        for (var x = alignedStartX; x <= maxX; x += spacing) {
+          if (x < base) continue;
           canvas.drawLine(
             Offset(x, rect.bottom),
             Offset(x + rect.height, rect.top),
@@ -635,10 +870,13 @@ mixin _FallbackScenePlanPainterMixin {
           );
         }
       } else if (isGrass) {
-        final spacing = math.max(8.0, math.min(18.0, rect.shortestSide / 7.0));
-        for (var x = rect.left - rect.height;
-            x <= rect.right + rect.height;
-            x += spacing) {
+        final spacing = math.max(14.0, math.max(minDynamicSpacing, rect.shortestSide / 7.0));
+        final minX = math.max(rect.left - rect.height, visibleBounds.left - math.min(rect.height, visibleBounds.height * 2) - spacing);
+        final maxX = math.min(rect.right + rect.height, visibleBounds.right + spacing);
+        final base = rect.left - rect.height;
+        final alignedStartX = base + ((minX - base) / spacing).floor() * spacing;
+        for (var x = alignedStartX; x <= maxX; x += spacing) {
+          if (x < base) continue;
           canvas.drawLine(
             Offset(x, rect.bottom),
             Offset(x + rect.height * 0.28, rect.top),
@@ -646,20 +884,44 @@ mixin _FallbackScenePlanPainterMixin {
           );
         }
       } else if (isPaving) {
-        final spacing = math.max(8.0, math.min(24.0, rect.shortestSide / 5.0));
-        for (var x = rect.left; x <= rect.right; x += spacing) {
-          canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), paint);
+        final spacing = math.max(16.0, math.max(minDynamicSpacing, rect.shortestSide / 5.0));
+        final startX = math.max(rect.left, visibleBounds.left - spacing);
+        final endX = math.min(rect.right, visibleBounds.right + spacing);
+        final alignedStartX = rect.left + ((startX - rect.left) / spacing).floor() * spacing;
+        final minY = math.max(rect.top, visibleBounds.top);
+        final maxY = math.min(rect.bottom, visibleBounds.bottom);
+        for (var x = alignedStartX; x <= endX; x += spacing) {
+          if (x < rect.left) continue;
+          canvas.drawLine(Offset(x, minY), Offset(x, maxY), paint);
         }
-        for (var y = rect.top; y <= rect.bottom; y += spacing) {
-          canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), paint);
+        final startY = math.max(rect.top, visibleBounds.top - spacing);
+        final endY = math.min(rect.bottom, visibleBounds.bottom + spacing);
+        final alignedStartY = rect.top + ((startY - rect.top) / spacing).floor() * spacing;
+        final minX = math.max(rect.left, visibleBounds.left);
+        final maxX = math.min(rect.right, visibleBounds.right);
+        for (var y = alignedStartY; y <= endY; y += spacing) {
+          if (y < rect.top) continue;
+          canvas.drawLine(Offset(minX, y), Offset(maxX, y), paint);
         }
       } else {
-        final spacing = math.max(10.0, math.min(34.0, rect.shortestSide / 6.0));
-        for (var x = rect.left; x <= rect.right; x += spacing) {
-          canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), paint);
+        final spacing = math.max(18.0, math.max(minDynamicSpacing, rect.shortestSide / 6.0));
+        final startX = math.max(rect.left, visibleBounds.left - spacing);
+        final endX = math.min(rect.right, visibleBounds.right + spacing);
+        final alignedStartX = rect.left + ((startX - rect.left) / spacing).floor() * spacing;
+        final minY = math.max(rect.top, visibleBounds.top);
+        final maxY = math.min(rect.bottom, visibleBounds.bottom);
+        for (var x = alignedStartX; x <= endX; x += spacing) {
+          if (x < rect.left) continue;
+          canvas.drawLine(Offset(x, minY), Offset(x, maxY), paint);
         }
-        for (var y = rect.top; y <= rect.bottom; y += spacing) {
-          canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), paint);
+        final startY = math.max(rect.top, visibleBounds.top - spacing);
+        final endY = math.min(rect.bottom, visibleBounds.bottom + spacing);
+        final alignedStartY = rect.top + ((startY - rect.top) / spacing).floor() * spacing;
+        final minX = math.max(rect.left, visibleBounds.left);
+        final maxX = math.min(rect.right, visibleBounds.right);
+        for (var y = alignedStartY; y <= endY; y += spacing) {
+          if (y < rect.top) continue;
+          canvas.drawLine(Offset(minX, y), Offset(maxX, y), paint);
         }
       }
       canvas.restore();
@@ -721,6 +983,11 @@ mixin _FallbackScenePlanPainterMixin {
           object.kindKey == 'roof' &&
           object.metadata['roof_type'] == 'AutoFootprint',
     )) {
+      if (selectedLevelId != null &&
+          roof.levelId != null &&
+          roof.levelId != selectedLevelId) {
+        continue;
+      }
       final positions = roof.mesh.positions;
       final indices = roof.mesh.indices;
       if (positions.length < 4 || indices.length < 3) continue;
@@ -732,7 +999,7 @@ mixin _FallbackScenePlanPainterMixin {
         ..color = const Color(0xFF7C2D12).withValues(alpha: 0.82);
       final baseZ = positions.map((point) => point.z).reduce(math.min);
       final ridgeZ = positions.map((point) => point.z).reduce(math.max);
-      final drawnEdges = <int>{};
+      final drawnEdges = <String>{};
       for (var index = 0; index + 2 < indices.length; index += 3) {
         final i0 = indices[index];
         final i1 = indices[index + 1];
@@ -748,6 +1015,14 @@ mixin _FallbackScenePlanPainterMixin {
           }
           final first = positions[firstIndex];
           final second = positions[secondIndex];
+          if (!first.x.isFinite ||
+              !first.y.isFinite ||
+              !first.z.isFinite ||
+              !second.x.isFinite ||
+              !second.y.isFinite ||
+              !second.z.isFinite) {
+            continue;
+          }
           final isRidgeEdge = (first.z - ridgeZ).abs() <= 1e-6 &&
               (second.z - ridgeZ).abs() <= 1e-6;
           if (first.z <= baseZ + 1e-6 ||
@@ -757,15 +1032,185 @@ mixin _FallbackScenePlanPainterMixin {
           }
           final low = math.min(firstIndex, secondIndex);
           final high = math.max(firstIndex, secondIndex);
-          if (!drawnEdges.add((low << 30) | high)) continue;
-          canvas.drawLine(
-            projection.project(first).screen,
-            projection.project(second).screen,
-            paint,
-          );
+          if (!drawnEdges.add('$low-$high')) continue;
+          final p1 = projection.project(first).screen;
+          final p2 = projection.project(second).screen;
+          if (!p1.dx.isFinite ||
+              !p1.dy.isFinite ||
+              !p2.dx.isFinite ||
+              !p2.dy.isFinite) {
+            continue;
+          }
+          canvas.drawLine(p1, p2, paint);
         }
       }
     }
+  }
+
+  _CachedWallPlanGeometry? _resolveWallPlanGeometry(RenderSceneObject wall) {
+    final cached = _wallPlanGeometryCache[wall];
+    if (cached != null) return cached;
+
+    final start = RenderSceneEditor.wallStartPoint(wall);
+    final end = RenderSceneEditor.wallEndPoint(wall);
+    final thickness = RenderSceneEditor.wallThickness(wall);
+    if (start == null || end == null || thickness == null) return null;
+    final centerline = RenderSceneEditor.wallCenterlinePoints(wall);
+    if (centerline.length < 2) return null;
+    final axis = end - start;
+    var length = 0.0;
+    for (var index = 0; index + 1 < centerline.length; index += 1) {
+      length += (centerline[index + 1] - centerline[index])
+          .distanceTo(RenderScenePoint.zero());
+    }
+    if (length <= 1e-8) {
+      length = axis.distanceTo(RenderScenePoint.zero());
+    }
+    if (length <= 1e-8) return null;
+
+    final half = thickness * 0.5;
+    final authoritativeCorners = _authoritativeWallFootprint(wall);
+    final curved =
+        wall.metadata['curve_kind'] == 'arc' || centerline.length > 2;
+    final corners = <RenderScenePoint>[];
+    if (authoritativeCorners.length >= 3) {
+      // The core has already resolved curved/straight mixed caps and tees.
+      // Use that same polygon in the fallback painter so a renderer switch
+      // cannot reintroduce a chord, a raw rectangle or a different join.
+      corners.addAll(authoritativeCorners);
+    } else if (curved) {
+      final outside = <RenderScenePoint>[];
+      final inside = <RenderScenePoint>[];
+      for (var index = 0; index < centerline.length; index += 1) {
+        final previous =
+            index == 0 ? centerline[index] : centerline[index - 1];
+        final next = index == centerline.length - 1
+            ? centerline[index]
+            : centerline[index + 1];
+        final tangent = next - previous;
+        final tangentLength = tangent.distanceTo(RenderScenePoint.zero());
+        if (tangentLength <= 1e-8) continue;
+        final normal = RenderScenePoint(
+          x: -tangent.y / tangentLength * half,
+          y: tangent.x / tangentLength * half,
+          z: 0,
+        );
+        outside.add(centerline[index] + normal);
+        inside.add(centerline[index] - normal);
+      }
+      if (outside.length < 2 || inside.length != outside.length) return null;
+      corners.addAll(outside);
+      corners.addAll(inside.reversed);
+    } else {
+      final normal = RenderScenePoint(
+        x: -axis.y / length * half,
+        y: axis.x / length * half,
+        z: 0,
+      );
+      corners.addAll(<RenderScenePoint>[
+        start + normal,
+        end + normal,
+        end - normal,
+        start - normal,
+      ]);
+    }
+
+    final profile = _parseLayerProfile(wall.metadata['layer_profile']);
+
+    final layerBands = <(_PlanLayerBandKey, List<RenderScenePoint>)>[];
+    if (!curved && profile.isNotEmpty) {
+      final profileThickness = profile.fold<double>(
+        0.0,
+        (sum, layer) => sum + layer.thicknessMeters,
+      );
+      if (profileThickness > 1e-8) {
+        final normalUnit = RenderScenePoint(
+          x: -axis.y / length,
+          y: axis.x / length,
+          z: 0,
+        );
+        var offset = -half;
+        for (var layerIndex = 0; layerIndex < profile.length; layerIndex += 1) {
+          final layer = profile[layerIndex];
+          final previousOffset = offset;
+          offset +=
+              (layer.thicknessMeters / profileThickness) * thickness;
+          final layerStart = start +
+              RenderScenePoint(
+                x: normalUnit.x * previousOffset,
+                y: normalUnit.y * previousOffset,
+                z: 0,
+              );
+          final layerEnd = end +
+              RenderScenePoint(
+                x: normalUnit.x * previousOffset,
+                y: normalUnit.y * previousOffset,
+                z: 0,
+              );
+          final nextStart = start +
+              RenderScenePoint(
+                x: normalUnit.x * offset,
+                y: normalUnit.y * offset,
+                z: 0,
+              );
+          final nextEnd = end +
+              RenderScenePoint(
+                x: normalUnit.x * offset,
+                y: normalUnit.y * offset,
+                z: 0,
+              );
+          final key = _PlanLayerBandKey(
+            materialId: layer.materialId,
+            layerIndex: layerIndex,
+            layerCount: profile.length,
+          );
+          layerBands.add((
+            key,
+            <RenderScenePoint>[layerStart, layerEnd, nextEnd, nextStart],
+          ));
+        }
+      }
+    }
+
+    final sideLines = <(RenderScenePoint, RenderScenePoint)>[];
+    if (!curved) {
+      final axisUnit = axis.scale(1.0 / length);
+      final normalUnit = RenderScenePoint(
+        x: -axisUnit.y,
+        y: axisUnit.x,
+        z: 0,
+      );
+      final endInset = math.min(
+        length * 0.08,
+        math.max(thickness * 1.25, 0.08),
+      );
+      if (length > endInset * 2.0) {
+        for (final side in <double>[-1.0, 1.0]) {
+          final edgeStart = start +
+              normalUnit.scale(thickness * 0.5 * side) +
+              axisUnit.scale(endInset);
+          final edgeEnd = end +
+              normalUnit.scale(thickness * 0.5 * side) -
+              axisUnit.scale(endInset);
+          sideLines.add((edgeStart, edgeEnd));
+        }
+      }
+    }
+
+    final result = _CachedWallPlanGeometry(
+      start: start,
+      end: end,
+      axis: axis,
+      length: length,
+      thickness: thickness,
+      curved: curved,
+      corners: corners,
+      profile: profile,
+      sideLines: sideLines,
+      layerBands: layerBands,
+    );
+    _wallPlanGeometryCache[wall] = result;
+    return result;
   }
 
   void _drawPlanWallFootprints(
@@ -773,74 +1218,22 @@ mixin _FallbackScenePlanPainterMixin {
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
   ) {
-    final wallObjects = objects
-        .where((object) => object.kindKey == 'wall')
-        .toList(growable: false);
     final footprints = <_PlanWallFootprint>[];
-    for (final wall in wallObjects) {
-      final start = RenderSceneEditor.wallStartPoint(wall);
-      final end = RenderSceneEditor.wallEndPoint(wall);
-      final thickness = RenderSceneEditor.wallThickness(wall);
-      if (start == null || end == null || thickness == null) continue;
-      final centerline = RenderSceneEditor.wallCenterlinePoints(wall);
-      if (centerline.length < 2) continue;
-      final axis = end - start;
-      var length = 0.0;
-      for (var index = 0; index + 1 < centerline.length; index += 1) {
-        length += (centerline[index + 1] - centerline[index])
-            .distanceTo(RenderScenePoint.zero());
+    for (final wall in objects) {
+      if (wall.kindKey != 'wall') continue;
+      if (selectedLevelId != null &&
+          wall.levelId != null &&
+          wall.levelId != selectedLevelId) {
+        continue;
       }
-      if (length <= 1e-8) continue;
-      final half = thickness * 0.5;
-      final authoritativeCorners = _authoritativeWallFootprint(wall);
-      final curved =
-          wall.metadata['curve_kind'] == 'arc' || centerline.length > 2;
-      final corners = <RenderScenePoint>[];
-      if (authoritativeCorners.length >= 3) {
-        // The core has already resolved curved/straight mixed caps and tees.
-        // Use that same polygon in the fallback painter so a renderer switch
-        // cannot reintroduce a chord, a raw rectangle or a different join.
-        corners.addAll(authoritativeCorners);
-      } else if (curved) {
-        final outside = <RenderScenePoint>[];
-        final inside = <RenderScenePoint>[];
-        for (var index = 0; index < centerline.length; index += 1) {
-          final previous =
-              index == 0 ? centerline[index] : centerline[index - 1];
-          final next = index == centerline.length - 1
-              ? centerline[index]
-              : centerline[index + 1];
-          final tangent = next - previous;
-          final tangentLength = tangent.distanceTo(RenderScenePoint.zero());
-          if (tangentLength <= 1e-8) continue;
-          final normal = RenderScenePoint(
-            x: -tangent.y / tangentLength * half,
-            y: tangent.x / tangentLength * half,
-            z: 0,
-          );
-          outside.add(centerline[index] + normal);
-          inside.add(centerline[index] - normal);
-        }
-        if (outside.length < 2 || inside.length != outside.length) continue;
-        corners.addAll(outside);
-        corners.addAll(inside.reversed);
-      } else {
-        final axis = end - start;
-        final normal = RenderScenePoint(
-          x: -axis.y / length * half,
-          y: axis.x / length * half,
-          z: 0,
-        );
-        corners.addAll(<RenderScenePoint>[
-          start + normal,
-          end + normal,
-          end - normal,
-          start - normal
-        ]);
-      }
-      final screen = corners
+      final geom = _resolveWallPlanGeometry(wall);
+      if (geom == null || geom.corners.isEmpty) continue;
+
+      final screen = geom.corners
           .map((point) => projection.project(point).screen)
           .toList(growable: false);
+      if (screen.isEmpty) continue;
+
       final id = wall.elementId?.toString();
       final selected = id != null && selectedElementIds.contains(id);
       final highlighted = id != null && id == highlightedElementId;
@@ -852,13 +1245,7 @@ mixin _FallbackScenePlanPainterMixin {
       footprints.add(
         _PlanWallFootprint(
           path: path,
-          start: start,
-          end: end,
-          axis: axis,
-          length: length,
-          thickness: thickness,
-          curved: curved,
-          profile: _parseLayerProfile(wall.metadata['layer_profile']),
+          geometry: geom,
           selected: selected,
           highlighted: highlighted,
         ),
@@ -887,105 +1274,62 @@ mixin _FallbackScenePlanPainterMixin {
     // Keep assembly geometry semantic and lightweight. Layer strips from
     // touching walls are unioned before paint, so their hatches continue
     // through corners instead of drawing a rectangular cap for every wall.
+    final zoom = projection.planCamera.zoom;
     if (footprints.length <= 2000) {
       final layerBands = <_PlanLayerBandKey, List<Path>>{};
       for (final footprint in footprints) {
-        if (footprint.curved) continue;
-        final profile = footprint.profile;
-        if (profile.isEmpty) continue;
-        final profileThickness = profile.fold<double>(
-          0.0,
-          (sum, layer) => sum + layer.thicknessMeters,
-        );
-        if (profileThickness <= 1e-8) continue;
-        final half = footprint.thickness * 0.5;
-        final normalUnit = RenderScenePoint(
-          x: -footprint.axis.y / footprint.length,
-          y: footprint.axis.x / footprint.length,
-          z: 0,
-        );
-        var offset = -half;
-        for (var layerIndex = 0; layerIndex < profile.length; layerIndex += 1) {
-          final layer = profile[layerIndex];
-          final previousOffset = offset;
-          offset +=
-              (layer.thicknessMeters / profileThickness) * footprint.thickness;
-          final layerStart = footprint.start +
-              RenderScenePoint(
-                x: normalUnit.x * previousOffset,
-                y: normalUnit.y * previousOffset,
-                z: 0,
-              );
-          final layerEnd = footprint.end +
-              RenderScenePoint(
-                x: normalUnit.x * previousOffset,
-                y: normalUnit.y * previousOffset,
-                z: 0,
-              );
-          final nextStart = footprint.start +
-              RenderScenePoint(
-                x: normalUnit.x * offset,
-                y: normalUnit.y * offset,
-                z: 0,
-              );
-          final nextEnd = footprint.end +
-              RenderScenePoint(
-                x: normalUnit.x * offset,
-                y: normalUnit.y * offset,
-                z: 0,
-              );
-          final layerScreen = <Offset>[
-            projection.project(layerStart).screen,
-            projection.project(layerEnd).screen,
-            projection.project(nextEnd).screen,
-            projection.project(nextStart).screen,
-          ];
+        final geom = footprint.geometry;
+        if (geom.curved || geom.layerBands.isEmpty) continue;
+        if (geom.thickness * zoom < 6.0) continue;
+
+        for (final band in geom.layerBands) {
+          final pts = band.$2;
+          final p0 = projection.project(pts[0]).screen;
+          final p1 = projection.project(pts[1]).screen;
+          final p2 = projection.project(pts[2]).screen;
+          final p3 = projection.project(pts[3]).screen;
           final layerPath = Path()
-            ..moveTo(layerScreen.first.dx, layerScreen.first.dy)
-            ..lineTo(layerScreen[1].dx, layerScreen[1].dy)
-            ..lineTo(layerScreen[2].dx, layerScreen[2].dy)
-            ..lineTo(layerScreen[3].dx, layerScreen[3].dy)
+            ..moveTo(p0.dx, p0.dy)
+            ..lineTo(p1.dx, p1.dy)
+            ..lineTo(p2.dx, p2.dy)
+            ..lineTo(p3.dx, p3.dy)
             ..close();
-          final key = _PlanLayerBandKey(
-            materialId: layer.materialId,
-            layerIndex: layerIndex,
-            layerCount: profile.length,
-          );
-          layerBands.putIfAbsent(key, () => <Path>[]).add(layerPath);
+          layerBands.putIfAbsent(band.$1, () => <Path>[]).add(layerPath);
         }
       }
 
-      final orderedBands = layerBands.entries.toList(growable: false)
-        ..sort((a, b) => a.key.layerIndex.compareTo(b.key.layerIndex));
-      for (final entry in orderedBands) {
-        final bandPath = Path.combine(
-          PathOperation.intersect,
-          _unionPaths(entry.value),
-          joinedWallPath,
-        );
-        final layerColor =
-            _materialColorForId(entry.key.materialId) ?? wallColor;
-        canvas.drawPath(
-          bandPath,
-          Paint()
-            ..style = PaintingStyle.fill
-            ..color = layerColor.withValues(alpha: 0.34),
-        );
-        _drawHatchPattern(
-          canvas,
-          bandPath,
-          bandPath.getBounds(),
-          entry.key.layerIndex,
-          layerColor.withValues(alpha: 0.34),
-        );
-        canvas.drawPath(
-          bandPath,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.85
-            ..strokeJoin = StrokeJoin.miter
-            ..color = wallColor.withValues(alpha: 0.55),
-        );
+      if (layerBands.isNotEmpty) {
+        final orderedBands = layerBands.entries.toList(growable: false)
+          ..sort((a, b) => a.key.layerIndex.compareTo(b.key.layerIndex));
+        for (final entry in orderedBands) {
+          final bandPath = _unionPaths(entry.value);
+          final layerColor =
+              _materialColorForId(entry.key.materialId) ?? wallColor;
+          canvas.save();
+          canvas.clipPath(joinedWallPath);
+          canvas.drawPath(
+            bandPath,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = layerColor.withValues(alpha: 0.34),
+          );
+          _drawHatchPattern(
+            canvas,
+            bandPath,
+            bandPath.getBounds(),
+            entry.key.layerIndex,
+            layerColor.withValues(alpha: 0.34),
+          );
+          canvas.drawPath(
+            bandPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.85
+              ..strokeJoin = StrokeJoin.miter
+              ..color = wallColor.withValues(alpha: 0.55),
+          );
+          canvas.restore();
+        }
       }
     }
 
@@ -1002,27 +1346,11 @@ mixin _FallbackScenePlanPainterMixin {
         alpha: displayStyle == RenderSceneDisplayStyle.solid ? 0.82 : 0.58,
       );
     for (final footprint in footprints) {
-      if (footprint.curved) continue;
-      final axisUnit = footprint.axis.scale(1.0 / footprint.length);
-      final normalUnit = RenderScenePoint(
-        x: -axisUnit.y,
-        y: axisUnit.x,
-        z: 0,
-      );
-      final endInset = math.min(
-        footprint.length * 0.08,
-        math.max(footprint.thickness * 1.25, 0.08),
-      );
-      if (footprint.length <= endInset * 2.0) continue;
-      for (final side in <double>[-1.0, 1.0]) {
-        final edgeStart = footprint.start +
-            normalUnit.scale(footprint.thickness * 0.5 * side) +
-            axisUnit.scale(endInset);
-        final edgeEnd = footprint.end +
-            normalUnit.scale(footprint.thickness * 0.5 * side) -
-            axisUnit.scale(endInset);
-        final start = projection.project(edgeStart).screen;
-        final end = projection.project(edgeEnd).screen;
+      final geom = footprint.geometry;
+      if (geom.curved || geom.sideLines.isEmpty) continue;
+      for (final line in geom.sideLines) {
+        final start = projection.project(line.$1).screen;
+        final end = projection.project(line.$2).screen;
         if ((end - start).distance > 0.5) {
           canvas.drawLine(start, end, wallSidePaint);
         }
@@ -1062,16 +1390,123 @@ mixin _FallbackScenePlanPainterMixin {
     }
   }
 
+  _CachedOpeningPlanGeometry? _resolveOpeningPlanGeometry(
+    RenderSceneObject opening,
+    RenderSceneObject host,
+  ) {
+    final cached = _openingPlanGeometryCache[opening];
+    if (cached != null) return cached;
+
+    final start = RenderSceneEditor.wallStartPoint(host);
+    final end = RenderSceneEditor.wallEndPoint(host);
+    final offset = _metadataDouble(opening, 'offset_meters');
+    final width = _metadataDouble(opening, 'width_meters');
+    if (start == null || end == null || offset == null || width == null) {
+      return null;
+    }
+    final axis = end - start;
+    final centerline = RenderSceneEditor.wallCenterlinePoints(host);
+    var length = 0.0;
+    for (var index = 0; index + 1 < centerline.length; index += 1) {
+      length += (centerline[index + 1] - centerline[index])
+          .distanceTo(RenderScenePoint.zero());
+    }
+    if (length <= 1e-8) {
+      length = axis.distanceTo(RenderScenePoint.zero());
+    }
+    if (length <= 1e-8 || width <= 1e-8) return null;
+
+    RenderScenePoint pointAt(double distance) {
+      if (centerline.length < 2) return start + axis.scale(distance / length);
+      var cursor = 0.0;
+      for (var index = 0; index + 1 < centerline.length; index += 1) {
+        final segment = centerline[index + 1] - centerline[index];
+        final segmentLength = segment.distanceTo(RenderScenePoint.zero());
+        if (cursor + segmentLength >= distance ||
+            index == centerline.length - 2) {
+          final fraction = segmentLength <= 1e-8
+              ? 0.0
+              : ((distance - cursor) / segmentLength).clamp(0.0, 1.0);
+          return centerline[index] + segment.scale(fraction);
+        }
+        cursor += segmentLength;
+      }
+      return centerline.last;
+    }
+
+    RenderScenePoint tangentAt(double distance) {
+      final before = pointAt((distance - 0.02).clamp(0.0, length));
+      final after = pointAt((distance + 0.02).clamp(0.0, length));
+      final tangent = after - before;
+      final tangentLength = tangent.distanceTo(RenderScenePoint.zero());
+      return tangentLength <= 1e-8
+          ? axis.scale(1.0 / length)
+          : tangent.scale(1.0 / tangentLength);
+    }
+
+    final curved = centerline.length > 2;
+    final axisUnit = curved ? tangentAt(offset) : axis.scale(1.0 / length);
+    final normal = RenderScenePoint(
+      x: -axisUnit.y,
+      y: axisUnit.x,
+      z: 0,
+    );
+    final halfWidth = width * 0.5;
+    final center = curved ? pointAt(offset) : start + axisUnit.scale(offset);
+    final first = curved
+        ? pointAt((offset - halfWidth).clamp(0.0, length))
+        : center - axisUnit.scale(halfWidth);
+    final second = curved
+        ? pointAt((offset + halfWidth).clamp(0.0, length))
+        : center + axisUnit.scale(halfWidth);
+    final hostThickness = RenderSceneEditor.wallThickness(host) ?? 0.20;
+    final halfThickness = hostThickness * 0.5;
+    final cutCorners = <RenderScenePoint>[
+      first + normal.scale(halfThickness),
+      second + normal.scale(halfThickness),
+      second - normal.scale(halfThickness),
+      first - normal.scale(halfThickness),
+    ];
+    final openEnd = first + normal.scale(width);
+    final firstOuter = first + normal.scale(halfThickness);
+    final firstInner = first - normal.scale(halfThickness);
+    final secondOuter = second + normal.scale(halfThickness);
+    final secondInner = second - normal.scale(halfThickness);
+    final isWindow = opening.kindKey == 'window';
+    final glassLines = <(RenderScenePoint, RenderScenePoint)>[];
+    if (isWindow) {
+      final glassOffset = halfThickness * 0.70;
+      glassLines.add((
+        first + normal.scale(glassOffset),
+        second + normal.scale(glassOffset),
+      ));
+      glassLines.add((
+        first - normal.scale(glassOffset),
+        second - normal.scale(glassOffset),
+      ));
+    }
+
+    final result = _CachedOpeningPlanGeometry(
+      cutCorners: cutCorners,
+      firstOuter: firstOuter,
+      firstInner: firstInner,
+      secondOuter: secondOuter,
+      secondInner: secondInner,
+      first: first,
+      second: second,
+      openEnd: openEnd,
+      isWindow: isWindow,
+      glassLines: glassLines,
+    );
+    _openingPlanGeometryCache[opening] = result;
+    return result;
+  }
+
   void _drawPlanOpeningSymbols(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
   ) {
-    final walls = <int, RenderSceneObject>{
-      for (final object in objects)
-        if (object.kindKey == 'wall' && object.elementId != null)
-          object.elementId!: object,
-    };
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.05
@@ -1086,79 +1521,18 @@ mixin _FallbackScenePlanPainterMixin {
       ..color = const Color(0xFF111827);
     for (final opening in objects) {
       if (opening.kindKey != 'door' && opening.kindKey != 'window') continue;
-      final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
-      final host = hostId == null ? null : walls[hostId];
-      if (host == null) continue;
-      final start = RenderSceneEditor.wallStartPoint(host);
-      final end = RenderSceneEditor.wallEndPoint(host);
-      final offset = _metadataDouble(opening, 'offset_meters');
-      final width = _metadataDouble(opening, 'width_meters');
-      if (start == null || end == null || offset == null || width == null) {
+      if (selectedLevelId != null &&
+          opening.levelId != null &&
+          opening.levelId != selectedLevelId) {
         continue;
       }
-      final axis = end - start;
-      final centerline = RenderSceneEditor.wallCenterlinePoints(host);
-      var length = 0.0;
-      for (var index = 0; index + 1 < centerline.length; index += 1) {
-        length += (centerline[index + 1] - centerline[index])
-            .distanceTo(RenderScenePoint.zero());
-      }
-      if (length <= 1e-8) {
-        length = axis.distanceTo(RenderScenePoint.zero());
-      }
-      if (length <= 1e-8 || width <= 1e-8) continue;
-      RenderScenePoint pointAt(double distance) {
-        if (centerline.length < 2) return start + axis.scale(distance / length);
-        var cursor = 0.0;
-        for (var index = 0; index + 1 < centerline.length; index += 1) {
-          final segment = centerline[index + 1] - centerline[index];
-          final segmentLength = segment.distanceTo(RenderScenePoint.zero());
-          if (cursor + segmentLength >= distance ||
-              index == centerline.length - 2) {
-            final fraction = segmentLength <= 1e-8
-                ? 0.0
-                : ((distance - cursor) / segmentLength).clamp(0.0, 1.0);
-            return centerline[index] + segment.scale(fraction);
-          }
-          cursor += segmentLength;
-        }
-        return centerline.last;
-      }
+      final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
+      final host = hostId == null ? null : scene.objectById(hostId);
+      if (host == null) continue;
+      final geom = _resolveOpeningPlanGeometry(opening, host);
+      if (geom == null) continue;
 
-      RenderScenePoint tangentAt(double distance) {
-        final before = pointAt((distance - 0.02).clamp(0.0, length));
-        final after = pointAt((distance + 0.02).clamp(0.0, length));
-        final tangent = after - before;
-        final tangentLength = tangent.distanceTo(RenderScenePoint.zero());
-        return tangentLength <= 1e-8
-            ? axis.scale(1.0 / length)
-            : tangent.scale(1.0 / tangentLength);
-      }
-
-      final curved = centerline.length > 2;
-      final axisUnit = curved ? tangentAt(offset) : axis.scale(1.0 / length);
-      final normal = RenderScenePoint(
-        x: -axisUnit.y,
-        y: axisUnit.x,
-        z: 0,
-      );
-      final halfWidth = width * 0.5;
-      final center = curved ? pointAt(offset) : start + axisUnit.scale(offset);
-      final first = curved
-          ? pointAt((offset - halfWidth).clamp(0.0, length))
-          : center - axisUnit.scale(halfWidth);
-      final second = curved
-          ? pointAt((offset + halfWidth).clamp(0.0, length))
-          : center + axisUnit.scale(halfWidth);
-      final hostThickness = RenderSceneEditor.wallThickness(host) ?? 0.20;
-      final halfThickness = hostThickness * 0.5;
-      final cutCorners = <RenderScenePoint>[
-        first + normal.scale(halfThickness),
-        second + normal.scale(halfThickness),
-        second - normal.scale(halfThickness),
-        first - normal.scale(halfThickness),
-      ];
-      final cutScreen = cutCorners
+      final cutScreen = geom.cutCorners
           .map((point) => projection.project(point).screen)
           .toList(growable: false);
       final cutPath = Path()
@@ -1176,38 +1550,27 @@ mixin _FallbackScenePlanPainterMixin {
           ..style = PaintingStyle.fill
           ..color = const Color(0xFFF5F8F6),
       );
-      final openEnd = first + normal.scale(width);
-      final p0 = projection.project(first).screen;
-      final p1 = projection.project(second).screen;
-      final po = projection.project(openEnd).screen;
+      final p0 = projection.project(geom.first).screen;
+      final p1 = projection.project(geom.second).screen;
+      final po = projection.project(geom.openEnd).screen;
       // Do not leave the cut as a blank white rectangle. The jamb strokes
       // make the opening visibly part of its host wall even when the native
       // wall material is very light or the plan is zoomed out.
-      final firstOuter =
-          projection.project(first + normal.scale(halfThickness)).screen;
-      final firstInner =
-          projection.project(first - normal.scale(halfThickness)).screen;
-      final secondOuter =
-          projection.project(second + normal.scale(halfThickness)).screen;
-      final secondInner =
-          projection.project(second - normal.scale(halfThickness)).screen;
+      final firstOuter = projection.project(geom.firstOuter).screen;
+      final firstInner = projection.project(geom.firstInner).screen;
+      final secondOuter = projection.project(geom.secondOuter).screen;
+      final secondInner = projection.project(geom.secondInner).screen;
       canvas.drawLine(firstOuter, firstInner, paint);
       canvas.drawLine(secondOuter, secondInner, paint);
-      if (opening.kindKey == 'window') {
+      if (geom.isWindow) {
         // Windows use the compact architectural plan symbol: two glazing
         // lines parallel to the host wall. Swing arcs belong to doors and
         // make small windows noisy and visually ambiguous.
-        final glassOffset = halfThickness * 0.70;
-        final glassFirst =
-            projection.project(first + normal.scale(glassOffset)).screen;
-        final glassSecond =
-            projection.project(second + normal.scale(glassOffset)).screen;
-        final glassFirstBack =
-            projection.project(first - normal.scale(glassOffset)).screen;
-        final glassSecondBack =
-            projection.project(second - normal.scale(glassOffset)).screen;
-        canvas.drawLine(glassFirst, glassSecond, windowPaint);
-        canvas.drawLine(glassFirstBack, glassSecondBack, windowPaint);
+        for (final line in geom.glassLines) {
+          final gStart = projection.project(line.$1).screen;
+          final gEnd = projection.project(line.$2).screen;
+          canvas.drawLine(gStart, gEnd, windowPaint);
+        }
         continue;
       }
       canvas.drawLine(p0, po, paint);
@@ -1240,11 +1603,9 @@ mixin _FallbackScenePlanPainterMixin {
   }
 
   Path _unionPaths(Iterable<Path> paths) {
-    final iterator = paths.iterator;
-    if (!iterator.moveNext()) return Path();
-    var joined = Path.from(iterator.current);
-    while (iterator.moveNext()) {
-      joined = Path.combine(PathOperation.union, joined, iterator.current);
+    final joined = Path();
+    for (final path in paths) {
+      joined.addPath(path, Offset.zero);
     }
     return joined;
   }
@@ -1263,7 +1624,8 @@ mixin _FallbackScenePlanPainterMixin {
       ..color = color;
     canvas.save();
     canvas.clipPath(clipPath);
-    const spacing = 7.0;
+    final span = math.max(bounds.width, bounds.height);
+    final spacing = math.max(14.0, span / 50.0);
     switch (patternIndex % 4) {
       case 0:
         for (var x = bounds.left - bounds.height;
@@ -1412,17 +1774,7 @@ mixin _FallbackScenePlanPainterMixin {
 
       // Symbol text inside bubble (e.g. "A", "B", "1")
       final labelSymbol = _sectionSymbol(section.name);
-      final textPainter = TextPainter(
-        text: TextSpan(
-          text: labelSymbol,
-          style: const TextStyle(
-            color: Color(0xFF0369A1),
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      final textPainter = _getSectionGuideTextPainter(labelSymbol);
       textPainter.paint(
         canvas,
         bubbleCenter -
@@ -1530,17 +1882,7 @@ mixin _FallbackScenePlanPainterMixin {
       );
 
       // Letter text
-      final textPainter = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: const TextStyle(
-            color: Color(0xFF0F766E),
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      final textPainter = _getElevationCalloutTextPainter(label);
       textPainter.paint(
         canvas,
         center - Offset(textPainter.width * 0.5, textPainter.height * 0.5),

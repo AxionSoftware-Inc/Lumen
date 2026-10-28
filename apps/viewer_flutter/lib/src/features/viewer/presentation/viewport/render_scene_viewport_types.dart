@@ -288,6 +288,8 @@ class RenderSceneSurfaceDraft {
     this.closed = true,
     this.boundarySketch = false,
     this.committedPointCount,
+    this.label,
+    this.areaSquareMeters,
   });
 
   final String kind;
@@ -295,6 +297,8 @@ class RenderSceneSurfaceDraft {
   final bool closed;
   final bool boundarySketch;
   final int? committedPointCount;
+  final String? label;
+  final double? areaSquareMeters;
 
   @override
   bool operator ==(Object other) {
@@ -304,6 +308,8 @@ class RenderSceneSurfaceDraft {
         other.closed == closed &&
         other.boundarySketch == boundarySketch &&
         other.committedPointCount == committedPointCount &&
+        other.label == label &&
+        other.areaSquareMeters == areaSquareMeters &&
         listEquals(other.points, points);
   }
 
@@ -313,6 +319,8 @@ class RenderSceneSurfaceDraft {
         closed,
         boundarySketch,
         committedPointCount,
+        label,
+        areaSquareMeters,
         Object.hashAll(points),
       );
 }

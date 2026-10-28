@@ -275,6 +275,8 @@ struct WallData {
     // Optional semantic curve definition.  A curved wall is still one Wall
     // element; mesh tessellation is a derived render artifact only.
     std::optional<WallArcData> arc{};
+    bool disallow_join_start{false};
+    bool disallow_join_end{false};
 };
 
 struct DoorData {

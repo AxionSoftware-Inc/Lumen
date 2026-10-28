@@ -1053,6 +1053,12 @@ std::string Document::to_json() const {
             out << ",\"top_offset\":" << wall->top_offset_meters;
             out << ",\"height_mode\":\"" << (wall->height_mode == WallHeightMode::TopLevel ? "TopLevel" : "Unconnected") << "\"";
             out << ",\"geometry_is_layered\":" << (wall->geometry_is_layered ? "true" : "false");
+            if (wall->disallow_join_start) {
+                out << ",\"disallow_join_start\":true";
+            }
+            if (wall->disallow_join_end) {
+                out << ",\"disallow_join_end\":true";
+            }
             if (wall->arc.has_value()) {
                 out << ",\"arc\":{\"center\":";
                 write_point(out, wall->arc->center);
@@ -1506,6 +1512,12 @@ Document Document::from_json(std::string_view json) {
                     ? WallHeightMode::TopLevel
                     : WallHeightMode::Unconnected,
             };
+            if (const auto djs = wall.find("disallow_join_start"); djs != wall.end()) {
+                data.disallow_join_start = as_bool(djs->second);
+            }
+            if (const auto dje = wall.find("disallow_join_end"); dje != wall.end()) {
+                data.disallow_join_end = as_bool(dje->second);
+            }
             if (const auto arc = wall.find("arc"); arc != wall.end()) {
                 const auto& arc_object = as_object(arc->second);
                 data.arc = WallArcData{

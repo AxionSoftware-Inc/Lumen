@@ -2643,6 +2643,8 @@ RenderSceneDTO build_render_scene(
                     {"curve_radius_meters", wall->arc.has_value() ? std::to_string(wall->arc->radius_meters) : std::string{}},
                     {"curve_start_angle_radians", wall->arc.has_value() ? std::to_string(wall->arc->start_angle_radians) : std::string{}},
                     {"curve_sweep_radians", wall->arc.has_value() ? std::to_string(wall->arc->sweep_radians) : std::string{}},
+                    {"disallow_join_start", wall->disallow_join_start ? "true" : "false"},
+                    {"disallow_join_end", wall->disallow_join_end ? "true" : "false"},
                 }
             );
             wall_object.feature_edges = wall_feature_edges(*wall, base_elevation);
@@ -4947,6 +4949,42 @@ ApiVoidResult EngineSession::move_level_elevation(std::uint64_t level_id, double
     });
 }
 
+ApiResult<std::vector<ElementIdDTO>> EngineSession::copy_elements_to_levels(
+    const std::vector<ElementIdDTO>& element_ids,
+    const std::vector<ElementIdDTO>& target_level_ids
+) {
+    std::vector<ElementIdDTO> out_ids;
+    return apply_mutation_with_value(*impl_, "copy_elements_to_levels", out_ids, [&](Document& document, std::vector<ElementIdDTO>& out) {
+        std::vector<ElementId> raw_elem_ids;
+        raw_elem_ids.reserve(element_ids.size());
+        for (const auto id : element_ids) raw_elem_ids.push_back(id.value);
+
+        std::vector<ElementId> raw_target_ids;
+        raw_target_ids.reserve(target_level_ids.size());
+        for (const auto id : target_level_ids) raw_target_ids.push_back(id.value);
+
+        const auto created = document.copy_elements_to_levels(raw_elem_ids, raw_target_ids);
+        out.reserve(created.size());
+        for (const auto id : created) out.push_back(to_id(id));
+    });
+}
+
+ApiResult<std::vector<ElementIdDTO>> EngineSession::copy_level_elements(
+    ElementIdDTO source_level_id,
+    const std::vector<ElementIdDTO>& target_level_ids
+) {
+    std::vector<ElementIdDTO> out_ids;
+    return apply_mutation_with_value(*impl_, "copy_level_elements", out_ids, [&](Document& document, std::vector<ElementIdDTO>& out) {
+        std::vector<ElementId> raw_target_ids;
+        raw_target_ids.reserve(target_level_ids.size());
+        for (const auto id : target_level_ids) raw_target_ids.push_back(id.value);
+
+        const auto created = document.copy_level_elements(source_level_id.value, raw_target_ids);
+        out.reserve(created.size());
+        for (const auto id : created) out.push_back(to_id(id));
+    });
+}
+
 ApiResult<ElementIdDTO> EngineSession::create_wall(
     std::string name,
     Vec2 start,
@@ -5223,6 +5261,18 @@ ApiVoidResult EngineSession::auto_join_walls() {
 ApiVoidResult EngineSession::set_wall_axis(std::uint64_t wall_id, Vec2 start, Vec2 end) {
     return apply_mutation(*impl_, "set_wall_axis", [&](Document& document) {
         document.set_wall_axis_with_joins(wall_id, Line2{.start = to_point(start), .end = to_point(end)});
+    });
+}
+
+ApiVoidResult EngineSession::set_wall_join_allowed(std::uint64_t wall_id, bool start_allowed, bool end_allowed) {
+    return apply_mutation(*impl_, "set_wall_join_allowed", [&](Document& document) {
+        document.set_wall_join_allowed(wall_id, start_allowed, end_allowed);
+    });
+}
+
+ApiVoidResult EngineSession::flip_wall(std::uint64_t wall_id) {
+    return apply_mutation(*impl_, "flip_wall", [&](Document& document) {
+        document.flip_wall(wall_id);
     });
 }
 

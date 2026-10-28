@@ -22,19 +22,16 @@ internal data class GeometryData(
 
 internal object RenderSceneEdgeGeometry {
   // 3D architectural edges are geometry, not screen-space strokes. Keep the
-  // ribbon narrow enough that its existing 6-8 mm face lift always clears the
-  // source surface instead of straddling it at close zoom. The previous 10 mm
-  // half-width was wider than the lift and effectively created a second face.
-  private const val ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS = 0.003
-  // Floors/slabs and columns are compact solids. Their generic 10 mm ribbon
-  // reads as a dark bar at normal model-fit zoom, especially when a cache
-  // chunk contains several adjacent primitives.
-  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.004
-  private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.003
-  private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.006
-  private const val CURVED_WALL_EDGE_LIFT_METERS = 0.008
-  private const val FLOOR_EDGE_LIFT_METERS = 0.006
-  private const val COLUMN_EDGE_LIFT_METERS = 0.006
+  // ribbon narrow and its face lift microscopic (2 mm) so close zoom preserves
+  // exact corner intersection without floating lines or gaping miter seams.
+  private const val ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS = 0.002
+  // Floors/slabs and columns are compact solids.
+  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.0025
+  private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.002
+  private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.002
+  private const val CURVED_WALL_EDGE_LIFT_METERS = 0.0025
+  private const val FLOOR_EDGE_LIFT_METERS = 0.002
+  private const val COLUMN_EDGE_LIFT_METERS = 0.002
   private const val MIN_STABLE_HALF_WIDTH_PIXELS = 0.56
   // A very large BIM can still be fitted at only a few pixels per metre. Let
   // the ribbon grow enough for that case, while the projected-width check
@@ -223,9 +220,9 @@ internal object RenderSceneEdgeGeometry {
       normalZ = -normalZ
     }
     val offset = offsetMeters ?: when {
-      projectionMode == "topDown" -> 0.006
-      projectionMode == "isometric" -> 0.040
-      else -> 0.018
+      projectionMode == "topDown" -> 0.002
+      projectionMode == "isometric" -> 0.003
+      else -> 0.002
     }
     return ScenePoint(
       normalX / length * offset,
@@ -448,16 +445,12 @@ internal object RenderSceneEdgeGeometry {
       val averageY = (sourceFirst.y + sourceSecond.y) * 0.5
       val isHorizontalWallBoundary = edge.junction
       val junctionOffset = if (isHorizontalWallBoundary && !isFloorPlan) {
-        // Adjacent storeys can contribute the same boundary once from the
-        // lower wall top and once from the upper wall bottom. Use one shared
-        // offset so batch-level centerline deduplication sees one segment.
-        // The wall-face offset still keeps it out of the coplanar wall face.
-        -0.035
+        -0.002
       } else {
         when {
-          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.05
-          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.05
-          isHorizontalWallBoundary -> -0.035
+          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.002
+          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.002
+          isHorizontalWallBoundary -> -0.002
           else -> 0.0
         }
       }
@@ -583,9 +576,9 @@ internal object RenderSceneEdgeGeometry {
       }
       val halfWidth = when {
         semanticHalfWidth != null -> semanticHalfWidth
-        isFloorPlan -> 0.006
+        isFloorPlan -> 0.004
         wallEdgePass && projectionMode == "isometric" -> ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS
-        else -> 0.010
+        else -> 0.003
       } * radiusScale
       val widthVector = ScenePoint(
         width.x / widthLength * halfWidth,
@@ -653,7 +646,7 @@ internal object RenderSceneEdgeGeometry {
   }
 
   private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {
-    val offset = 0.05
+    val offset = 0.002
     val candidates = listOf(
       kotlin.math.abs(point.x - bounds.min.x) to ScenePoint(-offset, 0.0, 0.0),
       kotlin.math.abs(point.x - bounds.max.x) to ScenePoint(offset, 0.0, 0.0),

@@ -275,7 +275,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     required RenderSceneProjectionMode projectionMode,
     required String? activeElementId,
     required RenderSceneWallArcDraft? draftWallArc,
-    double radius = 6.5,
+    double radius = 9.0,
   }) {
     if (!projectionMode.supportsPlanFootprintEditing ||
         activeElementId == null) {
@@ -290,21 +290,50 @@ class NativeDraftOverlayPainter extends CustomPainter {
     if (start == null || end == null) {
       return;
     }
+    final halo = Paint()
+      ..style = PaintingStyle.fill
+      ..color = const Color(0x33000000);
     final fill = Paint()
       ..style = PaintingStyle.fill
       ..color = const Color(0xFFFFFFFF);
-    final stroke = Paint()
+    final strokeBlue = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..color = const Color(0xFF2563EB);
+      ..strokeWidth = 2.5
+      ..color = const Color(0xFF0284C7);
+    final strokeAmber = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..color = const Color(0xFFF59E0B);
+    final disallowStart = selected.metadata['disallow_join_start'] == 'true' ||
+        selected.metadata['disallow_join_start'] == true;
+    final disallowEnd = selected.metadata['disallow_join_end'] == 'true' ||
+        selected.metadata['disallow_join_end'] == true;
+
     final midpoint =
         draftWallArc?.control ?? RenderSceneEditor.wallMidpointPoint(selected);
-    final handles = <RenderScenePoint>[start, end];
-    if (midpoint != null) handles.add(midpoint);
-    for (final point in handles) {
+
+    void drawHandle(RenderScenePoint point, bool isDisallowed, bool isMidpoint) {
       final screen = projection.project(point).screen;
+      canvas.drawCircle(screen, radius + 2.0, halo);
       canvas.drawCircle(screen, radius, fill);
-      canvas.drawCircle(screen, radius, stroke);
+      canvas.drawCircle(screen, radius, isDisallowed ? strokeAmber : strokeBlue);
+      if (isDisallowed) {
+        final crossPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..color = const Color(0xFFF59E0B);
+        canvas.drawLine(
+          Offset(screen.dx - 3.5, screen.dy - 3.5),
+          Offset(screen.dx + 3.5, screen.dy + 3.5),
+          crossPaint,
+        );
+      }
+    }
+
+    drawHandle(start, disallowStart, false);
+    drawHandle(end, disallowEnd, false);
+    if (midpoint != null) {
+      drawHandle(midpoint, false, true);
     }
   }
 
@@ -367,13 +396,14 @@ class NativeDraftOverlayPainter extends CustomPainter {
     if (surface.points.length < 2) return;
     final projected = surface.points
         .map((point) => projection.project(point).screen)
+        .where((offset) => offset.dx.isFinite && offset.dy.isFinite)
         .toList(growable: false);
     if (projected.length < 2) return;
     final isBoundarySketch = surface.boundarySketch;
     final strokeColor = isBoundarySketch
         ? const Color(0xFFE11D72)
         : switch (surface.kind) {
-            'room-valid' => const Color(0xFF16A34A),
+            'room-valid' => const Color(0xFF0284C7),
             'room-invalid' => const Color(0xFFDC2626),
             'ceiling' when !nativePalette => const Color(0xFF2563EB),
             'roof' when !nativePalette => const Color(0xFFD97706),
@@ -384,7 +414,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     final fillColor = isBoundarySketch
         ? const Color(0xFFFFD1E4).withValues(alpha: 0.28)
         : switch (surface.kind) {
-            'room-valid' => const Color(0xFF22C55E).withValues(alpha: 0.25),
+            'room-valid' => const Color(0xFF0EA5E9).withValues(alpha: 0.25),
             'room-invalid' => const Color(0xFFEF4444).withValues(alpha: 0.22),
             'ceiling' when !nativePalette =>
               const Color(0xFF60A5FA).withValues(alpha: 0.18),
@@ -409,6 +439,93 @@ class NativeDraftOverlayPainter extends CustomPainter {
           ..style = PaintingStyle.fill
           ..color = fillColor,
       );
+      if (surface.kind == 'room-valid') {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5
+            ..strokeJoin = StrokeJoin.round
+            ..color = strokeColor,
+        );
+        var minX = double.infinity, minY = double.infinity, maxX = double.negativeInfinity, maxY = double.negativeInfinity;
+        for (final p in projected) {
+          minX = math.min(minX, p.dx);
+          minY = math.min(minY, p.dy);
+          maxX = math.max(maxX, p.dx);
+          maxY = math.max(maxY, p.dy);
+        }
+        if (minX.isFinite && maxX.isFinite && minY.isFinite && maxY.isFinite) {
+          canvas.save();
+          canvas.clipPath(path);
+          final crossPaint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = strokeColor.withValues(alpha: 0.45);
+          canvas.drawLine(Offset(minX, minY), Offset(maxX, maxY), crossPaint);
+          canvas.drawLine(Offset(minX, maxY), Offset(maxX, minY), crossPaint);
+          canvas.restore();
+
+          final centerX = (minX + maxX) * 0.5;
+          final centerY = (minY + maxY) * 0.5;
+          final tagText = surface.label ?? 'Room';
+          final areaText = surface.areaSquareMeters != null
+              ? '${surface.areaSquareMeters!.toStringAsFixed(1)} m²'
+              : '';
+          final textSpan = TextSpan(
+            children: [
+              TextSpan(
+                text: '$tagText\n',
+                style: const TextStyle(
+                  color: Color(0xFF0F172A),
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (areaText.isNotEmpty)
+                TextSpan(
+                  text: areaText,
+                  style: const TextStyle(
+                    color: Color(0xFF475569),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
+          );
+          final textPainter = TextPainter(
+            text: textSpan,
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+          )..layout();
+
+          final badgeRect = RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset(centerX, centerY),
+              width: textPainter.width + 16.0,
+              height: textPainter.height + 10.0,
+            ),
+            const Radius.circular(6.0),
+          );
+          canvas.drawRRect(
+            badgeRect,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.95),
+          );
+          canvas.drawRRect(
+            badgeRect,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.5
+              ..color = strokeColor,
+          );
+          textPainter.paint(
+            canvas,
+            Offset(centerX - textPainter.width * 0.5, centerY - textPainter.height * 0.5),
+          );
+        }
+      }
     }
     if (isBoundarySketch && !surface.closed && committed.length >= 2) {
       final committedPath = Path()
@@ -468,7 +585,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
             ..strokeWidth = 2.0
             ..color = strokeColor,
         );
-      } else {
+      } else if (surface.kind != 'room-valid') {
         canvas.drawCircle(
           point,
           isBoundarySketch ? 5.5 : 4.5,
@@ -493,15 +610,19 @@ class NativeDraftOverlayPainter extends CustomPainter {
         projected.fold<double>(0.0, (sum, point) => sum + point.dy) /
             projected.length,
       );
-      final directionPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round
-        ..color = strokeColor.withValues(alpha: 0.9);
-      for (final point in projected) {
-        canvas.drawLine(point, center, directionPaint);
+      if (center.dx.isFinite && center.dy.isFinite) {
+        final directionPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round
+          ..color = strokeColor.withValues(alpha: 0.9);
+        for (final point in projected) {
+          if (point.dx.isFinite && point.dy.isFinite) {
+            canvas.drawLine(point, center, directionPaint);
+          }
+        }
+        canvas.drawCircle(center, 4.0, Paint()..color = strokeColor);
       }
-      canvas.drawCircle(center, 4.0, Paint()..color = strokeColor);
     }
   }
 

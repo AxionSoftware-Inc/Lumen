@@ -219,6 +219,7 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
             ),
           _sectionLabel('Geometry'),
           _wallGeometryRow(),
+          _wallJoinAndFlipControls(),
           _sectionLabel('Layers'),
           if (widget.scene.wallTypes.isNotEmpty) ...<Widget>[
             _wallTypeDrop(),
@@ -309,6 +310,90 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
       'Size',
       '${_number(parameters.thicknessMeters, units: widget.units)} thick · '
           '${_number(parameters.lengthMeters, units: widget.units)} long',
+    );
+  }
+
+  Future<void> _flipWall() async {
+    final wallId = widget.object.elementId;
+    if (wallId == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.commands.flipWall(wallId: wallId);
+      if (result.scene != null) {
+        await widget.onApplied(result, 'Wall orientation flipped.');
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleJoinAllowed({required bool start}) async {
+    final wallId = widget.object.elementId;
+    if (wallId == null || _busy) return;
+    final disallowStart = widget.object.metadata['disallow_join_start'] == 'true' ||
+        widget.object.metadata['disallow_join_start'] == true;
+    final disallowEnd = widget.object.metadata['disallow_join_end'] == 'true' ||
+        widget.object.metadata['disallow_join_end'] == true;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.commands.setWallJoinAllowed(
+        wallId: wallId,
+        startAllowed: start ? disallowStart : !disallowStart,
+        endAllowed: !start ? disallowEnd : !disallowEnd,
+      );
+      if (result.scene != null) {
+        await widget.onApplied(result, 'Wall join setting updated.');
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _wallJoinAndFlipControls() {
+    final disallowStart = widget.object.metadata['disallow_join_start'] == 'true' ||
+        widget.object.metadata['disallow_join_start'] == true;
+    final disallowEnd = widget.object.metadata['disallow_join_end'] == 'true' ||
+        widget.object.metadata['disallow_join_end'] == true;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.swap_horiz, size: 16),
+                  label: const Text('Flip Wall'),
+                  onPressed: _busy ? null : _flipWall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: Icon(disallowStart ? Icons.link_off : Icons.link, size: 16),
+                  label: Text(disallowStart ? 'Start: Unjoined' : 'Start: Joined'),
+                  onPressed: _busy ? null : () => _toggleJoinAllowed(start: true),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: Icon(disallowEnd ? Icons.link_off : Icons.link, size: 16),
+                  label: Text(disallowEnd ? 'End: Unjoined' : 'End: Joined'),
+                  onPressed: _busy ? null : () => _toggleJoinAllowed(start: false),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

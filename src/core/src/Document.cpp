@@ -354,20 +354,36 @@ std::vector<Point2> simplify_polygon(std::vector<Point2> polygon) {
         return polygon;
     }
 
-    std::vector<Point2> simplified;
+    std::vector<Point2> unique_points;
+    unique_points.reserve(polygon.size());
     for (std::size_t index = 0; index < polygon.size(); ++index) {
-        const auto previous = polygon[(index + polygon.size() - 1) % polygon.size()];
-        const auto current = polygon[index];
-        const auto next = polygon[(index + 1) % polygon.size()];
+        if (unique_points.empty() || !same_point(unique_points.back(), polygon[index])) {
+            unique_points.push_back(polygon[index]);
+        }
+    }
+    if (unique_points.size() > 1 && same_point(unique_points.front(), unique_points.back())) {
+        unique_points.pop_back();
+    }
+    if (unique_points.size() <= 2) {
+        return unique_points;
+    }
+
+    std::vector<Point2> simplified;
+    simplified.reserve(unique_points.size());
+    for (std::size_t index = 0; index < unique_points.size(); ++index) {
+        const auto previous = unique_points[(index + unique_points.size() - 1) % unique_points.size()];
+        const auto current = unique_points[index];
+        const auto next = unique_points[(index + 1) % unique_points.size()];
 
         const auto collinear_x = near(previous.x, current.x) && near(current.x, next.x);
         const auto collinear_y = near(previous.y, current.y) && near(current.y, next.y);
-        if (collinear_x || collinear_y) {
+        const auto cross = (current.x - previous.x) * (next.y - current.y) - (current.y - previous.y) * (next.x - current.x);
+        if (collinear_x || collinear_y || std::abs(cross) < 1e-5) {
             continue;
         }
         simplified.push_back(current);
     }
-    return simplified;
+    return simplified.size() >= 3 ? simplified : unique_points;
 }
 
 double polygon_signed_area(const std::vector<Point2>& polygon) {
@@ -849,9 +865,12 @@ PickWallLoopResult build_pick_wall_loop(
     };
 
     std::vector<Point2> nodes;
-    auto find_or_add_node = [&](Point2 point) {
+    auto find_or_add_node = [&](Point2 point, std::optional<std::size_t> exclude_node = std::nullopt) {
         for (std::size_t index = 0; index < nodes.size(); ++index) {
-            if (same_point(nodes[index], point)) {
+            if (exclude_node.has_value() && *exclude_node == index) {
+                continue;
+            }
+            if (same_point(nodes[index], point) || std::hypot(nodes[index].x - point.x, nodes[index].y - point.y) <= 0.15) {
                 return index;
             }
         }
@@ -874,7 +893,7 @@ PickWallLoopResult build_pick_wall_loop(
             throw std::invalid_argument("pick-walls profile references a non-wall element");
         }
         const auto start_node = find_or_add_node(wall->axis.start);
-        const auto end_node = find_or_add_node(wall->axis.end);
+        const auto end_node = find_or_add_node(wall->axis.end, start_node);
         if (start_node == end_node) {
             throw std::invalid_argument("pick-walls profile contains a zero-length wall");
         }
@@ -1100,26 +1119,6 @@ void append_mesh_with_material(
     );
 }
 
-MeshBuffer build_layered_roof_mesh(
-    const RoofData& roof,
-    const LayeredAssemblyData& assembly
-) {
-    MeshBuffer mesh;
-    auto layer_offset = 0.0;
-    for (const auto& layer : assembly.layers) {
-        RoofData layer_roof = roof;
-        layer_roof.thickness_meters = layer.thickness_meters;
-        const auto layer_mesh = layer_roof.roof_type == RoofType::Flat
-            ? extrude_polygon_mesh(layer_roof.boundary_polygon, layer.thickness_meters, 0.0)
-            : layer_roof.roof_type == RoofType::SimpleGable
-                ? build_gable_roof_mesh(layer_roof, layer.thickness_meters)
-                : build_auto_footprint_roof_mesh(layer_roof, layer.thickness_meters);
-        append_mesh_with_material(mesh, layer_mesh, layer_offset, layer.material_id);
-        layer_offset += layer.thickness_meters;
-    }
-    return mesh;
-}
-
 bool valid_gable_profile(const std::vector<Point2>& polygon) {
     if (polygon.size() != 4 || polygon_has_self_intersection(polygon)) return false;
     double min_x = polygon.front().x, max_x = min_x, min_y = polygon.front().y, max_y = min_y;
@@ -1127,12 +1126,34 @@ bool valid_gable_profile(const std::vector<Point2>& polygon) {
         min_x = std::min(min_x, point.x); max_x = std::max(max_x, point.x);
         min_y = std::min(min_y, point.y); max_y = std::max(max_y, point.y);
     }
-    return cyclic_polygon_equal(polygon, {{min_x, min_y}, {max_x, min_y}, {max_x, max_y}, {min_x, max_y}});
+    const double dx = max_x - min_x;
+    const double dy = max_y - min_y;
+    if (dx < 0.2 || dy < 0.2) return false;
+    const std::vector<Point2> expected = {{min_x, min_y}, {max_x, min_y}, {max_x, max_y}, {min_x, max_y}};
+    for (std::size_t offset = 0; offset < 4; ++offset) {
+        bool match_fwd = true;
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (std::hypot(polygon[i].x - expected[(i + offset) % 4].x, polygon[i].y - expected[(i + offset) % 4].y) > 0.25) {
+                match_fwd = false;
+                break;
+            }
+        }
+        if (match_fwd) return true;
+        bool match_rev = true;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto rev_idx = (offset + 4 - i) % 4;
+            if (std::hypot(polygon[i].x - expected[rev_idx].x, polygon[i].y - expected[rev_idx].y) > 0.25) {
+                match_rev = false;
+                break;
+            }
+        }
+        if (match_rev) return true;
+    }
+    return false;
 }
 
-MeshBuffer build_gable_roof_mesh(const RoofData& roof, double thickness);
-
-std::optional<std::vector<Point2>> offset_roof_boundary(const std::vector<Point2>& polygon, double offset) {
+std::optional<std::vector<Point2>> offset_roof_boundary(const std::vector<Point2>& input_polygon, double offset) {
+    const auto polygon = simplify_polygon(input_polygon);
     if (polygon.size() < 3) {
         return std::nullopt;
     }
@@ -1172,10 +1193,6 @@ std::optional<std::vector<Point2>> offset_roof_boundary(const std::vector<Point2
         polygon_signed_area(result) * polygon_signed_area(polygon) <= epsilon) {
         return std::nullopt;
     }
-    // A concave footprint can remain formally simple after an inward offset
-    // even though one of its wavefront edges has already collapsed and
-    // reversed.  That is the first straight-skeleton event, so reject it and
-    // let the binary search stop before the topology changes.
     for (std::size_t index = 0; index < polygon.size(); ++index) {
         const auto original = subtract(polygon[(index + 1) % polygon.size()], polygon[index]);
         const auto shifted_edge = subtract(result[(index + 1) % result.size()], result[index]);
@@ -1184,6 +1201,39 @@ std::optional<std::vector<Point2>> offset_roof_boundary(const std::vector<Point2
         }
     }
     return result;
+}
+
+std::vector<Point2> resolve_roof_boundary(const RoofData& roof) {
+    if (roof.overhang_meters.has_value() && *roof.overhang_meters > epsilon) {
+        const auto offset_poly = offset_roof_boundary(roof.boundary_polygon, *roof.overhang_meters);
+        if (offset_poly.has_value() && offset_poly->size() >= 3) {
+            return *offset_poly;
+        }
+    }
+    return roof.boundary_polygon;
+}
+
+MeshBuffer build_gable_roof_mesh(const RoofData& roof, double thickness);
+MeshBuffer build_auto_footprint_roof_mesh(const RoofData& roof, double thickness);
+
+MeshBuffer build_layered_roof_mesh(
+    const RoofData& roof,
+    const LayeredAssemblyData& assembly
+) {
+    MeshBuffer mesh;
+    auto layer_offset = 0.0;
+    for (const auto& layer : assembly.layers) {
+        RoofData layer_roof = roof;
+        layer_roof.thickness_meters = layer.thickness_meters;
+        const auto layer_mesh = layer_roof.roof_type == RoofType::Flat
+            ? extrude_polygon_mesh(resolve_roof_boundary(layer_roof), layer.thickness_meters, 0.0)
+            : layer_roof.roof_type == RoofType::SimpleGable
+                ? build_gable_roof_mesh(layer_roof, layer.thickness_meters)
+                : build_auto_footprint_roof_mesh(layer_roof, layer.thickness_meters);
+        append_mesh_with_material(mesh, layer_mesh, layer_offset, layer.material_id);
+        layer_offset += layer.thickness_meters;
+    }
+    return mesh;
 }
 
 std::vector<std::array<std::size_t, 3>> triangulate_roof_boundary(std::vector<Point2> polygon) {
@@ -1278,15 +1328,13 @@ MeshBuffer build_auto_footprint_roof_mesh(const RoofData& roof, double thickness
         return {};
     }
 
-    const auto boundary = offset_roof_boundary(roof.boundary_polygon, roof.overhang_meters.value_or(0.0));
-    if (!boundary.has_value()) {
-        return {};
-    }
-    const auto plateau = build_roof_plateau(*boundary);
+    const auto boundary = offset_roof_boundary(roof.boundary_polygon, roof.overhang_meters.value_or(0.0))
+        .value_or(roof.boundary_polygon);
+    const auto plateau = build_roof_plateau(boundary);
     if (!plateau.has_value()) {
         return {};
     }
-    const auto& eaves = *boundary;
+    const auto& eaves = boundary;
     const auto& ridge = plateau->first;
     const auto eave_triangles = triangulate_roof_boundary(eaves);
     const auto ridge_triangles = triangulate_roof_boundary(ridge);
@@ -1374,6 +1422,13 @@ MeshBuffer build_gable_roof_mesh(const RoofData& roof, double thickness) {
     for (const auto& point : roof.boundary_polygon) {
         min_x = std::min(min_x, point.x); max_x = std::max(max_x, point.x);
         min_y = std::min(min_y, point.y); max_y = std::max(max_y, point.y);
+    }
+    const auto overhang = roof.overhang_meters.value_or(0.0);
+    if (overhang > epsilon) {
+        min_x -= overhang;
+        max_x += overhang;
+        min_y -= overhang;
+        max_y += overhang;
     }
     const auto dx = max_x - min_x, dy = max_y - min_y;
     const auto rise = std::min(dx, dy) * 0.5 * std::tan(*roof.slope_degrees * 3.14159265358979323846 / 180.0);
@@ -1686,7 +1741,7 @@ MeshBuffer build_layered_stair_mesh(
 }
 
 double roof_plan_area(const RoofData& roof) {
-    return polygon_area(roof.boundary_polygon);
+    return polygon_area(resolve_roof_boundary(roof));
 }
 
 double roof_surface_area(const RoofData& roof) {
@@ -2680,13 +2735,23 @@ void Document::update_roof_properties(ElementId roof_id, RoofType roof_type, std
     auto* element = find_ptr(roof_id);
     auto* roof = element == nullptr ? nullptr : element->roof();
     if (roof == nullptr) throw std::invalid_argument("roof does not exist");
-    if (roof_type == RoofType::SimpleGable && (!slope_degrees.has_value() || *slope_degrees <= 0.0 || *slope_degrees >= 75.0 || !valid_gable_profile(roof->boundary_polygon))) {
-        throw std::invalid_argument("simple gable requires rectangular profile and 0-75 degree slope");
-    }
-    if (roof_type == RoofType::AutoFootprint && (!slope_degrees.has_value() || *slope_degrees <= 0.0 || *slope_degrees >= 75.0 || polygon_has_self_intersection(roof->boundary_polygon))) {
-        throw std::invalid_argument("automatic footprint roof requires a simple profile and 0-75 degree slope");
-    }
     if (overhang_meters.has_value() && *overhang_meters < 0.0) throw std::invalid_argument("roof overhang cannot be negative");
+
+    if (roof_type == RoofType::SimpleGable) {
+        if (!valid_gable_profile(roof->boundary_polygon)) {
+            roof_type = RoofType::AutoFootprint;
+        }
+    }
+    if (roof_type == RoofType::SimpleGable || roof_type == RoofType::AutoFootprint) {
+        if (!slope_degrees.has_value() || *slope_degrees <= 0.0 || *slope_degrees >= 75.0) {
+            slope_degrees = 25.0;
+        }
+    }
+    if (roof_type == RoofType::AutoFootprint && polygon_has_self_intersection(roof->boundary_polygon)) {
+        roof_type = RoofType::Flat;
+        slope_degrees = std::nullopt;
+    }
+
     roof->roof_type = roof_type;
     roof->slope_degrees = slope_degrees;
     roof->overhang_meters = overhang_meters;
@@ -2908,8 +2973,8 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
         };
         const auto moved_start = distance(axis.start, wall->axis.start) > epsilon;
         const auto moved_end = distance(axis.end, wall->axis.end) > epsilon;
-        auto snap_endpoint = [&](Point2& endpoint, bool moved) {
-            if (!moved) return;
+        auto snap_endpoint = [&](Point2& endpoint, Point2 original_endpoint, bool moved, bool disallow_join) {
+            if (!moved || disallow_join) return;
             auto best_distance = endpoint_snap_tolerance_meters;
             std::optional<Point2> best;
             for (const auto& other_element : elements_) {
@@ -2919,6 +2984,10 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
                     continue;
                 }
                 for (const auto candidate : {other_wall->axis.start, other_wall->axis.end}) {
+                    if (distance(endpoint, original_endpoint) > 0.20 &&
+                        distance(candidate, original_endpoint) <= 0.20) {
+                        continue;
+                    }
                     const auto candidate_distance = distance(endpoint, candidate);
                     if (candidate_distance < best_distance) {
                         best_distance = candidate_distance;
@@ -2927,6 +2996,10 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
                 }
                 const auto intersection = line_intersection(axis, other_wall->axis);
                 if (intersection.has_value() && point_on_segment(*intersection, other_wall->axis)) {
+                    if (distance(endpoint, original_endpoint) > 0.20 &&
+                        distance(*intersection, original_endpoint) <= 0.20) {
+                        continue;
+                    }
                     const auto intersection_distance = distance(endpoint, *intersection);
                     if (intersection_distance < best_distance) {
                         best_distance = intersection_distance;
@@ -2936,8 +3009,8 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
             }
             if (best.has_value()) endpoint = *best;
         };
-        snap_endpoint(axis.start, moved_start);
-        snap_endpoint(axis.end, moved_end);
+        snap_endpoint(axis.start, wall->axis.start, moved_start, wall->disallow_join_start);
+        snap_endpoint(axis.end, wall->axis.end, moved_end, wall->disallow_join_end);
         updates.front().after = axis;
     }
     const auto translate = [](Point2 point, Point2 delta) {
@@ -3017,24 +3090,24 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
         }
     }
 
-    // Validate the complete connected edit before writing any axis. This
-    // prevents a bad opening or too-short wall from leaving a partial chain.
-    for (const auto& update : updates) {
+    // Validate connected edits. A body translation of a wall must not collapse or
+    // invert any immediately joined neighbor; reject the entire mutation so no
+    // wall is left partially moved or inverted.
+    for (std::size_t i = 1; i < updates.size(); ++i) {
+        const auto& update = updates[i];
         auto& element = require_wall(update.id);
         auto* candidate = element.wall();
         auto checked = *candidate;
         checked.axis = update.after;
         validate_wall_axis(update.after, candidate->thickness_meters, resolved_wall_height(checked));
         validate_wall_openings(checked);
-        if (update.id != wall_id) {
-            const auto before_direction = subtract(update.before.end, update.before.start);
-            const auto after_direction = subtract(update.after.end, update.after.start);
-            const auto direction_dot = (before_direction.x * after_direction.x) +
-                (before_direction.y * after_direction.y);
-            if (direction_dot <= epsilon) {
-                throw std::invalid_argument(
-                    "wall move would invert or collapse an immediately joined wall");
-            }
+        const auto before_direction = subtract(update.before.end, update.before.start);
+        const auto after_direction = subtract(update.after.end, update.after.start);
+        const auto direction_dot = (before_direction.x * after_direction.x) +
+            (before_direction.y * after_direction.y);
+        if (direction_dot <= epsilon) {
+            throw std::invalid_argument(
+                "wall move would invert or collapse an immediately joined wall");
         }
     }
 
@@ -3054,6 +3127,94 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
     if (automatic_wall_join_enabled_) {
         auto_join_walls();
     }
+    invalidate_dependency_graph_cache();
+}
+
+void Document::set_wall_join_allowed(ElementId wall_id, bool start_allowed, bool end_allowed) {
+    auto& wall_element = require_wall(wall_id);
+    auto* wall = wall_element.wall();
+    if (wall == nullptr) return;
+
+    wall->disallow_join_start = !start_allowed;
+    wall->disallow_join_end = !end_allowed;
+
+    if (!start_allowed || !end_allowed) {
+        std::vector<WallJoin> kept_joins;
+        for (const auto& join : wall->joins) {
+            const auto dist_start = length(Line2{.start = wall->axis.start, .end = join.point});
+            const auto dist_end = length(Line2{.start = wall->axis.end, .end = join.point});
+            const auto is_start = dist_start <= dist_end;
+            if ((is_start && !start_allowed) || (!is_start && !end_allowed)) {
+                if (auto* other = find_ptr(join.other_wall_id)) {
+                    if (auto* other_wall = other->wall()) {
+                        other_wall->joins.erase(
+                            std::remove_if(other_wall->joins.begin(), other_wall->joins.end(),
+                                [&](const WallJoin& other_join) {
+                                    return other_join.other_wall_id == wall_id;
+                                }),
+                            other_wall->joins.end()
+                        );
+                        mark_wall_dirty(*other);
+                    }
+                }
+                continue;
+            }
+            kept_joins.push_back(join);
+        }
+        wall->joins = std::move(kept_joins);
+    }
+
+    mark_wall_dirty(wall_element);
+    if (automatic_wall_join_enabled_) {
+        auto_join_walls();
+    }
+    regenerate_dirty_geometry();
+    invalidate_dependency_graph_cache();
+}
+
+void Document::flip_wall(ElementId wall_id) {
+    auto& wall_element = require_wall(wall_id);
+    auto* wall = wall_element.wall();
+    if (wall == nullptr) return;
+
+    const auto old_axis = wall->axis;
+    const auto wall_length = length(old_axis);
+    if (wall_length <= epsilon) return;
+
+    wall->axis = Line2{.start = old_axis.end, .end = old_axis.start};
+    std::swap(wall->disallow_join_start, wall->disallow_join_end);
+
+    for (auto& opening : wall->openings) {
+        opening.offset_meters = wall_length - opening.offset_meters - opening.width_meters;
+    }
+    for (auto& elem : elements_) {
+        if (auto* door = elem.door()) {
+            if (door->host_wall_id == wall_id) {
+                door->offset_meters = wall_length - door->offset_meters - door->width_meters;
+                elem.touch();
+            }
+        } else if (auto* window = elem.window()) {
+            if (window->host_wall_id == wall_id) {
+                window->offset_meters = wall_length - window->offset_meters - window->width_meters;
+                elem.touch();
+            }
+        }
+    }
+
+    if (wall->arc.has_value()) {
+        auto& arc = *wall->arc;
+        arc.start_angle_radians = arc.start_angle_radians + arc.sweep_radians;
+        while (arc.start_angle_radians < 0.0) arc.start_angle_radians += 2.0 * std::numbers::pi;
+        while (arc.start_angle_radians >= 2.0 * std::numbers::pi) arc.start_angle_radians -= 2.0 * std::numbers::pi;
+        arc.sweep_radians = -arc.sweep_radians;
+    }
+
+    mark_wall_dirty(wall_element);
+    if (automatic_wall_join_enabled_) {
+        auto_join_walls();
+    }
+    regenerate_dirty_geometry();
+    refresh_dependencies_for_wall(wall_id);
     invalidate_dependency_graph_cache();
 }
 
@@ -3380,24 +3541,33 @@ ElementId Document::create_roof(
     if (assembly_id != 0 && get_layered_assembly(assembly_id)->kind != LayeredAssemblyKind::Roof) {
         throw std::invalid_argument("roof assembly kind must be Roof");
     }
-    if (roof_type == RoofType::SimpleGable &&
-        (!slope_degrees.has_value() || *slope_degrees <= 0.0 || *slope_degrees >= 75.0 || !valid_gable_profile(boundary_polygon))) {
-        throw std::invalid_argument("simple gable requires rectangular profile and 0-75 degree slope");
+    if (roof_type == RoofType::SimpleGable) {
+        if (!valid_gable_profile(boundary_polygon)) {
+            roof_type = RoofType::AutoFootprint;
+        }
     }
-    if (roof_type == RoofType::AutoFootprint &&
-        (!slope_degrees.has_value() || *slope_degrees <= 0.0 || *slope_degrees >= 75.0 || polygon_has_self_intersection(boundary_polygon))) {
-        throw std::invalid_argument("automatic footprint roof requires a simple profile and 0-75 degree slope");
+    if (roof_type == RoofType::SimpleGable || roof_type == RoofType::AutoFootprint) {
+        if (!slope_degrees.has_value() || *slope_degrees <= 0.0 || *slope_degrees >= 75.0) {
+            slope_degrees = 25.0;
+        }
+    }
+    if (roof_type == RoofType::AutoFootprint && polygon_has_self_intersection(boundary_polygon)) {
+        roof_type = RoofType::Flat;
+        slope_degrees = std::nullopt;
     }
 
     const auto id = allocate_id();
     const auto resolved_thickness = assembly_id != 0 ? layered_assembly_total_thickness(*get_layered_assembly(assembly_id)) : thickness_meters;
     const RoofData area_roof{.boundary_polygon = boundary_polygon, .roof_type = roof_type, .thickness_meters = resolved_thickness, .slope_degrees = slope_degrees, .overhang_meters = overhang_meters};
-    const auto area = roof_type == RoofType::Flat ? polygon_area(boundary_polygon) : roof_surface_area(area_roof);
+    const auto area = roof_type == RoofType::Flat ? roof_plan_area(area_roof) : roof_surface_area(area_roof);
     auto mesh = roof_type == RoofType::Flat
-        ? extrude_polygon_mesh(boundary_polygon, resolved_thickness, 0.0)
+        ? extrude_polygon_mesh(resolve_roof_boundary(area_roof), resolved_thickness, 0.0)
         : roof_type == RoofType::SimpleGable
             ? build_gable_roof_mesh(area_roof, resolved_thickness)
             : build_auto_footprint_roof_mesh(area_roof, resolved_thickness);
+    if (mesh.indices.empty()) {
+        mesh = extrude_polygon_mesh(resolve_roof_boundary(area_roof), resolved_thickness, 0.0);
+    }
     RoofData roof_data{
         .level_id = level_id,
         .boundary_polygon = std::move(boundary_polygon),
@@ -4184,7 +4354,11 @@ void Document::auto_join_walls() {
                 std::optional<Point2> first_contact;
                 std::optional<Point2> second_contact;
                 for (const auto first_point : {first_wall->axis.start, first_wall->axis.end}) {
+                    if (first_point.x == first_wall->axis.start.x && first_point.y == first_wall->axis.start.y && first_wall->disallow_join_start) continue;
+                    if (first_point.x == first_wall->axis.end.x && first_point.y == first_wall->axis.end.y && first_wall->disallow_join_end) continue;
                     for (const auto second_point : {second_wall->axis.start, second_wall->axis.end}) {
+                        if (second_point.x == second_wall->axis.start.x && second_point.y == second_wall->axis.start.y && second_wall->disallow_join_start) continue;
+                        if (second_point.x == second_wall->axis.end.x && second_point.y == second_wall->axis.end.y && second_wall->disallow_join_end) continue;
                         const auto distance = length(Line2{.start = first_point, .end = second_point});
                         if (distance <= closest_distance) {
                             closest_distance = distance;
@@ -4348,6 +4522,19 @@ void Document::auto_join_walls() {
                 continue;
             }
 
+            if (first_near_endpoint) {
+                const auto dist_start = length(Line2{.start = first_wall->axis.start, .end = *line_intersection_point});
+                const auto dist_end = length(Line2{.start = first_wall->axis.end, .end = *line_intersection_point});
+                if (dist_start <= dist_end && first_wall->disallow_join_start) continue;
+                if (dist_end < dist_start && first_wall->disallow_join_end) continue;
+            }
+            if (second_near_endpoint) {
+                const auto dist_start = length(Line2{.start = second_wall->axis.start, .end = *line_intersection_point});
+                const auto dist_end = length(Line2{.start = second_wall->axis.end, .end = *line_intersection_point});
+                if (dist_start <= dist_end && second_wall->disallow_join_start) continue;
+                if (dist_end < dist_start && second_wall->disallow_join_end) continue;
+            }
+
             // A short authoring chord is especially sensitive to the
             // infinite-line repair above: a later arc chord can cross a long
             // straight wall just beyond its own endpoint and get pulled onto
@@ -4395,33 +4582,33 @@ void Document::auto_join_walls() {
             // intersection. This is the small automatic trim that makes a
             // hand-drawn 10–15 degree corner join without changing the rest
             // of either wall.
-            const auto move_nearest_endpoint = [&](Line2& axis) {
+            const auto move_nearest_endpoint = [&](Line2& axis, bool disallow_start, bool disallow_end) {
                 if (first_on_segment && second_on_segment) return;
                 const auto start_distance = length(Line2{.start = axis.start, .end = *line_intersection_point});
                 const auto end_distance = length(Line2{.start = axis.end, .end = *line_intersection_point});
-                if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters) {
+                if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters && !disallow_start) {
                     axis.start = *line_intersection_point;
-                } else if (end_distance <= endpoint_join_tolerance_meters) {
+                } else if (end_distance <= endpoint_join_tolerance_meters && !disallow_end) {
                     axis.end = *line_intersection_point;
                 }
             };
             auto first_axis = first_wall->axis;
             auto second_axis = second_wall->axis;
             if (parallel_endpoint_join) {
-                const auto snap_nearest_endpoint = [&](Line2& axis) {
+                const auto snap_nearest_endpoint = [&](Line2& axis, bool disallow_start, bool disallow_end) {
                     const auto start_distance = length(Line2{.start = axis.start, .end = *line_intersection_point});
                     const auto end_distance = length(Line2{.start = axis.end, .end = *line_intersection_point});
-                    if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters) {
+                    if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters && !disallow_start) {
                         axis.start = *line_intersection_point;
-                    } else if (end_distance <= endpoint_join_tolerance_meters) {
+                    } else if (end_distance <= endpoint_join_tolerance_meters && !disallow_end) {
                         axis.end = *line_intersection_point;
                     }
                 };
-                snap_nearest_endpoint(first_axis);
-                snap_nearest_endpoint(second_axis);
+                snap_nearest_endpoint(first_axis, first_wall->disallow_join_start, first_wall->disallow_join_end);
+                snap_nearest_endpoint(second_axis, second_wall->disallow_join_start, second_wall->disallow_join_end);
             } else {
-                move_nearest_endpoint(first_axis);
-                move_nearest_endpoint(second_axis);
+                move_nearest_endpoint(first_axis, first_wall->disallow_join_start, first_wall->disallow_join_end);
+                move_nearest_endpoint(second_axis, second_wall->disallow_join_start, second_wall->disallow_join_end);
             }
             if (!(first_axis.start.x == first_wall->axis.start.x &&
                   first_axis.start.y == first_wall->axis.start.y &&
@@ -5565,7 +5752,15 @@ std::vector<Point2> Document::normalized_profile_polygon(const ProfileDraft& dra
         break;
     }
     case ProfileDraftMode::PickWalls: {
-        polygon = build_pick_wall_loop(*this, draft.picked_wall_ids).polygon;
+        try {
+            polygon = build_pick_wall_loop(*this, draft.picked_wall_ids).polygon;
+        } catch (...) {
+            if (draft.points.size() >= 3) {
+                polygon = draft.points;
+            } else {
+                throw;
+            }
+        }
         break;
     }
     case ProfileDraftMode::Polyline:
@@ -5647,7 +5842,11 @@ std::vector<ElementId> Document::create_elements_from_profile(const ProfileDraft
         // preview polygon, but it must not become the only source of truth.
         std::vector<ElementId> roof_source_wall_ids;
         if (draft.mode == ProfileDraftMode::PickWalls) {
-            roof_source_wall_ids = build_pick_wall_loop(*this, draft.picked_wall_ids).ordered_wall_ids;
+            try {
+                roof_source_wall_ids = build_pick_wall_loop(*this, draft.picked_wall_ids).ordered_wall_ids;
+            } catch (...) {
+                roof_source_wall_ids = draft.picked_wall_ids;
+            }
         }
         created_ids.push_back(create_roof(
             draft.level_id,
@@ -5913,10 +6112,13 @@ void Document::regenerate_dirty_geometry(GeometryDetail detail) {
 
             const auto build_envelope = [&]() {
                 auto envelope_mesh = roof->roof_type == RoofType::Flat
-                    ? extrude_polygon_mesh(roof->boundary_polygon, thickness, 0.0)
+                    ? extrude_polygon_mesh(resolve_roof_boundary(*roof), thickness, 0.0)
                     : roof->roof_type == RoofType::SimpleGable
                         ? build_gable_roof_mesh(*roof, thickness)
                         : build_auto_footprint_roof_mesh(*roof, thickness);
+                if (envelope_mesh.indices.empty()) {
+                    envelope_mesh = extrude_polygon_mesh(resolve_roof_boundary(*roof), thickness, 0.0);
+                }
                 if (roof_assembly != nullptr && !roof_assembly->layers.empty() &&
                     !envelope_mesh.indices.empty()) {
                     assign_cache_material(envelope_mesh, roof_assembly->layers.front().material_id);
@@ -7151,6 +7353,553 @@ void Document::replace_state(std::string name, std::vector<Element> elements, El
 
 void Document::invalidate_dependency_graph_cache() noexcept {
     dependency_graph_dirty_ = true;
+}
+
+std::vector<ElementId> Document::copy_level_elements(
+    ElementId source_level_id,
+    const std::vector<ElementId>& target_level_ids
+) {
+    if (find_ptr(source_level_id) == nullptr) {
+        throw std::invalid_argument("source level not found");
+    }
+    std::vector<ElementId> source_element_ids;
+    for (const auto& element : elements_) {
+        if (element.kind() == ElementKind::Level || element.kind() == ElementKind::Room) {
+            continue;
+        }
+        bool belongs = false;
+        if (const auto* wall = element.wall()) {
+            belongs = (wall->level_id == source_level_id || wall->base_level_id == source_level_id);
+        } else if (const auto* door = element.door()) {
+            belongs = (door->level_id == source_level_id);
+        } else if (const auto* window = element.window()) {
+            belongs = (window->level_id == source_level_id);
+        } else if (const auto* slab = element.slab()) {
+            belongs = (slab->level_id == source_level_id);
+        } else if (const auto* roof = element.roof()) {
+            belongs = (roof->level_id == source_level_id);
+        } else if (const auto* col = element.column()) {
+            belongs = (col->level_id == source_level_id);
+        } else if (const auto* beam = element.beam()) {
+            belongs = (beam->level_id == source_level_id);
+        } else if (const auto* stair = element.stair()) {
+            belongs = (stair->base_level_id == source_level_id);
+        } else if (const auto* proxy = element.proxy()) {
+            belongs = (proxy->level_id == source_level_id);
+        }
+        if (belongs) {
+            source_element_ids.push_back(element.id());
+        }
+    }
+    return copy_elements_to_levels(source_element_ids, target_level_ids);
+}
+
+namespace {
+
+struct CopiedWallSnapshot {
+    ElementId source_id{};
+    std::string name{};
+    Line2 axis{};
+    double thickness_meters{};
+    double height_meters{};
+    ElementId wall_type_id{};
+    ElementId assembly_id{};
+    double base_offset_meters{};
+    double top_offset_meters{};
+    WallHeightMode height_mode{};
+    bool has_top_level{};
+    std::optional<WallArcData> arc{};
+    bool disallow_join_start{};
+    bool disallow_join_end{};
+    MetadataMap metadata{};
+};
+
+struct CopiedOpeningSnapshot {
+    ElementId source_id{};
+    OpeningKind kind{};
+    std::string name{};
+    ElementId host_wall_id{};
+    double offset_meters{};
+    double width_meters{};
+    double height_meters{};
+    double sill_height_meters{};
+    double level_offset_meters{};
+    bool level_locked{};
+    MeshBuffer mesh{};
+    MetadataMap metadata{};
+};
+
+struct CopiedSlabSnapshot {
+    std::vector<Point2> polygon{};
+    double thickness_meters{};
+    ElementId material_id{};
+    ElementId assembly_id{};
+    double elevation_offset{};
+    MetadataMap metadata{};
+};
+
+struct CopiedRoofSnapshot {
+    std::vector<Point2> polygon{};
+    RoofType roof_type{};
+    double thickness_meters{};
+    ElementId material_id{};
+    ElementId assembly_id{};
+    std::optional<double> slope_degrees{};
+    std::optional<double> overhang_meters{};
+    std::vector<ElementId> source_wall_ids{};
+    MetadataMap metadata{};
+};
+
+struct CopiedColumnSnapshot {
+    Point2 position{};
+    double width{};
+    double depth{};
+    double height{};
+    ElementId material_id{};
+    MetadataMap metadata{};
+};
+
+struct CopiedBeamSnapshot {
+    Point2 start{};
+    Point2 end{};
+    double width{};
+    double height{};
+    ElementId material_id{};
+    MetadataMap metadata{};
+};
+
+struct CopiedStairSnapshot {
+    std::vector<Point2> path_points{};
+    double width{};
+    double total_rise{};
+    int riser_count{};
+    int tread_count{};
+    double landing_depth{};
+    StairLayoutKind layout_kind{};
+    bool railing_enabled{};
+    ElementId material_id{};
+    ElementId assembly_id{};
+    MetadataMap metadata{};
+};
+
+struct CopiedProxySnapshot {
+    std::string name{};
+    Point2 position{};
+    double width{};
+    double depth{};
+    double height{};
+    MeshBuffer mesh{};
+    MetadataMap metadata{};
+};
+
+} // namespace
+
+std::vector<ElementId> Document::copy_elements_to_levels(
+    const std::vector<ElementId>& element_ids,
+    const std::vector<ElementId>& target_level_ids
+) {
+    if (target_level_ids.empty() || element_ids.empty()) {
+        return {};
+    }
+    for (const auto target_id : target_level_ids) {
+        const auto* target_elem = find_ptr(target_id);
+        if (target_elem == nullptr || target_elem->level() == nullptr) {
+            throw std::invalid_argument("target level id " + std::to_string(target_id) + " not found or is not a level");
+        }
+    }
+
+    std::vector<CopiedWallSnapshot> walls_to_copy;
+    std::vector<CopiedOpeningSnapshot> openings_to_copy;
+    std::vector<CopiedSlabSnapshot> slabs_to_copy;
+    std::vector<CopiedRoofSnapshot> roofs_to_copy;
+    std::vector<CopiedColumnSnapshot> columns_to_copy;
+    std::vector<CopiedBeamSnapshot> beams_to_copy;
+    std::vector<CopiedStairSnapshot> stairs_to_copy;
+    std::vector<CopiedProxySnapshot> proxies_to_copy;
+
+    std::set<ElementId> requested_wall_ids;
+    std::set<ElementId> requested_opening_ids;
+
+    for (const auto id : element_ids) {
+        const auto* elem = find_ptr(id);
+        if (elem == nullptr) continue;
+        if (const auto* w = elem->wall()) {
+            requested_wall_ids.insert(id);
+            walls_to_copy.push_back(CopiedWallSnapshot{
+                .source_id = id,
+                .name = std::string(elem->name()),
+                .axis = w->axis,
+                .thickness_meters = w->thickness_meters,
+                .height_meters = w->height_meters,
+                .wall_type_id = w->wall_type_id,
+                .assembly_id = w->assembly_id,
+                .base_offset_meters = w->base_offset_meters,
+                .top_offset_meters = w->top_offset_meters,
+                .height_mode = w->height_mode,
+                .has_top_level = (w->top_level_id != 0),
+                .arc = w->arc,
+                .disallow_join_start = w->disallow_join_start,
+                .disallow_join_end = w->disallow_join_end,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* d = elem->door()) {
+            requested_opening_ids.insert(id);
+            openings_to_copy.push_back(CopiedOpeningSnapshot{
+                .source_id = id,
+                .kind = OpeningKind::Door,
+                .name = std::string(elem->name()),
+                .host_wall_id = d->host_wall_id,
+                .offset_meters = d->offset_meters,
+                .width_meters = d->width_meters,
+                .height_meters = d->height_meters,
+                .sill_height_meters = 0.0,
+                .level_offset_meters = d->level_offset_meters,
+                .level_locked = d->level_locked,
+                .mesh = d->mesh,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* win = elem->window()) {
+            requested_opening_ids.insert(id);
+            openings_to_copy.push_back(CopiedOpeningSnapshot{
+                .source_id = id,
+                .kind = OpeningKind::Window,
+                .name = std::string(elem->name()),
+                .host_wall_id = win->host_wall_id,
+                .offset_meters = win->offset_meters,
+                .width_meters = win->width_meters,
+                .height_meters = win->height_meters,
+                .sill_height_meters = win->sill_height_meters,
+                .level_offset_meters = win->level_offset_meters,
+                .level_locked = win->level_locked,
+                .mesh = win->mesh,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* sl = elem->slab()) {
+            slabs_to_copy.push_back(CopiedSlabSnapshot{
+                .polygon = sl->boundary_polygon,
+                .thickness_meters = sl->thickness_meters,
+                .material_id = sl->material_id,
+                .assembly_id = sl->assembly_id,
+                .elevation_offset = sl->elevation_offset_meters,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* r = elem->roof()) {
+            roofs_to_copy.push_back(CopiedRoofSnapshot{
+                .polygon = r->boundary_polygon,
+                .roof_type = r->roof_type,
+                .thickness_meters = r->thickness_meters,
+                .material_id = r->material_id,
+                .assembly_id = r->assembly_id,
+                .slope_degrees = r->slope_degrees,
+                .overhang_meters = r->overhang_meters,
+                .source_wall_ids = r->source_wall_ids,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* col = elem->column()) {
+            columns_to_copy.push_back(CopiedColumnSnapshot{
+                .position = col->position,
+                .width = col->width_meters,
+                .depth = col->depth_meters,
+                .height = col->height_meters,
+                .material_id = col->material_id,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* b = elem->beam()) {
+            beams_to_copy.push_back(CopiedBeamSnapshot{
+                .start = b->start,
+                .end = b->end,
+                .width = b->width_meters,
+                .height = b->height_meters,
+                .material_id = b->material_id,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* st = elem->stair()) {
+            stairs_to_copy.push_back(CopiedStairSnapshot{
+                .path_points = st->path_points,
+                .width = st->width_meters,
+                .total_rise = st->total_rise_meters,
+                .riser_count = st->riser_count,
+                .tread_count = st->tread_count,
+                .landing_depth = st->landing_depth_meters,
+                .layout_kind = st->layout_kind,
+                .railing_enabled = st->railing_enabled,
+                .material_id = st->material_id,
+                .assembly_id = st->assembly_id,
+                .metadata = elem->metadata(),
+            });
+        } else if (const auto* p = elem->proxy()) {
+            proxies_to_copy.push_back(CopiedProxySnapshot{
+                .name = std::string(elem->name()),
+                .position = p->position,
+                .width = p->width_meters,
+                .depth = p->depth_meters,
+                .height = p->height_meters,
+                .mesh = p->mesh,
+                .metadata = elem->metadata(),
+            });
+        }
+    }
+
+    // Automatically copy any unselected hosted openings on copied walls
+    for (const auto& elem : elements_) {
+        if (requested_opening_ids.contains(elem.id())) continue;
+        if (const auto* d = elem.door()) {
+            if (requested_wall_ids.contains(d->host_wall_id)) {
+                openings_to_copy.push_back(CopiedOpeningSnapshot{
+                    .source_id = elem.id(),
+                    .kind = OpeningKind::Door,
+                    .name = std::string(elem.name()),
+                    .host_wall_id = d->host_wall_id,
+                    .offset_meters = d->offset_meters,
+                    .width_meters = d->width_meters,
+                    .height_meters = d->height_meters,
+                    .sill_height_meters = 0.0,
+                    .level_offset_meters = d->level_offset_meters,
+                    .level_locked = d->level_locked,
+                    .mesh = d->mesh,
+                    .metadata = elem.metadata(),
+                });
+            }
+        } else if (const auto* win = elem.window()) {
+            if (requested_wall_ids.contains(win->host_wall_id)) {
+                openings_to_copy.push_back(CopiedOpeningSnapshot{
+                    .source_id = elem.id(),
+                    .kind = OpeningKind::Window,
+                    .name = std::string(elem.name()),
+                    .host_wall_id = win->host_wall_id,
+                    .offset_meters = win->offset_meters,
+                    .width_meters = win->width_meters,
+                    .height_meters = win->height_meters,
+                    .sill_height_meters = win->sill_height_meters,
+                    .level_offset_meters = win->level_offset_meters,
+                    .level_locked = win->level_locked,
+                    .mesh = win->mesh,
+                    .metadata = elem.metadata(),
+                });
+            }
+        }
+    }
+
+    const auto find_next_higher_level = [this](ElementId base_id) -> ElementId {
+        const auto* base_elem = find_ptr(base_id);
+        if (base_elem == nullptr || base_elem->level() == nullptr) return 0;
+        const auto base_elev = base_elem->level()->elevation_meters;
+        double best_elev = std::numeric_limits<double>::infinity();
+        ElementId best_id = 0;
+        for (const auto& elem : elements_) {
+            if (const auto* lvl = elem.level()) {
+                if (lvl->elevation_meters > base_elev + 1e-6 && lvl->elevation_meters < best_elev) {
+                    best_elev = lvl->elevation_meters;
+                    best_id = elem.id();
+                }
+            }
+        }
+        return best_id;
+    };
+
+    std::vector<ElementId> all_created_ids;
+
+    for (const auto target_level_id : target_level_ids) {
+        const auto target_top_level_id = find_next_higher_level(target_level_id);
+        std::map<ElementId, ElementId> old_wall_to_new_wall;
+
+        // Pass 1: Copy Walls
+        for (const auto& wall : walls_to_copy) {
+            ElementId new_wall_id = 0;
+            if (wall.arc.has_value()) {
+                new_wall_id = create_curved_wall(
+                    wall.name,
+                    wall.axis,
+                    *wall.arc,
+                    wall.thickness_meters,
+                    wall.height_meters,
+                    target_level_id,
+                    wall.assembly_id,
+                    wall.wall_type_id
+                );
+            } else {
+                new_wall_id = create_wall(
+                    wall.name,
+                    wall.axis,
+                    wall.thickness_meters,
+                    wall.height_meters,
+                    target_level_id,
+                    wall.assembly_id,
+                    wall.wall_type_id
+                );
+            }
+            if (auto* new_elem = find_ptr(new_wall_id)) {
+                new_elem->metadata() = wall.metadata;
+                if (auto* new_wall = new_elem->wall()) {
+                    new_wall->base_offset_meters = wall.base_offset_meters;
+                    new_wall->top_offset_meters = wall.top_offset_meters;
+                    new_wall->height_mode = wall.height_mode;
+                    new_wall->disallow_join_start = wall.disallow_join_start;
+                    new_wall->disallow_join_end = wall.disallow_join_end;
+                    if (wall.has_top_level && target_top_level_id != 0) {
+                        new_wall->top_level_id = target_top_level_id;
+                    }
+                }
+            }
+            old_wall_to_new_wall[wall.source_id] = new_wall_id;
+            all_created_ids.push_back(new_wall_id);
+        }
+
+        // Pass 2: Copy Doors & Windows
+        for (const auto& op : openings_to_copy) {
+            const auto it = old_wall_to_new_wall.find(op.host_wall_id);
+            if (it == old_wall_to_new_wall.end()) continue;
+
+            if (op.kind == OpeningKind::Door) {
+                const auto new_door_id = create_door(
+                    op.name,
+                    it->second,
+                    op.offset_meters,
+                    op.width_meters,
+                    op.height_meters
+                );
+                if (auto* new_elem = find_ptr(new_door_id)) {
+                    new_elem->metadata() = op.metadata;
+                    if (auto* new_door = new_elem->door()) {
+                        new_door->level_offset_meters = op.level_offset_meters;
+                        new_door->level_locked = op.level_locked;
+                        new_door->mesh = op.mesh;
+                    }
+                }
+                all_created_ids.push_back(new_door_id);
+            } else if (op.kind == OpeningKind::Window) {
+                const auto new_win_id = create_window(
+                    op.name,
+                    it->second,
+                    op.offset_meters,
+                    op.width_meters,
+                    op.height_meters,
+                    op.sill_height_meters
+                );
+                if (auto* new_elem = find_ptr(new_win_id)) {
+                    new_elem->metadata() = op.metadata;
+                    if (auto* new_win = new_elem->window()) {
+                        new_win->level_offset_meters = op.level_offset_meters;
+                        new_win->level_locked = op.level_locked;
+                        new_win->mesh = op.mesh;
+                    }
+                }
+                all_created_ids.push_back(new_win_id);
+            }
+        }
+
+        // Pass 3: Slabs, Roofs, Columns, Beams, Stairs, Proxies
+        for (const auto& sl : slabs_to_copy) {
+            const auto new_id = create_slab(
+                target_level_id,
+                sl.polygon,
+                sl.thickness_meters,
+                sl.material_id,
+                sl.assembly_id,
+                sl.elevation_offset
+            );
+            if (auto* new_elem = find_ptr(new_id)) {
+                new_elem->metadata() = sl.metadata;
+            }
+            all_created_ids.push_back(new_id);
+        }
+
+        for (const auto& rf : roofs_to_copy) {
+            std::vector<ElementId> mapped_sources;
+            for (const auto sid : rf.source_wall_ids) {
+                const auto it = old_wall_to_new_wall.find(sid);
+                if (it != old_wall_to_new_wall.end()) mapped_sources.push_back(it->second);
+            }
+            const auto new_id = create_roof(
+                target_level_id,
+                rf.polygon,
+                rf.roof_type,
+                rf.thickness_meters,
+                rf.material_id,
+                rf.assembly_id,
+                rf.slope_degrees,
+                rf.overhang_meters,
+                mapped_sources
+            );
+            if (auto* new_elem = find_ptr(new_id)) {
+                new_elem->metadata() = rf.metadata;
+            }
+            all_created_ids.push_back(new_id);
+        }
+
+        for (const auto& col : columns_to_copy) {
+            const auto new_id = create_column(
+                target_level_id,
+                col.position,
+                col.width,
+                col.depth,
+                col.height,
+                col.material_id
+            );
+            if (auto* new_elem = find_ptr(new_id)) {
+                new_elem->metadata() = col.metadata;
+            }
+            all_created_ids.push_back(new_id);
+        }
+
+        for (const auto& bm : beams_to_copy) {
+            const auto new_id = create_beam(
+                target_level_id,
+                bm.start,
+                bm.end,
+                bm.width,
+                bm.height,
+                bm.material_id
+            );
+            if (auto* new_elem = find_ptr(new_id)) {
+                new_elem->metadata() = bm.metadata;
+            }
+            all_created_ids.push_back(new_id);
+        }
+
+        for (const auto& st : stairs_to_copy) {
+            const auto new_id = create_stair_layout(
+                target_level_id,
+                target_top_level_id != 0 ? target_top_level_id : target_level_id,
+                st.path_points,
+                st.width,
+                st.total_rise,
+                st.riser_count,
+                st.tread_count,
+                st.landing_depth,
+                st.layout_kind,
+                st.railing_enabled,
+                st.material_id,
+                st.assembly_id
+            );
+            if (auto* new_elem = find_ptr(new_id)) {
+                new_elem->metadata() = st.metadata;
+            }
+            all_created_ids.push_back(new_id);
+        }
+
+        for (const auto& px : proxies_to_copy) {
+            const auto new_id = create_proxy(
+                px.name,
+                target_level_id,
+                px.position,
+                px.width,
+                px.depth,
+                px.height,
+                px.mesh
+            );
+            if (auto* new_elem = find_ptr(new_id)) {
+                new_elem->metadata() = px.metadata;
+            }
+            all_created_ids.push_back(new_id);
+        }
+    }
+
+    if (automatic_wall_join_enabled_) {
+        auto_join_walls();
+    }
+
+    return all_created_ids;
 }
 
 } // namespace tbe::core

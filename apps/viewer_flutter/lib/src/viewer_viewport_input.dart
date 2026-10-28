@@ -886,8 +886,8 @@ extension _ViewerViewportInput on _ViewerHomePageState {
       // endpoint. Keep the handles touchable, but make their hit area scale
       // with the wall so a body drag always translates the whole wall.
       final handleTolerance = math.min(
-        0.32,
-        math.max(0.12, wallLength * 0.22),
+        0.95,
+        math.max(0.40, wallLength * 0.35),
       );
       if (midpoint != null &&
           midpointDistance <= handleTolerance &&

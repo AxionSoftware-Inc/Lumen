@@ -30,11 +30,17 @@ extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
       _statusMessage = _editStatusMessage;
     });
     _viewportController.setSurfaceDraft(
-      RenderSceneSurfaceDraft(
-        kind: plan.valid ? 'room-valid' : 'room-invalid',
-        points: plan.previewPoints,
-        closed: true,
-      ),
+      plan.valid && plan.previewPoints.isNotEmpty
+          ? RenderSceneSurfaceDraft(
+              kind: 'room-valid',
+              points: plan.previewPoints,
+              closed: true,
+              label: plan.room?.metadata['name']?.toString() ??
+                  plan.room?.metadata['room_name']?.toString() ??
+                  'Room',
+              areaSquareMeters: area,
+            )
+          : null,
     );
   }
 

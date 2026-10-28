@@ -368,7 +368,7 @@ List<Map<String, Object?>> _detectPlanarRooms({
           final projX = segI.start.x + t * ab.x;
           final projY = segI.start.y + t * ab.y;
           final distSq = (p.x - projX) * (p.x - projX) + (p.y - projY) * (p.y - projY);
-          if (distSq <= 0.20 * 0.20) {
+          if (distSq <= 0.38 * 0.38) {
             segI.splitParams.add(t);
             final snapped = RenderScenePoint(x: projX, y: projY, z: p.z);
             if (isStart) {
@@ -408,7 +408,7 @@ List<Map<String, Object?>> _detectPlanarRooms({
       final v = vertices[k];
       final dx = v.x - x;
       final dy = v.y - y;
-      if (dx * dx + dy * dy <= 0.12 * 0.12) {
+      if (dx * dx + dy * dy <= 0.28 * 0.28) {
         return k;
       }
     }
@@ -505,7 +505,7 @@ List<Map<String, Object?>> _detectPlanarRooms({
             .map((edge) => edge.from.toPoint(z: baseZ))
             .toList(growable: false);
         final signedArea = _signedPolygonArea2d(rawPolygon);
-        if (signedArea > 0.20) {
+        if (signedArea > 0.10) {
           final simplified = _simplifyCollinearPoints(rawPolygon);
           if (simplified.length >= 3) {
             final area = signedArea;
@@ -518,7 +518,7 @@ List<Map<String, Object?>> _detectPlanarRooms({
                 .toSet()
                 .toList()
               ..sort();
-            if (boundaryWallIds.length >= 3) {
+            if (boundaryWallIds.isNotEmpty) {
               final indices = _triangulatePolygon2d(simplified);
               if (indices.isNotEmpty) {
                 var minX = double.infinity;

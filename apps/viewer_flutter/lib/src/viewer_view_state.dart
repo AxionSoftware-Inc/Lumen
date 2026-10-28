@@ -114,6 +114,66 @@ extension _ViewerViewState on _ViewerHomePageState {
     );
   }
 
+  Future<void> _flipWall(RenderSceneObject object) async {
+    final wallId = object.elementId;
+    if (wallId == null || object.kindKey != 'wall') return;
+    try {
+      final repository = _engineRepository;
+      if (_engineBackedMode && repository != null) {
+        final result = await _authoringCommands.flipWall(wallId: wallId);
+        await _applyEngineSceneResult(result, message: 'Wall orientation flipped.');
+      } else {
+        final start = RenderSceneEditor.wallStartPoint(object);
+        final end = RenderSceneEditor.wallEndPoint(object);
+        if (start != null && end != null && _scene != null) {
+          final nextScene = RenderSceneEditor.setWallAxis(
+            scene: _scene!,
+            wall: object,
+            start: end,
+            end: start,
+          );
+          await _applySceneChange(nextScene, message: 'Wall orientation flipped.');
+        }
+      }
+    } catch (e) {
+      _updateViewportState(() {
+        _editStatusMessage = 'Flip wall failed: $e';
+      });
+    }
+  }
+
+  Future<void> _toggleWallJoin(RenderSceneObject object) async {
+    final wallId = object.elementId;
+    if (wallId == null || object.kindKey != 'wall') return;
+    final disallowStart = object.metadata['disallow_join_start'] == 'true' ||
+        object.metadata['disallow_join_start'] == true;
+    final disallowEnd = object.metadata['disallow_join_end'] == 'true' ||
+        object.metadata['disallow_join_end'] == true;
+    final currentlyDisallowed = disallowStart || disallowEnd;
+    final newStartAllowed = currentlyDisallowed;
+    final newEndAllowed = currentlyDisallowed;
+    try {
+      final repository = _engineRepository;
+      if (_engineBackedMode && repository != null) {
+        final result = await _authoringCommands.setWallJoinAllowed(
+          wallId: wallId,
+          startAllowed: newStartAllowed,
+          endAllowed: newEndAllowed,
+        );
+        await _applyEngineSceneResult(
+          result,
+          message: newStartAllowed
+              ? 'Wall joins allowed (rejoined).'
+              : 'Wall joins disallowed (unjoined).',
+        );
+      }
+    } catch (e) {
+      _updateViewportState(() {
+        _editStatusMessage = 'Wall join toggle failed: $e';
+      });
+    }
+  }
+
   Future<void> _setActiveLevel(int? levelId) {
     if (!mounted || _workspaceBusy) return Future<void>.value();
     return _runViewNavigation(() => _setActiveLevelNow(levelId));

@@ -276,6 +276,80 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     _check(handle, _moveLevelElevation(handle, levelId, elevationMeters));
   }
 
+  List<int> copyElementsToLevels(
+    ffi.Pointer<ffi.Void> handle, {
+    required List<int> elementIds,
+    required List<int> targetLevelIds,
+  }) {
+    if (elementIds.isEmpty || targetLevelIds.isEmpty) return <int>[];
+    final elemBuf = calloc<ffi.Uint64>(elementIds.length);
+    for (var i = 0; i < elementIds.length; i++) {
+      elemBuf[i] = elementIds[i];
+    }
+    final targetBuf = calloc<ffi.Uint64>(targetLevelIds.length);
+    for (var i = 0; i < targetLevelIds.length; i++) {
+      targetBuf[i] = targetLevelIds[i];
+    }
+    final result = calloc<TbeElementIdListResult>();
+    try {
+      _check(
+        handle,
+        _copyElementsToLevels(
+          handle,
+          elemBuf,
+          elementIds.length,
+          targetBuf,
+          targetLevelIds.length,
+          result,
+        ),
+      );
+      return <int>[
+        for (var i = 0; i < result.ref.count; i++) result.ref.elementIds[i],
+      ];
+    } finally {
+      if (result.ref.elementIds != ffi.nullptr) {
+        _freeMemory(result.ref.elementIds.cast());
+      }
+      calloc.free(elemBuf);
+      calloc.free(targetBuf);
+      calloc.free(result);
+    }
+  }
+
+  List<int> copyLevelElements(
+    ffi.Pointer<ffi.Void> handle, {
+    required int sourceLevelId,
+    required List<int> targetLevelIds,
+  }) {
+    if (sourceLevelId == 0 || targetLevelIds.isEmpty) return <int>[];
+    final targetBuf = calloc<ffi.Uint64>(targetLevelIds.length);
+    for (var i = 0; i < targetLevelIds.length; i++) {
+      targetBuf[i] = targetLevelIds[i];
+    }
+    final result = calloc<TbeElementIdListResult>();
+    try {
+      _check(
+        handle,
+        _copyLevelElements(
+          handle,
+          sourceLevelId,
+          targetBuf,
+          targetLevelIds.length,
+          result,
+        ),
+      );
+      return <int>[
+        for (var i = 0; i < result.ref.count; i++) result.ref.elementIds[i],
+      ];
+    } finally {
+      if (result.ref.elementIds != ffi.nullptr) {
+        _freeMemory(result.ref.elementIds.cast());
+      }
+      calloc.free(targetBuf);
+      calloc.free(result);
+    }
+  }
+
   void setWallType(
     ffi.Pointer<ffi.Void> handle, {
     required int wallId,
@@ -467,6 +541,30 @@ extension _TbeViewerApiMethods on TbeViewerApi {
       calloc.free(start);
       calloc.free(end);
     }
+  }
+
+  void setWallJoinAllowed(
+    ffi.Pointer<ffi.Void> handle, {
+    required int wallId,
+    required bool startAllowed,
+    required bool endAllowed,
+  }) {
+    _check(
+      handle,
+      _setWallJoinAllowed(
+        handle,
+        wallId,
+        startAllowed ? 1 : 0,
+        endAllowed ? 1 : 0,
+      ),
+    );
+  }
+
+  void flipWall(
+    ffi.Pointer<ffi.Void> handle, {
+    required int wallId,
+  }) {
+    _check(handle, _flipWall(handle, wallId));
   }
 
   void setCurvedWallGeometry(

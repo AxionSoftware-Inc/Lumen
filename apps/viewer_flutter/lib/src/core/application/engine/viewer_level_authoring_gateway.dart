@@ -13,4 +13,14 @@ abstract interface class ViewerLevelAuthoringGateway {
     required int levelId,
     required double elevationMeters,
   });
+
+  Future<RenderSceneLoadResult> copyElementsToLevels({
+    required List<int> elementIds,
+    required List<int> targetLevelIds,
+  });
+
+  Future<RenderSceneLoadResult> copyLevelElements({
+    required int sourceLevelId,
+    required List<int> targetLevelIds,
+  });
 }

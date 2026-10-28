@@ -40,6 +40,24 @@ class AuthoringCommandService {
             defaultWallHeightMeters: defaultWallHeightMeters,
           );
 
+  Future<RenderSceneLoadResult> copyElementsToLevels({
+    required List<int> elementIds,
+    required List<int> targetLevelIds,
+  }) =>
+      _requirePorts().levels.copyElementsToLevels(
+            elementIds: elementIds,
+            targetLevelIds: targetLevelIds,
+          );
+
+  Future<RenderSceneLoadResult> copyLevelElements({
+    required int sourceLevelId,
+    required List<int> targetLevelIds,
+  }) =>
+      _requirePorts().levels.copyLevelElements(
+            sourceLevelId: sourceLevelId,
+            targetLevelIds: targetLevelIds,
+          );
+
   Future<RenderSceneLoadResult> setWallConstraints({
     required int wallId,
     required int baseLevelId,
@@ -116,6 +134,24 @@ class AuthoringCommandService {
             wallId: wallId,
             start: start,
             end: end,
+          );
+
+  Future<RenderSceneLoadResult> setWallJoinAllowed({
+    required int wallId,
+    required bool startAllowed,
+    required bool endAllowed,
+  }) =>
+      _requirePorts().walls.setWallJoinAllowed(
+            wallId: wallId,
+            startAllowed: startAllowed,
+            endAllowed: endAllowed,
+          );
+
+  Future<RenderSceneLoadResult> flipWall({
+    required int wallId,
+  }) =>
+      _requirePorts().walls.flipWall(
+            wallId: wallId,
           );
 
   Future<RenderSceneLoadResult> setCurvedWallGeometry({

@@ -50,6 +50,30 @@ final class TbeAuthoringMutationRepository {
     return _afterMutation();
   }
 
+  Future<RenderSceneLoadResult> copyElementsToLevels({
+    required List<int> elementIds,
+    required List<int> targetLevelIds,
+  }) async {
+    _api.copyElementsToLevels(
+      _requireHandle(),
+      elementIds: elementIds,
+      targetLevelIds: targetLevelIds,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> copyLevelElements({
+    required int sourceLevelId,
+    required List<int> targetLevelIds,
+  }) async {
+    _api.copyLevelElements(
+      _requireHandle(),
+      sourceLevelId: sourceLevelId,
+      targetLevelIds: targetLevelIds,
+    );
+    return _afterMutation();
+  }
+
   Future<RenderSceneLoadResult> moveElement({
     required int elementId,
     required double deltaX,
@@ -312,6 +336,30 @@ final class TbeAuthoringMutationRepository {
       startY: start.y,
       endX: end.x,
       endY: end.y,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> setWallJoinAllowed({
+    required int wallId,
+    required bool startAllowed,
+    required bool endAllowed,
+  }) async {
+    _api.setWallJoinAllowed(
+      _requireHandle(),
+      wallId: wallId,
+      startAllowed: startAllowed,
+      endAllowed: endAllowed,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> flipWall({
+    required int wallId,
+  }) async {
+    _api.flipWall(
+      _requireHandle(),
+      wallId: wallId,
     );
     return _afterMutation();
   }

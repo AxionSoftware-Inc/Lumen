@@ -8,6 +8,7 @@ class _LevelToolbarControl extends StatelessWidget {
     required this.activeLevelId,
     required this.onChanged,
     required this.onAddLevel,
+    this.onCopyLevel,
     required this.units,
   });
 
@@ -15,6 +16,7 @@ class _LevelToolbarControl extends StatelessWidget {
   final int? activeLevelId;
   final ValueChanged<int?> onChanged;
   final VoidCallback onAddLevel;
+  final VoidCallback? onCopyLevel;
   final ProjectUnitSettings units;
 
   @override
@@ -66,6 +68,15 @@ class _LevelToolbarControl extends StatelessWidget {
             icon: const Icon(Icons.add),
             visualDensity: VisualDensity.compact,
           ),
+          if (onCopyLevel != null) ...<Widget>[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Qavatni nusxalash (Copy level)',
+              onPressed: onCopyLevel,
+              icon: const Icon(Icons.copy_all_outlined, size: 18),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
         ],
       ),
     );
@@ -80,6 +91,8 @@ class _SelectedWallLevelToolbarControl extends StatelessWidget {
     required this.onAttachBaseToActive,
     required this.onAttachTopToNext,
     required this.onAdvanced,
+    this.onFlipWall,
+    this.onToggleJoin,
   });
 
   final RenderSceneObject wall;
@@ -88,6 +101,8 @@ class _SelectedWallLevelToolbarControl extends StatelessWidget {
   final VoidCallback onAttachBaseToActive;
   final VoidCallback onAttachTopToNext;
   final VoidCallback onAdvanced;
+  final VoidCallback? onFlipWall;
+  final VoidCallback? onToggleJoin;
 
   @override
   Widget build(BuildContext context) {
@@ -102,6 +117,11 @@ class _SelectedWallLevelToolbarControl extends StatelessWidget {
         ? 'No active'
         : (scene.levelById(activeLevelId)?.name ?? 'Level $activeLevelId');
 
+    final isUnjoined = wall.metadata['disallow_join_start'] == 'true' ||
+        wall.metadata['disallow_join_start'] == true ||
+        wall.metadata['disallow_join_end'] == 'true' ||
+        wall.metadata['disallow_join_end'] == true;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
@@ -114,7 +134,7 @@ class _SelectedWallLevelToolbarControl extends StatelessWidget {
         runSpacing: 6,
         children: <Widget>[
           Text(
-            'Wall levels',
+            'Wall',
             style: Theme.of(context).textTheme.labelLarge,
           ),
           Text('Base: $baseLabel'),
@@ -128,6 +148,21 @@ class _SelectedWallLevelToolbarControl extends StatelessWidget {
             label: const Text('Top -> next'),
             onPressed: onAttachTopToNext,
           ),
+          if (onFlipWall != null)
+            ActionChip(
+              avatar: const Icon(Icons.swap_horiz, size: 16),
+              label: const Text('Flip'),
+              onPressed: onFlipWall,
+            ),
+          if (onToggleJoin != null)
+            ActionChip(
+              avatar: Icon(
+                isUnjoined ? Icons.link : Icons.link_off,
+                size: 16,
+              ),
+              label: Text(isUnjoined ? 'Rejoin' : 'Unjoin'),
+              onPressed: onToggleJoin,
+            ),
           ActionChip(
             label: const Text('Advanced'),
             onPressed: onAdvanced,

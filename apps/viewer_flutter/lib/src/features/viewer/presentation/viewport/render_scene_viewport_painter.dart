@@ -9,6 +9,7 @@ import 'render_scene_level_overlay.dart';
 import 'render_scene_native_overlay_painter.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
+import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
@@ -26,6 +27,8 @@ class FallbackRenderScenePainter extends CustomPainter
         _FallbackSceneRenderMixin,
         _FallbackSceneOverlayMixin {
   FallbackRenderScenePainter({
+    this.controller,
+    super.repaint,
     required this.scene,
     required this.visibleKinds,
     required this.selectedElementIds,
@@ -38,8 +41,8 @@ class FallbackRenderScenePainter extends CustomPainter
     required this.orbitProjectionStyle,
     required this.displayStyle,
     this.viewportTheme = RenderSceneViewportTheme.light,
-    required this.camera,
-    required this.planCamera,
+    RenderSceneCameraState? camera,
+    RenderScenePlanCameraState? planCamera,
     required this.draftWallStart,
     required this.draftWallEnd,
     this.draftWallArc,
@@ -52,9 +55,14 @@ class FallbackRenderScenePainter extends CustomPainter
     this.showObjectLabels = true,
     this.showReferenceGrid = true,
     this.units = const ProjectUnitSettings.defaults(),
-  });
+  })  : _camera = camera,
+        _planCamera = planCamera;
 
   static const double padding = 48;
+
+  final RenderSceneViewportController? controller;
+  final RenderSceneCameraState? _camera;
+  final RenderScenePlanCameraState? _planCamera;
 
   @override
   final RenderScene scene;
@@ -79,8 +87,9 @@ class FallbackRenderScenePainter extends CustomPainter
   @override
   final RenderSceneViewportTheme viewportTheme;
   @override
-  final RenderSceneCameraState camera;
-  final RenderScenePlanCameraState planCamera;
+  RenderSceneCameraState get camera => controller?.camera ?? _camera!;
+  RenderScenePlanCameraState get planCamera =>
+      controller?.planCamera ?? _planCamera!;
   @override
   final RenderScenePoint? draftWallStart;
   @override
@@ -136,7 +145,7 @@ class FallbackRenderScenePainter extends CustomPainter
     }
     // Level datums in elevation/section and architectural plan guides (sections & elevation markers)
     // belong to drawing presentation, preserved on sheets and clean views.
-    if (projectionMode.isElevation || showReferenceGrid) {
+    if (projectionMode.isElevation) {
       _drawLevels(canvas, projection);
     }
     if (projectionMode == RenderSceneProjectionMode.topDown) {
@@ -161,10 +170,13 @@ class FallbackRenderScenePainter extends CustomPainter
     final depthRange = projectionMode.isElevation
         ? _projectedObjectDepthRange(filteredObjects, projection)
         : null;
+    final shouldCompute3dMeshPackets =
+        projectionMode != RenderSceneProjectionMode.topDown;
 
-    for (final object in filteredObjects) {
-      if (draftObjectMove?.object.elementId != null &&
-          draftObjectMove?.object.elementId == object.elementId) {
+    if (shouldCompute3dMeshPackets) {
+      for (final object in filteredObjects) {
+        if (draftObjectMove?.object.elementId != null &&
+            draftObjectMove?.object.elementId == object.elementId) {
         // The transient overlay owns the moving footprint. Keeping the old
         // mesh in this pass would make a drag look like a duplicate object.
         continue;
@@ -275,37 +287,39 @@ class FallbackRenderScenePainter extends CustomPainter
       );
     }
 
-    packets.sort((a, b) => b.depth.compareTo(a.depth));
+    final allTriangles = <_TriangleRender>[
+      for (final packet in packets) ...packet.triangles,
+    ]..sort((a, b) => b.depth.compareTo(a.depth));
 
-    for (final packet in packets) {
-      for (final triangle in packet.triangles) {
-        final path = Path()
-          ..moveTo(triangle.a.dx, triangle.a.dy)
-          ..lineTo(triangle.b.dx, triangle.b.dy)
-          ..lineTo(triangle.c.dx, triangle.c.dy)
-          ..close();
+    for (final triangle in allTriangles) {
+      final path = Path()
+        ..moveTo(triangle.a.dx, triangle.a.dy)
+        ..lineTo(triangle.b.dx, triangle.b.dy)
+        ..lineTo(triangle.c.dx, triangle.c.dy)
+        ..close();
 
-        if (displayStyle != RenderSceneDisplayStyle.wireframe) {
-          canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.fill
-              ..color = triangle.fillColor,
-          );
-        }
-
-        if (displayStyle == RenderSceneDisplayStyle.wireframe) {
-          canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = triangle.strokeWidth
-              ..color = triangle.strokeColor,
-          );
-        }
+      if (displayStyle != RenderSceneDisplayStyle.wireframe) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.fill
+            ..color = triangle.fillColor,
+        );
       }
 
-      if (displayStyle == RenderSceneDisplayStyle.solid) {
+      if (displayStyle == RenderSceneDisplayStyle.wireframe) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = triangle.strokeWidth
+            ..color = triangle.strokeColor,
+        );
+      }
+    }
+
+    if (displayStyle == RenderSceneDisplayStyle.solid) {
+      for (final packet in packets) {
         for (final segment in packet.outlines) {
           canvas.drawLine(
             segment.a,
@@ -318,6 +332,7 @@ class FallbackRenderScenePainter extends CustomPainter
         }
       }
     }
+  }
 
     if (projectionMode == RenderSceneProjectionMode.topDown) {
       // Plan paint order is explicit: horizontal surfaces first, then the
@@ -332,14 +347,13 @@ class FallbackRenderScenePainter extends CustomPainter
       _drawPlanOpeningSymbols(canvas, projection, filteredObjects);
       _drawPlanFamilySymbols(canvas, projection, filteredObjects);
       _drawPlanRoomTags(canvas, projection, filteredObjects);
-    } else {
-      _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
     }
 
     if (projectionMode.isElevation) {
       _drawSectionLayerSeparators(canvas, projection, filteredObjects);
     }
-    if (displayStyle == RenderSceneDisplayStyle.solid) {
+    if (projectionMode == RenderSceneProjectionMode.topDown &&
+        displayStyle == RenderSceneDisplayStyle.solid) {
       _drawRoofSlopeLines(canvas, projection, filteredObjects);
     }
 
@@ -707,25 +721,13 @@ class _LayerProfileEntry {
 class _PlanWallFootprint {
   const _PlanWallFootprint({
     required this.path,
-    required this.start,
-    required this.end,
-    required this.axis,
-    required this.length,
-    required this.thickness,
-    required this.curved,
-    required this.profile,
+    required this.geometry,
     required this.selected,
     required this.highlighted,
   });
 
   final Path path;
-  final RenderScenePoint start;
-  final RenderScenePoint end;
-  final RenderScenePoint axis;
-  final double length;
-  final double thickness;
-  final bool curved;
-  final List<_LayerProfileEntry> profile;
+  final _CachedWallPlanGeometry geometry;
   final bool selected;
   final bool highlighted;
 }

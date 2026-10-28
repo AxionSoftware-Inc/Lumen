@@ -9,4 +9,5 @@ cmake-build-*/
 *.swp
 *.swo
 .tmp_*
+**/xcshareddata/
 

@@ -60,6 +60,9 @@ class PropertyEditor extends StatelessWidget {
     required this.onViewRangeChanged,
     required this.showPlanViewRange,
     required this.activePlanLevel,
+    this.onCopy,
+    this.onSelectKind,
+    this.onOpenSelectCategory,
   });
 
   final RenderScene scene;
@@ -69,6 +72,9 @@ class PropertyEditor extends StatelessWidget {
   final FamilyAssetRepository familyAssets;
   final ApplyInspectorResult onApplied;
   final VoidCallback onClearSelection;
+  final VoidCallback? onCopy;
+  final ValueChanged<String>? onSelectKind;
+  final VoidCallback? onOpenSelectCategory;
   final ProjectUnitSettings units;
   final double viewRangeMeters;
   final Future<void> Function(double value) onViewRangeChanged;
@@ -90,17 +96,30 @@ class PropertyEditor extends StatelessWidget {
           icon: Icons.select_all,
           children: <Widget>[
             Text('${target.objects.length} object(s) selected.'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: onClearSelection,
-                icon: const Icon(Icons.clear, size: 18),
-                label: const Text('Clear selection'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+            const SizedBox(height: 6),
+            Row(
+              children: <Widget>[
+                if (onCopy != null)
+                  FilledButton.tonalIcon(
+                    onPressed: onCopy,
+                    icon: const Icon(Icons.copy_outlined, size: 16),
+                    label: const Text('Nusxalash (Copy)'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: onClearSelection,
+                  icon: const Icon(Icons.clear, size: 18),
+                  label: const Text('Clear'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -115,6 +134,43 @@ class PropertyEditor extends StatelessWidget {
           key: ValueKey<String>('object-${target.object!.elementId}'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
+                children: <Widget>[
+                  if (onCopy != null)
+                    ActionChip(
+                      avatar: const Icon(Icons.copy_outlined, size: 14),
+                      label: const Text('Nusxalash', style: TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onCopy,
+                    ),
+                  if (onSelectKind != null && target.object!.kind.isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    ActionChip(
+                      avatar: const Icon(Icons.checklist, size: 14),
+                      label: Text(
+                        'Barcha ${target.object!.kind}lar',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onSelectKind!(target.object!.kind),
+                    ),
+                  ],
+                  if (onOpenSelectCategory != null) ...[
+                    const SizedBox(width: 4),
+                    ActionChip(
+                      avatar: const Icon(Icons.category_outlined, size: 14),
+                      label: const Text('Kategoriya...', style: TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onOpenSelectCategory,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
             _ObjectInspectorRouter(
               object: target.object!,
               scene: scene,

@@ -18,12 +18,49 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+        SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
+            _UndoWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+            _UndoWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.keyZ, meta: true, shift: true):
+            _RedoWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.keyY, meta: true):
+            _RedoWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.keyY, control: true):
+            _RedoWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.delete):
+            _DeleteSelectionWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.backspace):
+            _DeleteSelectionWorkspaceIntent(),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
           DismissIntent: CallbackAction<DismissIntent>(
             onInvoke: (DismissIntent intent) {
               _handleEscapePressed();
+              return null;
+            },
+          ),
+          _UndoWorkspaceIntent: CallbackAction<_UndoWorkspaceIntent>(
+            onInvoke: (_UndoWorkspaceIntent intent) {
+              if (_canUndo) {
+                unawaited(_undoProject());
+              }
+              return null;
+            },
+          ),
+          _RedoWorkspaceIntent: CallbackAction<_RedoWorkspaceIntent>(
+            onInvoke: (_RedoWorkspaceIntent intent) {
+              if (_canRedo) {
+                unawaited(_redoProject());
+              }
+              return null;
+            },
+          ),
+          _DeleteSelectionWorkspaceIntent:
+              CallbackAction<_DeleteSelectionWorkspaceIntent>(
+            onInvoke: (_DeleteSelectionWorkspaceIntent intent) {
+              unawaited(_deleteSelectedObject());
               return null;
             },
           ),
@@ -275,6 +312,49 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                         : 'Delete',
                   ),
                 ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: scene == null ||
+                          _workspaceBusy ||
+                          _viewportController.selectedElementIds.isEmpty
+                      ? null
+                      : _copySelectedElements,
+                  icon: const Icon(Icons.copy_outlined, size: 18),
+                  label: Text(
+                    _viewportController.selectedElementIds.length > 1
+                        ? 'Copy (${_viewportController.selectedElementIds.length})'
+                        : 'Copy',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ListenableBuilder(
+                  listenable: _clipboard,
+                  builder: (context, _) {
+                    final hasData = _clipboard.hasData;
+                    return FilledButton.tonalIcon(
+                      onPressed: scene == null ||
+                              _workspaceBusy ||
+                              !hasData ||
+                              scene.levels.length <= 1
+                          ? null
+                          : _pasteToSelectedLevels,
+                      icon: const Icon(Icons.content_paste_go_rounded, size: 18),
+                      label: Text(
+                        hasData
+                            ? 'Paste (${_clipboard.data!.totalCount})'
+                            : 'Paste',
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: scene == null || _workspaceBusy
+                      ? null
+                      : _showSelectByCategoryDialog,
+                  icon: const Icon(Icons.category_outlined, size: 18),
+                  label: const Text('Select Category'),
+                ),
                 if (scene != null) ...<Widget>[
                   const SizedBox(width: 10),
                   _LevelToolbarControl(
@@ -283,6 +363,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                     units: _projectUnitSettings,
                     onChanged: (levelId) => _setActiveLevel(levelId),
                     onAddLevel: _showCreateLevelDialog,
+                    onCopyLevel: _copyActiveLevel,
                   ),
                 ],
                 const SizedBox(width: 8),
@@ -456,6 +537,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                     onAdvanced: () => _showWallLevelConstraintsDialog(
                       selectedWall,
                     ),
+                    onFlipWall: () => _flipWall(selectedWall),
+                    onToggleJoin: () => _toggleWallJoin(selectedWall),
                   ),
                 ],
               ],
@@ -536,8 +619,9 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
   }
 
   Future<void> _openProjectSection(RenderSceneSection section) async {
-    if (_engineRepository == null || !_engineBackedMode || !mounted) {
-      throw StateError('Section view requires an active engine project.');
+    final currentScene = _scene;
+    if (!mounted || currentScene == null) {
+      throw StateError('Section view requires an active project scene.');
     }
     _updateViewportState(() {
       _isBusy = true;
@@ -545,7 +629,13 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       _loadError = null;
     });
     try {
-      final result = await _sceneViews.setFullSceneRenderScope(true);
+      final result = _engineBackedMode && _engineRepository != null
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : RenderSceneLoadResult(
+              scene: currentScene,
+              warnings: const <String>[],
+              errors: const <String>[],
+            );
       await _activateSectionView(section, result);
     } catch (error) {
       if (!mounted) return;
@@ -970,6 +1060,9 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                           onApplied: (result, message) =>
                               _applyEngineSceneResult(result, message: message),
                           onClearSelection: _clearSelection,
+                          onCopy: _copySelectedElements,
+                          onSelectKind: (kind) => _selectElementsByKind(kind),
+                          onOpenSelectCategory: _showSelectByCategoryDialog,
                         ),
                     ],
                   ),
@@ -1004,3 +1097,15 @@ IconData _toolbarIcon(String label) => switch (label) {
       'Stair' => Icons.stairs_outlined,
       _ => Icons.tune_outlined,
     };
+
+class _UndoWorkspaceIntent extends Intent {
+  const _UndoWorkspaceIntent();
+}
+
+class _RedoWorkspaceIntent extends Intent {
+  const _RedoWorkspaceIntent();
+}
+
+class _DeleteSelectionWorkspaceIntent extends Intent {
+  const _DeleteSelectionWorkspaceIntent();
+}

@@ -1564,6 +1564,165 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       if (mounted) _updateViewportState(() => _isBusy = false);
     }
   }
+
+  Future<void> _copySelectedElements() async {
+    final scene = _scene;
+    if (scene == null) return;
+    final selectedIds = _viewportController.selectedElementIds
+        .map((id) => int.tryParse(id))
+        .whereType<int>()
+        .toList();
+    if (selectedIds.isEmpty) return;
+
+    _clipboard.copySelection(
+      elementIds: selectedIds,
+      scene: scene,
+      activeLevelId: _activeLevelId,
+    );
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Nusxalandi: ${_clipboard.data?.summaryUz}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyActiveLevel() async {
+    final scene = _scene;
+    final levelId = _activeLevelId;
+    if (scene == null || levelId == null) return;
+
+    _clipboard.copyEntireLevel(levelId: levelId, scene: scene);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Qavat nusxalandi: ${_clipboard.data?.summaryUz}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _pasteToSelectedLevels() async {
+    final scene = _scene;
+    final clipData = _clipboard.data;
+    if (scene == null || clipData == null || !clipData.hasData || scene.levels.isEmpty) {
+      return;
+    }
+
+    final targetLevels = await PasteToLevelsDialog.show(
+      context: context,
+      clipboardData: clipData,
+      levels: scene.levels,
+      units: _projectUnitSettings,
+    );
+
+    if (targetLevels == null || targetLevels.isEmpty) return;
+
+    _updateViewportState(() => _isBusy = true);
+    try {
+      final RenderSceneLoadResult result;
+      if (clipData.isEntireLevel && clipData.sourceLevelId != null) {
+        result = await _authoringCommands.copyLevelElements(
+          sourceLevelId: clipData.sourceLevelId!,
+          targetLevelIds: targetLevels,
+        );
+      } else {
+        result = await _authoringCommands.copyElementsToLevels(
+          elementIds: clipData.elementIds,
+          targetLevelIds: targetLevels,
+        );
+      }
+
+      await _applyEngineSceneResult(
+        result,
+        message: '${targetLevels.length} ta qavatga muvaffaqiyatli nusxalandi.',
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${targetLevels.length} ta qavatga nusxalash yakunlandi.',
+            ),
+            backgroundColor: Colors.green.shade800,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      _updateViewportState(() {
+        _loadError = error.toString();
+        _statusMessage = 'Qavatlarga nusxalashda xatolik yuz berdi.';
+      });
+    } finally {
+      if (mounted) _updateViewportState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _showSelectByCategoryDialog() async {
+    final scene = _scene;
+    if (scene == null) return;
+
+    final selectedIds = await SelectByCategoryDialog.show(
+      context: context,
+      scene: scene,
+      activeLevelId: _activeLevelId,
+      currentSelectedIds: _viewportController.selectedElementIds,
+    );
+
+    if (selectedIds != null) {
+      await _viewportController.selectElements(selectedIds);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${selectedIds.length} ta element belgilandi.'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _selectElementsByKind(String kind) async {
+    final scene = _scene;
+    if (scene == null) return;
+    final matching = <String>{};
+    for (final obj in scene.objects) {
+      if (obj.selectable &&
+          obj.elementId != null &&
+          obj.kind.toLowerCase() == kind.toLowerCase()) {
+        if (_activeLevelId == null || obj.levelId == _activeLevelId) {
+          matching.add(obj.elementId.toString());
+        }
+      }
+    }
+    if (matching.isEmpty) {
+      for (final obj in scene.objects) {
+        if (obj.selectable &&
+            obj.elementId != null &&
+            obj.kind.toLowerCase() == kind.toLowerCase()) {
+          matching.add(obj.elementId.toString());
+        }
+      }
+    }
+    if (matching.isNotEmpty) {
+      await _viewportController.selectElements(matching);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${matching.length} ta $kind belgilandi.'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
 }
 
 double _shortestOrbitAngleDelta(double from, double to) {
