@@ -863,7 +863,7 @@ internal class RenderSceneFilamentHostView(
       })
       scene = filamentEngine.createScene()
       filamentView = filamentEngine.createView()
-      filamentView?.isFrustumCullingEnabled = true
+      filamentView?.isFrustumCullingEnabled = false
       // Windows use an opaque shaded material; include them in GPU picks so
       // tapping the panel selects the window rather than the wall behind it.
       // Transparency here caused the window faces to fight the wall/opening
@@ -5747,9 +5747,9 @@ internal class RenderSceneFilamentHostView(
       val isHorizontalWallBoundary = edge.junction
       val radius = if (isHorizontalWallBoundary) junctionRadius else normalRadius
       val junctionOffset = when {
-        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.002
-        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.002
-        isHorizontalWallBoundary -> -0.002
+        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.006
+        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.006
+        isHorizontalWallBoundary -> -0.006
         else -> 0.0
       }
       val isHorizontalJunction = isHorizontalWallBoundary &&
@@ -5836,7 +5836,7 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {
-    val offset = 0.002
+    val offset = 0.006
     val candidates = listOf(
       kotlin.math.abs(point.x - bounds.min.x) to ScenePoint(-offset, 0.0, 0.0),
       kotlin.math.abs(point.x - bounds.max.x) to ScenePoint(offset, 0.0, 0.0),

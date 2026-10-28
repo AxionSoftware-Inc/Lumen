@@ -22,20 +22,20 @@ internal data class GeometryData(
 
 internal object RenderSceneEdgeGeometry {
   // 3D architectural edges are geometry, not screen-space strokes. Keep the
-  // ribbon narrow and its face lift microscopic (2 mm) so close zoom preserves
-  // exact corner intersection without floating lines or gaping miter seams.
-  private const val ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS = 0.002
+  // ribbon narrow and its face lift stable (6-8 mm) so close zoom preserves
+  // exact corner intersection while far zoom avoids depth buffer fighting.
+  private const val ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS = 0.003
   // Floors/slabs and columns are compact solids.
-  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.0025
-  private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.002
-  private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.002
-  private const val CURVED_WALL_EDGE_LIFT_METERS = 0.0025
-  private const val FLOOR_EDGE_LIFT_METERS = 0.002
-  private const val COLUMN_EDGE_LIFT_METERS = 0.002
+  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.003
+  private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.003
+  private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.006
+  private const val CURVED_WALL_EDGE_LIFT_METERS = 0.008
+  private const val FLOOR_EDGE_LIFT_METERS = 0.006
+  private const val COLUMN_EDGE_LIFT_METERS = 0.006
   private const val MIN_STABLE_HALF_WIDTH_PIXELS = 0.56
-  // Keep ribbons at physical world dimensions (2mm - 2.5mm) so zooming never
-  // inflates them into giant black slabs or causes corner tearing.
-  private const val MAX_ADAPTIVE_RADIUS_SCALE = 1.0
+  // Keep ribbons at physical dimensions up close while allowing adaptive growth
+  // at model-fit scale so distant lines never become sub-pixel and shimmer.
+  private const val MAX_ADAPTIVE_RADIUS_SCALE = 32.0
 
   /**
    * Keeps a world-space ribbon above a reliable mobile raster sample at
@@ -248,8 +248,8 @@ internal object RenderSceneEdgeGeometry {
     }
     val offset = offsetMeters ?: when {
       projectionMode == "topDown" -> 0.002
-      projectionMode == "isometric" -> 0.003
-      else -> 0.002
+      projectionMode == "isometric" -> 0.006
+      else -> 0.004
     }
     return ScenePoint(
       normalX / length * offset,
@@ -472,12 +472,12 @@ internal object RenderSceneEdgeGeometry {
       val averageY = (sourceFirst.y + sourceSecond.y) * 0.5
       val isHorizontalWallBoundary = edge.junction
       val junctionOffset = if (isHorizontalWallBoundary && !isFloorPlan) {
-        -0.002
+        -0.006
       } else {
         when {
-          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.002
-          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.002
-          isHorizontalWallBoundary -> -0.002
+          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.006
+          isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.006
+          isHorizontalWallBoundary -> -0.006
           else -> 0.0
         }
       }
@@ -684,7 +684,7 @@ internal object RenderSceneEdgeGeometry {
   }
 
   private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {
-    val offset = 0.002
+    val offset = 0.006
     val candidates = listOf(
       kotlin.math.abs(point.x - bounds.min.x) to ScenePoint(-offset, 0.0, 0.0),
       kotlin.math.abs(point.x - bounds.max.x) to ScenePoint(offset, 0.0, 0.0),
