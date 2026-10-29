@@ -1597,7 +1597,12 @@ RenderSceneMeshDTO make_flat_polygon_mesh(const std::vector<tbe::core::Point2>& 
     return dto;
 }
 
-RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe::core::HostedOpening& opening, double z_offset = 0.0) {
+RenderSceneMeshDTO make_opening_mesh(
+    const tbe::core::WallData& wall,
+    const tbe::core::HostedOpening& opening,
+    double z_offset = 0.0,
+    std::vector<RenderSceneFeatureEdgeDTO>* out_edges = nullptr
+) {
     RenderSceneMeshDTO dto;
     const auto& axis = wall.axis;
     const auto dx = axis.end.x - axis.start.x;
@@ -1640,6 +1645,35 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
     // that wall base's world elevation, so both are required here.
     const auto bottom = opening.vertical_offset_meters + sill + z_offset;
     const auto top = opening.vertical_offset_meters + sill + height + z_offset;
+
+    auto pt = [&](double u, double n, double z) -> Vec3 {
+        return Vec3{
+            .x = center_x + (ux * u) + (nx * n),
+            .y = center_y + (uy * u) + (ny * n),
+            .z = z,
+        };
+    };
+
+    auto add_edge = [&](Vec3 start, Vec3 end) {
+        if (!out_edges) return;
+        out_edges->push_back(RenderSceneFeatureEdgeDTO{
+            .start = start,
+            .end = end,
+            .role = RenderSceneFeatureEdgeRole::OpeningContour,
+        });
+    };
+
+    auto add_rect = [&](double u_min, double u_max, double n, double z_min, double z_max) {
+        if (!out_edges || u_min >= u_max || z_min >= z_max) return;
+        const auto p0 = pt(u_min, n, z_min);
+        const auto p1 = pt(u_max, n, z_min);
+        const auto p2 = pt(u_max, n, z_max);
+        const auto p3 = pt(u_min, n, z_max);
+        add_edge(p0, p1);
+        add_edge(p1, p2);
+        add_edge(p2, p3);
+        add_edge(p3, p0);
+    };
 
     auto append_box = [&](double u_min, double u_max, double n_min, double n_max, double z_min, double z_max) {
         if (u_min >= u_max || n_min >= n_max || z_min >= z_max) return;
@@ -1685,6 +1719,10 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
         append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, top - frame_w, top);
         append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, bottom, bottom + frame_w);
 
+        // Feature edges: Outer frame perimeter (exterior & interior)
+        add_rect(-half_width, half_width, -half_fd, bottom, top);
+        add_rect(-half_width, half_width, half_fd, bottom, top);
+
         // 2. Exterior Drip Sill / Otliv (-n side)
         // Protrudes outwards beyond exterior wall face with a slight overhang
         const auto ext_overhang = 0.025;
@@ -1699,6 +1737,12 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
             bottom,
             bottom + ext_sill_h
         );
+
+        // Feature edges: Exterior Drip Sill
+        add_edge(pt(-half_width - ext_overhang, ext_n_outer, bottom + ext_sill_h), pt(half_width + ext_overhang, ext_n_outer, bottom + ext_sill_h));
+        add_edge(pt(-half_width - ext_overhang, ext_n_outer, bottom), pt(half_width + ext_overhang, ext_n_outer, bottom));
+        add_edge(pt(-half_width - ext_overhang, ext_n_inner, bottom + ext_sill_h), pt(-half_width - ext_overhang, ext_n_outer, bottom + ext_sill_h));
+        add_edge(pt(half_width + ext_overhang, ext_n_inner, bottom + ext_sill_h), pt(half_width + ext_overhang, ext_n_outer, bottom + ext_sill_h));
 
         // 3. Interior Window Sill Board / Podokonnik (+n side)
         // Elegant interior sill board, extending 35mm past jambs and 45mm into room
@@ -1715,6 +1759,12 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
             bottom + int_sill_h
         );
 
+        // Feature edges: Interior Sill Board (Podokonnik)
+        add_edge(pt(-half_width - int_overhang, int_n_outer, bottom + int_sill_h), pt(half_width + int_overhang, int_n_outer, bottom + int_sill_h));
+        add_edge(pt(-half_width - int_overhang, int_n_outer, bottom), pt(half_width + int_overhang, int_n_outer, bottom));
+        add_edge(pt(-half_width - int_overhang, int_n_inner, bottom + int_sill_h), pt(-half_width - int_overhang, int_n_outer, bottom + int_sill_h));
+        add_edge(pt(half_width + int_overhang, int_n_inner, bottom + int_sill_h), pt(half_width + int_overhang, int_n_outer, bottom + int_sill_h));
+
         // Inner clear daylight opening
         const auto inner_u_min = -half_width + frame_w;
         const auto inner_u_max = half_width - frame_w;
@@ -1722,6 +1772,10 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
         const auto inner_z_max = top - frame_w;
         const auto inner_w = inner_u_max - inner_u_min;
         const auto inner_h = inner_z_max - inner_z_min;
+
+        // Daylight perimeter lines
+        add_rect(inner_u_min, inner_u_max, -half_fd, inner_z_min, inner_z_max);
+        add_rect(inner_u_min, inner_u_max, half_fd, inner_z_min, inner_z_max);
 
         const auto glass_t = 0.014;
         const auto half_gt = glass_t / 2.0;
@@ -1737,6 +1791,7 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
             const auto sh = sz_max - sz_min;
             if (sw <= 0.08 || sh <= 0.08) {
                 append_box(su_min, su_max, -half_gt, half_gt, sz_min, sz_max);
+                add_rect(su_min, su_max, half_fd, sz_min, sz_max);
                 return;
             }
 
@@ -1752,6 +1807,10 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
             append_box(su_min + sash_prof_w, su_max - sash_prof_w, sn_min, sn_max, sz_max - sash_prof_w, sz_max);
             append_box(su_min + sash_prof_w, su_max - sash_prof_w, sn_min, sn_max, sz_min, sz_min + sash_prof_w);
 
+            // Feature edges: Sash frame outer perimeter
+            add_rect(su_min, su_max, sn_max, sz_min, sz_max);
+            add_rect(su_min, su_max, sn_min, sz_min, sz_max);
+
             // Glazing bead & double-glazed glass unit
             const auto g_u_min = su_min + sash_prof_w;
             const auto g_u_max = su_max - sash_prof_w;
@@ -1760,6 +1819,10 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
             if (g_u_max > g_u_min && g_z_max > g_z_min) {
                 // Double-glazed glass unit
                 append_box(g_u_min, g_u_max, -half_gt, half_gt, g_z_min, g_z_max);
+
+                // Feature edges: Glass perimeter / Daylight edge
+                add_rect(g_u_min, g_u_max, sn_max, g_z_min, g_z_max);
+                add_rect(g_u_min, g_u_max, sn_min, g_z_min, g_z_max);
 
                 // Subtle glazing bead (shtapik) profile around the pane
                 const auto bead_w = 0.008;
@@ -1780,10 +1843,14 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
 
                 // Handle rosette / base plate (interior +n face)
                 append_box(u_h - 0.013, u_h + 0.013, sn_max, sn_max + 0.009, z_h - 0.035, z_h + 0.035);
+                add_rect(u_h - 0.013, u_h + 0.013, sn_max + 0.009, z_h - 0.035, z_h + 0.035);
+
                 // Handle neck / stem
                 append_box(u_h - 0.007, u_h + 0.007, sn_max + 0.009, sn_max + 0.026, z_h - 0.008, z_h + 0.008);
+
                 // Ergonomic downward lever handle
                 append_box(u_h - 0.008, u_h + 0.008, sn_max + 0.022, sn_max + 0.033, z_h - 0.080, z_h + 0.008);
+                add_edge(pt(u_h, sn_max + 0.033, z_h), pt(u_h, sn_max + 0.033, z_h - 0.075));
             }
         };
 
@@ -1801,6 +1868,16 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
             append_box(u1, u2, -half_fd, half_fd, inner_z_min, inner_z_max);
             append_box(u3, u4, -half_fd, half_fd, inner_z_min, inner_z_max);
 
+            // Mullion feature edges
+            add_edge(pt(u1, half_fd, inner_z_min), pt(u1, half_fd, inner_z_max));
+            add_edge(pt(u2, half_fd, inner_z_min), pt(u2, half_fd, inner_z_max));
+            add_edge(pt(u3, half_fd, inner_z_min), pt(u3, half_fd, inner_z_max));
+            add_edge(pt(u4, half_fd, inner_z_min), pt(u4, half_fd, inner_z_max));
+            add_edge(pt(u1, -half_fd, inner_z_min), pt(u1, -half_fd, inner_z_max));
+            add_edge(pt(u2, -half_fd, inner_z_min), pt(u2, -half_fd, inner_z_max));
+            add_edge(pt(u3, -half_fd, inner_z_min), pt(u3, -half_fd, inner_z_max));
+            add_edge(pt(u4, -half_fd, inner_z_min), pt(u4, -half_fd, inner_z_max));
+
             // Left bay (Fixed sash)
             append_sash(inner_u_min, u1, inner_z_min, inner_z_max, false, false);
             // Center bay (Operable sash with handle)
@@ -1814,6 +1891,12 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
 
             // Central vertical mullion (impost)
             append_box(-half_mw, half_mw, -half_fd, half_fd, inner_z_min, inner_z_max);
+
+            // Mullion feature edges
+            add_edge(pt(-half_mw, half_fd, inner_z_min), pt(-half_mw, half_fd, inner_z_max));
+            add_edge(pt(half_mw, half_fd, inner_z_min), pt(half_mw, half_fd, inner_z_max));
+            add_edge(pt(-half_mw, -half_fd, inner_z_min), pt(-half_mw, -half_fd, inner_z_max));
+            add_edge(pt(half_mw, -half_fd, inner_z_min), pt(half_mw, -half_fd, inner_z_max));
 
             // Left bay (Fixed sash)
             append_sash(inner_u_min, -half_mw, inner_z_min, inner_z_max, false, false);
@@ -1834,6 +1917,22 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
         append_box(half_width - frame_w, half_width, -half_fd, half_fd, bottom, top);
         append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, top - frame_w, top);
 
+        // Feature edges: Door frame outer perimeter (front and back)
+        add_edge(pt(-half_width, half_fd, bottom), pt(-half_width, half_fd, top));
+        add_edge(pt(half_width, half_fd, bottom), pt(half_width, half_fd, top));
+        add_edge(pt(-half_width, half_fd, top), pt(half_width, half_fd, top));
+        add_edge(pt(-half_width, -half_fd, bottom), pt(-half_width, -half_fd, top));
+        add_edge(pt(half_width, -half_fd, bottom), pt(half_width, -half_fd, top));
+        add_edge(pt(-half_width, -half_fd, top), pt(half_width, -half_fd, top));
+
+        // Feature edges: Door frame inner jambs
+        add_edge(pt(-half_width + frame_w, half_fd, bottom), pt(-half_width + frame_w, half_fd, top - frame_w));
+        add_edge(pt(half_width - frame_w, half_fd, bottom), pt(half_width - frame_w, half_fd, top - frame_w));
+        add_edge(pt(-half_width + frame_w, half_fd, top - frame_w), pt(half_width - frame_w, half_fd, top - frame_w));
+        add_edge(pt(-half_width + frame_w, -half_fd, bottom), pt(-half_width + frame_w, -half_fd, top - frame_w));
+        add_edge(pt(half_width - frame_w, -half_fd, bottom), pt(half_width - frame_w, -half_fd, top - frame_w));
+        add_edge(pt(-half_width + frame_w, -half_fd, top - frame_w), pt(half_width - frame_w, -half_fd, top - frame_w));
+
         // Low threshold along the floor
         const auto threshold_h = 0.015;
         append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, bottom, bottom + threshold_h);
@@ -1848,6 +1947,10 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
         const auto half_lt = leaf_t / 2.0;
         append_box(leaf_u_min, leaf_u_max, -half_lt, half_lt, leaf_z_min, leaf_z_max);
 
+        // Feature edges: Door leaf perimeter (front & back)
+        add_rect(leaf_u_min, leaf_u_max, half_lt, leaf_z_min, leaf_z_max);
+        add_rect(leaf_u_min, leaf_u_max, -half_lt, leaf_z_min, leaf_z_max);
+
         // Architectural door panel reliefs (embossed upper and lower panels)
         const auto leaf_w = leaf_u_max - leaf_u_min;
         if (leaf_w > 0.35 && height >= 1.6) {
@@ -1858,8 +1961,13 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
 
             // Lower panel (front and back slight relief)
             append_box(pu_min, pu_max, -half_lt - 0.004, half_lt + 0.004, leaf_z_min + 0.10, mid_z - 0.06);
+            add_rect(pu_min, pu_max, half_lt + 0.004, leaf_z_min + 0.10, mid_z - 0.06);
+            add_rect(pu_min, pu_max, -half_lt - 0.004, leaf_z_min + 0.10, mid_z - 0.06);
+
             // Upper panel
             append_box(pu_min, pu_max, -half_lt - 0.004, half_lt + 0.004, mid_z + 0.06, leaf_z_max - 0.10);
+            add_rect(pu_min, pu_max, half_lt + 0.004, mid_z + 0.06, leaf_z_max - 0.10);
+            add_rect(pu_min, pu_max, -half_lt - 0.004, mid_z + 0.06, leaf_z_max - 0.10);
         }
 
         // Door handle & escutcheon plate
@@ -1868,10 +1976,16 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
         if (u_latch > leaf_u_min + 0.1) {
             // Escutcheon plate
             append_box(u_latch - 0.016, u_latch + 0.016, -half_lt - 0.008, half_lt + 0.008, z_handle - 0.065, z_handle + 0.065);
+            add_rect(u_latch - 0.016, u_latch + 0.016, half_lt + 0.008, z_handle - 0.065, z_handle + 0.065);
+            add_rect(u_latch - 0.016, u_latch + 0.016, -half_lt - 0.008, z_handle - 0.065, z_handle + 0.065);
+
             // Front lever handle
             append_box(u_latch - 0.085, u_latch + 0.01, half_lt + 0.008, half_lt + 0.045, z_handle - 0.01, z_handle + 0.012);
+            add_edge(pt(u_latch, half_lt + 0.026, z_handle), pt(u_latch - 0.08, half_lt + 0.026, z_handle));
+
             // Back lever handle
             append_box(u_latch - 0.085, u_latch + 0.01, -half_lt - 0.045, -half_lt - 0.008, z_handle - 0.01, z_handle + 0.012);
+            add_edge(pt(u_latch, -half_lt - 0.026, z_handle), pt(u_latch - 0.08, -half_lt - 0.026, z_handle));
         }
     }
     return dto;
@@ -2962,12 +3076,14 @@ RenderSceneDTO build_render_scene(
                 // the lightweight panel from the authoritative opening
                 // dimensions so legacy/imported meshes cannot keep an old
                 // height or sill after the Inspector changes it.
+                std::vector<RenderSceneFeatureEdgeDTO> opening_edges;
                 const auto opening_mesh = make_opening_mesh(
                     *wall,
                     opening,
-                    base_elevation
+                    base_elevation,
+                    &opening_edges
                 );
-                append_object(make_object_dto(
+                auto opening_object = make_object_dto(
                     opening.element_id,
                     opening_kind,
                     opening_level_id,
@@ -2985,7 +3101,9 @@ RenderSceneDTO build_render_scene(
                         {"level_offset_meters", std::to_string(opening_level_offset)},
                         {"level_locked", opening_locked ? "true" : "false"},
                     }
-                ));
+                );
+                opening_object.feature_edges = std::move(opening_edges);
+                append_object(std::move(opening_object));
             }
             continue;
         }

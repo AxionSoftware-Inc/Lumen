@@ -4040,11 +4040,11 @@ internal class RenderSceneFilamentHostView(
     fun appendPrimitiveRange(range: NativeBimCachePrimitiveRange) {
       if (nativeCacheEdgeBudgetRemaining <= 0) return
       val rangeKind = normalizeKind(range.kind)
-      if (rangeKind == "wall" && range.featureEdges.isNotEmpty()) {
+      if ((rangeKind == "wall" || rangeKind == "door" || rangeKind == "window") && range.featureEdges.isNotEmpty()) {
         val points = range.featureEdges.flatMap { edge ->
           listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
         }
-        val axis = wallAxisEndpoints(range.metadata)
+        val axis = if (rangeKind == "wall") wallAxisEndpoints(range.metadata) else null
         val directEdges = range.featureEdges.indices.map { edgeIndex ->
           NativeVisualEdge(
             first = edgeIndex * 2,
