@@ -26,7 +26,7 @@ internal object RenderSceneEdgeGeometry {
   // exact corner intersection while far zoom avoids depth buffer fighting.
   private const val ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS = 0.003
   // Floors/slabs and columns are compact solids.
-  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.003
+  private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.0025
   private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.003
   private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.006
   private const val CURVED_WALL_EDGE_LIFT_METERS = 0.008
@@ -136,42 +136,14 @@ internal object RenderSceneEdgeGeometry {
   ): ScenePoint? {
     return when (edgeKind?.trim()?.lowercase()) {
       "floor", "slab" -> {
-        // Compute outward horizontal normal from slab center and vertical direction from face.
-        val centerX = (bounds.min.x + bounds.max.x) * 0.5
-        val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-        val midX = (first.x + second.x) * 0.5
-        val midY = (first.y + second.y) * 0.5
-        val midZ = (first.z + second.z) * 0.5
-        val dirX = midX - centerX
-        val dirZ = midZ - centerZ
-        val horizLen = kotlin.math.sqrt(dirX * dirX + dirZ * dirZ)
-        val dy = kotlin.math.abs(second.y - first.y)
-        val dxz = kotlin.math.sqrt(
-          (second.x - first.x) * (second.x - first.x) +
-            (second.z - first.z) * (second.z - first.z),
-        )
-        val isVertical = dy > dxz * 1.5
-        if (isVertical) {
-          // Vertical corner edge of the slab thickness: offset horizontally outward
-          if (horizLen > 1.0e-6) {
-            ScenePoint(
-              dirX / horizLen * FLOOR_EDGE_LIFT_METERS,
-              0.0,
-              dirZ / horizLen * FLOOR_EDGE_LIFT_METERS,
-            )
-          } else {
-            ScenePoint(0.0, 0.0, 0.0)
-          }
-        } else {
-          // Horizontal perimeter edge: offset both vertically and outward horizontally (45-degree bisector)
-          val distToTop = kotlin.math.abs(midY - bounds.max.y)
-          val distToBottom = kotlin.math.abs(midY - bounds.min.y)
-          val dirY = if (distToTop <= distToBottom) 1.0 else -1.0
-          val lift = FLOOR_EDGE_LIFT_METERS * 0.7071
-          val normX = if (horizLen > 1.0e-6) dirX / horizLen * lift else 0.0
-          val normZ = if (horizLen > 1.0e-6) dirZ / horizLen * lift else 0.0
-          ScenePoint(normX, dirY * lift, normZ)
-        }
+        // Authoritative cache edges do not carry triangle references. Lift a
+        // floor border away from whichever horizontal face it belongs to so
+        // it remains visible without disabling depth testing.
+        val averageY = (first.y + second.y) * 0.5
+        val distanceToTop = kotlin.math.abs(averageY - bounds.max.y)
+        val distanceToBottom = kotlin.math.abs(averageY - bounds.min.y)
+        val direction = if (distanceToTop <= distanceToBottom) 1.0 else -1.0
+        ScenePoint(0.0, direction * FLOOR_EDGE_LIFT_METERS, 0.0)
       }
       "column" -> {
         // For a column edge without adjacent-triangle data, use the radial
@@ -428,11 +400,28 @@ internal object RenderSceneEdgeGeometry {
     // ribbons when their face offsets or directions differ. Count shared
     // endpoints so only real corners receive a small tangent extension.
     val endpointUseCounts = linkedMapOf<PointKey, Int>()
-    for (edge in renderEdges.values) {
+    data class ConnectedEdge(
+      val edgeKey: RenderEdgeKey,
+      val tangentOutward: ScenePoint,
+    )
+    val endpointConnections = linkedMapOf<PointKey, MutableList<ConnectedEdge>>()
+    for ((key, edge) in renderEdges) {
       val firstKey = pointKey(edge.first)
       val secondKey = pointKey(edge.second)
       endpointUseCounts[firstKey] = (endpointUseCounts[firstKey] ?: 0) + 1
       endpointUseCounts[secondKey] = (endpointUseCounts[secondKey] ?: 0) + 1
+
+      val dx = edge.second.x - edge.first.x
+      val dy = edge.second.y - edge.first.y
+      val dz = edge.second.z - edge.first.z
+      val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (len > 1e-8) {
+        val unit = ScenePoint(dx / len, dy / len, dz / len)
+        endpointConnections.getOrPut(firstKey) { mutableListOf() }
+          .add(ConnectedEdge(key, unit))
+        endpointConnections.getOrPut(secondKey) { mutableListOf() }
+          .add(ConnectedEdge(key, ScenePoint(-unit.x, -unit.y, -unit.z)))
+      }
     }
     // A thin planar ribbon is one physical line. A square prism creates two
     // visible side contours at corners and can cross the near plane while
@@ -514,13 +503,20 @@ internal object RenderSceneEdgeGeometry {
       } else {
         null
       }
+      val isFloorOrSlab = edgeKind?.trim()?.lowercase() in setOf("floor", "slab")
       val semanticSurfaceOffset = stableSemanticEdgeOffset(
         edgeKind,
         sourceFirst,
         sourceSecond,
         sourceBounds,
       )
-      val surfaceOffset = if (wallEdgePass && projectionMode != "section" &&
+      val surfaceOffset = if (isFloorOrSlab) {
+        val averageY = (sourceFirst.y + sourceSecond.y) * 0.5
+        val distanceToTop = kotlin.math.abs(averageY - sourceBounds.max.y)
+        val distanceToBottom = kotlin.math.abs(averageY - sourceBounds.min.y)
+        val direction = if (distanceToTop <= distanceToBottom) 1.0 else -1.0
+        ScenePoint(0.0, direction * FLOOR_EDGE_LIFT_METERS, 0.0)
+      } else if (wallEdgePass && projectionMode != "section" &&
         wallArcCenter != null && wallArcRadius != null
       ) {
         stableCurvedWallEdgeOffset(
@@ -580,7 +576,13 @@ internal object RenderSceneEdgeGeometry {
           offsetNormal.y * offsetNormal.y +
           offsetNormal.z * offsetNormal.z,
       )
-      val normal = if (normalLength > 1e-8) {
+      val normal = if (isFloorOrSlab) {
+        val averageY = (sourceFirst.y + sourceSecond.y) * 0.5
+        val distanceToTop = kotlin.math.abs(averageY - sourceBounds.max.y)
+        val distanceToBottom = kotlin.math.abs(averageY - sourceBounds.min.y)
+        val direction = if (distanceToTop <= distanceToBottom) 1.0 else -1.0
+        ScenePoint(0.0, direction, 0.0)
+      } else if (normalLength > 1e-8) {
         ScenePoint(
           offsetNormal.x / normalLength,
           offsetNormal.y / normalLength,
@@ -622,13 +624,51 @@ internal object RenderSceneEdgeGeometry {
         width.y / widthLength * halfWidth,
         width.z / widthLength * halfWidth,
       )
-      val isFloorOrSlab = edgeKind?.trim()?.lowercase() in setOf("floor", "slab")
-      val firstJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[pointKey(sourceFirst)] ?: 0) > 1) {
+
+      fun computeMiterVector(
+        conns: List<ConnectedEdge>,
+        thisKey: RenderEdgeKey,
+        edgeHalfWidth: Double,
+      ): ScenePoint? {
+        val thisConn = conns.firstOrNull { it.edgeKey == thisKey } ?: return null
+        val otherConn = conns.firstOrNull { it.edgeKey != thisKey } ?: return null
+        val dA = thisConn.tangentOutward
+        val dB = otherConn.tangentOutward
+        val wA = ScenePoint(-dA.z, 0.0, dA.x)
+        val bisectorX = dA.x + dB.x
+        val bisectorZ = dA.z + dB.z
+        val bLen = kotlin.math.sqrt(bisectorX * bisectorX + bisectorZ * bisectorZ)
+        if (bLen <= 1e-4) return null
+        val uBx = bisectorX / bLen
+        val uBz = bisectorZ / bLen
+        val cosHalfA = uBx * wA.x + uBz * wA.z
+        if (kotlin.math.abs(cosHalfA) <= 0.05) return null
+        val scaleA = (1.0 / cosHalfA).coerceIn(-2.5, 2.5)
+        return ScenePoint(uBx * scaleA * edgeHalfWidth, 0.0, uBz * scaleA * edgeHalfWidth)
+      }
+
+      val currentEdgeKey = renderEdgeKey(edge)
+      val firstKey = pointKey(sourceFirst)
+      val secondKey = pointKey(sourceSecond)
+      val connsFirst = endpointConnections[firstKey]
+      val connsSecond = endpointConnections[secondKey]
+      val miterFirst = if (isFloorOrSlab && connsFirst != null && connsFirst.size == 2) {
+        computeMiterVector(connsFirst, currentEdgeKey, halfWidth)
+      } else {
+        null
+      }
+      val miterSecond = if (isFloorOrSlab && connsSecond != null && connsSecond.size == 2) {
+        computeMiterVector(connsSecond, currentEdgeKey, halfWidth)
+      } else {
+        null
+      }
+
+      val firstJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[firstKey] ?: 0) > 1) {
         halfWidth * 0.5
       } else {
         0.0
       }
-      val secondJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[pointKey(sourceSecond)] ?: 0) > 1) {
+      val secondJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[secondKey] ?: 0) > 1) {
         halfWidth * 0.5
       } else {
         0.0
@@ -646,12 +686,27 @@ internal object RenderSceneEdgeGeometry {
         second.y + tangent.y * secondJoinExtension,
         second.z + tangent.z * secondJoinExtension,
       )
-      val ribbonPoints = listOf(
-        ScenePoint(joinedFirst.x + widthVector.x, joinedFirst.y + widthVector.y, joinedFirst.z + widthVector.z),
-        ScenePoint(joinedFirst.x - widthVector.x, joinedFirst.y - widthVector.y, joinedFirst.z - widthVector.z),
-        ScenePoint(joinedSecond.x + widthVector.x, joinedSecond.y + widthVector.y, joinedSecond.z + widthVector.z),
-        ScenePoint(joinedSecond.x - widthVector.x, joinedSecond.y - widthVector.y, joinedSecond.z - widthVector.z),
-      )
+      val p0 = if (miterFirst != null) {
+        ScenePoint(first.x + miterFirst.x, first.y, first.z + miterFirst.z)
+      } else {
+        ScenePoint(joinedFirst.x + widthVector.x, joinedFirst.y + widthVector.y, joinedFirst.z + widthVector.z)
+      }
+      val p1 = if (miterFirst != null) {
+        ScenePoint(first.x - miterFirst.x, first.y, first.z - miterFirst.z)
+      } else {
+        ScenePoint(joinedFirst.x - widthVector.x, joinedFirst.y - widthVector.y, joinedFirst.z - widthVector.z)
+      }
+      val p2 = if (miterSecond != null) {
+        ScenePoint(second.x - miterSecond.x, second.y, second.z - miterSecond.z)
+      } else {
+        ScenePoint(joinedSecond.x + widthVector.x, joinedSecond.y + widthVector.y, joinedSecond.z + widthVector.z)
+      }
+      val p3 = if (miterSecond != null) {
+        ScenePoint(second.x + miterSecond.x, second.y, second.z + miterSecond.z)
+      } else {
+        ScenePoint(joinedSecond.x - widthVector.x, joinedSecond.y - widthVector.y, joinedSecond.z - widthVector.z)
+      }
+      val ribbonPoints = listOf(p0, p1, p2, p3)
       for (point in ribbonPoints) {
         includeGeneratedPoint(point)
         vertexData.putFloat(point.x.toFloat())

@@ -3985,6 +3985,31 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
+  private fun keepIsometricFloorEdges(
+    points: List<ScenePoint>,
+    edges: List<NativeVisualEdge>,
+  ): List<NativeVisualEdge> {
+    if (projectionMode != "isometric" && projectionMode != "topDown") return edges
+    val bounds = boundsForPoints(points)
+    val maxY = bounds.max.y
+    return edges.filter { edge ->
+      val first = points.getOrNull(edge.first) ?: return@filter false
+      val second = points.getOrNull(edge.second) ?: return@filter false
+      val dy = kotlin.math.abs(second.y - first.y)
+      val dxz = kotlin.math.sqrt(
+        (second.x - first.x) * (second.x - first.x) +
+          (second.z - first.z) * (second.z - first.z),
+      )
+      // A floor's horizontal perimeter is the useful architectural linework.
+      // Vertical thickness edges and duplicate bottom contours overlap adjacent
+      // structures and create heavy distorted corner clusters.
+      if (dy > 0.02 && dy >= dxz * 0.25) return@filter false
+      val avgY = (first.y + second.y) * 0.5
+      val isTopFace = kotlin.math.abs(avgY - maxY) <= 0.05 || (bounds.max.y - bounds.min.y) <= 0.05
+      isTopFace
+    }
+  }
+
   /**
    * Builds a small edge-only view of a streamed cache chunk. The face chunk
    * keeps its direct native buffers and its cache transform; this temporary
@@ -4137,6 +4162,8 @@ internal class RenderSceneFilamentHostView(
       val localBounds = boundsForPoints(points)
       val stableEdges = if (rangeKind == "column") {
         keepIsometricColumnEdges(points, wallFaceEdges)
+      } else if (rangeKind == "floor" || rangeKind == "slab") {
+        keepIsometricFloorEdges(points, wallFaceEdges)
       } else {
         wallFaceEdges
       }
@@ -4257,10 +4284,10 @@ internal class RenderSceneFilamentHostView(
     val stableColumnEdges = if (kind == "column") {
       keepIsometricColumnEdges(points, stableSectionEdges)
     } else stableSectionEdges
-    // Walls use welded crease topology only. A flat facade split into
-    // triangles has identical adjacent normals, so it contributes no edge;
-    // physical corners and opening reveals do.
-    val architecturalWallEdges = stableColumnEdges
+    val stableFloorEdges = if (kind == "floor" || kind == "slab") {
+      keepIsometricFloorEdges(points, stableColumnEdges)
+    } else stableColumnEdges
+    val architecturalWallEdges = stableFloorEdges
     val wallAxis = if (wallEdges) wallAxisEndpoints(objectData) else null
     val isCurvedWall = wallEdges && objectData.metadata["curve_kind"] == "arc"
     val wallArcCenter = if (isCurvedWall) {
