@@ -252,21 +252,19 @@ class _RoomScheduleTableState extends State<_RoomScheduleTable> {
         const SizedBox(height: 10),
         Expanded(
           child: SingleChildScrollView(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: PaginatedDataTable(
-                showFirstLastButtons: true,
-                showEmptyRows: false,
-                rowsPerPage: 25,
-                columns: const <DataColumn>[
-                  DataColumn(label: Text('#')),
-                  DataColumn(label: Text('Level')),
-                  DataColumn(label: Text('Area (m²)')),
-                  DataColumn(label: Text('Perimeter (m)')),
-                  DataColumn(label: Text('Boundary walls')),
-                ],
-                source: _source,
-              ),
+            child: PaginatedDataTable(
+              header: const Text('Rooms'),
+              showFirstLastButtons: true,
+              showEmptyRows: false,
+              rowsPerPage: 25,
+              columns: const <DataColumn>[
+                DataColumn(label: Text('#')),
+                DataColumn(label: Text('Level')),
+                DataColumn(label: Text('Area (m²)')),
+                DataColumn(label: Text('Perimeter (m)')),
+                DataColumn(label: Text('Boundary walls')),
+              ],
+              source: _source,
             ),
           ),
         ),

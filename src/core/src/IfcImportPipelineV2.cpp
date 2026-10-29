@@ -509,8 +509,16 @@ void append_polygon(const std::vector<Point3>& polygon, const Transform3& transf
 
 void append_indexed_faces(const std::vector<Point3>& points, const std::vector<std::vector<int>>& faces, const Transform3& transform, double unit_scale, MeshBuffer& output) {
     if (points.empty() || faces.empty()) return;
-    const auto base = static_cast<std::uint32_t>(output.vertices.size());
-    for (const auto& p : points) output.vertices.push_back(scale(transform_point(transform, p), unit_scale));
+    std::vector<int> remapped(points.size(), -1);
+    auto get_or_add = [&](int pt_idx) -> std::uint32_t {
+        if (remapped[static_cast<std::size_t>(pt_idx)] != -1) {
+            return static_cast<std::uint32_t>(remapped[static_cast<std::size_t>(pt_idx)]);
+        }
+        const auto new_idx = static_cast<std::uint32_t>(output.vertices.size());
+        output.vertices.push_back(scale(transform_point(transform, points[static_cast<std::size_t>(pt_idx)]), unit_scale));
+        remapped[static_cast<std::size_t>(pt_idx)] = static_cast<int>(new_idx);
+        return new_idx;
+    };
     for (const auto& face : faces) {
         if (face.size() < 3) continue;
         const auto first = face.front() - 1;
@@ -519,7 +527,10 @@ void append_indexed_faces(const std::vector<Point3>& points, const std::vector<s
             const auto b = face[i] - 1;
             const auto c = face[i + 1] - 1;
             if (b < 0 || c < 0 || static_cast<std::size_t>(b) >= points.size() || static_cast<std::size_t>(c) >= points.size()) continue;
-            output.indices.insert(output.indices.end(), {base + static_cast<std::uint32_t>(first), base + static_cast<std::uint32_t>(b), base + static_cast<std::uint32_t>(c)});
+            const auto idx_a = get_or_add(first);
+            const auto idx_b = get_or_add(b);
+            const auto idx_c = get_or_add(c);
+            output.indices.insert(output.indices.end(), {idx_a, idx_b, idx_c});
         }
     }
 }

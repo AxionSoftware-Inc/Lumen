@@ -187,6 +187,7 @@ class RenderSceneEstimator {
           wallNetArea += math.max(0.0, grossArea - wallOpeningArea);
           break;
         case 'floor':
+        case 'slab':
           floorCount += 1;
           final surfaceParameters = SurfaceElementParameters.fromObject(object);
           final area = surfaceParameters.areaSquareMeters ??
