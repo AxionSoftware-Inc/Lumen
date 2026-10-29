@@ -968,6 +968,19 @@ std::optional<ProxyProfile> proxy_profile_for(std::string_view type) {
     if (type == "IFCDISCRETEACCESSORY") return ProxyProfile{0.40, 0.40, 0.40};
     if (type == "IFCGEOGRAPHICELEMENT") return ProxyProfile{4.0, 4.0, 0.50};
     if (type == "IFCVEHICLE") return ProxyProfile{2.0, 4.0, 1.50};
+    if (type.rfind("IFC", 0) == 0 &&
+        type.rfind("IFCREL", 0) != 0 &&
+        type != "IFCSPACE" && type != "IFCANNOTATION" &&
+        type != "IFCOPENINGELEMENT" && type != "IFCVOIDINGFEATURE" &&
+        type != "IFCBUILDINGSTOREY" && type != "IFCBUILDING" &&
+        type != "IFCSITE" && type != "IFCPROJECT" &&
+        type.find("TYPE") == std::string::npos &&
+        type.find("MATERIAL") == std::string::npos &&
+        type.find("PROPERTY") == std::string::npos &&
+        type.find("QUANTITY") == std::string::npos &&
+        type.find("STYLE") == std::string::npos) {
+        return ProxyProfile{1.0, 1.0, 1.0};
+    }
     return std::nullopt;
 }
 
@@ -1058,7 +1071,7 @@ Document import_ifc(const std::filesystem::path& path, std::string document_name
             type == "IFCSTAIR" || type == "IFCSTAIRFLIGHT";
     };
     const auto has_supported_entity = std::any_of(entities.begin(), entities.end(), [&](const auto& entity) {
-        return supported_type(entity.type) || proxy_profile_for(entity.type).has_value();
+        return supported_type(entity.type) || (entity.arguments.size() >= 7 && proxy_profile_for(entity.type).has_value());
     });
     if (!has_supported_entity) {
         if (report != nullptr) {
@@ -1381,6 +1394,7 @@ Document import_ifc(const std::filesystem::path& path, std::string document_name
         }
     }
     for (const auto& entity : entities) {
+        if (entity.arguments.size() < 7) continue;
         if (entity.type == "IFCWALL" || entity.type == "IFCWALLSTANDARDCASE" ||
             entity.type == "IFCDOOR" || entity.type == "IFCWINDOW" ||
             entity.type == "IFCSLAB" || entity.type == "IFCROOF" ||

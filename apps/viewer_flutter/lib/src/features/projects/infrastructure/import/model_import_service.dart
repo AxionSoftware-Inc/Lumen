@@ -335,10 +335,7 @@ class ModelImportService<T extends ViewerEngineSession> {
   }
 
   Future<RenderSceneLoadResult> _validatedInitialScene(T session) async {
-    final result = session is ViewerPrimarySceneGateway
-        ? await (session as ViewerPrimarySceneGateway)
-            .currentPrimaryRenderScene()
-        : await session.currentRenderScene();
+    final result = await session.currentRenderScene();
     final scene = result.scene;
     if (scene == null) {
       final detail = result.errors.isEmpty

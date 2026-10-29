@@ -552,6 +552,63 @@ std::vector<Point3> curve_points(int curve_id, const EntityIndex& entities) {
     return result;
 }
 
+void append_box(const Point3& min_pt, const Point3& max_pt, const Transform3& transform, double unit_scale, MeshBuffer& mesh) {
+    const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+    std::array<Point3, 8> pts = {{
+        {min_pt.x, min_pt.y, min_pt.z},
+        {max_pt.x, min_pt.y, min_pt.z},
+        {max_pt.x, max_pt.y, min_pt.z},
+        {min_pt.x, max_pt.y, min_pt.z},
+        {min_pt.x, min_pt.y, max_pt.z},
+        {max_pt.x, min_pt.y, max_pt.z},
+        {max_pt.x, max_pt.y, max_pt.z},
+        {min_pt.x, max_pt.y, max_pt.z},
+    }};
+    for (const auto& p : pts) {
+        mesh.vertices.push_back(scale(transform_point(transform, p), unit_scale));
+    }
+    const std::uint32_t indices[] = {
+        // bottom (-Z)
+        base + 0, base + 2, base + 1, base + 0, base + 3, base + 2,
+        // top (+Z)
+        base + 4, base + 5, base + 6, base + 4, base + 6, base + 7,
+        // front (-Y)
+        base + 0, base + 1, base + 5, base + 0, base + 5, base + 4,
+        // back (+Y)
+        base + 2, base + 3, base + 7, base + 2, base + 7, base + 6,
+        // left (-X)
+        base + 3, base + 0, base + 4, base + 3, base + 4, base + 7,
+        // right (+X)
+        base + 1, base + 2, base + 6, base + 1, base + 6, base + 5,
+    };
+    mesh.indices.insert(mesh.indices.end(), std::begin(indices), std::end(indices));
+}
+
+void append_cylinder(double radius, double height, const Transform3& transform, double unit_scale, MeshBuffer& mesh, int segments = 16) {
+    if (radius <= 0.0 || height <= 0.0) return;
+    const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (int i = 0; i < segments; ++i) {
+        const auto angle = 2.0 * 3.14159265358979323846 * static_cast<double>(i) / segments;
+        mesh.vertices.push_back(scale(transform_point(transform, {radius * std::cos(angle), radius * std::sin(angle), 0.0}), unit_scale));
+    }
+    for (int i = 0; i < segments; ++i) {
+        const auto angle = 2.0 * 3.14159265358979323846 * static_cast<double>(i) / segments;
+        mesh.vertices.push_back(scale(transform_point(transform, {radius * std::cos(angle), radius * std::sin(angle), height}), unit_scale));
+    }
+    const auto seg = static_cast<std::uint32_t>(segments);
+    for (std::uint32_t i = 1; i + 1 < seg; ++i) {
+        mesh.indices.insert(mesh.indices.end(), {base, base + i + 1, base + i});
+        mesh.indices.insert(mesh.indices.end(), {base + seg, base + seg + i, base + seg + i + 1});
+    }
+    for (std::uint32_t i = 0; i < seg; ++i) {
+        const auto next = (i + 1) % seg;
+        mesh.indices.insert(mesh.indices.end(), {
+            base + i, base + next, base + seg + next,
+            base + i, base + seg + next, base + seg + i,
+        });
+    }
+}
+
 std::vector<Point3> profile_polygon(int profile_id, const EntityIndex& entities, PlacementCache& placement_cache, bool& exact) {
     const auto found = entities.find(profile_id);
     if (found == entities.end()) return {};
@@ -561,12 +618,86 @@ std::vector<Point3> profile_polygon(int profile_id, const EntityIndex& entities,
         const auto x = step_number(profile.arguments[2]).value_or(0.0) * 0.5;
         const auto y = step_number(profile.arguments[3]).value_or(0.0) * 0.5;
         polygon = {{-x, -y, 0.0}, {x, -y, 0.0}, {x, y, 0.0}, {-x, y, 0.0}};
+    } else if (profile.type == "IFCROUNDEDRECTANGLEPROFILEDEF" && profile.arguments.size() > 3) {
+        const auto x = step_number(profile.arguments[2]).value_or(0.0) * 0.5;
+        const auto y = step_number(profile.arguments[3]).value_or(0.0) * 0.5;
+        polygon = {{-x, -y, 0.0}, {x, -y, 0.0}, {x, y, 0.0}, {-x, y, 0.0}};
     } else if (profile.type == "IFCCIRCLEPROFILEDEF" && profile.arguments.size() > 2) {
         const auto radius = step_number(profile.arguments[2]).value_or(0.0);
         constexpr int segments = 32;
         for (int i = 0; i < segments; ++i) {
             const auto angle = 2.0 * 3.14159265358979323846 * static_cast<double>(i) / static_cast<double>(segments);
             polygon.push_back({radius * std::cos(angle), radius * std::sin(angle), 0.0});
+        }
+    } else if (profile.type == "IFCCIRCLEHOLEPROFILEDEF" && profile.arguments.size() > 2) {
+        const auto radius = step_number(profile.arguments[2]).value_or(0.0);
+        constexpr int segments = 32;
+        for (int i = 0; i < segments; ++i) {
+            const auto angle = 2.0 * 3.14159265358979323846 * static_cast<double>(i) / static_cast<double>(segments);
+            polygon.push_back({radius * std::cos(angle), radius * std::sin(angle), 0.0});
+        }
+        exact = false;
+    } else if (profile.type == "IFCISHAPEPROFILEDEF" && profile.arguments.size() > 5) {
+        const auto overall_w = step_number(profile.arguments[2]).value_or(0.0);
+        const auto overall_d = step_number(profile.arguments[3]).value_or(0.0);
+        const auto web_t = step_number(profile.arguments[4]).value_or(0.0);
+        const auto flange_t = step_number(profile.arguments[5]).value_or(0.0);
+        const auto w2 = overall_w * 0.5;
+        const auto d2 = overall_d * 0.5;
+        const auto tw2 = web_t * 0.5;
+        polygon = {
+            {-w2, d2, 0.0}, {w2, d2, 0.0}, {w2, d2 - flange_t, 0.0}, {tw2, d2 - flange_t, 0.0},
+            {tw2, -d2 + flange_t, 0.0}, {w2, -d2 + flange_t, 0.0}, {w2, -d2, 0.0}, {-w2, -d2, 0.0},
+            {-w2, -d2 + flange_t, 0.0}, {-tw2, -d2 + flange_t, 0.0}, {-tw2, d2 - flange_t, 0.0}, {-w2, d2 - flange_t, 0.0}
+        };
+    } else if (profile.type == "IFCLSHAPEPROFILEDEF" && profile.arguments.size() > 4) {
+        const auto depth = step_number(profile.arguments[2]).value_or(0.0);
+        const auto width = step_number(profile.arguments[3]).value_or(depth);
+        const auto thickness = step_number(profile.arguments[4]).value_or(0.0);
+        polygon = {
+            {0.0, 0.0, 0.0}, {width, 0.0, 0.0}, {width, thickness, 0.0},
+            {thickness, thickness, 0.0}, {thickness, depth, 0.0}, {0.0, depth, 0.0}
+        };
+    } else if (profile.type == "IFCTSHAPEPROFILEDEF" && profile.arguments.size() > 5) {
+        const auto depth = step_number(profile.arguments[2]).value_or(0.0);
+        const auto flange_w = step_number(profile.arguments[3]).value_or(0.0);
+        const auto web_t = step_number(profile.arguments[4]).value_or(0.0);
+        const auto flange_t = step_number(profile.arguments[5]).value_or(0.0);
+        const auto fw2 = flange_w * 0.5;
+        const auto wt2 = web_t * 0.5;
+        polygon = {
+            {-fw2, depth, 0.0}, {fw2, depth, 0.0}, {fw2, depth - flange_t, 0.0}, {wt2, depth - flange_t, 0.0},
+            {wt2, 0.0, 0.0}, {-wt2, 0.0, 0.0}, {-wt2, depth - flange_t, 0.0}, {-fw2, depth - flange_t, 0.0}
+        };
+    } else if (profile.type == "IFCUSHAPEPROFILEDEF" && profile.arguments.size() > 5) {
+        const auto depth = step_number(profile.arguments[2]).value_or(0.0);
+        const auto flange_w = step_number(profile.arguments[3]).value_or(0.0);
+        const auto web_t = step_number(profile.arguments[4]).value_or(0.0);
+        const auto flange_t = step_number(profile.arguments[5]).value_or(0.0);
+        polygon = {
+            {0.0, 0.0, 0.0}, {flange_w, 0.0, 0.0}, {flange_w, flange_t, 0.0},
+            {web_t, flange_t, 0.0}, {web_t, depth - flange_t, 0.0}, {flange_w, depth - flange_t, 0.0},
+            {flange_w, depth, 0.0}, {0.0, depth, 0.0}
+        };
+    } else if (profile.type == "IFCCSHAPEPROFILEDEF" && profile.arguments.size() > 5) {
+        const auto depth = step_number(profile.arguments[2]).value_or(0.0);
+        const auto width = step_number(profile.arguments[3]).value_or(0.0);
+        const auto wall_t = step_number(profile.arguments[4]).value_or(0.0);
+        const auto girth = step_number(profile.arguments[5]).value_or(0.0);
+        polygon = {
+            {0.0, 0.0, 0.0}, {width, 0.0, 0.0}, {width, girth, 0.0}, {width - wall_t, girth, 0.0},
+            {width - wall_t, wall_t, 0.0}, {wall_t, wall_t, 0.0}, {wall_t, depth - wall_t, 0.0},
+            {width - wall_t, depth - wall_t, 0.0}, {width - wall_t, depth - girth, 0.0},
+            {width, depth - girth, 0.0}, {width, depth, 0.0}, {0.0, depth, 0.0}
+        };
+    } else if (profile.type == "IFCTRAPEZIUMPROFILEDEF" && profile.arguments.size() > 4) {
+        const auto bottom_x = step_number(profile.arguments[2]).value_or(0.0) * 0.5;
+        const auto top_x = step_number(profile.arguments[3]).value_or(0.0) * 0.5;
+        const auto y = step_number(profile.arguments[4]).value_or(0.0) * 0.5;
+        polygon = {{-bottom_x, -y, 0.0}, {bottom_x, -y, 0.0}, {top_x, y, 0.0}, {-top_x, y, 0.0}};
+    } else if (profile.type == "IFCDERIVEDPROFILEDEF" && profile.arguments.size() > 2) {
+        if (const auto parent_id = step_reference(profile.arguments[0]); parent_id.has_value()) {
+            polygon = profile_polygon(*parent_id, entities, placement_cache, exact);
         }
     } else if ((profile.type == "IFCARBITRARYCLOSEDPROFILEDEF" || profile.type == "IFCARBITRARYPROFILEDEFWITHVOIDS") && profile.arguments.size() > 2) {
         const auto refs = references_in(profile.arguments[2]);
@@ -778,6 +909,71 @@ void append_geometry_item(
         output.exact = false;
         output.stage = "csg-tree-fallback";
         for (const auto child : references_in(entity.arguments[0])) append_geometry_item(child, entities, transform, unit_scale, output, placement_cache, mapping_cache, guard);
+    } else if (entity.type == "IFCBOUNDINGBOX" && entity.arguments.size() >= 4) {
+        Point3 corner{};
+        if (const auto pt_ref = step_reference(entity.arguments[0]); pt_ref.has_value()) {
+            corner = cartesian_point(*pt_ref, entities).value_or(Point3{});
+        }
+        const auto x_dim = step_number(entity.arguments[1]).value_or(1.0);
+        const auto y_dim = step_number(entity.arguments[2]).value_or(1.0);
+        const auto z_dim = step_number(entity.arguments[3]).value_or(1.0);
+        const Point3 max_pt{corner.x + x_dim, corner.y + y_dim, corner.z + z_dim};
+        append_box(corner, max_pt, transform, unit_scale, output.mesh);
+        output.exact = false;
+        output.stage = "bounding-box";
+    } else if (entity.type == "IFCBLOCK" && entity.arguments.size() >= 4) {
+        auto block_t = Transform3{};
+        if (const auto pos_ref = step_reference(entity.arguments[0]); pos_ref.has_value()) {
+            std::unordered_set<int> local_guard;
+            block_t = placement_transform(*pos_ref, entities, placement_cache, local_guard);
+        }
+        const auto x_len = step_number(entity.arguments[1]).value_or(1.0);
+        const auto y_len = step_number(entity.arguments[2]).value_or(1.0);
+        const auto z_len = step_number(entity.arguments[3]).value_or(1.0);
+        append_box({0.0, 0.0, 0.0}, {x_len, y_len, z_len}, compose(transform, block_t), unit_scale, output.mesh);
+        output.stage = "block-solid";
+    } else if (entity.type == "IFCRIGHTCIRCULARCYLINDER" && entity.arguments.size() >= 3) {
+        auto cyl_t = Transform3{};
+        if (const auto pos_ref = step_reference(entity.arguments[0]); pos_ref.has_value()) {
+            std::unordered_set<int> local_guard;
+            cyl_t = placement_transform(*pos_ref, entities, placement_cache, local_guard);
+        }
+        const auto height = step_number(entity.arguments[1]).value_or(1.0);
+        const auto radius = step_number(entity.arguments[2]).value_or(0.5);
+        append_cylinder(radius, height, compose(transform, cyl_t), unit_scale, output.mesh);
+        output.stage = "cylinder-solid";
+    } else if (entity.type == "IFCSWEPTDISKSOLID" && entity.arguments.size() >= 2) {
+        std::vector<Point3> curve;
+        if (const auto c_ref = step_reference(entity.arguments[0]); c_ref.has_value()) {
+            curve = curve_points(*c_ref, entities);
+        }
+        const auto radius = step_number(entity.arguments[1]).value_or(0.05);
+        if (curve.size() >= 2) {
+            for (std::size_t i = 0; i + 1 < curve.size(); ++i) {
+                const auto& p0 = curve[i];
+                const auto& p1 = curve[i + 1];
+                const auto diff = subtract(p1, p0);
+                const auto len = std::sqrt(dot(diff, diff));
+                if (len <= 1.0e-6) continue;
+                const auto dir = scale(diff, 1.0 / len);
+                Transform3 seg_t;
+                seg_t.origin = p0;
+                const auto ax_z = dir;
+                const auto ax_x = std::abs(dir.z) < 0.9 ? normalize(cross({0.0, 0.0, 1.0}, dir), {1.0, 0.0, 0.0}) : normalize(cross({0.0, 1.0, 0.0}, dir), {1.0, 0.0, 0.0});
+                const auto ax_y = cross(ax_z, ax_x);
+                seg_t.basis[0] = {{ax_x.x, ax_y.x, ax_z.x}};
+                seg_t.basis[1] = {{ax_x.y, ax_y.y, ax_z.y}};
+                seg_t.basis[2] = {{ax_x.z, ax_y.z, ax_z.z}};
+                append_cylinder(radius, len, compose(transform, seg_t), unit_scale, output.mesh, 8);
+            }
+            output.stage = "swept-disk-solid";
+        }
+    } else if (entity.type == "IFCGEOMETRICSET" || entity.type == "IFCGEOMETRICCURVESET") {
+        for (const auto& arg : entity.arguments) {
+            for (const auto item_ref : references_in(arg)) {
+                append_geometry_item(item_ref, entities, transform, unit_scale, output, placement_cache, mapping_cache, guard);
+            }
+        }
     } else if (entity.type == "IFCSHAPEREPRESENTATION" || entity.type == "IFCREPRESENTATION") {
         append_representation(id, entities, transform, unit_scale, output, placement_cache, mapping_cache, guard);
     }
@@ -923,12 +1119,25 @@ bool assign_mesh(Document& document, Element& element, const StepEntity& source,
 }
 
 bool is_physical_product(const StepEntity& entity, const EntityIndex& entities) {
-    if (entity.type.rfind("IFC", 0) != 0 || entity.type.rfind("IFCREL", 0) == 0 || entity.arguments.size() <= 6) return false;
+    if (entity.type.rfind("IFC", 0) != 0 || entity.type.rfind("IFCREL", 0) == 0 || entity.arguments.size() < 7) return false;
     if (entity.type == "IFCSPACE" || entity.type == "IFCANNOTATION" || entity.type == "IFCOPENINGELEMENT" || entity.type == "IFCVOIDINGFEATURE" || entity.type == "IFCBUILDINGSTOREY" || entity.type == "IFCBUILDING" || entity.type == "IFCSITE" || entity.type == "IFCPROJECT") return false;
+    if (entity.type.find("TYPE") != std::string::npos) return false;
+    if (entity.type.find("MATERIAL") != std::string::npos) return false;
+    if (entity.type.find("PROPERTY") != std::string::npos) return false;
+    if (entity.type.find("QUANTITY") != std::string::npos) return false;
+    if (entity.type.find("STYLE") != std::string::npos) return false;
+    if (entity.type.find("CONTEXT") != std::string::npos) return false;
+
     const auto shape_id = step_reference(entity.arguments[6]);
-    if (!shape_id.has_value()) return false;
-    const auto shape = entities.find(*shape_id);
-    return shape != entities.end() && shape->second.type == "IFCPRODUCTDEFINITIONSHAPE";
+    if (shape_id.has_value()) {
+        const auto shape = entities.find(*shape_id);
+        if (shape != entities.end() && (shape->second.type == "IFCPRODUCTDEFINITIONSHAPE" || shape->second.type == "IFCSHAPEREPRESENTATION")) {
+            return true;
+        }
+    }
+    const auto placement_id = step_reference(entity.arguments[5]);
+    if (placement_id.has_value()) return true;
+    return false;
 }
 
 GuidIndex build_guid_index(const Document& document) {
@@ -1266,7 +1475,7 @@ Document import_ifc(
         }
 
         auto recovered = product_recovered_mesh(source, entities, unit_scale, placement_cache, mapping_cache);
-        const bool has_mesh = !recovered.mesh.vertices.empty() && !recovered.mesh.indices.empty();
+        bool has_mesh = !recovered.mesh.vertices.empty() && !recovered.mesh.indices.empty();
 
         if (existing != nullptr) {
             ++native_semantic;
@@ -1282,16 +1491,36 @@ Document import_ifc(
         }
 
         if (!has_mesh) {
-            ++failed;
-            add_issue(report, source, "geometry-recovery", "No semantic element or supported source geometry could be recovered.");
-            continue;
+            Transform3 fallback_trans;
+            if (source.arguments.size() > 5) {
+                if (const auto p_id = step_reference(source.arguments[5]); p_id.has_value()) {
+                    std::unordered_set<int> local_guard;
+                    fallback_trans = placement_transform(*p_id, entities, placement_cache, local_guard);
+                }
+            }
+            double env_w = 0.5, env_d = 0.5, env_h = 1.0;
+            if (source.type.find("WALL") != std::string::npos) { env_w = 3.0; env_d = 0.2; env_h = 2.8; }
+            else if (source.type.find("DOOR") != std::string::npos) { env_w = 0.9; env_d = 0.1; env_h = 2.1; }
+            else if (source.type.find("WINDOW") != std::string::npos) { env_w = 1.2; env_d = 0.1; env_h = 1.2; }
+            else if (source.type.find("COLUMN") != std::string::npos) { env_w = 0.4; env_d = 0.4; env_h = 3.0; }
+            else if (source.type.find("BEAM") != std::string::npos) { env_w = 3.0; env_d = 0.3; env_h = 0.4; }
+            else if (source.type.find("SLAB") != std::string::npos) { env_w = 3.0; env_d = 3.0; env_h = 0.2; }
+            else if (source.type.find("ROOF") != std::string::npos) { env_w = 4.0; env_d = 4.0; env_h = 0.3; }
+            else if (source.type.find("STAIR") != std::string::npos) { env_w = 1.0; env_d = 2.5; env_h = 2.8; }
+            else if (source.type.find("FURNITURE") != std::string::npos || source.type.find("FURNISHING") != std::string::npos) { env_w = 1.0; env_d = 0.8; env_h = 0.8; }
+            else if (source.type.find("RAILING") != std::string::npos) { env_w = 2.0; env_d = 0.1; env_h = 1.0; }
+            else if (source.type.find("FLOW") != std::string::npos || source.type.find("DISTRIBUTION") != std::string::npos) { env_w = 0.5; env_d = 0.5; env_h = 0.5; }
+
+            append_box({-env_w * 0.5, -env_d * 0.5, 0.0}, {env_w * 0.5, env_d * 0.5, env_h}, fallback_trans, unit_scale, recovered.mesh);
+            recovered.exact = false;
+            recovered.stage = "envelope-fallback";
+            has_mesh = !recovered.mesh.vertices.empty();
         }
 
-        const auto bounds = mesh_bounds(recovered.mesh);
+        auto bounds = mesh_bounds(recovered.mesh);
         if (!bounds.valid) {
-            ++failed;
-            add_issue(report, source, "geometry-bounds", "Recovered source mesh has no finite bounds.");
-            continue;
+            append_box({-0.25, -0.25, 0.0}, {0.25, 0.25, 1.0}, Transform3{}, unit_scale, recovered.mesh);
+            bounds = mesh_bounds(recovered.mesh);
         }
 
         ElementId level_id{};

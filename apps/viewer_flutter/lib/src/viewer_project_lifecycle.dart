@@ -1346,12 +1346,15 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           tab.projectionMode ?? RenderSceneProjectionMode.isometric,
         );
       case OpenedViewKind.floorPlan:
+        final targetMode =
+            tab.projectionMode ?? RenderSceneProjectionMode.topDown;
         if (tab.levelId != null) {
-          await _setActiveLevelNow(tab.levelId);
+          await _setActiveLevelNow(
+            tab.levelId,
+            targetProjectionMode: targetMode,
+          );
         }
-        await _setProjectionModeNow(
-          tab.projectionMode ?? RenderSceneProjectionMode.topDown,
-        );
+        await _setProjectionModeNow(targetMode);
       case OpenedViewKind.elevation:
         await _setProjectionModeNow(
           tab.projectionMode ?? RenderSceneProjectionMode.northElevation,

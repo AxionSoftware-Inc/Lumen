@@ -264,8 +264,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   /// kept resident while a plan compatibility snapshot is presented.
   bool get hasRetainableNativeScene =>
       _nativeSceneRetained ||
-      (_nativeSceneLoaded &&
-          _nativeSceneProjectionMode == RenderSceneProjectionMode.isometric);
+      (_backend == RenderSceneViewportBackend.native && _nativeSceneLoaded);
 
   /// Waits for the PlatformView channel created after a lightweight loading
   /// scene has mounted.  IFC import starts from the start screen, where the

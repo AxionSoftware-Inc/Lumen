@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
-import '../../application/clipboard/bim_clipboard_service.dart';
+import 'bim_clipboard_service.dart';
 
 /// Modal dialog for choosing which project levels to paste copied elements or levels to.
 class PasteToLevelsDialog extends StatefulWidget {

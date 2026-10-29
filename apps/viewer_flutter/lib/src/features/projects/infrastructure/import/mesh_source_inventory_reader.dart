@@ -1,10 +1,10 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import '../../application/import/ifc_source_inventory.dart';
 import '../../application/import/model_import_models.dart';
 import 'fbx/fbx_document.dart';
+import 'gltf/gltf_document.dart';
+import 'obj/obj_document.dart';
 
 class MeshSourceInventoryReader {
   const MeshSourceInventoryReader();
@@ -37,35 +37,13 @@ class MeshSourceInventoryReader {
 
     if (ext == 'obj') {
       final text = await file.readAsString();
-      final lines = text.split(RegExp(r'\r?\n'));
-      final objectNames = <String>[];
-      var hasFaces = false;
-      var currentObj = '';
-      for (final rawLine in lines) {
-        final line = rawLine.trim();
-        if (line.startsWith('o ') || line.startsWith('g ')) {
-          final name = line.substring(2).trim();
-          if (name.isNotEmpty) {
-            currentObj = name;
-            objectNames.add(name);
-          }
-        } else if (line.startsWith('f ')) {
-          hasFaces = true;
-          if (currentObj.isEmpty) {
-            currentObj = source.displayName;
-            objectNames.add(currentObj);
-          }
-        }
-      }
-      final names = objectNames.isEmpty && hasFaces
-          ? <String>[source.displayName]
-          : objectNames.toSet().toList(growable: false);
+      final doc = ObjDocument.parse(text, defaultName: source.displayName);
       final products = <IfcSourceProduct>[
-        for (var i = 0; i < names.length; i++)
+        for (var i = 0; i < doc.elements.length; i++)
           IfcSourceProduct(
             stepId: i + 1,
             entityType: 'OBJ_MODEL',
-            globalId: names[i],
+            globalId: doc.elements[i].name,
           ),
       ];
       return IfcSourceInventory(
@@ -78,36 +56,13 @@ class MeshSourceInventoryReader {
 
     if (ext == 'gltf' || ext == 'glb') {
       final bytes = await file.readAsBytes();
-      var nodeCount = 1;
-      try {
-        if (source.path.toLowerCase().endsWith('.glb')) {
-          if (bytes.length > 20) {
-            final header = ByteData.sublistView(bytes);
-            final chunkLength = header.getUint32(12, Endian.little);
-            final jsonChunk = utf8.decode(bytes.sublist(20, 20 + chunkLength));
-            final parsed = jsonDecode(jsonChunk) as Map<String, dynamic>;
-            final meshes = parsed['meshes'] as List?;
-            if (meshes != null && meshes.isNotEmpty) {
-              nodeCount = meshes.length;
-            }
-          }
-        } else {
-          final parsed = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-          final meshes = parsed['meshes'] as List?;
-          if (meshes != null && meshes.isNotEmpty) {
-            nodeCount = meshes.length;
-          }
-        }
-      } catch (_) {
-        nodeCount = 1;
-      }
-
+      final doc = GltfDocument.fromBytes(bytes, defaultName: source.displayName);
       final products = <IfcSourceProduct>[
-        for (var i = 0; i < nodeCount; i++)
+        for (var i = 0; i < doc.elements.length; i++)
           IfcSourceProduct(
             stepId: i + 1,
             entityType: 'GLTF_MODEL',
-            globalId: '${source.displayName}_part${i + 1}',
+            globalId: doc.elements[i].name,
           ),
       ];
       return IfcSourceInventory(

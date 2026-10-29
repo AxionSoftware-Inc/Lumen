@@ -179,15 +179,21 @@ extension _ViewerViewState on _ViewerHomePageState {
     return _runViewNavigation(() => _setActiveLevelNow(levelId));
   }
 
-  Future<void> _setActiveLevelNow(int? levelId) async {
+  Future<void> _setActiveLevelNow(
+    int? levelId, {
+    RenderSceneProjectionMode? targetProjectionMode,
+  }) async {
     final initialScene = _scene;
+    final effectiveMode = targetProjectionMode ?? _projectionMode;
     final nativeCacheActive = _viewportController.hasNativeGeometry;
     final retainedNativeSceneActive =
         _viewportController.hasRetainableNativeScene;
     final wasGeneratedSection = _activeSectionView != null;
     if (initialScene == null ||
         levelId == null ||
-        (_activeLevelId == levelId && !wasGeneratedSection)) {
+        (_activeLevelId == levelId &&
+            !wasGeneratedSection &&
+            _projectionMode == effectiveMode)) {
       return;
     }
 
@@ -212,10 +218,9 @@ extension _ViewerViewState on _ViewerHomePageState {
         throw StateError('Level $levelId activation failed: $detail');
       }
 
-      if (nativeCacheActive) {
-        // The native BIM cache is the complete 3D authority. For a plan, use
-        // the engine's nearby semantic snapshot and keep the cache resident;
-        // asking for a second full JSON scene here only delays tab switching.
+      if (nativeCacheActive ||
+          (levelResult.scene != null &&
+              levelResult.scene!.objects.length >= initialScene.objects.length)) {
         authoritativeScene = levelResult.scene!;
       } else {
         // Restore render scope immediately after the engine has accepted the
@@ -241,6 +246,7 @@ extension _ViewerViewState on _ViewerHomePageState {
     _updateViewportState(() {
       _scene = authoritativeScene;
       _activeLevelId = levelId;
+      _projectionMode = effectiveMode;
       _draftFloorTopElevationMeters = level?.elevationMeters ?? 0.0;
       _draftSurfaceHeightMeters = level?.defaultWallHeightMeters ??
           _ViewerHomePageState._defaultWallHeightMeters;
@@ -270,10 +276,10 @@ extension _ViewerViewState on _ViewerHomePageState {
       preserveNativeGeometry: nativeCacheActive || retainedNativeSceneActive,
       syncCompatibilitySceneWithNativeGeometry:
           nativeCacheActive || retainedNativeSceneActive,
-      payloadProjectionMode: _projectionMode,
+      payloadProjectionMode: effectiveMode,
     );
     await _viewportController.setVisibleKinds(_visibleKinds);
-    await _viewportController.setProjectionMode(_projectionMode);
+    await _viewportController.setProjectionMode(effectiveMode);
     await _viewportController.setOrbitProjectionStyle(_orbitProjectionStyle);
     await _viewportController.setDisplayStyle(_displayStyle);
     await _viewportController.selectElement(null);

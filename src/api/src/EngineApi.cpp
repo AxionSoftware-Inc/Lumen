@@ -1636,40 +1636,244 @@ RenderSceneMeshDTO make_opening_mesh(const tbe::core::WallData& wall, const tbe:
     const auto width = opening.width_meters;
     const auto height = opening.height_meters;
     const auto half_width = width / 2.0;
-    // Keep the hosted opening as one plain box, but let it pass a small,
-    // deterministic amount beyond both wall faces. The wall mesh owns the
-    // actual void; this clearance prevents either coplanar wall face from
-    // hiding the panel at close zoom and makes the through-opening explicit
-    // in the render scene.
-    constexpr auto through_wall_clearance_meters = 0.02;
-    const auto panel_thickness = std::max(
-        0.05,
-        wall_thickness + (through_wall_clearance_meters * 2.0)
-    );
-    const auto half_thickness = panel_thickness / 2.0;
     // vertical_offset_meters is relative to the host wall base. z_offset is
     // that wall base's world elevation, so both are required here.
     const auto bottom = opening.vertical_offset_meters + sill + z_offset;
     const auto top = opening.vertical_offset_meters + sill + height + z_offset;
-    const auto corners = std::array<Vec3, 8>{
-        Vec3{.x = center_x - (ux * half_width) - (nx * half_thickness), .y = center_y - (uy * half_width) - (ny * half_thickness), .z = bottom},
-        Vec3{.x = center_x + (ux * half_width) - (nx * half_thickness), .y = center_y + (uy * half_width) - (ny * half_thickness), .z = bottom},
-        Vec3{.x = center_x + (ux * half_width) + (nx * half_thickness), .y = center_y + (uy * half_width) + (ny * half_thickness), .z = bottom},
-        Vec3{.x = center_x - (ux * half_width) + (nx * half_thickness), .y = center_y - (uy * half_width) + (ny * half_thickness), .z = bottom},
-        Vec3{.x = center_x - (ux * half_width) - (nx * half_thickness), .y = center_y - (uy * half_width) - (ny * half_thickness), .z = top},
-        Vec3{.x = center_x + (ux * half_width) - (nx * half_thickness), .y = center_y + (uy * half_width) - (ny * half_thickness), .z = top},
-        Vec3{.x = center_x + (ux * half_width) + (nx * half_thickness), .y = center_y + (uy * half_width) + (ny * half_thickness), .z = top},
-        Vec3{.x = center_x - (ux * half_width) + (nx * half_thickness), .y = center_y - (uy * half_width) + (ny * half_thickness), .z = top},
+
+    auto append_box = [&](double u_min, double u_max, double n_min, double n_max, double z_min, double z_max) {
+        if (u_min >= u_max || n_min >= n_max || z_min >= z_max) return;
+        const auto base_idx = static_cast<std::uint32_t>(dto.positions.size());
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_min), .y = center_y + (uy * u_min) + (ny * n_min), .z = z_min});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_min), .y = center_y + (uy * u_max) + (ny * n_min), .z = z_min});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_max), .y = center_y + (uy * u_max) + (ny * n_max), .z = z_min});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_max), .y = center_y + (uy * u_min) + (ny * n_max), .z = z_min});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_min), .y = center_y + (uy * u_min) + (ny * n_min), .z = z_max});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_min), .y = center_y + (uy * u_max) + (ny * n_min), .z = z_max});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_max), .y = center_y + (uy * u_max) + (ny * n_max), .z = z_max});
+        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_max), .y = center_y + (uy * u_min) + (ny * n_max), .z = z_max});
+
+        const std::uint32_t box_indices[] = {
+            base_idx + 0, base_idx + 1, base_idx + 2, base_idx + 0, base_idx + 2, base_idx + 3,
+            base_idx + 4, base_idx + 6, base_idx + 5, base_idx + 4, base_idx + 7, base_idx + 6,
+            base_idx + 0, base_idx + 4, base_idx + 5, base_idx + 0, base_idx + 5, base_idx + 1,
+            base_idx + 1, base_idx + 5, base_idx + 6, base_idx + 1, base_idx + 6, base_idx + 2,
+            base_idx + 2, base_idx + 6, base_idx + 7, base_idx + 2, base_idx + 7, base_idx + 3,
+            base_idx + 3, base_idx + 7, base_idx + 4, base_idx + 3, base_idx + 4, base_idx + 0,
+        };
+        dto.indices.insert(dto.indices.end(), std::begin(box_indices), std::end(box_indices));
     };
-    dto.positions.assign(corners.begin(), corners.end());
-    dto.indices = {
-        0, 1, 2, 0, 2, 3,
-        4, 6, 5, 4, 7, 6,
-        0, 4, 5, 0, 5, 1,
-        1, 5, 6, 1, 6, 2,
-        2, 6, 7, 2, 7, 3,
-        3, 7, 4, 3, 4, 0,
-    };
+
+    if (width < 0.25 || height < 0.25) {
+        // Fallback for extremely small openings: single envelope box
+        constexpr auto through_wall_clearance_meters = 0.02;
+        const auto panel_thickness = std::max(0.05, wall_thickness + (through_wall_clearance_meters * 2.0));
+        const auto half_thickness = panel_thickness / 2.0;
+        append_box(-half_width, half_width, -half_thickness, half_thickness, bottom, top);
+        return dto;
+    }
+
+    if (opening.kind == tbe::core::OpeningKind::Window) {
+        // Master frame dimensions
+        const auto frame_w = std::clamp(width * 0.055, 0.045, 0.065);
+        const auto frame_d = std::clamp(wall_thickness * 0.45, 0.065, 0.090);
+        const auto half_fd = frame_d / 2.0;
+
+        // 1. Outer Master Frame (Asosiy korobka rom)
+        append_box(-half_width, -half_width + frame_w, -half_fd, half_fd, bottom, top);
+        append_box(half_width - frame_w, half_width, -half_fd, half_fd, bottom, top);
+        append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, top - frame_w, top);
+        append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, bottom, bottom + frame_w);
+
+        // 2. Exterior Drip Sill / Otliv (-n side)
+        // Protrudes outwards beyond exterior wall face with a slight overhang
+        const auto ext_overhang = 0.025;
+        const auto ext_n_outer = -((wall_thickness / 2.0) + 0.035);
+        const auto ext_n_inner = -half_fd + 0.005;
+        const auto ext_sill_h = frame_w * 0.40;
+        append_box(
+            -half_width - ext_overhang,
+            half_width + ext_overhang,
+            ext_n_outer,
+            ext_n_inner,
+            bottom,
+            bottom + ext_sill_h
+        );
+
+        // 3. Interior Window Sill Board / Podokonnik (+n side)
+        // Elegant interior sill board, extending 35mm past jambs and 45mm into room
+        const auto int_overhang = 0.035;
+        const auto int_n_inner = half_fd - 0.005;
+        const auto int_n_outer = (wall_thickness / 2.0) + 0.045;
+        const auto int_sill_h = frame_w * 0.55;
+        append_box(
+            -half_width - int_overhang,
+            half_width + int_overhang,
+            int_n_inner,
+            int_n_outer,
+            bottom,
+            bottom + int_sill_h
+        );
+
+        // Inner clear daylight opening
+        const auto inner_u_min = -half_width + frame_w;
+        const auto inner_u_max = half_width - frame_w;
+        const auto inner_z_min = bottom + frame_w;
+        const auto inner_z_max = top - frame_w;
+        const auto inner_w = inner_u_max - inner_u_min;
+        const auto inner_h = inner_z_max - inner_z_min;
+
+        const auto glass_t = 0.014;
+        const auto half_gt = glass_t / 2.0;
+
+        if (inner_w <= 0.1 || inner_h <= 0.1) {
+            append_box(inner_u_min, inner_u_max, -half_gt, half_gt, inner_z_min, inner_z_max);
+            return dto;
+        }
+
+        // Helper lambda to append a casement sash (stvorka) with its 4-sided frame, glass, and optional handle
+        auto append_sash = [&](double su_min, double su_max, double sz_min, double sz_max, bool is_operable, bool handle_on_left) {
+            const auto sw = su_max - su_min;
+            const auto sh = sz_max - sz_min;
+            if (sw <= 0.08 || sh <= 0.08) {
+                append_box(su_min, su_max, -half_gt, half_gt, sz_min, sz_max);
+                return;
+            }
+
+            const auto sash_prof_w = std::min(0.045, sw * 0.22);
+            const auto sash_d = is_operable ? (frame_d * 0.72) : (frame_d * 0.55);
+            const auto half_sd = sash_d / 2.0;
+            const auto sn_min = is_operable ? (-half_sd - 0.004) : -half_sd;
+            const auto sn_max = is_operable ? (half_sd + 0.007) : half_sd;
+
+            // 4 sash frame profile bars (Left, Right, Top, Bottom)
+            append_box(su_min, su_min + sash_prof_w, sn_min, sn_max, sz_min, sz_max);
+            append_box(su_max - sash_prof_w, su_max, sn_min, sn_max, sz_min, sz_max);
+            append_box(su_min + sash_prof_w, su_max - sash_prof_w, sn_min, sn_max, sz_max - sash_prof_w, sz_max);
+            append_box(su_min + sash_prof_w, su_max - sash_prof_w, sn_min, sn_max, sz_min, sz_min + sash_prof_w);
+
+            // Glazing bead & double-glazed glass unit
+            const auto g_u_min = su_min + sash_prof_w;
+            const auto g_u_max = su_max - sash_prof_w;
+            const auto g_z_min = sz_min + sash_prof_w;
+            const auto g_z_max = sz_max - sash_prof_w;
+            if (g_u_max > g_u_min && g_z_max > g_z_min) {
+                // Double-glazed glass unit
+                append_box(g_u_min, g_u_max, -half_gt, half_gt, g_z_min, g_z_max);
+
+                // Subtle glazing bead (shtapik) profile around the pane
+                const auto bead_w = 0.008;
+                if ((g_u_max - g_u_min) > (bead_w * 3.0) && (g_z_max - g_z_min) > (bead_w * 3.0)) {
+                    append_box(g_u_min, g_u_min + bead_w, sn_min, sn_max, g_z_min, g_z_max);
+                    append_box(g_u_max - bead_w, g_u_max, sn_min, sn_max, g_z_min, g_z_max);
+                    append_box(g_u_min + bead_w, g_u_max - bead_w, sn_min, sn_max, g_z_max - bead_w, g_z_max);
+                    append_box(g_u_min + bead_w, g_u_max - bead_w, sn_min, sn_max, g_z_min, g_z_min + bead_w);
+                }
+            }
+
+            // Window handle on operable sash
+            if (is_operable) {
+                const auto u_h = handle_on_left
+                    ? (su_min + (sash_prof_w / 2.0))
+                    : (su_max - (sash_prof_w / 2.0));
+                const auto z_h = sz_min + (sh * 0.44);
+
+                // Handle rosette / base plate (interior +n face)
+                append_box(u_h - 0.013, u_h + 0.013, sn_max, sn_max + 0.009, z_h - 0.035, z_h + 0.035);
+                // Handle neck / stem
+                append_box(u_h - 0.007, u_h + 0.007, sn_max + 0.009, sn_max + 0.026, z_h - 0.008, z_h + 0.008);
+                // Ergonomic downward lever handle
+                append_box(u_h - 0.008, u_h + 0.008, sn_max + 0.022, sn_max + 0.033, z_h - 0.080, z_h + 0.008);
+            }
+        };
+
+        if (width >= 1.70 && inner_w > 0.9) {
+            // 3-bay panoramic window (Fixed Left, Operable Center, Fixed Right)
+            const auto mullion_w = 0.038;
+            const auto bay_w = (inner_w - (mullion_w * 2.0)) / 3.0;
+
+            const auto u1 = inner_u_min + bay_w;
+            const auto u2 = u1 + mullion_w;
+            const auto u3 = u2 + bay_w;
+            const auto u4 = u3 + mullion_w;
+
+            // Mullion 1 & Mullion 2
+            append_box(u1, u2, -half_fd, half_fd, inner_z_min, inner_z_max);
+            append_box(u3, u4, -half_fd, half_fd, inner_z_min, inner_z_max);
+
+            // Left bay (Fixed sash)
+            append_sash(inner_u_min, u1, inner_z_min, inner_z_max, false, false);
+            // Center bay (Operable sash with handle)
+            append_sash(u2, u3, inner_z_min, inner_z_max, true, true);
+            // Right bay (Fixed sash)
+            append_sash(u4, inner_u_max, inner_z_min, inner_z_max, false, false);
+        } else if (width >= 0.85 && inner_w > 0.4) {
+            // 2-bay standard architectural window (Fixed Left, Operable Right with Handle)
+            const auto mullion_w = 0.038;
+            const auto half_mw = mullion_w / 2.0;
+
+            // Central vertical mullion (impost)
+            append_box(-half_mw, half_mw, -half_fd, half_fd, inner_z_min, inner_z_max);
+
+            // Left bay (Fixed sash)
+            append_sash(inner_u_min, -half_mw, inner_z_min, inner_z_max, false, false);
+            // Right bay (Operable sash with handle on the mullion-side)
+            append_sash(half_mw, inner_u_max, inner_z_min, inner_z_max, true, true);
+        } else {
+            // Single-bay window (Full operable sash with handle on the right)
+            append_sash(inner_u_min, inner_u_max, inner_z_min, inner_z_max, true, false);
+        }
+    } else {
+        // Door: 3-sided frame (jambs + head), slim floor threshold, recessed leaf panel, panel accents, and lever handle
+        const auto frame_w = std::min(0.06, width * 0.12);
+        const auto frame_d = std::clamp(wall_thickness * 0.55, 0.07, 0.14);
+        const auto half_fd = frame_d / 2.0;
+
+        // Frame: Left jamb, Right jamb, Top head
+        append_box(-half_width, -half_width + frame_w, -half_fd, half_fd, bottom, top);
+        append_box(half_width - frame_w, half_width, -half_fd, half_fd, bottom, top);
+        append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, top - frame_w, top);
+
+        // Low threshold along the floor
+        const auto threshold_h = 0.015;
+        append_box(-half_width + frame_w, half_width - frame_w, -half_fd, half_fd, bottom, bottom + threshold_h);
+
+        // Main door leaf (panel)
+        const auto reveal = 0.005;
+        const auto leaf_u_min = -half_width + frame_w + reveal;
+        const auto leaf_u_max = half_width - frame_w - reveal;
+        const auto leaf_z_min = bottom + threshold_h;
+        const auto leaf_z_max = top - frame_w - reveal;
+        const auto leaf_t = 0.042;
+        const auto half_lt = leaf_t / 2.0;
+        append_box(leaf_u_min, leaf_u_max, -half_lt, half_lt, leaf_z_min, leaf_z_max);
+
+        // Architectural door panel reliefs (embossed upper and lower panels)
+        const auto leaf_w = leaf_u_max - leaf_u_min;
+        if (leaf_w > 0.35 && height >= 1.6) {
+            const auto panel_margin = std::max(0.06, leaf_w * 0.14);
+            const auto pu_min = leaf_u_min + panel_margin;
+            const auto pu_max = leaf_u_max - panel_margin;
+            const auto mid_z = bottom + (height * 0.44);
+
+            // Lower panel (front and back slight relief)
+            append_box(pu_min, pu_max, -half_lt - 0.004, half_lt + 0.004, leaf_z_min + 0.10, mid_z - 0.06);
+            // Upper panel
+            append_box(pu_min, pu_max, -half_lt - 0.004, half_lt + 0.004, mid_z + 0.06, leaf_z_max - 0.10);
+        }
+
+        // Door handle & escutcheon plate
+        const auto z_handle = bottom + std::clamp(height * 0.48, 0.95, 1.05);
+        const auto u_latch = half_width - frame_w - 0.07;
+        if (u_latch > leaf_u_min + 0.1) {
+            // Escutcheon plate
+            append_box(u_latch - 0.016, u_latch + 0.016, -half_lt - 0.008, half_lt + 0.008, z_handle - 0.065, z_handle + 0.065);
+            // Front lever handle
+            append_box(u_latch - 0.085, u_latch + 0.01, half_lt + 0.008, half_lt + 0.045, z_handle - 0.01, z_handle + 0.012);
+            // Back lever handle
+            append_box(u_latch - 0.085, u_latch + 0.01, -half_lt - 0.045, -half_lt - 0.008, z_handle - 0.01, z_handle + 0.012);
+        }
+    }
     return dto;
 }
 

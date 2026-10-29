@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
-import 'package:viewer_flutter/src/features/authoring/application/clipboard/bim_clipboard_service.dart';
+import 'package:viewer_flutter/src/features/authoring/presentation/clipboard/bim_clipboard_service.dart';
 
 RenderScene _createTestScene() {
   const level1 = RenderSceneLevel(
