@@ -165,21 +165,13 @@ private const val WALL_SURFACE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     float3 world = getWorldPosition();
-    float3 surfaceNormal = normalize(cross(dFdx(world), dFdy(world)));
-    material.normal = surfaceNormal;
+    float3 faceNormal = cross(dFdx(world), dFdy(world));
 
-    // For a vertical wall face the XZ projection of its normal points across
-    // the wall thickness. A perpendicular vector is therefore the local wall
-    // tangent. dot(world.xz, tangent) is a stable metre-based U coordinate for
-    // every wall rotation, including end caps. Horizontal faces use world.x as
-    // a deterministic fallback because their XZ normal projection vanishes.
-    float2 horizontalNormal = surfaceNormal.xz;
-    float horizontalNormalLength = length(horizontalNormal);
-    float surfaceU = world.x;
-    if (horizontalNormalLength > 0.0001) {
-        float2 localTangent = float2(-horizontalNormal.y, horizontalNormal.x) / horizontalNormalLength;
-        surfaceU = dot(world.xz, localTangent);
-    }
+    // Anchor brick texture directly to the wall surface in world coordinates so it
+    // remains firmly attached ("yopishib tursin") without sliding or shifting when
+    // orbiting, panning, or zooming the camera.
+    // Faces facing predominantly Z use world.x; faces facing predominantly X use world.z.
+    float surfaceU = abs(faceNormal.z) >= abs(faceNormal.x) ? world.x : world.z;
 
     float variant = materialParams.surfaceKind;
     float brickMask = 1.0 - step(0.5, variant);
@@ -192,11 +184,7 @@ void material(inout MaterialInputs material) {
     // Solid; Shaded retains the finer light brick pattern used previously.
     float brickRowSpacing = mix(0.18, 0.075, materialParams.displayShade);
     float brickWidth = mix(0.48, 0.24, materialParams.displayShade);
-    // The brick cue is a viewport aid, not a texture atlas. Hard step()
-    // joints alias when the curved facade is viewed at a grazing angle and
-    // become a visible shimmer during a close pinch. Use periodic distance
-    // plus screen-space derivatives so the same cue remains stable at every
-    // zoom level and on every tessellated arc station.
+
     float rowCoord = world.y / brickRowSpacing;
     float row = floor(rowCoord);
     float rowCell = fract(rowCoord);
@@ -228,7 +216,7 @@ void material(inout MaterialInputs material) {
     glass *= 1.0 - glassLine * 0.18;
 
     float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask;
-    float directionalShade = mix(1.0, 0.84 + 0.16 * sin(surfaceU * 0.45 + world.z * 0.31), materialParams.displayShade);
+    float directionalShade = mix(1.0, 0.88 + 0.12 * step(abs(faceNormal.x), abs(faceNormal.z)), materialParams.displayShade);
     material.baseColor = float4(surface * directionalShade, materialParams.baseColor.a);
 }
 """
