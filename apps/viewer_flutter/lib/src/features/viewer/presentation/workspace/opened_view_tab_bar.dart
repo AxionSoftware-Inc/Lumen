@@ -97,7 +97,12 @@ class _OpenedViewTabItem extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(_openedViewIcon(tab.kind), size: 17),
+              Icon(
+                tab.isCameraView
+                    ? Icons.photo_camera_outlined
+                    : _openedViewIcon(tab.kind),
+                size: 17,
+              ),
               const SizedBox(width: 7),
               Flexible(
                 child: Text(

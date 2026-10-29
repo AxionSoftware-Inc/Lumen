@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../features/families/domain/document/family_document.dart';
 import '../features/families/application/library/family_asset_file.dart';
 import '../features/families/application/library/family_library_preferences.dart';
-import 'family_editor_v5_page.dart';
 import '../features/families/infrastructure/library/family_file_store.dart';
 import '../features/families/domain/geometry/family_geometry.dart';
 import '../features/families/domain/parameters/family_parameter_resolver.dart';
@@ -62,7 +61,7 @@ class _FamilyLibraryDialogState extends State<FamilyLibraryDialog> {
   _LibraryScope _scope = _LibraryScope.all;
   FamilyLibraryPreferences _preferences = const FamilyLibraryPreferences();
   bool _preferencesLoaded = false;
-  bool _refreshing = false;
+  final bool _refreshing = false;
 
   @override
   void initState() {
@@ -186,60 +185,6 @@ class _FamilyLibraryDialogState extends State<FamilyLibraryDialog> {
     Navigator.of(context).pop(
       FamilyLibraryResult.asset(asset.withPreferredType(type)),
     );
-  }
-
-  Future<void> _editSelected() async {
-    final asset = _selected;
-    if (asset == null || _refreshing) return;
-    final familyId = asset.document.id;
-    final typeId = _selectedTypeId;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => FamilyEditorV5Page(
-          initialAsset:
-              asset.withPreferredType(_selectedType ?? asset.preferredType),
-        ),
-      ),
-    );
-    if (!mounted) return;
-    await _reloadAssets(preferredFamilyId: familyId, preferredTypeId: typeId);
-  }
-
-  Future<void> _reloadAssets({
-    String? preferredFamilyId,
-    String? preferredTypeId,
-  }) async {
-    if (_refreshing) return;
-    setState(() => _refreshing = true);
-    try {
-      final assets = await FamilyFileStore.listStored();
-      if (!mounted) return;
-      _previewCache.clear();
-      FamilyAssetFile? selected;
-      if (preferredFamilyId != null) {
-        for (final asset in assets) {
-          if (asset.document.id == preferredFamilyId) {
-            selected = asset;
-            break;
-          }
-        }
-      }
-      selected ??= assets.isEmpty ? null : assets.first;
-      setState(() {
-        _assets = List<FamilyAssetFile>.of(assets);
-        _selected = selected;
-        if (selected == null) {
-          _selectedTypeId = null;
-        } else if (selected.document.types
-            .any((type) => type.id == preferredTypeId)) {
-          _selectedTypeId = preferredTypeId;
-        } else {
-          _selectedTypeId = selected.document.types.first.id;
-        }
-      });
-    } finally {
-      if (mounted) setState(() => _refreshing = false);
-    }
   }
 
   FamilyEvaluatedMesh _meshFor(
@@ -517,11 +462,6 @@ class _FamilyLibraryDialogState extends State<FamilyLibraryDialog> {
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                tooltip: 'Edit family',
-                onPressed: _refreshing ? null : _editSelected,
-                icon: const Icon(Icons.edit_outlined),
               ),
               IconButton.filledTonal(
                 tooltip: _preferences.isFavorite(document.id)

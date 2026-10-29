@@ -60,7 +60,7 @@ internal object RenderSceneEdgeGeometry {
       "wall" -> ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS
       "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
       "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
-      "window", "door" -> OPENING_EDGE_HALF_WIDTH_METERS
+      "window", "door", "stair" -> OPENING_EDGE_HALF_WIDTH_METERS
       else -> 0.0028
     }
     val projectedHalfWidth = baseHalfWidth * radiusScale * pixelsPerMeter
@@ -183,6 +183,7 @@ internal object RenderSceneEdgeGeometry {
           )
         }
       }
+      "stair" -> ScenePoint(0.0, 0.004, 0.0)
       else -> null
     }
   }
@@ -630,7 +631,7 @@ internal object RenderSceneEdgeGeometry {
       val semanticHalfWidth = when (edgeKind?.trim()?.lowercase()) {
         "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
         "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
-        "window", "door" -> OPENING_EDGE_HALF_WIDTH_METERS
+        "window", "door", "stair" -> OPENING_EDGE_HALF_WIDTH_METERS
         else -> null
       }
       val halfWidth = when {

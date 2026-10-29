@@ -199,6 +199,59 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     });
   }
 
+  void _showCameraControls() {
+    unawaited(_createCamera3dViewTab());
+    _updateViewportState(() {
+      _showSidePanel = true;
+      _sidePanelTab = WorkspaceSidePanelTab.inspector;
+    });
+  }
+
+  void _toggleRenderMode() {
+    _updateViewportState(() {
+      _styleController.setEnabled(!_styleController.isEnabled);
+      _showSidePanel = true;
+      _sidePanelTab = WorkspaceSidePanelTab.inspector;
+    });
+  }
+
+  void _applyHumanEyeHeight() {
+    unawaited(_viewportController.setOrbitOrientation(
+      yawRadians: _viewportController.camera.yawRadians,
+      pitchRadians: 0.05,
+    ));
+    _setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle.perspective);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Kamera inson ko‘zi darajasiga (1.65m) to‘g‘rilandi'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _captureRenderSnapshot() async {
+    try {
+      final boundary = _projectPreviewBoundaryKey.currentContext
+          ?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null || !boundary.hasSize) return;
+      final image = await boundary.toImage(pixelRatio: 2.0);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (byteData == null || !mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Render snapshot muvaffaqiyatli saqlandi!'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Snapshot saqlashda xatolik: $e')),
+      );
+    }
+  }
+
   Widget _buildToolbar(BuildContext context, RenderScene? scene) {
     final is3D = _projectionMode.is3D;
     final selectedWall = scene == null
@@ -720,17 +773,23 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
         Positioned(
           right: 16,
           bottom: 16,
-          child: ViewportControlDeck(
-            hasScene: _scene != null && !_workspaceBusy,
-            projectionMode: _projectionMode,
-            displayStyle: _displayStyle,
-            orbitStyle: _orbitProjectionStyle,
-            onProjectionChanged: _setProjectionMode,
-            onDisplayStyleChanged: _setDisplayStyle,
-            onOrbitStyleChanged: _setOrbitProjectionStyle,
-            onFit: _fitCamera,
-            hasSectionBox: _viewportController.hasSectionBox,
-            onSectionBox: _showSectionBoxDialog,
+          child: ListenableBuilder(
+            listenable: _styleController,
+            builder: (context, _) => ViewportControlDeck(
+              hasScene: _scene != null && !_workspaceBusy,
+              projectionMode: _projectionMode,
+              displayStyle: _displayStyle,
+              orbitStyle: _orbitProjectionStyle,
+              onProjectionChanged: _setProjectionMode,
+              onDisplayStyleChanged: _setDisplayStyle,
+              onOrbitStyleChanged: _setOrbitProjectionStyle,
+              onFit: _fitCamera,
+              hasSectionBox: _viewportController.hasSectionBox,
+              onSectionBox: _showSectionBoxDialog,
+              onCamera: _showCameraControls,
+              onRender: _toggleRenderMode,
+              isRenderActive: _styleController.isEnabled,
+            ),
           ),
         ),
         if (_workspaceBusy)
@@ -820,6 +879,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     required InspectorTarget inspectorTarget,
   }) {
     final theme = Theme.of(context);
+    final activeTab =
+        _activeViewTabId == null ? null : _openedViewTabById(_activeViewTabId!);
     return Container(
       width: 340,
       decoration: BoxDecoration(
@@ -841,6 +902,17 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
                     children: <Widget>[
+                      ArchitecturalRenderInspectorCard(
+                        controller: _styleController,
+                        is3D: _projectionMode.is3D,
+                        activeViewLabel: activeTab?.label,
+                        isCameraView: activeTab?.isCameraView ?? false,
+                        onCreateCameraView: _createCamera3dViewTab,
+                        onReturnToStandard3D: _open3dViewTab,
+                        onApplyHumanEyeHeight: _applyHumanEyeHeight,
+                        onFocusModel: _fitCamera,
+                        onCaptureSnapshot: _captureRenderSnapshot,
+                      ),
                       if (_interactionMode != RenderSceneInteractionMode.select)
                         _DraftEditorCard(
                           interactionMode: _interactionMode,

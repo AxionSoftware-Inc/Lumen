@@ -19,6 +19,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   final StairToolController _stairTool = StairToolController();
   final TrimExtendToolController _trimTool = TrimExtendToolController();
   final BimClipboardService _clipboard = BimClipboardService();
+  final ArchitecturalStyleController _styleController =
+      ArchitecturalStyleController(isEnabled: false);
   late final SelectionController _selectionController;
   late final InspectorController _inspectorController;
   late final AuthoringCommandService _authoringCommands;
@@ -393,6 +395,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _stairTool.dispose();
     _trimTool.dispose();
     _clipboard.dispose();
+    _styleController.dispose();
     _inspectorController.dispose();
     _selectionController.dispose();
     if (widget.dependencies == null) {

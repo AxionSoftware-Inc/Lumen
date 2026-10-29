@@ -1293,6 +1293,18 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       displayStyle: _displayStyle,
       orbitProjectionStyle: _orbitProjectionStyle,
     );
+    final activeId = _activeViewTabId;
+    if (activeId != null && activeId.startsWith('camera-')) {
+      final currentTab = _openedViewTabById(activeId);
+      if (currentTab != null) {
+        final updatedTab = currentTab.copyWith(
+          cameraState: _viewportController.camera,
+          displayStyle: _displayStyle,
+          orbitProjectionStyle: _orbitProjectionStyle,
+        );
+        _viewWorkspace.replaceTab(updatedTab);
+      }
+    }
   }
 
   Future<void> _restoreViewPresentation(OpenedViewTab tab) async {
@@ -1305,6 +1317,35 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       tab.orbitProjectionStyle,
     );
     await _viewportController.setDisplayStyle(tab.displayStyle);
+    if (tab.cameraState != null) {
+      await _viewportController.setOrbitOrientation(
+        yawRadians: tab.cameraState!.yawRadians,
+        pitchRadians: tab.cameraState!.pitchRadians,
+      );
+    }
+  }
+
+  Future<void> _createCamera3dViewTab() async {
+    final cameraCount = _openedViewTabs.where((t) => t.isCameraView).length + 1;
+    final currentCamera = _viewportController.camera;
+    final tabId = 'camera-$cameraCount-${DateTime.now().millisecondsSinceEpoch}';
+    final tab = OpenedViewTab(
+      id: tabId,
+      label: 'Kamera $cameraCount',
+      kind: OpenedViewKind.threeD,
+      projectionMode: RenderSceneProjectionMode.isometric,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      displayStyle: _displayStyle,
+      cameraState: currentCamera,
+    );
+    await _openViewTab(tab);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Yangi "Kamera $cameraCount" 3D ko‘rinishi yaratildi!'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   OpenedViewTab _tabWithSavedPresentation(OpenedViewTab tab) {

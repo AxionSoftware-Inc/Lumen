@@ -11,3 +11,4 @@ cmake-build-*/
 .tmp_*
 **/xcshareddata/
 
+apps/viewer_flutter/tmp/

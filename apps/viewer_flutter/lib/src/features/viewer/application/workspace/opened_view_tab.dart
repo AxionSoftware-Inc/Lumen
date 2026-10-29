@@ -1,7 +1,7 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../schedules/domain/project_schedule_kind.dart';
-import '../../domain/view/view_configuration.dart';
 import '../../domain/view/view_presentation.dart';
+import '../../presentation/viewport/render_scene_viewport_types.dart';
 
 /// A semantic reference to a view opened in the model workspace.
 ///
@@ -26,6 +26,7 @@ class OpenedViewTab {
     this.section,
     this.sheetId,
     this.scheduleKind,
+    this.cameraState,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
@@ -42,16 +43,21 @@ class OpenedViewTab {
   final RenderSceneSection? section;
   final String? sheetId;
   final ProjectScheduleKind? scheduleKind;
+  final RenderSceneCameraState? cameraState;
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
   RenderSceneOrbitProjectionStyle get orbitProjectionStyle =>
       presentation.orbitProjectionStyle;
 
+  /// Whether this tab represents a user-created camera perspective viewpoint.
+  bool get isCameraView => id.startsWith('camera-');
+
   OpenedViewTab copyWith({
     RenderSceneProjectionMode? projectionMode,
     RenderSceneDisplayStyle? displayStyle,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
+    RenderSceneCameraState? cameraState,
   }) {
     return OpenedViewTab(
       id: id,
@@ -62,6 +68,7 @@ class OpenedViewTab {
       section: section,
       sheetId: sheetId,
       scheduleKind: scheduleKind,
+      cameraState: cameraState ?? this.cameraState,
       displayStyle: displayStyle ?? this.displayStyle,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );

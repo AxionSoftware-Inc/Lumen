@@ -2281,6 +2281,201 @@ std::vector<RenderSceneFeatureEdgeDTO> wall_feature_edges(
     return edges;
 }
 
+std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
+    const tbe::core::StairData& stair,
+    const tbe::core::LayeredAssemblyData* assembly,
+    double base_elevation
+) {
+    std::vector<RenderSceneFeatureEdgeDTO> edges;
+    if (stair.width_meters <= 0.0 || stair.total_run_meters <= 0.0 || stair.total_rise_meters <= 0.0) {
+        return edges;
+    }
+    const bool is_assembled = assembly != nullptr && (
+        assembly->name.find("Assembled") != std::string::npos ||
+        assembly->name.find("Timber") != std::string::npos ||
+        assembly->name.find("Yig'ma") != std::string::npos
+    );
+
+    const auto add_edge = [&](Vec3 p0, Vec3 p1) {
+        edges.push_back(RenderSceneFeatureEdgeDTO{
+            .role = RenderSceneFeatureEdgeRole::Silhouette,
+            .start = p0,
+            .end = p1,
+        });
+    };
+
+    struct FlightSegment {
+        Point2 start;
+        Point2 end;
+        double run;
+        double rise;
+        int step_count;
+        double start_elev;
+    };
+    std::vector<FlightSegment> flights;
+
+    if (stair.layout_kind == tbe::core::StairLayoutKind::Straight || stair.path_points.size() < 3) {
+        const auto dir_len = std::hypot(stair.direction.x, stair.direction.y);
+        if (dir_len > 1e-9) {
+            const auto unit = Point2{.x = stair.direction.x / dir_len, .y = stair.direction.y / dir_len};
+            flights.push_back(FlightSegment{
+                .start = stair.start,
+                .end = Point2{
+                    .x = stair.start.x + unit.x * stair.total_run_meters,
+                    .y = stair.start.y + unit.y * stair.total_run_meters,
+                },
+                .run = stair.total_run_meters,
+                .rise = stair.total_rise_meters,
+                .step_count = std::max(1, stair.tread_count),
+                .start_elev = base_elevation,
+            });
+        }
+    } else {
+        double total_path = 0.0;
+        for (std::size_t i = 1; i < stair.path_points.size(); ++i) {
+            total_path += std::hypot(
+                stair.path_points[i].x - stair.path_points[i - 1].x,
+                stair.path_points[i].y - stair.path_points[i - 1].y
+            );
+        }
+        if (total_path > 1e-9) {
+            const auto total_steps = std::max(1, stair.tread_count);
+            int steps_used = 0;
+            double current_rise = 0.0;
+            for (std::size_t i = 1; i < stair.path_points.size(); ++i) {
+                const auto s = stair.path_points[i - 1];
+                const auto e = stair.path_points[i];
+                const auto run = std::hypot(e.x - s.x, e.y - s.y);
+                if (run <= 1e-9) continue;
+                const auto remaining = static_cast<int>(stair.path_points.size() - i - 1);
+                const auto prop_steps = static_cast<int>(std::lround(static_cast<double>(total_steps) * run / total_path));
+                const auto steps_left = total_steps - steps_used;
+                const auto step_count = i + 1 == stair.path_points.size()
+                    ? std::max(1, steps_left)
+                    : std::max(1, std::min(prop_steps, steps_left - remaining));
+                const auto flight_rise = stair.total_rise_meters * run / total_path;
+                flights.push_back(FlightSegment{
+                    .start = s,
+                    .end = e,
+                    .run = run,
+                    .rise = flight_rise,
+                    .step_count = step_count,
+                    .start_elev = base_elevation + current_rise,
+                });
+                current_rise += flight_rise;
+                steps_used += step_count;
+            }
+        }
+    }
+
+    const auto half_width = stair.width_meters / 2.0;
+    const double stringer_thickness = 0.045;
+    const double stringer_depth = 0.22;
+    const double tread_thickness = 0.035;
+    const double nosing = 0.025;
+
+    for (const auto& flight : flights) {
+        if (flight.run <= 1e-9 || flight.step_count <= 0) continue;
+        const auto unit = Point2{
+            .x = (flight.end.x - flight.start.x) / flight.run,
+            .y = (flight.end.y - flight.start.y) / flight.run,
+        };
+        const auto normal_x = -unit.y;
+        const auto normal_y = unit.x;
+        const auto tread_run = flight.run / static_cast<double>(flight.step_count);
+        const auto step_rise = flight.rise / static_cast<double>(flight.step_count);
+
+        const auto point_at = [&](double run_offset, double across_offset, double z) {
+            return Vec3{
+                .x = flight.start.x + unit.x * run_offset + normal_x * across_offset,
+                .y = flight.start.y + unit.y * run_offset + normal_y * across_offset,
+                .z = z,
+            };
+        };
+
+        if (is_assembled) {
+            const auto inner_across = half_width - stringer_thickness;
+
+            // Stringer sloped edges (top and bottom borders)
+            for (const auto side : {-1.0, 1.0}) {
+                const auto outer = side * half_width;
+                const auto inner = side * inner_across;
+                add_edge(point_at(0.0, outer, flight.start_elev),
+                         point_at(flight.run, outer, flight.start_elev + flight.rise));
+                add_edge(point_at(0.0, inner, flight.start_elev),
+                         point_at(flight.run, inner, flight.start_elev + flight.rise));
+                add_edge(point_at(0.0, outer, flight.start_elev - stringer_depth),
+                         point_at(flight.run, outer, flight.start_elev + flight.rise - stringer_depth));
+            }
+
+            // Tread edges
+            for (int step = 0; step < flight.step_count; ++step) {
+                const auto r_start = tread_run * static_cast<double>(step) - (step > 0 ? nosing : 0.0);
+                const auto r_end = tread_run * static_cast<double>(step + 1);
+                const auto z_top = flight.start_elev + step_rise * static_cast<double>(step + 1);
+                const auto z_bot = z_top - tread_thickness;
+
+                // Front nosing top line (horizontal)
+                add_edge(point_at(r_start, -inner_across, z_top), point_at(r_start, inner_across, z_top));
+                // Front nosing bottom line
+                add_edge(point_at(r_start, -inner_across, z_bot), point_at(r_start, inner_across, z_bot));
+                // Back line
+                add_edge(point_at(r_end, -inner_across, z_top), point_at(r_end, inner_across, z_top));
+                // Left & right edges along tread run
+                add_edge(point_at(r_start, -inner_across, z_top), point_at(r_end, -inner_across, z_top));
+                add_edge(point_at(r_start, inner_across, z_top), point_at(r_end, inner_across, z_top));
+            }
+        } else {
+            // Monolithic Concrete Stair
+            // Sloped underside left and right borders
+            add_edge(point_at(0.0, -half_width, flight.start_elev),
+                     point_at(flight.run, -half_width, flight.start_elev + flight.rise));
+            add_edge(point_at(0.0, half_width, flight.start_elev),
+                     point_at(flight.run, half_width, flight.start_elev + flight.rise));
+
+            for (int step = 0; step < flight.step_count; ++step) {
+                const auto r_start = tread_run * static_cast<double>(step);
+                const auto r_end = tread_run * static_cast<double>(step + 1);
+                const auto z_step = flight.start_elev + step_rise * static_cast<double>(step + 1);
+                const auto z_prev = flight.start_elev + step_rise * static_cast<double>(step);
+
+                // Step nosing front line (horizontal across width)
+                add_edge(point_at(r_start, -half_width, z_step), point_at(r_start, half_width, z_step));
+                // Inner crease line (horizontal across width)
+                if (step > 0) {
+                    add_edge(point_at(r_start, -half_width, z_prev), point_at(r_start, half_width, z_prev));
+                }
+                // Left zigzag profile
+                add_edge(point_at(r_start, -half_width, z_step), point_at(r_end, -half_width, z_step));
+                if (step > 0) {
+                    add_edge(point_at(r_start, -half_width, z_prev), point_at(r_start, -half_width, z_step));
+                }
+                // Right zigzag profile
+                add_edge(point_at(r_start, half_width, z_step), point_at(r_end, half_width, z_step));
+                if (step > 0) {
+                    add_edge(point_at(r_start, half_width, z_prev), point_at(r_start, half_width, z_step));
+                }
+            }
+        }
+
+        // Railing feature edges
+        if (stair.railing_enabled) {
+            const auto rail_h = 0.90;
+            for (const auto side : {-1.0, 1.0}) {
+                const auto rail_across = side * (half_width - (is_assembled ? stringer_thickness / 2.0 : 0.0));
+                add_edge(point_at(0.0, rail_across, flight.start_elev + rail_h),
+                         point_at(flight.run, rail_across, flight.start_elev + flight.rise + rail_h));
+                add_edge(point_at(0.0, rail_across, flight.start_elev),
+                         point_at(0.0, rail_across, flight.start_elev + rail_h));
+                add_edge(point_at(flight.run, rail_across, flight.start_elev + flight.rise),
+                         point_at(flight.run, rail_across, flight.start_elev + flight.rise + rail_h));
+            }
+        }
+    }
+
+    return edges;
+}
+
 std::string wall_type_category_name(tbe::core::WallTypeCategory category) {
     switch (category) {
     case tbe::core::WallTypeCategory::Interior: return "Interior";
@@ -2958,6 +3153,38 @@ RenderSceneDTO build_render_scene(
         scene.roof_types.push_back(std::move(dto));
     }
 
+    for (const auto& [assembly_id, assembly] : document.layered_assemblies()) {
+        if (assembly.kind != tbe::core::LayeredAssemblyKind::Stair) continue;
+        RenderSceneFloorTypeDTO dto{
+            .id = to_id(assembly_id),
+            .name = assembly.name,
+            .surface_key = "stair",
+            .total_thickness_meters = std::accumulate(
+                assembly.layers.begin(),
+                assembly.layers.end(),
+                0.0,
+                [](double total, const auto& layer) {
+                    return total + layer.thickness_meters;
+                }),
+            .core_start_layer = assembly.core_start_layer,
+            .core_end_layer = assembly.core_end_layer,
+        };
+        dto.layers.reserve(assembly.layers.size());
+        for (const auto& layer : assembly.layers) {
+            dto.layers.push_back(RenderSceneWallLayerDTO{
+                .material_id = to_id(layer.material_id),
+                .thickness_meters = layer.thickness_meters,
+                .function = to_api_layer_function(layer.function),
+                .priority = layer.priority,
+                .structural = layer.structural,
+                .side = to_api_layer_side(layer.side),
+                .wraps_openings = layer.wraps_openings,
+                .wraps_ends = layer.wraps_ends,
+            });
+        }
+        scene.stair_types.push_back(std::move(dto));
+    }
+
     // Default template guidance: two perpendicular cuts through the model
     // center are visible immediately in plan. The actual section scene is
     // generated only when the user requests one.
@@ -3247,12 +3474,15 @@ RenderSceneDTO build_render_scene(
                 path_points += ',';
                 path_points += std::to_string(stair->path_points[point_index].y);
             }
-            append_object(make_object_dto(
+            const auto* assembly = stair->assembly_id == 0 ? nullptr : document.get_layered_assembly(stair->assembly_id);
+            const std::string stair_type_name = assembly != nullptr ? assembly->name : "Monolithic Stair";
+            const auto base_elevation = level_elevation(elevations, stair->base_level_id, 0.0);
+            auto stair_object = make_object_dto(
                 element.id(),
                 ApiElementKind::Stair,
                 stair->base_level_id,
                 element.revision(),
-                mesh_for_render(stair->mesh, level_elevation(elevations, stair->base_level_id, 0.0), element),
+                mesh_for_render(stair->mesh, base_elevation, element),
                 material_category_name(ApiElementKind::Stair),
                 {
                     {"base_level_id", std::to_string(stair->base_level_id)},
@@ -3263,13 +3493,16 @@ RenderSceneDTO build_render_scene(
                     {"riser_count", std::to_string(stair->riser_count)},
                     {"tread_count", std::to_string(stair->tread_count)},
                     {"assembly_id", std::to_string(stair->assembly_id)},
+                    {"stair_type_name", stair_type_name},
                     {"layout_kind", std::to_string(static_cast<int>(stair->layout_kind))},
                     {"landing_depth_meters", std::to_string(stair->landing_depth_meters)},
                     {"railing_enabled", stair->railing_enabled ? "true" : "false"},
                     {"path_points", path_points},
                     {"level_locked", "true"},
                 }
-            ));
+            );
+            stair_object.feature_edges = stair_feature_edges(*stair, assembly, base_elevation);
+            append_object(std::move(stair_object));
             continue;
         }
         if (const auto* proxy = element.proxy(); proxy != nullptr) {
@@ -3467,6 +3700,32 @@ std::string render_scene_to_json(const RenderSceneDTO& scene) {
         for (std::size_t layer_index = 0; layer_index < roof_type.layers.size(); ++layer_index) {
             if (layer_index != 0) out << ',';
             const auto& layer = roof_type.layers[layer_index];
+            out << "{\"material_id\":" << layer.material_id.value
+                << ",\"thickness_meters\":" << safe_value(layer.thickness_meters)
+                << ",\"function\":" << static_cast<int>(layer.function)
+                << ",\"priority\":" << layer.priority
+                << ",\"structural\":" << (layer.structural ? "true" : "false")
+                << ",\"side\":" << static_cast<int>(layer.side)
+                << ",\"wraps_openings\":" << (layer.wraps_openings ? "true" : "false")
+                << ",\"wraps_ends\":" << (layer.wraps_ends ? "true" : "false")
+                << "}";
+        }
+        out << "]}";
+    }
+    out << "],\"stair_types\":[";
+    for (std::size_t index = 0; index < scene.stair_types.size(); ++index) {
+        if (index != 0) out << ',';
+        const auto& stair_type = scene.stair_types[index];
+        out << "{\"id\":" << stair_type.id.value
+            << ",\"name\":\"" << escape_json(stair_type.name) << "\""
+            << ",\"surface_key\":\"" << escape_json(stair_type.surface_key) << "\""
+            << ",\"total_thickness_meters\":" << safe_value(stair_type.total_thickness_meters)
+            << ",\"core_start_layer\":" << stair_type.core_start_layer
+            << ",\"core_end_layer\":" << stair_type.core_end_layer
+            << ",\"layers\":[";
+        for (std::size_t layer_index = 0; layer_index < stair_type.layers.size(); ++layer_index) {
+            if (layer_index != 0) out << ',';
+            const auto& layer = stair_type.layers[layer_index];
             out << "{\"material_id\":" << layer.material_id.value
                 << ",\"thickness_meters\":" << safe_value(layer.thickness_meters)
                 << ",\"function\":" << static_cast<int>(layer.function)

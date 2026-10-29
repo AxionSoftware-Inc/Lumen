@@ -3,6 +3,7 @@ part of '../../property_editor.dart';
 Widget _buildStairInspector(_ObjectInspectorContext context) =>
     _StairPropertiesSection(
       object: context.object,
+      scene: context.scene,
       units: context.units,
       commands: context.commands,
       onApplied: context.onApplied,
@@ -11,12 +12,14 @@ Widget _buildStairInspector(_ObjectInspectorContext context) =>
 class _StairPropertiesSection extends StatefulWidget {
   const _StairPropertiesSection({
     required this.object,
+    required this.scene,
     required this.units,
     required this.commands,
     required this.onApplied,
   });
 
   final RenderSceneObject object;
+  final RenderScene scene;
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
   final ApplyInspectorResult onApplied;
@@ -31,6 +34,7 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
   late TextEditingController _landing;
   late int _layoutKind;
   late bool _railingEnabled;
+  late int _assemblyId;
   late List<RenderScenePoint> _pathPoints;
   bool _busy = false;
 
@@ -66,6 +70,7 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
     );
     _layoutKind = parameters.layoutKind;
     _railingEnabled = parameters.railingEnabled;
+    _assemblyId = parameters.assemblyId;
     _pathPoints = parameters.pathPoints;
   }
 
@@ -82,6 +87,7 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
     void apply() {
       _layoutKind = parameters.layoutKind;
       _railingEnabled = parameters.railingEnabled;
+      _assemblyId = parameters.assemblyId;
       _pathPoints = parameters.pathPoints;
     }
 
@@ -110,6 +116,44 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
         2 => 'U-shaped',
         _ => 'Straight',
       };
+
+  Future<void> _selectAssembly(int? newAssemblyId) async {
+    final stairId = widget.object.elementId;
+    if (newAssemblyId == null ||
+        newAssemblyId == _assemblyId ||
+        stairId == null ||
+        _busy) {
+      return;
+    }
+    final previousAssemblyId = _assemblyId;
+    setState(() {
+      _busy = true;
+      _assemblyId = newAssemblyId;
+    });
+    try {
+      final selected = widget.scene.stairTypes
+          .where((t) => t.id == newAssemblyId)
+          .firstOrNull;
+      final result = await widget.commands.setElementAssembly(
+        elementId: stairId,
+        assemblyId: newAssemblyId,
+      );
+      if (result.scene == null) {
+        if (mounted) setState(() => _assemblyId = previousAssemblyId);
+        return;
+      }
+      await widget.onApplied(
+        result,
+        selected == null
+            ? 'Stair type applied.'
+            : '${selected.name} applied.',
+      );
+    } catch (_) {
+      if (mounted) setState(() => _assemblyId = previousAssemblyId);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _save() async {
     final stairId = widget.object.elementId;
@@ -174,6 +218,56 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
       title: 'Stair properties',
       icon: _icon(widget.object.kindKey),
       children: <Widget>[
+        if (widget.scene.stairTypes.isNotEmpty) ...<Widget>[
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Stair family / type',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              segments: <ButtonSegment<int>>[
+                for (final stairType in widget.scene.stairTypes)
+                  ButtonSegment<int>(
+                    value: stairType.id,
+                    icon: Icon(
+                      stairType.name.contains('Assembled')
+                          ? Icons.stairs_outlined
+                          : Icons.architecture_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      stairType.name.contains('Assembled')
+                          ? "Yig'ma me'moriy"
+                          : "Monolit beton",
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              selected: <int>{
+                widget.scene.stairTypes.any((t) => t.id == _assemblyId)
+                    ? _assemblyId
+                    : widget.scene.stairTypes.first.id,
+              },
+              onSelectionChanged: _busy
+                  ? null
+                  : (values) {
+                      if (values.isNotEmpty) {
+                        unawaited(_selectAssembly(values.first));
+                      }
+                    },
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         _row('Base level', parameters.baseLevelId?.toString() ?? '-'),
         _row('Top level', parameters.topLevelId?.toString() ?? '-'),
         _fieldPair(
@@ -185,6 +279,7 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
           onEditingComplete: _save,
         ),
         DropdownButtonFormField<int>(
+          isExpanded: true,
           initialValue: _layoutKind,
           decoration: _dropdownDecoration('Layout'),
           items: <DropdownMenuItem<int>>[

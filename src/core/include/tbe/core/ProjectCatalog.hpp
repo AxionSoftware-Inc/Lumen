@@ -36,6 +36,7 @@ struct DefaultProjectCatalog {
     ElementId ceiling_assembly{};
     ElementId roof_assembly{};
     ElementId stair_assembly{};
+    ElementId assembled_stair_assembly{};
     ElementId wood_floor_assembly{};
     ElementId paving_assembly{};
     ElementId grass_assembly{};

@@ -15,7 +15,7 @@ class StartScreen extends StatefulWidget {
     super.key,
     required this.onOpen,
     required this.onCreate,
-    required this.onCreateFamily,
+    this.onCreateFamily,
     required this.onSelectTemplate,
     required this.onSettings,
     required this.templatePreferencesRepository,
@@ -30,7 +30,7 @@ class StartScreen extends StatefulWidget {
 
   final VoidCallback onOpen;
   final VoidCallback onCreate;
-  final VoidCallback onCreateFamily;
+  final VoidCallback? onCreateFamily;
   final ValueChanged<ProjectTemplate> onSelectTemplate;
   final VoidCallback onSettings;
   final StartScreenTemplatePreferencesRepository templatePreferencesRepository;
@@ -837,13 +837,13 @@ class _StartHero extends StatelessWidget {
     required this.busy,
     required this.onOpen,
     required this.onCreate,
-    required this.onCreateFamily,
+    this.onCreateFamily,
   });
 
   final bool busy;
   final VoidCallback onOpen;
   final VoidCallback onCreate;
-  final VoidCallback onCreateFamily;
+  final VoidCallback? onCreateFamily;
 
   @override
   Widget build(BuildContext context) {
@@ -876,12 +876,13 @@ class _StartHero extends StatelessWidget {
                 icon: const Icon(Icons.add_box_outlined),
                 label: const Text('Create project'),
               ),
-              OutlinedButton.icon(
-                onPressed: busy ? null : onCreateFamily,
-                style: _startActionButtonStyle(colors.primary),
-                icon: const Icon(Icons.category_outlined),
-                label: const Text('Create family'),
-              ),
+              if (onCreateFamily != null)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : onCreateFamily,
+                  style: _startActionButtonStyle(colors.primary),
+                  icon: const Icon(Icons.category_outlined),
+                  label: const Text('Create family'),
+                ),
               OutlinedButton.icon(
                 onPressed: busy ? null : onOpen,
                 style: _startActionButtonStyle(colors.outline),

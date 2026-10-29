@@ -4,6 +4,7 @@
 #include "tbe/core/IfcExchange.hpp"
 #include "tbe/core/JobSystem.hpp"
 #include "tbe/core/Project.hpp"
+#include "tbe/core/ProjectCatalog.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -3304,6 +3305,16 @@ int main() {
         assert(restored.find_ptr(stair)->stair()->assembly_id == stair_assembly);
         assert(restored.find_ptr(roof)->roof()->generated_geometry_dirty);
         assert(!restored.host_relations().empty());
+
+        const auto catalog = tbe::core::ensure_default_project_catalog(compound);
+        assert(catalog.stair_assembly != 0);
+        assert(catalog.assembled_stair_assembly != 0);
+        const auto assembled_stair = compound.create_stair(level, level, {2.0, 0.5}, {1.0, 0.0}, 1.2, 3.0, 4.0, 15, 15, concrete, catalog.assembled_stair_assembly);
+        compound.regenerate_dirty_geometry(tbe::core::GeometryDetail::Layered);
+        const auto* assembled_stair_mesh = &compound.find_ptr(assembled_stair)->stair()->mesh;
+        assert(!assembled_stair_mesh->vertices.empty());
+        assert(!assembled_stair_mesh->indices.empty());
+        assert(compound.find_ptr(assembled_stair)->stair()->assembly_id == catalog.assembled_stair_assembly);
 
         // A wall owns door/window openings only. A column/beam wall cut is a
         // derived relation, so deleting either side must not delete the other

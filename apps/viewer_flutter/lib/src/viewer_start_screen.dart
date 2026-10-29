@@ -256,12 +256,6 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     _launch.createBlankProject();
   }
 
-  Future<void> _createFamily() async {
-    if (_launch.state.busy) return;
-    AppTelemetry.track('family_create_started');
-    await FamilyAuthoringModule.createFamily(context);
-  }
-
   void _selectTemplate(ProjectTemplate template) {
     if (_launch.state.busy) return;
     AppTelemetry.track(
@@ -500,7 +494,6 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     return StartScreen(
       onOpen: _openProject,
       onCreate: _createProject,
-      onCreateFamily: () => unawaited(_createFamily()),
       onSelectTemplate: _selectTemplate,
       onSettings: () => _showSettings(context),
       templatePreferencesRepository: widget.dependencies.templatePreferences,

@@ -622,6 +622,9 @@ class ViewportControlDeck extends StatelessWidget {
     required this.onFit,
     required this.hasSectionBox,
     required this.onSectionBox,
+    this.onCamera,
+    this.onRender,
+    this.isRenderActive = false,
   });
 
   final bool hasScene;
@@ -634,6 +637,9 @@ class ViewportControlDeck extends StatelessWidget {
   final VoidCallback onFit;
   final bool hasSectionBox;
   final VoidCallback onSectionBox;
+  final VoidCallback? onCamera;
+  final VoidCallback? onRender;
+  final bool isRenderActive;
 
   @override
   Widget build(BuildContext context) {
@@ -714,6 +720,25 @@ class ViewportControlDeck extends StatelessWidget {
               glyph: _BimGlyphKind.fitView,
               onPressed: onFit,
             ),
+            if (onCamera != null) ...[
+              const SizedBox(width: 4),
+              _DeckIconButton(
+                tooltip: 'Kamera sozlamalari (Perspective & Eye level)',
+                enabled: hasScene,
+                glyph: _BimGlyphKind.cameraView,
+                onPressed: onCamera!,
+              ),
+            ],
+            if (onRender != null) ...[
+              const SizedBox(width: 4),
+              _DeckIconButton(
+                tooltip: isRenderActive ? 'Render sozlamalari (Faol)' : 'Render sozlamalari',
+                selected: isRenderActive,
+                enabled: hasScene,
+                glyph: _BimGlyphKind.renderView,
+                onPressed: onRender!,
+              ),
+            ],
           ],
         ),
       ),
@@ -1067,6 +1092,8 @@ enum _BimGlyphKind {
   projectionOrthographic,
   sectionBox,
   fitView,
+  cameraView,
+  renderView,
 }
 
 class _BimGlyph extends StatelessWidget {
@@ -1532,6 +1559,45 @@ class _BimGlyphPainter extends CustomPainter {
           ..close();
         canvas.drawPath(target, softFill);
         canvas.drawPath(target, stroke);
+
+      case _BimGlyphKind.cameraView:
+        // Clean CAD perspective camera: camera body, lens ring, and top viewfinder
+        final bodyRect = RRect.fromRectAndRadius(
+          Rect.fromLTRB(w * 0.16, h * 0.32, w * 0.84, h * 0.82),
+          Radius.circular(w * 0.08),
+        );
+        canvas.drawRRect(bodyRect, softFill);
+        canvas.drawRRect(bodyRect, stroke);
+        canvas.drawCircle(Offset(w * 0.50, h * 0.57), w * 0.18, stroke);
+        canvas.drawCircle(Offset(w * 0.50, h * 0.57), w * 0.09, mediumFill);
+        final topNotch = Path()
+          ..moveTo(w * 0.32, h * 0.32)
+          ..lineTo(w * 0.38, h * 0.20)
+          ..lineTo(w * 0.62, h * 0.20)
+          ..lineTo(w * 0.68, h * 0.32)
+          ..close();
+        canvas.drawPath(topNotch, softFill);
+        canvas.drawPath(topNotch, stroke);
+
+      case _BimGlyphKind.renderView:
+        // Stylized render sparkle
+        final center = Offset(w * 0.50, h * 0.50);
+        final r = w * 0.38;
+        final star = Path();
+        for (var i = 0; i < 8; i++) {
+          final rad = i.isEven ? r : r * 0.44;
+          final angle = i * math.pi / 4;
+          final x = center.dx + math.cos(angle) * rad;
+          final y = center.dy + math.sin(angle) * rad;
+          if (i == 0) {
+            star.moveTo(x, y);
+          } else {
+            star.lineTo(x, y);
+          }
+        }
+        star.close();
+        canvas.drawPath(star, softFill);
+        canvas.drawPath(star, stroke);
     }
   }
 

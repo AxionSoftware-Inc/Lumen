@@ -140,7 +140,11 @@ DefaultProjectCatalog find_default_project_catalog(const Document& document) noe
     catalog.showcase_foundation_assembly = find_assembly(document, LayeredAssemblyKind::Floor, "Showcase Foundation");
     catalog.ceiling_assembly = find_assembly(document, LayeredAssemblyKind::Ceiling, "Ceiling");
     catalog.roof_assembly = find_assembly(document, LayeredAssemblyKind::Roof, "Roof");
-    catalog.stair_assembly = find_assembly(document, LayeredAssemblyKind::Stair, "Stair");
+    catalog.stair_assembly = find_assembly(document, LayeredAssemblyKind::Stair, "Monolithic Stair");
+    if (catalog.stair_assembly == 0) {
+        catalog.stair_assembly = find_assembly(document, LayeredAssemblyKind::Stair, "Stair");
+    }
+    catalog.assembled_stair_assembly = find_assembly(document, LayeredAssemblyKind::Stair, "Assembled Architectural Stair");
     catalog.wood_floor_assembly = find_assembly(document, LayeredAssemblyKind::Floor, "Wood Floor");
     catalog.paving_assembly = find_assembly(document, LayeredAssemblyKind::Floor, "Paved Walkway");
     catalog.grass_assembly = find_assembly(document, LayeredAssemblyKind::Floor, "Landscape Ground");
@@ -271,10 +275,16 @@ DefaultProjectCatalog ensure_default_project_catalog(Document& document) {
         }, {"Residential Roof", "Showcase Flat Roof"});
     catalog.stair_assembly = catalog.stair_assembly != 0
         ? catalog.stair_assembly
-        : ensure_assembly(document, LayeredAssemblyKind::Stair, "Stair", {
+        : ensure_assembly(document, LayeredAssemblyKind::Stair, "Monolithic Stair", {
             {.material_id = catalog.concrete_material, .thickness_meters = 0.16, .function = WallLayerFunction::Core, .priority = 100, .structural = true},
             {.material_id = catalog.stair_tile_material, .thickness_meters = 0.02, .function = WallLayerFunction::InteriorFinish, .priority = 10},
-        }, {"Residential Stair", "Showcase Stair"});
+        }, {"Stair", "Residential Stair", "Showcase Stair", "Monolithic Concrete Stair"});
+    catalog.assembled_stair_assembly = catalog.assembled_stair_assembly != 0
+        ? catalog.assembled_stair_assembly
+        : ensure_assembly(document, LayeredAssemblyKind::Stair, "Assembled Architectural Stair", {
+            {.material_id = catalog.aluminum_material, .thickness_meters = 0.045, .function = WallLayerFunction::Core, .priority = 100, .structural = true},
+            {.material_id = catalog.timber_material, .thickness_meters = 0.035, .function = WallLayerFunction::InteriorFinish, .priority = 10},
+        }, {"Assembled Stair", "Modern Timber & Steel Stair", "Timber Stair", "Yig'ma me'moriy zina"});
     catalog.wood_floor_assembly = catalog.wood_floor_assembly != 0
         ? catalog.wood_floor_assembly
         : ensure_assembly(document, LayeredAssemblyKind::Floor, "Wood Floor", {

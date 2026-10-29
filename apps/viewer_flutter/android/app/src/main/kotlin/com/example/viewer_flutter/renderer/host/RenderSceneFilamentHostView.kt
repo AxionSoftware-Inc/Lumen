@@ -3799,11 +3799,26 @@ internal class RenderSceneFilamentHostView(
         kind,
         if (kind == "wall") wallSurfaceVariant(objectData) else null,
         if (kind == "floor" || kind == "slab") floorSurfaceKind(objectData) else null,
+        if (kind == "stair") stairSurfaceVariant(objectData) else null,
       )
     }
   }
 
-  private fun revitShadedColor(kind: String, wallVariant: String?, floorKind: Float?): FloatArray {
+  private fun stairSurfaceVariant(objectData: SceneObject): String? {
+    val typeName = objectData.metadata["stair_type_name"]?.trim()?.lowercase().orEmpty()
+    return if (typeName.contains("assembled") || typeName.contains("timber") || typeName.contains("yig'ma")) {
+      "assembled"
+    } else {
+      null
+    }
+  }
+
+  private fun revitShadedColor(
+    kind: String,
+    wallVariant: String?,
+    floorKind: Float?,
+    stairVariant: String? = null,
+  ): FloatArray {
     val base = when {
       // Shaded owns the semantic palette, with distinct architectural colors for each category.
       kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
@@ -3821,6 +3836,7 @@ internal class RenderSceneFilamentHostView(
       kind == "roof" -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)
       kind == "column" -> floatArrayOf(0.58f, 0.62f, 0.66f, 1.0f)
       kind == "beam" -> floatArrayOf(0.56f, 0.60f, 0.64f, 1.0f)
+      kind == "stair" && stairVariant == "assembled" -> floatArrayOf(0.74f, 0.52f, 0.32f, 1.0f)
       kind == "stair" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
       kind == "proxy" -> floatArrayOf(0.64f, 0.60f, 0.55f, 1.0f)
       else -> floatArrayOf(0.75f, 0.76f, 0.78f, 1.0f)
@@ -4031,7 +4047,7 @@ internal class RenderSceneFilamentHostView(
     fun appendPrimitiveRange(range: NativeBimCachePrimitiveRange) {
       if (nativeCacheEdgeBudgetRemaining <= 0) return
       val rangeKind = normalizeKind(range.kind)
-      if ((rangeKind == "wall" || rangeKind == "door" || rangeKind == "window") && range.featureEdges.isNotEmpty()) {
+      if ((rangeKind == "wall" || rangeKind == "door" || rangeKind == "window" || rangeKind == "stair") && range.featureEdges.isNotEmpty()) {
         val points = range.featureEdges.flatMap { edge ->
           listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
         }

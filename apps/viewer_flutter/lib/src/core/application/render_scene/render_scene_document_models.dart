@@ -16,6 +16,7 @@ class RenderScene {
     this.wallTypes = const <WallTypeDefinition>[],
     this.floorTypes = const <FloorTypeDefinition>[],
     this.roofTypes = const <FloorTypeDefinition>[],
+    this.stairTypes = const <FloorTypeDefinition>[],
     required this.sections,
     required this.source,
     required this.diagnostics,
@@ -34,6 +35,7 @@ class RenderScene {
   final List<WallTypeDefinition> wallTypes;
   final List<FloorTypeDefinition> floorTypes;
   final List<FloorTypeDefinition> roofTypes;
+  final List<FloorTypeDefinition> stairTypes;
   final List<RenderSceneSection> sections;
   final String source;
   final RenderSceneDiagnostics diagnostics;
@@ -52,6 +54,7 @@ class RenderScene {
     List<WallTypeDefinition>? wallTypes,
     List<FloorTypeDefinition>? floorTypes,
     List<FloorTypeDefinition>? roofTypes,
+    List<FloorTypeDefinition>? stairTypes,
     List<RenderSceneSection>? sections,
     String? source,
     RenderSceneDiagnostics? diagnostics,
@@ -70,6 +73,7 @@ class RenderScene {
       wallTypes: wallTypes ?? this.wallTypes,
       floorTypes: floorTypes ?? this.floorTypes,
       roofTypes: roofTypes ?? this.roofTypes,
+      stairTypes: stairTypes ?? this.stairTypes,
       sections: sections ?? this.sections,
       source: source ?? this.source,
       diagnostics: diagnostics ?? this.diagnostics,
@@ -267,6 +271,7 @@ class RenderScene {
       wallTypes: wallTypes,
       floorTypes: floorTypes,
       roofTypes: roofTypes,
+      stairTypes: stairTypes,
       sections: sections,
       source: sourceLabel,
       diagnostics: filteredDiagnostics,
@@ -468,6 +473,15 @@ RenderSceneLoadResult parseRenderSceneJson(
     }
   }
 
+  final stairTypes = <FloorTypeDefinition>[];
+  final rawStairTypes = decoded['stair_types'] ?? decoded['stairTypes'];
+  if (rawStairTypes is List) {
+    for (final entry in rawStairTypes) {
+      final stairType = FloorTypeDefinition.fromJson(entry);
+      if (stairType != null) stairTypes.add(stairType);
+    }
+  }
+
   final derivedBounds = RenderSceneBounds.union(
     objects.map((object) => object.bounds),
     fallback: RenderSceneBounds.zero(),
@@ -582,6 +596,7 @@ RenderSceneLoadResult parseRenderSceneJson(
       wallTypes: wallTypes,
       floorTypes: floorTypes,
       roofTypes: roofTypes,
+      stairTypes: stairTypes,
       sections: sections,
       source: source,
       diagnostics: diagnostics,

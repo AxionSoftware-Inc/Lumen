@@ -342,6 +342,7 @@ struct RenderSceneDTO {
     std::vector<RenderSceneWallTypeDTO> wall_types{};
     std::vector<RenderSceneFloorTypeDTO> floor_types{};
     std::vector<RenderSceneFloorTypeDTO> roof_types{};
+    std::vector<RenderSceneFloorTypeDTO> stair_types{};
     std::vector<RenderSceneSectionDTO> sections{};
     std::vector<RenderSceneObjectDTO> objects{};
     std::size_t object_count{};

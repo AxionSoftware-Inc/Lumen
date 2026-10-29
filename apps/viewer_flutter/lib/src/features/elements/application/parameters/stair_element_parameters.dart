@@ -19,6 +19,8 @@ final class StairElementParameters {
     required this.layoutKind,
     required this.landingDepthMeters,
     required this.railingEnabled,
+    this.assemblyId = 0,
+    this.stairTypeName = '',
     required this.pathPointCount,
     required this.pathPoints,
   });
@@ -36,6 +38,8 @@ final class StairElementParameters {
         landingDepthMeters:
             elementParameterDouble(object, 'landing_depth_meters') ?? 0.0,
         railingEnabled: elementParameterBool(object, 'railing_enabled'),
+        assemblyId: elementParameterInt(object, 'assembly_id') ?? 0,
+        stairTypeName: object.metadata['stair_type_name']?.toString() ?? '',
         pathPointCount: _pathPointCount(object),
         pathPoints: _pathPoints(object),
       );
@@ -50,6 +54,8 @@ final class StairElementParameters {
   final int layoutKind;
   final double landingDepthMeters;
   final bool railingEnabled;
+  final int assemblyId;
+  final String stairTypeName;
   final int pathPointCount;
   final List<RenderScenePoint> pathPoints;
 

@@ -29,7 +29,6 @@ import 'features/documentation/application/document_models.dart';
 import 'features/documentation/presentation/documentation_workspace.dart';
 import 'features/documentation/presentation/sheet_canvas.dart';
 import 'features/documentation/presentation/sheet_workspace_controller.dart';
-import 'family_authoring/family_authoring_module.dart';
 import 'features/authoring/application/authoring_command_service.dart';
 import 'features/authoring/application/viewer_authoring_ports.dart';
 import 'features/authoring/presentation/clipboard/bim_clipboard_service.dart';
@@ -40,6 +39,10 @@ import 'features/authoring/application/room/room_placement_preview_planner.dart'
 import 'features/families/application/family_instance_adapter.dart';
 import 'features/families/application/family_authoring_gateway.dart';
 import 'features/families/application/family_command_service.dart';
+import 'features/families/domain/document/family_document.dart';
+import 'features/families/infrastructure/library/family_file_store.dart';
+import 'features/families/application/library/family_asset_file.dart';
+import 'family_authoring/family_library_dialog.dart';
 import 'features/elements/application/bim_element_registry.dart';
 import 'features/elements/application/opening_element_parameters.dart';
 import 'core/domain/assemblies/floor_type_catalog.dart';
@@ -103,6 +106,7 @@ import 'features/viewer/presentation/viewport/render_scene_viewport_projection.d
 import 'features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 import 'features/viewer/application/viewport/viewer_viewport_scene_policy.dart';
+import 'plugins/architectural_style_renderer/architectural_style_plugin.dart';
 
 part 'viewer_viewport_input.dart';
 part 'viewer_viewport_stair_editing.dart';
