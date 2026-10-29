@@ -1869,15 +1869,6 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun viewportEdgeColor(): FloatArray {
-    // Shaded keeps readable silhouette/feature edges, but they should recede
-    // behind the lit surfaces instead of looking like a black cartoon outline.
-    if (displayStyle == "shaded") {
-      return if (viewportTheme == "light") {
-        floatArrayOf(0.30f, 0.34f, 0.38f, 1.0f)
-      } else {
-        floatArrayOf(0.47f, 0.51f, 0.55f, 1.0f)
-      }
-    }
     return if (viewportTheme == "light") {
       floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
     } else {
@@ -3814,25 +3805,25 @@ internal class RenderSceneFilamentHostView(
 
   private fun revitShadedColor(kind: String, wallVariant: String?, floorKind: Float?): FloatArray {
     val base = when {
-      // Shaded owns the semantic palette, but it intentionally stays light.
-      kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.76f, 0.56f, 0.48f, 1.0f)
+      // Shaded owns the semantic palette, with distinct architectural colors for each category.
+      kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
       kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.68f, 0.80f, 0.84f, 0.30f)
-      kind == "wall" -> floatArrayOf(0.78f, 0.80f, 0.82f, 1.0f)
-      kind == "door" -> floatArrayOf(0.34f, 0.36f, 0.39f, 1.0f)
-      kind == "window" -> floatArrayOf(0.36f, 0.50f, 0.60f, 1.0f)
+      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.55f, 0.78f, 0.90f, 0.35f)
+      kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
+      kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
+      kind == "window" -> floatArrayOf(0.46f, 0.72f, 0.88f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.66f, 0.47f, 0.29f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.36f, 0.55f, 0.31f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 4.0f -> floatArrayOf(0.62f, 0.60f, 0.55f, 1.0f)
-      kind == "slab" || kind == "floor" -> floatArrayOf(0.66f, 0.68f, 0.71f, 1.0f)
-      kind == "ceiling" -> floatArrayOf(0.84f, 0.85f, 0.86f, 1.0f)
-      kind == "roof" -> floatArrayOf(0.78f, 0.79f, 0.81f, 1.0f)
-      kind == "column" -> floatArrayOf(0.62f, 0.65f, 0.69f, 1.0f)
-      kind == "beam" -> floatArrayOf(0.58f, 0.61f, 0.65f, 1.0f)
-      kind == "stair" -> floatArrayOf(0.70f, 0.72f, 0.75f, 1.0f)
+      (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
+      (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.42f, 0.68f, 0.36f, 1.0f)
+      (kind == "slab" || kind == "floor") && floorKind == 4.0f -> floatArrayOf(0.68f, 0.65f, 0.60f, 1.0f)
+      kind == "slab" || kind == "floor" -> floatArrayOf(0.74f, 0.76f, 0.78f, 1.0f)
+      kind == "ceiling" -> floatArrayOf(0.92f, 0.92f, 0.92f, 1.0f)
+      kind == "roof" -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)
+      kind == "column" -> floatArrayOf(0.58f, 0.62f, 0.66f, 1.0f)
+      kind == "beam" -> floatArrayOf(0.56f, 0.60f, 0.64f, 1.0f)
+      kind == "stair" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
       kind == "proxy" -> floatArrayOf(0.64f, 0.60f, 0.55f, 1.0f)
-      else -> floatArrayOf(0.68f, 0.70f, 0.73f, 1.0f)
+      else -> floatArrayOf(0.75f, 0.76f, 0.78f, 1.0f)
     }
     val themeScale = when (viewportTheme) {
       "standardDark" -> 0.62f
@@ -4232,10 +4223,9 @@ internal class RenderSceneFilamentHostView(
       return null
     }
     val wallEdges = kind == "wall"
-    // The window panel is intentionally a plain filled box. Do not generate a
-    // second edge mesh for it: the overlay around a coplanar box was the last
-    // remaining window-specific source of flashing during orbit/zoom.
-    if (kind == "window") return null
+    // Legacy plain window box with no feature edges needs no edge mesh;
+    // detailed architectural windows with feature edges generate their crisp linework.
+    if (kind == "window" && objectData.featureEdges.isEmpty()) return null
     val isSectionLike = projectionMode != "topDown" && projectionMode != "isometric"
     val relevantJunctions = if (wallEdges && isSectionLike && wallJunctionElevations.isNotEmpty()) {
       val bounds = geometry?.bounds ?: toVisualObject(objectData).bounds
@@ -7453,12 +7443,12 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   }
   private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
-    color = Color.argb(155, 24, 39, 52)
-    strokeWidth = context.resources.displayMetrics.density * 0.85f
+    color = Color.rgb(0, 0, 0)
+    strokeWidth = context.resources.displayMetrics.density * 1.15f
   }
   private val externalOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
-    color = Color.argb(232, 28, 45, 55)
+    color = Color.rgb(0, 0, 0)
     strokeWidth = context.resources.displayMetrics.density * 1.35f
     strokeCap = Paint.Cap.SQUARE
     strokeJoin = Paint.Join.MITER

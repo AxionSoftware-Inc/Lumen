@@ -339,7 +339,7 @@ mixin _FallbackSceneRenderMixin {
       };
       return base.withValues(alpha: alpha);
     }
-    return const Color(0xFF1F2937).withValues(alpha: 0.72);
+    return const Color(0xFF000000);
   }
 
   double _outlineStrokeWidth({

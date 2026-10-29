@@ -1288,7 +1288,7 @@ std::string api_kind_name(ApiElementKind kind) {
 std::string material_category_name(ApiElementKind kind) {
     switch (kind) {
     case ApiElementKind::Window: return "glass";
-    case ApiElementKind::Door: return "generic";
+    case ApiElementKind::Door: return "wood";
     case ApiElementKind::Wall:
     case ApiElementKind::Slab:
     case ApiElementKind::FloorSystem:

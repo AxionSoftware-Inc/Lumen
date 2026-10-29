@@ -28,11 +28,13 @@ internal object RenderSceneEdgeGeometry {
   // Floors/slabs and columns are compact solids.
   private const val FLOOR_EDGE_HALF_WIDTH_METERS = 0.0025
   private const val COLUMN_EDGE_HALF_WIDTH_METERS = 0.003
+  private const val OPENING_EDGE_HALF_WIDTH_METERS = 0.0032
   private const val STRAIGHT_WALL_EDGE_LIFT_METERS = 0.006
   private const val CURVED_WALL_EDGE_LIFT_METERS = 0.008
   private const val FLOOR_EDGE_LIFT_METERS = 0.006
   private const val COLUMN_EDGE_LIFT_METERS = 0.006
-  private const val MIN_STABLE_HALF_WIDTH_PIXELS = 0.56
+  private const val OPENING_EDGE_LIFT_METERS = 0.005
+  private const val MIN_STABLE_HALF_WIDTH_PIXELS = 0.85
   // Keep ribbons at physical dimensions up close while allowing adaptive growth
   // at model-fit scale so distant lines never become sub-pixel and shimmer.
   private const val MAX_ADAPTIVE_RADIUS_SCALE = 32.0
@@ -58,7 +60,8 @@ internal object RenderSceneEdgeGeometry {
       "wall" -> ISOMETRIC_WALL_EDGE_HALF_WIDTH_METERS
       "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
       "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
-      else -> 0.0025
+      "window", "door" -> OPENING_EDGE_HALF_WIDTH_METERS
+      else -> 0.0028
     }
     val projectedHalfWidth = baseHalfWidth * radiusScale * pixelsPerMeter
     if (!projectedHalfWidth.isFinite() || projectedHalfWidth <= 0.0) {
@@ -161,6 +164,22 @@ internal object RenderSceneEdgeGeometry {
             midpointX / length * COLUMN_EDGE_LIFT_METERS,
             0.0,
             midpointZ / length * COLUMN_EDGE_LIFT_METERS,
+          )
+        }
+      }
+      "window", "door" -> {
+        val centerX = (bounds.min.x + bounds.max.x) * 0.5
+        val centerZ = (bounds.min.z + bounds.max.z) * 0.5
+        val midpointX = (first.x + second.x) * 0.5 - centerX
+        val midpointZ = (first.z + second.z) * 0.5 - centerZ
+        val length = kotlin.math.sqrt(midpointX * midpointX + midpointZ * midpointZ)
+        if (!length.isFinite() || length <= 1.0e-9) {
+          ScenePoint(0.0, 0.0, OPENING_EDGE_LIFT_METERS)
+        } else {
+          ScenePoint(
+            midpointX / length * OPENING_EDGE_LIFT_METERS,
+            0.0,
+            midpointZ / length * OPENING_EDGE_LIFT_METERS,
           )
         }
       }
@@ -611,6 +630,7 @@ internal object RenderSceneEdgeGeometry {
       val semanticHalfWidth = when (edgeKind?.trim()?.lowercase()) {
         "floor", "slab" -> FLOOR_EDGE_HALF_WIDTH_METERS
         "column" -> COLUMN_EDGE_HALF_WIDTH_METERS
+        "window", "door" -> OPENING_EDGE_HALF_WIDTH_METERS
         else -> null
       }
       val halfWidth = when {
