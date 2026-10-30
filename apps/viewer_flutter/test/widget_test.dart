@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/features/documentation/application/document_models.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/export/document_pdf_service.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/sheet_workspace_controller.dart';
+import 'package:viewer_flutter/src/features/schedules/domain/project_schedule_kind.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_painter.dart';
 import 'package:viewer_flutter/src/features/elements/domain/bim_element_module.dart';
 import 'package:viewer_flutter/src/features/elements/application/bim_element_registry.dart';
 import 'package:viewer_flutter/src/core/domain/assemblies/floor_type_catalog.dart';

@@ -11,6 +11,7 @@ mixin _FallbackSceneOverlayMixin {
   RenderSceneOrbitProjectionStyle get orbitProjectionStyle;
   RenderSceneDisplayStyle get displayStyle;
   RenderSceneViewportTheme get viewportTheme;
+  ObjectStyleRegistry? get effectiveStyleRegistry;
   ProjectUnitSettings get units;
   RenderSceneOpeningDraft? get draftOpening;
   RenderSceneSurfaceDraft? get draftSurface;
@@ -537,6 +538,14 @@ mixin _FallbackSceneOverlayMixin {
       draftWallArc: draftWallArc,
       radius: 6.5,
     );
+    NativeDraftOverlayPainter.paintSelectedWallDimensions(
+      canvas,
+      projection,
+      scene: scene,
+      projectionMode: projectionMode,
+      activeElementId: activeElementId,
+      units: units,
+    );
   }
 
   void _drawActiveObjectGizmo(
@@ -630,6 +639,13 @@ mixin _FallbackSceneOverlayMixin {
   }
 
   Color _floorSurfaceColor(RenderSceneObject object) {
+    final custom = effectiveStyleRegistry?.getEffectiveStyle(
+      elementId: object.elementId?.toString(),
+      kindKey: object.kindKey,
+    );
+    if (custom?.fillColor != null) {
+      return custom!.fillColor!;
+    }
     final value = (object.metadata['floor_type'] ??
             object.metadata['floor_type_name'] ??
             object.materialCategory)

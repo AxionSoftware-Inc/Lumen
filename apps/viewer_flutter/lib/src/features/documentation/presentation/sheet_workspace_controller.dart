@@ -70,6 +70,7 @@ class SheetWorkspaceController extends ChangeNotifier {
       SheetViewKind.floorPlan => (0.52, 0.60),
       SheetViewKind.threeD => (0.42, 0.42),
       SheetViewKind.elevation || SheetViewKind.section => (0.43, 0.30),
+      SheetViewKind.schedule => (0.45, 0.35),
     };
     final placement = SheetViewportPlacement(
       id: 'viewport-${_nextPlacementId++}',

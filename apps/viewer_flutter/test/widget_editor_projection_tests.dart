@@ -798,5 +798,50 @@ void registerEditorProjectionTests() {
     );
     expect(entriesElevation.length, equals(scene.levels.length));
   });
+
+  test('Plan view renders opening tags and wall linear dimensions without throwing', () {
+    final json = File('assets/render_scene.json').readAsStringSync();
+    final scene = parseRenderSceneJson(json, source: 'plan dimension test').scene!;
+    final wall = scene.objects.firstWhere((o) => o.kindKey == 'wall');
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    const size = Size(1200, 900);
+
+    final painter = FallbackRenderScenePainter(
+      scene: scene,
+      visibleKinds: const <String>{},
+      selectedElementIds: <String>{'${wall.elementId}'},
+      activeElementId: '${wall.elementId}',
+      selectedLevelId: wall.levelId,
+      highlightedElementId: null,
+      projectionMode: RenderSceneProjectionMode.topDown,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.orthographic,
+      displayStyle: RenderSceneDisplayStyle.solid,
+      camera: const RenderSceneCameraState(
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+        distance: 24,
+        yawRadians: 0,
+        pitchRadians: 0,
+        zoomScale: 1,
+      ),
+      planCamera: const RenderScenePlanCameraState(
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+        zoom: 50,
+      ),
+      draftWallStart: null,
+      draftWallEnd: null,
+      draftOpening: null,
+      draftSurface: null,
+      draftWallThicknessMeters: 0.2,
+      draftWallHeightMeters: 3,
+      showObjectLabels: false,
+      showReferenceGrid: false,
+    );
+
+    expect(() => painter.paint(canvas, size), returnsNormally);
+    final picture = recorder.endRecording();
+    picture.dispose();
+  });
 }
 

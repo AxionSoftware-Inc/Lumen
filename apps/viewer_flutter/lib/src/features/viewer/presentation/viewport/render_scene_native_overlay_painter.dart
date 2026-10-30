@@ -337,6 +337,194 @@ class NativeDraftOverlayPainter extends CustomPainter {
     }
   }
 
+  static void paintSelectedWallDimensions(
+    Canvas canvas,
+    RenderSceneProjection projection, {
+    required RenderScene scene,
+    required RenderSceneProjectionMode projectionMode,
+    required String? activeElementId,
+    required ProjectUnitSettings units,
+  }) {
+    if (projectionMode != RenderSceneProjectionMode.topDown ||
+        activeElementId == null) {
+      return;
+    }
+    final selected = scene.objectByStableId(activeElementId);
+    if (selected == null || selected.kindKey != 'wall') {
+      return;
+    }
+    final start = RenderSceneEditor.wallStartPoint(selected);
+    final end = RenderSceneEditor.wallEndPoint(selected);
+    if (start == null || end == null) {
+      return;
+    }
+    final delta = end - start;
+    final wallLength = delta.distanceTo(RenderScenePoint.zero());
+    if (wallLength <= 0.1) return;
+
+    final axisUnit = delta.scale(1.0 / wallLength);
+    final normal = RenderScenePoint(
+      x: -axisUnit.y,
+      y: axisUnit.x,
+      z: 0,
+    );
+    final thickness = RenderSceneEditor.wallThickness(selected) ?? 0.20;
+
+    final dimOffsetMeters = thickness * 0.5 + 0.38;
+    final dimStart = start + normal.scale(dimOffsetMeters);
+    final dimEnd = end + normal.scale(dimOffsetMeters);
+
+    final pStart = projection.project(start).screen;
+    final pEnd = projection.project(end).screen;
+    final pDimStart = projection.project(dimStart).screen;
+    final pDimEnd = projection.project(dimEnd).screen;
+
+    final screenLength = (pDimEnd - pDimStart).distance;
+    if (screenLength < 24.0) return;
+
+    final dimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..color = const Color(0xFF1E293B);
+
+    final witnessPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0xFF64748B);
+
+    final tickPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFF0F172A);
+
+    void drawTick(Offset point, double angle) {
+      const tickLen = 5.0;
+      final tickAngle = angle + math.pi / 4;
+      final dx = math.cos(tickAngle) * tickLen;
+      final dy = math.sin(tickAngle) * tickLen;
+      canvas.drawLine(point - Offset(dx, dy), point + Offset(dx, dy), tickPaint);
+    }
+
+    void drawSegmentLabel(Offset midpoint, double lengthMeters) {
+      final text = units.formatLength(lengthMeters);
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: const TextStyle(
+            color: Color(0xFF0F172A),
+            fontSize: 10.0,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.1,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final badgeRect = Rect.fromCenter(
+        center: midpoint,
+        width: textPainter.width + 10.0,
+        height: textPainter.height + 4.0,
+      );
+
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(badgeRect, const Radius.circular(4.0)),
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = const Color(0xF8FFFFFF),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(badgeRect, const Radius.circular(4.0)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = const Color(0xFFCBD5E1),
+      );
+      textPainter.paint(
+        canvas,
+        Offset(
+          midpoint.dx - textPainter.width * 0.5,
+          midpoint.dy - textPainter.height * 0.5,
+        ),
+      );
+    }
+
+    final dir = pDimStart - pStart;
+    final dirLen = dir.distance;
+    final dirUnit = dirLen > 1e-4 ? dir / dirLen : const Offset(0, -1);
+    final overshoot = dirUnit * 4.0;
+    final startWitnessFrom = pStart + dirUnit * (dirLen * 0.25);
+    final endWitnessFrom = pEnd + dirUnit * (dirLen * 0.25);
+
+    canvas.drawLine(startWitnessFrom, pDimStart + overshoot, witnessPaint);
+    canvas.drawLine(endWitnessFrom, pDimEnd + overshoot, witnessPaint);
+
+    final angle = math.atan2(pDimEnd.dy - pDimStart.dy, pDimEnd.dx - pDimStart.dx);
+
+    final wallIdStr = '${selected.elementId}';
+    final hosted = scene.objects
+        .where((o) =>
+            (o.kindKey == 'door' || o.kindKey == 'window') &&
+            o.metadata['host_wall_id']?.toString() == wallIdStr)
+        .toList();
+
+    if (hosted.isEmpty || screenLength < 140.0) {
+      canvas.drawLine(pDimStart, pDimEnd, dimPaint);
+      drawTick(pDimStart, angle);
+      drawTick(pDimEnd, angle);
+      drawSegmentLabel((pDimStart + pDimEnd) * 0.5, wallLength);
+      return;
+    }
+
+    final stops = <(double, bool)>[
+      (0.0, false),
+    ];
+    for (final op in hosted) {
+      final off = double.tryParse('${op.metadata['offset_meters'] ?? ''}');
+      final w = double.tryParse('${op.metadata['width_meters'] ?? ''}');
+      if (off != null && w != null && off > 0 && off < wallLength) {
+        final o1 = (off - w * 0.5).clamp(0.0, wallLength);
+        final o2 = (off + w * 0.5).clamp(0.0, wallLength);
+        if (o1 > 0.05) stops.add((o1, true));
+        if (o2 < wallLength - 0.05 && o2 > o1) stops.add((o2, true));
+      }
+    }
+    stops.add((wallLength, false));
+    stops.sort((a, b) => a.$1.compareTo(b.$1));
+
+    final filteredStops = <(double, bool)>[stops.first];
+    for (var i = 1; i < stops.length; i++) {
+      if ((stops[i].$1 - filteredStops.last.$1).abs() > 0.08) {
+        filteredStops.add(stops[i]);
+      }
+    }
+
+    canvas.drawLine(pDimStart, pDimEnd, dimPaint);
+    for (var i = 0; i < filteredStops.length; i++) {
+      final stop = filteredStops[i];
+      final ptWorld = start + axisUnit.scale(stop.$1) + normal.scale(dimOffsetMeters);
+      final ptScreen = projection.project(ptWorld).screen;
+      drawTick(ptScreen, angle);
+
+      if (stop.$2) {
+        final jambBase = start + axisUnit.scale(stop.$1);
+        final pJambBase = projection.project(jambBase).screen;
+        canvas.drawLine(pJambBase + dirUnit * (dirLen * 0.3), ptScreen + overshoot, witnessPaint);
+      }
+
+      if (i > 0) {
+        final prevStop = filteredStops[i - 1];
+        final segLength = stop.$1 - prevStop.$1;
+        final prevPtWorld = start + axisUnit.scale(prevStop.$1) + normal.scale(dimOffsetMeters);
+        final prevPtScreen = projection.project(prevPtWorld).screen;
+        final segScreenDist = (ptScreen - prevPtScreen).distance;
+        if (segScreenDist >= 26.0) {
+          drawSegmentLabel((prevPtScreen + ptScreen) * 0.5, segLength);
+        }
+      }
+    }
+  }
+
   static void paintDraftWallArc(
     Canvas canvas,
     RenderSceneProjection projection, {

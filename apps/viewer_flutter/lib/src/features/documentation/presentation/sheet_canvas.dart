@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../projects/presentation/browser/project_browser_views.dart';
+import '../../schedules/application/schedule_table_data.dart';
+import '../../schedules/domain/project_schedule_kind.dart';
 import '../../viewer/application/workspace/view_workspace_store.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_painter.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_planar.dart';
@@ -254,6 +256,23 @@ List<SheetViewReference> _buildAvailableViews(RenderScene scene) {
     );
   }
 
+  for (final kind in ProjectScheduleKind.values) {
+    views.add(
+      SheetViewReference(
+        id: 'schedule-${kind.name}',
+        label: switch (kind) {
+          ProjectScheduleKind.rooms => 'Xonalar eksplikatsiyasi (Rooms)',
+          ProjectScheduleKind.quantities => 'Hajmlar vedomosti (Quantities)',
+          ProjectScheduleKind.doors => 'Eshiklar vedomosti (Doors)',
+          ProjectScheduleKind.windows => 'Oynalar vedomosti (Windows)',
+          ProjectScheduleKind.walls => 'Devorlar vedomosti (Walls)',
+        },
+        kind: SheetViewKind.schedule,
+        scheduleKind: kind,
+      ),
+    );
+  }
+
   return views;
 }
 
@@ -313,6 +332,7 @@ Future<void> _showAddViewModal({
                       SheetViewKind.floorPlan => Icons.grid_4x4_outlined,
                       SheetViewKind.elevation => Icons.stacked_line_chart_outlined,
                       SheetViewKind.section => Icons.view_column_outlined,
+                      SheetViewKind.schedule => Icons.table_chart_outlined,
                     };
                     return ListTile(
                       leading: Icon(icon, color: isPlaced ? Colors.grey : theme.colorScheme.primary),
@@ -323,6 +343,7 @@ Future<void> _showAddViewModal({
                           SheetViewKind.floorPlan => 'Qavat rejasi (Top-down plan)',
                           SheetViewKind.elevation => 'Fasad ko\'rinishi',
                           SheetViewKind.section => 'Arxitekturaviy qirqim',
+                          SheetViewKind.schedule => 'BIM Vedomost va spetsifikatsiya jadvali',
                         },
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -654,10 +675,16 @@ class _PlacedSheetViewport extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (details) => onMove(details.delta),
               child: ClipRect(
-                child: _SheetViewPreview(
-                  scene: scene,
-                  reference: placement.view,
-                ),
+                child: placement.view.kind == SheetViewKind.schedule
+                    ? _SheetSchedulePreview(
+                        scene: scene,
+                        scheduleKind: placement.view.scheduleKind ??
+                            ProjectScheduleKind.doors,
+                      )
+                    : _SheetViewPreview(
+                        scene: scene,
+                        reference: placement.view,
+                      ),
               ),
             ),
           ),
@@ -869,6 +896,96 @@ class _SheetViewPreview extends StatelessWidget {
           size: Size.infinite,
         );
       },
+    );
+  }
+}
+
+class _SheetSchedulePreview extends StatelessWidget {
+  const _SheetSchedulePreview({
+    required this.scene,
+    required this.scheduleKind,
+  });
+
+  final RenderScene scene;
+  final ProjectScheduleKind scheduleKind;
+
+  @override
+  Widget build(BuildContext context) {
+    final tableData = resolveScheduleTableData(scene, scheduleKind);
+
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.all(4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            color: const Color(0xFF0F766E),
+            child: Text(
+              tableData.title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9.5,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.vertical,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowHeight: 22,
+                  dataRowMinHeight: 20,
+                  dataRowMaxHeight: 24,
+                  horizontalMargin: 8,
+                  columnSpacing: 12,
+                  headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                  columns: <DataColumn>[
+                    for (final h in tableData.headers)
+                      DataColumn(
+                        label: Text(
+                          h,
+                          style: const TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                  ],
+                  rows: <DataRow>[
+                    for (var rIdx = 0; rIdx < tableData.rows.length; rIdx++)
+                      DataRow(
+                        color: WidgetStateProperty.all(
+                          rIdx.isEven ? Colors.white : const Color(0xFFF8FAFC),
+                        ),
+                        cells: <DataCell>[
+                          for (final cell in tableData.rows[rIdx])
+                            DataCell(
+                              Text(
+                                cell,
+                                style: const TextStyle(
+                                  fontSize: 8,
+                                  color: Color(0xFF334155),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

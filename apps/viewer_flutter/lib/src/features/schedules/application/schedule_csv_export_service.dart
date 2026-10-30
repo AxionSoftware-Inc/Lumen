@@ -1,6 +1,8 @@
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../elements/application/opening_element_parameters.dart';
 import '../../elements/application/parameters/room_element_parameters.dart';
+import '../../elements/application/wall_element_parameters.dart';
 import 'quantity_schedule_service.dart';
 import 'render_scene_estimator.dart';
 import '../domain/project_schedule_kind.dart';
@@ -27,13 +29,23 @@ final class ScheduleCsvExportService {
     required ProjectScheduleKind kind,
   }) async {
     final result = await QuantityScheduleService.forScene(scene);
-    final roomSchedule = kind == ProjectScheduleKind.rooms;
+    final suggestedName = switch (kind) {
+      ProjectScheduleKind.rooms => 'room_schedule.csv',
+      ProjectScheduleKind.quantities => 'quantity_takeoff.csv',
+      ProjectScheduleKind.doors => 'door_schedule.csv',
+      ProjectScheduleKind.windows => 'window_schedule.csv',
+      ProjectScheduleKind.walls => 'wall_schedule.csv',
+    };
+    final contents = switch (kind) {
+      ProjectScheduleKind.rooms => _roomScheduleCsv(result.detectedScene),
+      ProjectScheduleKind.quantities => _quantityScheduleCsv(result.summary),
+      ProjectScheduleKind.doors => _doorScheduleCsv(scene),
+      ProjectScheduleKind.windows => _windowScheduleCsv(scene),
+      ProjectScheduleKind.walls => _wallScheduleCsv(scene),
+    };
     return _exportPort.saveTextFile(
-      suggestedName:
-          roomSchedule ? 'room_schedule.csv' : 'quantity_takeoff.csv',
-      contents: roomSchedule
-          ? _roomScheduleCsv(result.detectedScene)
-          : _quantityScheduleCsv(result.summary),
+      suggestedName: suggestedName,
+      contents: contents,
     );
   }
 }
@@ -41,6 +53,100 @@ final class ScheduleCsvExportService {
 String _csvCell(Object? value) {
   final text = value?.toString() ?? '';
   return '"${text.replaceAll('"', '""')}"';
+}
+
+String _doorScheduleCsv(RenderScene scene) {
+  final doors = scene.objects
+      .where((object) => object.kindKey == 'door')
+      .toList()
+    ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+  final lines = <String>[
+    <String>['Mark', 'Level', 'Width (mm)', 'Height (mm)', 'Area (m2)', 'Fire Rating', 'Host Wall']
+        .map(_csvCell)
+        .join(','),
+  ];
+  for (var index = 0; index < doors.length; index += 1) {
+    final door = doors[index];
+    final params = OpeningElementParameters.fromObject(door);
+    final w = (params.widthMeters ?? door.bounds.width) * 1000;
+    final h = (params.heightMeters ?? door.bounds.height) * 1000;
+    final area = (params.widthMeters ?? door.bounds.width) * (params.heightMeters ?? door.bounds.height);
+    final fire = door.metadata['property.FireRating'] ?? door.metadata['FireRating'] ?? 'EI 30';
+    lines.add(<Object?>[
+      'D-${(index + 1).toString().padLeft(2, '0')}',
+      scene.levelById(door.levelId)?.name ?? 'Unassigned',
+      w.toStringAsFixed(0),
+      h.toStringAsFixed(0),
+      area.toStringAsFixed(2),
+      fire,
+      params.hostWallId?.toString() ?? '-',
+    ].map(_csvCell).join(','));
+  }
+  return '${lines.join('\r\n')}\r\n';
+}
+
+String _windowScheduleCsv(RenderScene scene) {
+  final windows = scene.objects
+      .where((object) => object.kindKey == 'window')
+      .toList()
+    ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+  final lines = <String>[
+    <String>['Mark', 'Level', 'Width (mm)', 'Height (mm)', 'Sill Height (mm)', 'Area (m2)', 'Host Wall']
+        .map(_csvCell)
+        .join(','),
+  ];
+  for (var index = 0; index < windows.length; index += 1) {
+    final win = windows[index];
+    final params = OpeningElementParameters.fromObject(win);
+    final w = (params.widthMeters ?? win.bounds.width) * 1000;
+    final h = (params.heightMeters ?? win.bounds.height) * 1000;
+    final sill = (params.sillHeightMeters ?? 0.8) * 1000;
+    final area = (params.widthMeters ?? win.bounds.width) * (params.heightMeters ?? win.bounds.height);
+    lines.add(<Object?>[
+      'W-${(index + 1).toString().padLeft(2, '0')}',
+      scene.levelById(win.levelId)?.name ?? 'Unassigned',
+      w.toStringAsFixed(0),
+      h.toStringAsFixed(0),
+      sill.toStringAsFixed(0),
+      area.toStringAsFixed(2),
+      params.hostWallId?.toString() ?? '-',
+    ].map(_csvCell).join(','));
+  }
+  return '${lines.join('\r\n')}\r\n';
+}
+
+String _wallScheduleCsv(RenderScene scene) {
+  final walls = scene.objects
+      .where((object) => object.kindKey == 'wall')
+      .toList()
+    ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+  final lines = <String>[
+    <String>['Wall #', 'Type', 'Level', 'Thickness (mm)', 'Length (m)', 'Height (m)', 'Gross Area (m2)', 'Volume (m3)', 'Structural']
+        .map(_csvCell)
+        .join(','),
+  ];
+  for (var index = 0; index < walls.length; index += 1) {
+    final wall = walls[index];
+    final params = WallElementParameters.fromObject(wall);
+    final th = params.thicknessMeters * 1000;
+    final l = params.lengthMeters;
+    final h = params.heightMeters ?? 2.8;
+    final area = l * h;
+    final vol = area * params.thicknessMeters;
+    final typeName = params.wallTypeCategory ?? 'Standard Wall';
+    lines.add(<Object?>[
+      wall.elementId ?? (index + 1),
+      typeName,
+      scene.levelById(wall.levelId)?.name ?? 'Unassigned',
+      th.toStringAsFixed(0),
+      l.toStringAsFixed(2),
+      h.toStringAsFixed(2),
+      area.toStringAsFixed(2),
+      vol.toStringAsFixed(2),
+      'Yes',
+    ].map(_csvCell).join(','));
+  }
+  return '${lines.join('\r\n')}\r\n';
 }
 
 String _roomScheduleCsv(RenderScene scene) {

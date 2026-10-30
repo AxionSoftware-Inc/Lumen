@@ -1416,10 +1416,16 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   }
 
   Future<void> _openScheduleViewTab(ProjectScheduleKind kind) {
-    final isRoomSchedule = kind == ProjectScheduleKind.rooms;
+    final label = switch (kind) {
+      ProjectScheduleKind.rooms => 'Room schedule',
+      ProjectScheduleKind.quantities => 'Quantity takeoff',
+      ProjectScheduleKind.doors => 'Door schedule',
+      ProjectScheduleKind.windows => 'Window schedule',
+      ProjectScheduleKind.walls => 'Wall schedule',
+    };
     return _openViewTab(OpenedViewTab(
-      id: isRoomSchedule ? 'schedule-rooms' : 'schedule-quantities',
-      label: isRoomSchedule ? 'Room schedule' : 'Quantity takeoff',
+      id: 'schedule-${kind.name}',
+      label: label,
       kind: OpenedViewKind.schedule,
       scheduleKind: kind,
     ));

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../elements/application/opening_element_parameters.dart';
 import '../../elements/application/parameters/room_element_parameters.dart';
+import '../../elements/application/wall_element_parameters.dart';
 import '../../authoring/application/scene/render_scene_editor.dart';
 import '../application/render_scene_estimator.dart';
 import '../application/schedule_csv_export_service.dart';
@@ -24,9 +26,20 @@ class QuantityScheduleWorkspace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = kind == ProjectScheduleKind.rooms
-        ? 'Room schedule'
-        : 'Quantity takeoff';
+    final title = switch (kind) {
+      ProjectScheduleKind.rooms => 'Room schedule',
+      ProjectScheduleKind.quantities => 'Quantity takeoff',
+      ProjectScheduleKind.doors => 'Door schedule',
+      ProjectScheduleKind.windows => 'Window schedule',
+      ProjectScheduleKind.walls => 'Wall schedule',
+    };
+    final icon = switch (kind) {
+      ProjectScheduleKind.rooms => Icons.meeting_room_outlined,
+      ProjectScheduleKind.quantities => Icons.calculate_outlined,
+      ProjectScheduleKind.doors => Icons.door_front_door_outlined,
+      ProjectScheduleKind.windows => Icons.window_outlined,
+      ProjectScheduleKind.walls => Icons.view_column_outlined,
+    };
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: Column(
@@ -44,9 +57,7 @@ class QuantityScheduleWorkspace extends StatelessWidget {
             ),
             child: Row(
               children: <Widget>[
-                Icon(kind == ProjectScheduleKind.rooms
-                    ? Icons.meeting_room_outlined
-                    : Icons.table_chart_outlined),
+                Icon(icon),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -55,7 +66,7 @@ class QuantityScheduleWorkspace extends StatelessWidget {
                       Text(title,
                           style: Theme.of(context).textTheme.titleMedium),
                       Text(
-                        'Calculated on demand in the background · cached until the model changes',
+                        'BIM Schedule · Calculated on demand in the background',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -122,9 +133,15 @@ class _ScheduleFutureBody extends StatelessWidget {
             ),
           );
         }
-        return kind == ProjectScheduleKind.rooms
-            ? _RoomScheduleTable(scene: result.detectedScene)
-            : _QuantityScheduleTable(summary: result.summary);
+        return switch (kind) {
+          ProjectScheduleKind.rooms =>
+            _RoomScheduleTable(scene: result.detectedScene),
+          ProjectScheduleKind.quantities =>
+            _QuantityScheduleTable(summary: result.summary),
+          ProjectScheduleKind.doors => _DoorScheduleTable(scene: scene),
+          ProjectScheduleKind.windows => _WindowScheduleTable(scene: scene),
+          ProjectScheduleKind.walls => _WallScheduleTable(scene: scene),
+        };
       },
     );
   }
@@ -398,6 +415,252 @@ class _QuantityScheduleTable extends StatelessWidget {
           child: Text(
               'Estimated total: \$${summary.totalCost.toStringAsFixed(2)}',
               style: Theme.of(context).textTheme.titleMedium),
+        ),
+      ],
+    );
+  }
+}
+
+class _DoorScheduleTable extends StatelessWidget {
+  const _DoorScheduleTable({required this.scene});
+
+  final RenderScene scene;
+
+  @override
+  Widget build(BuildContext context) {
+    final doors = scene.objects
+        .where((o) => o.kindKey == 'door')
+        .toList()
+      ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+
+    if (doors.isEmpty) {
+      return const Center(child: Text('No doors placed in project yet.'));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '${doors.length} door(s) in project · BIM schedule',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: SingleChildScrollView(
+            child: DataTable(
+              columns: const <DataColumn>[
+                DataColumn(label: Text('Mark')),
+                DataColumn(label: Text('Level')),
+                DataColumn(label: Text('Width (mm)')),
+                DataColumn(label: Text('Height (mm)')),
+                DataColumn(label: Text('Area (m²)')),
+                DataColumn(label: Text('Fire rating')),
+                DataColumn(label: Text('Host wall')),
+              ],
+              rows: <DataRow>[
+                for (var i = 0; i < doors.length; i++)
+                  DataRow(
+                    cells: <DataCell>[
+                      DataCell(Text('D-${(i + 1).toString().padLeft(2, '0')}',
+                          style: const TextStyle(fontWeight: FontWeight.w600))),
+                      DataCell(Text(
+                          scene.levelById(doors[i].levelId)?.name ?? 'Unassigned')),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(doors[i]).widthMeters ??
+                                    doors[i].bounds.width) *
+                                1000)
+                            .toStringAsFixed(0),
+                      )),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(doors[i]).heightMeters ??
+                                    doors[i].bounds.height) *
+                                1000)
+                            .toStringAsFixed(0),
+                      )),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(doors[i]).widthMeters ??
+                                    doors[i].bounds.width) *
+                                (OpeningElementParameters.fromObject(doors[i])
+                                        .heightMeters ??
+                                    doors[i].bounds.height))
+                            .toStringAsFixed(2),
+                      )),
+                      DataCell(Text(
+                          '${doors[i].metadata['property.FireRating'] ?? doors[i].metadata['FireRating'] ?? 'EI 30'}')),
+                      DataCell(Text(
+                          '${OpeningElementParameters.fromObject(doors[i]).hostWallId ?? '-'}')),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WindowScheduleTable extends StatelessWidget {
+  const _WindowScheduleTable({required this.scene});
+
+  final RenderScene scene;
+
+  @override
+  Widget build(BuildContext context) {
+    final windows = scene.objects
+        .where((o) => o.kindKey == 'window')
+        .toList()
+      ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+
+    if (windows.isEmpty) {
+      return const Center(child: Text('No windows placed in project yet.'));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '${windows.length} window(s) in project · BIM schedule',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: SingleChildScrollView(
+            child: DataTable(
+              columns: const <DataColumn>[
+                DataColumn(label: Text('Mark')),
+                DataColumn(label: Text('Level')),
+                DataColumn(label: Text('Width (mm)')),
+                DataColumn(label: Text('Height (mm)')),
+                DataColumn(label: Text('Sill (mm)')),
+                DataColumn(label: Text('Area (m²)')),
+                DataColumn(label: Text('Host wall')),
+              ],
+              rows: <DataRow>[
+                for (var i = 0; i < windows.length; i++)
+                  DataRow(
+                    cells: <DataCell>[
+                      DataCell(Text('W-${(i + 1).toString().padLeft(2, '0')}',
+                          style: const TextStyle(fontWeight: FontWeight.w600))),
+                      DataCell(Text(
+                          scene.levelById(windows[i].levelId)?.name ?? 'Unassigned')),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(windows[i]).widthMeters ??
+                                    windows[i].bounds.width) *
+                                1000)
+                            .toStringAsFixed(0),
+                      )),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(windows[i]).heightMeters ??
+                                    windows[i].bounds.height) *
+                                1000)
+                            .toStringAsFixed(0),
+                      )),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(windows[i])
+                                        .sillHeightMeters ??
+                                    0.8) *
+                                1000)
+                            .toStringAsFixed(0),
+                      )),
+                      DataCell(Text(
+                        ((OpeningElementParameters.fromObject(windows[i]).widthMeters ??
+                                    windows[i].bounds.width) *
+                                (OpeningElementParameters.fromObject(windows[i])
+                                        .heightMeters ??
+                                    windows[i].bounds.height))
+                            .toStringAsFixed(2),
+                      )),
+                      DataCell(Text(
+                          '${OpeningElementParameters.fromObject(windows[i]).hostWallId ?? '-'}')),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WallScheduleTable extends StatelessWidget {
+  const _WallScheduleTable({required this.scene});
+
+  final RenderScene scene;
+
+  @override
+  Widget build(BuildContext context) {
+    final walls = scene.objects
+        .where((o) => o.kindKey == 'wall')
+        .toList()
+      ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+
+    if (walls.isEmpty) {
+      return const Center(child: Text('No walls placed in project yet.'));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '${walls.length} wall(s) in project · BIM schedule',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: SingleChildScrollView(
+            child: DataTable(
+              columns: const <DataColumn>[
+                DataColumn(label: Text('#')),
+                DataColumn(label: Text('Type')),
+                DataColumn(label: Text('Level')),
+                DataColumn(label: Text('Thickness (mm)')),
+                DataColumn(label: Text('Length (m)')),
+                DataColumn(label: Text('Height (m)')),
+                DataColumn(label: Text('Gross area (m²)')),
+                DataColumn(label: Text('Volume (m³)')),
+              ],
+              rows: <DataRow>[
+                for (var i = 0; i < walls.length; i++)
+                  DataRow(
+                    cells: <DataCell>[
+                      DataCell(Text('${walls[i].elementId ?? (i + 1)}')),
+                      DataCell(Text(WallElementParameters.fromObject(walls[i])
+                              .wallTypeCategory ??
+                          'Standard Wall')),
+                      DataCell(Text(
+                          scene.levelById(walls[i].levelId)?.name ?? 'Unassigned')),
+                      DataCell(Text((WallElementParameters.fromObject(walls[i])
+                                  .thicknessMeters *
+                              1000)
+                          .toStringAsFixed(0))),
+                      DataCell(Text(WallElementParameters.fromObject(walls[i])
+                          .lengthMeters
+                          .toStringAsFixed(2))),
+                      DataCell(Text((WallElementParameters.fromObject(walls[i])
+                                  .heightMeters ??
+                              2.8)
+                          .toStringAsFixed(2))),
+                      DataCell(Text((WallElementParameters.fromObject(walls[i])
+                                  .lengthMeters *
+                              (WallElementParameters.fromObject(walls[i])
+                                      .heightMeters ??
+                                  2.8))
+                          .toStringAsFixed(2))),
+                      DataCell(Text((WallElementParameters.fromObject(walls[i])
+                                  .lengthMeters *
+                              (WallElementParameters.fromObject(walls[i])
+                                      .heightMeters ??
+                                  2.8) *
+                              WallElementParameters.fromObject(walls[i])
+                                  .thicknessMeters)
+                          .toStringAsFixed(2))),
+                    ],
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
     );

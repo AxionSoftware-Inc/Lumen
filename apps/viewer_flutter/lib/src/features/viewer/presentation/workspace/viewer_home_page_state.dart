@@ -21,6 +21,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   final BimClipboardService _clipboard = BimClipboardService();
   final ArchitecturalStyleController _styleController =
       ArchitecturalStyleController(isEnabled: false);
+  final ObjectStyleRegistry _objectStyleRegistry = ObjectStyleRegistry();
   late final SelectionController _selectionController;
   late final InspectorController _inspectorController;
   late final AuthoringCommandService _authoringCommands;
@@ -319,6 +320,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentProjectName = widget.initialProjectName ?? _currentProjectName;
+    _viewportController.styleRegistry = _objectStyleRegistry;
     unawaited(_viewportController.setViewportTheme(widget.viewportTheme));
     _selectionController = SelectionController(_viewportController);
     _selectionController.addListener(_onSelectionChangedForWorkspace);
@@ -396,6 +398,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _trimTool.dispose();
     _clipboard.dispose();
     _styleController.dispose();
+    _objectStyleRegistry.dispose();
     _inspectorController.dispose();
     _selectionController.dispose();
     if (widget.dependencies == null) {

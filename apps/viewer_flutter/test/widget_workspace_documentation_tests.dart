@@ -359,4 +359,51 @@ void registerWorkspaceDocumentationTests() {
     expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     controller.dispose();
   });
+
+  testWidgets('documentation service exports placed openBIM schedule on sheet',
+      (WidgetTester tester) async {
+    final scene = parseRenderSceneJson(
+      File('assets/render_scene.json').readAsStringSync(),
+      source: 'composed sheet schedule test',
+    ).scene!;
+    final controller = SheetWorkspaceController();
+    controller.createSheet(title: 'Architectural Details & Schedules');
+    final level = scene.levels.first;
+    final planView = SheetViewReference(
+      id: 'floor-plan-${level.levelId}',
+      label: '${level.name} plan',
+      kind: SheetViewKind.floorPlan,
+      projectionMode: RenderSceneProjectionMode.topDown,
+      levelId: level.levelId,
+    );
+    final scheduleView = SheetViewReference(
+      id: 'schedule-doors',
+      label: 'Eshiklar vedomosti (Doors)',
+      kind: SheetViewKind.schedule,
+      scheduleKind: ProjectScheduleKind.doors,
+    );
+    expect(controller.placeView(view: planView, centerX: 0.35, centerY: 0.42), isTrue);
+    expect(controller.placeView(view: scheduleView, centerX: 0.72, centerY: 0.42), isTrue);
+
+    final bytes = await tester.runAsync(
+      () => const DocumentPdfService().buildComposedSheetPdf(
+        scene: scene,
+        sheet: controller.activeSheet!,
+        resolvedScenes: <String, RenderScene>{},
+        settings: SheetDocumentSettings(
+          projectName: 'BIM Residence',
+          author: 'Chief Architect',
+          sheetPrefix: 'A',
+          scaleDenominator: 100,
+          scope: DocumentationScope.currentFloorPlan,
+          generatedAt: DateTime.utc(2026, 8, 11),
+        ),
+      ),
+    );
+    final pdfBytes = bytes!;
+
+    expect(pdfBytes.length, greaterThan(15000));
+    expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+    controller.dispose();
+  });
 }

@@ -1,1 +1,1 @@
-enum ProjectScheduleKind { rooms, quantities }
+enum ProjectScheduleKind { rooms, quantities, doors, windows, walls }

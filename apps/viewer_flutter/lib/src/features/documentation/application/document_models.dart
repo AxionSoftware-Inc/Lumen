@@ -1,4 +1,5 @@
 import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../schedules/domain/project_schedule_kind.dart';
 import '../../viewer/domain/view/view_configuration.dart';
 import '../../viewer/domain/view/view_presentation.dart';
 
@@ -68,6 +69,7 @@ enum SheetViewKind {
   floorPlan,
   elevation,
   section,
+  schedule,
 }
 
 /// Immutable browser payload used by the tablet drag-and-drop sheet workflow.
@@ -80,9 +82,10 @@ class SheetViewReference {
     required this.id,
     required this.label,
     required this.kind,
-    required this.projectionMode,
+    this.projectionMode = RenderSceneProjectionMode.topDown,
     this.levelId,
     this.section,
+    this.scheduleKind,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
@@ -97,6 +100,7 @@ class SheetViewReference {
   final RenderSceneProjectionMode projectionMode;
   final int? levelId;
   final RenderSceneSection? section;
+  final ProjectScheduleKind? scheduleKind;
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
@@ -106,6 +110,7 @@ class SheetViewReference {
   SheetViewReference copyWith({
     RenderSceneDisplayStyle? displayStyle,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
+    ProjectScheduleKind? scheduleKind,
   }) {
     return SheetViewReference(
       id: id,
@@ -114,6 +119,7 @@ class SheetViewReference {
       projectionMode: projectionMode,
       levelId: levelId,
       section: section,
+      scheduleKind: scheduleKind ?? this.scheduleKind,
       displayStyle: displayStyle ?? this.displayStyle,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );

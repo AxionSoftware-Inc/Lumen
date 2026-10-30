@@ -104,6 +104,7 @@ import 'features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_widget.dart';
 import 'features/viewer/application/viewport/viewer_viewport_scene_policy.dart';
 import 'plugins/architectural_style_renderer/architectural_style_plugin.dart';
+import 'plugins/object_pattern_style/object_pattern_style_plugin.dart';
 
 part 'viewer_viewport_input.dart';
 part 'viewer_viewport_stair_editing.dart';

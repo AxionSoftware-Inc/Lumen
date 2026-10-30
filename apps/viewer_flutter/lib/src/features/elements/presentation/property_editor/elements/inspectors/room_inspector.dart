@@ -121,6 +121,9 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
         _row('Area', areaText),
         _row('Perimeter', perimeterText),
         _row('Boundary walls', '${parameters.boundaryWallCount}'),
+        _sectionLabel('BIM & openBIM (IFC)'),
+        _row('IFC Entity', 'IfcSpace'),
+        _row('Quantity Set', 'Qto_SpaceBaseQuantities'),
       ],
     );
   }

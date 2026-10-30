@@ -1116,7 +1116,21 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             RenderSceneInteractionMode.select,
                           ),
                         ),
-                      if (_interactionMode == RenderSceneInteractionMode.select)
+                      if (_interactionMode == RenderSceneInteractionMode.select) ...[
+                        if (inspectorTarget.kind == InspectorTargetKind.object &&
+                            inspectorTarget.object != null &&
+                            inspectorTarget.object!.elementId != null)
+                          ObjectPatternInspectorCard(
+                            key: ValueKey<String>(
+                              'pattern-style-${inspectorTarget.object!.elementId}',
+                            ),
+                            elementId:
+                                inspectorTarget.object!.elementId.toString(),
+                            kindKey: inspectorTarget.object!.kindKey,
+                            registry: _objectStyleRegistry,
+                            elementLabel:
+                                '${inspectorTarget.object!.kind.toUpperCase()} #${inspectorTarget.object!.elementId}',
+                          ),
                         PropertyEditor(
                           scene: scene,
                           target: inspectorTarget,
@@ -1136,6 +1150,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                           onSelectKind: (kind) => _selectElementsByKind(kind),
                           onOpenSelectCategory: _showSelectByCategoryDialog,
                         ),
+                      ],
                     ],
                   ),
           ),

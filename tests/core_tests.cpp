@@ -3428,6 +3428,12 @@ int main() {
         const auto ifc_text = read_text(ifc_path);
         assert(ifc_text.find("FILE_SCHEMA(('IFC4'))") != std::string::npos);
         assert(ifc_text.find("IFCWALLSTANDARDCASE") != std::string::npos);
+        assert(ifc_text.find("Pset_WallCommon") != std::string::npos);
+        assert(ifc_text.find("Qto_WallBaseQuantities") != std::string::npos);
+        assert(ifc_text.find("IFCRELDEFINESBYPROPERTIES") != std::string::npos);
+        assert(ifc_text.find("IFCRELCONTAINEDINSPATIALSTRUCTURE") != std::string::npos);
+        assert(ifc_text.find("IFCSITE") != std::string::npos);
+        assert(ifc_text.find("IFCBUILDING") != std::string::npos);
         tbe::core::IfcExchangeReport import_report;
         const auto imported = tbe::core::import_ifc(ifc_path, "Imported", &import_report);
         assert(import_report.imported_elements == exchange_document.elements().size());

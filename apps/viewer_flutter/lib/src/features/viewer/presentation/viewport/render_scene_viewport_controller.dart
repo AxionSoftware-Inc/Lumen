@@ -10,6 +10,7 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
+import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 
 part 'render_scene_viewport_camera.dart';
 part 'render_scene_viewport_native.dart';
@@ -40,6 +41,20 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   int? _selectedLevelId;
   int? _activeLevelId;
   String? _highlightedElementId;
+  ObjectStyleRegistry? _styleRegistry;
+
+  ObjectStyleRegistry? get styleRegistry => _styleRegistry;
+  set styleRegistry(ObjectStyleRegistry? value) {
+    if (_styleRegistry == value) return;
+    _styleRegistry?.removeListener(_onStyleRegistryChanged);
+    _styleRegistry = value;
+    _styleRegistry?.addListener(_onStyleRegistryChanged);
+    notifyListeners();
+  }
+
+  void _onStyleRegistryChanged() {
+    if (!_disposed) notifyListeners();
+  }
 
   int _fitRevision = 0;
   int _sceneRevision = 0;
@@ -1209,6 +1224,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   @override
   void dispose() {
     _disposed = true;
+    _styleRegistry?.removeListener(_onStyleRegistryChanged);
     _cameraNotificationScheduled = false;
     _draftNotificationScheduled = false;
     _objectMoveBridge.dispose();

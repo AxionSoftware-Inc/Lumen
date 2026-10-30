@@ -11,6 +11,8 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/infrastructure/io/atomic_file_writer.dart';
 import '../../../../core/infrastructure/storage/app_project_storage.dart';
 import '../../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../schedules/application/schedule_table_data.dart';
+import '../../../schedules/domain/project_schedule_kind.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_painter.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
@@ -229,6 +231,13 @@ class DocumentPdfService {
     required SheetViewReference reference,
     required double aspectRatio,
   }) async {
+    if (reference.kind == SheetViewKind.schedule) {
+      return _renderSchedulePng(
+        scene: scene,
+        kind: reference.scheduleKind ?? ProjectScheduleKind.doors,
+        aspectRatio: aspectRatio,
+      );
+    }
     final safeAspect = aspectRatio.clamp(0.5, 2.5);
     const longSide = 1800.0;
     final rasterSize = safeAspect >= 1
@@ -288,6 +297,131 @@ class DocumentPdfService {
     image.dispose();
     picture.dispose();
     if (data == null) throw StateError('Failed to rasterize sheet view.');
+    return data.buffer.asUint8List();
+  }
+
+  Future<Uint8List> _renderSchedulePng({
+    required RenderScene scene,
+    required ProjectScheduleKind kind,
+    required double aspectRatio,
+  }) async {
+    final safeAspect = aspectRatio.clamp(0.5, 2.5);
+    const longSide = 1800.0;
+    final rasterSize = safeAspect >= 1
+        ? Size(longSide, longSide / safeAspect)
+        : Size(longSide * safeAspect, longSide);
+
+    final tableData = resolveScheduleTableData(scene, kind);
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, rasterSize.width, rasterSize.height),
+      Paint()..color = Colors.white,
+    );
+
+    const bannerHeight = 70.0;
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, rasterSize.width, bannerHeight),
+      Paint()..color = const Color(0xFF0F766E),
+    );
+
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: tableData.title,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 28,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: rasterSize.width - 40);
+    titlePainter.paint(canvas, const Offset(24, 18));
+
+    const topMargin = bannerHeight + 16.0;
+    const leftMargin = 20.0;
+    final tableWidth = rasterSize.width - leftMargin * 2;
+    final numCols = math.max(tableData.headers.length, 1);
+    final colWidth = tableWidth / numCols;
+    const rowHeight = 42.0;
+    const headerRowHeight = 48.0;
+
+    canvas.drawRect(
+      Rect.fromLTWH(leftMargin, topMargin, tableWidth, headerRowHeight),
+      Paint()..color = const Color(0xFFF1F5F9),
+    );
+
+    for (var c = 0; c < tableData.headers.length; c++) {
+      final hp = TextPainter(
+        text: TextSpan(
+          text: tableData.headers[c],
+          style: const TextStyle(
+            color: Color(0xFF0F172A),
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: colWidth - 12);
+      hp.paint(canvas, Offset(leftMargin + c * colWidth + 10, topMargin + 13));
+    }
+
+    var curY = topMargin + headerRowHeight;
+    final maxRows = ((rasterSize.height - curY - 20) / rowHeight).floor();
+    final displayRows = tableData.rows.take(maxRows).toList();
+
+    for (var r = 0; r < displayRows.length; r++) {
+      final row = displayRows[r];
+      final rowBg = r.isEven ? Colors.white : const Color(0xFFF8FAFC);
+      canvas.drawRect(
+        Rect.fromLTWH(leftMargin, curY, tableWidth, rowHeight),
+        Paint()..color = rowBg,
+      );
+
+      for (var c = 0; c < row.length && c < numCols; c++) {
+        final cellP = TextPainter(
+          text: TextSpan(
+            text: row[c],
+            style: const TextStyle(
+              color: Color(0xFF334155),
+              fontSize: 16,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: colWidth - 12);
+        cellP.paint(canvas, Offset(leftMargin + c * colWidth + 10, curY + 11));
+      }
+
+      canvas.drawLine(
+        Offset(leftMargin, curY + rowHeight),
+        Offset(leftMargin + tableWidth, curY + rowHeight),
+        Paint()
+          ..color = const Color(0xFFE2E8F0)
+          ..strokeWidth = 1.0,
+      );
+      curY += rowHeight;
+    }
+
+    canvas.drawRect(
+      Rect.fromLTWH(leftMargin, topMargin, tableWidth, curY - topMargin),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xFF94A3B8),
+    );
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(
+      rasterSize.width.round(),
+      rasterSize.height.round(),
+    );
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    if (data == null) throw StateError('Failed to rasterize schedule.');
     return data.buffer.asUint8List();
   }
 

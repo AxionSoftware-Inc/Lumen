@@ -16,6 +16,7 @@ import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
 import '../../../elements/application/parameters/room_element_parameters.dart';
 import 'underlay_image_cache.dart';
+import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 
 part 'render_scene_painter_plan.dart';
 part 'render_scene_painter_render.dart';
@@ -55,12 +56,18 @@ class FallbackRenderScenePainter extends CustomPainter
     this.showObjectLabels = true,
     this.showReferenceGrid = true,
     this.units = const ProjectUnitSettings.defaults(),
+    this.styleRegistry,
   })  : _camera = camera,
         _planCamera = planCamera;
 
   static const double padding = 48;
 
   final RenderSceneViewportController? controller;
+  final ObjectStyleRegistry? styleRegistry;
+
+  @override
+  ObjectStyleRegistry? get effectiveStyleRegistry =>
+      styleRegistry ?? controller?.styleRegistry;
   final RenderSceneCameraState? _camera;
   final RenderScenePlanCameraState? _planCamera;
 
@@ -205,11 +212,16 @@ class FallbackRenderScenePainter extends CustomPainter
           elementId == highlightedElementId && highlightedElementId != null;
       final isFloorSurface =
           object.kindKey == 'floor' || object.kindKey == 'slab';
-      final baseColor = isFloorSurface
-          ? displayStyle == RenderSceneDisplayStyle.solid
-              ? const Color(0xFFE5E7EB)
-              : _floorSurfaceColor(object)
-          : _kindColor(object.kindKey);
+      final customStyle = effectiveStyleRegistry?.getEffectiveStyle(
+        elementId: elementId,
+        kindKey: object.kindKey,
+      );
+      final baseColor = customStyle?.fillColor ??
+          (isFloorSurface
+              ? displayStyle == RenderSceneDisplayStyle.solid
+                  ? const Color(0xFFE5E7EB)
+                  : _floorSurfaceColor(object)
+              : _kindColor(object.kindKey));
       final objectColor = isSelected
           ? const Color(0xFF2563EB)
           : isHighlighted
@@ -255,7 +267,8 @@ class FallbackRenderScenePainter extends CustomPainter
             // Keep the architectural display colors stable in both Shaded
             // and Solid modes. Assembly/material colors are still used by
             // the lightweight layer hatch renderer below.
-            honorMaterialColors: !isSelected &&
+            honorMaterialColors: customStyle?.fillColor == null &&
+                !isSelected &&
                 !isHighlighted &&
                 !isFloorSurface &&
                 object.kindKey != 'wall' &&
@@ -342,11 +355,13 @@ class FallbackRenderScenePainter extends CustomPainter
       // the model itself was valid.
       _drawPlanUnderlays(canvas, projection, filteredObjects);
       _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
+      _drawCustomElementPatterns(canvas, projection, filteredObjects);
       _drawPlanRooms(canvas, projection, filteredObjects);
       _drawPlanWallFootprints(canvas, projection, filteredObjects);
       _drawPlanOpeningSymbols(canvas, projection, filteredObjects);
       _drawPlanFamilySymbols(canvas, projection, filteredObjects);
       _drawPlanRoomTags(canvas, projection, filteredObjects);
+      _drawPlanOpeningTags(canvas, projection, filteredObjects);
     }
 
     if (projectionMode.isElevation) {
@@ -589,7 +604,8 @@ class FallbackRenderScenePainter extends CustomPainter
         oldDelegate.draftWallHeightMeters != draftWallHeightMeters ||
         oldDelegate.draftWallEditElementId != draftWallEditElementId ||
         oldDelegate.showObjectLabels != showObjectLabels ||
-        oldDelegate.showReferenceGrid != showReferenceGrid;
+        oldDelegate.showReferenceGrid != showReferenceGrid ||
+        oldDelegate.styleRegistry != styleRegistry;
   }
 }
 

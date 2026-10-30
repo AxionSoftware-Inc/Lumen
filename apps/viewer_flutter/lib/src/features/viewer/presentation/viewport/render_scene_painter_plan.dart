@@ -133,12 +133,38 @@ TextPainter _getElevationCalloutTextPainter(String label) {
   });
 }
 
+final Map<String, TextPainter> _openingTagTextPainters = <String, TextPainter>{};
+TextPainter _getOpeningTagTextPainter(
+  String text, {
+  required bool isDoor,
+  required bool isSelected,
+}) {
+  final key = '${isDoor ? "D" : "W"}_${text}_$isSelected';
+  return _openingTagTextPainters.putIfAbsent(key, () {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: isSelected
+              ? const Color(0xFF1D4ED8)
+              : (isDoor ? const Color(0xFF0F766E) : const Color(0xFF0284C7)),
+          fontSize: 9.0,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 0.2,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  });
+}
+
 mixin _FallbackScenePlanPainterMixin {
   RenderScene get scene;
   Set<String> get selectedElementIds;
   String? get highlightedElementId;
   int? get selectedLevelId;
   RenderSceneDisplayStyle get displayStyle;
+  ObjectStyleRegistry? get effectiveStyleRegistry;
   List<_OutlineSegment> _buildProjectedBoundsRectOutlineSegments(
     RenderSceneBounds bounds,
     RenderSceneProjection projection,
@@ -807,6 +833,19 @@ mixin _FallbackScenePlanPainterMixin {
       final rect = footprintPath.getBounds();
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
       if (!rect.overlaps(visibleBounds)) continue;
+      final customStyle = effectiveStyleRegistry?.getEffectiveStyle(
+        elementId: floor.elementId?.toString(),
+        kindKey: floor.kindKey,
+      );
+      if (customStyle != null && customStyle.hasPattern) {
+        const ArchitecturalPatternRasterizer().drawPattern(
+          canvas: canvas,
+          clipPath: footprintPath,
+          bounds: rect,
+          style: customStyle,
+        );
+        continue;
+      }
       final key =
           '${floor.metadata['floor_type'] ?? ''} ${floor.metadata['floor_type_name'] ?? ''}'
               .toLowerCase();
@@ -925,6 +964,41 @@ mixin _FallbackScenePlanPainterMixin {
         }
       }
       canvas.restore();
+    }
+  }
+
+  void _drawCustomElementPatterns(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    if (displayStyle == RenderSceneDisplayStyle.wireframe) return;
+    final registry = effectiveStyleRegistry;
+    if (registry == null || registry.overrides.isEmpty) return;
+
+    final visibleBounds = Offset.zero & projection.canvasSize;
+    for (final object in objects) {
+      if (object.kindKey == 'floor' || object.kindKey == 'slab') {
+        continue;
+      }
+      final elementId = object.elementId?.toString();
+      final style = registry.getEffectiveStyle(
+        elementId: elementId,
+        kindKey: object.kindKey,
+      );
+      if (style == null || !style.hasPattern) continue;
+
+      final footprintPath = _projectedSurfacePath(object, projection);
+      final rect = footprintPath.getBounds();
+      if (rect.width <= 1.0 || rect.height <= 1.0) continue;
+      if (!rect.overlaps(visibleBounds)) continue;
+
+      const ArchitecturalPatternRasterizer().drawPattern(
+        canvas: canvas,
+        clipPath: footprintPath,
+        bounds: rect,
+        style: style,
+      );
     }
   }
 
@@ -1592,6 +1666,112 @@ mixin _FallbackScenePlanPainterMixin {
         sweep,
         false,
         paint,
+      );
+    }
+  }
+
+  void _drawPlanOpeningTags(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    for (final opening in objects) {
+      if (opening.kindKey != 'door' && opening.kindKey != 'window') continue;
+      if (selectedLevelId != null &&
+          opening.levelId != null &&
+          opening.levelId != selectedLevelId) {
+        continue;
+      }
+      final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
+      final host = hostId == null ? null : scene.objectById(hostId);
+      if (host == null) continue;
+      final geom = _resolveOpeningPlanGeometry(opening, host);
+      if (geom == null) continue;
+
+      final p0 = projection.project(geom.first).screen;
+      final p1 = projection.project(geom.second).screen;
+      final screenWidth = (p1 - p0).distance;
+      if (screenWidth < 14.0) continue;
+
+      final isDoor = !geom.isWindow;
+      final idStr = opening.elementId?.toString();
+      final isSelected = idStr != null && selectedElementIds.contains(idStr);
+      final isHighlighted = idStr != null && idStr == highlightedElementId;
+
+      final customMark = opening.metadata['mark']?.toString().trim();
+      final tagText = (customMark != null && customMark.isNotEmpty)
+          ? customMark
+          : (isDoor ? 'D-${opening.elementId ?? 1}' : 'W-${opening.elementId ?? 1}');
+
+      final textPainter = _getOpeningTagTextPainter(
+        tagText,
+        isDoor: isDoor,
+        isSelected: isSelected || isHighlighted,
+      );
+
+      final pCenter = (p0 + p1) * 0.5;
+      final dx = p1.dx - p0.dx;
+      final dy = p1.dy - p0.dy;
+      final len = math.sqrt(dx * dx + dy * dy);
+      if (len <= 1e-4) continue;
+      var nx = -dy / len;
+      var ny = dx / len;
+
+      if (isDoor) {
+        final po = projection.project(geom.openEnd).screen;
+        final dot = (po.dx - pCenter.dx) * nx + (po.dy - pCenter.dy) * ny;
+        if (dot < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+      }
+
+      final tagOffsetDistance = isDoor ? 15.0 : 13.0;
+      final tagCenter = pCenter + Offset(nx, ny) * tagOffsetDistance;
+
+      final badgeWidth = math.max(textPainter.width + 10.0, isDoor ? 26.0 : 28.0);
+      final badgeHeight = math.max(textPainter.height + 4.0, 16.0);
+      final badgeRect = Rect.fromCenter(
+        center: tagCenter,
+        width: badgeWidth,
+        height: badgeHeight,
+      );
+
+      final badgeBorderColor = isSelected
+          ? const Color(0xFF2563EB)
+          : (isHighlighted
+              ? const Color(0xFFDC2626)
+              : (isDoor ? const Color(0xFF0F766E) : const Color(0xFF0284C7)));
+
+      final badgeBgColor = isSelected
+          ? const Color(0xFFEFF6FF)
+          : const Color(0xF9FFFFFF);
+
+      final rrect = RRect.fromRectAndRadius(
+        badgeRect,
+        Radius.circular(isDoor ? 8.0 : 4.0),
+      );
+
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = badgeBgColor,
+      );
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected || isHighlighted ? 1.5 : 0.95
+          ..color = badgeBorderColor,
+      );
+
+      textPainter.paint(
+        canvas,
+        Offset(
+          tagCenter.dx - textPainter.width * 0.5,
+          tagCenter.dy - textPainter.height * 0.5,
+        ),
       );
     }
   }

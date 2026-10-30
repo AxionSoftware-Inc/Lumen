@@ -175,6 +175,27 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
                 unawaited(_saveLock(previous, value));
               },
             ),
+            _sectionLabel('BIM & openBIM (IFC)'),
+            _row(
+              'IFC Entity',
+              widget.object.kindKey.contains('window') ? 'IfcWindow' : 'IfcDoor',
+            ),
+            _row(
+              'Property Set',
+              widget.object.kindKey.contains('window')
+                  ? 'Pset_WindowCommon'
+                  : 'Pset_DoorCommon',
+            ),
+            _row(
+              'Fire rating',
+              widget.object.metadata['property.FireRating']?.toString() ??
+                  widget.object.metadata['FireRating']?.toString() ??
+                  'EI 30',
+            ),
+            _row(
+              'Opening area',
+              '${(_preset.widthMeters * _preset.heightMeters).toStringAsFixed(2)} m²',
+            ),
           ]);
 
   Widget _openingPresetDrop() {

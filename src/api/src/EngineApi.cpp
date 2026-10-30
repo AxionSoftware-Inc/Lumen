@@ -100,6 +100,80 @@ std::size_t recommended_final_compute_workers() {
     return std::min<std::size_t>(4u, static_cast<std::size_t>(logical_cores - 1u));
 }
 
+MeshBuffer make_family_box_mesh(Point2 center, double width_meters, double depth_meters, double height_meters) {
+    const auto x0 = center.x - (width_meters * 0.5);
+    const auto x1 = center.x + (width_meters * 0.5);
+    const auto y0 = center.y - (depth_meters * 0.5);
+    const auto y1 = center.y + (depth_meters * 0.5);
+    MeshBuffer mesh;
+    mesh.vertices = {
+        {.x = x0, .y = y0, .z = 0.0},
+        {.x = x1, .y = y0, .z = 0.0},
+        {.x = x1, .y = y1, .z = 0.0},
+        {.x = x0, .y = y1, .z = 0.0},
+        {.x = x0, .y = y0, .z = height_meters},
+        {.x = x1, .y = y0, .z = height_meters},
+        {.x = x1, .y = y1, .z = height_meters},
+        {.x = x0, .y = y1, .z = height_meters},
+    };
+    mesh.indices = {
+        0, 3, 2, 0, 2, 1,
+        4, 5, 6, 4, 6, 7,
+        0, 1, 5, 0, 5, 4,
+        1, 2, 6, 1, 6, 5,
+        2, 3, 7, 2, 7, 6,
+        3, 0, 4, 3, 4, 7,
+    };
+    return mesh;
+}
+
+std::string family_plan_symbol(double width_meters, double depth_meters, std::string_view category) {
+    std::ostringstream svg;
+    svg << std::setprecision(5)
+        << "<svg viewBox=\"" << -(width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
+        << ' ' << width_meters << ' ' << depth_meters << "\" data-family-category=\""
+        << category << "\"><path d=\"M " << -(width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
+        << " L " << (width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
+        << " L " << (width_meters * 0.5) << ' ' << (depth_meters * 0.5)
+        << " L " << -(width_meters * 0.5) << ' ' << (depth_meters * 0.5)
+        << " Z\"/></svg>";
+    return svg.str();
+}
+
+inline std::vector<Point2> make_rectangle_polygon(double min_x, double min_y, double max_x, double max_y) {
+    return {
+        {.x = min_x, .y = min_y},
+        {.x = max_x, .y = min_y},
+        {.x = max_x, .y = max_y},
+        {.x = min_x, .y = max_y},
+    };
+}
+
+inline ElementId add_template_builtin_family(
+    tbe::core::Document& document,
+    std::string_view name,
+    std::string_view asset_id,
+    std::string_view type_id,
+    std::string_view type_name,
+    std::string_view category,
+    ElementId level_id,
+    Point2 position,
+    double width_meters,
+    double depth_meters,
+    double height_meters
+) {
+    const auto instance_id = document.create_proxy(
+        std::string(name), level_id, position, width_meters, depth_meters, height_meters,
+        make_family_box_mesh(position, width_meters, depth_meters, height_meters)
+    );
+    document.set_element_family_reference(
+        instance_id, std::string(asset_id), std::string(name), std::string(type_id),
+        std::string(type_name), std::string(category), {}, {}, {},
+        family_plan_symbol(width_meters, depth_meters, category)
+    );
+    return instance_id;
+}
+
 Project make_residential_template(int building_count, int story_count) {
     if (building_count < 1 || building_count > 12 || story_count < 1 || story_count > 30) {
         throw std::invalid_argument("residential template supports 1-12 buildings and 1-30 stories");
@@ -171,6 +245,229 @@ Project make_residential_template(int building_count, int story_count) {
             foundation_assembly,
             -0.33
         );
+
+        if (building_count == 1) {
+            // Courtyard compound ("Hovli") site zoning:
+            // 1. Full perimeter estate garden lawn (Maysazor)
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(-6.0, -8.0, 18.0, 14.0),
+                0.12, catalog.grass_material, catalog.grass_assembly, -0.52
+            );
+
+            // 2. Driveway & Carport (Darvozaxona / Avtoturargoh)
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(12.0, -8.0, 16.5, 1.2),
+                0.08, catalog.asphalt_material, catalog.asphalt_floor_assembly, -0.34
+            );
+
+            // 3. Pedestrian entrance walkway from street to front portal (Piyodalar yo'lagi)
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(2.40, -8.0, 5.20, 0.0),
+                0.06, catalog.paving_material, catalog.paving_assembly, -0.24
+            );
+
+            // 4. House perimeter paved apron (Otmostka yo'lak)
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(-1.20, -1.20, 12.0, 0.0),
+                0.06, catalog.paving_material, catalog.paving_assembly, -0.24
+            );
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(-1.20, 0.0, 0.0, 9.20),
+                0.06, catalog.paving_material, catalog.paving_assembly, -0.24
+            );
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(0.0, 8.0, 7.0, 9.20),
+                0.06, catalog.paving_material, catalog.paving_assembly, -0.24
+            );
+
+            // 5. Yozgi Ayvon (Covered garden terrace in the inner L-corner)
+            document.create_slab(
+                levels.front(),
+                make_rectangle_polygon(7.0, 4.0, 12.0, 8.5),
+                0.08, catalog.paving_material, catalog.paving_assembly, -0.15
+            );
+
+            // Shaded Ayvon columns
+            document.create_column(levels.front(), {.x = 7.30, .y = 8.20}, 0.28, 0.28, 3.2, concrete);
+            document.create_column(levels.front(), {.x = 11.70, .y = 8.20}, 0.28, 0.28, 3.2, concrete);
+            document.create_column(levels.front(), {.x = 11.70, .y = 4.30}, 0.28, 0.28, 3.2, concrete);
+
+            // Ayvon outdoor dining
+            add_template_builtin_family(
+                document, "Ayvon Outdoor Dining Table", "builtin-table-dining-v1",
+                "builtin-table-dining-v1-type", "Dining 1800 × 900 × 750", "furniture",
+                levels.front(), {.x = 9.50, .y = 6.25}, 1.80, 0.90, 0.75
+            );
+            add_template_builtin_family(
+                document, "Ayvon Dining Chair North", "builtin-chair-dining-v1",
+                "builtin-chair-dining-v1-type", "Dining Chair", "furniture",
+                levels.front(), {.x = 9.50, .y = 7.15}, 0.52, 0.55, 0.90
+            );
+            add_template_builtin_family(
+                document, "Ayvon Dining Chair South", "builtin-chair-dining-v1",
+                "builtin-chair-dining-v1-type", "Dining Chair", "furniture",
+                levels.front(), {.x = 9.50, .y = 5.35}, 0.52, 0.55, 0.90
+            );
+            add_template_builtin_family(
+                document, "Ayvon Dining Chair West", "builtin-chair-dining-v1",
+                "builtin-chair-dining-v1-type", "Dining Chair", "furniture",
+                levels.front(), {.x = 8.25, .y = 6.25}, 0.52, 0.55, 0.90
+            );
+            add_template_builtin_family(
+                document, "Ayvon Dining Chair East", "builtin-chair-dining-v1",
+                "builtin-chair-dining-v1-type", "Dining Chair", "furniture",
+                levels.front(), {.x = 10.75, .y = 6.25}, 0.52, 0.55, 0.90
+            );
+
+            // Carport parked vehicle (Sedan car)
+            add_template_builtin_family(
+                document, "Family Car · Sedan", "builtin-vehicle-car-sedan-v1",
+                "builtin-vehicle-car-sedan-v1-type", "Sedan 1850 × 4800 × 1450", "genericModel",
+                levels.front(), {.x = 14.25, .y = -3.50}, 1.85, 4.80, 1.45
+            );
+
+            // Courtyard double swing gate (Darvoza)
+            add_template_builtin_family(
+                document, "Courtyard Vehicle Swing Gate", "builtin-gate-courtyard-swing-v1",
+                "builtin-gate-courtyard-swing-v1-3600", "Swing Gate 3600 × 200 × 2400", "genericModel",
+                levels.front(), {.x = 14.25, .y = -8.00}, 3.60, 0.20, 2.40
+            );
+
+            // Pedestrian entrance wicket gate (Darvoza eshigi / Piyodalar darvozasi)
+            add_template_builtin_family(
+                document, "Pedestrian Wicket Gate", "builtin-gate-wicket-pedestrian-v1",
+                "builtin-gate-wicket-pedestrian-v1-1000", "Wicket Gate 1000 × 140 × 2200", "genericModel",
+                levels.front(), {.x = 3.80, .y = -8.00}, 1.00, 0.14, 2.20
+            );
+
+            // Perimeter boundary fence panels
+            const std::vector<Point2> fence_posts{
+                {-4.75, -8.0}, {-2.25, -8.0}, {0.25, -8.0}, // Front West
+                {6.45, -8.0}, {8.95, -8.0}, {11.45, -8.0},  // Front Middle (between wicket and car gate)
+                {17.05, -8.0},                               // Front East
+            };
+            for (std::size_t i = 0; i < fence_posts.size(); ++i) {
+                add_template_builtin_family(
+                    document, "Front Fence Panel " + std::to_string(i + 1), "builtin-fence-perimeter-panel-v1",
+                    "builtin-fence-perimeter-panel-v1-1800", "Slat Fence Panel 2500 × 80 × 1800", "genericModel",
+                    levels.front(), fence_posts[i], 2.50, 0.08, 1.80
+                );
+            }
+
+            // Garden bollard luminaires
+            const std::vector<Point2> bollard_positions{
+                {2.10, -2.50}, {2.10, -6.00}, {5.50, -2.50}, {5.50, -6.00}, // Pathway
+                {6.60, 8.80}, {12.40, 8.80}, {17.0, 0.0}, {17.0, 6.0},      // Garden & Terrace
+            };
+            for (std::size_t i = 0; i < bollard_positions.size(); ++i) {
+                add_template_builtin_family(
+                    document, "Garden Bollard Light " + std::to_string(i + 1), "builtin-lighting-garden-bollard-v1",
+                    "builtin-lighting-garden-bollard-v1-type", "Garden Bollard Luminaire", "genericModel",
+                    levels.front(), bollard_positions[i], 0.18, 0.18, 0.85
+                );
+            }
+
+            // Interior Furniture - Level 1
+            add_template_builtin_family(
+                document, "Living Room Sectional Sofa", "builtin-sofa-sectional-v1",
+                "builtin-sofa-sectional-v1-type", "Sectional Sofa 2600 × 1800 × 850", "furniture",
+                levels[0], {.x = 4.80, .y = 6.00}, 2.60, 1.80, 0.85
+            );
+            add_template_builtin_family(
+                document, "Kitchen Base Cabinets", "builtin-kitchen-base-cabinet-v1",
+                "builtin-kitchen-base-cabinet-v1-type", "Base 2400 × 650 × 900", "casework",
+                levels[0], {.x = 10.20, .y = 0.50}, 2.40, 0.65, 0.90
+            );
+            add_template_builtin_family(
+                document, "Kitchen Refrigerator", "builtin-appliance-refrigerator-v1",
+                "builtin-appliance-refrigerator-v1-type", "Freestanding Refrigerator", "casework",
+                levels[0], {.x = 11.35, .y = 3.40}, 0.90, 0.75, 2.05
+            );
+            add_template_builtin_family(
+                document, "Kitchen Island Table", "builtin-table-kitchen-island-v1",
+                "builtin-table-kitchen-island-v1-type", "Kitchen Island 2200 × 900 × 950", "furniture",
+                levels[0], {.x = 9.40, .y = 2.00}, 2.20, 0.90, 0.95
+            );
+            add_template_builtin_family(
+                document, "Guest WC Toilet", "builtin-fixture-toilet-v1",
+                "builtin-fixture-toilet-v1-type", "Floor Mounted Toilet", "genericModel",
+                levels[0], {.x = 1.40, .y = 0.80}, 0.40, 0.70, 0.45
+            );
+            add_template_builtin_family(
+                document, "Guest WC Vanity", "builtin-fixture-vanity-v1",
+                "builtin-fixture-vanity-v1-type", "Single Vanity 900 × 550 × 850", "casework",
+                levels[0], {.x = 2.20, .y = 0.80}, 0.90, 0.55, 0.85
+            );
+            add_template_builtin_family(
+                document, "Boiler & Laundry Storage", "builtin-storage-cabinet-v1",
+                "builtin-storage-cabinet-v1-type", "Storage Cabinet 2560 × 750 × 2620", "casework",
+                levels[0], {.x = 1.40, .y = 3.00}, 2.56, 0.75, 2.62
+            );
+
+            // Interior Furniture - Level 2 (if story_count >= 2)
+            if (story_count >= 2) {
+                add_template_builtin_family(
+                    document, "Master Suite Double Bed", "builtin-bed-double-v1",
+                    "builtin-bed-double-v1-type", "Double Bed 1800 × 2000 × 1050", "furniture",
+                    levels[1], {.x = 9.50, .y = 2.00}, 1.80, 2.00, 1.05
+                );
+                add_template_builtin_family(
+                    document, "Master Suite Wardrobe", "builtin-storage-cabinet-v1",
+                    "builtin-storage-cabinet-v1-type", "Wardrobe Cabinet", "casework",
+                    levels[1], {.x = 11.20, .y = 2.00}, 2.56, 0.75, 2.62
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 1 Single Bed", "builtin-bed-single-v1",
+                    "builtin-bed-single-v1-type", "Single Bed 1000 × 2000 × 950", "furniture",
+                    levels[1], {.x = 1.40, .y = 6.50}, 1.00, 2.00, 0.95
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 2 Single Bed", "builtin-bed-single-v1",
+                    "builtin-bed-single-v1-type", "Single Bed 1000 × 2000 × 950", "furniture",
+                    levels[1], {.x = 4.80, .y = 6.50}, 1.00, 2.00, 0.95
+                );
+                add_template_builtin_family(
+                    document, "Family Bathroom Bathtub", "builtin-fixture-bathtub-v1",
+                    "builtin-fixture-bathtub-v1-type", "Standard Bathtub 1700 × 750 × 600", "genericModel",
+                    levels[1], {.x = 1.40, .y = 1.10}, 1.70, 0.75, 0.60
+                );
+                add_template_builtin_family(
+                    document, "Family Bathroom Toilet", "builtin-fixture-toilet-v1",
+                    "builtin-fixture-toilet-v1-type", "Floor Mounted Toilet", "genericModel",
+                    levels[1], {.x = 2.20, .y = 1.10}, 0.40, 0.70, 0.45
+                );
+                add_template_builtin_family(
+                    document, "Family Bathroom Vanity", "builtin-fixture-vanity-v1",
+                    "builtin-fixture-vanity-v1-type", "Single Vanity 900 × 550 × 850", "casework",
+                    levels[1], {.x = 2.20, .y = 2.20}, 0.90, 0.55, 0.85
+                );
+            }
+
+            // Interior Furniture - Level 3 (if story_count >= 3)
+            if (story_count >= 3) {
+                add_template_builtin_family(
+                    document, "Penthouse Lounge Three-Seat Sofa", "builtin-sofa-three-seat-v1",
+                    "builtin-sofa-three-seat-v1-type", "Three Seat Sofa", "furniture",
+                    levels[2], {.x = 4.50, .y = 6.00}, 2.20, 0.90, 0.85
+                );
+                add_template_builtin_family(
+                    document, "Penthouse Executive Desk", "builtin-table-dining-v1",
+                    "builtin-table-dining-v1-type", "Executive Desk", "furniture",
+                    levels[2], {.x = 9.50, .y = 2.00}, 1.80, 0.90, 0.75
+                );
+                add_template_builtin_family(
+                    document, "Penthouse Library Cabinet", "builtin-storage-cabinet-v1",
+                    "builtin-storage-cabinet-v1-type", "Storage Cabinet", "casework",
+                    levels[2], {.x = 1.40, .y = 6.00}, 2.56, 0.75, 2.62
+                );
+            }
+        }
         std::vector<ElementId> top_perimeter;
         for (int story = 0; story < story_count; ++story) {
             const auto level_id = levels[static_cast<std::size_t>(story)];
@@ -373,46 +670,6 @@ Project make_residential_template(int building_count, int story_count) {
     document.clear_dirty_room_requests();
     document.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
     return project;
-}
-
-MeshBuffer make_family_box_mesh(Point2 center, double width_meters, double depth_meters, double height_meters) {
-    const auto x0 = center.x - (width_meters * 0.5);
-    const auto x1 = center.x + (width_meters * 0.5);
-    const auto y0 = center.y - (depth_meters * 0.5);
-    const auto y1 = center.y + (depth_meters * 0.5);
-    MeshBuffer mesh;
-    mesh.vertices = {
-        {.x = x0, .y = y0, .z = 0.0},
-        {.x = x1, .y = y0, .z = 0.0},
-        {.x = x1, .y = y1, .z = 0.0},
-        {.x = x0, .y = y1, .z = 0.0},
-        {.x = x0, .y = y0, .z = height_meters},
-        {.x = x1, .y = y0, .z = height_meters},
-        {.x = x1, .y = y1, .z = height_meters},
-        {.x = x0, .y = y1, .z = height_meters},
-    };
-    mesh.indices = {
-        0, 3, 2, 0, 2, 1,
-        4, 5, 6, 4, 6, 7,
-        0, 1, 5, 0, 5, 4,
-        1, 2, 6, 1, 6, 5,
-        2, 3, 7, 2, 7, 6,
-        3, 0, 4, 3, 4, 7,
-    };
-    return mesh;
-}
-
-std::string family_plan_symbol(double width_meters, double depth_meters, std::string_view category) {
-    std::ostringstream svg;
-    svg << std::setprecision(5)
-        << "<svg viewBox=\"" << -(width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
-        << ' ' << width_meters << ' ' << depth_meters << "\" data-family-category=\""
-        << category << "\"><path d=\"M " << -(width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
-        << " L " << (width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
-        << " L " << (width_meters * 0.5) << ' ' << (depth_meters * 0.5)
-        << " L " << -(width_meters * 0.5) << ' ' << (depth_meters * 0.5)
-        << " Z\"/></svg>";
-    return svg.str();
 }
 
 Project make_professional_house_template() {
@@ -628,6 +885,44 @@ Project make_professional_house_template() {
     add_builtin_family("Fixture · Bathroom Vanity", "builtin-fixture-vanity-v1",
                        "Single 900 × 550 × 850", "casework", level_2,
                        {.x = 10.65, .y = 6.35}, 0.90, 0.55, 0.85);
+
+    // Courtyard compound site elements: driveway vehicle, gates, fencing and lighting
+    add_builtin_family("Sedan Vehicle · Driveway", "builtin-vehicle-car-sedan-v1",
+                       "Sedan 1850 × 4800 × 1450", "genericModel", level_1,
+                       {.x = 6.00, .y = -2.50}, 1.85, 4.80, 1.45);
+    add_builtin_family("Courtyard Swing Gate", "builtin-gate-courtyard-swing-v1",
+                       "Swing Gate 3600 × 200 × 2400", "genericModel", level_1,
+                       {.x = 6.00, .y = -4.20}, 3.60, 0.20, 2.40);
+    add_builtin_family("Pedestrian Wicket Gate", "builtin-gate-wicket-pedestrian-v1",
+                       "Wicket Gate 1000 × 140 × 2200", "genericModel", level_1,
+                       {.x = 3.60, .y = -4.20}, 1.00, 0.14, 2.20);
+    add_builtin_family("Boundary Fence Panel West", "builtin-fence-perimeter-panel-v1",
+                       "Slat Fence Panel 2500 × 80 × 1800", "genericModel", level_1,
+                       {.x = 0.50, .y = -4.20}, 2.50, 0.08, 1.80);
+    add_builtin_family("Boundary Fence Panel East", "builtin-fence-perimeter-panel-v1",
+                       "Slat Fence Panel 2500 × 80 × 1800", "genericModel", level_1,
+                       {.x = 10.50, .y = -4.20}, 2.50, 0.08, 1.80);
+    add_builtin_family("Garden Bollard Light 1", "builtin-lighting-garden-bollard-v1",
+                       "Garden Bollard Luminaire", "genericModel", level_1,
+                       {.x = 3.00, .y = -1.20}, 0.18, 0.18, 0.85);
+    add_builtin_family("Garden Bollard Light 2", "builtin-lighting-garden-bollard-v1",
+                       "Garden Bollard Luminaire", "genericModel", level_1,
+                       {.x = 9.00, .y = -1.20}, 0.18, 0.18, 0.85);
+    add_builtin_family("Garden Bollard Light 3", "builtin-lighting-garden-bollard-v1",
+                       "Garden Bollard Luminaire", "genericModel", level_1,
+                       {.x = 0.80, .y = 10.50}, 0.18, 0.18, 0.85);
+    add_builtin_family("Garden Bollard Light 4", "builtin-lighting-garden-bollard-v1",
+                       "Garden Bollard Luminaire", "genericModel", level_1,
+                       {.x = 11.20, .y = 10.50}, 0.18, 0.18, 0.85);
+    add_builtin_family("Garden Terrace Dining Table", "builtin-table-dining-v1",
+                       "Dining 1800 × 900 × 750", "furniture", level_1,
+                       {.x = 6.00, .y = 11.10}, 1.80, 0.90, 0.75);
+    add_builtin_family("Garden Terrace Dining Chair A", "builtin-chair-dining-v1",
+                       "Dining Chair", "furniture", level_1,
+                       {.x = 4.90, .y = 11.10}, 0.52, 0.55, 0.90);
+    add_builtin_family("Garden Terrace Dining Chair B", "builtin-chair-dining-v1",
+                       "Dining Chair", "furniture", level_1,
+                       {.x = 7.10, .y = 11.10}, 0.52, 0.55, 0.90);
 
     document.auto_join_walls();
     document.set_automatic_wall_join_enabled(true);
@@ -935,6 +1230,80 @@ Project make_showcase_template(int template_kind) {
         document.create_roof(
             roof_level_id, footprint, tbe::core::RoofType::Flat, 0.20,
             concrete, roof_assembly, std::nullopt, 0.35, std::move(top_perimeter));
+    }
+
+    if (template_kind == 0) {
+        // Modern Glass Courtyard House site & interior architectural furnishings
+        add_template_builtin_family(
+            document, "Sedan Vehicle · Driveway", "builtin-vehicle-car-sedan-v1",
+            "builtin-vehicle-car-sedan-v1-type", "Sedan 1850 × 4800 × 1450", "genericModel",
+            levels[0], {.x = 3.50, .y = 1.40}, 1.85, 4.80, 1.45
+        );
+        add_template_builtin_family(
+            document, "Terrace Dining Table", "builtin-table-dining-v1",
+            "builtin-table-dining-v1-type", "Dining 1800 × 900 × 750", "furniture",
+            levels[0], {.x = 12.00, .y = -2.00}, 1.80, 0.90, 0.75
+        );
+        add_template_builtin_family(
+            document, "Terrace Dining Chair A", "builtin-chair-dining-v1",
+            "builtin-chair-dining-v1-type", "Dining Chair", "furniture",
+            levels[0], {.x = 12.00, .y = -2.85}, 0.52, 0.55, 0.90
+        );
+        add_template_builtin_family(
+            document, "Terrace Dining Chair B", "builtin-chair-dining-v1",
+            "builtin-chair-dining-v1-type", "Dining Chair", "furniture",
+            levels[0], {.x = 12.00, .y = -1.15}, 0.52, 0.55, 0.90
+        );
+        add_template_builtin_family(
+            document, "Living Room Sectional Sofa", "builtin-sofa-sectional-v1",
+            "builtin-sofa-sectional-v1-type", "Sectional Sofa 2600 × 1800 × 850", "furniture",
+            levels[0], {.x = 2.50, .y = 5.00}, 2.60, 1.80, 0.85
+        );
+        add_template_builtin_family(
+            document, "Kitchen Base Cabinets", "builtin-kitchen-base-cabinet-v1",
+            "builtin-kitchen-base-cabinet-v1-type", "Base 2400 × 650 × 900", "casework",
+            levels[0], {.x = 12.80, .y = 5.00}, 2.40, 0.65, 0.90
+        );
+        add_template_builtin_family(
+            document, "Kitchen Refrigerator", "builtin-appliance-refrigerator-v1",
+            "builtin-appliance-refrigerator-v1-type", "Freestanding Refrigerator", "casework",
+            levels[0], {.x = 13.00, .y = 8.50}, 0.90, 0.75, 2.05
+        );
+        add_template_builtin_family(
+            document, "Master Suite Double Bed", "builtin-bed-double-v1",
+            "builtin-bed-double-v1-type", "Double Bed 1800 × 2000 × 1050", "furniture",
+            levels[1], {.x = 2.50, .y = 5.00}, 1.80, 2.00, 1.05
+        );
+        add_template_builtin_family(
+            document, "Luxury Bathroom Bathtub", "builtin-fixture-bathtub-v1",
+            "builtin-fixture-bathtub-v1-type", "Standard Bathtub 1700 × 750 × 600", "genericModel",
+            levels[1], {.x = 2.50, .y = 8.50}, 1.70, 0.75, 0.60
+        );
+        add_template_builtin_family(
+            document, "Penthouse Lounge Sofa", "builtin-sofa-three-seat-v1",
+            "builtin-sofa-three-seat-v1-type", "Three Seat Sofa", "furniture",
+            levels[2], {.x = 2.50, .y = 5.00}, 2.20, 0.90, 0.85
+        );
+        add_template_builtin_family(
+            document, "Penthouse Desk", "builtin-table-dining-v1",
+            "builtin-table-dining-v1-type", "Executive Desk", "furniture",
+            levels[2], {.x = 11.50, .y = 5.00}, 1.80, 0.90, 0.75
+        );
+        add_template_builtin_family(
+            document, "Garden Bollard Light 1", "builtin-lighting-garden-bollard-v1",
+            "builtin-lighting-garden-bollard-v1-type", "Garden Bollard Luminaire", "genericModel",
+            levels[0], {.x = 5.00, .y = -2.00}, 0.18, 0.18, 0.85
+        );
+        add_template_builtin_family(
+            document, "Garden Bollard Light 2", "builtin-lighting-garden-bollard-v1",
+            "builtin-lighting-garden-bollard-v1-type", "Garden Bollard Luminaire", "genericModel",
+            levels[0], {.x = 9.00, .y = -2.00}, 0.18, 0.18, 0.85
+        );
+        add_template_builtin_family(
+            document, "Garden Bollard Light 3", "builtin-lighting-garden-bollard-v1",
+            "builtin-lighting-garden-bollard-v1-type", "Garden Bollard Luminaire", "genericModel",
+            levels[0], {.x = 13.00, .y = -2.00}, 0.18, 0.18, 0.85
+        );
     }
 
     document.auto_join_walls();

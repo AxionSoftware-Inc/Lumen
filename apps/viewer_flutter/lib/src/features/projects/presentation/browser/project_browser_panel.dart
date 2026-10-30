@@ -143,6 +143,48 @@ class ProjectBrowserPanel extends StatelessWidget {
                               minLeadingWidth: 24,
                               contentPadding:
                                   const EdgeInsets.symmetric(horizontal: 12),
+                              leading: const Icon(Icons.door_front_door_outlined,
+                                  size: 18),
+                              title: const Text('Door schedule'),
+                              subtitle: const Text(
+                                  'Marks, dimensions, fire rating'),
+                              onTap: () =>
+                                  onOpenSchedule(ProjectScheduleKind.doors),
+                            ),
+                            ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              minLeadingWidth: 24,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              leading: const Icon(Icons.window_outlined,
+                                  size: 18),
+                              title: const Text('Window schedule'),
+                              subtitle: const Text(
+                                  'Marks, dimensions, sill heights'),
+                              onTap: () =>
+                                  onOpenSchedule(ProjectScheduleKind.windows),
+                            ),
+                            ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              minLeadingWidth: 24,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              leading: const Icon(Icons.view_column_outlined,
+                                  size: 18),
+                              title: const Text('Wall schedule'),
+                              subtitle: const Text(
+                                  'Types, net areas and volumes'),
+                              onTap: () =>
+                                  onOpenSchedule(ProjectScheduleKind.walls),
+                            ),
+                            ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              minLeadingWidth: 24,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
                               leading: const Icon(Icons.calculate_outlined,
                                   size: 18),
                               title: const Text('Quantity takeoff'),

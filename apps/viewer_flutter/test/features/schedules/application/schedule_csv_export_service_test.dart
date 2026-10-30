@@ -31,6 +31,30 @@ void main() {
     );
     expect(port.contents, contains('Estimated total'));
   });
+
+  test('door, window, and wall CSV exports delegate correct headers', () async {
+    final parsed = parseRenderSceneJson(
+      File('assets/render_scene.json').readAsStringSync(),
+      source: 'assets/render_scene.json',
+    );
+    final scene = parsed.scene;
+    expect(scene, isNotNull);
+
+    final port = _RecordingScheduleCsvExportPort();
+    final service = ScheduleCsvExportService(port);
+
+    await service.export(scene: scene!, kind: ProjectScheduleKind.doors);
+    expect(port.suggestedName, 'door_schedule.csv');
+    expect(port.contents, contains('"Mark","Level","Width (mm)","Height (mm)"'));
+
+    await service.export(scene: scene, kind: ProjectScheduleKind.windows);
+    expect(port.suggestedName, 'window_schedule.csv');
+    expect(port.contents, contains('"Mark","Level","Width (mm)","Height (mm)"'));
+
+    await service.export(scene: scene, kind: ProjectScheduleKind.walls);
+    expect(port.suggestedName, 'wall_schedule.csv');
+    expect(port.contents, contains('"Wall #","Type","Level","Thickness (mm)"'));
+  });
 }
 
 final class _RecordingScheduleCsvExportPort implements ScheduleCsvExportPort {

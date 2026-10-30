@@ -256,8 +256,56 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
               ),
             ],
           ),
+          _sectionLabel('BIM & openBIM (IFC)'),
+          _row('IFC Entity', 'IfcWallStandardCase'),
+          _row('Property Set', 'Pset_WallCommon'),
+          _row('Load-bearing', _wallIsLoadBearing() ? 'Yes (Structural)' : 'No'),
+          _row('Is external', _wallIsExternal() ? 'Exterior' : 'Interior'),
+          _row('Fire rating', _wallFireRating()),
+          _row('Gross side area', '${_wallGrossArea().toStringAsFixed(2)} m²'),
+          _row('Gross volume', '${_wallGrossVolume().toStringAsFixed(2)} m³'),
         ],
       );
+
+  bool _wallIsLoadBearing() {
+    final meta = widget.object.metadata['property.LoadBearing'] ??
+        widget.object.metadata['LoadBearing'];
+    if (meta == 'false' || meta == false) return false;
+    return true;
+  }
+
+  bool _wallIsExternal() {
+    final cat = WallElementParameters.fromObject(widget.object)
+            .wallTypeCategory
+            ?.toLowerCase() ??
+        '';
+    if (cat.contains('interior')) return false;
+    if (cat.contains('exterior')) return true;
+    final meta = widget.object.metadata['property.IsExternal'] ??
+        widget.object.metadata['IsExternal'];
+    if (meta == 'false' || meta == false) return false;
+    return true;
+  }
+
+  String _wallFireRating() {
+    final meta = widget.object.metadata['property.FireRating'] ??
+        widget.object.metadata['FireRating'];
+    if (meta != null && meta.toString().trim().isNotEmpty) {
+      return meta.toString();
+    }
+    return _wallIsExternal() ? 'EI 60' : 'EI 30';
+  }
+
+  double _wallGrossArea() {
+    final params = WallElementParameters.fromObject(widget.object);
+    final h = params.heightMeters ?? 2.8;
+    return params.lengthMeters * h;
+  }
+
+  double _wallGrossVolume() {
+    final params = WallElementParameters.fromObject(widget.object);
+    return _wallGrossArea() * params.thicknessMeters;
+  }
 
   Widget _wallTypeDrop() {
     final value = widget.scene.wallTypes.any(
