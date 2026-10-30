@@ -39,10 +39,7 @@ import 'features/authoring/application/room/room_placement_preview_planner.dart'
 import 'features/families/application/family_instance_adapter.dart';
 import 'features/families/application/family_authoring_gateway.dart';
 import 'features/families/application/family_command_service.dart';
-import 'features/families/domain/document/family_document.dart';
-import 'features/families/infrastructure/library/family_file_store.dart';
-import 'features/families/application/library/family_asset_file.dart';
-import 'family_authoring/family_library_dialog.dart';
+import 'family_authoring/family_authoring_module.dart';
 import 'features/elements/application/bim_element_registry.dart';
 import 'features/elements/application/opening_element_parameters.dart';
 import 'core/domain/assemblies/floor_type_catalog.dart';

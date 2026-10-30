@@ -192,9 +192,10 @@ Project make_residential_template(int building_count, int story_count) {
             }
 
             // Clean architectural floor plan zoning with watertight wall junctions:
-            // 1. East wing divider separating Wing B (Dining/Kitchen or Bedrooms) from the central core
+            // 1. East wing divider separating Wing B (Kitchen/Dining on L1, Master Suite on L2) from the central core
             const auto wing_partition_id = document.create_wall(
-                "Building " + std::to_string(building + 1) + " wing partition",
+                story == 0 ? "Level 1 East Wing Divider · Kitchen & Dining"
+                           : ("Level " + std::to_string(story + 1) + " East Wing Divider"),
                 Line2{.start = {.x = split_x, .y = origin_y}, .end = {.x = split_x, .y = split_y}},
                 0.16,
                 3.2,
@@ -205,9 +206,10 @@ Project make_residential_template(int building_count, int story_count) {
                 document.set_wall_level_constraints(wing_partition_id, level_id, levels[static_cast<std::size_t>(story + 1)], 0.0, 0.0, tbe::core::WallHeightMode::TopLevel);
             }
 
-            // 2. Main cross partition separating northern living/master quarters from southern foyer/stair hall
+            // 2. Main cross partition separating northern living quarters from southern foyer/stair hall
             const auto cross_partition_id = document.create_wall(
-                "Building " + std::to_string(building + 1) + " main cross partition",
+                story == 0 ? "Level 1 Main Cross Partition · Living Room"
+                           : ("Level " + std::to_string(story + 1) + " Main Cross Partition"),
                 Line2{.start = {.x = origin_x, .y = split_y}, .end = {.x = split_x, .y = split_y}},
                 0.16,
                 3.2,
@@ -218,10 +220,11 @@ Project make_residential_template(int building_count, int story_count) {
                 document.set_wall_level_constraints(cross_partition_id, level_id, levels[static_cast<std::size_t>(story + 1)], 0.0, 0.0, tbe::core::WallHeightMode::TopLevel);
             }
 
-            // 3. North wing partition separating salon/master bedroom from study/en-suite
+            // 3. North wing partition separating grand salon from study/guest bedroom
             const auto north_partition_id = document.create_wall(
-                "Building " + std::to_string(building + 1) + " north partition",
-                Line2{.start = {.x = origin_x + 4.5, .y = split_y}, .end = {.x = origin_x + 4.5, .y = origin_y + depth}},
+                story == 0 ? "Level 1 North Partition · Salon & Study"
+                           : ("Level " + std::to_string(story + 1) + " North Partition"),
+                Line2{.start = {.x = origin_x + 2.80, .y = split_y}, .end = {.x = origin_x + 2.80, .y = origin_y + depth}},
                 0.12,
                 3.2,
                 level_id
@@ -231,10 +234,11 @@ Project make_residential_template(int building_count, int story_count) {
                 document.set_wall_level_constraints(north_partition_id, level_id, levels[static_cast<std::size_t>(story + 1)], 0.0, 0.0, tbe::core::WallHeightMode::TopLevel);
             }
 
-            // 4. South wing partition separating foyer/bathroom from central stair hall
+            // 4. South wing partition separating entrance vestibule/bath from central stair hall
             const auto south_partition_id = document.create_wall(
-                "Building " + std::to_string(building + 1) + " south partition",
-                Line2{.start = {.x = origin_x + 3.0, .y = origin_y}, .end = {.x = origin_x + 3.0, .y = split_y}},
+                story == 0 ? "Level 1 South Partition · Foyer & Service"
+                           : ("Level " + std::to_string(story + 1) + " South Partition"),
+                Line2{.start = {.x = origin_x + 2.80, .y = origin_y}, .end = {.x = origin_x + 2.80, .y = split_y}},
                 0.12,
                 3.2,
                 level_id
@@ -244,10 +248,11 @@ Project make_residential_template(int building_count, int story_count) {
                 document.set_wall_level_constraints(south_partition_id, level_id, levels[static_cast<std::size_t>(story + 1)], 0.0, 0.0, tbe::core::WallHeightMode::TopLevel);
             }
 
-            // 5. West service partition separating entrance foyer from bathroom/powder room
+            // 5. West service divider separating powder room/WC from boiler & laundry room
             const auto service_divider_id = document.create_wall(
-                "Building " + std::to_string(building + 1) + " service divider",
-                Line2{.start = {.x = origin_x, .y = origin_y + 2.0}, .end = {.x = origin_x + 3.0, .y = origin_y + 2.0}},
+                story == 0 ? "Level 1 Service Divider · WC & Laundry"
+                           : ("Level " + std::to_string(story + 1) + " Service Divider"),
+                Line2{.start = {.x = origin_x, .y = origin_y + 2.00}, .end = {.x = origin_x + 2.80, .y = origin_y + 2.00}},
                 0.12,
                 3.2,
                 level_id
@@ -257,82 +262,86 @@ Project make_residential_template(int building_count, int story_count) {
                 document.set_wall_level_constraints(service_divider_id, level_id, levels[static_cast<std::size_t>(story + 1)], 0.0, 0.0, tbe::core::WallHeightMode::TopLevel);
             }
 
-            // Doors: 8 doors per storey with proper clearances to wall intersections
+            // Doors: 8 architectural doors per storey with generous clearances to all wall intersections
             // 1. Exterior main entrance / balcony door (South facade)
             document.create_door(
-                story == 0 ? "Main Entrance Door" : ("Level " + std::to_string(story + 1) + " Balcony Door"),
-                perimeter[0], 1.50, 0.90, 2.10
+                story == 0 ? "Main Entrance Portal Door" : ("Level " + std::to_string(story + 1) + " Balcony Door"),
+                perimeter[0], 3.80, story == 0 ? 1.00 : 0.90, 2.20
             );
 
             // 2. Exterior garden terrace door (East facade)
             document.create_door(
-                story == 0 ? "Garden Patio Door" : ("Level " + std::to_string(story + 1) + " Terrace Door"),
+                story == 0 ? "Garden Patio Terrace Door" : ("Level " + std::to_string(story + 1) + " Terrace Door"),
                 perimeter[1], 2.00, 0.90, 2.10
             );
 
-            // 3. Foyer to stair hall circulation door
+            // 3. Guest powder room / bathroom door
             document.create_door(
-                story == 0 ? "Foyer Hall Door" : ("Level " + std::to_string(story + 1) + " Landing Door"),
+                story == 0 ? "Guest Powder Room Door" : ("Level " + std::to_string(story + 1) + " Bathroom Door"),
+                service_divider_id, 1.40, 0.80, 2.10
+            );
+
+            // 4. Boiler & laundry / dressing room door
+            document.create_door(
+                story == 0 ? "Boiler & Laundry Room Door" : ("Level " + std::to_string(story + 1) + " Dressing Room Door"),
+                south_partition_id, 3.00, 0.80, 2.10
+            );
+
+            // 5. Kitchen & dining portal door
+            document.create_door(
+                story == 0 ? "Kitchen & Dining Portal Door" : ("Level " + std::to_string(story + 1) + " East Wing Suite Door"),
+                wing_partition_id, 2.00, 1.00, 2.20
+            );
+
+            // 6. Living room grand portal door
+            document.create_door(
+                story == 0 ? "Living Room Grand Portal Door" : ("Level " + std::to_string(story + 1) + " Bedroom 1 Door"),
+                cross_partition_id, 4.90, 1.20, 2.20
+            );
+
+            // 7. Study / ground floor guest room door
+            document.create_door(
+                story == 0 ? "Study / Guest Bedroom Door" : ("Level " + std::to_string(story + 1) + " Bedroom 2 Door"),
+                north_partition_id, 1.50, 0.85, 2.10
+            );
+
+            // 8. Foyer vestibule circulation door
+            document.create_door(
+                story == 0 ? "Foyer Vestibule Inner Door" : ("Level " + std::to_string(story + 1) + " Gallery Hall Door"),
                 south_partition_id, 1.00, 0.85, 2.10
             );
 
-            // 4. Powder room / bathroom door
-            document.create_door(
-                story == 0 ? "Powder Room Door" : ("Level " + std::to_string(story + 1) + " Bathroom Door"),
-                service_divider_id, 1.50, 0.80, 2.10
-            );
-
-            // 5. Stair hall to east wing (kitchen/dining or bedroom) door
-            document.create_door(
-                story == 0 ? "Kitchen Dining Door" : ("Level " + std::to_string(story + 1) + " East Wing Door"),
-                wing_partition_id, 2.00, 0.90, 2.10
-            );
-
-            // 6. Stair hall to living room / master bedroom door
-            document.create_door(
-                story == 0 ? "Living Room Door" : ("Level " + std::to_string(story + 1) + " Master Bedroom Door"),
-                cross_partition_id, 3.75, 0.85, 2.10
-            );
-
-            // 7. Stair hall to study / guest room door
-            document.create_door(
-                story == 0 ? "Study Room Door" : ("Level " + std::to_string(story + 1) + " Guest Room Door"),
-                cross_partition_id, 5.75, 0.85, 2.10
-            );
-
-            // 8. Connecting suite door between northern rooms
-            document.create_door(
-                story == 0 ? "Salon Connecting Door" : ("Level " + std::to_string(story + 1) + " En-suite Door"),
-                north_partition_id, 2.00, 0.85, 2.10
-            );
-
-            // Facade Windows: Daylight for all rooms with realistic sill heights
-            document.create_window("Stair Hall Window", perimeter[0], 5.00, 1.40, 1.40, 0.90);
-            document.create_window("Dining South Window", perimeter[0], 9.50, 1.60, 1.40, 0.90);
-            document.create_window("Garden Facade Window", perimeter[2], 2.50, 1.60, 1.40, 0.90);
-            document.create_window("East Study Window", perimeter[3], 2.00, 1.40, 1.40, 0.90);
-            document.create_window("North Panorama Window", perimeter[4], 4.75, 1.80, 1.50, 0.80);
-            document.create_window("West Living Window", perimeter[5], 2.00, 1.60, 1.40, 0.90);
-            document.create_window("West Bathroom Window", perimeter[5], 5.00, 0.80, 0.80, 1.50);
+            // Facade Windows: Daylight for all rooms with realistic sill heights and generous proportions
+            document.create_window("Kitchen South Daylight Window", perimeter[0], 9.80, 1.80, 1.40, 0.90);
+            document.create_window("Stair Hall South Window", perimeter[0], 6.20, 1.40, 1.40, 0.90);
+            document.create_window("Dining Patio Panorama Window", perimeter[2], 2.50, 1.60, 1.50, 0.80);
+            document.create_window("Living Room Courtyard Window", perimeter[3], 2.00, 1.60, 1.50, 0.80);
+            document.create_window("Living Room North Panorama Window", perimeter[4], 2.40, 2.00, 1.50, 0.80);
+            document.create_window("Study / Bedroom West Daylight Window", perimeter[5], 2.00, 1.60, 1.40, 0.90);
+            document.create_window("Service & Sanitary Ventilation Window", perimeter[5], 6.00, 0.80, 0.80, 1.40);
 
             // Structural concrete columns at primary grid nodes
-            document.create_column(level_id, {.x = origin_x + 3.0, .y = split_y}, 0.28, 0.28, 3.2, concrete);
+            document.create_column(level_id, {.x = origin_x + 2.80, .y = split_y}, 0.28, 0.28, 3.2, concrete);
             document.create_column(level_id, {.x = split_x, .y = split_y}, 0.28, 0.28, 3.2, concrete);
-            document.create_column(level_id, {.x = origin_x + 4.5, .y = split_y}, 0.28, 0.28, 3.2, concrete);
+            document.create_column(level_id, {.x = origin_x + 2.80, .y = origin_y}, 0.28, 0.28, 3.2, concrete);
             document.create_column(level_id, {.x = split_x, .y = origin_y}, 0.28, 0.28, 3.2, concrete);
 
             // Structural load-bearing beams along primary grid axes
             document.create_beam(level_id, {.x = origin_x, .y = split_y}, {.x = origin_x + width, .y = split_y}, 0.24, 0.42, concrete);
+            document.create_beam(level_id, {.x = origin_x + 2.80, .y = origin_y}, {.x = origin_x + 2.80, .y = origin_y + depth}, 0.24, 0.42, concrete);
             document.create_beam(level_id, {.x = split_x, .y = origin_y}, {.x = split_x, .y = origin_y + depth}, 0.24, 0.42, concrete);
 
-            // Circulation stairs inside the stair hall
+            // Circulation stairs inside the stair hall with generous clearances to partitions
             if (story + 1 < story_count) {
-                document.create_stair(
+                document.create_stair_layout(
                     level_id,
                     levels[static_cast<std::size_t>(story + 1)],
-                    {.x = origin_x + 4.80, .y = origin_y + 0.40},
-                    {.x = 0.0, .y = 1.0},
-                    1.05, 3.2, 3.2, 18, 17,
+                    {
+                        {.x = origin_x + 5.75, .y = origin_y + 0.40},
+                        {.x = origin_x + 5.75, .y = origin_y + 3.20}
+                    },
+                    1.05, 3.2, 18, 17, 0.0,
+                    tbe::core::StairLayoutKind::Straight, true,
                     concrete, stair_assembly
                 );
             }
