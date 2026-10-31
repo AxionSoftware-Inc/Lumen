@@ -1637,7 +1637,7 @@ internal class RenderSceneFilamentHostView(
     val familyFaceRepresentationNeedsRefresh =
       edgeGeometryNeedsRefresh &&
         currentScene?.objects?.any { objectData ->
-          normalizeKind(objectData.kind) in setOf("column", "proxy") &&
+          normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "equipment", "generic") &&
             !objectData.metadata["family_asset_id"].isNullOrBlank()
         } == true &&
         nativeBimCache == null
@@ -3410,7 +3410,7 @@ internal class RenderSceneFilamentHostView(
 
     var failedObjects = 0
     val batchFaces = objects.size >= 256
-    instanceGroupingEnabled = batchFaces
+    instanceGroupingEnabled = true
     val faceChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
     val instanceChunks = linkedMapOf<InstanceFaceKey, MutableList<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>>()
     val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
@@ -4400,7 +4400,11 @@ internal class RenderSceneFilamentHostView(
 
   private fun isInstanceCandidate(objectData: SceneObject): Boolean {
     if (clipVolume.active || !instanceGroupingEnabled) return false
-    return normalizeKind(objectData.kind) in setOf("door", "window", "column")
+    val kind = normalizeKind(objectData.kind)
+    if (kind in setOf("wall", "floor", "slab", "roof", "ceiling", "stair")) {
+      return false
+    }
+    return true
   }
 
   /**
@@ -5263,7 +5267,7 @@ internal class RenderSceneFilamentHostView(
 
   private fun isFamilyPlanObject(objectData: SceneObject): Boolean =
     projectionMode == "topDown" &&
-      normalizeKind(objectData.kind) in setOf("column", "proxy") &&
+      normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "equipment", "generic") &&
       !objectData.metadata["family_asset_id"].isNullOrBlank()
 
   private fun isFamilyPlanObject(elementId: Long?): Boolean =
@@ -6481,6 +6485,15 @@ internal class RenderSceneFilamentHostView(
                 if (projectionMode == "isometric") {
                   panOrbitCamera(focusDx, focusDy)
                   updateOrbitCamera()
+                  requestRender(250L)
+                  invalidate()
+                } else if (isPlanarProjection()) {
+                  // [FIX: 2D Plan View 2-finger pan & zoom]
+                  // Enable two-finger translation (pan) on hardware level for 2D planar
+                  // views (topDown, elevations, sections) at native 60/120fps display rate.
+                  panPlanarCamera(focusDx, focusDy)
+                  updateOrbitCamera()
+                  syncVisualOverlay()
                   requestRender(250L)
                   invalidate()
                 }

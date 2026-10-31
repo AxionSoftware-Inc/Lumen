@@ -15,6 +15,9 @@ class _CachedRoomTagBadge {
     required this.namePainter,
     required this.numberPainter,
     required this.areaPainter,
+    this.finishPainter,
+    required this.numberPillWidth,
+    required this.numberPillHeight,
     required this.badgeWidth,
     required this.badgeHeight,
   });
@@ -22,6 +25,9 @@ class _CachedRoomTagBadge {
   final TextPainter namePainter;
   final TextPainter numberPainter;
   final TextPainter? areaPainter;
+  final TextPainter? finishPainter;
+  final double numberPillWidth;
+  final double numberPillHeight;
   final double badgeWidth;
   final double badgeHeight;
 }
@@ -83,6 +89,9 @@ final Expando<_CachedRoomPlanGeometry> _roomPlanGeometryCache =
 
 final Expando<Map<bool, _CachedRoomTagBadge>> _roomTagBadgeCache =
     Expando<Map<bool, _CachedRoomTagBadge>>('roomTagBadgeCache');
+
+final Expando<List<RenderSceneObject>> _detectedPlanRoomsCache =
+    Expando<List<RenderSceneObject>>('detectedPlanRoomsCache');
 
 final Expando<_CachedWallPlanGeometry> _wallPlanGeometryCache =
     Expando<_CachedWallPlanGeometry>('wallPlanGeometryCache');
@@ -158,6 +167,40 @@ TextPainter _getOpeningTagTextPainter(
   });
 }
 
+final Map<String, TextPainter> _gridTextPainters = <String, TextPainter>{};
+TextPainter _getGridTextPainter(String tag) {
+  return _gridTextPainters.putIfAbsent(tag, () {
+    return TextPainter(
+      text: TextSpan(
+        text: tag,
+        style: const TextStyle(
+          color: Color(0xFF0F172A),
+          fontSize: 10.0,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  });
+}
+
+final Map<String, TextPainter> _gridDimTextPainters = <String, TextPainter>{};
+TextPainter _getGridDimTextPainter(String text) {
+  return _gridDimTextPainters.putIfAbsent(text, () {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: Color(0xFF334155),
+          fontSize: 8.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  });
+}
+
 mixin _FallbackScenePlanPainterMixin {
   RenderScene get scene;
   Set<String> get selectedElementIds;
@@ -180,7 +223,26 @@ mixin _FallbackScenePlanPainterMixin {
     final cached = _roomPlanGeometryCache[room];
     if (cached != null) return cached;
 
-    final polygon = RenderSceneEditor.roomBoundaryPolygon(scene, room);
+    var polygon = RenderSceneEditor.roomBoundaryPolygon(scene, room);
+    if ((polygon == null || polygon.length < 3) && room.mesh.positions.length >= 3) {
+      final pts = <RenderScenePoint>[];
+      for (final p in room.mesh.positions) {
+        if (!pts.any((existing) => (existing.x - p.x).abs() < 1e-4 && (existing.y - p.y).abs() < 1e-4)) {
+          pts.add(p);
+        }
+      }
+      if (pts.length >= 3) polygon = pts;
+    }
+    if (polygon == null || polygon.length < 3) {
+      if (room.bounds.width > 0.2 && room.bounds.depth > 0.2) {
+        polygon = [
+          RenderScenePoint(x: room.bounds.min.x, y: room.bounds.min.y, z: room.bounds.min.z),
+          RenderScenePoint(x: room.bounds.max.x, y: room.bounds.min.y, z: room.bounds.min.z),
+          RenderScenePoint(x: room.bounds.max.x, y: room.bounds.max.y, z: room.bounds.min.z),
+          RenderScenePoint(x: room.bounds.min.x, y: room.bounds.max.y, z: room.bounds.min.z),
+        ];
+      }
+    }
     if (polygon == null || polygon.length < 3) return null;
 
     var sumA = 0.0;
@@ -223,20 +285,36 @@ mixin _FallbackScenePlanPainterMixin {
     if (cached != null) return cached;
 
     final params = RoomElementParameters.fromObject(room);
-    final roomName = params.name.isNotEmpty ? params.name : 'Room';
+    final roomName = params.name.isNotEmpty ? params.name : 'Xona';
     final roomNumber = params.number.isNotEmpty
         ? params.number
         : '${room.elementId ?? ''}';
     final areaM2 = params.areaSquareMeters;
-    final areaStr = areaM2 != null ? '${areaM2.toStringAsFixed(1)} m²' : '';
+    final areaStr = areaM2 != null && areaM2 > 0 ? '${areaM2.toStringAsFixed(1)} m²' : '';
+    final finishStr = room.metadata['floor_finish']?.toString() ??
+        room.metadata['finish']?.toString() ??
+        '';
+
+    final numberSpan = TextSpan(
+      text: roomNumber,
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w800,
+        color: isSelected ? const Color(0xFF1E3A8A) : const Color(0xFF0369A1),
+      ),
+    );
+    final numberPainter = TextPainter(
+      text: numberSpan,
+      textDirection: TextDirection.ltr,
+    )..layout();
 
     final nameSpan = TextSpan(
       text: roomName,
       style: TextStyle(
-        fontSize: 11,
+        fontSize: 11.5,
         fontWeight: FontWeight.bold,
         color: isSelected
-            ? const Color(0xFF1E40AF)
+            ? const Color(0xFF1D4ED8)
             : const Color(0xFF0F172A),
       ),
     );
@@ -245,27 +323,14 @@ mixin _FallbackScenePlanPainterMixin {
       textDirection: TextDirection.ltr,
     )..layout();
 
-    final numberSpan = TextSpan(
-      text: roomNumber,
-      style: const TextStyle(
-        fontSize: 9.5,
-        fontWeight: FontWeight.w600,
-        color: Color(0xFF64748B),
-      ),
-    );
-    final numberPainter = TextPainter(
-      text: numberSpan,
-      textDirection: TextDirection.ltr,
-    )..layout();
-
     TextPainter? areaPainter;
     if (areaStr.isNotEmpty) {
       final areaSpan = TextSpan(
         text: areaStr,
-        style: const TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF0284C7),
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFF0284C7),
         ),
       );
       areaPainter = TextPainter(
@@ -274,29 +339,68 @@ mixin _FallbackScenePlanPainterMixin {
       )..layout();
     }
 
-    final maxTextWidth = math.max(
-      namePainter.width,
-      math.max(numberPainter.width, areaPainter?.width ?? 0.0),
-    );
-    final totalTextHeight = namePainter.height +
-        numberPainter.height +
-        (areaPainter != null ? areaPainter.height + 2.0 : 0.0) +
-        2.0;
+    TextPainter? finishPainter;
+    if (finishStr.isNotEmpty) {
+      final finishSpan = TextSpan(
+        text: finishStr,
+        style: const TextStyle(
+          fontSize: 8.5,
+          fontWeight: FontWeight.w500,
+          color: Color(0xFF64748B),
+        ),
+      );
+      finishPainter = TextPainter(
+        text: finishSpan,
+        textDirection: TextDirection.ltr,
+      )..layout();
+    }
 
-    const paddingH = 7.0;
-    const paddingV = 5.0;
-    final badgeWidth = maxTextWidth + paddingH * 2.0;
-    final badgeHeight = totalTextHeight + paddingV * 2.0;
+    final numberPillWidth = numberPainter.width + 12.0;
+    final numberPillHeight = numberPainter.height + 4.0;
+
+    final maxContentWidth = math.max(
+      namePainter.width,
+      math.max(
+        numberPillWidth,
+        math.max(areaPainter?.width ?? 0.0, finishPainter?.width ?? 0.0),
+      ),
+    );
+
+    const paddingH = 9.0;
+    const paddingV = 7.0;
+    final badgeWidth = math.max(maxContentWidth + paddingH * 2.0, 68.0);
+    final totalHeight = numberPillHeight +
+        4.0 +
+        namePainter.height +
+        (areaPainter != null ? areaPainter.height + 6.0 : 0.0) +
+        (finishPainter != null ? finishPainter.height + 3.0 : 0.0) +
+        paddingV * 2.0;
 
     final badge = _CachedRoomTagBadge(
       namePainter: namePainter,
       numberPainter: numberPainter,
       areaPainter: areaPainter,
+      finishPainter: finishPainter,
+      numberPillWidth: numberPillWidth,
+      numberPillHeight: numberPillHeight,
       badgeWidth: badgeWidth,
-      badgeHeight: badgeHeight,
+      badgeHeight: totalHeight,
     );
     map[isSelected] = badge;
     return badge;
+  }
+
+  Iterable<RenderSceneObject> _effectivePlanRooms(Iterable<RenderSceneObject> objects) {
+    final direct = objects.where((object) => object.kindKey == 'room').toList();
+    if (direct.isNotEmpty) return direct;
+    final cached = _detectedPlanRoomsCache[scene];
+    if (cached != null) return cached;
+    final detected = RenderSceneEditor.detectRooms(scene)
+        .objects
+        .where((object) => object.kindKey == 'room')
+        .toList(growable: false);
+    _detectedPlanRoomsCache[scene] = detected;
+    return detected;
   }
 
   void _drawPlanRooms(
@@ -304,11 +408,16 @@ mixin _FallbackScenePlanPainterMixin {
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
   ) {
-    for (final object in objects) {
-      if (object.kindKey != 'room') continue;
+    final visibleBounds = (Offset.zero & projection.canvasSize).inflate(80.0);
+    for (final object in _effectivePlanRooms(objects)) {
       if (selectedLevelId != null && object.levelId != selectedLevelId) {
         continue;
       }
+
+      final pMin = projection.project(object.bounds.min).screen;
+      final pMax = projection.project(object.bounds.max).screen;
+      if (!Rect.fromPoints(pMin, pMax).overlaps(visibleBounds)) continue;
+
       final geometry = _resolveRoomPlanGeometry(object);
       if (geometry == null || geometry.polygon.length < 3) continue;
 
@@ -396,15 +505,11 @@ mixin _FallbackScenePlanPainterMixin {
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
   ) {
-    for (final object in objects) {
-      if (object.kindKey != 'room') continue;
+    final visibleBounds = (Offset.zero & projection.canvasSize).inflate(80.0);
+    for (final object in _effectivePlanRooms(objects)) {
       if (selectedLevelId != null && object.levelId != selectedLevelId) {
         continue;
       }
-      final geometry = _resolveRoomPlanGeometry(object);
-      if (geometry == null || geometry.polygon.length < 3) continue;
-
-      final centerScreen = projection.project(geometry.centroid).screen;
 
       final pMin = projection.project(RenderScenePoint(
         x: object.bounds.min.x,
@@ -416,10 +521,16 @@ mixin _FallbackScenePlanPainterMixin {
         y: object.bounds.max.y,
         z: object.bounds.min.z,
       )).screen;
+      if (!Rect.fromPoints(pMin, pMax).overlaps(visibleBounds)) continue;
       if ((pMax.dx - pMin.dx).abs() < 24.0 ||
           (pMax.dy - pMin.dy).abs() < 24.0) {
         continue;
       }
+
+      final geometry = _resolveRoomPlanGeometry(object);
+      if (geometry == null || geometry.polygon.length < 3) continue;
+
+      final centerScreen = projection.project(geometry.centroid).screen;
 
       final idStr = object.elementId?.toString();
       final isSelected = idStr != null && selectedElementIds.contains(idStr);
@@ -435,7 +546,7 @@ mixin _FallbackScenePlanPainterMixin {
 
       final badgeBgColor = isSelected
           ? const Color(0xFFEFF6FF)
-          : const Color(0xF2FFFFFF);
+          : const Color(0xF8FFFFFF);
 
       final badgeRect = Rect.fromCenter(
         center: centerScreen,
@@ -443,42 +554,87 @@ mixin _FallbackScenePlanPainterMixin {
         height: badge.badgeHeight,
       );
 
-      // Draw Tag Badge Background
+      // Subtle drop shadow
       canvas.drawRRect(
-        RRect.fromRectAndRadius(badgeRect, const Radius.circular(5)),
+        RRect.fromRectAndRadius(badgeRect.shift(const Offset(0, 1.5)), const Radius.circular(6)),
+        Paint()..color = const Color(0x18000000),
+      );
+
+      // Card Background
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(badgeRect, const Radius.circular(6)),
         Paint()
           ..style = PaintingStyle.fill
           ..color = badgeBgColor,
       );
 
-      // Badge Border
+      // Card Border
       canvas.drawRRect(
-        RRect.fromRectAndRadius(badgeRect, const Radius.circular(5)),
+        RRect.fromRectAndRadius(badgeRect, const Radius.circular(6)),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = isSelected || isHighlighted ? 1.5 : 0.9
+          ..strokeWidth = isSelected || isHighlighted ? 1.8 : 1.0
           ..color = badgeBorderColor,
       );
 
-      // Paint Lines
-      const paddingV = 5.0;
-      var yOffset = badgeRect.top + paddingV;
+      var yOffset = badgeRect.top + 6.0;
+
+      // 1. Room Number Pill at top
+      final pillRect = Rect.fromCenter(
+        center: Offset(badgeRect.center.dx, yOffset + badge.numberPillHeight * 0.5),
+        width: badge.numberPillWidth,
+        height: badge.numberPillHeight,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(pillRect, const Radius.circular(10)),
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = isSelected ? const Color(0xFFDBEAFE) : const Color(0xFFE0F2FE),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(pillRect, const Radius.circular(10)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = isSelected ? const Color(0xFF93C5FD) : const Color(0xFFBAE6FD),
+      );
+      badge.numberPainter.paint(
+        canvas,
+        Offset(badgeRect.center.dx - badge.numberPainter.width * 0.5, yOffset + 2.0),
+      );
+      yOffset += badge.numberPillHeight + 4.0;
+
+      // 2. Room Name
       badge.namePainter.paint(
         canvas,
         Offset(badgeRect.center.dx - badge.namePainter.width * 0.5, yOffset),
       );
-      yOffset += badge.namePainter.height + 1.0;
+      yOffset += badge.namePainter.height + 3.0;
 
-      badge.numberPainter.paint(
-        canvas,
-        Offset(badgeRect.center.dx - badge.numberPainter.width * 0.5, yOffset),
-      );
-      yOffset += badge.numberPainter.height + 1.0;
-
+      // 3. Divider Line
       if (badge.areaPainter != null) {
+        canvas.drawLine(
+          Offset(badgeRect.left + 8.0, yOffset),
+          Offset(badgeRect.right - 8.0, yOffset),
+          Paint()
+            ..color = const Color(0xFFE2E8F0)
+            ..strokeWidth = 0.8,
+        );
+        yOffset += 3.0;
+
+        // 4. Area
         badge.areaPainter!.paint(
           canvas,
           Offset(badgeRect.center.dx - badge.areaPainter!.width * 0.5, yOffset),
+        );
+        yOffset += badge.areaPainter!.height + 2.0;
+      }
+
+      // 5. Floor Finish (optional)
+      if (badge.finishPainter != null) {
+        badge.finishPainter!.paint(
+          canvas,
+          Offset(badgeRect.center.dx - badge.finishPainter!.width * 0.5, yOffset),
         );
       }
     }
@@ -542,7 +698,14 @@ mixin _FallbackScenePlanPainterMixin {
   }
 
   bool _isFamilyPlanObject(RenderSceneObject object) {
-    if (object.kindKey != 'column' && object.kindKey != 'proxy') return false;
+    if (object.kindKey != 'column' &&
+        object.kindKey != 'proxy' &&
+        object.kindKey != 'furniture' &&
+        object.kindKey != 'fixture' &&
+        object.kindKey != 'equipment' &&
+        object.kindKey != 'generic') {
+      return false;
+    }
     final assetId = object.metadata['family_asset_id'];
     return assetId != null && assetId.toString().trim().isNotEmpty;
   }
@@ -553,6 +716,7 @@ mixin _FallbackScenePlanPainterMixin {
     Iterable<RenderSceneObject> objects,
   ) {
     final movingId = draftObjectMove?.object.elementId;
+    final visibleBounds = (Offset.zero & projection.canvasSize).inflate(40.0);
     for (final object in objects) {
       if (object.elementId == movingId) continue;
       if (selectedLevelId != null &&
@@ -560,6 +724,13 @@ mixin _FallbackScenePlanPainterMixin {
           object.levelId != selectedLevelId) {
         continue;
       }
+
+      // Fast AABB screen culling
+      final pMin = projection.project(object.bounds.min).screen;
+      final pMax = projection.project(object.bounds.max).screen;
+      final screenAabb = Rect.fromPoints(pMin, pMax);
+      if (!screenAabb.overlaps(visibleBounds)) continue;
+
       if (_isFamilyPlanObject(object)) {
         _drawPlanFamilySymbol(canvas, projection, object);
       } else if (object.kindKey == 'proxy') {
@@ -1348,13 +1519,14 @@ mixin _FallbackScenePlanPainterMixin {
     // Keep assembly geometry semantic and lightweight. Layer strips from
     // touching walls are unioned before paint, so their hatches continue
     // through corners instead of drawing a rectangular cap for every wall.
+    // Skip expensive multi-pass layer hatch fills unless zoomed in close enough (> 16px screen thickness)
     final zoom = projection.planCamera.zoom;
-    if (footprints.length <= 2000) {
+    if (footprints.length <= 1500) {
       final layerBands = <_PlanLayerBandKey, List<Path>>{};
       for (final footprint in footprints) {
         final geom = footprint.geometry;
         if (geom.curved || geom.layerBands.isEmpty) continue;
-        if (geom.thickness * zoom < 6.0) continue;
+        if (geom.thickness * zoom < 16.0) continue;
 
         for (final band in geom.layerBands) {
           final pts = band.$2;
@@ -1593,6 +1765,7 @@ mixin _FallbackScenePlanPainterMixin {
       ..strokeCap = StrokeCap.square
       ..strokeJoin = StrokeJoin.miter
       ..color = const Color(0xFF111827);
+    final visibleBounds = (Offset.zero & projection.canvasSize).inflate(60.0);
     for (final opening in objects) {
       if (opening.kindKey != 'door' && opening.kindKey != 'window') continue;
       if (selectedLevelId != null &&
@@ -1600,6 +1773,13 @@ mixin _FallbackScenePlanPainterMixin {
           opening.levelId != selectedLevelId) {
         continue;
       }
+
+      // Fast bounds screen culling
+      final pMin = projection.project(opening.bounds.min).screen;
+      final pMax = projection.project(opening.bounds.max).screen;
+      final screenAabb = Rect.fromPoints(pMin, pMax);
+      if (!screenAabb.overlaps(visibleBounds)) continue;
+
       final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
       final host = hostId == null ? null : scene.objectById(hostId);
       if (host == null) continue;
@@ -1675,6 +1855,7 @@ mixin _FallbackScenePlanPainterMixin {
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
   ) {
+    final visibleBounds = (Offset.zero & projection.canvasSize).inflate(60.0);
     for (final opening in objects) {
       if (opening.kindKey != 'door' && opening.kindKey != 'window') continue;
       if (selectedLevelId != null &&
@@ -1682,6 +1863,13 @@ mixin _FallbackScenePlanPainterMixin {
           opening.levelId != selectedLevelId) {
         continue;
       }
+
+      // Fast bounds screen culling
+      final pMin = projection.project(opening.bounds.min).screen;
+      final pMax = projection.project(opening.bounds.max).screen;
+      final screenAabb = Rect.fromPoints(pMin, pMax);
+      if (!screenAabb.overlaps(visibleBounds)) continue;
+
       final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
       final host = hostId == null ? null : scene.objectById(hostId);
       if (host == null) continue;
@@ -1773,6 +1961,277 @@ mixin _FallbackScenePlanPainterMixin {
           tagCenter.dy - textPainter.height * 0.5,
         ),
       );
+    }
+  }
+
+  void _drawDashedGridLine(
+    Canvas canvas,
+    Offset p1,
+    Offset p2,
+    Paint paint, {
+    Rect? visibleBounds,
+  }) {
+    var start = p1;
+    var end = p2;
+
+    // Clip segment to visible screen bounds with small margin so we never iterate
+    // over tens of thousands of pixels offscreen when zoomed in.
+    if (visibleBounds != null) {
+      final bounds = visibleBounds.inflate(20.0);
+      final clipped = _clipSegmentToRect(start, end, bounds);
+      if (clipped == null) return;
+      start = clipped.$1;
+      end = clipped.$2;
+    }
+
+    final dx = end.dx - start.dx;
+    final dy = end.dy - start.dy;
+    final distance = math.sqrt(dx * dx + dy * dy);
+    if (distance <= 1.0) return;
+    const dashLength = 14.0;
+    const gapLength = 6.0;
+    const dotLength = 2.0;
+    final unitX = dx / distance;
+    final unitY = dy / distance;
+    var cursor = 0.0;
+    while (cursor < distance) {
+      final segEnd = math.min(cursor + dashLength, distance);
+      canvas.drawLine(
+        Offset(start.dx + unitX * cursor, start.dy + unitY * cursor),
+        Offset(start.dx + unitX * segEnd, start.dy + unitY * segEnd),
+        paint,
+      );
+      cursor += dashLength + gapLength;
+      if (cursor < distance) {
+        final dotEnd = math.min(cursor + dotLength, distance);
+        canvas.drawLine(
+          Offset(start.dx + unitX * cursor, start.dy + unitY * cursor),
+          Offset(start.dx + unitX * dotEnd, start.dy + unitY * dotEnd),
+          paint,
+        );
+        cursor += dotLength + gapLength;
+      }
+    }
+  }
+
+  /// Cohen-Sutherland style segment clipping to a rectangle.
+  (Offset, Offset)? _clipSegmentToRect(Offset p0, Offset p1, Rect rect) {
+    var x0 = p0.dx;
+    var y0 = p0.dy;
+    var x1 = p1.dx;
+    var y1 = p1.dy;
+
+    const inside = 0; // 0000
+    const left = 1;   // 0001
+    const right = 2;  // 0010
+    const bottom = 4; // 0100
+    const top = 8;    // 1000
+
+    int computeCode(double x, double y) {
+      var code = inside;
+      if (x < rect.left) {
+        code |= left;
+      } else if (x > rect.right) {
+        code |= right;
+      }
+      if (y < rect.top) {
+        code |= top;
+      } else if (y > rect.bottom) {
+        code |= bottom;
+      }
+      return code;
+    }
+
+    var code0 = computeCode(x0, y0);
+    var code1 = computeCode(x1, y1);
+
+    while (true) {
+      if ((code0 | code1) == 0) {
+        // Bitwise OR is 0: both points inside rect
+        return (Offset(x0, y0), Offset(x1, y1));
+      } else if ((code0 & code1) != 0) {
+        // Bitwise AND is not 0: both points share an outside zone, line is completely outside
+        return null;
+      } else {
+        // Failed both tests, calculate line clip to one of the rect borders
+        final codeOut = code0 != 0 ? code0 : code1;
+        double x = 0;
+        double y = 0;
+
+        if ((codeOut & top) != 0) {
+          x = x0 + (x1 - x0) * (rect.top - y0) / (y1 - y0);
+          y = rect.top;
+        } else if ((codeOut & bottom) != 0) {
+          x = x0 + (x1 - x0) * (rect.bottom - y0) / (y1 - y0);
+          y = rect.bottom;
+        } else if ((codeOut & right) != 0) {
+          y = y0 + (y1 - y0) * (rect.right - x0) / (x1 - x0);
+          x = rect.right;
+        } else if ((codeOut & left) != 0) {
+          y = y0 + (y1 - y0) * (rect.left - x0) / (x1 - x0);
+          x = rect.left;
+        }
+
+        if (codeOut == code0) {
+          x0 = x;
+          y0 = y;
+          code0 = computeCode(x0, y0);
+        } else {
+          x1 = x;
+          y1 = y;
+          code1 = computeCode(x1, y1);
+        }
+      }
+    }
+  }
+
+  void _drawGridDimTick(Canvas canvas, Offset point, Paint tickPaint) {
+    const tickLen = 4.0;
+    canvas.drawLine(
+      point + const Offset(-tickLen, tickLen),
+      point + const Offset(tickLen, -tickLen),
+      tickPaint,
+    );
+  }
+
+  void _drawPlanBuildingGrids(
+    Canvas canvas,
+    RenderSceneProjection projection,
+  ) {
+    final grids = scene.effectiveGrids;
+    if (grids.isEmpty) return;
+
+    final visibleBounds = Offset.zero & projection.canvasSize;
+
+    final linePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85
+      ..color = const Color(0xFF94A3B8);
+
+    final bubbleBorderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = const Color(0xFF334155);
+
+    final bubbleFillPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = Colors.white;
+
+    final dimLinePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0xFF64748B);
+
+    final tickPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFF334155);
+
+    const bubbleRadius = 12.0;
+
+    final uGrids = <(RenderSceneGridAxis, Offset, Offset)>[];
+    final vGrids = <(RenderSceneGridAxis, Offset, Offset)>[];
+
+    for (final axis in grids) {
+      final p0 = projection.project(axis.start).screen;
+      final p1 = projection.project(axis.end).screen;
+      final isVertical = (p1.dx - p0.dx).abs() < (p1.dy - p0.dy).abs();
+      if (isVertical) {
+        uGrids.add((axis, p0, p1));
+      } else {
+        vGrids.add((axis, p0, p1));
+      }
+
+      _drawDashedGridLine(
+        canvas,
+        p0,
+        p1,
+        linePaint,
+        visibleBounds: visibleBounds,
+      );
+
+      final bubbleCenter = isVertical
+          ? (p0.dy < p1.dy ? p0 : p1)
+          : (p0.dx < p1.dx ? p0 : p1);
+
+      if (visibleBounds.inflate(bubbleRadius * 2).contains(bubbleCenter)) {
+        canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleFillPaint);
+        canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleBorderPaint);
+
+        final textPainter = _getGridTextPainter(axis.tag);
+        textPainter.paint(
+          canvas,
+          Offset(
+            bubbleCenter.dx - textPainter.width * 0.5,
+            bubbleCenter.dy - textPainter.height * 0.5,
+          ),
+        );
+      }
+    }
+
+    if (uGrids.length >= 2) {
+      uGrids.sort((a, b) => a.$2.dx.compareTo(b.$2.dx));
+      for (var i = 1; i < uGrids.length; i++) {
+        final prev = uGrids[i - 1];
+        final curr = uGrids[i];
+        final distWorld = (curr.$1.start.x - prev.$1.start.x).abs();
+        if (distWorld > 0.1) {
+          final topY = math.min(prev.$2.dy, curr.$2.dy) - bubbleRadius - 8;
+          final pA = Offset(prev.$2.dx, topY);
+          final pB = Offset(curr.$2.dx, topY);
+          if ((pB.dx - pA.dx).abs() > 30.0) {
+            canvas.drawLine(pA, pB, dimLinePaint);
+            _drawGridDimTick(canvas, pA, tickPaint);
+            _drawGridDimTick(canvas, pB, tickPaint);
+
+            final text = units.formatLength(distWorld);
+            final lp = _getGridDimTextPainter(text);
+            final badgeRect = Rect.fromCenter(
+              center: (pA + pB) * 0.5,
+              width: lp.width + 8,
+              height: lp.height + 4,
+            );
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(badgeRect, const Radius.circular(3)),
+              Paint()..color = const Color(0xF6FFFFFF),
+            );
+            lp.paint(canvas, badgeRect.topLeft + const Offset(4, 2));
+          }
+        }
+      }
+    }
+
+    if (vGrids.length >= 2) {
+      vGrids.sort((a, b) => a.$2.dy.compareTo(b.$2.dy));
+      for (var i = 1; i < vGrids.length; i++) {
+        final prev = vGrids[i - 1];
+        final curr = vGrids[i];
+        final distWorld = (curr.$1.start.y - prev.$1.start.y).abs();
+        if (distWorld > 0.1) {
+          final leftX = math.min(prev.$2.dx, curr.$2.dx) - bubbleRadius - 8;
+          final pA = Offset(leftX, prev.$2.dy);
+          final pB = Offset(leftX, curr.$2.dy);
+          if ((pB.dy - pA.dy).abs() > 30.0) {
+            canvas.drawLine(pA, pB, dimLinePaint);
+            _drawGridDimTick(canvas, pA, tickPaint);
+            _drawGridDimTick(canvas, pB, tickPaint);
+
+            final text = units.formatLength(distWorld);
+            final lp = _getGridDimTextPainter(text);
+            final badgeRect = Rect.fromCenter(
+              center: (pA + pB) * 0.5,
+              width: lp.width + 8,
+              height: lp.height + 4,
+            );
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(badgeRect, const Radius.circular(3)),
+              Paint()..color = const Color(0xF6FFFFFF),
+            );
+            lp.paint(canvas, badgeRect.topLeft + const Offset(4, 2));
+          }
+        }
+      }
     }
   }
 
