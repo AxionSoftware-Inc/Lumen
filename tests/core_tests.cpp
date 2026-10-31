@@ -3458,11 +3458,15 @@ int main() {
             << "#31=IFCLOCALPLACEMENT($,#32);\n"
             << "#32=IFCAXIS2PLACEMENT3D(#33,$,$);\n"
             << "#33=IFCCARTESIANPOINT((5000.,4000.,0.));\n"
+            << "#40=IFCSPACE('S1',$,'Living Room',$,$,#41,$);\n"
+            << "#41=IFCLOCALPLACEMENT($,#42);\n"
+            << "#42=IFCAXIS2PLACEMENT3D(#43,$,$);\n"
+            << "#43=IFCCARTESIANPOINT((3000.,3000.,0.));\n"
             << "ENDSEC;\nEND-ISO-10303-21;\n";
         external_ifc.close();
         tbe::core::IfcExchangeReport external_report;
         const auto external = tbe::core::import_ifc(external_ifc_path, "External", &external_report);
-        assert(external_report.imported_elements >= 2);
+        assert(external_report.imported_elements >= 3);
         const auto imported_external_wall = std::find_if(external.elements().begin(), external.elements().end(),
             [](const auto& element) { return element.wall() != nullptr; });
         assert(imported_external_wall != external.elements().end());
@@ -3474,8 +3478,35 @@ int main() {
         assert(imported_external_proxy != external.elements().end());
         assert(imported_external_proxy->metadata().at("ifc_entity").value == "IFCFURNISHINGELEMENT");
         assert(imported_external_proxy->metadata().at("ifc_guid").value == "F1");
+        const auto imported_external_room = std::find_if(external.elements().begin(), external.elements().end(),
+            [](const auto& element) { return element.room() != nullptr; });
+        assert(imported_external_room != external.elements().end());
+        assert(imported_external_room->name() == "Living Room");
+        assert(imported_external_room->metadata().at("ifc_guid").value == "S1");
         assert(!external_report.warnings.empty());
         std::filesystem::remove(external_ifc_path);
+    }
+
+    {
+        // openBIM IFCGRID and IFCGRIDAXIS export verification
+        tbe::core::Document grid_document{"Grid Test"};
+        const auto level = grid_document.create_level("Level 1", 0.0, 3.0);
+        grid_document.create_wall("Wall H1", {{0.0, 0.0}, {6.0, 0.0}}, 0.2, 3.0, level);
+        grid_document.create_wall("Wall H2", {{0.0, 4.0}, {6.0, 4.0}}, 0.2, 3.0, level);
+        grid_document.create_wall("Wall V1", {{0.0, 0.0}, {0.0, 4.0}}, 0.2, 3.0, level);
+        grid_document.create_wall("Wall V2", {{6.0, 0.0}, {6.0, 4.0}}, 0.2, 3.0, level);
+
+        const auto ifc_path = std::filesystem::temp_directory_path() / "tbe_grid_test.ifc";
+        tbe::core::IfcExchangeReport report;
+        tbe::core::export_ifc(grid_document, ifc_path, &report);
+        assert(report.exported_elements == grid_document.elements().size());
+        const auto ifc_text = read_text(ifc_path);
+        assert(ifc_text.find("IFCGRID(") != std::string::npos);
+        assert(ifc_text.find("IFCGRIDAXIS('1',") != std::string::npos);
+        assert(ifc_text.find("IFCGRIDAXIS('2',") != std::string::npos);
+        assert(ifc_text.find("IFCGRIDAXIS('A',") != std::string::npos);
+        assert(ifc_text.find("IFCGRIDAXIS('B',") != std::string::npos);
+        std::filesystem::remove(ifc_path);
     }
 
     {

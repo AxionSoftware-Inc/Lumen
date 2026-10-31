@@ -234,6 +234,132 @@ class _EmptyPanelMessage extends StatelessWidget {
   }
 }
 
+/// Context-sensitive Inspector section displaying properties of the currently
+/// active workspace view when no individual element is selected.
+class _ActiveViewPropertiesCard extends StatelessWidget {
+  const _ActiveViewPropertiesCard({
+    required this.viewTab,
+    required this.scene,
+    required this.is3D,
+    required this.hasSectionBox,
+    this.onToggleSectionBox,
+    this.onFocusModel,
+    this.onToggleRender,
+    this.isRenderActive = false,
+  });
+
+  final OpenedViewTab? viewTab;
+  final RenderScene scene;
+  final bool is3D;
+  final bool hasSectionBox;
+  final VoidCallback? onToggleSectionBox;
+  final VoidCallback? onFocusModel;
+  final VoidCallback? onToggleRender;
+  final bool isRenderActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tab = viewTab;
+    final isCamera = tab?.isCameraView ?? false;
+    final viewLabel = tab?.label ?? (is3D ? '3D View' : 'Ko‘rinish');
+    final level = tab?.levelId == null ? null : scene.levelById(tab!.levelId);
+
+    final viewTypeLabel = switch (tab?.kind) {
+      OpenedViewKind.threeD => isCamera ? 'Kamera (Perspektiva)' : '3D Izometriya / Aksonometriya',
+      OpenedViewKind.floorPlan => 'Reja (Floor Plan)',
+      OpenedViewKind.elevation => 'Fasad (Elevation)',
+      OpenedViewKind.section => 'Kesim (Section)',
+      OpenedViewKind.sheet => 'Chizma varag‘i (Sheet)',
+      OpenedViewKind.schedule => 'Jadval / Spetsifikatsiya',
+      null => is3D ? '3D View' : 'Standart ko‘rinish',
+    };
+
+    final viewIcon = switch (tab?.kind) {
+      OpenedViewKind.threeD => isCamera ? Icons.videocam_outlined : Icons.view_in_ar_outlined,
+      OpenedViewKind.floorPlan => Icons.grid_4x4_outlined,
+      OpenedViewKind.elevation => Icons.straighten,
+      OpenedViewKind.section => Icons.content_cut_outlined,
+      OpenedViewKind.sheet => Icons.insert_drive_file_outlined,
+      OpenedViewKind.schedule => Icons.table_chart_outlined,
+      null => Icons.view_in_ar_outlined,
+    };
+
+    return _InfoCard(
+      title: 'Ko‘rinish parametrlari',
+      icon: viewIcon,
+      children: <Widget>[
+        _InfoRow(label: 'Nomi', value: viewLabel),
+        _InfoRow(label: 'Turi', value: viewTypeLabel),
+        if (level != null)
+          _InfoRow(
+            label: 'Bog‘langan qavat',
+            value: '${level.name} (${level.elevationMeters.toStringAsFixed(2)} m)',
+          ),
+        if (is3D) ...<Widget>[
+          _InfoRow(
+            label: '3D Section Box',
+            value: hasSectionBox ? 'Faol (qirqim yoqilgan)' : 'O‘chiq',
+          ),
+          _InfoRow(
+            label: 'Render holati',
+            value: isRenderActive ? 'Faol' : 'Standart',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              if (onToggleSectionBox != null)
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  ),
+                  onPressed: onToggleSectionBox,
+                  icon: Icon(
+                    hasSectionBox ? Icons.crop_free : Icons.crop_free_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    hasSectionBox ? 'Section Box: Faol' : 'Section Box qo‘shish',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              if (onFocusModel != null)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  onPressed: onFocusModel,
+                  icon: const Icon(Icons.fit_screen, size: 16),
+                  label: const Text('Modelni sig‘dirish (Fit)', style: TextStyle(fontSize: 11.5)),
+                ),
+              if (onToggleRender != null)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  onPressed: onToggleRender,
+                  icon: Icon(
+                    isRenderActive ? Icons.auto_awesome : Icons.auto_awesome_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isRenderActive ? 'Render sozlamalari' : 'Render',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 IconData _kindIcon(String kind) {
   switch (kind) {
     case 'wall':

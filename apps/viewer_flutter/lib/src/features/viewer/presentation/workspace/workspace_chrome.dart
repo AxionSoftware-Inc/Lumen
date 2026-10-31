@@ -27,7 +27,10 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.canRedo,
     required this.onUndo,
     required this.onRedo,
-    required this.onDocumentation,
+    this.onDocumentation,
+    this.onToggleRender,
+    this.isRenderActive = false,
+    this.is3D = true,
     this.onImport,
     required this.onImportIfc,
     required this.onLoadFamily,
@@ -55,7 +58,10 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final bool canRedo;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
-  final VoidCallback onDocumentation;
+  final VoidCallback? onDocumentation;
+  final VoidCallback? onToggleRender;
+  final bool isRenderActive;
+  final bool is3D;
   final Future<void> Function()? onImport;
   final Future<void> Function() onImportIfc;
   final Future<void> Function() onLoadFamily;
@@ -110,11 +116,21 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
             onPressed: busy ? null : onExitSection,
             icon: const Icon(Icons.close_fullscreen_outlined),
           ),
-        IconButton(
-          tooltip: 'Save project',
-          onPressed: busy || !engineBacked ? null : onSave,
-          icon: const Icon(Icons.save_outlined),
-        ),
+        if (onToggleRender != null)
+          IconButton(
+            tooltip: isRenderActive ? 'Render (Faol)' : 'Render',
+            onPressed: busy || !hasScene ? null : onToggleRender,
+            icon: Icon(
+              isRenderActive ? Icons.auto_awesome : Icons.auto_awesome_outlined,
+              color: isRenderActive ? Theme.of(context).colorScheme.primary : null,
+            ),
+          ),
+        if (onDocumentation != null)
+          IconButton(
+            tooltip: 'Documentation and PDF',
+            onPressed: busy || !hasScene ? null : onDocumentation,
+            icon: const Icon(Icons.description_outlined),
+          ),
         IconButton(
           tooltip: 'Family library',
           onPressed: busy || !engineBacked || !hasScene ? null : onLoadFamily,
@@ -124,6 +140,11 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
           tooltip: 'Import (3D, DWG, Image)',
           onPressed: busy || !engineBacked ? null : () => (onImport ?? onImportIfc)(),
           icon: const Icon(Icons.file_download_outlined),
+        ),
+        IconButton(
+          tooltip: 'Save project',
+          onPressed: busy || !engineBacked ? null : onSave,
+          icon: const Icon(Icons.save_outlined),
         ),
         PopupMenuButton<_WorkspaceMoreAction>(
           tooltip: 'Workspace actions',
@@ -135,7 +156,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
               case _WorkspaceMoreAction.redo:
                 onRedo();
               case _WorkspaceMoreAction.documentation:
-                onDocumentation();
+                onDocumentation?.call();
               case _WorkspaceMoreAction.importIfc:
                 (onImport ?? onImportIfc)();
               case _WorkspaceMoreAction.loadFamily:
@@ -723,7 +744,7 @@ class ViewportControlDeck extends StatelessWidget {
             if (onCamera != null) ...[
               const SizedBox(width: 4),
               _DeckIconButton(
-                tooltip: 'Kamera sozlamalari (Perspective & Eye level)',
+                tooltip: 'Camera',
                 enabled: hasScene,
                 glyph: _BimGlyphKind.cameraView,
                 onPressed: onCamera!,
@@ -732,7 +753,7 @@ class ViewportControlDeck extends StatelessWidget {
             if (onRender != null) ...[
               const SizedBox(width: 4),
               _DeckIconButton(
-                tooltip: isRenderActive ? 'Render sozlamalari (Faol)' : 'Render sozlamalari',
+                tooltip: isRenderActive ? 'Render (Faol)' : 'Render',
                 selected: isRenderActive,
                 enabled: hasScene,
                 glyph: _BimGlyphKind.renderView,

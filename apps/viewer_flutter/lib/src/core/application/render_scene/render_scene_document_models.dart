@@ -17,6 +17,7 @@ class RenderScene {
     this.floorTypes = const <FloorTypeDefinition>[],
     this.roofTypes = const <FloorTypeDefinition>[],
     this.stairTypes = const <FloorTypeDefinition>[],
+    this.grids = const <RenderSceneGridAxis>[],
     required this.sections,
     required this.source,
     required this.diagnostics,
@@ -36,9 +37,18 @@ class RenderScene {
   final List<FloorTypeDefinition> floorTypes;
   final List<FloorTypeDefinition> roofTypes;
   final List<FloorTypeDefinition> stairTypes;
+  final List<RenderSceneGridAxis> grids;
   final List<RenderSceneSection> sections;
   final String source;
   final RenderSceneDiagnostics diagnostics;
+
+  static final Expando<List<RenderSceneGridAxis>> _derivedGridsCache =
+      Expando<List<RenderSceneGridAxis>>('derivedGridsCache');
+
+  List<RenderSceneGridAxis> get effectiveGrids {
+    if (grids.isNotEmpty) return grids;
+    return _derivedGridsCache[this] ??= deriveBuildingGrids(this);
+  }
 
   RenderScene copyWith({
     int? sceneVersion,
@@ -55,6 +65,7 @@ class RenderScene {
     List<FloorTypeDefinition>? floorTypes,
     List<FloorTypeDefinition>? roofTypes,
     List<FloorTypeDefinition>? stairTypes,
+    List<RenderSceneGridAxis>? grids,
     List<RenderSceneSection>? sections,
     String? source,
     RenderSceneDiagnostics? diagnostics,
@@ -74,6 +85,7 @@ class RenderScene {
       floorTypes: floorTypes ?? this.floorTypes,
       roofTypes: roofTypes ?? this.roofTypes,
       stairTypes: stairTypes ?? this.stairTypes,
+      grids: grids ?? this.grids,
       sections: sections ?? this.sections,
       source: source ?? this.source,
       diagnostics: diagnostics ?? this.diagnostics,
@@ -482,6 +494,15 @@ RenderSceneLoadResult parseRenderSceneJson(
     }
   }
 
+  final grids = <RenderSceneGridAxis>[];
+  final rawGrids = decoded['grids'];
+  if (rawGrids is List) {
+    for (final entry in rawGrids) {
+      final grid = RenderSceneGridAxis.fromJson(entry);
+      if (grid != null) grids.add(grid);
+    }
+  }
+
   final derivedBounds = RenderSceneBounds.union(
     objects.map((object) => object.bounds),
     fallback: RenderSceneBounds.zero(),
@@ -597,6 +618,7 @@ RenderSceneLoadResult parseRenderSceneJson(
       floorTypes: floorTypes,
       roofTypes: roofTypes,
       stairTypes: stairTypes,
+      grids: grids,
       sections: sections,
       source: source,
       diagnostics: diagnostics,
@@ -714,4 +736,174 @@ RenderSceneBounds _boundsFromPositions(List<RenderScenePoint> points) {
     min: RenderScenePoint(x: minX, y: minY, z: minZ),
     max: RenderScenePoint(x: maxX, y: maxY, z: maxZ),
   );
+}
+
+@immutable
+class RenderSceneGridAxis {
+  const RenderSceneGridAxis({
+    required this.id,
+    required this.tag,
+    required this.start,
+    required this.end,
+    this.isSecondary = false,
+  });
+
+  final String id;
+  final String tag;
+  final RenderScenePoint start;
+  final RenderScenePoint end;
+  final bool isSecondary;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'tag': tag,
+        'start': start.toJson(),
+        'end': end.toJson(),
+        'is_secondary': isSecondary,
+      };
+
+  static RenderSceneGridAxis? fromJson(dynamic json) {
+    if (json is! Map) return null;
+    final id = json['id']?.toString();
+    final tag = json['tag']?.toString();
+    final start = RenderScenePoint.fromJson(json['start']);
+    final end = RenderScenePoint.fromJson(json['end']);
+    if (id == null || tag == null || start == null || end == null) return null;
+    return RenderSceneGridAxis(
+      id: id,
+      tag: tag,
+      start: start,
+      end: end,
+      isSecondary: json['is_secondary'] == true || json['isSecondary'] == true,
+    );
+  }
+}
+
+List<RenderSceneGridAxis> deriveBuildingGrids(RenderScene scene) {
+  final walls = scene.objects.where((o) => o.kindKey == 'wall').toList();
+  if (walls.isEmpty) {
+    if (!scene.bounds.isFinite ||
+        (scene.bounds.width <= 0 && scene.bounds.depth <= 0)) {
+      return const <RenderSceneGridAxis>[];
+    }
+    final minX = scene.bounds.min.x;
+    final maxX = scene.bounds.max.x;
+    final minY = scene.bounds.min.y;
+    final maxY = scene.bounds.max.y;
+    const pad = 1.6;
+    return <RenderSceneGridAxis>[
+      RenderSceneGridAxis(
+        id: 'grid-u-1',
+        tag: '1',
+        start: RenderScenePoint(x: minX, y: minY - pad, z: 0),
+        end: RenderScenePoint(x: minX, y: maxY + pad, z: 0),
+      ),
+      RenderSceneGridAxis(
+        id: 'grid-u-2',
+        tag: '2',
+        start: RenderScenePoint(x: maxX, y: minY - pad, z: 0),
+        end: RenderScenePoint(x: maxX, y: maxY + pad, z: 0),
+      ),
+      RenderSceneGridAxis(
+        id: 'grid-v-A',
+        tag: 'A',
+        start: RenderScenePoint(x: minX - pad, y: minY, z: 0),
+        end: RenderScenePoint(x: maxX + pad, y: minY, z: 0),
+      ),
+      RenderSceneGridAxis(
+        id: 'grid-v-B',
+        tag: 'B',
+        start: RenderScenePoint(x: minX - pad, y: maxY, z: 0),
+        end: RenderScenePoint(x: maxX + pad, y: maxY, z: 0),
+      ),
+    ];
+  }
+
+  final rawX = <double>[];
+  final rawY = <double>[];
+
+  var bMinX = double.infinity;
+  var bMaxX = double.negativeInfinity;
+  var bMinY = double.infinity;
+  var bMaxY = double.negativeInfinity;
+
+  for (final wall in walls) {
+    bMinX = math.min(bMinX, wall.bounds.min.x);
+    bMaxX = math.max(bMaxX, wall.bounds.max.x);
+    bMinY = math.min(bMinY, wall.bounds.min.y);
+    bMaxY = math.max(bMaxY, wall.bounds.max.y);
+
+    final w = wall.bounds.width;
+    final d = wall.bounds.depth;
+    final maxDim = math.max(w, d);
+    // Ignore short decorative slats, fence pickets, or small curbstones (< 1.6m)
+    // when determining primary building grid axes.
+    if (maxDim < 1.6) continue;
+
+    if (d >= w) {
+      rawX.add(wall.bounds.center.x);
+    } else {
+      rawY.add(wall.bounds.center.y);
+    }
+  }
+
+  if (rawX.isEmpty) {
+    rawX.add(bMinX);
+    rawX.add(bMaxX);
+  }
+  if (rawY.isEmpty) {
+    rawY.add(bMinY);
+    rawY.add(bMaxY);
+  }
+
+  List<double> clusterCoordinates(List<double> values) {
+    values.sort();
+    final clusters = <double>[];
+    for (final v in values) {
+      if (clusters.isEmpty || (v - clusters.last).abs() > 0.45) {
+        clusters.add(v);
+      }
+    }
+    return clusters;
+  }
+
+  final clusterX = clusterCoordinates(rawX);
+  final clusterY = clusterCoordinates(rawY);
+
+  const pad = 1.8;
+  final extMinX = bMinX - pad;
+  final extMaxX = bMaxX + pad;
+  final extMinY = bMinY - pad;
+  final extMaxY = bMaxY + pad;
+
+  final result = <RenderSceneGridAxis>[];
+
+  for (var i = 0; i < clusterX.length; i++) {
+    final x = clusterX[i];
+    result.add(
+      RenderSceneGridAxis(
+        id: 'grid-u-${i + 1}',
+        tag: '${i + 1}',
+        start: RenderScenePoint(x: x, y: extMinY, z: 0),
+        end: RenderScenePoint(x: x, y: extMaxY, z: 0),
+      ),
+    );
+  }
+
+  for (var i = 0; i < clusterY.length; i++) {
+    final y = clusterY[i];
+    final letterCode = 'A'.codeUnitAt(0) + i;
+    final tag = String.fromCharCode(
+        letterCode <= 'Z'.codeUnitAt(0) ? letterCode : 'Z'.codeUnitAt(0));
+    result.add(
+      RenderSceneGridAxis(
+        id: 'grid-v-$tag',
+        tag: tag,
+        start: RenderScenePoint(x: extMinX, y: y, z: 0),
+        end: RenderScenePoint(x: extMaxX, y: y, z: 0),
+      ),
+    );
+  }
+
+  return result;
 }

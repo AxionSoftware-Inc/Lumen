@@ -500,7 +500,30 @@ Document import_ifc(
 
         auto recovered = product_recovered_mesh(
             source, prepared.entities, unit_scale, placement_cache, mapping_cache);
-        if (recovered.mesh.vertices.empty() || recovered.mesh.indices.empty()) continue;
+        if (recovered.mesh.vertices.empty() || recovered.mesh.indices.empty()) {
+            if (existing != nullptr) continue;
+            Transform3 fallback_trans;
+            if (source.arguments.size() > 5) {
+                if (const auto p_id = step_reference(source.arguments[5]); p_id.has_value()) {
+                    std::unordered_set<int> local_guard;
+                    fallback_trans = placement_transform(*p_id, prepared.entities, placement_cache, local_guard);
+                }
+            }
+            double env_w = 1.0, env_d = 1.0, env_h = 1.0;
+            if (source.type.find("WALL") != std::string::npos) { env_w = 3.0; env_d = 0.2; env_h = 2.8; }
+            else if (source.type.find("DOOR") != std::string::npos) { env_w = 0.9; env_d = 0.1; env_h = 2.1; }
+            else if (source.type.find("WINDOW") != std::string::npos) { env_w = 1.2; env_d = 0.1; env_h = 1.2; }
+            else if (source.type.find("COLUMN") != std::string::npos) { env_w = 0.4; env_d = 0.4; env_h = 3.0; }
+            else if (source.type.find("BEAM") != std::string::npos) { env_w = 3.0; env_d = 0.3; env_h = 0.4; }
+            else if (source.type.find("SLAB") != std::string::npos) { env_w = 3.0; env_d = 3.0; env_h = 0.2; }
+            else if (source.type.find("ROOF") != std::string::npos) { env_w = 4.0; env_d = 4.0; env_h = 0.3; }
+            else if (source.type.find("STAIR") != std::string::npos) { env_w = 1.0; env_d = 2.5; env_h = 2.8; }
+            else if (source.type.find("RAILING") != std::string::npos) { env_w = 2.0; env_d = 0.1; env_h = 1.0; }
+            else if (source.type.find("FURNITURE") != std::string::npos || source.type.find("FURNISHING") != std::string::npos) { env_w = 1.0; env_d = 0.8; env_h = 0.8; }
+            append_box({-env_w * 0.5, -env_d * 0.5, 0.0}, {env_w * 0.5, env_d * 0.5, env_h}, fallback_trans, unit_scale, recovered.mesh);
+            recovered.exact = false;
+            recovered.stage = "envelope-fallback";
+        }
 
         if (!prepared.approximate_profile_ids.empty()) {
             const auto shape = source.arguments.size() > 6 ? step_reference(source.arguments[6]) : std::nullopt;

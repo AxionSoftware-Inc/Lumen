@@ -9,6 +9,7 @@ import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/assemblies/wall_type_catalog.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../plugins/wall_assembly_layer_editor/wall_assembly_layer_plugin.dart';
 import '../../application/bim_element_registry.dart';
 import '../../domain/bim_element_module.dart';
 import '../../application/element_parameter_values.dart';
@@ -23,6 +24,7 @@ import '../../application/parameters/surface_element_parameters.dart';
 import '../../application/wall_element_parameters.dart';
 import '../../../families/application/library/family_asset_repository.dart';
 import '../../../families/domain/document/family_document.dart';
+import '../../../authoring/presentation/levels/level_management.dart';
 import '../../../families/application/representation/family_plan_symbol.dart';
 import '../../../families/application/family_instance_adapter.dart';
 import '../../../families/application/family_command_service.dart';
@@ -126,6 +128,7 @@ class PropertyEditor extends StatelessWidget {
       InspectorTargetKind.level => _LevelPropertiesSection(
           key: ValueKey<String>('level-${target.level!.levelId}'),
           level: target.level!,
+          scene: scene,
           units: units,
           commands: commands,
           onApplied: onApplied,
@@ -300,11 +303,13 @@ class _LevelPropertiesSection extends StatefulWidget {
   const _LevelPropertiesSection({
     super.key,
     required this.level,
+    required this.scene,
     required this.units,
     required this.commands,
     required this.onApplied,
   });
   final RenderSceneLevel level;
+  final RenderScene scene;
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
   final ApplyInspectorResult onApplied;
@@ -319,6 +324,7 @@ class _LevelPropertiesSectionState extends State<_LevelPropertiesSection> {
   late final TextEditingController _elevation;
   late final TextEditingController _height;
   bool _busy = false;
+  bool _cascade = true;
 
   @override
   void initState() {
@@ -392,13 +398,16 @@ class _LevelPropertiesSectionState extends State<_LevelPropertiesSection> {
     }
     setState(() => _busy = true);
     try {
-      final result = await widget.commands.updateLevel(
+      final result = await LevelQuickActions.updateLevelWithCascade(
+        scene: widget.scene,
         levelId: widget.level.levelId,
-        name: _name.text.trim(),
-        elevationMeters: elevation,
-        defaultWallHeightMeters: height,
+        newElevation: elevation,
+        cascade: _cascade,
+        authoringCommands: widget.commands,
+        newName: _name.text.trim(),
+        newDefaultWallHeight: height,
       );
-      if (result.scene == null) {
+      if (result == null || result.scene == null) {
         if (mounted) _restoreFromLevel();
         return;
       }
@@ -410,22 +419,106 @@ class _LevelPropertiesSectionState extends State<_LevelPropertiesSection> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => _InspectorCard(
-        title: widget.level.name,
-        icon: Icons.height_outlined,
-        children: <Widget>[
-          _field('Name', _name, onEditingComplete: _save),
-          _fieldPair(
-            'Elevation (${widget.units.lengthSymbol})',
-            _elevation,
-            'Default wall height (${widget.units.lengthSymbol})',
-            _height,
-            numeric: true,
-            onEditingComplete: _save,
-          ),
-        ],
+  Future<void> _duplicateLevel() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await LevelQuickActions.duplicateLevelWithContents(
+        scene: widget.scene,
+        sourceLevelId: widget.level.levelId,
+        authoringCommands: widget.commands,
       );
+      if (result != null && result.scene != null) {
+        final newLevel = result.scene!.levels.last;
+        await widget.onApplied(
+          result,
+          '${widget.level.name} nusxalandi va ${newLevel.name} yaratildi.',
+        );
+      }
+    } catch (_) {
+      // handled
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _addLevelAbove() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await LevelQuickActions.createLevelAbove(
+        scene: widget.scene,
+        referenceLevelId: widget.level.levelId,
+        authoringCommands: widget.commands,
+      );
+      if (result != null && result.scene != null) {
+        final newLevel = result.scene!.levels.last;
+        await widget.onApplied(result, '${newLevel.name} qavati yaratildi.');
+      }
+    } catch (_) {
+      // handled
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final storeyHeight = LevelQuickActions.getStoreyHeight(
+      widget.level,
+      widget.scene.levels,
+    );
+    return _InspectorCard(
+      title: widget.level.name,
+      icon: Icons.height_outlined,
+      children: <Widget>[
+        _field('Name', _name, onEditingComplete: _save),
+        _fieldPair(
+          'Elevation (${widget.units.lengthSymbol})',
+          _elevation,
+          'Default wall height (${widget.units.lengthSymbol})',
+          _height,
+          numeric: true,
+          onEditingComplete: _save,
+        ),
+        _row('Qavat oralig\'i (Storey height)', widget.units.formatLength(storeyHeight)),
+        const SizedBox(height: 6),
+        _compactSwitch(
+          label: 'Kaskadli siljitish (Cascade)',
+          value: _cascade,
+          onChanged: (val) => setState(() => _cascade = val),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                ),
+                onPressed: _busy ? null : _duplicateLevel,
+                icon: const Icon(Icons.copy_all_rounded, size: 16),
+                label: const Text('Dublikat', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                ),
+                onPressed: _busy ? null : _addLevelAbove,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('+ Qavat', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _ReadOnlyObjectSection extends StatelessWidget {

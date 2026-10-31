@@ -107,6 +107,39 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
     }
   }
 
+  Future<void> _openWallAssemblyOverlay(BuildContext context) async {
+    final selectedWallType = widget.scene.wallTypes
+        .where((type) => type.id == _wallTypeId)
+        .firstOrNull;
+
+    WallLayerController controller;
+    if (selectedWallType != null) {
+      controller = WallLayerController.fromWallTypeDefinition(
+        selectedWallType,
+        availableMaterials: widget.scene.materials,
+      );
+    } else {
+      controller = WallLayerController();
+    }
+
+    final updatedType = await WallLayerEditorDialog.show(
+      context: context,
+      controller: controller,
+      availableMaterials: widget.scene.materials,
+    );
+
+    if (updatedType != null && mounted) {
+      // Register in Flyweight registry for instant caching and global reuse
+      WallTypeFlyweightRegistry.instance.registerType(updatedType);
+
+      await _applyWallLayers(
+        updatedType.name,
+        updatedType.category,
+        updatedType.layers,
+      );
+    }
+  }
+
   Future<void> _saveConstraints({
     required int previousBase,
     required int previousTop,
@@ -220,7 +253,7 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
           _sectionLabel('Geometry'),
           _wallGeometryRow(),
           _wallJoinAndFlipControls(),
-          _sectionLabel('Layers'),
+          _sectionLabel('Layers & Assembly'),
           if (widget.scene.wallTypes.isNotEmpty) ...<Widget>[
             _wallTypeDrop(),
             _wallAssemblySummary(),
@@ -232,12 +265,31 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
                   '-',
             ),
           _row('Layer count', '${_layerCount()} layers'),
+          const SizedBox(height: 6),
+          // Revit-style "Edit Type / Layers" button opening the full modal overlay
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4.0),
+            child: ElevatedButton.icon(
+              key: const ValueKey('open_wall_layer_editor_btn'),
+              icon: const Icon(Icons.layers_outlined, size: 16),
+              label: const Text(
+                'Qatlamlar va Materiallar',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+              ),
+              onPressed: _busy ? null : () => _openWallAssemblyOverlay(context),
+            ),
+          ),
+          const SizedBox(height: 6),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             childrenPadding: EdgeInsets.zero,
             dense: true,
             title: const Text(
-              'Edit wall assembly',
+              'Inline qatlamlar ko\'rinishi',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
             children: <Widget>[

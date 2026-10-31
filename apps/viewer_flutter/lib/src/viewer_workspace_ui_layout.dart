@@ -154,6 +154,9 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onUndo: () => unawaited(_undoProject()),
       onRedo: () => unawaited(_redoProject()),
       onDocumentation: _openDocumentationWorkspace,
+      onToggleRender: _toggleRenderMode,
+      isRenderActive: _styleController.isEnabled,
+      is3D: _projectionMode.is3D,
       onImport: _showImportModal,
       onImportIfc: _importIfc,
       onLoadFamily: _loadFamilyIntoProject,
@@ -201,15 +204,15 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
 
   void _showCameraControls() {
     unawaited(_createCamera3dViewTab());
-    _updateViewportState(() {
-      _showSidePanel = true;
-      _sidePanelTab = WorkspaceSidePanelTab.inspector;
-    });
   }
 
   void _toggleRenderMode() {
+    final willEnable = !_styleController.isEnabled;
+    _styleController.setEnabled(willEnable);
+    if (willEnable && _projectionMode.is3D) {
+      unawaited(_setDisplayStyle(RenderSceneDisplayStyle.shaded));
+    }
     _updateViewportState(() {
-      _styleController.setEnabled(!_styleController.isEnabled);
       _showSidePanel = true;
       _sidePanelTab = WorkspaceSidePanelTab.inspector;
     });
@@ -311,6 +314,17 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                           _setDisplayStyle(RenderSceneDisplayStyle.wireframe),
                 ),
                 if (is3D) ...<Widget>[
+                  const SizedBox(width: 10),
+                  ListenableBuilder(
+                    listenable: _styleController,
+                    builder: (context, _) => _toolbarChoiceButton(
+                      label: 'Render',
+                      selected: _styleController.isEnabled,
+                      onPressed: scene == null || _workspaceBusy
+                          ? null
+                          : _toggleRenderMode,
+                    ),
+                  ),
                   const SizedBox(width: 10),
                   _toolbarChoiceButton(
                     label: 'Ortho',
@@ -417,6 +431,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                     onChanged: (levelId) => _setActiveLevel(levelId),
                     onAddLevel: _showCreateLevelDialog,
                     onCopyLevel: _copyActiveLevel,
+                    onDuplicateLevel: _duplicateActiveLevelWithContents,
+                    onManageLevels: _showLevelManagerDialog,
                   ),
                 ],
                 const SizedBox(width: 8),
@@ -573,6 +589,27 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                       : () => _setInteractionMode(
                           RenderSceneInteractionMode.addStair),
                 ),
+                const SizedBox(width: 6),
+                _toolbarChoiceButton(
+                  label: 'Camera',
+                  selected: (_activeViewTabId != null &&
+                      (_openedViewTabById(_activeViewTabId!)?.isCameraView ??
+                          false)),
+                  onPressed: scene == null || _workspaceBusy
+                      ? null
+                      : _showCameraControls,
+                ),
+                const SizedBox(width: 6),
+                ListenableBuilder(
+                  listenable: _styleController,
+                  builder: (context, _) => _toolbarChoiceButton(
+                    label: 'Render',
+                    selected: _styleController.isEnabled,
+                    onPressed: scene == null || _workspaceBusy
+                        ? null
+                        : _toggleRenderMode,
+                  ),
+                ),
                 if (scene != null && selectedWall != null) ...<Widget>[
                   const SizedBox(width: 12),
                   _SelectedWallLevelToolbarControl(
@@ -662,6 +699,21 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onOpenSection: _openSectionViewTab,
       onCreateSection: _showSectionDialog,
       onDeleteSection: _deleteSection,
+      cameraViews: _viewWorkspace.cameraViews,
+      onCreateCamera: _createCamera3dViewTab,
+      onOpenCamera: (cam) => unawaited(_openViewTab(cam)),
+      onRenderCamera: (cam) async {
+        await _openViewTab(cam);
+        if (!_styleController.isEnabled) {
+          _toggleRenderMode();
+        } else {
+          _updateViewportState(() {
+            _showSidePanel = true;
+            _sidePanelTab = WorkspaceSidePanelTab.inspector;
+          });
+        }
+      },
+      onDeleteCamera: (cam) => unawaited(_deleteCameraView(cam.id)),
       viewPresentationById:
           Map<String, OpenedViewTab>.unmodifiable(_viewPresentationById),
       onOpenSheet: _openSheetViewTab,
@@ -768,6 +820,69 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             ),
           ),
         ),
+        if (activeTab?.isCameraView == true)
+          Positioned(
+            top: 14,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(20),
+                color: Theme.of(context)
+                    .colorScheme
+                    .surface
+                    .withValues(alpha: 0.94),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(Icons.videocam_outlined, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        activeTab!.label,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 12),
+                      ListenableBuilder(
+                        listenable: _styleController,
+                        builder: (context, _) => FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: _toggleRenderMode,
+                          icon: Icon(
+                            _styleController.isEnabled
+                                ? Icons.auto_awesome
+                                : Icons.auto_awesome_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _styleController.isEnabled
+                                ? 'Render (Faol)'
+                                : 'Render',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: "Oddiy 3D ga qaytish",
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        onPressed: _open3dViewTab,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         // The Section Box is drawn and manipulated in the native Filament
         // overlay so its border and clipping planes share one camera matrix.
         Positioned(
@@ -902,17 +1017,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
                     children: <Widget>[
-                      ArchitecturalRenderInspectorCard(
-                        controller: _styleController,
-                        is3D: _projectionMode.is3D,
-                        activeViewLabel: activeTab?.label,
-                        isCameraView: activeTab?.isCameraView ?? false,
-                        onCreateCameraView: _createCamera3dViewTab,
-                        onReturnToStandard3D: _open3dViewTab,
-                        onApplyHumanEyeHeight: _applyHumanEyeHeight,
-                        onFocusModel: _fitCamera,
-                        onCaptureSnapshot: _captureRenderSnapshot,
-                      ),
                       if (_interactionMode != RenderSceneInteractionMode.select)
                         _DraftEditorCard(
                           interactionMode: _interactionMode,
@@ -1117,6 +1221,10 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                           ),
                         ),
                       if (_interactionMode == RenderSceneInteractionMode.select) ...[
+                        // Context-sensitive Inspector logic:
+                        // 1. If an object/level is selected, show pattern style and object PropertyEditor.
+                        // 2. If nothing is selected, show the active View / Camera parameters card,
+                        //    and if in 3D / Camera view, expose the ArchitecturalRenderInspectorCard!
                         if (inspectorTarget.kind == InspectorTargetKind.object &&
                             inspectorTarget.object != null &&
                             inspectorTarget.object!.elementId != null)
@@ -1131,6 +1239,30 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             elementLabel:
                                 '${inspectorTarget.object!.kind.toUpperCase()} #${inspectorTarget.object!.elementId}',
                           ),
+                        if (inspectorTarget.kind == InspectorTargetKind.empty) ...[
+                          _ActiveViewPropertiesCard(
+                            viewTab: activeTab,
+                            scene: scene,
+                            is3D: _projectionMode.is3D,
+                            hasSectionBox: _viewportController.hasSectionBox,
+                            onToggleSectionBox: _showSectionBoxDialog,
+                            onFocusModel: _fitCamera,
+                            onToggleRender: _toggleRenderMode,
+                            isRenderActive: _styleController.isEnabled,
+                          ),
+                          if (_projectionMode.is3D)
+                            ArchitecturalRenderInspectorCard(
+                              controller: _styleController,
+                              is3D: _projectionMode.is3D,
+                              activeViewLabel: activeTab?.label,
+                              isCameraView: activeTab?.isCameraView ?? false,
+                              onCreateCameraView: _createCamera3dViewTab,
+                              onReturnToStandard3D: _open3dViewTab,
+                              onApplyHumanEyeHeight: _applyHumanEyeHeight,
+                              onFocusModel: _fitCamera,
+                              onCaptureSnapshot: _captureRenderSnapshot,
+                            ),
+                        ],
                         PropertyEditor(
                           scene: scene,
                           target: inspectorTarget,
@@ -1182,6 +1314,8 @@ IconData _toolbarIcon(String label) => switch (label) {
       'Ceiling' => Icons.space_dashboard_outlined,
       'Roof' => Icons.roofing_outlined,
       'Stair' => Icons.stairs_outlined,
+      'Camera' => Icons.videocam_outlined,
+      'Render' => Icons.auto_awesome_rounded,
       _ => Icons.tune_outlined,
     };
 

@@ -29,6 +29,11 @@ class ProjectBrowserViews extends StatelessWidget {
     required this.onOpenSheet,
     this.onCreateSection,
     this.onDeleteSection,
+    this.cameraViews = const <OpenedViewTab>[],
+    this.onCreateCamera,
+    this.onOpenCamera,
+    this.onRenderCamera,
+    this.onDeleteCamera,
   });
 
   final RenderScene scene;
@@ -45,6 +50,11 @@ class ProjectBrowserViews extends StatelessWidget {
   final ValueChanged<String> onOpenSheet;
   final VoidCallback? onCreateSection;
   final ValueChanged<RenderSceneSection>? onDeleteSection;
+  final List<OpenedViewTab> cameraViews;
+  final VoidCallback? onCreateCamera;
+  final ValueChanged<OpenedViewTab>? onOpenCamera;
+  final ValueChanged<OpenedViewTab>? onRenderCamera;
+  final ValueChanged<OpenedViewTab>? onDeleteCamera;
 
   @override
   Widget build(BuildContext context) {
@@ -81,12 +91,23 @@ class ProjectBrowserViews extends StatelessWidget {
       required Future<void> Function() onTap,
       SheetViewReference? dragView,
       VoidCallback? onDelete,
+      VoidCallback? onRender,
+      String? deleteTooltip,
     }) {
       final actions = <Widget>[
+        if (onRender != null)
+          IconButton(
+            icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+            tooltip: 'Render',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: onRender,
+          ),
         if (onDelete != null)
           IconButton(
             icon: const Icon(Icons.delete_outline, size: 16),
-            tooltip: 'Kesimni o\'chirish',
+            tooltip: deleteTooltip ?? 'Kesimni o\'chirish',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -259,6 +280,56 @@ class ProjectBrowserViews extends StatelessWidget {
             ],
           ),
           _ProjectBrowserGroup(
+            storageKey: 'project-browser-cameras',
+            icon: Icons.videocam_outlined,
+            title: Text('Kameralar (${cameraViews.length})'),
+            initiallyExpanded: cameraViews.isNotEmpty,
+            trailing: onCreateCamera != null
+                ? IconButton(
+                    icon: const Icon(Icons.add_circle_outline, size: 20),
+                    tooltip: "Yangi kamera qo'yish",
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    onPressed: onCreateCamera,
+                  )
+                : null,
+            children: <Widget>[
+              for (final cam in cameraViews)
+                viewRow(
+                  label: cam.label,
+                  icon: Icons.videocam_outlined,
+                  selected: activeViewTabId == cam.id,
+                  onTap: () async => onOpenCamera?.call(cam),
+                  onRender: onRenderCamera != null
+                      ? () => onRenderCamera!(cam)
+                      : null,
+                  onDelete: onDeleteCamera != null
+                      ? () => onDeleteCamera!(cam)
+                      : null,
+                  deleteTooltip: 'Kamerani o\'chirish',
+                  dragView: viewReference(
+                    id: cam.id,
+                    label: cam.label,
+                    kind: SheetViewKind.threeD,
+                    projectionMode: cam.projectionMode ??
+                        RenderSceneProjectionMode.isometric,
+                  ),
+                ),
+              if (onCreateCamera != null)
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  minLeadingWidth: 24,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  leading: const Icon(Icons.add, size: 18),
+                  title: const Text("Yangi kamera qo'yish"),
+                  onTap: onCreateCamera,
+                ),
+            ],
+          ),
+          _ProjectBrowserGroup(
             storageKey: 'project-browser-sheets',
             icon: Icons.description_outlined,
             title: Text('Sheets (${sheets.length})'),
@@ -303,6 +374,7 @@ class _ProjectBrowserGroup extends StatelessWidget {
     required this.title,
     required this.children,
     this.trailing,
+    this.initiallyExpanded = false,
   });
 
   final String storageKey;
@@ -310,6 +382,7 @@ class _ProjectBrowserGroup extends StatelessWidget {
   final Widget title;
   final List<Widget> children;
   final Widget? trailing;
+  final bool initiallyExpanded;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -318,7 +391,7 @@ class _ProjectBrowserGroup extends StatelessWidget {
           key: PageStorageKey<String>(storageKey),
           dense: true,
           visualDensity: VisualDensity.compact,
-          initiallyExpanded: false,
+          initiallyExpanded: initiallyExpanded,
           backgroundColor: Colors.transparent,
           collapsedBackgroundColor: Colors.transparent,
           leading: Icon(icon, size: 18),

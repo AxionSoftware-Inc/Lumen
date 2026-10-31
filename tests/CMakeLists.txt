@@ -55,3 +55,14 @@ add_test(
         --allow-envelope
         "${CMAKE_SOURCE_DIR}/tests/fixtures/ifc/multi-storey-containment.ifc"
 )
+
+add_test(
+    NAME tbe_ifc_standard_downloads_tests
+    COMMAND tbe_ifc_fixture_tests
+        --allow-envelope
+        "${CMAKE_SOURCE_DIR}/sample_imports/standard_ifc/wall-extruded-solid.ifc"
+        "${CMAKE_SOURCE_DIR}/sample_imports/standard_ifc/column-extruded-solid.ifc"
+        "${CMAKE_SOURCE_DIR}/sample_imports/standard_ifc/slab-openings.ifc"
+        "${CMAKE_SOURCE_DIR}/sample_imports/standard_ifc/Duplex_A_20110907.ifc"
+        "${CMAKE_SOURCE_DIR}/sample_imports/standard_ifc/AC20-FZK-Haus.ifc"
+)

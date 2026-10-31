@@ -35,6 +35,11 @@ class ProjectBrowserPanel extends StatelessWidget {
     required this.onOpenSchedule,
     this.showDeferredInteriorAction = false,
     this.onLoadInterior,
+    this.cameraViews = const <OpenedViewTab>[],
+    this.onCreateCamera,
+    this.onOpenCamera,
+    this.onRenderCamera,
+    this.onDeleteCamera,
   });
 
   final RenderScene? scene;
@@ -58,6 +63,11 @@ class ProjectBrowserPanel extends StatelessWidget {
   final ValueChanged<ProjectScheduleKind> onOpenSchedule;
   final bool showDeferredInteriorAction;
   final VoidCallback? onLoadInterior;
+  final List<OpenedViewTab> cameraViews;
+  final VoidCallback? onCreateCamera;
+  final ValueChanged<OpenedViewTab>? onOpenCamera;
+  final ValueChanged<OpenedViewTab>? onRenderCamera;
+  final ValueChanged<OpenedViewTab>? onDeleteCamera;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +117,11 @@ class ProjectBrowserPanel extends StatelessWidget {
                         onPlaceViewOnActiveSheet: onPlaceViewOnActiveSheet,
                         onCreateSheet: onCreateSheet,
                         onOpenSheet: onOpenSheet,
+                        cameraViews: cameraViews,
+                        onCreateCamera: onCreateCamera,
+                        onOpenCamera: onOpenCamera,
+                        onRenderCamera: onRenderCamera,
+                        onDeleteCamera: onDeleteCamera,
                       ),
                       const Divider(height: 20),
                       Material(

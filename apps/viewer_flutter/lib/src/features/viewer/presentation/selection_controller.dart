@@ -52,6 +52,7 @@ class SelectionController extends ChangeNotifier {
 
   Future<void> clear() async {
     await _viewport.selectLevel(null);
+    await _viewport.selectElement(null);
     await _viewport.highlightElement(null);
   }
 

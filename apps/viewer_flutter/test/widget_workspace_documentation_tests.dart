@@ -28,6 +28,39 @@ void registerWorkspaceDocumentationTests() {
     expect(find.text('Documentation and PDF'), findsOneWidget);
   });
 
+  testWidgets('camera view tab stays active and can be switched back to',
+      (WidgetTester tester) async {
+    final json = File('assets/render_scene.json').readAsStringSync();
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    await tester.pumpWidget(
+      ViewerApp(
+        source:
+            MemoryRenderSceneSource(json, source: 'assets/render_scene.json'),
+        preferEngineBackedBundledSample: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Open 3D view'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byTooltip('Camera'),
+    );
+    await tester.pumpAndSettle();
+
+    // The new camera tab must remain the active tab (not snap back to 3D View).
+    expect(find.text('Kamera 1'), findsWidgets);
+    final cameraTab = find.text('Kamera 1').first;
+    expect(cameraTab, findsOneWidget);
+
+    // Switching away and back must keep working.
+    await tester.tap(find.text('3D View').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kamera 1').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Kamera 1'), findsWidgets);
+  });
+
   testWidgets('wall draw modes are exposed inside the Inspector',
       (WidgetTester tester) async {
     final json = File('assets/render_scene.json').readAsStringSync();
@@ -405,5 +438,22 @@ void registerWorkspaceDocumentationTests() {
     expect(pdfBytes.length, greaterThan(15000));
     expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     controller.dispose();
+  });
+
+  testWidgets('Room schedule table data auto-detects rooms and populates areas and summary',
+      (WidgetTester tester) async {
+    final json = File('assets/render_scene.json').readAsStringSync();
+    final scene = parseRenderSceneJson(
+      json,
+      source: 'room schedule test',
+    ).scene!;
+
+    final tableData = resolveScheduleTableData(scene, ProjectScheduleKind.rooms);
+    expect(tableData.headers, contains('Maydoni (Area)'));
+    expect(tableData.headers, contains('Xona nomi (Name)'));
+    expect(tableData.rows, isNotEmpty);
+    final lastRow = tableData.rows.last;
+    expect(lastRow[1], contains('JAMI MAYDON'));
+    expect(lastRow[3], contains('m²'));
   });
 }

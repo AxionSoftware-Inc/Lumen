@@ -199,10 +199,13 @@ class FallbackRenderScenePainter extends CustomPainter
       // Re-projecting the 3D wall mesh here draws its triangulation and its
       // unjoined end caps over the canonical footprint, producing diagonal
       // selection lines and dark spikes at otherwise valid wall corners.
+      // Similarly, stairs, doors, and windows have professional 2D architectural
+      // vector representations in plan view, so their 3D meshes should not be projected here.
       if (projectionMode == RenderSceneProjectionMode.topDown &&
           (object.kindKey == 'wall' ||
               object.kindKey == 'door' ||
-              object.kindKey == 'window')) {
+              object.kindKey == 'window' ||
+              object.kindKey == 'stair')) {
         continue;
       }
       final elementId = object.elementId?.toString();
@@ -348,18 +351,15 @@ class FallbackRenderScenePainter extends CustomPainter
   }
 
     if (projectionMode == RenderSceneProjectionMode.topDown) {
-      // Plan paint order is explicit: horizontal surfaces first, then the
-      // joined wall cut and finally opening symbols. Drawing the wall cut at
-      // the beginning let asphalt/grass/floor pattern strokes cover it in
-      // screen space; at high zoom that looked like z-fighting even though
-      // the model itself was valid.
       _drawPlanUnderlays(canvas, projection, filteredObjects);
       _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
       _drawCustomElementPatterns(canvas, projection, filteredObjects);
       _drawPlanRooms(canvas, projection, filteredObjects);
+      _drawPlanStairs(canvas, projection, filteredObjects);
       _drawPlanWallFootprints(canvas, projection, filteredObjects);
       _drawPlanOpeningSymbols(canvas, projection, filteredObjects);
       _drawPlanFamilySymbols(canvas, projection, filteredObjects);
+      _drawPlanBuildingGrids(canvas, projection);
       _drawPlanRoomTags(canvas, projection, filteredObjects);
       _drawPlanOpeningTags(canvas, projection, filteredObjects);
     }

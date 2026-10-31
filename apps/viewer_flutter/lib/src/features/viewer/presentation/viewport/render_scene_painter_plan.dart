@@ -70,6 +70,11 @@ class _CachedOpeningPlanGeometry {
     required this.openEnd,
     required this.isWindow,
     required this.glassLines,
+    this.sillOuterStart,
+    this.sillOuterEnd,
+    this.sillInnerStart,
+    this.sillInnerEnd,
+    this.frameRectCorners = const <List<RenderScenePoint>>[],
   });
 
   final List<RenderScenePoint> cutCorners;
@@ -82,6 +87,51 @@ class _CachedOpeningPlanGeometry {
   final RenderScenePoint openEnd;
   final bool isWindow;
   final List<(RenderScenePoint, RenderScenePoint)> glassLines;
+  final RenderScenePoint? sillOuterStart;
+  final RenderScenePoint? sillOuterEnd;
+  final RenderScenePoint? sillInnerStart;
+  final RenderScenePoint? sillInnerEnd;
+  final List<List<RenderScenePoint>> frameRectCorners;
+}
+
+class _CachedStairFlightPlanGeometry {
+  const _CachedStairFlightPlanGeometry({
+    required this.start,
+    required this.end,
+    required this.runMeters,
+    required this.riseMeters,
+    required this.stepCount,
+    required this.widthMeters,
+    required this.flightOutline,
+    required this.treadLines,
+    required this.walklineStart,
+    required this.walklineEnd,
+  });
+
+  final RenderScenePoint start;
+  final RenderScenePoint end;
+  final double runMeters;
+  final double riseMeters;
+  final int stepCount;
+  final double widthMeters;
+  final List<RenderScenePoint> flightOutline;
+  final List<(RenderScenePoint, RenderScenePoint)> treadLines;
+  final RenderScenePoint walklineStart;
+  final RenderScenePoint walklineEnd;
+}
+
+class _CachedStairPlanGeometry {
+  const _CachedStairPlanGeometry({
+    required this.flights,
+    required this.landings,
+    required this.fullWalkline,
+    required this.cutBreakSegments,
+  });
+
+  final List<_CachedStairFlightPlanGeometry> flights;
+  final List<List<RenderScenePoint>> landings;
+  final List<RenderScenePoint> fullWalkline;
+  final List<(RenderScenePoint, RenderScenePoint)> cutBreakSegments;
 }
 
 final Expando<_CachedRoomPlanGeometry> _roomPlanGeometryCache =
@@ -98,6 +148,9 @@ final Expando<_CachedWallPlanGeometry> _wallPlanGeometryCache =
 
 final Expando<_CachedOpeningPlanGeometry> _openingPlanGeometryCache =
     Expando<_CachedOpeningPlanGeometry>('openingPlanGeometryCache');
+
+final Expando<_CachedStairPlanGeometry> _stairPlanGeometryCache =
+    Expando<_CachedStairPlanGeometry>('stairPlanGeometryCache');
 
 final Expando<List<RenderScenePoint>> _floorFootprintCache =
     Expando<List<RenderScenePoint>>('floorFootprintCache');
@@ -1720,16 +1773,54 @@ mixin _FallbackScenePlanPainterMixin {
     final secondInner = second - normal.scale(halfThickness);
     final isWindow = opening.kindKey == 'window';
     final glassLines = <(RenderScenePoint, RenderScenePoint)>[];
+    RenderScenePoint? sillOuterStart;
+    RenderScenePoint? sillOuterEnd;
+    RenderScenePoint? sillInnerStart;
+    RenderScenePoint? sillInnerEnd;
+    final frameRectCorners = <List<RenderScenePoint>>[];
+
     if (isWindow) {
-      final glassOffset = halfThickness * 0.70;
+      // Professional Revit-standard architectural window representation in 2D plan:
+      // 1. Sill projection extending slightly past wall face on exterior side
+      const sillExt = 0.04;
+      sillOuterStart = firstOuter + normal.scale(sillExt);
+      sillOuterEnd = secondOuter + normal.scale(sillExt);
+      sillInnerStart = firstInner;
+      sillInnerEnd = secondInner;
+
+      // 2. Window jamb frame boxes on both sides (typically 50-60mm wide)
+      final frameWidth = math.min(width * 0.08, 0.06);
+      final f1A = firstOuter;
+      final f1B = first + axisUnit.scale(frameWidth) + normal.scale(halfThickness);
+      final f1C = first + axisUnit.scale(frameWidth) - normal.scale(halfThickness);
+      final f1D = firstInner;
+      frameRectCorners.add([f1A, f1B, f1C, f1D]);
+
+      final f2A = second - axisUnit.scale(frameWidth) + normal.scale(halfThickness);
+      final f2B = secondOuter;
+      final f2C = secondInner;
+      final f2D = second - axisUnit.scale(frameWidth) - normal.scale(halfThickness);
+      frameRectCorners.add([f2A, f2B, f2C, f2D]);
+
+      // 3. Double glazing lines inside the window frame
+      final glassStart = first + axisUnit.scale(frameWidth);
+      final glassEnd = second - axisUnit.scale(frameWidth);
+      const glassSpacing = 0.025;
       glassLines.add((
-        first + normal.scale(glassOffset),
-        second + normal.scale(glassOffset),
+        glassStart + normal.scale(glassSpacing * 0.5),
+        glassEnd + normal.scale(glassSpacing * 0.5),
       ));
       glassLines.add((
-        first - normal.scale(glassOffset),
-        second - normal.scale(glassOffset),
+        glassStart - normal.scale(glassSpacing * 0.5),
+        glassEnd - normal.scale(glassSpacing * 0.5),
       ));
+      // Transom / mullion divider line in the middle if window is wide (> 1.2m)
+      if (width > 1.2) {
+        glassLines.add((
+          center + normal.scale(halfThickness),
+          center - normal.scale(halfThickness),
+        ));
+      }
     }
 
     final result = _CachedOpeningPlanGeometry(
@@ -1743,6 +1834,11 @@ mixin _FallbackScenePlanPainterMixin {
       openEnd: openEnd,
       isWindow: isWindow,
       glassLines: glassLines,
+      sillOuterStart: sillOuterStart,
+      sillOuterEnd: sillOuterEnd,
+      sillInnerStart: sillInnerStart,
+      sillInnerEnd: sillInnerEnd,
+      frameRectCorners: frameRectCorners,
     );
     _openingPlanGeometryCache[opening] = result;
     return result;
@@ -1816,14 +1912,72 @@ mixin _FallbackScenePlanPainterMixin {
       final secondInner = projection.project(geom.secondInner).screen;
       canvas.drawLine(firstOuter, firstInner, paint);
       canvas.drawLine(secondOuter, secondInner, paint);
+      final isSelected = opening.elementId != null &&
+          selectedElementIds.contains(opening.elementId.toString());
+      final isHighlighted = opening.elementId != null &&
+          opening.elementId.toString() == highlightedElementId;
+      final openingOutlineColor = isSelected
+          ? const Color(0xFF2563EB)
+          : isHighlighted
+              ? const Color(0xFFDC2626)
+              : const Color(0xFF0F172A);
+
       if (geom.isWindow) {
-        // Windows use the compact architectural plan symbol: two glazing
-        // lines parallel to the host wall. Swing arcs belong to doors and
-        // make small windows noisy and visually ambiguous.
+        // Professional Revit-grade architectural window:
+        // 1. Exterior & interior sill projection lines
+        final sillPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.1
+          ..color = openingOutlineColor;
+        if (geom.sillOuterStart != null && geom.sillOuterEnd != null) {
+          final sOuterStart = projection.project(geom.sillOuterStart!).screen;
+          final sOuterEnd = projection.project(geom.sillOuterEnd!).screen;
+          canvas.drawLine(sOuterStart, sOuterEnd, sillPaint);
+        }
+        if (geom.sillInnerStart != null && geom.sillInnerEnd != null) {
+          final sInnerStart = projection.project(geom.sillInnerStart!).screen;
+          final sInnerEnd = projection.project(geom.sillInnerEnd!).screen;
+          canvas.drawLine(sInnerStart, sInnerEnd, sillPaint);
+        }
+
+        // 2. Window jamb frame boxes
+        final framePaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.2
+          ..color = openingOutlineColor;
+        for (final frameCorners in geom.frameRectCorners) {
+          if (frameCorners.length == 4) {
+            final fPoints = frameCorners
+                .map((pt) => projection.project(pt).screen)
+                .toList(growable: false);
+            final framePath = Path()
+              ..moveTo(fPoints[0].dx, fPoints[0].dy)
+              ..lineTo(fPoints[1].dx, fPoints[1].dy)
+              ..lineTo(fPoints[2].dx, fPoints[2].dy)
+              ..lineTo(fPoints[3].dx, fPoints[3].dy)
+              ..close();
+            canvas.drawPath(
+              framePath,
+              Paint()
+                ..style = PaintingStyle.fill
+                ..color = Colors.white,
+            );
+            canvas.drawPath(framePath, framePaint);
+          }
+        }
+
+        // 3. Glazing panes (subtle crisp blue-tinted lines)
+        final glassColor = isSelected
+            ? const Color(0xFF2563EB)
+            : const Color(0xFF0284C7);
+        final glassPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 1.6 : 1.15
+          ..color = glassColor;
         for (final line in geom.glassLines) {
           final gStart = projection.project(line.$1).screen;
           final gEnd = projection.project(line.$2).screen;
-          canvas.drawLine(gStart, gEnd, windowPaint);
+          canvas.drawLine(gStart, gEnd, glassPaint);
         }
         continue;
       }
@@ -2549,4 +2703,469 @@ mixin _FallbackScenePlanPainterMixin {
     final material = scene.materialById(materialId);
     return material == null ? null : _materialColor(material.displayColor);
   }
+
+  _CachedStairPlanGeometry? _resolveStairPlanGeometry(RenderSceneObject stair) {
+    final cached = _stairPlanGeometryCache[stair];
+    if (cached != null) return cached;
+
+    final width = double.tryParse(stair.metadata['width_meters']?.toString() ?? '') ??
+        (stair.bounds.width > 0.05 ? math.min(stair.bounds.width, stair.bounds.depth) : 1.0);
+    final totalRun = double.tryParse(stair.metadata['total_run_meters']?.toString() ?? '') ??
+        (stair.bounds.width > 0.05 ? math.max(stair.bounds.width, stair.bounds.depth) : 2.5);
+    final totalRise = double.tryParse(stair.metadata['total_rise_meters']?.toString() ?? '') ?? 3.0;
+    final treadCountRaw = int.tryParse(stair.metadata['tread_count']?.toString() ?? '');
+    final riserCountRaw = int.tryParse(stair.metadata['riser_count']?.toString() ?? '');
+    final treadCount = treadCountRaw ?? (riserCountRaw != null ? math.max(1, riserCountRaw - 1) : 12);
+
+    final rawPath = stair.metadata['path_points']?.toString();
+    final pathPoints = <RenderScenePoint>[];
+    if (rawPath != null && rawPath.trim().isNotEmpty) {
+      for (final token in rawPath.split(';')) {
+        final coords = token.split(',');
+        if (coords.length != 2) continue;
+        final x = double.tryParse(coords[0].trim());
+        final y = double.tryParse(coords[1].trim());
+        if (x != null && y != null && x.isFinite && y.isFinite) {
+          pathPoints.add(RenderScenePoint(x: x, y: y, z: stair.bounds.min.z));
+        }
+      }
+    }
+
+    final flights = <_CachedStairFlightPlanGeometry>[];
+    final landings = <List<RenderScenePoint>>[];
+    final halfWidth = width * 0.5;
+
+    if (pathPoints.length >= 2) {
+      double totalPath = 0.0;
+      for (var i = 1; i < pathPoints.length; i++) {
+        totalPath += pathPoints[i - 1].distanceTo(pathPoints[i]);
+      }
+      if (totalPath <= 1e-6) totalPath = totalRun;
+
+      var stepsUsed = 0;
+      for (var i = 1; i < pathPoints.length; i++) {
+        final s = pathPoints[i - 1];
+        final e = pathPoints[i];
+        final run = s.distanceTo(e);
+        if (run <= 1e-4) continue;
+
+        final remainingFlights = pathPoints.length - 1 - i;
+        final propSteps = (treadCount * (run / totalPath)).round();
+        final stepsLeft = treadCount - stepsUsed;
+        final flightSteps = i + 1 == pathPoints.length
+            ? math.max(1, stepsLeft)
+            : math.max(1, math.min(propSteps, stepsLeft - remainingFlights));
+        final flightRise = totalRise * (run / totalPath);
+
+        final flightGeom = _buildFlightPlanGeometry(
+          start: s,
+          end: e,
+          run: run,
+          rise: flightRise,
+          stepCount: flightSteps,
+          width: width,
+        );
+        flights.add(flightGeom);
+        stepsUsed += flightSteps;
+
+        // Intermediate landing between flights
+        if (i < pathPoints.length - 1) {
+          final nextFlight = pathPoints[i + 1];
+          final landing = _buildLandingPlanGeometry(
+            turnPoint: e,
+            incomingFlight: s,
+            outgoingFlight: nextFlight,
+            width: width,
+          );
+          if (landing.isNotEmpty) {
+            landings.add(landing);
+          }
+        }
+      }
+    } else {
+      // Straight run fallback
+      RenderScenePoint startPt;
+      RenderScenePoint endPt;
+      final dx = stair.bounds.max.x - stair.bounds.min.x;
+      final dy = stair.bounds.max.y - stair.bounds.min.y;
+      if (dx >= dy) {
+        startPt = RenderScenePoint(
+          x: stair.bounds.min.x,
+          y: (stair.bounds.min.y + stair.bounds.max.y) * 0.5,
+          z: stair.bounds.min.z,
+        );
+        endPt = RenderScenePoint(
+          x: stair.bounds.max.x,
+          y: (stair.bounds.min.y + stair.bounds.max.y) * 0.5,
+          z: stair.bounds.min.z,
+        );
+      } else {
+        startPt = RenderScenePoint(
+          x: (stair.bounds.min.x + stair.bounds.max.x) * 0.5,
+          y: stair.bounds.min.y,
+          z: stair.bounds.min.z,
+        );
+        endPt = RenderScenePoint(
+          x: (stair.bounds.min.x + stair.bounds.max.x) * 0.5,
+          y: stair.bounds.max.y,
+          z: stair.bounds.min.z,
+        );
+      }
+
+      flights.add(_buildFlightPlanGeometry(
+        start: startPt,
+        end: endPt,
+        run: startPt.distanceTo(endPt),
+        rise: totalRise,
+        stepCount: math.max(1, treadCount),
+        width: width,
+      ));
+    }
+
+    if (flights.isEmpty) return null;
+
+    final fullWalkline = <RenderScenePoint>[];
+    for (var i = 0; i < flights.length; i++) {
+      if (i == 0) fullWalkline.add(flights[i].walklineStart);
+      fullWalkline.add(flights[i].walklineEnd);
+    }
+
+    // Standard architectural cut-line (break line):
+    // In Revit and standard architectural floor plans, the plan view cuts stairs
+    // around ~1.2m above floor level. We calculate cut break segments for the flight.
+    final cutBreakSegments = <(RenderScenePoint, RenderScenePoint)>[];
+    final firstFlight = flights.first;
+    if (firstFlight.treadLines.length >= 4) {
+      final cutStepIndex = (firstFlight.stepCount * 0.55).round().clamp(2, firstFlight.stepCount - 1);
+      final treadPair = firstFlight.treadLines[cutStepIndex];
+      final p1 = treadPair.$1;
+      final p2 = treadPair.$2;
+      final dir = RenderScenePoint(
+        x: (firstFlight.end.x - firstFlight.start.x) / firstFlight.runMeters,
+        y: (firstFlight.end.y - firstFlight.start.y) / firstFlight.runMeters,
+        z: 0.0,
+      );
+      // Zigzag break line angles across the tread
+      final b1 = RenderScenePoint(x: p1.x - dir.x * 0.12, y: p1.y - dir.y * 0.12, z: p1.z);
+      final b2 = RenderScenePoint(x: p2.x + dir.x * 0.12, y: p2.y + dir.y * 0.12, z: p2.z);
+      cutBreakSegments.add((b1, b2));
+    }
+
+    final result = _CachedStairPlanGeometry(
+      flights: flights,
+      landings: landings,
+      fullWalkline: fullWalkline,
+      cutBreakSegments: cutBreakSegments,
+    );
+    _stairPlanGeometryCache[stair] = result;
+    return result;
+  }
+
+  _CachedStairFlightPlanGeometry _buildFlightPlanGeometry({
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double run,
+    required double rise,
+    required int stepCount,
+    required double width,
+  }) {
+    final len = run > 1e-6 ? run : 1.0;
+    final ux = (end.x - start.x) / len;
+    final uy = (end.y - start.y) / len;
+    final nx = -uy;
+    final ny = ux;
+    final halfWidth = width * 0.5;
+
+    // 4 corners of flight outline
+    final c1 = RenderScenePoint(x: start.x - nx * halfWidth, y: start.y - ny * halfWidth, z: start.z);
+    final c2 = RenderScenePoint(x: start.x + nx * halfWidth, y: start.y + ny * halfWidth, z: start.z);
+    final c3 = RenderScenePoint(x: end.x + nx * halfWidth, y: end.y + ny * halfWidth, z: end.z);
+    final c4 = RenderScenePoint(x: end.x - nx * halfWidth, y: end.y - ny * halfWidth, z: end.z);
+    final flightOutline = [c1, c2, c3, c4];
+
+    // Tread nosing lines
+    final treadLines = <(RenderScenePoint, RenderScenePoint)>[];
+    final treadRun = len / stepCount;
+    for (var s = 0; s <= stepCount; s++) {
+      final dist = treadRun * s;
+      final tx = start.x + ux * dist;
+      final ty = start.y + uy * dist;
+      final left = RenderScenePoint(x: tx - nx * halfWidth, y: ty - ny * halfWidth, z: start.z);
+      final right = RenderScenePoint(x: tx + nx * halfWidth, y: ty + ny * halfWidth, z: start.z);
+      treadLines.add((left, right));
+    }
+
+    final walklineStart = RenderScenePoint(x: start.x, y: start.y, z: start.z);
+    final walklineEnd = RenderScenePoint(x: end.x, y: end.y, z: end.z);
+
+    return _CachedStairFlightPlanGeometry(
+      start: start,
+      end: end,
+      runMeters: run,
+      riseMeters: rise,
+      stepCount: stepCount,
+      widthMeters: width,
+      flightOutline: flightOutline,
+      treadLines: treadLines,
+      walklineStart: walklineStart,
+      walklineEnd: walklineEnd,
+    );
+  }
+
+  List<RenderScenePoint> _buildLandingPlanGeometry({
+    required RenderScenePoint turnPoint,
+    required RenderScenePoint incomingFlight,
+    required RenderScenePoint outgoingFlight,
+    required double width,
+  }) {
+    final inRun = incomingFlight.distanceTo(turnPoint);
+    final outRun = turnPoint.distanceTo(outgoingFlight);
+    if (inRun <= 1e-4 || outRun <= 1e-4) return const <RenderScenePoint>[];
+
+    final inUx = (turnPoint.x - incomingFlight.x) / inRun;
+    final inUy = (turnPoint.y - incomingFlight.y) / inRun;
+    final inNx = -inUy;
+    final inNy = inUx;
+
+    final outUx = (outgoingFlight.x - turnPoint.x) / outRun;
+    final outUy = (outgoingFlight.y - turnPoint.y) / outRun;
+    final outNx = -outUy;
+    final outNy = outUx;
+
+    final halfWidth = width * 0.5;
+
+    // Corner points around the turning landing
+    final p1 = RenderScenePoint(x: turnPoint.x - inNx * halfWidth, y: turnPoint.y - inNy * halfWidth, z: turnPoint.z);
+    final p2 = RenderScenePoint(x: turnPoint.x + inNx * halfWidth, y: turnPoint.y + inNy * halfWidth, z: turnPoint.z);
+    final p3 = RenderScenePoint(x: turnPoint.x + outNx * halfWidth + outUx * width, y: turnPoint.y + outNy * halfWidth + outUy * width, z: turnPoint.z);
+    final p4 = RenderScenePoint(x: turnPoint.x - outNx * halfWidth + outUx * width, y: turnPoint.y - outNy * halfWidth + outUy * width, z: turnPoint.z);
+
+    return [p1, p2, p3, p4];
+  }
+
+  void _drawPlanStairs(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    final visibleBounds = (Offset.zero & projection.canvasSize).inflate(40.0);
+
+    for (final object in objects) {
+      if (object.kindKey != 'stair') continue;
+      if (selectedLevelId != null &&
+          object.levelId != null &&
+          object.levelId != selectedLevelId) {
+        continue;
+      }
+
+      // Fast AABB screen culling
+      final pMin = projection.project(object.bounds.min).screen;
+      final pMax = projection.project(object.bounds.max).screen;
+      final screenAabb = Rect.fromPoints(pMin, pMax);
+      if (!screenAabb.overlaps(visibleBounds)) continue;
+
+      final geom = _resolveStairPlanGeometry(object);
+      if (geom == null) continue;
+
+      final elementId = object.elementId?.toString();
+      final isSelected = elementId != null && selectedElementIds.contains(elementId);
+      final isHighlighted = elementId == highlightedElementId && highlightedElementId != null;
+
+      final strokeColor = isSelected
+          ? const Color(0xFF2563EB)
+          : isHighlighted
+              ? const Color(0xFFDC2626)
+              : const Color(0xFF1E293B);
+
+      final fillColor = isSelected
+          ? const Color(0xFFEFF6FF)
+          : const Color(0xFFF8FAFC);
+
+      final treadColor = isSelected
+          ? const Color(0xFF3B82F6)
+          : const Color(0xFF475569);
+
+      final walklineColor = isSelected
+          ? const Color(0xFF1D4ED8)
+          : const Color(0xFF0F172A);
+
+      // 1. Draw landings
+      for (final landing in geom.landings) {
+        if (landing.length < 3) continue;
+        final path = Path();
+        final first = projection.project(landing.first).screen;
+        path.moveTo(first.dx, first.dy);
+        for (var i = 1; i < landing.length; i++) {
+          final pt = projection.project(landing[i]).screen;
+          path.lineTo(pt.dx, pt.dy);
+        }
+        path.close();
+
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = fillColor
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = strokeColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = isSelected ? 2.0 : 1.5,
+        );
+      }
+
+      // 2. Draw flights and treads
+      for (final flight in geom.flights) {
+        if (flight.flightOutline.length < 4) continue;
+
+        // Draw flight background
+        final outlinePath = Path();
+        final p0 = projection.project(flight.flightOutline[0]).screen;
+        outlinePath.moveTo(p0.dx, p0.dy);
+        for (var i = 1; i < flight.flightOutline.length; i++) {
+          final pt = projection.project(flight.flightOutline[i]).screen;
+          outlinePath.lineTo(pt.dx, pt.dy);
+        }
+        outlinePath.close();
+
+        canvas.drawPath(
+          outlinePath,
+          Paint()
+            ..color = fillColor
+            ..style = PaintingStyle.fill,
+        );
+
+        // Draw flight boundary (stringers / side borders)
+        canvas.drawPath(
+          outlinePath,
+          Paint()
+            ..color = strokeColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = isSelected ? 2.0 : 1.5,
+        );
+
+        // Draw tread lines (nosing chiziqlari)
+        final treadPaint = Paint()
+          ..color = treadColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0;
+
+        for (final pair in flight.treadLines) {
+          final pA = projection.project(pair.$1).screen;
+          final pB = projection.project(pair.$2).screen;
+          canvas.drawLine(pA, pB, treadPaint);
+        }
+      }
+
+      // 3. Draw Revit-style cut break line (kesim chizig'i)
+      if (geom.cutBreakSegments.isNotEmpty) {
+        final cutPaint = Paint()
+          ..color = isSelected ? const Color(0xFF2563EB) : const Color(0xFF0F172A)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8;
+
+        for (final seg in geom.cutBreakSegments) {
+          final s1 = projection.project(seg.$1).screen;
+          final s2 = projection.project(seg.$2).screen;
+          final mid = Offset((s1.dx + s2.dx) * 0.5, (s1.dy + s2.dy) * 0.5);
+          final diff = s2 - s1;
+          final norm = Offset(-diff.dy, diff.dx);
+          final normLen = norm.distance;
+          final normUnit = normLen > 1e-4 ? norm / normLen : const Offset(0, 1);
+
+          // Standard architectural double-zigzag break line
+          final cutPath = Path()
+            ..moveTo(s1.dx, s1.dy)
+            ..lineTo(mid.dx - normUnit.dx * 7.0, mid.dy - normUnit.dy * 7.0)
+            ..lineTo(mid.dx + normUnit.dx * 7.0, mid.dy + normUnit.dy * 7.0)
+            ..lineTo(s2.dx, s2.dy);
+
+          canvas.drawPath(cutPath, cutPaint);
+        }
+      }
+
+      // 4. Draw walkline (yurish chizig'i) with start circle and end arrowhead
+      if (geom.fullWalkline.length >= 2) {
+        final walkPaint = Paint()
+          ..color = walklineColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4;
+
+        final startScreen = projection.project(geom.fullWalkline.first).screen;
+        final endScreen = projection.project(geom.fullWalkline.last).screen;
+
+        // Draw start circle / dot on bottom step
+        canvas.drawCircle(
+          startScreen,
+          3.2,
+          Paint()
+            ..color = walklineColor
+            ..style = PaintingStyle.fill,
+        );
+
+        // Draw line connecting walkline points
+        for (var i = 1; i < geom.fullWalkline.length; i++) {
+          final pPrev = projection.project(geom.fullWalkline[i - 1]).screen;
+          final pCurr = projection.project(geom.fullWalkline[i]).screen;
+          canvas.drawLine(pPrev, pCurr, walkPaint);
+        }
+
+        // Arrowhead at top step pointing UP
+        final lastSegStart = projection.project(geom.fullWalkline[geom.fullWalkline.length - 2]).screen;
+        final arrowDir = endScreen - lastSegStart;
+        final arrowDist = arrowDir.distance;
+        if (arrowDist > 1e-3) {
+          final uArrow = arrowDir / arrowDist;
+          final nArrow = Offset(-uArrow.dy, uArrow.dx);
+          const arrowLen = 9.0;
+          const arrowWidth = 5.0;
+
+          final tip = endScreen;
+          final leftWing = endScreen - uArrow * arrowLen + nArrow * arrowWidth;
+          final rightWing = endScreen - uArrow * arrowLen - nArrow * arrowWidth;
+
+          final arrowPath = Path()
+            ..moveTo(tip.dx, tip.dy)
+            ..lineTo(leftWing.dx, leftWing.dy)
+            ..lineTo(rightWing.dx, rightWing.dy)
+            ..close();
+
+          canvas.drawPath(
+            arrowPath,
+            Paint()
+              ..color = walklineColor
+              ..style = PaintingStyle.fill,
+          );
+
+          // "UP" text label near arrow
+          final upLabelPos = tip + uArrow * 4.0 + nArrow * 6.0;
+          final upPainter = _getStairUpTextPainter(isSelected: isSelected);
+          upPainter.paint(
+            canvas,
+            Offset(upLabelPos.dx - upPainter.width * 0.5, upLabelPos.dy - upPainter.height * 0.5),
+          );
+        }
+      }
+    }
+  }
+}
+
+final Map<bool, TextPainter> _stairUpTextPainters = <bool, TextPainter>{};
+TextPainter _getStairUpTextPainter({required bool isSelected}) {
+  return _stairUpTextPainters.putIfAbsent(isSelected, () {
+    return TextPainter(
+      text: TextSpan(
+        text: 'UP',
+        style: TextStyle(
+          color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFF334155),
+          fontSize: 8.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.5,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  });
 }

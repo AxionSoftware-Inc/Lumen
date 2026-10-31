@@ -73,7 +73,7 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
     }
 
     if (mode.prefersElevationProjection &&
-        _projectionMode == RenderSceneProjectionMode.isometric) {
+        !_projectionMode.isElevation) {
       await _setProjectionMode(kDefaultElevationProjectionMode);
     }
 

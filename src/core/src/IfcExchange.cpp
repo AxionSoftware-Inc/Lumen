@@ -1156,6 +1156,108 @@ void export_ifc(const Document& document, const std::filesystem::path& path, Ifc
     // Store element IDs contained in each storey
     std::map<int, std::vector<int>> storey_contained;
 
+    // Export Structural Building Grid (IFCGRID and IFCGRIDAXIS)
+    {
+        std::vector<double> grid_x;
+        std::vector<double> grid_y;
+        double bounds_min_x = 1e9, bounds_max_x = -1e9;
+        double bounds_min_y = 1e9, bounds_max_y = -1e9;
+
+        for (const auto& elem : document.elements()) {
+            if (const auto* w = elem.wall()) {
+                bounds_min_x = std::min({bounds_min_x, w->axis.start.x, w->axis.end.x});
+                bounds_max_x = std::max({bounds_max_x, w->axis.start.x, w->axis.end.x});
+                bounds_min_y = std::min({bounds_min_y, w->axis.start.y, w->axis.end.y});
+                bounds_max_y = std::max({bounds_max_y, w->axis.start.y, w->axis.end.y});
+
+                const double dx = std::abs(w->axis.end.x - w->axis.start.x);
+                const double dy = std::abs(w->axis.end.y - w->axis.start.y);
+                if (dy >= dx) {
+                    grid_x.push_back((w->axis.start.x + w->axis.end.x) * 0.5);
+                } else {
+                    grid_y.push_back((w->axis.start.y + w->axis.end.y) * 0.5);
+                }
+            }
+        }
+
+        if (grid_x.empty() && bounds_min_x < bounds_max_x) {
+            grid_x.push_back(bounds_min_x);
+            grid_x.push_back(bounds_max_x);
+        }
+        if (grid_y.empty() && bounds_min_y < bounds_max_y) {
+            grid_y.push_back(bounds_min_y);
+            grid_y.push_back(bounds_max_y);
+        }
+
+        auto cluster_coords = [](std::vector<double>& vals) -> std::vector<double> {
+            if (vals.empty()) return {};
+            std::sort(vals.begin(), vals.end());
+            std::vector<double> result;
+            for (double v : vals) {
+                if (result.empty() || std::abs(v - result.back()) > 0.45) {
+                    result.push_back(v);
+                }
+            }
+            return result;
+        };
+
+        const auto u_clusters = cluster_coords(grid_x);
+        const auto v_clusters = cluster_coords(grid_y);
+
+        if (!u_clusters.empty() && !v_clusters.empty() && bounds_min_x < bounds_max_x && bounds_min_y < bounds_max_y) {
+            const double pad = 1.8;
+            const double ext_min_x = bounds_min_x - pad;
+            const double ext_max_x = bounds_max_x + pad;
+            const double ext_min_y = bounds_min_y - pad;
+            const double ext_max_y = bounds_max_y + pad;
+
+            std::vector<int> u_axis_ids;
+            for (std::size_t i = 0; i < u_clusters.size(); ++i) {
+                const double x = u_clusters[i];
+                const int p1 = next_id();
+                file << "#" << p1 << "=IFCCARTESIANPOINT((" << x << "," << ext_min_y << ",0.));\n";
+                const int p2 = next_id();
+                file << "#" << p2 << "=IFCCARTESIANPOINT((" << x << "," << ext_max_y << ",0.));\n";
+                const int poly = next_id();
+                file << "#" << poly << "=IFCPOLYLINE((#" << p1 << ",#" << p2 << "));\n";
+                const int axis = next_id();
+                file << "#" << axis << "=IFCGRIDAXIS('" << (i + 1) << "',#" << poly << ",.T.);\n";
+                u_axis_ids.push_back(axis);
+            }
+
+            std::vector<int> v_axis_ids;
+            for (std::size_t i = 0; i < v_clusters.size(); ++i) {
+                const double y = v_clusters[i];
+                const char tag = static_cast<char>('A' + std::min<std::size_t>(i, 25));
+                const int p1 = next_id();
+                file << "#" << p1 << "=IFCCARTESIANPOINT((" << ext_min_x << "," << y << ",0.));\n";
+                const int p2 = next_id();
+                file << "#" << p2 << "=IFCCARTESIANPOINT((" << ext_max_x << "," << y << ",0.));\n";
+                const int poly = next_id();
+                file << "#" << poly << "=IFCPOLYLINE((#" << p1 << ",#" << p2 << "));\n";
+                const int axis = next_id();
+                file << "#" << axis << "=IFCGRIDAXIS('" << tag << "',#" << poly << ",.T.);\n";
+                v_axis_ids.push_back(axis);
+            }
+
+            const int grid_id = next_id();
+            file << "#" << grid_id << "=IFCGRID(" << guid_for(ordinal++) << ",$,'Building Grid','Structural grid axes',$,#"
+                 << bldg_placement << ",$,(";
+            for (std::size_t i = 0; i < u_axis_ids.size(); ++i) {
+                if (i > 0) file << ',';
+                file << '#' << u_axis_ids[i];
+            }
+            file << "),(";
+            for (std::size_t i = 0; i < v_axis_ids.size(); ++i) {
+                if (i > 0) file << ',';
+                file << '#' << v_axis_ids[i];
+            }
+            file << "),$);\n";
+
+            storey_contained[default_storey_id].push_back(grid_id);
+        }
+    }
+
     // Helper to get element metadata string value safely
     const auto get_meta = [](const Element& elem, const std::string& key) -> std::optional<std::string> {
         const auto it = elem.metadata().find(key);

@@ -150,24 +150,33 @@ String _wallScheduleCsv(RenderScene scene) {
 }
 
 String _roomScheduleCsv(RenderScene scene) {
-  final rooms = scene.objects
+  var rooms = scene.objects
       .where((object) => object.kindKey == 'room')
-      .toList()
-    ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
+      .toList();
+  if (rooms.isEmpty) {
+    rooms = RenderSceneEditor.detectRooms(scene)
+        .objects
+        .where((object) => object.kindKey == 'room')
+        .toList();
+  }
+  rooms.sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
   final lines = <String>[
-    <String>['Room', 'Level', 'Area (m2)', 'Perimeter (m)', 'Boundary walls']
+    <String>['No.', 'Name', 'Level', 'Area (m2)', 'Perimeter (m)', 'Boundary walls']
         .map(_csvCell)
         .join(','),
   ];
   for (var index = 0; index < rooms.length; index += 1) {
     final room = rooms[index];
     final parameters = RoomElementParameters.fromObject(room);
+    final name = parameters.name.isNotEmpty ? parameters.name : 'Room ${index + 1}';
+    final number = parameters.number.isNotEmpty ? parameters.number : '${index + 1}';
     final area =
-        parameters.areaSquareMeters ?? room.bounds.width * room.bounds.depth;
+        parameters.areaSquareMeters ?? (room.bounds.width * room.bounds.depth);
     final perimeter = parameters.perimeterMeters ??
-        (room.bounds.width + room.bounds.depth) * 2.0;
+        ((room.bounds.width + room.bounds.depth) * 2.0);
     lines.add(<Object?>[
-      index + 1,
+      number,
+      name,
       scene.levelById(room.levelId)?.name ?? 'Unassigned',
       area.toStringAsFixed(2),
       perimeter.toStringAsFixed(2),

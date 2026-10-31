@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
+import 'package:viewer_flutter/src/features/projects/presentation/browser/project_browser_views.dart';
+import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
+import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
+
+RenderScene _sceneWithLevel() => const RenderScene(
+      sceneVersion: 1,
+      units: 'meters',
+      coordinateSystem: 'X/Y plan, Z up',
+      objectCount: 0,
+      vertexCount: 0,
+      indexCount: 0,
+      bounds: RenderSceneBounds(
+        min: RenderScenePoint(x: 0, y: 0, z: 0),
+        max: RenderScenePoint(x: 10, y: 10, z: 3),
+      ),
+      objects: <RenderSceneObject>[],
+      levels: <RenderSceneLevel>[
+        RenderSceneLevel(
+          levelId: 1,
+          name: 'Level 1',
+          elevationMeters: 0,
+          defaultWallHeightMeters: 3,
+        ),
+      ],
+      materials: <RenderSceneMaterial>[],
+      sections: <RenderSceneSection>[],
+      source: 'test',
+      diagnostics: RenderSceneDiagnostics(
+        source: 'test',
+        objectCount: 0,
+        selectableObjectCount: 0,
+        visibleObjectCount: 0,
+        vertexCount: 0,
+        indexCount: 0,
+        triangleCount: 0,
+        levelCount: 1,
+        missingGeometryCount: 0,
+        invalidBoundsCount: 0,
+        invalidIndexCount: 0,
+        kindCounts: <String, int>{},
+        warnings: <String>[],
+        errors: <String>[],
+      ),
+    );
+
+void main() {
+  group('Camera views and render workflow', () {
+    test('ViewWorkspaceStore tracks, retrieves, and removes camera views', () {
+      final store = ViewWorkspaceStore.standard();
+      store.resetForScene(_sceneWithLevel());
+
+      expect(store.cameraViews, isEmpty);
+
+      final cam1 = OpenedViewTab(
+        id: 'camera-1-12345',
+        label: 'Kamera 1',
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+        orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      );
+
+      store.registerCameraView(cam1);
+      expect(store.cameraViews, hasLength(1));
+      expect(store.cameraViews.first.label, 'Kamera 1');
+      expect(store.cameraById('camera-1-12345'), isNotNull);
+
+      // Adding tab also registers camera view if isCameraView
+      final cam2 = OpenedViewTab(
+        id: 'camera-2-67890',
+        label: 'Kamera 2',
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+      );
+      store.addTab(cam2);
+      expect(store.cameraViews, hasLength(2));
+
+      // Removing camera view
+      store.removeCameraView('camera-1-12345');
+      expect(store.cameraViews, hasLength(1));
+      expect(store.cameraViews.first.id, 'camera-2-67890');
+    });
+
+    testWidgets('ProjectBrowserViews displays Kameralar group and triggers open, render, and delete callbacks', (tester) async {
+      final camTab = OpenedViewTab(
+        id: 'camera-1-test',
+        label: 'Kamera 1',
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+      );
+
+      OpenedViewTab? openedCam;
+      OpenedViewTab? renderedCam;
+      OpenedViewTab? deletedCam;
+      var createdCamera = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ProjectBrowserViews(
+                scene: _sceneWithLevel(),
+                activeViewTabId: 'view-3d-default',
+                onOpen3d: () async {},
+                onOpenFloorPlan: (_) async {},
+                onOpenElevation: (_) async {},
+                onOpenSection: (_) async {},
+                viewPresentationById: const {},
+                sheets: const [],
+                onCreateSheet: () {},
+                onOpenSheet: (_) {},
+                cameraViews: <OpenedViewTab>[camTab],
+                onCreateCamera: () => createdCamera = true,
+                onOpenCamera: (cam) => openedCam = cam,
+                onRenderCamera: (cam) => renderedCam = cam,
+                onDeleteCamera: (cam) => deletedCam = cam,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Kameralar group should be present
+      expect(find.text('Kameralar (1)'), findsOneWidget);
+      expect(find.text('Kamera 1'), findsOneWidget);
+
+      // Tap on the camera tile to open
+      await tester.tap(find.text('Kamera 1'));
+      await tester.pumpAndSettle();
+      expect(openedCam?.id, 'camera-1-test');
+
+      // Tap on render button for camera
+      final renderBtn = find.byTooltip('Render');
+      expect(renderBtn, findsOneWidget);
+      await tester.tap(renderBtn);
+      await tester.pumpAndSettle();
+      expect(renderedCam?.id, 'camera-1-test');
+
+      // Tap on delete button for camera
+      final deleteBtn = find.byTooltip('Kamerani o\'chirish');
+      expect(deleteBtn, findsOneWidget);
+      await tester.tap(deleteBtn);
+      await tester.pumpAndSettle();
+      expect(deletedCam?.id, 'camera-1-test');
+
+      // Tap on create camera button in list
+      final addTile = find.text("Yangi kamera qo'yish");
+      expect(addTile, findsOneWidget);
+      await tester.tap(addTile);
+      await tester.pumpAndSettle();
+      expect(createdCamera, isTrue);
+    });
+  });
+}

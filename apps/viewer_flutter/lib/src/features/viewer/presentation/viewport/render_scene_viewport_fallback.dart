@@ -880,7 +880,15 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                     controller.projectionMode.isElevation)
                   IgnorePointer(
                     child: CustomPaint(
+                      // [FIX: Elevation/Section Pan & Zoom Level Sync]
+                      // Avval bu yerda 'controller' va 'repaint: controller' berilmagan edi.
+                      // Natijada pan/zoom paytida camera o'zgarsa ham, bu CustomPaint qayta
+                      // chizilmasdan (paint chaqirilmay) qavat chiziqlari (level lines)
+                      // ekranning eski koordinatasida qotib qolar, bino esa alohida siljirdi.
+                      // 'repaint: controller' ulanishi bilan levellar bino bilan 100% lockstep harakatlanadi.
                       painter: RenderSceneLevelOverlayPainter(
+                        controller: controller,
+                        repaint: controller,
                         scene: scene,
                         projectionMode: controller.projectionMode,
                         orbitProjectionStyle: controller.orbitProjectionStyle,

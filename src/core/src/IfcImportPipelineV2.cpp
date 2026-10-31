@@ -547,6 +547,86 @@ std::vector<Point3> curve_points(int curve_id, const EntityIndex& entities) {
     } else if (curve.type == "IFCINDEXEDPOLYCURVE") {
         const auto refs = references_in(curve.arguments[0]);
         if (!refs.empty()) result = point_list(refs.front(), entities);
+    } else if (curve.type == "IFCCOMPOSITECURVE") {
+        for (const auto seg_id : references_in(curve.arguments[0])) {
+            const auto seg = entities.find(seg_id);
+            if (seg == entities.end() || seg->second.arguments.size() < 3) continue;
+            if (const auto parent_ref = step_reference(seg->second.arguments[2]); parent_ref.has_value()) {
+                auto pts = curve_points(*parent_ref, entities);
+                if (seg->second.arguments[1].find(".F.") != std::string::npos) {
+                    std::reverse(pts.begin(), pts.end());
+                }
+                for (const auto& pt : pts) {
+                    if (result.empty() || std::hypot(result.back().x - pt.x, result.back().y - pt.y, result.back().z - pt.z) > 1.0e-5) {
+                        result.push_back(pt);
+                    }
+                }
+            }
+        }
+    } else if (curve.type == "IFCTRIMMEDCURVE") {
+        if (curve.arguments.size() >= 3) {
+            Point3 p1{}, p2{};
+            bool has_p1 = false, has_p2 = false;
+            for (const auto r : references_in(curve.arguments[1])) {
+                if (const auto pt = cartesian_point(r, entities); pt.has_value()) { p1 = *pt; has_p1 = true; break; }
+            }
+            for (const auto r : references_in(curve.arguments[2])) {
+                if (const auto pt = cartesian_point(r, entities); pt.has_value()) { p2 = *pt; has_p2 = true; break; }
+            }
+            if (const auto basis_ref = step_reference(curve.arguments[0]); basis_ref.has_value()) {
+                const auto basis = entities.find(*basis_ref);
+                if (basis != entities.end() && basis->second.type == "IFCCIRCLE" && basis->second.arguments.size() >= 2) {
+                    Transform3 circle_t{};
+                    PlacementCache local_cache;
+                    if (const auto pos_ref = step_reference(basis->second.arguments[0]); pos_ref.has_value()) {
+                        std::unordered_set<int> guard;
+                        circle_t = placement_transform(*pos_ref, entities, local_cache, guard);
+                    }
+                    const double radius = step_number(basis->second.arguments[1]).value_or(1.0);
+                    if (has_p1 && has_p2) {
+                        const auto inv_t = inverse(circle_t).value_or(Transform3{});
+                        const auto lp1 = transform_point(inv_t, p1);
+                        const auto lp2 = transform_point(inv_t, p2);
+                        double a1 = std::atan2(lp1.y, lp1.x);
+                        double a2 = std::atan2(lp2.y, lp2.x);
+                        bool same_sense = curve.arguments.size() <= 3 || curve.arguments[3].find(".F.") == std::string::npos;
+                        if (same_sense && a2 <= a1) a2 += 2.0 * 3.14159265358979323846;
+                        if (!same_sense && a1 <= a2) a1 += 2.0 * 3.14159265358979323846;
+                        constexpr int segs = 16;
+                        for (int i = 0; i <= segs; ++i) {
+                            double t = static_cast<double>(i) / segs;
+                            double angle = a1 + (a2 - a1) * t;
+                            result.push_back(transform_point(circle_t, {radius * std::cos(angle), radius * std::sin(angle), 0.0}));
+                        }
+                    } else {
+                        constexpr int segs = 24;
+                        for (int i = 0; i < segs; ++i) {
+                            double angle = 2.0 * 3.14159265358979323846 * i / segs;
+                            result.push_back(transform_point(circle_t, {radius * std::cos(angle), radius * std::sin(angle), 0.0}));
+                        }
+                    }
+                } else if (has_p1 && has_p2) {
+                    result.push_back(p1);
+                    result.push_back(p2);
+                }
+            } else if (has_p1 && has_p2) {
+                result.push_back(p1);
+                result.push_back(p2);
+            }
+        }
+    } else if (curve.type == "IFCCIRCLE") {
+        Transform3 circle_t{};
+        PlacementCache local_cache;
+        if (const auto pos_ref = step_reference(curve.arguments[0]); pos_ref.has_value()) {
+            std::unordered_set<int> guard;
+            circle_t = placement_transform(*pos_ref, entities, local_cache, guard);
+        }
+        const double radius = curve.arguments.size() > 1 ? step_number(curve.arguments[1]).value_or(1.0) : 1.0;
+        constexpr int segs = 24;
+        for (int i = 0; i < segs; ++i) {
+            double angle = 2.0 * 3.14159265358979323846 * i / segs;
+            result.push_back(transform_point(circle_t, {radius * std::cos(angle), radius * std::sin(angle), 0.0}));
+        }
     }
     if (result.size() > 1 && dot(subtract(result.front(), result.back()), subtract(result.front(), result.back())) <= 1.0e-12) result.pop_back();
     return result;
@@ -823,10 +903,12 @@ void append_geometry_item(
         if (output.stage == "source-mesh") output.stage = "polygonal-face-set";
     } else if (entity.type == "IFCEXTRUDEDAREASOLID") {
         append_extruded_area_solid(entity, entities, transform, unit_scale, output);
-    } else if (entity.type == "IFCFACETEDBREP" || entity.type == "IFCMANIFOLDSOLIDBREP" || entity.type == "IFCADVANCEDBREP") {
+    } else if (entity.type == "IFCFACETEDBREP" || entity.type == "IFCMANIFOLDSOLIDBREP" || entity.type == "IFCADVANCEDBREP" || entity.type == "IFCBREPWITHVOIDS") {
         if (entity.type == "IFCADVANCEDBREP") {
             output.exact = false;
             output.stage = "advanced-brep-boundary";
+        } else if (entity.type == "IFCBREPWITHVOIDS") {
+            output.stage = "brep-with-voids";
         } else if (output.stage == "source-mesh") output.stage = "faceted-brep";
         if (!entity.arguments.empty()) {
             for (const auto child : references_in(entity.arguments[0])) append_geometry_item(child, entities, transform, unit_scale, output, placement_cache, mapping_cache, guard);
@@ -968,6 +1050,56 @@ void append_geometry_item(
             }
             output.stage = "swept-disk-solid";
         }
+    } else if (entity.type == "IFCCURVEBOUNDEDPLANE" || entity.type == "IFCCURVEBOUNDEDSURFACE") {
+        if (entity.arguments.size() > 1) {
+            for (const auto bound_id : references_in(entity.arguments[1])) {
+                const auto pts = curve_points(bound_id, entities);
+                if (pts.size() >= 3) {
+                    append_polygon(pts, transform, unit_scale, output.mesh);
+                    if (output.stage == "source-mesh") output.stage = "curve-bounded-plane";
+                }
+            }
+        }
+    } else if (entity.type == "IFCREVOLVEDAREASOLID" && entity.arguments.size() >= 4) {
+        const auto profile_refs = references_in(entity.arguments[0]);
+        if (!profile_refs.empty()) {
+            PlacementCache local_cache;
+            bool profile_exact = true;
+            auto polygon = profile_polygon(profile_refs.front(), entities, local_cache, profile_exact);
+            if (polygon.size() >= 3) {
+                Transform3 solid_transform{};
+                if (const auto pos = step_reference(entity.arguments[1]); pos.has_value()) {
+                    std::unordered_set<int> pos_guard;
+                    solid_transform = placement_transform(*pos, entities, local_cache, pos_guard);
+                }
+                const auto final_t = compose(transform, solid_transform);
+                const double angle = step_number(entity.arguments[3]).value_or(2.0 * 3.14159265358979323846);
+                constexpr int steps = 16;
+                const auto base_idx = static_cast<std::uint32_t>(output.mesh.vertices.size());
+                const auto poly_count = static_cast<std::uint32_t>(polygon.size());
+                for (int s = 0; s <= steps; ++s) {
+                    const double theta = angle * (static_cast<double>(s) / static_cast<double>(steps));
+                    const double cos_t = std::cos(theta);
+                    const double sin_t = std::sin(theta);
+                    for (const auto& pt : polygon) {
+                        const Point3 revolved{pt.x * cos_t, pt.x * sin_t, pt.y};
+                        output.mesh.vertices.push_back(scale(transform_point(final_t, revolved), unit_scale));
+                    }
+                }
+                for (int s = 0; s < steps; ++s) {
+                    const auto ring1 = base_idx + s * poly_count;
+                    const auto ring2 = base_idx + (s + 1) * poly_count;
+                    for (std::uint32_t i = 0; i < poly_count; ++i) {
+                        const auto next = (i + 1) % poly_count;
+                        output.mesh.indices.insert(output.mesh.indices.end(), {
+                            ring1 + i, ring1 + next, ring2 + next,
+                            ring1 + i, ring2 + next, ring2 + i,
+                        });
+                    }
+                }
+                output.stage = "revolved-area-solid";
+            }
+        }
     } else if (entity.type == "IFCGEOMETRICSET" || entity.type == "IFCGEOMETRICCURVESET") {
         for (const auto& arg : entity.arguments) {
             for (const auto item_ref : references_in(arg)) {
@@ -982,18 +1114,32 @@ void append_geometry_item(
 
 RecoveredMesh product_recovered_mesh(const StepEntity& product, const EntityIndex& entities, double unit_scale, PlacementCache& placement_cache, MappingCache& mapping_cache) {
     RecoveredMesh output;
+    if (product.arguments.size() <= 5) return output;
+
+    Transform3 product_transform;
+    if (product.arguments.size() > 5) {
+        if (const auto placement_id = step_reference(product.arguments[5]); placement_id.has_value()) {
+            std::unordered_set<int> guard;
+            product_transform = placement_transform(*placement_id, entities, placement_cache, guard);
+        }
+    }
+
     if (product.arguments.size() <= 6) return output;
     const auto shape_id = step_reference(product.arguments[6]);
     if (!shape_id.has_value()) return output;
     const auto shape = entities.find(*shape_id);
-    if (shape == entities.end() || shape->second.type != "IFCPRODUCTDEFINITIONSHAPE" || shape->second.arguments.size() <= 2) return output;
+    if (shape == entities.end()) return output;
 
-    Transform3 product_transform;
-    if (const auto placement_id = step_reference(product.arguments[5]); placement_id.has_value()) {
-        std::unordered_set<int> guard;
-        product_transform = placement_transform(*placement_id, entities, placement_cache, guard);
+    std::vector<int> representation_ids;
+    if (shape->second.type == "IFCPRODUCTDEFINITIONSHAPE" || shape->second.type == "IFCPRODUCTREPRESENTATION") {
+        if (shape->second.arguments.size() > 2) {
+            representation_ids = references_in(shape->second.arguments[2]);
+        }
+    } else if (shape->second.type == "IFCSHAPEREPRESENTATION" || shape->second.type == "IFCREPRESENTATION") {
+        representation_ids.push_back(shape->second.id);
     }
-    const auto representation_ids = references_in(shape->second.arguments[2]);
+    if (representation_ids.empty()) return output;
+
     std::vector<int> candidates;
     const auto add = [&candidates](int id) {
         if (std::find(candidates.begin(), candidates.end(), id) == candidates.end()) candidates.push_back(id);
@@ -1002,7 +1148,7 @@ RecoveredMesh product_recovered_mesh(const StepEntity& product, const EntityInde
         const auto representation = entities.find(id);
         if (representation == entities.end()) continue;
         const auto identifier = representation->second.arguments.size() > 1 ? step_string(representation->second.arguments[1]) : std::string{};
-        if (identifier == "Body" || identifier == "Body-Fallback" || identifier == "Facetation") add(id);
+        if (identifier == "Body" || identifier == "Body-Fallback" || identifier == "Facetation" || identifier == "Mesh") add(id);
     }
     for (const auto id : representation_ids) add(id);
     for (const auto id : candidates) {
@@ -1119,8 +1265,8 @@ bool assign_mesh(Document& document, Element& element, const StepEntity& source,
 }
 
 bool is_physical_product(const StepEntity& entity, const EntityIndex& entities) {
-    if (entity.type.rfind("IFC", 0) != 0 || entity.type.rfind("IFCREL", 0) == 0 || entity.arguments.size() < 7) return false;
-    if (entity.type == "IFCSPACE" || entity.type == "IFCANNOTATION" || entity.type == "IFCOPENINGELEMENT" || entity.type == "IFCVOIDINGFEATURE" || entity.type == "IFCBUILDINGSTOREY" || entity.type == "IFCBUILDING" || entity.type == "IFCSITE" || entity.type == "IFCPROJECT") return false;
+    if (entity.type.rfind("IFC", 0) != 0 || entity.type.rfind("IFCREL", 0) == 0 || entity.arguments.size() < 6) return false;
+    if (entity.type == "IFCANNOTATION" || entity.type == "IFCOPENINGELEMENT" || entity.type == "IFCVOIDINGFEATURE" || entity.type == "IFCBUILDINGSTOREY" || entity.type == "IFCBUILDING" || entity.type == "IFCSITE" || entity.type == "IFCPROJECT") return false;
     if (entity.type.find("TYPE") != std::string::npos) return false;
     if (entity.type.find("MATERIAL") != std::string::npos) return false;
     if (entity.type.find("PROPERTY") != std::string::npos) return false;
@@ -1128,11 +1274,13 @@ bool is_physical_product(const StepEntity& entity, const EntityIndex& entities) 
     if (entity.type.find("STYLE") != std::string::npos) return false;
     if (entity.type.find("CONTEXT") != std::string::npos) return false;
 
-    const auto shape_id = step_reference(entity.arguments[6]);
-    if (shape_id.has_value()) {
-        const auto shape = entities.find(*shape_id);
-        if (shape != entities.end() && (shape->second.type == "IFCPRODUCTDEFINITIONSHAPE" || shape->second.type == "IFCSHAPEREPRESENTATION")) {
-            return true;
+    if (entity.arguments.size() > 6) {
+        const auto shape_id = step_reference(entity.arguments[6]);
+        if (shape_id.has_value()) {
+            const auto shape = entities.find(*shape_id);
+            if (shape != entities.end() && (shape->second.type == "IFCPRODUCTDEFINITIONSHAPE" || shape->second.type == "IFCSHAPEREPRESENTATION" || shape->second.type == "IFCPRODUCTREPRESENTATION")) {
+                return true;
+            }
         }
     }
     const auto placement_id = step_reference(entity.arguments[5]);
@@ -1445,6 +1593,70 @@ Document import_ifc(
     std::size_t exact_preserved = 0;
 
     for (const auto& source : parsed) {
+        if (source.type == "IFCSPACE") {
+            const auto guid = source_guid(source);
+            if (!guid.empty() && guid_index.find(guid) != guid_index.end()) continue;
+
+            std::string space_name = source.arguments.size() > 2 ? step_string(source.arguments[2]) : "";
+            if (space_name.empty() && source.arguments.size() > 7) {
+                space_name = step_string(source.arguments[7]);
+            }
+            if (space_name.empty()) space_name = "Room " + std::to_string(source.id);
+
+            ElementId space_level{};
+            if (const auto storey = storey_for_product(source.id, entities, spatial_parents); storey.has_value()) {
+                const auto mapped = storey_levels.find(*storey);
+                if (mapped != storey_levels.end()) space_level = mapped->second;
+            }
+            if (space_level == 0 && !levels.empty()) {
+                space_level = levels.front().first;
+            }
+            if (space_level == 0) {
+                space_level = document.create_level("Level 1", 0.0, 3.0);
+                levels = build_level_index(document);
+            }
+
+            auto recovered = product_recovered_mesh(source, entities, unit_scale, placement_cache, mapping_cache);
+            std::vector<Point2> polygon;
+            if (!recovered.mesh.vertices.empty()) {
+                const auto bounds = mesh_bounds(recovered.mesh);
+                if (bounds.valid && (bounds.maximum.x - bounds.minimum.x) > 0.1 && (bounds.maximum.y - bounds.minimum.y) > 0.1) {
+                    polygon = {
+                        {bounds.minimum.x, bounds.minimum.y},
+                        {bounds.maximum.x, bounds.minimum.y},
+                        {bounds.maximum.x, bounds.maximum.y},
+                        {bounds.minimum.x, bounds.maximum.y},
+                    };
+                }
+            }
+            if (polygon.size() < 3) {
+                Transform3 space_trans{};
+                if (source.arguments.size() > 5) {
+                    if (const auto p_id = step_reference(source.arguments[5]); p_id.has_value()) {
+                        std::unordered_set<int> guard;
+                        space_trans = placement_transform(*p_id, entities, placement_cache, guard);
+                    }
+                }
+                const double cx = space_trans.origin.x * unit_scale;
+                const double cy = space_trans.origin.y * unit_scale;
+                polygon = {
+                    {cx - 2.5, cy - 2.5},
+                    {cx + 2.5, cy - 2.5},
+                    {cx + 2.5, cy + 2.5},
+                    {cx - 2.5, cy + 2.5},
+                };
+            }
+
+            const auto room_id = document.create_room(space_name, space_level, polygon);
+            if (auto* created = document.find_ptr(room_id); created != nullptr) {
+                mark_source_identity(*created, source, recovered.exact, "ifc-space", 0);
+                created->metadata()["room_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = space_name};
+                created->metadata()["room_number"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(source.id)};
+                if (!guid.empty()) guid_index[guid] = room_id;
+            }
+            continue;
+        }
+
         if (!is_physical_product(source, entities)) continue;
         ++source_products;
         const auto guid = source_guid(source);
@@ -1550,6 +1762,16 @@ Document import_ifc(
         }
         ++recovered_proxies;
         if (recovered.exact) ++exact_mesh; else ++approximate;
+    }
+
+    bool has_walls = false;
+    bool has_rooms = false;
+    for (const auto& el : document.elements()) {
+        if (el.kind() == ElementKind::Wall) has_walls = true;
+        if (el.kind() == ElementKind::Room) has_rooms = true;
+    }
+    if (has_walls && !has_rooms) {
+        document.detect_rooms();
     }
 
     const auto imported_metadata = attach_metadata_relations(document, parsed, entities, guid_index);

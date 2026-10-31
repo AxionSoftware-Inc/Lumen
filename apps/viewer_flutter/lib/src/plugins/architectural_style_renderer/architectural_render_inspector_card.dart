@@ -128,21 +128,22 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: SegmentedButton<ArchitecturalRenderMode>(
+                      showSelectedIcon: false,
                       segments: const [
                         ButtonSegment(
                           value: ArchitecturalRenderMode.clay,
-                          icon: Icon(Icons.architecture_outlined, size: 16),
-                          label: Text('Clay'),
+                          icon: Icon(Icons.architecture_outlined, size: 15),
+                          label: Text('Clay', style: TextStyle(fontSize: 11.5)),
                         ),
                         ButtonSegment(
                           value: ArchitecturalRenderMode.hiddenLine,
-                          icon: Icon(Icons.draw_outlined, size: 16),
-                          label: Text('Chizma'),
+                          icon: Icon(Icons.draw_outlined, size: 15),
+                          label: Text('Chizma', style: TextStyle(fontSize: 11.5)),
                         ),
                         ButtonSegment(
                           value: ArchitecturalRenderMode.shadedWithEdges,
-                          icon: Icon(Icons.palette_outlined, size: 16),
-                          label: Text('Shaded'),
+                          icon: Icon(Icons.palette_outlined, size: 15),
+                          label: Text('Shaded', style: TextStyle(fontSize: 11.5)),
                         ),
                       ],
                       selected: {options.mode},
@@ -152,6 +153,9 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
                       style: const ButtonStyle(
                         visualDensity: VisualDensity.compact,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 4),
+                        ),
                       ),
                     ),
                   ),

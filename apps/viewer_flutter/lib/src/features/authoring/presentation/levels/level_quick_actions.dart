@@ -63,8 +63,9 @@ class LevelQuickActions {
     }
 
     // 2. Identify the newly created level ID
+    final knownIds = scene.levels.map((l) => l.levelId).toSet();
     final createdLevel = updatedScene.levels.firstWhere(
-      (l) => (l.elevationMeters - targetElevation).abs() < 1e-4,
+      (l) => !knownIds.contains(l.levelId),
       orElse: () => updatedScene.levels.last,
     );
 

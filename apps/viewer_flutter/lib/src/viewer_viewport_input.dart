@@ -161,7 +161,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
         if (start == null) {
           return;
         }
-        final snappedPoint = _draftLinePoint(
+        final snappedPoint = _levelDraftPoint(
           rawPoint: modelPoint,
           referenceStart: start,
         );
@@ -171,7 +171,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
         _levelTool.preview(snappedPoint);
         _updateViewportState(() {
           _editStatusMessage =
-              'Level draft: ${_projectUnitSettings.formatLength(snappedPoint.z)}';
+              'Level draft: ${_projectUnitSettings.formatLength(start.z)}';
         });
         _viewportController.setWallDraft(start, snappedPoint);
         return;
@@ -435,7 +435,42 @@ extension _ViewerViewportInput on _ViewerHomePageState {
     );
   }
 
+  RenderScenePoint _levelDraftPoint({
+    required RenderScenePoint rawPoint,
+    required RenderScenePoint? referenceStart,
+  }) {
+    final pt = _draftLinePoint(
+      rawPoint: rawPoint,
+      referenceStart: referenceStart,
+    );
+    final scene = _scene;
+    // Snap Z to 0.10m increments (or exact standard height offsets from nearest level)
+    var z = (pt.z * 10).round() / 10.0;
+    if (scene != null) {
+      for (final lvl in scene.levels) {
+        final expectedAbove = lvl.elevationMeters + lvl.defaultWallHeightMeters;
+        if ((pt.z - expectedAbove).abs() <= 0.25) {
+          z = (expectedAbove * 100).round() / 100.0;
+          break;
+        }
+      }
+    }
+    // If drafting already started, keep the level line strictly horizontal with start.z
+    if (referenceStart != null) {
+      z = referenceStart.z;
+    }
+    return RenderScenePoint(x: pt.x, y: pt.y, z: z);
+  }
+
   Future<void> _handleAddLevelTap(RenderScenePoint? modelPoint) async {
+    if (!_projectionMode.isElevation) {
+      _updateViewportState(() {
+        _editStatusMessage = 'Fasad ko\'rinishiga o\'tilmoqda...';
+      });
+      await _setProjectionMode(kDefaultElevationProjectionMode);
+      return;
+    }
+
     if (modelPoint == null) {
       _updateViewportState(() {
         _editStatusMessage = 'Tap the elevation view to place a level line.';
@@ -443,7 +478,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
       return;
     }
 
-    final snappedPoint = _draftLinePoint(
+    final snappedPoint = _levelDraftPoint(
       rawPoint: modelPoint,
       referenceStart: _levelTool.start,
     );
@@ -452,7 +487,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
       _levelTool.begin(snappedPoint);
       _updateViewportState(() {
         _editStatusMessage =
-            'Level elevation set. Tap again to define the line length.';
+            'Level elevation set at ${_projectUnitSettings.formatLength(snappedPoint.z)}. Tap again to define line length.';
       });
       _viewportController.setWallDraft(snappedPoint, snappedPoint);
       return;
@@ -461,7 +496,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
     _levelTool.preview(snappedPoint);
     _updateViewportState(() {
       _editStatusMessage =
-          'Level line ready at ${_projectUnitSettings.formatLength(snappedPoint.z)}. Creating level...';
+          'Level line ready at ${_projectUnitSettings.formatLength(_levelTool.start!.z)}. Creating level...';
     });
     _viewportController.setWallDraft(_levelTool.start, snappedPoint);
     await _commitLevelDraft();
@@ -772,7 +807,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
       return;
     }
 
-    final elevation = end.z;
+    final elevation = start.z;
     final repository = _engineRepository;
     if (_engineBackedMode && repository != null) {
       final result = await _authoringCommands.createLevel(

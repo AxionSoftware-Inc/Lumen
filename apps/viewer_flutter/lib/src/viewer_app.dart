@@ -33,6 +33,7 @@ import 'features/authoring/application/authoring_command_service.dart';
 import 'features/authoring/application/viewer_authoring_ports.dart';
 import 'features/authoring/presentation/clipboard/bim_clipboard_service.dart';
 import 'features/authoring/presentation/clipboard/paste_to_levels_dialog.dart';
+import 'features/authoring/presentation/levels/level_management.dart';
 import 'features/viewer/presentation/selection/select_by_category_dialog.dart';
 import 'features/authoring/application/roof/automatic_flat_roof_planner.dart';
 import 'features/authoring/application/room/room_placement_preview_planner.dart';

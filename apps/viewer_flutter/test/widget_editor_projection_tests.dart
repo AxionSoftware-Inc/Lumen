@@ -843,5 +843,27 @@ void registerEditorProjectionTests() {
     final picture = recorder.endRecording();
     picture.dispose();
   });
+
+  test('deriveBuildingGrids derives U and V axes from wall objects', () {
+    final json = File('assets/render_scene.json').readAsStringSync();
+    final result = parseRenderSceneJson(
+      json,
+      source: 'assets/render_scene.json',
+    );
+    expect(result.scene, isNotNull);
+    final scene = result.scene!;
+
+    final grids = deriveBuildingGrids(scene);
+    expect(grids, isNotEmpty);
+    final xAxes = grids.where((g) => (g.start.x - g.end.x).abs() < 1e-6).toList();
+    final yAxes = grids.where((g) => (g.start.y - g.end.y).abs() < 1e-6).toList();
+    expect(xAxes, isNotEmpty);
+    expect(yAxes, isNotEmpty);
+    expect(xAxes.first.tag, equals('1'));
+    expect(yAxes.first.tag, equals('A'));
+
+    expect(scene.effectiveGrids, isNotEmpty);
+    expect(scene.effectiveGrids.length, equals(grids.length));
+  });
 }
 

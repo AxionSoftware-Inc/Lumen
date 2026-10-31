@@ -4203,6 +4203,46 @@ ElementId Document::create_proxy(
     return id;
 }
 
+ElementId Document::create_room(
+    std::string name,
+    ElementId level_id,
+    std::vector<Point2> polygon,
+    std::vector<ElementId> boundary_wall_ids
+) {
+    if (name.empty()) {
+        name = "Room";
+    }
+    double area = 0.0;
+    double perimeter = 0.0;
+    if (polygon.size() >= 3) {
+        for (std::size_t i = 0; i < polygon.size(); ++i) {
+            const auto& p1 = polygon[i];
+            const auto& p2 = polygon[(i + 1) % polygon.size()];
+            area += (p1.x * p2.y - p2.x * p1.y);
+            perimeter += std::hypot(p2.x - p1.x, p2.y - p1.y);
+        }
+        area = std::abs(area) * 0.5;
+    }
+    const auto id = allocate_id();
+    elements_.emplace_back(id, ElementKind::Room, std::move(name), RoomData{
+        .boundary_wall_ids = std::move(boundary_wall_ids),
+        .level_id = level_id,
+        .preferred_boundary_mode = RoomBoundaryMode::InteriorFinishFace,
+        .centerline_boundary_polygon = polygon,
+        .interior_boundary_polygon = polygon,
+        .centerline_area_square_meters = area,
+        .interior_area_square_meters = area,
+        .centerline_perimeter_meters = perimeter,
+        .interior_perimeter_meters = perimeter,
+        .floor_finish_area_square_meters = area,
+        .ceiling_area_square_meters = area,
+        .baseboard_length_meters = perimeter,
+        .interior_wall_finish_area_square_meters = perimeter * 3.0,
+    });
+    invalidate_dependency_graph_cache();
+    return id;
+}
+
 ElementId Document::create_floor_system_for_room(ElementId room_id, ElementId assembly_id) {
     const auto& room_element = require_room(room_id);
     const auto* room = room_element.room();

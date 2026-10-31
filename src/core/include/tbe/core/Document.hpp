@@ -154,6 +154,12 @@ public:
         double height_meters,
         MeshBuffer mesh = {}
     );
+    ElementId create_room(
+        std::string name,
+        ElementId level_id,
+        std::vector<Point2> polygon,
+        std::vector<ElementId> boundary_wall_ids = {}
+    );
     ElementId create_floor_system_for_room(ElementId room_id, ElementId assembly_id);
     ElementId create_ceiling_system_for_room(ElementId room_id, ElementId assembly_id, double height_offset_meters = 0.0);
     std::vector<ElementId> generate_floor_systems_for_all_rooms(ElementId default_assembly_id);

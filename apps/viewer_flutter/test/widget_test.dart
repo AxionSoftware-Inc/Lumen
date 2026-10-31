@@ -12,6 +12,7 @@ import 'package:viewer_flutter/src/features/documentation/application/document_m
 import 'package:viewer_flutter/src/features/documentation/presentation/export/document_pdf_service.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/sheet_workspace_controller.dart';
 import 'package:viewer_flutter/src/features/schedules/domain/project_schedule_kind.dart';
+import 'package:viewer_flutter/src/features/schedules/application/schedule_table_data.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_painter.dart';
 import 'package:viewer_flutter/src/features/elements/domain/bim_element_module.dart';
 import 'package:viewer_flutter/src/features/elements/application/bim_element_registry.dart';

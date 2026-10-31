@@ -9,6 +9,8 @@ class _LevelToolbarControl extends StatelessWidget {
     required this.onChanged,
     required this.onAddLevel,
     this.onCopyLevel,
+    this.onDuplicateLevel,
+    this.onManageLevels,
     required this.units,
   });
 
@@ -17,6 +19,8 @@ class _LevelToolbarControl extends StatelessWidget {
   final ValueChanged<int?> onChanged;
   final VoidCallback onAddLevel;
   final VoidCallback? onCopyLevel;
+  final VoidCallback? onDuplicateLevel;
+  final VoidCallback? onManageLevels;
   final ProjectUnitSettings units;
 
   @override
@@ -65,15 +69,32 @@ class _LevelToolbarControl extends StatelessWidget {
           IconButton(
             tooltip: 'Add level',
             onPressed: onAddLevel,
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add_rounded, size: 20),
             visualDensity: VisualDensity.compact,
           ),
-          if (onCopyLevel != null) ...<Widget>[
-            const SizedBox(width: 4),
+          if (onDuplicateLevel != null) ...<Widget>[
+            const SizedBox(width: 2),
+            IconButton(
+              tooltip: 'Qavatni nusxalab yangi qavat ochish (1-bosishda dublikat)',
+              onPressed: onDuplicateLevel,
+              icon: const Icon(Icons.copy_all_rounded, size: 19),
+              visualDensity: VisualDensity.compact,
+            ),
+          ] else if (onCopyLevel != null) ...<Widget>[
+            const SizedBox(width: 2),
             IconButton(
               tooltip: 'Qavatni nusxalash (Copy level)',
               onPressed: onCopyLevel,
               icon: const Icon(Icons.copy_all_outlined, size: 18),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+          if (onManageLevels != null) ...<Widget>[
+            const SizedBox(width: 2),
+            IconButton(
+              tooltip: 'Qavatlar boshqaruvi (Level Manager)',
+              onPressed: onManageLevels,
+              icon: const Icon(Icons.apartment_rounded, size: 19),
               visualDensity: VisualDensity.compact,
             ),
           ],

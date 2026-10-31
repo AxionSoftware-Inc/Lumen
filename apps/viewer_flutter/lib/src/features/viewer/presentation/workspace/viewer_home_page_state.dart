@@ -352,6 +352,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _sheetWorkspace = SheetWorkspaceController();
     _sheetWorkspace.addListener(_onSheetWorkspaceChanged);
     _viewportController.addListener(_onViewportChanged);
+    _styleController.addListener(_onStyleControllerChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_startInitialLoad());
@@ -397,6 +398,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _stairTool.dispose();
     _trimTool.dispose();
     _clipboard.dispose();
+    _styleController.removeListener(_onStyleControllerChanged);
     _styleController.dispose();
     _objectStyleRegistry.dispose();
     _inspectorController.dispose();

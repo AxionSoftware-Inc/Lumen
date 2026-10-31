@@ -419,7 +419,15 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       objectCount: scene?.objectCount ?? 0,
       generatedSection: wasGeneratedSection,
     );
-    final standardTab = _standardViewTabForProjection(mode);
+    // A 3D-kind tab (default 3D or a user camera) already owns the isometric
+    // projection. Re-resolving the "standard" tab here would silently swap a
+    // camera tab back to the default 3D View.
+    final activeViewTab = _viewWorkspace.activeTab;
+    final keepActiveThreeDTab = mode == RenderSceneProjectionMode.isometric &&
+        activeViewTab != null &&
+        activeViewTab.kind == OpenedViewKind.threeD;
+    final standardTab =
+        keepActiveThreeDTab ? null : _standardViewTabForProjection(mode);
     final standardTabId = standardTab?.id;
     final shouldActivateStandardTab =
         standardTabId != null && standardTabId != _activeViewTabId;
@@ -1587,6 +1595,58 @@ extension _ViewerViewCommands on _ViewerHomePageState {
           duration: const Duration(seconds: 2),
         ),
       );
+    }
+  }
+
+  Future<void> _showLevelManagerDialog() async {
+    final scene = _scene;
+    if (scene == null) return;
+    await LevelManagerDialog.show(
+      context: context,
+      scene: scene,
+      activeLevelId: _activeLevelId,
+      commands: _authoringCommands,
+      units: _projectUnitSettings,
+      onSceneUpdated: (result, message) async {
+        await _applyEngineSceneResult(result, message: message);
+      },
+      onSelectActiveLevel: (levelId) => _setActiveLevel(levelId),
+    );
+  }
+
+  Future<void> _duplicateActiveLevelWithContents({int? sourceLevelId}) async {
+    final scene = _scene;
+    final levelId = sourceLevelId ?? _activeLevelId;
+    if (scene == null || levelId == null) return;
+    final srcLevel = scene.levelById(levelId);
+    if (srcLevel == null) return;
+
+    _updateViewportState(() => _isBusy = true);
+    try {
+      final result = await LevelQuickActions.duplicateLevelWithContents(
+        scene: scene,
+        sourceLevelId: levelId,
+        authoringCommands: _authoringCommands,
+      );
+      if (result != null && result.scene != null) {
+        final newLevel = result.scene!.levels.last;
+        await _applyEngineSceneResult(
+          result,
+          message: '${srcLevel.name} nusxalandi va yangi qavat (${newLevel.name}) yaratildi.',
+        );
+        _setActiveLevel(newLevel.levelId);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Qavat nusxalashda xatolik: $e'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) _updateViewportState(() => _isBusy = false);
     }
   }
 

@@ -100,6 +100,12 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
     // next frame. Send only the newest camera state once per frame; otherwise
     // MethodChannel calls queue up and make planar tablet navigation visibly
     // lag behind the finger.
+    // [FIX: 2D Plan View 2-finger pan & zoom]
+    // In 2D views on Android tablets, Flutter widgets do not repaint on camera
+    // gestures because rendering is handled exclusively by native Filament.
+    // Explicitly scheduling a frame guarantees that addPostFrameCallback executes
+    // and flushes updated camera coordinates (setCamera) to Filament immediately.
+    SchedulerBinding.instance.scheduleFrame();
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _nativeCameraSyncScheduled = false;
       _nativeCameraSyncPending = true;

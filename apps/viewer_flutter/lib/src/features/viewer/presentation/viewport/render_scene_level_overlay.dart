@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
@@ -31,26 +32,39 @@ class RenderSceneLevelOverlayEntry {
 /// viewport. Native Android rendering can still own the model pixels, but it
 /// must not maintain a second, drifting level-overlay camera for elevations or
 /// sections.
+///
+/// [FIX: Elevation/Section Pan & Zoom Level Sync]
+/// CustomPainter repaints on camera gestures by listening to [controller] via [repaint].
+/// It reads live [planCamera] and [camera] from the viewport controller to stay in
+/// perfect sync with native Filament orthographic projection.
 final class RenderSceneLevelOverlayPainter extends CustomPainter {
   const RenderSceneLevelOverlayPainter({
+    this.controller,
+    super.repaint,
     required this.scene,
     required this.projectionMode,
     required this.orbitProjectionStyle,
-    required this.planCamera,
-    required this.camera,
+    RenderScenePlanCameraState? planCamera,
+    RenderSceneCameraState? camera,
     required this.selectedLevelId,
     this.padding = 48.0,
     this.units = const ProjectUnitSettings.defaults(),
-  });
+  })  : _planCamera = planCamera,
+        _camera = camera;
 
+  final RenderSceneViewportController? controller;
   final RenderScene scene;
   final RenderSceneProjectionMode projectionMode;
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
-  final RenderScenePlanCameraState planCamera;
-  final RenderSceneCameraState camera;
+  final RenderScenePlanCameraState? _planCamera;
+  final RenderSceneCameraState? _camera;
   final int? selectedLevelId;
   final double padding;
   final ProjectUnitSettings units;
+
+  RenderScenePlanCameraState get planCamera =>
+      controller?.planCamera ?? _planCamera!;
+  RenderSceneCameraState get camera => controller?.camera ?? _camera!;
 
   @override
   void paint(Canvas canvas, Size size) {

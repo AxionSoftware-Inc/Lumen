@@ -1,4 +1,6 @@
 import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../elements/application/parameters/room_element_parameters.dart';
 import '../domain/project_schedule_kind.dart';
 
 class ScheduleTableData {
@@ -110,25 +112,60 @@ ScheduleTableData resolveScheduleTableData(
       );
 
     case ProjectScheduleKind.rooms:
-      final rooms = scene.objects.where((o) => o.kindKey == 'room').toList();
-      final headers = <String>['Name', 'No.', 'Level', 'Area', 'Perimeter'];
+      var rooms = scene.objects.where((o) => o.kindKey == 'room').toList();
+      if (rooms.isEmpty) {
+        rooms = RenderSceneEditor.detectRooms(scene)
+            .objects
+            .where((o) => o.kindKey == 'room')
+            .toList();
+      }
+      final headers = <String>[
+        'No.',
+        'Xona nomi (Name)',
+        'Qavat (Level)',
+        'Maydoni (Area)',
+        'Perimetri (Perimeter)',
+        'Qoplamasi (Finish)'
+      ];
       final rows = <List<String>>[];
+      var totalArea = 0.0;
       for (var i = 0; i < rooms.length; i++) {
         final room = rooms[i];
-        final name = room.metadata['name']?.toString() ?? 'Room';
-        final roomNumber = room.metadata['number']?.toString() ?? '${i + 1}';
-        final area = double.tryParse('${room.metadata['area_sqm'] ?? ''}') ?? 0.0;
-        final perim = double.tryParse('${room.metadata['perimeter_m'] ?? ''}') ?? 0.0;
+        final params = RoomElementParameters.fromObject(room);
+        final name = params.name.isNotEmpty ? params.name : 'Xona ${i + 1}';
+        final roomNumber = params.number.isNotEmpty ? params.number : '${i + 1}';
+        final area = params.areaSquareMeters ?? 0.0;
+        final perim = params.perimeterMeters ?? 0.0;
+        totalArea += area;
+        final finish = room.metadata['floor_finish']?.toString() ??
+            room.metadata['finish']?.toString() ??
+            (name.toLowerCase().contains('hammom') ||
+                    name.toLowerCase().contains('bath') ||
+                    name.toLowerCase().contains('oshxona') ||
+                    name.toLowerCase().contains('kitchen')
+                ? 'Keramik plitka'
+                : 'Laminat / Parket');
         rows.add(<String>[
-          name,
           roomNumber,
-          scene.levelById(room.levelId)?.name ?? 'Level',
+          name,
+          scene.levelById(room.levelId)?.name ?? '1-qavat',
           '${area.toStringAsFixed(2)} m²',
           '${perim.toStringAsFixed(2)} m',
+          finish,
+        ]);
+      }
+      if (rows.isNotEmpty) {
+        rows.add(<String>[
+          '∑',
+          'JAMI MAYDON (TOTAL)',
+          '—',
+          '${totalArea.toStringAsFixed(2)} m²',
+          '—',
+          '—',
         ]);
       }
       return ScheduleTableData(
-        title: 'ROOM SCHEDULE (XONALAR EKSLIKATSIYASI)',
+        title: 'XONALAR EKSPLIKATSIYASI (ROOM SCHEDULE)',
         headers: headers,
         rows: rows,
       );

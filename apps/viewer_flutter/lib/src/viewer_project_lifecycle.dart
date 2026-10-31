@@ -190,6 +190,21 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     }
   }
 
+  void _onStyleControllerChanged() {
+    if (!_projectionMode.is3D) return;
+    if (_styleController.isEnabled) {
+      final targetStyle = switch (_styleController.options.mode) {
+        ArchitecturalRenderMode.clay => RenderSceneDisplayStyle.solid,
+        ArchitecturalRenderMode.shadedWithEdges =>
+          RenderSceneDisplayStyle.shaded,
+        ArchitecturalRenderMode.hiddenLine => RenderSceneDisplayStyle.wireframe,
+      };
+      if (_displayStyle != targetStyle) {
+        unawaited(_setDisplayStyle(targetStyle));
+      }
+    }
+  }
+
   void _onSelectionChangedForWorkspace() {
     if (!mounted) return;
     if (_selectionController.isEmpty) {
@@ -1294,9 +1309,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       orbitProjectionStyle: _orbitProjectionStyle,
     );
     final activeId = _activeViewTabId;
-    if (activeId != null && activeId.startsWith('camera-')) {
+    if (activeId != null) {
       final currentTab = _openedViewTabById(activeId);
-      if (currentTab != null) {
+      if (currentTab != null &&
+          currentTab.kind == OpenedViewKind.threeD &&
+          _projectionMode == RenderSceneProjectionMode.isometric) {
         final updatedTab = currentTab.copyWith(
           cameraState: _viewportController.camera,
           displayStyle: _displayStyle,
@@ -1326,7 +1343,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   }
 
   Future<void> _createCamera3dViewTab() async {
-    final cameraCount = _openedViewTabs.where((t) => t.isCameraView).length + 1;
+    final cameraCount = _viewWorkspace.cameraViews.length + 1;
     final currentCamera = _viewportController.camera;
     final tabId = 'camera-$cameraCount-${DateTime.now().millisecondsSinceEpoch}';
     final tab = OpenedViewTab(
@@ -1338,12 +1355,33 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       displayStyle: _displayStyle,
       cameraState: currentCamera,
     );
+    _viewWorkspace.registerCameraView(tab);
     await _openViewTab(tab);
     if (!mounted) return;
+    _updateViewportState(() {
+      _showSidePanel = true;
+      _sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Yangi "Kamera $cameraCount" 3D ko‘rinishi yaratildi!'),
         duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _deleteCameraView(String cameraId) async {
+    _viewWorkspace.removeCameraView(cameraId);
+    if (_activeViewTabId == cameraId) {
+      await _open3dViewTab();
+    }
+    _viewWorkspace.removeTab(cameraId);
+    if (!mounted) return;
+    _updateViewportState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Kamera o‘chirildi'),
+        duration: Duration(seconds: 2),
       ),
     );
   }

@@ -18,6 +18,7 @@ class ViewWorkspaceStore {
 
   final ActiveWorkspaceViewChanged? _onActiveViewChanged;
   final List<OpenedViewTab> _tabs;
+  final List<OpenedViewTab> _cameraViews = <OpenedViewTab>[];
   final Map<String, OpenedViewTab> _savedPresentations =
       <String, OpenedViewTab>{};
   final Map<String, RenderScene> _sheetScenes = <String, RenderScene>{};
@@ -48,6 +49,7 @@ class ViewWorkspaceStore {
     _tabs
       ..clear()
       ..add(initialView);
+    _cameraViews.clear();
     _savedPresentations.clear();
     _sheetSourceScene = null;
     _sheetScenes.clear();
@@ -111,6 +113,8 @@ class ViewWorkspaceStore {
   static String floorPlanId(int levelId) => 'floor-plan-$levelId';
 
   List<OpenedViewTab> get tabs => List<OpenedViewTab>.unmodifiable(_tabs);
+  List<OpenedViewTab> get cameraViews =>
+      List<OpenedViewTab>.unmodifiable(_cameraViews);
   String? get activeTabId => _activeTabId;
   Map<String, OpenedViewTab> get savedPresentations =>
       Map<String, OpenedViewTab>.unmodifiable(_savedPresentations);
@@ -123,6 +127,30 @@ class ViewWorkspaceStore {
       if (tab.id == id) return tab;
     }
     return null;
+  }
+
+  OpenedViewTab? cameraById(String id) {
+    for (final cam in _cameraViews) {
+      if (cam.id == id) return cam;
+    }
+    return null;
+  }
+
+  void registerCameraView(OpenedViewTab tab) {
+    if (!tab.isCameraView) return;
+    final index = _cameraViews.indexWhere((item) => item.id == tab.id);
+    if (index >= 0) {
+      _cameraViews[index] = tab;
+    } else {
+      _cameraViews.add(tab);
+    }
+  }
+
+  bool removeCameraView(String id) {
+    final index = _cameraViews.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+    _cameraViews.removeAt(index);
+    return true;
   }
 
   OpenedViewTab? get activeTab {
@@ -142,6 +170,9 @@ class ViewWorkspaceStore {
   bool addTab(OpenedViewTab tab) {
     if (tabById(tab.id) != null) return false;
     _tabs.add(tab);
+    if (tab.isCameraView) {
+      registerCameraView(tab);
+    }
     return true;
   }
 
@@ -149,6 +180,9 @@ class ViewWorkspaceStore {
     final index = _tabs.indexWhere((item) => item.id == tab.id);
     if (index < 0) return false;
     _tabs[index] = tab;
+    if (tab.isCameraView) {
+      registerCameraView(tab);
+    }
     return true;
   }
 
