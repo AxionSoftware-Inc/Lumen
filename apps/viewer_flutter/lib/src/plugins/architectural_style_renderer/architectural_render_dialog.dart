@@ -1,0 +1,619 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/application/render_scene/render_scene_models.dart';
+import '../../features/viewer/presentation/viewport/render_scene_viewport_types.dart';
+import 'architectural_drawing_renderer.dart';
+import 'architectural_render_mode.dart';
+import 'architectural_style_controller.dart';
+import 'render_image_export_service.dart';
+
+/// Interactive modal dialog displaying the high-quality architectural drawing render.
+///
+/// Provides live style adjustments (Chizma, Blueprint, Clay, Shaded), edge width,
+/// and instant saving to device storage as a high-resolution PNG.
+class ArchitecturalRenderDialog extends StatefulWidget {
+  const ArchitecturalRenderDialog({
+    super.key,
+    required this.scene,
+    required this.camera,
+    required this.controller,
+    this.projectName = 'BIM Loyiha',
+    this.cameraLabel = 'Kamera 1',
+    this.exportService = const RenderImageExportService(),
+    this.drawingRenderer = const ArchitecturalDrawingRenderer(),
+    this.orbitProjectionStyle = RenderSceneOrbitProjectionStyle.perspective,
+  });
+
+  final RenderScene scene;
+  final RenderSceneCameraState camera;
+  final ArchitecturalStyleController controller;
+  final String projectName;
+  final String cameraLabel;
+  final RenderImageExportService exportService;
+  final ArchitecturalDrawingRenderer drawingRenderer;
+  final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
+
+  static Future<void> show({
+    required BuildContext context,
+    required RenderScene scene,
+    required RenderSceneCameraState camera,
+    required ArchitecturalStyleController controller,
+    String projectName = 'BIM Loyiha',
+    String cameraLabel = 'Kamera 1',
+    RenderSceneOrbitProjectionStyle orbitProjectionStyle =
+        RenderSceneOrbitProjectionStyle.perspective,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 1040,
+          height: 720,
+          child: ArchitecturalRenderDialog(
+            scene: scene,
+            camera: camera,
+            controller: controller,
+            projectName: projectName,
+            cameraLabel: cameraLabel,
+            orbitProjectionStyle: orbitProjectionStyle,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  State<ArchitecturalRenderDialog> createState() =>
+      _ArchitecturalRenderDialogState();
+}
+
+enum _RenderPreset {
+  hiddenLine('Chizma (CAD)', Icons.draw_outlined),
+  blueprint('Moviy (Blueprint)', Icons.architecture_outlined),
+  clay('Gips (Clay)', Icons.view_in_ar_outlined),
+  shaded('Rangli Shaded', Icons.palette_outlined),
+  dark('Qora chizma', Icons.dark_mode_outlined);
+
+  const _RenderPreset(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
+  Uint8List? _renderedBytes;
+  bool _isRendering = false;
+  String? _errorMessage;
+  late ArchitecturalStyleOptions _options;
+  _RenderPreset _activePreset = _RenderPreset.hiddenLine;
+  bool _isSaving = false;
+  Timer? _debounceTimer;
+
+  // Render resolution (16:9 Full HD)
+  static const Size _renderSize = Size(1920, 1080);
+
+  @override
+  void initState() {
+    super.initState();
+    _options = widget.controller.options;
+
+    // Detect initial preset
+    if (_options.clayTone == ClayTone.blueprintCyan) {
+      _activePreset = _RenderPreset.blueprint;
+    } else if (_options.mode == ArchitecturalRenderMode.clay) {
+      if (_options.clayTone == ClayTone.graphite) {
+        _activePreset = _RenderPreset.dark;
+      } else {
+        _activePreset = _RenderPreset.clay;
+      }
+    } else if (_options.mode == ArchitecturalRenderMode.shadedWithEdges) {
+      _activePreset = _RenderPreset.shaded;
+    } else {
+      _activePreset = _RenderPreset.hiddenLine;
+    }
+
+    _renderCurrent();
+  }
+
+  @override
+  void dispose() {
+    _debounceTimer?.cancel();
+    super.dispose();
+  }
+
+  void _applyPreset(_RenderPreset preset) {
+    if (_activePreset == preset) return;
+    setState(() {
+      _activePreset = preset;
+      switch (preset) {
+        case _RenderPreset.hiddenLine:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.hiddenLine,
+            clayTone: ClayTone.warmPlaster,
+            paperColor: const Color(0xFFFAFAFA),
+            inkEdgeColor: const Color(0xFF0F172A),
+            showEdges: true,
+            edgeWidth: 1.25,
+            ambientOcclusionIntensity: 0.15,
+          );
+        case _RenderPreset.blueprint:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.hiddenLine,
+            clayTone: ClayTone.blueprintCyan,
+            paperColor: const Color(0xFF0C2146),
+            inkEdgeColor: const Color(0xFFE0F2FE),
+            showEdges: true,
+            edgeWidth: 1.35,
+            ambientOcclusionIntensity: 0.25,
+          );
+        case _RenderPreset.clay:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.clay,
+            clayTone: ClayTone.warmPlaster,
+            showEdges: true,
+            edgeWidth: 1.25,
+            ambientOcclusionIntensity: 0.40,
+          );
+        case _RenderPreset.shaded:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.shadedWithEdges,
+            showEdges: true,
+            edgeWidth: 1.15,
+            ambientOcclusionIntensity: 0.25,
+          );
+        case _RenderPreset.dark:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.clay,
+            clayTone: ClayTone.graphite,
+            showEdges: true,
+            edgeWidth: 1.30,
+            ambientOcclusionIntensity: 0.35,
+          );
+      }
+    });
+
+    widget.controller.updateOptions(_options);
+    _scheduleRender();
+  }
+
+  void _scheduleRender() {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 90), _renderCurrent);
+  }
+
+  Future<void> _renderCurrent() async {
+    if (!mounted) return;
+    setState(() {
+      _isRendering = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final bytes = await widget.drawingRenderer.renderToPngBytes(
+        scene: widget.scene,
+        camera: widget.camera,
+        options: _options,
+        targetSize: _renderSize,
+        orbitProjectionStyle: widget.orbitProjectionStyle,
+        projectName: widget.projectName,
+        cameraLabel: widget.cameraLabel,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _renderedBytes = bytes;
+        _isRendering = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.toString();
+        _isRendering = false;
+      });
+    }
+  }
+
+  Future<void> _saveRenderImage() async {
+    if (_renderedBytes == null || _isSaving) return;
+
+    setState(() => _isSaving = true);
+    try {
+      final timeStamp = DateTime.now().millisecondsSinceEpoch;
+      final cleanName = widget.cameraLabel.replaceAll(' ', '_').toLowerCase();
+      final suggestedName = 'render_${cleanName}_$timeStamp.png';
+
+      final savedPath = await widget.exportService.saveImageFile(
+        suggestedName: suggestedName,
+        bytes: _renderedBytes!,
+      );
+
+      if (!mounted) return;
+      if (savedPath != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF15803D),
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: Colors.white),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Render saqlandi: $suggestedName',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text('Saqlashda xatolik: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      backgroundColor: colorScheme.surface,
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.auto_awesome, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Arxitektura Chizma Renderi',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              '${widget.projectName} • ${widget.cameraLabel} • 1920×1080 (Full HD)',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Yopish va kameraga qaytish',
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+        elevation: 0,
+        scrolledUnderElevation: 1,
+      ),
+      body: Row(
+        children: [
+          // Left: Rendered Image Viewport
+          Expanded(
+            flex: 7,
+            child: Container(
+              color: colorScheme.surfaceContainerLowest,
+              child: Stack(
+                fit: StackFit.expand,
+                alignment: Alignment.center,
+                children: [
+                  if (_renderedBytes != null)
+                    InteractiveViewer(
+                      maxScale: 4.0,
+                      minScale: 0.5,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.memory(
+                              _renderedBytes!,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.medium,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_isRendering)
+                    Container(
+                      color: Colors.black.withValues(alpha: 0.15),
+                      child: Center(
+                        child: Card(
+                          elevation: 4,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2.2),
+                                ),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Text(
+                                    'Chizma renderi tayyorlanmoqda...',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: colorScheme.onSurface,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_errorMessage != null)
+                    Center(
+                      child: Card(
+                        color: colorScheme.errorContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'Renderlashda xatolik: $_errorMessage',
+                            style: TextStyle(color: colorScheme.onErrorContainer),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+          // Right: Render Settings & Quick Adjustments
+          Container(
+            width: 320,
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: colorScheme.outlineVariant),
+              ),
+              color: colorScheme.surface,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Render Uslubi',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _RenderPreset.values.map((preset) {
+                            final isSel = _activePreset == preset;
+                            return ChoiceChip(
+                              avatar: Icon(
+                                preset.icon,
+                                size: 16,
+                                color: isSel ? colorScheme.onPrimary : null,
+                              ),
+                              label: Text(
+                                preset.label,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: isSel,
+                              selectedColor: colorScheme.primary,
+                              labelStyle: TextStyle(
+                                color: isSel ? colorScheme.onPrimary : null,
+                                fontWeight:
+                                    isSel ? FontWeight.bold : FontWeight.normal,
+                              ),
+                              onSelected: (_) => _applyPreset(preset),
+                            );
+                          }).toList(),
+                        ),
+                        const Divider(height: 28),
+
+                        // Line Width Slider
+                        Text(
+                          'Chiziq qalinligi',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Slider(
+                                value: _options.edgeWidth,
+                                min: 0.6,
+                                max: 3.0,
+                                divisions: 12,
+                                label:
+                                    '${_options.edgeWidth.toStringAsFixed(1)}px',
+                                onChanged: (val) {
+                                  setState(() {
+                                    _options = _options.copyWith(edgeWidth: val);
+                                  });
+                                  widget.controller.updateOptions(_options);
+                                  _scheduleRender();
+                                },
+                              ),
+                            ),
+                            Text(
+                              '${_options.edgeWidth.toStringAsFixed(1)}px',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Shadows / Contrast Slider
+                        Text(
+                          'Burchak soyasi va kontrast',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Slider(
+                                value: _options.ambientOcclusionIntensity,
+                                min: 0.0,
+                                max: 0.7,
+                                divisions: 7,
+                                label:
+                                    '${(_options.ambientOcclusionIntensity * 100).round()}%',
+                                onChanged: (val) {
+                                  setState(() {
+                                    _options = _options.copyWith(
+                                        ambientOcclusionIntensity: val);
+                                  });
+                                  widget.controller.updateOptions(_options);
+                                  _scheduleRender();
+                                },
+                              ),
+                            ),
+                            Text(
+                              '${(_options.ambientOcclusionIntensity * 100).round()}%',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 28),
+
+                        // Camera advice card
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: colorScheme.outlineVariant
+                                  .withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.info_outline,
+                                  size: 18, color: colorScheme.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Kamerani o‘zgartirmoqchi bo‘lsangiz, oynani yopib viewportda orbit qiling va qayta Render tugmasini bosing.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 11.5,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Bottom Action buttons
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: FilledButton.icon(
+                          onPressed: _isSaving || _renderedBytes == null
+                              ? null
+                              : _saveRenderImage,
+                          icon: _isSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.file_download_outlined,
+                                  size: 20),
+                          label: Text(
+                            _isSaving ? 'Saqlanmoqda...' : 'Rasmni Saqlash (PNG)',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _isRendering ? null : _renderCurrent,
+                              icon: const Icon(Icons.refresh, size: 16),
+                              label: const Text('Qayta render'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context).pop(),
+                              icon: const Icon(Icons.videocam_outlined,
+                                  size: 16),
+                              label: const Text('Kameraga'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

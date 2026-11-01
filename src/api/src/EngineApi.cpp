@@ -380,6 +380,21 @@ Project make_residential_template(int building_count, int story_count) {
                 levels[0], {.x = 4.80, .y = 6.00}, 2.60, 1.80, 0.85
             );
             add_template_builtin_family(
+                document, "Living Room Coffee Table", "builtin-table-coffee-simple-v1",
+                "builtin-table-coffee-simple-v1-type", "Coffee Table 1000 × 500 × 420", "furniture",
+                levels[0], {.x = 4.80, .y = 4.70}, 1.00, 0.50, 0.42
+            );
+            add_template_builtin_family(
+                document, "Living Room Armchair", "builtin-chair-armchair-simple-v1",
+                "builtin-chair-armchair-simple-v1-type", "Armchair 850 × 800 × 800", "furniture",
+                levels[0], {.x = 6.40, .y = 6.00}, 0.85, 0.80, 0.80
+            );
+            add_template_builtin_family(
+                document, "Living Room Bookshelf", "builtin-bookshelf-open-simple-v1",
+                "builtin-bookshelf-open-simple-v1-type", "Bookshelf 900 × 320 × 1800", "casework",
+                levels[0], {.x = 3.20, .y = 7.40}, 0.90, 0.32, 1.80
+            );
+            add_template_builtin_family(
                 document, "Kitchen Base Cabinets", "builtin-kitchen-base-cabinet-v1",
                 "builtin-kitchen-base-cabinet-v1-type", "Base 2400 × 650 × 900", "casework",
                 levels[0], {.x = 10.20, .y = 0.50}, 2.40, 0.65, 0.90
@@ -409,6 +424,11 @@ Project make_residential_template(int building_count, int story_count) {
                 "builtin-storage-cabinet-v1-type", "Storage Cabinet 2560 × 750 × 2620", "casework",
                 levels[0], {.x = 1.40, .y = 3.00}, 2.56, 0.75, 2.62
             );
+            add_template_builtin_family(
+                document, "Study Home Office Desk", "builtin-table-desk-simple-v1",
+                "builtin-table-desk-simple-v1-type", "Desk 1200 × 600 × 750", "furniture",
+                levels[0], {.x = 1.40, .y = 4.50}, 1.20, 0.60, 0.75
+            );
 
             // Interior Furniture - Level 2 (if story_count >= 2)
             if (story_count >= 2) {
@@ -418,9 +438,19 @@ Project make_residential_template(int building_count, int story_count) {
                     levels[1], {.x = 9.50, .y = 2.00}, 1.80, 2.00, 1.05
                 );
                 add_template_builtin_family(
-                    document, "Master Suite Wardrobe", "builtin-storage-cabinet-v1",
-                    "builtin-storage-cabinet-v1-type", "Wardrobe Cabinet", "casework",
-                    levels[1], {.x = 11.20, .y = 2.00}, 2.56, 0.75, 2.62
+                    document, "Master Suite Nightstand Left", "builtin-nightstand-bedside-simple-v1",
+                    "builtin-nightstand-bedside-simple-v1-type", "Nightstand 450 × 400 × 500", "casework",
+                    levels[1], {.x = 8.30, .y = 2.00}, 0.45, 0.40, 0.50
+                );
+                add_template_builtin_family(
+                    document, "Master Suite Nightstand Right", "builtin-nightstand-bedside-simple-v1",
+                    "builtin-nightstand-bedside-simple-v1-type", "Nightstand 450 × 400 × 500", "casework",
+                    levels[1], {.x = 10.70, .y = 2.00}, 0.45, 0.40, 0.50
+                );
+                add_template_builtin_family(
+                    document, "Master Suite Wardrobe", "builtin-wardrobe-two-door-simple-v1",
+                    "builtin-wardrobe-two-door-simple-v1-type", "Wardrobe 1200 × 600 × 2100", "casework",
+                    levels[1], {.x = 11.20, .y = 3.60}, 1.20, 0.60, 2.10
                 );
                 add_template_builtin_family(
                     document, "Kids Bedroom 1 Single Bed", "builtin-bed-single-v1",
@@ -428,9 +458,39 @@ Project make_residential_template(int building_count, int story_count) {
                     levels[1], {.x = 1.40, .y = 6.50}, 1.00, 2.00, 0.95
                 );
                 add_template_builtin_family(
+                    document, "Kids Bedroom 1 Nightstand", "builtin-nightstand-bedside-simple-v1",
+                    "builtin-nightstand-bedside-simple-v1-type", "Nightstand 450 × 400 × 500", "casework",
+                    levels[1], {.x = 0.60, .y = 6.50}, 0.45, 0.40, 0.50
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 1 Study Desk", "builtin-table-desk-simple-v1",
+                    "builtin-table-desk-simple-v1-type", "Desk 1200 × 600 × 750", "furniture",
+                    levels[1], {.x = 1.40, .y = 4.80}, 1.20, 0.60, 0.75
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 1 Wardrobe", "builtin-wardrobe-two-door-simple-v1",
+                    "builtin-wardrobe-two-door-simple-v1-type", "Wardrobe 1000 × 600 × 2000", "casework",
+                    levels[1], {.x = 2.40, .y = 4.80}, 1.00, 0.60, 2.00
+                );
+                add_template_builtin_family(
                     document, "Kids Bedroom 2 Single Bed", "builtin-bed-single-v1",
                     "builtin-bed-single-v1-type", "Single Bed 1000 × 2000 × 950", "furniture",
                     levels[1], {.x = 4.80, .y = 6.50}, 1.00, 2.00, 0.95
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 2 Nightstand", "builtin-nightstand-bedside-simple-v1",
+                    "builtin-nightstand-bedside-simple-v1-type", "Nightstand 450 × 400 × 500", "casework",
+                    levels[1], {.x = 4.00, .y = 6.50}, 0.45, 0.40, 0.50
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 2 Study Desk", "builtin-table-desk-simple-v1",
+                    "builtin-table-desk-simple-v1-type", "Desk 1200 × 600 × 750", "furniture",
+                    levels[1], {.x = 4.80, .y = 4.80}, 1.20, 0.60, 0.75
+                );
+                add_template_builtin_family(
+                    document, "Kids Bedroom 2 Wardrobe", "builtin-wardrobe-two-door-simple-v1",
+                    "builtin-wardrobe-two-door-simple-v1-type", "Wardrobe 1000 × 600 × 2000", "casework",
+                    levels[1], {.x = 5.80, .y = 4.80}, 1.00, 0.60, 2.00
                 );
                 add_template_builtin_family(
                     document, "Family Bathroom Bathtub", "builtin-fixture-bathtub-v1",
@@ -457,9 +517,29 @@ Project make_residential_template(int building_count, int story_count) {
                     levels[2], {.x = 4.50, .y = 6.00}, 2.20, 0.90, 0.85
                 );
                 add_template_builtin_family(
-                    document, "Penthouse Executive Desk", "builtin-table-dining-v1",
-                    "builtin-table-dining-v1-type", "Executive Desk", "furniture",
-                    levels[2], {.x = 9.50, .y = 2.00}, 1.80, 0.90, 0.75
+                    document, "Penthouse Lounge Coffee Table", "builtin-table-coffee-simple-v1",
+                    "builtin-table-coffee-simple-v1-type", "Coffee Table 1000 × 500 × 420", "furniture",
+                    levels[2], {.x = 4.50, .y = 4.80}, 1.00, 0.50, 0.42
+                );
+                add_template_builtin_family(
+                    document, "Penthouse Two-Seat Sofa", "builtin-sofa-two-seat-simple-v1",
+                    "builtin-sofa-two-seat-simple-v1-type", "Two Seat 1500 × 800 × 800", "furniture",
+                    levels[2], {.x = 6.20, .y = 6.00}, 1.50, 0.80, 0.80
+                );
+                add_template_builtin_family(
+                    document, "Penthouse Armchair", "builtin-chair-armchair-simple-v1",
+                    "builtin-chair-armchair-simple-v1-type", "Armchair 850 × 800 × 800", "furniture",
+                    levels[2], {.x = 2.80, .y = 6.00}, 0.85, 0.80, 0.80
+                );
+                add_template_builtin_family(
+                    document, "Penthouse Executive Desk", "builtin-table-desk-simple-v1",
+                    "builtin-table-desk-simple-v1-type", "Desk 1400 × 700 × 750", "furniture",
+                    levels[2], {.x = 9.50, .y = 2.00}, 1.40, 0.70, 0.75
+                );
+                add_template_builtin_family(
+                    document, "Penthouse Open Bookshelf", "builtin-bookshelf-open-simple-v1",
+                    "builtin-bookshelf-open-simple-v1-type", "Bookshelf 900 × 320 × 1800", "casework",
+                    levels[2], {.x = 9.50, .y = 3.20}, 0.90, 0.32, 1.80
                 );
                 add_template_builtin_family(
                     document, "Penthouse Library Cabinet", "builtin-storage-cabinet-v1",
@@ -1260,6 +1340,21 @@ Project make_showcase_template(int template_kind) {
             levels[0], {.x = 2.50, .y = 5.00}, 2.60, 1.80, 0.85
         );
         add_template_builtin_family(
+            document, "Living Room Coffee Table", "builtin-table-coffee-simple-v1",
+            "builtin-table-coffee-simple-v1-type", "Coffee Table 1000 × 600 × 420", "furniture",
+            levels[0], {.x = 2.50, .y = 6.20}, 1.00, 0.60, 0.42
+        );
+        add_template_builtin_family(
+            document, "Living Room Armchair", "builtin-chair-armchair-simple-v1",
+            "builtin-chair-armchair-simple-v1-type", "Armchair 800 × 800 × 800", "furniture",
+            levels[0], {.x = 4.20, .y = 5.50}, 0.80, 0.80, 0.80
+        );
+        add_template_builtin_family(
+            document, "Living Room Open Bookshelf", "builtin-bookshelf-open-simple-v1",
+            "builtin-bookshelf-open-simple-v1-type", "Bookshelf 900 × 350 × 1800", "casework",
+            levels[0], {.x = 0.80, .y = 7.50}, 0.90, 0.35, 1.80
+        );
+        add_template_builtin_family(
             document, "Kitchen Base Cabinets", "builtin-kitchen-base-cabinet-v1",
             "builtin-kitchen-base-cabinet-v1-type", "Base 2400 × 650 × 900", "casework",
             levels[0], {.x = 12.80, .y = 5.00}, 2.40, 0.65, 0.90
@@ -1275,9 +1370,44 @@ Project make_showcase_template(int template_kind) {
             levels[1], {.x = 2.50, .y = 5.00}, 1.80, 2.00, 1.05
         );
         add_template_builtin_family(
+            document, "Master Suite Nightstand Left", "builtin-nightstand-bedside-simple-v1",
+            "builtin-nightstand-bedside-simple-v1-type", "Nightstand 500 × 450 × 500", "casework",
+            levels[1], {.x = 1.30, .y = 5.00}, 0.50, 0.45, 0.50
+        );
+        add_template_builtin_family(
+            document, "Master Suite Nightstand Right", "builtin-nightstand-bedside-simple-v1",
+            "builtin-nightstand-bedside-simple-v1-type", "Nightstand 500 × 450 × 500", "casework",
+            levels[1], {.x = 3.70, .y = 5.00}, 0.50, 0.45, 0.50
+        );
+        add_template_builtin_family(
+            document, "Master Suite Wardrobe", "builtin-wardrobe-two-door-simple-v1",
+            "builtin-wardrobe-two-door-simple-v1-type", "Wardrobe 1000 × 600 × 2000", "casework",
+            levels[1], {.x = 4.60, .y = 8.50}, 1.00, 0.60, 2.00
+        );
+        add_template_builtin_family(
+            document, "Master Suite Study Desk", "builtin-table-desk-simple-v1",
+            "builtin-table-desk-simple-v1-type", "Desk 1200 × 650 × 750", "furniture",
+            levels[1], {.x = 4.60, .y = 5.00}, 1.20, 0.65, 0.75
+        );
+        add_template_builtin_family(
+            document, "Master Suite Armchair", "builtin-chair-armchair-simple-v1",
+            "builtin-chair-armchair-simple-v1-type", "Armchair 800 × 800 × 800", "furniture",
+            levels[1], {.x = 4.60, .y = 6.20}, 0.80, 0.80, 0.80
+        );
+        add_template_builtin_family(
             document, "Luxury Bathroom Bathtub", "builtin-fixture-bathtub-v1",
             "builtin-fixture-bathtub-v1-type", "Standard Bathtub 1700 × 750 × 600", "genericModel",
             levels[1], {.x = 2.50, .y = 8.50}, 1.70, 0.75, 0.60
+        );
+        add_template_builtin_family(
+            document, "Luxury Bathroom Vanity", "builtin-fixture-vanity-v1",
+            "builtin-fixture-vanity-v1-type", "Single Vanity 900 × 550 × 850", "casework",
+            levels[1], {.x = 1.00, .y = 8.50}, 0.90, 0.55, 0.85
+        );
+        add_template_builtin_family(
+            document, "Luxury Bathroom Toilet", "builtin-fixture-toilet-v1",
+            "builtin-fixture-toilet-v1-type", "Floor Mounted Toilet", "genericModel",
+            levels[1], {.x = 1.00, .y = 7.20}, 0.40, 0.70, 0.45
         );
         add_template_builtin_family(
             document, "Penthouse Lounge Sofa", "builtin-sofa-three-seat-v1",
@@ -1285,9 +1415,34 @@ Project make_showcase_template(int template_kind) {
             levels[2], {.x = 2.50, .y = 5.00}, 2.20, 0.90, 0.85
         );
         add_template_builtin_family(
+            document, "Penthouse Coffee Table", "builtin-table-coffee-simple-v1",
+            "builtin-table-coffee-simple-v1-type", "Coffee Table 1000 × 600 × 420", "furniture",
+            levels[2], {.x = 2.50, .y = 6.20}, 1.00, 0.60, 0.42
+        );
+        add_template_builtin_family(
+            document, "Penthouse Two-Seat Sofa", "builtin-sofa-two-seat-simple-v1",
+            "builtin-sofa-two-seat-simple-v1-type", "Two Seat Sofa 1500 × 850 × 800", "furniture",
+            levels[2], {.x = 4.20, .y = 5.00}, 1.50, 0.85, 0.80
+        );
+        add_template_builtin_family(
+            document, "Penthouse Armchair", "builtin-chair-armchair-simple-v1",
+            "builtin-chair-armchair-simple-v1-type", "Armchair 800 × 800 × 800", "furniture",
+            levels[2], {.x = 0.80, .y = 5.00}, 0.80, 0.80, 0.80
+        );
+        add_template_builtin_family(
             document, "Penthouse Desk", "builtin-table-dining-v1",
             "builtin-table-dining-v1-type", "Executive Desk", "furniture",
             levels[2], {.x = 11.50, .y = 5.00}, 1.80, 0.90, 0.75
+        );
+        add_template_builtin_family(
+            document, "Penthouse Open Bookshelf", "builtin-bookshelf-open-simple-v1",
+            "builtin-bookshelf-open-simple-v1-type", "Bookshelf 900 × 350 × 1800", "casework",
+            levels[2], {.x = 11.50, .y = 7.00}, 0.90, 0.35, 1.80
+        );
+        add_template_builtin_family(
+            document, "Penthouse Storage Wardrobe", "builtin-wardrobe-two-door-simple-v1",
+            "builtin-wardrobe-two-door-simple-v1-type", "Wardrobe 1000 × 600 × 2000", "casework",
+            levels[2], {.x = 13.00, .y = 7.00}, 1.00, 0.60, 2.00
         );
         add_template_builtin_family(
             document, "Garden Bollard Light 1", "builtin-lighting-garden-bollard-v1",

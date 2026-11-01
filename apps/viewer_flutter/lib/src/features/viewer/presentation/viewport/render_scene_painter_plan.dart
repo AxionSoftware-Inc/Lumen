@@ -75,6 +75,8 @@ class _CachedOpeningPlanGeometry {
     this.sillInnerStart,
     this.sillInnerEnd,
     this.frameRectCorners = const <List<RenderScenePoint>>[],
+    this.windowCasementSashes = const <(RenderScenePoint, RenderScenePoint)>[],
+    this.windowCasementArcs = const <(RenderScenePoint, RenderScenePoint, RenderScenePoint)>[],
   });
 
   final List<RenderScenePoint> cutCorners;
@@ -92,6 +94,8 @@ class _CachedOpeningPlanGeometry {
   final RenderScenePoint? sillInnerStart;
   final RenderScenePoint? sillInnerEnd;
   final List<List<RenderScenePoint>> frameRectCorners;
+  final List<(RenderScenePoint, RenderScenePoint)> windowCasementSashes;
+  final List<(RenderScenePoint, RenderScenePoint, RenderScenePoint)> windowCasementArcs;
 }
 
 class _CachedStairFlightPlanGeometry {
@@ -1778,6 +1782,8 @@ mixin _FallbackScenePlanPainterMixin {
     RenderScenePoint? sillInnerStart;
     RenderScenePoint? sillInnerEnd;
     final frameRectCorners = <List<RenderScenePoint>>[];
+    final windowCasementSashes = <(RenderScenePoint, RenderScenePoint)>[];
+    final windowCasementArcs = <(RenderScenePoint, RenderScenePoint, RenderScenePoint)>[];
 
     if (isWindow) {
       // Professional Revit-standard architectural window representation in 2D plan:
@@ -1821,6 +1827,31 @@ mixin _FallbackScenePlanPainterMixin {
           center - normal.scale(halfThickness),
         ));
       }
+
+      // 4. Double outward-opening casement window sashes (Revit / architectural standard):
+      // Two sashes pivoting outward from left and right jambs, like double doors swinging outward.
+      final sashLength = halfWidth * 0.85;
+      const swingAngle = 0.65; // ~37 degrees outward
+      final cosA = math.cos(swingAngle);
+      final sinA = math.sin(swingAngle);
+
+      // Left sash swings outward from left jamb (first)
+      final leftHinge = first + axisUnit.scale(frameWidth);
+      final leftTipDir = axisUnit.scale(cosA) + normal.scale(sinA);
+      final leftTip = leftHinge + leftTipDir.scale(sashLength);
+      windowCasementSashes.add((leftHinge, leftTip));
+
+      // Right sash swings outward from right jamb (second)
+      final rightHinge = second - axisUnit.scale(frameWidth);
+      final rightTipDir = axisUnit.scale(-cosA) + normal.scale(sinA);
+      final rightTip = rightHinge + rightTipDir.scale(sashLength);
+      windowCasementSashes.add((rightHinge, rightTip));
+
+      // Swing arcs: (hinge, closedPoint, openTip)
+      final leftClosed = leftHinge + axisUnit.scale(sashLength);
+      final rightClosed = rightHinge - axisUnit.scale(sashLength);
+      windowCasementArcs.add((leftHinge, leftClosed, leftTip));
+      windowCasementArcs.add((rightHinge, rightClosed, rightTip));
     }
 
     final result = _CachedOpeningPlanGeometry(
@@ -1839,6 +1870,8 @@ mixin _FallbackScenePlanPainterMixin {
       sillInnerStart: sillInnerStart,
       sillInnerEnd: sillInnerEnd,
       frameRectCorners: frameRectCorners,
+      windowCasementSashes: windowCasementSashes,
+      windowCasementArcs: windowCasementArcs,
     );
     _openingPlanGeometryCache[opening] = result;
     return result;
@@ -1978,6 +2011,47 @@ mixin _FallbackScenePlanPainterMixin {
           final gStart = projection.project(line.$1).screen;
           final gEnd = projection.project(line.$2).screen;
           canvas.drawLine(gStart, gEnd, glassPaint);
+        }
+
+        // 4. Revit-style double casement sashes & swing arcs
+        final sashPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.3
+          ..strokeCap = StrokeCap.round
+          ..color = openingOutlineColor;
+        for (final sash in geom.windowCasementSashes) {
+          final sHinge = projection.project(sash.$1).screen;
+          final sTip = projection.project(sash.$2).screen;
+          canvas.drawLine(sHinge, sTip, sashPaint);
+        }
+
+        final arcPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 1.4 : 0.95
+          ..color = openingOutlineColor.withValues(alpha: 0.7);
+        for (final arc in geom.windowCasementArcs) {
+          final h = projection.project(arc.$1).screen;
+          final c = projection.project(arc.$2).screen;
+          final t = projection.project(arc.$3).screen;
+          final r = (c - h).distance;
+          if (r > 1.0) {
+            final aStart = math.atan2(c.dy - h.dy, c.dx - h.dx);
+            final aEnd = math.atan2(t.dy - h.dy, t.dx - h.dx);
+            var sweep = aEnd - aStart;
+            while (sweep > math.pi) {
+              sweep -= math.pi * 2;
+            }
+            while (sweep < -math.pi) {
+              sweep += math.pi * 2;
+            }
+            canvas.drawArc(
+              Rect.fromCircle(center: h, radius: r),
+              aStart,
+              sweep,
+              false,
+              arcPaint,
+            );
+          }
         }
         continue;
       }
@@ -2715,7 +2789,9 @@ mixin _FallbackScenePlanPainterMixin {
     final totalRise = double.tryParse(stair.metadata['total_rise_meters']?.toString() ?? '') ?? 3.0;
     final treadCountRaw = int.tryParse(stair.metadata['tread_count']?.toString() ?? '');
     final riserCountRaw = int.tryParse(stair.metadata['riser_count']?.toString() ?? '');
-    final treadCount = treadCountRaw ?? (riserCountRaw != null ? math.max(1, riserCountRaw - 1) : 12);
+    // Standard architectural tread depth is ~0.28m (280mm)
+    final calculatedTreads = (totalRun / 0.28).round().clamp(8, 24);
+    final treadCount = treadCountRaw ?? (riserCountRaw != null ? math.max(1, riserCountRaw - 1) : calculatedTreads);
 
     final rawPath = stair.metadata['path_points']?.toString();
     final pathPoints = <RenderScenePoint>[];

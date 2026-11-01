@@ -206,16 +206,32 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     unawaited(_createCamera3dViewTab());
   }
 
-  void _toggleRenderMode() {
-    final willEnable = !_styleController.isEnabled;
-    _styleController.setEnabled(willEnable);
-    if (willEnable && _projectionMode.is3D) {
-      unawaited(_setDisplayStyle(RenderSceneDisplayStyle.shaded));
+  Future<void> _openRenderDialog() async {
+    final scene = _scene;
+    if (scene == null) return;
+
+    if (_orbitProjectionStyle != RenderSceneOrbitProjectionStyle.perspective) {
+      _setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle.perspective);
     }
-    _updateViewportState(() {
-      _showSidePanel = true;
-      _sidePanelTab = WorkspaceSidePanelTab.inspector;
-    });
+
+    final activeTab = _viewWorkspace.activeTab;
+    final cameraLabel = (activeTab != null && activeTab.isCameraView)
+        ? activeTab.label
+        : '3D Kamera';
+
+    await ArchitecturalRenderDialog.show(
+      context: context,
+      scene: scene,
+      camera: _viewportController.camera,
+      controller: _styleController,
+      projectName: _currentProjectName,
+      cameraLabel: cameraLabel,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+    );
+  }
+
+  void _toggleRenderMode() {
+    unawaited(_openRenderDialog());
   }
 
   void _applyHumanEyeHeight() {
@@ -704,14 +720,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onOpenCamera: (cam) => unawaited(_openViewTab(cam)),
       onRenderCamera: (cam) async {
         await _openViewTab(cam);
-        if (!_styleController.isEnabled) {
-          _toggleRenderMode();
-        } else {
-          _updateViewportState(() {
-            _showSidePanel = true;
-            _sidePanelTab = WorkspaceSidePanelTab.inspector;
-          });
-        }
+        await _openRenderDialog();
       },
       onDeleteCamera: (cam) => unawaited(_deleteCameraView(cam.id)),
       viewPresentationById:
@@ -846,26 +855,15 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(width: 12),
-                      ListenableBuilder(
-                        listenable: _styleController,
-                        builder: (context, _) => FilledButton.tonalIcon(
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          onPressed: _toggleRenderMode,
-                          icon: Icon(
-                            _styleController.isEnabled
-                                ? Icons.auto_awesome
-                                : Icons.auto_awesome_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            _styleController.isEnabled
-                                ? 'Render (Faol)'
-                                : 'Render',
-                          ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 4),
                         ),
+                        onPressed: _openRenderDialog,
+                        icon: const Icon(Icons.auto_awesome, size: 16),
+                        label: const Text('Render'),
                       ),
                       const SizedBox(width: 8),
                       IconButton(
@@ -902,8 +900,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               hasSectionBox: _viewportController.hasSectionBox,
               onSectionBox: _showSectionBoxDialog,
               onCamera: _showCameraControls,
-              onRender: _toggleRenderMode,
-              isRenderActive: _styleController.isEnabled,
+              onRender: _openRenderDialog,
+              isRenderActive: (activeTab != null && activeTab.isCameraView),
             ),
           ),
         ),
@@ -1222,9 +1220,10 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                         ),
                       if (_interactionMode == RenderSceneInteractionMode.select) ...[
                         // Context-sensitive Inspector logic:
-                        // 1. If an object/level is selected, show pattern style and object PropertyEditor.
-                        // 2. If nothing is selected, show the active View / Camera parameters card,
-                        //    and if in 3D / Camera view, expose the ArchitecturalRenderInspectorCard!
+                        // 1. If an object is selected, show its surface color, hatch pattern and properties.
+                        // 2. If nothing is selected:
+                        //    - Show concise View properties card.
+                        //    - In 3D or Camera view (or when Render is active), show ArchitecturalRenderInspectorCard!
                         if (inspectorTarget.kind == InspectorTargetKind.object &&
                             inspectorTarget.object != null &&
                             inspectorTarget.object!.elementId != null)
@@ -1247,20 +1246,23 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             hasSectionBox: _viewportController.hasSectionBox,
                             onToggleSectionBox: _showSectionBoxDialog,
                             onFocusModel: _fitCamera,
-                            onToggleRender: _toggleRenderMode,
-                            isRenderActive: _styleController.isEnabled,
+                            onToggleRender: _openRenderDialog,
+                            onCreateCamera: _createCamera3dViewTab,
+                            isRenderActive: activeTab?.isCameraView ?? false,
                           ),
-                          if (_projectionMode.is3D)
+                          if (_projectionMode.is3D &&
+                              (activeTab?.isCameraView ?? false))
                             ArchitecturalRenderInspectorCard(
                               controller: _styleController,
                               is3D: _projectionMode.is3D,
                               activeViewLabel: activeTab?.label,
-                              isCameraView: activeTab?.isCameraView ?? false,
+                              isCameraView: true,
+                              onOpenRenderDialog: _openRenderDialog,
                               onCreateCameraView: _createCamera3dViewTab,
                               onReturnToStandard3D: _open3dViewTab,
                               onApplyHumanEyeHeight: _applyHumanEyeHeight,
                               onFocusModel: _fitCamera,
-                              onCaptureSnapshot: _captureRenderSnapshot,
+                              onCaptureSnapshot: _openRenderDialog,
                             ),
                         ],
                         PropertyEditor(

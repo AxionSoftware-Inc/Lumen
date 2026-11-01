@@ -3,14 +3,13 @@ import 'package:flutter/material.dart';
 import 'architectural_render_mode.dart';
 import 'architectural_style_controller.dart';
 
-/// Comprehensive inspector card for configuring camera perspectives,
-/// architectural render styles, edge outlining, and ambient shadows.
-///
-/// Designed to sit seamlessly inside the BIM Inspector side-panel.
+/// Clean, focused inspector card for configuring camera perspectives,
+/// architectural render styles, edge outlining, and triggering high-quality renders.
 class ArchitecturalRenderInspectorCard extends StatelessWidget {
   const ArchitecturalRenderInspectorCard({
     super.key,
     required this.controller,
+    this.onOpenRenderDialog,
     this.onApplyHumanEyeHeight,
     this.onFocusModel,
     this.onCaptureSnapshot,
@@ -22,6 +21,9 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
   });
 
   final ArchitecturalStyleController controller;
+
+  /// Callback to open the full-screen architectural render modal dialog.
+  final VoidCallback? onOpenRenderDialog;
 
   /// Callback to align the 3D camera to natural human eye level (~1.65m).
   final VoidCallback? onApplyHumanEyeHeight;
@@ -56,7 +58,6 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final options = controller.options;
-        final isEnabled = controller.isEnabled;
 
         return Card(
           margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
@@ -64,9 +65,7 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-              color: isEnabled
-                  ? colorScheme.primary.withValues(alpha: 0.35)
-                  : colorScheme.outlineVariant,
+              color: colorScheme.primary.withValues(alpha: 0.35),
             ),
           ),
           child: Padding(
@@ -75,31 +74,38 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Header with master switch
+                // Header with View Title & Status
                 Row(
                   children: [
-                    Icon(
-                      Icons.auto_awesome,
-                      size: 20,
-                      color: isEnabled
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.photo_camera_back_outlined,
+                        size: 20,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Arxitektura Renderi',
+                            isCameraView
+                                ? (activeViewLabel ?? 'Kamera')
+                                : 'Arxitektura Renderi',
                             style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                           Text(
-                            isEnabled
-                                ? options.mode.label
-                                : 'Stil o‘chiq (Standart ko‘rinish)',
+                            isCameraView
+                                ? 'Perspektiva ko‘rinishi'
+                                : 'Arxitektura chizma sozlamalari',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
@@ -107,257 +113,179 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Switch(
-                      value: isEnabled,
-                      onChanged: (val) => controller.setEnabled(val),
-                    ),
+                    if (isCameraView && onReturnToStandard3D != null)
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: 'Oddiy 3D ga qaytish',
+                        onPressed: onReturnToStandard3D,
+                      ),
                   ],
                 ),
 
-                if (isEnabled) ...[
-                  const Divider(height: 20),
-
-                  // Mode Selector Segmented Buttons
-                  Text(
-                    'Render uslubi:',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<ArchitecturalRenderMode>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: ArchitecturalRenderMode.clay,
-                          icon: Icon(Icons.architecture_outlined, size: 15),
-                          label: Text('Clay', style: TextStyle(fontSize: 11.5)),
-                        ),
-                        ButtonSegment(
-                          value: ArchitecturalRenderMode.hiddenLine,
-                          icon: Icon(Icons.draw_outlined, size: 15),
-                          label: Text('Chizma', style: TextStyle(fontSize: 11.5)),
-                        ),
-                        ButtonSegment(
-                          value: ArchitecturalRenderMode.shadedWithEdges,
-                          icon: Icon(Icons.palette_outlined, size: 15),
-                          label: Text('Shaded', style: TextStyle(fontSize: 11.5)),
-                        ),
-                      ],
-                      selected: {options.mode},
-                      onSelectionChanged: (newSelection) {
-                        controller.setMode(newSelection.first);
-                      },
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 4),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Clay Tone Palette (if Clay mode)
-                  if (options.mode == ArchitecturalRenderMode.clay) ...[
-                    Text(
-                      'Gips / Loy toni:',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: ClayTone.values.map((tone) {
-                          final isSel = options.clayTone == tone;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              label: Text(
-                                tone.label.split(' (').first,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              selected: isSel,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => controller.setClayTone(tone),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-
-                  // Edges & Outlines
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Qirralar (Feature Edges)',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Transform.scale(
-                        scale: 0.8,
-                        child: Switch(
-                          value: options.showEdges,
-                          onChanged: (v) => controller.setShowEdges(v),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (options.showEdges) ...[
-                    Row(
-                      children: [
-                        Text('Qalinlik:', style: theme.textTheme.bodySmall),
-                        Expanded(
-                          child: Slider(
-                            value: options.edgeWidth,
-                            min: 0.5,
-                            max: 3.0,
-                            divisions: 10,
-                            label: '${options.edgeWidth.toStringAsFixed(1)}px',
-                            onChanged: (val) => controller.setEdgeWidth(val),
-                          ),
-                        ),
-                        Text(
-                          '${options.edgeWidth.toStringAsFixed(1)}px',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-
-                  // Ambient Occlusion / Corner Depth
-                  Row(
-                    children: [
-                      Text('Burchak soyasi:', style: theme.textTheme.bodySmall),
-                      Expanded(
-                        child: Slider(
-                          value: options.ambientOcclusionIntensity,
-                          min: 0.0,
-                          max: 0.8,
-                          divisions: 8,
-                          label:
-                              '${(options.ambientOcclusionIntensity * 100).round()}%',
-                          onChanged: (v) =>
-                              controller.setAmbientOcclusionIntensity(v),
-                        ),
-                      ),
-                      Text(
-                        '${(options.ambientOcclusionIntensity * 100).round()}%',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-
-                // Camera & Snapshot section
                 const Divider(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Kamera va Kadr',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (isCameraView)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          activeViewLabel ?? 'Kamera View',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
 
-                // Camera status notice
-                if (isCameraView) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+                // Primary RENDER NOW button
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: FilledButton.icon(
+                    onPressed: onOpenRenderDialog ?? onCaptureSnapshot,
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.photo_camera,
-                            size: 16, color: colorScheme.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Siz ushbu kamera ichidasiz. Orbit yoki zoom qilsangiz kamera o‘rni avtomatik yangilanadi.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 11,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
+                    icon: const Icon(Icons.auto_awesome, size: 20),
+                    label: const Text(
+                      'RENDER QILISH',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.8,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                ],
+                ),
+                const SizedBox(height: 12),
 
+                // Style Selector Chips
+                Text(
+                  'Chizma uslubi:',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    if (onCreateCameraView != null && is3D)
-                      FilledButton.tonalIcon(
-                        onPressed: onCreateCameraView,
-                        icon: const Icon(Icons.add_a_photo_outlined, size: 16),
-                        label: const Text('+ Kamera 3D View',
-                            style: TextStyle(fontSize: 11.5)),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                        ),
+                    _styleChip(
+                      label: 'Chizma',
+                      icon: Icons.draw_outlined,
+                      selected: options.mode ==
+                              ArchitecturalRenderMode.hiddenLine &&
+                          options.clayTone != ClayTone.blueprintCyan,
+                      onSelected: () {
+                        controller.setMode(ArchitecturalRenderMode.hiddenLine);
+                      },
+                      colorScheme: colorScheme,
+                    ),
+                    _styleChip(
+                      label: 'Clay',
+                      icon: Icons.view_in_ar_outlined,
+                      selected: options.mode == ArchitecturalRenderMode.clay &&
+                          options.clayTone != ClayTone.blueprintCyan,
+                      onSelected: () {
+                        controller.setMode(ArchitecturalRenderMode.clay);
+                      },
+                      colorScheme: colorScheme,
+                    ),
+                    _styleChip(
+                      label: 'Shaded',
+                      icon: Icons.palette_outlined,
+                      selected: options.mode ==
+                          ArchitecturalRenderMode.shadedWithEdges,
+                      onSelected: () {
+                        controller.setMode(
+                            ArchitecturalRenderMode.shadedWithEdges);
+                      },
+                      colorScheme: colorScheme,
+                    ),
+                    _styleChip(
+                      label: 'Blueprint',
+                      icon: Icons.architecture_outlined,
+                      selected: options.clayTone == ClayTone.blueprintCyan,
+                      onSelected: () {
+                        controller.updateOptions(
+                          options.copyWith(
+                            mode: ArchitecturalRenderMode.hiddenLine,
+                            clayTone: ClayTone.blueprintCyan,
+                            paperColor: const Color(0xFF0C2146),
+                            inkEdgeColor: const Color(0xFFE0F2FE),
+                            showEdges: true,
+                          ),
+                        );
+                      },
+                      colorScheme: colorScheme,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Edge Width slider
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Chiziq qalinligi:',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        )),
+                    Text(
+                      '${options.edgeWidth.toStringAsFixed(1)}px',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
                       ),
-                    if (isCameraView && onReturnToStandard3D != null)
-                      ActionChip(
-                        avatar: const Icon(Icons.view_in_ar, size: 16),
-                        label: const Text('Asosiy 3D ga qaytish',
-                            style: TextStyle(fontSize: 11.5)),
-                        tooltip: 'Standart erkin 3D ko‘rinishiga o‘tish',
-                        onPressed: onReturnToStandard3D,
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: options.edgeWidth,
+                  min: 0.6,
+                  max: 3.0,
+                  divisions: 12,
+                  onChanged: (val) => controller.setEdgeWidth(val),
+                ),
+
+                // Corner Shadow slider
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Burchak soyasi:',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        )),
+                    Text(
+                      '${(options.ambientOcclusionIntensity * 100).round()}%',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
                       ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: options.ambientOcclusionIntensity,
+                  min: 0.0,
+                  max: 0.7,
+                  divisions: 7,
+                  onChanged: (val) =>
+                      controller.setAmbientOcclusionIntensity(val),
+                ),
+
+                const Divider(height: 16),
+
+                // Camera Position adjustments
+                Text(
+                  'Kamera holati:',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
                     if (onApplyHumanEyeHeight != null && is3D)
                       ActionChip(
                         avatar: const Icon(Icons.accessibility_new, size: 16),
                         label: const Text('Inson ko‘zi (1.65m)',
                             style: TextStyle(fontSize: 11.5)),
-                        tooltip:
-                            'Kamerani inson balandligiga to‘g‘rilash (Perspektiva)',
+                        tooltip: 'Kamerani 1.65m inson balandligiga tekislash',
                         onPressed: onApplyHumanEyeHeight,
                       ),
                     if (onFocusModel != null)
@@ -371,11 +299,19 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
                       ),
                     if (onCaptureSnapshot != null)
                       ActionChip(
-                        avatar: const Icon(Icons.save_alt_outlined, size: 16),
+                        avatar: const Icon(Icons.photo_camera_outlined, size: 16),
                         label: const Text('Snapshot saqlash',
                             style: TextStyle(fontSize: 11.5)),
-                        tooltip: 'Joriy kadrni rasm qilib saqlash',
+                        tooltip: 'Kadrni rasm qilib saqlash',
                         onPressed: onCaptureSnapshot,
+                      ),
+                    if (isCameraView && onReturnToStandard3D != null)
+                      ActionChip(
+                        avatar: const Icon(Icons.view_in_ar, size: 16),
+                        label: const Text('Asosiy 3D',
+                            style: TextStyle(fontSize: 11.5)),
+                        tooltip: 'Oddiy 3D ko‘rinishga qaytish',
+                        onPressed: onReturnToStandard3D,
                       ),
                   ],
                 ),
@@ -384,6 +320,31 @@ class ArchitecturalRenderInspectorCard extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _styleChip({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onSelected,
+    required ColorScheme colorScheme,
+  }) {
+    return ChoiceChip(
+      avatar: Icon(
+        icon,
+        size: 15,
+        color: selected ? colorScheme.onPrimary : null,
+      ),
+      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      selected: selected,
+      selectedColor: colorScheme.primary,
+      labelStyle: TextStyle(
+        color: selected ? colorScheme.onPrimary : null,
+        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+      ),
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => onSelected(),
     );
   }
 }

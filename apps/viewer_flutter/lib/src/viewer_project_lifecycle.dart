@@ -1324,6 +1324,18 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     }
   }
 
+  void _onCameraChangedForActiveTab() {
+    final activeId = _activeViewTabId;
+    if (activeId == null) return;
+    final currentTab = _openedViewTabById(activeId);
+    if (currentTab != null && currentTab.isCameraView) {
+      final updatedTab = currentTab.copyWith(
+        cameraState: _viewportController.camera,
+      );
+      _viewWorkspace.replaceTab(updatedTab);
+    }
+  }
+
   Future<void> _restoreViewPresentation(OpenedViewTab tab) async {
     _updateViewportState(() {
       _displayStyle = tab.displayStyle;
@@ -1360,12 +1372,14 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     if (!mounted) return;
     _updateViewportState(() {
       _showSidePanel = true;
-      _sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
+      _sidePanelTab = WorkspaceSidePanelTab.inspector;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Yangi "Kamera $cameraCount" 3D ko‘rinishi yaratildi!'),
-        duration: const Duration(seconds: 2),
+        content: Text(
+          '"Kamera $cameraCount" yaratildi. Viewportda kadrni moslang va Render tugmasini bosing.',
+        ),
+        duration: const Duration(seconds: 3),
       ),
     );
   }

@@ -2155,11 +2155,9 @@ internal class RenderSceneFilamentHostView(
     selectedElementId = toLong(elementId)
     selectedElementIds = selectedElementId?.let { setOf(it) } ?: emptySet()
     selectionOverlay.setSelection(selectedElementIds, selectedElementId)
-    if (projectionMode == "isometric" &&
-      (previousIds != selectedElementIds || previousActive != selectedElementId)
-    ) {
-      updateOrbitTargetForSelection(selectedElementIds)
-    }
+    // In Revit and professional CAD viewers, selecting an element does NOT
+    // teleport or jump the camera eye/target. The camera view stays completely
+    // stationary.
     refreshSelectionTintState()
     updateStatus()
     invalidate()
@@ -2175,11 +2173,9 @@ internal class RenderSceneFilamentHostView(
     selectedElementIds = ids
     selectedElementId = toLong(selection?.get("activeId"))?.takeIf { ids.contains(it) }
     selectionOverlay.setSelection(selectedElementIds, selectedElementId)
-    if (projectionMode == "isometric" &&
-      (previousIds != selectedElementIds || previousActive != selectedElementId)
-    ) {
-      updateOrbitTargetForSelection(selectedElementIds)
-    }
+    // In Revit and professional CAD viewers, selecting an element does NOT
+    // teleport or jump the camera eye/target. The camera view stays completely
+    // stationary.
     refreshSelectionTintState()
     updateStatus()
     invalidate()

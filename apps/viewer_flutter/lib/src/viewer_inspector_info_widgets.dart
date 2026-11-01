@@ -245,6 +245,7 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
     this.onToggleSectionBox,
     this.onFocusModel,
     this.onToggleRender,
+    this.onCreateCamera,
     this.isRenderActive = false,
   });
 
@@ -255,6 +256,7 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
   final VoidCallback? onToggleSectionBox;
   final VoidCallback? onFocusModel;
   final VoidCallback? onToggleRender;
+  final VoidCallback? onCreateCamera;
   final bool isRenderActive;
 
   @override
@@ -310,6 +312,18 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: <Widget>[
+              if (onCreateCamera != null && !isCamera)
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  ),
+                  onPressed: onCreateCamera,
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 16),
+                  label: const Text('+ Kamera qo‘yish',
+                      style: TextStyle(fontSize: 11.5)),
+                ),
               if (onToggleSectionBox != null)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(

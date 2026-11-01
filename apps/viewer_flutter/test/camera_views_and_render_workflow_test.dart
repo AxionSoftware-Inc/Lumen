@@ -6,6 +6,11 @@ import 'package:viewer_flutter/src/features/projects/presentation/browser/projec
 import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
+import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_drawing_renderer.dart';
+import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_dialog.dart';
+import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_inspector_card.dart';
+import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_mode.dart';
+import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_style_controller.dart';
 
 RenderScene _sceneWithLevel() => const RenderScene(
       sceneVersion: 1,
@@ -155,6 +160,99 @@ void main() {
       await tester.tap(addTile);
       await tester.pumpAndSettle();
       expect(createdCamera, isTrue);
+    });
+
+    test('ArchitecturalDrawingRenderer produces valid PNG image bytes', () async {
+      const renderer = ArchitecturalDrawingRenderer();
+      final scene = _sceneWithLevel();
+      const camera = RenderSceneCameraState(
+        yawRadians: 0.5,
+        pitchRadians: 0.3,
+        distance: 15.0,
+        zoomScale: 1.0,
+        center: RenderScenePoint(x: 5, y: 5, z: 1.5),
+      );
+
+      final bytes = await renderer.renderToPngBytes(
+        scene: scene,
+        camera: camera,
+        options: ArchitecturalStyleOptions.hiddenLinePreset,
+        targetSize: const Size(640, 360),
+      );
+
+      expect(bytes, isNotEmpty);
+      // PNG header signature: 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A
+      expect(bytes.sublist(0, 8), equals(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+    });
+
+    testWidgets('ArchitecturalRenderInspectorCard displays RENDER QILISH button and triggers callback', (tester) async {
+      final controller = ArchitecturalStyleController();
+      var renderTriggered = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ArchitecturalRenderInspectorCard(
+              controller: controller,
+              isCameraView: true,
+              activeViewLabel: 'Kamera 1',
+              onOpenRenderDialog: () => renderTriggered = true,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Kamera 1'), findsOneWidget);
+      expect(find.text('RENDER QILISH'), findsOneWidget);
+      expect(find.text('Chizma'), findsOneWidget);
+      expect(find.text('Blueprint'), findsOneWidget);
+
+      await tester.tap(find.text('RENDER QILISH'));
+      await tester.pumpAndSettle();
+      expect(renderTriggered, isTrue);
+    });
+
+    testWidgets('ArchitecturalRenderDialog displays preview, preset buttons and save button', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final controller = ArchitecturalStyleController();
+      final scene = _sceneWithLevel();
+      const camera = RenderSceneCameraState(
+        yawRadians: 0.5,
+        pitchRadians: 0.3,
+        distance: 15.0,
+        zoomScale: 1.0,
+        center: RenderScenePoint(x: 5, y: 5, z: 1.5),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 1200,
+              height: 760,
+              child: ArchitecturalRenderDialog(
+                scene: scene,
+                camera: camera,
+                controller: controller,
+                cameraLabel: 'Kamera 1',
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Arxitektura Chizma Renderi'), findsOneWidget);
+      expect(find.text('Chizma (CAD)'), findsOneWidget);
+      expect(find.text('Moviy (Blueprint)'), findsOneWidget);
+      expect(find.text('Gips (Clay)'), findsOneWidget);
+      expect(find.text('Rasmni Saqlash (PNG)'), findsOneWidget);
     });
   });
 }

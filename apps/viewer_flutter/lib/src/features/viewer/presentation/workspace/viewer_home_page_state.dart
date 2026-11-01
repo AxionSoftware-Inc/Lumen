@@ -352,6 +352,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _sheetWorkspace = SheetWorkspaceController();
     _sheetWorkspace.addListener(_onSheetWorkspaceChanged);
     _viewportController.addListener(_onViewportChanged);
+    _viewportController.cameraChanges.addListener(_onCameraChangedForActiveTab);
     _styleController.addListener(_onStyleControllerChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -389,6 +390,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _sheetWorkspace.removeListener(_onSheetWorkspaceChanged);
     _sheetWorkspace.dispose();
     _viewportController.removeListener(_onViewportChanged);
+    _viewportController.cameraChanges.removeListener(_onCameraChangedForActiveTab);
     _selectionController.removeListener(_onSelectionChangedForWorkspace);
     _viewportController.dispose();
     _wallTool.dispose();

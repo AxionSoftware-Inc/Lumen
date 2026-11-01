@@ -14,9 +14,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
-  private data class PendingTextExport(
+  private data class PendingExport(
     val result: MethodChannel.Result,
-    val contents: String,
+    val textContents: String? = null,
+    val binaryContents: ByteArray? = null,
   )
 
   companion object {
@@ -26,7 +27,7 @@ class MainActivity : FlutterActivity() {
   @Volatile
   private var nativeEngineError: String? = null
   private val nativeEngineReady = CountDownLatch(1)
-  private var pendingTextExport: PendingTextExport? = null
+  private var pendingExport: PendingExport? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // A BIM session is an active authoring session. Keep the tablet awake
@@ -102,6 +103,7 @@ class MainActivity : FlutterActivity() {
       .setMethodCallHandler { call, result ->
         when (call.method) {
           "saveTextFile" -> beginTextFileExport(call.arguments, result)
+          "saveBinaryFile" -> beginBinaryFileExport(call.arguments, result)
           else -> result.notImplemented()
         }
       }
@@ -132,7 +134,7 @@ class MainActivity : FlutterActivity() {
   }
 
   private fun beginTextFileExport(arguments: Any?, result: MethodChannel.Result) {
-    if (pendingTextExport != null) {
+    if (pendingExport != null) {
       result.error("export_busy", "Another file export is already in progress", null)
       return
     }
@@ -145,7 +147,7 @@ class MainActivity : FlutterActivity() {
       return
     }
 
-    pendingTextExport = PendingTextExport(result, contents)
+    pendingExport = PendingExport(result, textContents = contents)
     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
       addCategory(Intent.CATEGORY_OPENABLE)
       type = mimeType
@@ -154,15 +156,43 @@ class MainActivity : FlutterActivity() {
     try {
       startActivityForResult(intent, FILE_EXPORT_REQUEST_CODE)
     } catch (error: Exception) {
-      pendingTextExport = null
+      pendingExport = null
+      result.error("export_unavailable", error.message, null)
+    }
+  }
+
+  private fun beginBinaryFileExport(arguments: Any?, result: MethodChannel.Result) {
+    if (pendingExport != null) {
+      result.error("export_busy", "Another file export is already in progress", null)
+      return
+    }
+    val values = arguments as? Map<*, *>
+    val fileName = values?.get("fileName") as? String
+    val mimeType = values?.get("mimeType") as? String ?: "image/png"
+    val bytes = values?.get("bytes") as? ByteArray
+    if (fileName.isNullOrBlank() || bytes == null) {
+      result.error("invalid_export", "A file name and binary bytes are required", null)
+      return
+    }
+
+    pendingExport = PendingExport(result, binaryContents = bytes)
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = mimeType
+      putExtra(Intent.EXTRA_TITLE, fileName)
+    }
+    try {
+      startActivityForResult(intent, FILE_EXPORT_REQUEST_CODE)
+    } catch (error: Exception) {
+      pendingExport = null
       result.error("export_unavailable", error.message, null)
     }
   }
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     if (requestCode == FILE_EXPORT_REQUEST_CODE) {
-      val pending = pendingTextExport
-      pendingTextExport = null
+      val pending = pendingExport
+      pendingExport = null
       if (pending != null) {
         if (resultCode != Activity.RESULT_OK || data?.data == null) {
           pending.result.success(null)
@@ -170,8 +200,12 @@ class MainActivity : FlutterActivity() {
           try {
             val uri = data.data!!
             contentResolver.openOutputStream(uri)?.use { output ->
-              OutputStreamWriter(output, Charsets.UTF_8).use { writer ->
-                writer.write(pending.contents)
+              if (pending.binaryContents != null) {
+                output.write(pending.binaryContents)
+              } else if (pending.textContents != null) {
+                OutputStreamWriter(output, Charsets.UTF_8).use { writer ->
+                  writer.write(pending.textContents)
+                }
               }
             } ?: throw IllegalStateException("Could not open the selected file")
             pending.result.success(uri.toString())

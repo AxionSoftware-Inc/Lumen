@@ -58,12 +58,31 @@ abstract final class FamilyPlanSymbolGenerator {
         paths.add('M 0 ${_number(-halfDepth + insetY)} '
             'L 0 ${_number(halfDepth - insetY)}');
       case FamilyCategory.stair:
-        const treadCount = 6;
-        for (var index = 1; index < treadCount; index++) {
-          final y = -halfDepth + depth * index / treadCount;
+        // Realistic architectural top-down stair view:
+        // Stringer side lines, realistic tread nosing steps (approx 280mm run),
+        // central walkline arrow pointing UP, and break line.
+        final calculatedTreads = (depth / 0.28).round().clamp(10, 18);
+        for (var index = 1; index < calculatedTreads; index++) {
+          final y = -halfDepth + depth * index / calculatedTreads;
           paths.add('M ${_number(-halfWidth)} ${_number(y)} '
               'L ${_number(halfWidth)} ${_number(y)}');
         }
+        // Central walkline with start circle at bottom and arrowhead at top
+        final walkBottom = -halfDepth + (depth / calculatedTreads) * 0.5;
+        final walkTop = halfDepth - (depth / calculatedTreads) * 0.5;
+        paths.add('M 0 ${_number(walkBottom)} L 0 ${_number(walkTop)}');
+        // Arrowhead at top pointing UP (+Y in symbol coordinates)
+        final arrowSize = math.min(width * 0.15, 0.18);
+        paths.add('M ${_number(-arrowSize * 0.6)} ${_number(walkTop - arrowSize)} '
+            'L 0 ${_number(walkTop)} '
+            'L ${_number(arrowSize * 0.6)} ${_number(walkTop - arrowSize)}');
+        // Cut break line around middle of flight
+        final midY = -halfDepth + depth * 0.55;
+        final breakOffset = depth * 0.04;
+        paths.add('M ${_number(-halfWidth)} ${_number(midY - breakOffset)} '
+            'L ${_number(-width * 0.1)} ${_number(midY - breakOffset)} '
+            'L ${_number(width * 0.1)} ${_number(midY + breakOffset)} '
+            'L ${_number(halfWidth)} ${_number(midY + breakOffset)}');
       case FamilyCategory.door:
       case FamilyCategory.window:
       case FamilyCategory.wallSweep:

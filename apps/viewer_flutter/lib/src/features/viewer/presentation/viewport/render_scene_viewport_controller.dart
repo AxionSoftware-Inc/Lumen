@@ -1108,16 +1108,6 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       'ids': normalized.toList(),
       'activeId': resolvedActive,
     });
-    if (_projectionMode == RenderSceneProjectionMode.isometric) {
-      // Selection can originate from the Inspector or Project Browser, where
-      // no native pointer-down made the Android camera authoritative. Send the
-      // new pivot explicitly so both native and fallback cameras orbit the
-      // same selected object.
-      await _invokeLatest(
-        'setCamera',
-        _nativeCameraPayload(forceOrbitCamera: true),
-      );
-    }
     setSelectionRectangle(null);
   }
 
