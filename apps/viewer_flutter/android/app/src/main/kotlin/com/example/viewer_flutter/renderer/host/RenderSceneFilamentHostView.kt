@@ -5261,8 +5261,10 @@ internal class RenderSceneFilamentHostView(
 
   private fun isFamilyPlanObject(objectData: SceneObject): Boolean =
     projectionMode == "topDown" &&
-      normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "equipment", "generic") &&
-      !objectData.metadata["family_asset_id"].isNullOrBlank()
+      (normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "casework", "equipment", "generic") ||
+        !objectData.metadata["family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["property.family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["family_plan_svg"].isNullOrBlank())
 
   private fun isFamilyPlanObject(elementId: Long?): Boolean =
     elementId != null && currentScene?.objects?.any { objectData ->
@@ -6521,7 +6523,9 @@ internal class RenderSceneFilamentHostView(
           if (sectionHandle != null) {
             moveSectionHandle(sectionHandle, selectionOverlay.sectionAxisDelta(sectionHandle, dx, dy))
           } else if (isPlanarProjection()) {
-            panPlanarCamera(dx, dy)
+            if (movePreviewElementId == null) {
+              panPlanarCamera(dx, dy)
+            }
           } else {
             orbitYawRadians += dx * 0.01
             orbitPitchRadians = (orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
@@ -6653,9 +6657,15 @@ internal class RenderSceneFilamentHostView(
 
   private fun pickVisibleObject(x: Float, y: Float) {
     val view = filamentView
+    if (view == null || projectionMode == "topDown") {
+      val overlayHit = selectionOverlay.pickElementAt(x, y, visibleKinds)
+      if (overlayHit != null) {
+        onObjectTapped(overlayHit)
+        return
+      }
+    }
     if (view == null) {
-      val result = selectionOverlay.pickElementAt(x, y, visibleKinds)
-      onObjectTapped(result)
+      onObjectTapped(null)
       return
     }
     // The ray is evaluated against Filament's live view/projection matrices,
@@ -7675,11 +7685,26 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       }
   }
 
+  private fun selectionTierForKind(kind: String, metadata: Map<String, String>): Int {
+    val norm = kind.trim().lowercase()
+    if (norm == "door" || norm == "window" || norm == "opening") return 0
+    if (norm in setOf("proxy", "column", "furniture", "fixture", "casework", "equipment", "generic", "stair") ||
+      !metadata["family_asset_id"].isNullOrBlank() ||
+      !metadata["property.family_asset_id"].isNullOrBlank() ||
+      !metadata["family_plan_svg"].isNullOrBlank()
+    ) return 1
+    if (norm == "wall") return 2
+    if (norm in setOf("floor", "ceiling", "roof")) return 3
+    if (norm == "room") return 4
+    return 5
+  }
+
   /// Native navigation changes the Filament camera without a Flutter frame.
   /// Pick in this same projection space so a single tap always targets the
   /// visible object rather than a stale fallback-camera approximation.
   fun pickElementAt(x: Float, y: Float, visibleKinds: Set<String>): Long? {
     var bestId: Long? = null
+    var bestTier = Int.MAX_VALUE
     var bestScore = Double.POSITIVE_INFINITY
     val point = PointF(x, y)
     val tolerance = resources.displayMetrics.density * 12f
@@ -7687,34 +7712,47 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
       if (!projectedBoundsContains(objectData.bounds, x, y, tolerance)) continue
+      val tier = selectionTierForKind(objectData.kind, objectData.metadata)
+      val isFamily = tier <= 1
       val projected = objectData.points.map(::project)
       val validPoints = projected.filterNotNull()
-      if (validPoints.isEmpty()) continue
+      if (validPoints.isEmpty()) {
+        if (topDown && isFamily) {
+          val area = ((objectData.bounds.max.x - objectData.bounds.min.x) *
+            (objectData.bounds.max.z - objectData.bounds.min.z)).coerceAtLeast(0.01)
+          val score = area * 0.00001
+          if (tier < bestTier || (tier == bestTier && score < bestScore)) {
+            bestTier = tier
+            bestScore = score
+            bestId = id
+          }
+        }
+        continue
+      }
       val left = validPoints.minOf { it.x } - tolerance
       val top = validPoints.minOf { it.y } - tolerance
       val right = validPoints.maxOf { it.x } + tolerance
       val bottom = validPoints.maxOf { it.y } + tolerance
       if (point.x !in left..right || point.y !in top..bottom) continue
       var triangleHit = false
-      for (triangle in objectData.triangles) {
-        val a = projected.getOrNull(triangle[0]) ?: continue
-        val b = projected.getOrNull(triangle[1]) ?: continue
-        val c = projected.getOrNull(triangle[2]) ?: continue
-        if (pointInTriangle(point, a, b, c)) {
-          triangleHit = true
-          break
+      if (topDown && isFamily) {
+        triangleHit = true
+      } else {
+        for (triangle in objectData.triangles) {
+          val a = projected.getOrNull(triangle[0]) ?: continue
+          val b = projected.getOrNull(triangle[1]) ?: continue
+          val c = projected.getOrNull(triangle[2]) ?: continue
+          if (pointInTriangle(point, a, b, c)) {
+            triangleHit = true
+            break
+          }
         }
       }
-      // A projected AABB is only a broad-phase accelerator. It is not a
-      // selectable surface: accepting it after the triangle test turns empty
-      // space near a wall into a wall tap, especially on a tablet where the
-      // old 12dp padding is visually large. The live-camera ray is the primary
-      // authority; this overlay fallback may only recover an actual projected
-      // triangle hit.
       if (!triangleHit) continue
       val area = (right - left) * (bottom - top)
-      val score = area.toDouble() * 0.001
-      if (score < bestScore) {
+      val score = if (isFamily) area.toDouble() * 0.00001 else area.toDouble() * 0.001
+      if (tier < bestTier || (tier == bestTier && score < bestScore)) {
+        bestTier = tier
         bestScore = score
         bestId = id
       }
@@ -7739,7 +7777,8 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     for (px in xs) {
       for (py in ys) {
         for (pz in zs) {
-          val projected = project(ScenePoint(px, py, pz)) ?: continue
+          val filamentPoint = ScenePoint(px, py, pz)
+          val projected = project(filamentPoint) ?: continue
           anyPoint = true
           if (projected.x < minX) minX = projected.x
           if (projected.y < minY) minY = projected.y
@@ -8343,8 +8382,11 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   private fun drawPlanFamilySymbols(canvas: Canvas) {
     if (!topDown) return
     for (objectData in allObjects) {
-      if (objectData.kind != "column" && objectData.kind != "proxy") continue
-      if (objectData.metadata["family_asset_id"].isNullOrBlank()) continue
+      val isFamily = objectData.kind in setOf("column", "proxy", "furniture", "fixture", "casework", "generic") ||
+        !objectData.metadata["family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["property.family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["family_plan_svg"].isNullOrBlank()
+      if (!isFamily) continue
       if (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind)) continue
       val center = ScenePoint(
         (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5 +

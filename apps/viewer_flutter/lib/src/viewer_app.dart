@@ -80,6 +80,7 @@ import 'features/authoring/presentation/tools/surface_tool_controller.dart';
 import 'features/authoring/presentation/tools/stair_tool_controller.dart';
 import 'features/authoring/presentation/tools/trim_extend_tool_controller.dart';
 import 'features/authoring/presentation/tools/wall_tool_controller.dart';
+import 'features/authoring/application/geometry/family_wall_snapping.dart';
 import 'features/authoring/application/geometry/wall_authoring_geometry.dart';
 import 'features/authoring/application/geometry/wall_repair_geometry.dart';
 import 'features/viewer/application/workspace/opened_view_tab.dart';

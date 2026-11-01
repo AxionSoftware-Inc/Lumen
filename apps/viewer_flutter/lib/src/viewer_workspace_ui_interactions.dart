@@ -445,7 +445,14 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
             unawaited(_handleMoveWallTap(scene, object, details.modelPoint));
           } else if (object.kindKey == 'door' || object.kindKey == 'window') {
             unawaited(_handleMoveOpeningTap(scene, object, details.modelPoint));
-          } else if (object.kindKey == 'column' || object.kindKey == 'proxy') {
+          } else if (object.kindKey == 'column' ||
+              object.kindKey == 'proxy' ||
+              object.kindKey == 'furniture' ||
+              object.kindKey == 'fixture' ||
+              object.kindKey == 'casework' ||
+              object.kindKey == 'generic' ||
+              object.metadata.containsKey('family_asset_id') ||
+              object.metadata.containsKey('property.family_asset_id')) {
             _handleMoveElementStart(scene, object, details.modelPoint);
           } else {
             unawaited(_selectObject(object));
@@ -615,15 +622,31 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
                 scene: scene, opening: target!, point: point);
           } else if (target?.kindKey == 'column' ||
               target?.kindKey == 'proxy') {
-            _draftMoveElementPoint = point;
             final anchor = _moveAnchorPoint;
             if (anchor != null) {
+              final snapResult = FamilyWallSnapping.snapPoint(
+                scene: scene,
+                target: target!,
+                rawPoint: point,
+                anchorPoint: anchor,
+                activeLevelId: _activeLevelId,
+              );
+              _draftMoveElementPoint = snapResult.snappedPoint;
               _viewportController.setObjectMoveDraft(
                 RenderSceneObjectMoveDraft(
-                  object: target!,
-                  delta: point - anchor,
+                  object: target,
+                  delta: snapResult.snappedDelta,
                 ),
               );
+              if (snapResult.isSnappedToWall) {
+                _editStatusMessage =
+                    '${prettySceneKind(target.kind)} devorga snap bo\'ldi.';
+              } else {
+                _editStatusMessage =
+                    '${prettySceneKind(target.kind)} ni kerakli joyga siljiting.';
+              }
+            } else {
+              _draftMoveElementPoint = point;
             }
           }
         }

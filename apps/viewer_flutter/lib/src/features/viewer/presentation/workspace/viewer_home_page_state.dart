@@ -199,6 +199,26 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         _ => const <String>{},
       };
 
+  int _selectionTierForObject(RenderSceneObject object) {
+    final kind = object.kindKey;
+    if (kind == 'door' || kind == 'window') return 0;
+    if (kind == 'proxy' ||
+        kind == 'column' ||
+        kind == 'furniture' ||
+        kind == 'fixture' ||
+        kind == 'casework' ||
+        kind == 'generic' ||
+        kind == 'stair' ||
+        object.metadata.containsKey('family_asset_id') ||
+        object.metadata.containsKey('property.family_asset_id')) {
+      return 1;
+    }
+    if (kind == 'wall' || kind == 'beam') return 2;
+    if (kind == 'floor' || kind == 'ceiling' || kind == 'roof') return 3;
+    if (kind == 'room') return 4;
+    return 5;
+  }
+
   RenderSceneObject? _resolvePlanPick(
     RenderScenePoint point,
     Set<String> allowedKinds,
@@ -225,6 +245,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
           point.y,
           toleranceMeters: toleranceMeters,
         );
+        RenderSceneObject? bestCandidate;
+        int bestTier = 9999;
         for (final candidate in candidates) {
           final object = scene.objectById(candidate.elementId);
           if (object == null) continue;
@@ -235,8 +257,14 @@ class _ViewerHomePageState extends State<ViewerHomePage>
           if (allowedKinds.isNotEmpty && !allowedKinds.contains(object.kindKey)) {
             continue;
           }
-          return object;
+          final tier = _selectionTierForObject(object);
+          if (tier < bestTier) {
+            bestTier = tier;
+            bestCandidate = object;
+            if (bestTier <= 1) break;
+          }
         }
+        if (bestCandidate != null) return bestCandidate;
       }
       // Tap inside room interior selects the room element
       if (allowedKinds.isEmpty || allowedKinds.contains('room')) {

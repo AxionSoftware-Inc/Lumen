@@ -292,13 +292,17 @@ RenderSceneObject? pickObjectAt({
     final score = centerDistance - objectDepth * 0.0001;
     final priority = _selectionPriorityForKind(object.kindKey);
 
-    // Geometric proximity decides the hit. Type priority only breaks a true
-    // overlap; otherwise a distant opening could win over the item under tap.
-    final scoresAreEquivalent = (score - bestScore).abs() <= 4.0;
-    if (score < bestScore - 4.0 ||
+    // In plan views, elements with higher architectural priority (openings = 0,
+    // families/fixtures = 1, walls = 2) always take precedence over ambient
+    // room/floor/ceiling/roof plates (3, 4, 5).
+    final hasHigherPriorityTier = priority < bestPriority;
+    final scoresAreEquivalent = (score - bestScore).abs() <= 12.0;
+
+    if (hasHigherPriorityTier ||
+        (priority == bestPriority && score < bestScore - 4.0) ||
         (scoresAreEquivalent &&
-            (priority < bestPriority ||
-                (priority == bestPriority && objectDepth > bestDepth)))) {
+            priority == bestPriority &&
+            objectDepth > bestDepth)) {
       bestPriority = priority;
       bestScore = score;
       bestDepth = objectDepth;
@@ -327,6 +331,19 @@ double? _pickScoreForObject({
   final rect =
       projectBoundsRect(object.bounds, projection).inflate(pickInflation);
   if (!rect.contains(localPosition)) {
+    return null;
+  }
+
+  final isFamily = object.kindKey == 'proxy' ||
+      object.kindKey == 'column' ||
+      object.metadata.containsKey('family_asset_id') ||
+      object.metadata.containsKey('property.family_asset_id');
+  if (isFamily) {
+    if (rect.contains(localPosition)) {
+      final centerDist = (rect.center - localPosition).distance;
+      final sizeFactor = (rect.width * rect.height).clamp(100.0, 100000.0) / 100000.0;
+      return centerDist * 0.5 + sizeFactor * 2.0;
+    }
     return null;
   }
 
@@ -374,11 +391,13 @@ int _selectionPriorityForKind(String kind) {
     case 'door':
     case 'window':
       return 0;
-    case 'wall':
-      return 1;
+    case 'proxy':
+    case 'furniture':
     case 'column':
-    case 'beam':
     case 'stair':
+      return 1;
+    case 'wall':
+    case 'beam':
       return 2;
     case 'roof':
     case 'slab':
