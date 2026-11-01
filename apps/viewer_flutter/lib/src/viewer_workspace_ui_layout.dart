@@ -829,58 +829,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             ),
           ),
         ),
-        if (activeTab?.isCameraView == true)
-          Positioned(
-            top: 14,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Material(
-                elevation: 4,
-                borderRadius: BorderRadius.circular(20),
-                color: Theme.of(context)
-                    .colorScheme
-                    .surface
-                    .withValues(alpha: 0.94),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      const Icon(Icons.videocam_outlined, size: 18),
-                      const SizedBox(width: 8),
-                      Text(
-                        activeTab!.label,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 12),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                        ),
-                        onPressed: _openRenderDialog,
-                        icon: const Icon(Icons.auto_awesome, size: 16),
-                        label: const Text('Render'),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        tooltip: "Oddiy 3D ga qaytish",
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
-                        onPressed: _open3dViewTab,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         // The Section Box is drawn and manipulated in the native Filament
         // overlay so its border and clipping planes share one camera matrix.
         Positioned(
