@@ -37,4 +37,18 @@ void main() {
       );
     }
   });
+
+  test('all bundled families in catalog pass schema validation', () async {
+    final bundled = await FamilyBundledCatalog.load();
+    for (final family in bundled) {
+      final result = FamilyDocumentValidator.validate(family);
+      expect(
+        result.isValid,
+        isTrue,
+        reason: 'Family ${family.id} (${family.name}) failed validation: ${result.errors.join(', ')}',
+      );
+      expect(family.types, isNotEmpty, reason: '${family.id} has no types');
+      expect(family.features, isNotEmpty, reason: '${family.id} has no features');
+    }
+  });
 }
