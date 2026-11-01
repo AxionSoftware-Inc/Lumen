@@ -9,3 +9,9 @@ add_executable(c_basic_building
 )
 
 target_link_libraries(c_basic_building PRIVATE tbe_capi)
+
+add_executable(structural_building_project
+    structural_building_project.cpp
+)
+
+target_link_libraries(structural_building_project PRIVATE tbe_core tbe_api)
