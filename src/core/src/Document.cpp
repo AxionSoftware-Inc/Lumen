@@ -7929,6 +7929,9 @@ struct CopiedBeamSnapshot {
     double width{};
     double height{};
     ElementId material_id{};
+    double elevation_offset{};
+    double start_cutback{};
+    double end_cutback{};
     MetadataMap metadata{};
 };
 
@@ -8075,6 +8078,9 @@ std::vector<ElementId> Document::copy_elements_to_levels(
                 .width = b->width_meters,
                 .height = b->height_meters,
                 .material_id = b->material_id,
+                .elevation_offset = b->elevation_offset_meters,
+                .start_cutback = b->start_cutback_meters,
+                .end_cutback = b->end_cutback_meters,
                 .metadata = elem->metadata(),
             });
         } else if (const auto* st = elem->stair()) {
@@ -8313,7 +8319,10 @@ std::vector<ElementId> Document::copy_elements_to_levels(
                 bm.end,
                 bm.width,
                 bm.height,
-                bm.material_id
+                bm.material_id,
+                bm.elevation_offset,
+                bm.start_cutback,
+                bm.end_cutback
             );
             if (auto* new_elem = find_ptr(new_id)) {
                 new_elem->metadata() = bm.metadata;

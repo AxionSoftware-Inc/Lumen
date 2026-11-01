@@ -15,3 +15,9 @@ add_executable(structural_building_project
 )
 
 target_link_libraries(structural_building_project PRIVATE tbe_core tbe_api)
+
+add_executable(structural_clone_and_walls_test
+    structural_clone_and_walls_test.cpp
+)
+
+target_link_libraries(structural_clone_and_walls_test PRIVATE tbe_core tbe_api)

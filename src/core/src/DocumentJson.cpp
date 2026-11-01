@@ -812,6 +812,9 @@ std::string Document::to_json() const {
             ensure_finite(beam->height_meters, "beam.height");
             ensure_finite(beam->length_meters, "beam.length");
             ensure_finite(beam->volume_cubic_meters, "beam.volume");
+            ensure_finite(beam->elevation_offset_meters, "beam.elevation_offset");
+            ensure_finite(beam->start_cutback_meters, "beam.start_cutback");
+            ensure_finite(beam->end_cutback_meters, "beam.end_cutback");
         } else if (const auto* stair = element.stair()) {
             ensure_finite_point(stair->start, "stair.start");
             ensure_finite_point(stair->direction, "stair.direction");
@@ -1215,6 +1218,9 @@ std::string Document::to_json() const {
             out << ",\"width\":" << beam->width_meters
                 << ",\"height\":" << beam->height_meters
                 << ",\"material_id\":" << beam->material_id
+                << ",\"elevation_offset\":" << beam->elevation_offset_meters
+                << ",\"start_cutback\":" << beam->start_cutback_meters
+                << ",\"end_cutback\":" << beam->end_cutback_meters
                 << ",\"generated_geometry_dirty\":" << (beam->generated_geometry_dirty ? "true" : "false")
                 << ",\"length\":" << beam->length_meters
                 << ",\"volume\":" << beam->volume_cubic_meters;
@@ -1727,6 +1733,9 @@ Document Document::from_json(std::string_view json) {
                 .mesh = beam.find("mesh") != beam.end() ? parse_mesh(field(beam, "mesh")) : MeshBuffer{},
                 .length_meters = beam.find("length") != beam.end() ? as_number(field(beam, "length")) : 0.0,
                 .volume_cubic_meters = beam.find("volume") != beam.end() ? as_number(field(beam, "volume")) : 0.0,
+                .elevation_offset_meters = beam.find("elevation_offset") != beam.end() ? as_number(field(beam, "elevation_offset")) : 0.0,
+                .start_cutback_meters = beam.find("start_cutback") != beam.end() ? as_number(field(beam, "start_cutback")) : 0.0,
+                .end_cutback_meters = beam.find("end_cutback") != beam.end() ? as_number(field(beam, "end_cutback")) : 0.0,
             }, revision);
         } else if (kind == ElementKind::Stair) {
             const auto& stair = as_object(field(object, "stair"));
