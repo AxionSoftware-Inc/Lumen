@@ -1,0 +1,305 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 20 20">
+<rect x="-2" y="-2" width="20" height="20" fill="#faf7f0"/>
+<g id="tbe-level-33" data-element-id="33" data-kind="level" data-hit-kind="level">
+</g>
+<g id="tbe-level-34" data-element-id="34" data-kind="level" data-hit-kind="level">
+</g>
+<g id="tbe-level-35" data-element-id="35" data-kind="level" data-hit-kind="level">
+</g>
+<g id="tbe-level-36" data-element-id="36" data-kind="level" data-hit-kind="level">
+</g>
+<g id="tbe-proxy-37" data-element-id="37" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-38" data-element-id="38" data-kind="column" data-hit-kind="column">
+<rect x="-0.25" y="-0.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-39" data-element-id="39" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-40" data-element-id="40" data-kind="column" data-hit-kind="column">
+<rect x="-0.25" y="-6.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-41" data-element-id="41" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-42" data-element-id="42" data-kind="column" data-hit-kind="column">
+<rect x="-0.25" y="-12.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-43" data-element-id="43" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-44" data-element-id="44" data-kind="column" data-hit-kind="column">
+<rect x="5.75" y="-0.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-45" data-element-id="45" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-46" data-element-id="46" data-kind="column" data-hit-kind="column">
+<rect x="5.75" y="-6.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-47" data-element-id="47" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-48" data-element-id="48" data-kind="column" data-hit-kind="column">
+<rect x="5.75" y="-12.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-49" data-element-id="49" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-50" data-element-id="50" data-kind="column" data-hit-kind="column">
+<rect x="11.75" y="-0.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-51" data-element-id="51" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-52" data-element-id="52" data-kind="column" data-hit-kind="column">
+<rect x="11.75" y="-6.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-proxy-53" data-element-id="53" data-kind="proxy" data-hit-kind="proxy">
+</g>
+<g id="tbe-column-54" data-element-id="54" data-kind="column" data-hit-kind="column">
+<rect x="11.75" y="-12.25" width="0.5" height="0.5" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-beam-55" data-element-id="55" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-0" x2="6" y2="-0" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-56" data-element-id="56" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-0" x2="12" y2="-0" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-57" data-element-id="57" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-6" x2="6" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-58" data-element-id="58" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-6" x2="12" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-59" data-element-id="59" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-12" x2="6" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-60" data-element-id="60" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-12" x2="12" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-61" data-element-id="61" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-0" x2="0" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-62" data-element-id="62" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-6" x2="0" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-63" data-element-id="63" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-0" x2="6" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-64" data-element-id="64" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-6" x2="6" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-65" data-element-id="65" data-kind="beam" data-hit-kind="beam">
+<line x1="12" y1="-0" x2="12" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-66" data-element-id="66" data-kind="beam" data-hit-kind="beam">
+<line x1="12" y1="-6" x2="12" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-slab-67" data-element-id="67" data-kind="slab" data-hit-kind="slab">
+<polygon points="0,-0 12,-0 12,-12 0,-12 " fill="none" stroke="#7f8c8d" stroke-width="0.05" stroke-dasharray="0.18 0.12"/>
+</g>
+<g id="tbe-column-68" data-element-id="68" data-kind="column" data-hit-kind="column">
+<rect x="-0.2" y="-0.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-69" data-element-id="69" data-kind="column" data-hit-kind="column">
+<rect x="-0.2" y="-6.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-70" data-element-id="70" data-kind="column" data-hit-kind="column">
+<rect x="-0.2" y="-12.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-71" data-element-id="71" data-kind="column" data-hit-kind="column">
+<rect x="5.8" y="-0.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-72" data-element-id="72" data-kind="column" data-hit-kind="column">
+<rect x="5.8" y="-6.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-73" data-element-id="73" data-kind="column" data-hit-kind="column">
+<rect x="5.8" y="-12.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-74" data-element-id="74" data-kind="column" data-hit-kind="column">
+<rect x="11.8" y="-0.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-75" data-element-id="75" data-kind="column" data-hit-kind="column">
+<rect x="11.8" y="-6.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-76" data-element-id="76" data-kind="column" data-hit-kind="column">
+<rect x="11.8" y="-12.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-beam-77" data-element-id="77" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-0" x2="6" y2="-0" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-78" data-element-id="78" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-0" x2="12" y2="-0" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-79" data-element-id="79" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-6" x2="6" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-80" data-element-id="80" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-6" x2="12" y2="-6" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-81" data-element-id="81" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-12" x2="6" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-82" data-element-id="82" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-12" x2="12" y2="-12" stroke="#9b6b2f" stroke-width="0.4" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-83" data-element-id="83" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-0" x2="0" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-84" data-element-id="84" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-6" x2="0" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-85" data-element-id="85" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-0" x2="6" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-86" data-element-id="86" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-6" x2="6" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-87" data-element-id="87" data-kind="beam" data-hit-kind="beam">
+<line x1="12" y1="-0" x2="12" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-88" data-element-id="88" data-kind="beam" data-hit-kind="beam">
+<line x1="12" y1="-6" x2="12" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-slab-89" data-element-id="89" data-kind="slab" data-hit-kind="slab">
+<polygon points="0,-0 12,-0 12,-12 0,-12 " fill="none" stroke="#7f8c8d" stroke-width="0.05" stroke-dasharray="0.18 0.12"/>
+</g>
+<g id="tbe-column-90" data-element-id="90" data-kind="column" data-hit-kind="column">
+<rect x="-0.2" y="-0.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-91" data-element-id="91" data-kind="column" data-hit-kind="column">
+<rect x="-0.2" y="-6.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-92" data-element-id="92" data-kind="column" data-hit-kind="column">
+<rect x="-0.2" y="-12.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-93" data-element-id="93" data-kind="column" data-hit-kind="column">
+<rect x="5.8" y="-0.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-94" data-element-id="94" data-kind="column" data-hit-kind="column">
+<rect x="5.8" y="-6.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-95" data-element-id="95" data-kind="column" data-hit-kind="column">
+<rect x="5.8" y="-12.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-96" data-element-id="96" data-kind="column" data-hit-kind="column">
+<rect x="11.8" y="-0.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-97" data-element-id="97" data-kind="column" data-hit-kind="column">
+<rect x="11.8" y="-6.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-column-98" data-element-id="98" data-kind="column" data-hit-kind="column">
+<rect x="11.8" y="-12.2" width="0.4" height="0.4" fill="#7f8c8d" fill-opacity="0.35" stroke="#34495e" stroke-width="0.03"/>
+</g>
+<g id="tbe-beam-99" data-element-id="99" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-0" x2="6" y2="-0" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-100" data-element-id="100" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-0" x2="12" y2="-0" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-101" data-element-id="101" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-6" x2="6" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-102" data-element-id="102" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-6" x2="12" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-103" data-element-id="103" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-12" x2="6" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-104" data-element-id="104" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-12" x2="12" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-105" data-element-id="105" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-0" x2="0" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-106" data-element-id="106" data-kind="beam" data-hit-kind="beam">
+<line x1="0" y1="-6" x2="0" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-107" data-element-id="107" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-0" x2="6" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-108" data-element-id="108" data-kind="beam" data-hit-kind="beam">
+<line x1="6" y1="-6" x2="6" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-109" data-element-id="109" data-kind="beam" data-hit-kind="beam">
+<line x1="12" y1="-0" x2="12" y2="-6" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-beam-110" data-element-id="110" data-kind="beam" data-hit-kind="beam">
+<line x1="12" y1="-6" x2="12" y2="-12" stroke="#9b6b2f" stroke-width="0.3" stroke-linecap="square"/>
+</g>
+<g id="tbe-roof-111" data-element-id="111" data-kind="roof" data-hit-kind="roof">
+<polygon points="-0.5,0.5 12.5,0.5 12.5,-12.5 -0.5,-12.5 " fill="none" stroke="#8e5b3a" stroke-width="0.05" stroke-dasharray="0.12 0.10"/>
+</g>
+<g id="tbe-wall-113" data-element-id="113" data-kind="wall" data-hit-kind="wall_body">
+<line x1="0" y1="-0" x2="12" y2="-0" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="6" y="-0" font-size="0.35" fill="#7a3d1d">W113</text>
+<g id="tbe-door-122" data-element-id="122" data-kind="door" data-hit-kind="opening">
+<rect x="2.5" y="-0.15" width="1" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+<g id="tbe-window-123" data-element-id="123" data-kind="window" data-hit-kind="opening">
+<rect x="7.75" y="-0.15" width="1.5" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+<g id="tbe-window-71" data-element-id="71" data-kind="window" data-hit-kind="opening">
+<rect x="5.8" y="-0.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-114" data-element-id="114" data-kind="wall" data-hit-kind="wall_body">
+<line x1="12" y1="-0" x2="12" y2="-12" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="12" y="-6" font-size="0.35" fill="#7a3d1d">W114</text>
+<g id="tbe-window-75" data-element-id="75" data-kind="window" data-hit-kind="opening">
+<rect x="17.8" y="-0.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-115" data-element-id="115" data-kind="wall" data-hit-kind="wall_body">
+<line x1="12" y1="-12" x2="0" y2="-12" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="6" y="-12" font-size="0.35" fill="#7a3d1d">W115</text>
+<g id="tbe-window-73" data-element-id="73" data-kind="window" data-hit-kind="opening">
+<rect x="17.8" y="-12.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-116" data-element-id="116" data-kind="wall" data-hit-kind="wall_body">
+<line x1="0" y1="-12" x2="0" y2="-0" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="0" y="-6" font-size="0.35" fill="#7a3d1d">W116</text>
+<g id="tbe-window-69" data-element-id="69" data-kind="window" data-hit-kind="opening">
+<rect x="5.8" y="-12.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-117" data-element-id="117" data-kind="wall" data-hit-kind="wall_body">
+<line x1="0" y1="-6" x2="12" y2="-6" stroke="#243447" stroke-width="0.2" stroke-linecap="round"/>
+<text x="6" y="-6" font-size="0.35" fill="#7a3d1d">W117</text>
+<g id="tbe-door-124" data-element-id="124" data-kind="door" data-hit-kind="opening">
+<rect x="2.55" y="-6.1" width="0.9" height="0.2" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+<g id="tbe-window-72" data-element-id="72" data-kind="window" data-hit-kind="opening">
+<rect x="5.8" y="-6.1" width="0.4" height="0.2" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-118" data-element-id="118" data-kind="wall" data-hit-kind="wall_body">
+<line x1="0" y1="-0" x2="12" y2="-0" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="6" y="-0" font-size="0.35" fill="#7a3d1d">W118</text>
+<g id="tbe-window-93" data-element-id="93" data-kind="window" data-hit-kind="opening">
+<rect x="5.8" y="-0.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-119" data-element-id="119" data-kind="wall" data-hit-kind="wall_body">
+<line x1="12" y1="-0" x2="12" y2="-12" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="12" y="-6" font-size="0.35" fill="#7a3d1d">W119</text>
+<g id="tbe-window-97" data-element-id="97" data-kind="window" data-hit-kind="opening">
+<rect x="17.8" y="-0.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-120" data-element-id="120" data-kind="wall" data-hit-kind="wall_body">
+<line x1="12" y1="-12" x2="0" y2="-12" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="6" y="-12" font-size="0.35" fill="#7a3d1d">W120</text>
+<g id="tbe-window-95" data-element-id="95" data-kind="window" data-hit-kind="opening">
+<rect x="17.8" y="-12.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-wall-121" data-element-id="121" data-kind="wall" data-hit-kind="wall_body">
+<line x1="0" y1="-12" x2="0" y2="-0" stroke="#243447" stroke-width="0.3" stroke-linecap="round"/>
+<text x="0" y="-6" font-size="0.35" fill="#7a3d1d">W121</text>
+<g id="tbe-window-91" data-element-id="91" data-kind="window" data-hit-kind="opening">
+<rect x="5.8" y="-12.15" width="0.4" height="0.3" fill="#f4d35e" stroke="#c26d00" stroke-width="0.03"/>
+</g>
+</g>
+<g id="tbe-door-122" data-element-id="122" data-kind="door" data-hit-kind="opening">
+</g>
+<g id="tbe-window-123" data-element-id="123" data-kind="window" data-hit-kind="opening">
+</g>
+<g id="tbe-door-124" data-element-id="124" data-kind="door" data-hit-kind="opening">
+</g>
+</svg>
