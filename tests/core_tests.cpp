@@ -3590,5 +3590,49 @@ int main() {
         assert(replacement != 0);
     }
 
+    {
+        // Automatic cut/join between walls, columns, beams, and structural family proxies.
+        tbe::core::Document doc{"Structural cut/join test"};
+        const auto level = doc.create_level("Level 1", 0.0, 3.0);
+        const auto concrete = doc.create_material("Concrete", tbe::core::MaterialCategory::Structural, 2400.0, 0.95);
+
+        // Scenario 1: Wall placed FIRST, Column placed SECOND -> auto-cut
+        const auto wall1 = doc.create_wall("Wall 1", tbe::core::Line2{{0.0, 0.0}, {10.0, 0.0}}, 0.30, 3.0, level);
+        assert(doc.find_ptr(wall1)->wall()->openings.empty());
+        const auto col1 = doc.create_column(level, {5.0, 0.0}, 0.40, 0.40, 3.0, concrete);
+        assert(doc.find_ptr(wall1)->wall()->openings.size() == 1);
+        assert(doc.find_ptr(wall1)->wall()->openings[0].kind == tbe::core::OpeningKind::StructuralVoid);
+        assert(doc.find_ptr(wall1)->wall()->openings[0].element_id == col1);
+
+        // Scenario 2: Column placed FIRST, Wall placed SECOND -> auto-cut
+        const auto col2 = doc.create_column(level, {5.0, 5.0}, 0.35, 0.35, 3.0, concrete);
+        const auto wall2 = doc.create_wall("Wall 2", tbe::core::Line2{{0.0, 5.0}, {10.0, 5.0}}, 0.25, 3.0, level);
+        assert(doc.find_ptr(wall2)->wall()->openings.size() == 1);
+        assert(doc.find_ptr(wall2)->wall()->openings[0].kind == tbe::core::OpeningKind::StructuralVoid);
+        assert(doc.find_ptr(wall2)->wall()->openings[0].element_id == col2);
+
+        // Scenario 3: Structural Family Proxy placed on Wall -> auto-cut
+        tbe::core::MeshBuffer proxy_mesh{};
+        proxy_mesh.vertices = {{4.8, 9.8, 0.0}, {5.2, 9.8, 0.0}, {5.2, 10.2, 0.0}, {4.8, 10.2, 0.0},
+                               {4.8, 9.8, 3.0}, {5.2, 9.8, 3.0}, {5.2, 10.2, 3.0}, {4.8, 10.2, 3.0}};
+        proxy_mesh.indices = {0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6};
+        const auto wall3 = doc.create_wall("Wall 3", tbe::core::Line2{{0.0, 10.0}, {10.0, 10.0}}, 0.30, 3.0, level);
+        const auto proxy_col = doc.create_proxy("Round Column", level, {5.0, 10.0}, 0.40, 0.40, 3.0, std::move(proxy_mesh));
+        doc.set_element_family_reference(proxy_col, "builtin-column-round-v1", "Round Column", "D400", "D400", "column");
+        assert(doc.find_ptr(wall3)->wall()->openings.size() == 1);
+        assert(doc.find_ptr(wall3)->wall()->openings[0].kind == tbe::core::OpeningKind::StructuralVoid);
+        assert(doc.find_ptr(wall3)->wall()->openings[0].element_id == proxy_col);
+
+        // Scenario 4: Beam connecting to Column -> auto-join
+        const auto beam1 = doc.create_beam(level, {0.0, 0.0}, {5.0, 0.0}, 0.30, 0.50, concrete);
+        bool has_join = false;
+        for (const auto& rel : doc.host_relations()) {
+            if (rel.guest_id == beam1 && rel.host_id == col1 && rel.kind == tbe::core::HostRelationKind::Join) {
+                has_join = true;
+            }
+        }
+        assert(has_join);
+    }
+
     return 0;
 }

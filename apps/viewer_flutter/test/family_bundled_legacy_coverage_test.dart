@@ -3,6 +3,7 @@ import 'package:viewer_flutter/src/features/families/infrastructure/catalog/buil
 import 'package:viewer_flutter/src/features/families/infrastructure/catalog/family_bundled_catalog.dart';
 import 'package:viewer_flutter/src/features/families/domain/document/family_document.dart';
 import 'package:viewer_flutter/src/features/families/domain/validation/family_validation.dart';
+import 'package:viewer_flutter/src/features/families/application/representation/family_plan_symbol.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,6 +50,26 @@ void main() {
       );
       expect(family.types, isNotEmpty, reason: '${family.id} has no types');
       expect(family.features, isNotEmpty, reason: '${family.id} has no features');
+    }
+  });
+
+  test('all bundled families produce valid vector plan symbols', () async {
+    final bundled = await FamilyBundledCatalog.load();
+    for (final family in bundled) {
+      for (final type in family.types) {
+        final svg = FamilyPlanSymbolGenerator.svgFor(family, type);
+        expect(svg, startsWith('<svg'));
+        expect(svg, endsWith('</svg>'));
+        final parsed = FamilyPlanSymbolPath.parse(svg);
+        expect(parsed, isNotEmpty, reason: '${family.id} (${type.id}) produced no 2D paths');
+        for (final path in parsed) {
+          expect(path.commands, isNotEmpty);
+          for (final command in path.commands) {
+            expect(command.x.isFinite, isTrue);
+            expect(command.y.isFinite, isTrue);
+          }
+        }
+      }
     }
   });
 }

@@ -20,20 +20,70 @@ abstract final class FamilyPlanSymbolGenerator {
     final halfWidth = width * 0.5;
     final halfDepth = depth * 0.5;
     final category = family.category;
+    final key = '${family.name.toLowerCase()} ${type.name.toLowerCase()} ${category.name.toLowerCase()}';
+    final isRound = key.contains('round') ||
+        key.contains('circular') ||
+        key.contains('dumaloq') ||
+        key.contains('downlight');
     final paths = <String>[
-      category == FamilyCategory.wallSweep
-          ? _rotatedRectanglePath(
-              -halfWidth,
-              -halfDepth,
-              halfWidth,
-              halfDepth,
-              rotationRadians,
-            )
-          : _rectanglePath(-halfWidth, -halfDepth, halfWidth, halfDepth),
+      if (isRound)
+        _circlePath(0.0, 0.0, math.min(halfWidth, halfDepth))
+      else if (category == FamilyCategory.wallSweep)
+        _rotatedRectanglePath(
+          -halfWidth,
+          -halfDepth,
+          halfWidth,
+          halfDepth,
+          rotationRadians,
+        )
+      else
+        _rectanglePath(-halfWidth, -halfDepth, halfWidth, halfDepth),
     ];
 
-    final key = '${family.name.toLowerCase()} ${type.name.toLowerCase()} ${category.name.toLowerCase()}';
-    if (key.contains('sofa') || key.contains('couch') || key.contains('divan')) {
+    if (key.contains('round') || key.contains('circular') || key.contains('dumaloq')) {
+      final r = math.min(halfWidth, halfDepth);
+      paths.add('M ${_number(-r * 0.75)} 0 L ${_number(r * 0.75)} 0');
+      paths.add('M 0 ${_number(-r * 0.75)} L 0 ${_number(r * 0.75)}');
+    } else if (key.contains('hsection') ||
+        (key.contains('steel') && key.contains('column')) ||
+        key.contains('i-section')) {
+      final tf = math.min(0.04, depth * 0.18);
+      final tw = math.min(0.03, width * 0.15);
+      paths.add(_rectanglePath(-halfWidth, -halfDepth, halfWidth, -halfDepth + tf));
+      paths.add(_rectanglePath(-halfWidth, halfDepth - tf, halfWidth, halfDepth));
+      paths.add(_rectanglePath(-tw * 0.5, -halfDepth + tf, tw * 0.5, halfDepth - tf));
+    } else if (key.contains('beam') || key.contains('balka')) {
+      paths.add('M ${_number(-halfWidth)} 0 L ${_number(halfWidth)} 0');
+      if (key.contains('steel') || key.contains('ibeam') || key.contains('i-beam')) {
+        final tf = math.min(0.05, depth * 0.22);
+        paths.add('M ${_number(-halfWidth)} ${_number(-halfDepth + tf)} L ${_number(halfWidth)} ${_number(-halfDepth + tf)}');
+        paths.add('M ${_number(-halfWidth)} ${_number(halfDepth - tf)} L ${_number(halfWidth)} ${_number(halfDepth - tf)}');
+      }
+    } else if (key.contains('footing') ||
+        key.contains('foundation') ||
+        key.contains('poydevor') ||
+        key.contains('bashmak')) {
+      final pedW = halfWidth * 0.35;
+      final pedD = halfDepth * 0.35;
+      paths.add(_rectanglePath(-pedW, -pedD, pedW, pedD));
+      paths.add('M ${_number(-pedW)} ${_number(-pedD)} L ${_number(-halfWidth)} ${_number(-halfDepth)}');
+      paths.add('M ${_number(pedW)} ${_number(-pedD)} L ${_number(halfWidth)} ${_number(-halfDepth)}');
+      paths.add('M ${_number(pedW)} ${_number(pedD)} L ${_number(halfWidth)} ${_number(halfDepth)}');
+      paths.add('M ${_number(-pedW)} ${_number(pedD)} L ${_number(-halfWidth)} ${_number(halfDepth)}');
+    } else if (key.contains('truss') || key.contains('ferma')) {
+      paths.add('M ${_number(-halfWidth)} 0 L ${_number(halfWidth)} 0');
+      paths.add('M 0 ${_number(-halfDepth * 0.8)} L 0 ${_number(halfDepth * 0.8)}');
+      paths.add('M ${_number(-halfWidth)} 0 L 0 ${_number(halfDepth * 0.8)} L ${_number(halfWidth)} 0');
+      paths.add('M ${_number(-halfWidth * 0.5)} 0 L 0 ${_number(halfDepth * 0.4)} L ${_number(halfWidth * 0.5)} 0');
+    } else if (key.contains('downlight') || key.contains('lighting') || key.contains('chiroq')) {
+      final r = math.min(halfWidth, halfDepth);
+      paths.add('M ${_number(-r * 0.6)} 0 L ${_number(r * 0.6)} 0');
+      paths.add('M 0 ${_number(-r * 0.6)} L 0 ${_number(r * 0.6)}');
+    } else if (key.contains('arch') || key.contains('cased') || key.contains('portal')) {
+      paths.add('M ${_number(-halfWidth)} ${_number(-halfDepth)} L ${_number(-halfWidth)} ${_number(halfDepth)}');
+      paths.add('M ${_number(halfWidth)} ${_number(-halfDepth)} L ${_number(halfWidth)} ${_number(halfDepth)}');
+      paths.add('M ${_number(-halfWidth)} 0 L ${_number(halfWidth)} 0');
+    } else if (key.contains('sofa') || key.contains('couch') || key.contains('divan')) {
       final backD = depth * 0.24;
       paths.add(_rectanglePath(-halfWidth, -halfDepth, halfWidth, -halfDepth + backD));
       final armW = width * 0.12;
@@ -184,6 +234,27 @@ abstract final class FamilyPlanSymbolGenerator {
       'L ${_number(maxX)} ${_number(minY)} '
       'L ${_number(maxX)} ${_number(maxY)} '
       'L ${_number(minX)} ${_number(maxY)} Z';
+
+  static String _circlePath(
+    double cx,
+    double cy,
+    double radius, {
+    int segments = 16,
+  }) {
+    final buffer = StringBuffer();
+    for (var i = 0; i < segments; i++) {
+      final angle = i * 2.0 * math.pi / segments;
+      final x = cx + radius * math.cos(angle);
+      final y = cy + radius * math.sin(angle);
+      if (i == 0) {
+        buffer.write('M ${_number(x)} ${_number(y)} ');
+      } else {
+        buffer.write('L ${_number(x)} ${_number(y)} ');
+      }
+    }
+    buffer.write('Z');
+    return buffer.toString().trim();
+  }
 
   static String _rotatedRectanglePath(
     double minX,

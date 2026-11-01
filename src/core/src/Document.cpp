@@ -2878,6 +2878,7 @@ void Document::set_element_family_reference(
         family_type_name.empty() || family_category.empty()) {
         throw std::invalid_argument("family reference fields are required");
     }
+    const auto is_structural_family = (family_category == "column" || family_category == "structural");
 
     auto& metadata = element->metadata();
     metadata["family_asset_id"] = MetadataValue{
@@ -2933,6 +2934,9 @@ void Document::set_element_family_reference(
         metadata.erase("family_plan_svg");
     }
     element->touch();
+    if (is_structural_family) {
+        auto_join_structural_elements();
+    }
 }
 
 void Document::move_element(ElementId element_id, Point2 delta) {
@@ -2946,6 +2950,7 @@ void Document::move_element(ElementId element_id, Point2 delta) {
         column->position.y += delta.y;
         column->generated_geometry_dirty = true;
         element->touch();
+        auto_join_structural_elements();
         return;
     }
     if (auto* proxy = element->proxy()) {
@@ -2956,6 +2961,10 @@ void Document::move_element(ElementId element_id, Point2 delta) {
             vertex.y += delta.y;
         }
         element->touch();
+        const auto it = element->metadata().find("family_category");
+        if (it != element->metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
+            auto_join_structural_elements();
+        }
         return;
     }
     throw std::invalid_argument("element kind is not movable by plane translation");
@@ -3052,7 +3061,12 @@ void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, b
     auto& wall_element = require_wall(wall_id);
     auto* wall = wall_element.wall();
     auto* cutter = find_ptr(cutter_id);
-    if (cutter == nullptr || (cutter->column() == nullptr && cutter->beam() == nullptr)) {
+    const auto is_structural_proxy = [&]() {
+        if (cutter == nullptr || cutter->proxy() == nullptr) return false;
+        const auto it = cutter->metadata().find("family_category");
+        return it != cutter->metadata().end() && (it->second.value == "column" || it->second.value == "structural");
+    }();
+    if (cutter == nullptr || (cutter->column() == nullptr && cutter->beam() == nullptr && !is_structural_proxy)) {
         throw std::invalid_argument("wall cut requires a column or beam cutter");
     }
     const auto cut_key = std::make_pair(wall_id, cutter_id);
@@ -3081,6 +3095,10 @@ void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, b
             center = {(beam->start.x + beam->end.x) * 0.5, (beam->start.y + beam->end.y) * 0.5};
             width = beam->width_meters;
             height = beam->height_meters;
+        } else if (const auto* proxy = cutter->proxy()) {
+            center = proxy->position;
+            width = std::abs(dx / length) * proxy->width_meters + std::abs(dy / length) * proxy->depth_meters;
+            height = proxy->height_meters;
         }
         const auto offset = ((center.x - updated.axis.start.x) * dx + (center.y - updated.axis.start.y) * dy) / length;
         updated.openings.push_back(HostedOpening{
@@ -3894,6 +3912,7 @@ ElementId Document::create_column(
         .mesh = extrude_column_mesh(position, width_meters, depth_meters, height_meters),
         .volume_cubic_meters = width_meters * depth_meters * height_meters,
     });
+    auto_join_structural_elements();
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -3927,6 +3946,7 @@ ElementId Document::create_beam(
         .length_meters = beam_length,
         .volume_cubic_meters = beam_length * width_meters * height_meters,
     });
+    auto_join_structural_elements();
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -5016,14 +5036,35 @@ void Document::auto_join_structural_elements() {
         const auto length_squared = dx * dx + dy * dy;
         if (length_squared <= epsilon) continue;
         for (const auto& column_element : elements_) {
-            const auto* column = column_element.column();
-            if (column == nullptr || column->level_id != beam->level_id) continue;
-            const auto t = std::clamp(((column->position.x - beam->start.x) * dx +
-                (column->position.y - beam->start.y) * dy) / length_squared, 0.0, 1.0);
+            Point2 col_pos{};
+            ElementId col_level = 0;
+            double col_w = 0.0;
+            double col_d = 0.0;
+            if (const auto* column = column_element.column()) {
+                col_pos = column->position;
+                col_level = column->level_id;
+                col_w = column->width_meters;
+                col_d = column->depth_meters;
+            } else if (const auto* proxy = column_element.proxy()) {
+                const auto it = column_element.metadata().find("family_category");
+                if (it != column_element.metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
+                    col_pos = proxy->position;
+                    col_level = proxy->level_id;
+                    col_w = proxy->width_meters;
+                    col_d = proxy->depth_meters;
+                } else {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            if (col_level != beam->level_id) continue;
+            const auto t = std::clamp(((col_pos.x - beam->start.x) * dx +
+                (col_pos.y - beam->start.y) * dy) / length_squared, 0.0, 1.0);
             const auto px = beam->start.x + t * dx;
             const auto py = beam->start.y + t * dy;
-            const auto distance = std::hypot(column->position.x - px, column->position.y - py);
-            const auto tolerance = (beam->width_meters + std::max(column->width_meters, column->depth_meters)) * 0.5 + 0.02;
+            const auto distance = std::hypot(col_pos.x - px, col_pos.y - py);
+            const auto tolerance = (beam->width_meters + std::max(col_w, col_d)) * 0.5 + 0.02;
             if (distance <= tolerance) {
                 beam_column_joins_.emplace_back(beam_element.id(), column_element.id());
                 host_relations_.push_back({.host_id = column_element.id(), .guest_id = beam_element.id(), .kind = HostRelationKind::Join, .priority = 100});
@@ -5035,21 +5076,43 @@ void Document::auto_join_structural_elements() {
     // Beams retain Embed by default: an arbitrary beam crossing a wall is not
     // enough evidence for a destructive structural opening.
     for (const auto& column_element : elements_) {
-        const auto* column = column_element.column();
-        if (column == nullptr) continue;
+        Point2 col_pos{};
+        ElementId col_level = 0;
+        double col_width = 0.0;
+        double col_depth = 0.0;
+        if (const auto* column = column_element.column()) {
+            col_pos = column->position;
+            col_level = column->level_id;
+            col_width = column->width_meters;
+            col_depth = column->depth_meters;
+        } else if (const auto* proxy = column_element.proxy()) {
+            const auto it = column_element.metadata().find("family_category");
+            if (it != column_element.metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
+                col_pos = proxy->position;
+                col_level = proxy->level_id;
+                col_width = proxy->width_meters;
+                col_depth = proxy->depth_meters;
+            } else {
+                continue;
+            }
+        } else {
+            continue;
+        }
+        (void)col_width;
+        (void)col_depth;
         for (const auto& wall_element : elements_) {
             const auto* wall = wall_element.wall();
-            if (wall == nullptr || wall->level_id != column->level_id) continue;
+            if (wall == nullptr || wall->level_id != col_level) continue;
             const auto dx = wall->axis.end.x - wall->axis.start.x;
             const auto dy = wall->axis.end.y - wall->axis.start.y;
             const auto length_squared = dx * dx + dy * dy;
             if (length_squared <= epsilon) continue;
-            const auto t = ((column->position.x - wall->axis.start.x) * dx +
-                (column->position.y - wall->axis.start.y) * dy) / length_squared;
+            const auto t = ((col_pos.x - wall->axis.start.x) * dx +
+                (col_pos.y - wall->axis.start.y) * dy) / length_squared;
             if (t <= 0.0 || t >= 1.0) continue;
             const auto px = wall->axis.start.x + t * dx;
             const auto py = wall->axis.start.y + t * dy;
-            const auto distance = std::hypot(column->position.x - px, column->position.y - py);
+            const auto distance = std::hypot(col_pos.x - px, col_pos.y - py);
             if (distance <= wall->thickness_meters * 0.5 + 0.01) {
                 if (disabled_auto_structural_cuts_.contains(std::make_pair(wall_element.id(), column_element.id()))) {
                     host_relations_.push_back({.host_id = wall_element.id(), .guest_id = column_element.id(), .kind = HostRelationKind::Embed, .priority = 10});
