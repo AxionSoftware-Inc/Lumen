@@ -110,6 +110,7 @@ class _CachedStairFlightPlanGeometry {
     required this.treadLines,
     required this.walklineStart,
     required this.walklineEnd,
+    this.cutStepIndex = -1,
   });
 
   final RenderScenePoint start;
@@ -122,6 +123,7 @@ class _CachedStairFlightPlanGeometry {
   final List<(RenderScenePoint, RenderScenePoint)> treadLines;
   final RenderScenePoint walklineStart;
   final RenderScenePoint walklineEnd;
+  final int cutStepIndex;
 }
 
 class _CachedStairPlanGeometry {
@@ -763,7 +765,8 @@ mixin _FallbackScenePlanPainterMixin {
         object.kindKey != 'generic') {
       return false;
     }
-    final assetId = object.metadata['family_asset_id'];
+    final assetId = object.metadata['family_asset_id'] ??
+        object.metadata['property.family_asset_id'];
     return assetId != null && assetId.toString().trim().isNotEmpty;
   }
 
@@ -853,7 +856,8 @@ mixin _FallbackScenePlanPainterMixin {
             ? const Color(0xFFDC2626)
             : const Color(0xFF475569);
     final center = object.bounds.center;
-    final svg = object.metadata['family_plan_svg'];
+    final svg = object.metadata['family_plan_svg'] ??
+        object.metadata['property.family_plan_svg'];
     final symbols = svg is String && svg.isNotEmpty
         ? (_familyPlanSymbolCache[object] ??= FamilyPlanSymbolPath.parse(svg))
         : const <FamilyPlanSymbolPath>[];
@@ -2778,6 +2782,10 @@ mixin _FallbackScenePlanPainterMixin {
     return material == null ? null : _materialColor(material.displayColor);
   }
 
+  @visibleForTesting
+  _CachedStairPlanGeometry? resolveStairPlanGeometryForTest(RenderSceneObject stair) =>
+      _resolveStairPlanGeometry(stair);
+
   _CachedStairPlanGeometry? _resolveStairPlanGeometry(RenderSceneObject stair) {
     final cached = _stairPlanGeometryCache[stair];
     if (cached != null) return cached;
@@ -2789,7 +2797,6 @@ mixin _FallbackScenePlanPainterMixin {
     final totalRise = double.tryParse(stair.metadata['total_rise_meters']?.toString() ?? '') ?? 3.0;
     final treadCountRaw = int.tryParse(stair.metadata['tread_count']?.toString() ?? '');
     final riserCountRaw = int.tryParse(stair.metadata['riser_count']?.toString() ?? '');
-    // Standard architectural tread depth is ~0.28m (280mm)
     final calculatedTreads = (totalRun / 0.28).round().clamp(8, 24);
     final treadCount = treadCountRaw ?? (riserCountRaw != null ? math.max(1, riserCountRaw - 1) : calculatedTreads);
 
@@ -2810,56 +2817,125 @@ mixin _FallbackScenePlanPainterMixin {
     final flights = <_CachedStairFlightPlanGeometry>[];
     final landings = <List<RenderScenePoint>>[];
     final halfWidth = width * 0.5;
+    final cutBreakSegments = <(RenderScenePoint, RenderScenePoint)>[];
 
     if (pathPoints.length >= 2) {
-      double totalPath = 0.0;
-      for (var i = 1; i < pathPoints.length; i++) {
-        totalPath += pathPoints[i - 1].distanceTo(pathPoints[i]);
-      }
-      if (totalPath <= 1e-6) totalPath = totalRun;
-
-      var stepsUsed = 0;
-      for (var i = 1; i < pathPoints.length; i++) {
-        final s = pathPoints[i - 1];
-        final e = pathPoints[i];
+      if (pathPoints.length == 2) {
+        // Single straight flight
+        final s = pathPoints[0];
+        final e = pathPoints[1];
         final run = s.distanceTo(e);
-        if (run <= 1e-4) continue;
-
-        final remainingFlights = pathPoints.length - 1 - i;
-        final propSteps = (treadCount * (run / totalPath)).round();
-        final stepsLeft = treadCount - stepsUsed;
-        final flightSteps = i + 1 == pathPoints.length
-            ? math.max(1, stepsLeft)
-            : math.max(1, math.min(propSteps, stepsLeft - remainingFlights));
-        final flightRise = totalRise * (run / totalPath);
-
+        final cutIdx = (treadCount * 0.45).round().clamp(2, math.max(2, treadCount - 2)).toInt();
         final flightGeom = _buildFlightPlanGeometry(
           start: s,
           end: e,
           run: run,
-          rise: flightRise,
-          stepCount: flightSteps,
+          rise: totalRise,
+          stepCount: treadCount,
           width: width,
+          cutStepIndex: cutIdx,
         );
         flights.add(flightGeom);
-        stepsUsed += flightSteps;
 
-        // Intermediate landing between flights
-        if (i < pathPoints.length - 1) {
-          final nextFlight = pathPoints[i + 1];
-          final landing = _buildLandingPlanGeometry(
-            turnPoint: e,
-            incomingFlight: s,
-            outgoingFlight: nextFlight,
+        if (flightGeom.treadLines.length > cutIdx) {
+          final pair = flightGeom.treadLines[cutIdx];
+          final ux = (e.x - s.x) / (run > 1e-4 ? run : 1.0);
+          final uy = (e.y - s.y) / (run > 1e-4 ? run : 1.0);
+          final b1 = RenderScenePoint(x: pair.$1.x - ux * 0.08, y: pair.$1.y - uy * 0.08, z: s.z);
+          final b2 = RenderScenePoint(x: pair.$2.x + ux * 0.08, y: pair.$2.y + uy * 0.08, z: s.z);
+          cutBreakSegments.add((b1, b2));
+        }
+      } else {
+        // Multi-flight stair with intermediate landing(s)
+        double totalPath = 0.0;
+        for (var i = 1; i < pathPoints.length; i++) {
+          totalPath += pathPoints[i - 1].distanceTo(pathPoints[i]);
+        }
+        if (totalPath <= 1e-6) totalPath = totalRun;
+
+        var stepsUsed = 0;
+        for (var i = 1; i < pathPoints.length; i++) {
+          final pPrev = pathPoints[i - 1];
+          final pCurr = pathPoints[i];
+          final runSeg = pPrev.distanceTo(pCurr);
+          if (runSeg <= 1e-4) continue;
+
+          final uInX = (pCurr.x - pPrev.x) / runSeg;
+          final uInY = (pCurr.y - pPrev.y) / runSeg;
+          final nInX = -uInY;
+          final nInY = uInX;
+
+          // Truncate flight endpoints so they stop cleanly at intermediate landings
+          final flightStart = i == 1
+              ? pPrev
+              : RenderScenePoint(x: pPrev.x + uInX * halfWidth, y: pPrev.y + uInY * halfWidth, z: pPrev.z);
+          final flightEnd = i == pathPoints.length - 1
+              ? pCurr
+              : RenderScenePoint(x: pCurr.x - uInX * halfWidth, y: pCurr.y - uInY * halfWidth, z: pCurr.z);
+
+          final actualFlightRun = flightStart.distanceTo(flightEnd);
+          final remainingFlights = pathPoints.length - 1 - i;
+          final propSteps = (treadCount * (runSeg / totalPath)).round();
+          final stepsLeft = treadCount - stepsUsed;
+          final flightSteps = i + 1 == pathPoints.length
+              ? math.max(1, stepsLeft)
+              : math.max(1, math.min(propSteps, stepsLeft - remainingFlights));
+          final flightRise = totalRise * (runSeg / totalPath);
+
+          final cutIdx = i == 1
+              ? (flightSteps * 0.55).round().clamp(2, math.max(2, flightSteps - 1)).toInt()
+              : 0;
+
+          final flightGeom = _buildFlightPlanGeometry(
+            start: flightStart,
+            end: flightEnd,
+            run: actualFlightRun,
+            rise: flightRise,
+            stepCount: flightSteps,
             width: width,
+            cutStepIndex: i == 1 ? cutIdx : 0,
           );
-          if (landing.isNotEmpty) {
-            landings.add(landing);
+          flights.add(flightGeom);
+          stepsUsed += flightSteps;
+
+          if (i == 1 && flightGeom.treadLines.length > cutIdx) {
+            final pair = flightGeom.treadLines[cutIdx];
+            final b1 = RenderScenePoint(x: pair.$1.x - uInX * 0.08, y: pair.$1.y - uInY * 0.08, z: flightStart.z);
+            final b2 = RenderScenePoint(x: pair.$2.x + uInX * 0.08, y: pair.$2.y + uInY * 0.08, z: flightStart.z);
+            cutBreakSegments.add((b1, b2));
+          }
+
+          // Build clean rectangular/polygon corner landing between this flight and next flight
+          if (i < pathPoints.length - 1) {
+            final pNext = pathPoints[i + 1];
+            final runNext = pCurr.distanceTo(pNext);
+            if (runNext > 1e-4) {
+              final uOutX = (pNext.x - pCurr.x) / runNext;
+              final uOutY = (pNext.y - pCurr.y) / runNext;
+              final nOutX = -uOutY;
+              final nOutY = uOutX;
+
+              final landing = _buildCornerLandingPolygon(
+                turnPoint: pCurr,
+                uInX: uInX,
+                uInY: uInY,
+                nInX: nInX,
+                nInY: nInY,
+                uOutX: uOutX,
+                uOutY: uOutY,
+                nOutX: nOutX,
+                nOutY: nOutY,
+                halfWidth: halfWidth,
+              );
+              if (landing.isNotEmpty) {
+                landings.add(landing);
+              }
+            }
           }
         }
       }
     } else {
-      // Straight run fallback
+      // Straight run fallback from bounding box
       RenderScenePoint startPt;
       RenderScenePoint endPt;
       final dx = stair.bounds.max.x - stair.bounds.min.x;
@@ -2888,14 +2964,27 @@ mixin _FallbackScenePlanPainterMixin {
         );
       }
 
-      flights.add(_buildFlightPlanGeometry(
+      final run = startPt.distanceTo(endPt);
+      final cutIdx = (treadCount * 0.45).round().clamp(2, math.max(2, treadCount - 2)).toInt();
+      final flightGeom = _buildFlightPlanGeometry(
         start: startPt,
         end: endPt,
-        run: startPt.distanceTo(endPt),
+        run: run,
         rise: totalRise,
         stepCount: math.max(1, treadCount),
         width: width,
-      ));
+        cutStepIndex: cutIdx,
+      );
+      flights.add(flightGeom);
+
+      if (flightGeom.treadLines.length > cutIdx) {
+        final pair = flightGeom.treadLines[cutIdx];
+        final ux = (endPt.x - startPt.x) / (run > 1e-4 ? run : 1.0);
+        final uy = (endPt.y - startPt.y) / (run > 1e-4 ? run : 1.0);
+        final b1 = RenderScenePoint(x: pair.$1.x - ux * 0.08, y: pair.$1.y - uy * 0.08, z: startPt.z);
+        final b2 = RenderScenePoint(x: pair.$2.x + ux * 0.08, y: pair.$2.y + uy * 0.08, z: startPt.z);
+        cutBreakSegments.add((b1, b2));
+      }
     }
 
     if (flights.isEmpty) return null;
@@ -2904,27 +2993,12 @@ mixin _FallbackScenePlanPainterMixin {
     for (var i = 0; i < flights.length; i++) {
       if (i == 0) fullWalkline.add(flights[i].walklineStart);
       fullWalkline.add(flights[i].walklineEnd);
-    }
-
-    // Standard architectural cut-line (break line):
-    // In Revit and standard architectural floor plans, the plan view cuts stairs
-    // around ~1.2m above floor level. We calculate cut break segments for the flight.
-    final cutBreakSegments = <(RenderScenePoint, RenderScenePoint)>[];
-    final firstFlight = flights.first;
-    if (firstFlight.treadLines.length >= 4) {
-      final cutStepIndex = (firstFlight.stepCount * 0.55).round().clamp(2, firstFlight.stepCount - 1);
-      final treadPair = firstFlight.treadLines[cutStepIndex];
-      final p1 = treadPair.$1;
-      final p2 = treadPair.$2;
-      final dir = RenderScenePoint(
-        x: (firstFlight.end.x - firstFlight.start.x) / firstFlight.runMeters,
-        y: (firstFlight.end.y - firstFlight.start.y) / firstFlight.runMeters,
-        z: 0.0,
-      );
-      // Zigzag break line angles across the tread
-      final b1 = RenderScenePoint(x: p1.x - dir.x * 0.12, y: p1.y - dir.y * 0.12, z: p1.z);
-      final b2 = RenderScenePoint(x: p2.x + dir.x * 0.12, y: p2.y + dir.y * 0.12, z: p2.z);
-      cutBreakSegments.add((b1, b2));
+      if (i < landings.length && i + 1 < pathPoints.length) {
+        fullWalkline.add(pathPoints[i + 1]);
+        if (i + 1 < flights.length) {
+          fullWalkline.add(flights[i + 1].walklineStart);
+        }
+      }
     }
 
     final result = _CachedStairPlanGeometry(
@@ -2944,6 +3018,7 @@ mixin _FallbackScenePlanPainterMixin {
     required double rise,
     required int stepCount,
     required double width,
+    int cutStepIndex = -1,
   }) {
     final len = run > 1e-6 ? run : 1.0;
     final ux = (end.x - start.x) / len;
@@ -2985,38 +3060,99 @@ mixin _FallbackScenePlanPainterMixin {
       treadLines: treadLines,
       walklineStart: walklineStart,
       walklineEnd: walklineEnd,
+      cutStepIndex: cutStepIndex,
     );
   }
 
-  List<RenderScenePoint> _buildLandingPlanGeometry({
+  List<RenderScenePoint> _buildCornerLandingPolygon({
     required RenderScenePoint turnPoint,
-    required RenderScenePoint incomingFlight,
-    required RenderScenePoint outgoingFlight,
-    required double width,
+    required double uInX,
+    required double uInY,
+    required double nInX,
+    required double nInY,
+    required double uOutX,
+    required double uOutY,
+    required double nOutX,
+    required double nOutY,
+    required double halfWidth,
   }) {
-    final inRun = incomingFlight.distanceTo(turnPoint);
-    final outRun = turnPoint.distanceTo(outgoingFlight);
-    if (inRun <= 1e-4 || outRun <= 1e-4) return const <RenderScenePoint>[];
+    final cross = uInX * uOutY - uInY * uOutX;
+    final turnsLeft = cross > 0;
+    final width = halfWidth * 2.0;
 
-    final inUx = (turnPoint.x - incomingFlight.x) / inRun;
-    final inUy = (turnPoint.y - incomingFlight.y) / inRun;
-    final inNx = -inUy;
-    final inNy = inUx;
+    if (!turnsLeft) {
+      // Right turn:
+      final pInner = RenderScenePoint(
+        x: turnPoint.x - uInX * halfWidth - nInX * halfWidth,
+        y: turnPoint.y - uInY * halfWidth - nInY * halfWidth,
+        z: turnPoint.z,
+      );
+      final p1 = RenderScenePoint(
+        x: turnPoint.x - uInX * halfWidth + nInX * halfWidth,
+        y: turnPoint.y - uInY * halfWidth + nInY * halfWidth,
+        z: turnPoint.z,
+      );
+      final pOuter = RenderScenePoint(
+        x: p1.x + uInX * width,
+        y: p1.y + uInY * width,
+        z: turnPoint.z,
+      );
+      final p2 = RenderScenePoint(
+        x: turnPoint.x + uOutX * halfWidth + nOutX * halfWidth,
+        y: turnPoint.y + uOutY * halfWidth + nOutY * halfWidth,
+        z: turnPoint.z,
+      );
+      return [pInner, p1, pOuter, p2];
+    } else {
+      // Left turn:
+      final pInner = RenderScenePoint(
+        x: turnPoint.x - uInX * halfWidth + nInX * halfWidth,
+        y: turnPoint.y - uInY * halfWidth + nInY * halfWidth,
+        z: turnPoint.z,
+      );
+      final p1 = RenderScenePoint(
+        x: turnPoint.x - uInX * halfWidth - nInX * halfWidth,
+        y: turnPoint.y - uInY * halfWidth - nInY * halfWidth,
+        z: turnPoint.z,
+      );
+      final pOuter = RenderScenePoint(
+        x: p1.x + uInX * width,
+        y: p1.y + uInY * width,
+        z: turnPoint.z,
+      );
+      final p2 = RenderScenePoint(
+        x: turnPoint.x + uOutX * halfWidth - nOutX * halfWidth,
+        y: turnPoint.y + uOutY * halfWidth - nOutY * halfWidth,
+        z: turnPoint.z,
+      );
+      return [pInner, p1, pOuter, p2];
+    }
+  }
 
-    final outUx = (outgoingFlight.x - turnPoint.x) / outRun;
-    final outUy = (outgoingFlight.y - turnPoint.y) / outRun;
-    final outNx = -outUy;
-    final outNy = outUx;
-
-    final halfWidth = width * 0.5;
-
-    // Corner points around the turning landing
-    final p1 = RenderScenePoint(x: turnPoint.x - inNx * halfWidth, y: turnPoint.y - inNy * halfWidth, z: turnPoint.z);
-    final p2 = RenderScenePoint(x: turnPoint.x + inNx * halfWidth, y: turnPoint.y + inNy * halfWidth, z: turnPoint.z);
-    final p3 = RenderScenePoint(x: turnPoint.x + outNx * halfWidth + outUx * width, y: turnPoint.y + outNy * halfWidth + outUy * width, z: turnPoint.z);
-    final p4 = RenderScenePoint(x: turnPoint.x - outNx * halfWidth + outUx * width, y: turnPoint.y - outNy * halfWidth + outUy * width, z: turnPoint.z);
-
-    return [p1, p2, p3, p4];
+  void _drawDashedTreadLine(
+    Canvas canvas,
+    Offset p1,
+    Offset p2,
+    Paint paint,
+  ) {
+    final dx = p2.dx - p1.dx;
+    final dy = p2.dy - p1.dy;
+    final distance = math.sqrt(dx * dx + dy * dy);
+    if (distance <= 1.0) return;
+    const dashLength = 4.0;
+    const gapLength = 3.0;
+    final unitX = dx / distance;
+    final unitY = dy / distance;
+    var cursor = 0.0;
+    while (cursor < distance) {
+      final segEnd = math.min(cursor + dashLength, distance);
+      canvas.drawLine(
+        Offset(p1.dx + unitX * cursor, p1.dy + unitY * cursor),
+        Offset(p1.dx + unitX * segEnd, p1.dy + unitY * segEnd),
+        paint,
+      );
+      cursor += dashLength + gapLength;
+    }
   }
 
   void _drawPlanStairs(
@@ -3083,18 +3219,27 @@ mixin _FallbackScenePlanPainterMixin {
             ..color = fillColor
             ..style = PaintingStyle.fill,
         );
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = strokeColor
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = isSelected ? 2.0 : 1.5,
-        );
+        // Landing perimeter: intermediate landing is above cut plane (or at upper level),
+        // so its outer border is drawn with dashed lines
+        for (var i = 0; i < landing.length; i++) {
+          final p1 = projection.project(landing[i]).screen;
+          final p2 = projection.project(landing[(i + 1) % landing.length]).screen;
+          _drawDashedTreadLine(
+            canvas,
+            p1,
+            p2,
+            Paint()
+              ..color = strokeColor.withValues(alpha: 0.8)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = isSelected ? 1.8 : 1.2,
+          );
+        }
       }
 
       // 2. Draw flights and treads
-      for (final flight in geom.flights) {
-        if (flight.flightOutline.length < 4) continue;
+      for (var fIdx = 0; fIdx < geom.flights.length; fIdx++) {
+        final flight = geom.flights[fIdx];
+        if (flight.flightOutline.length < 4 || flight.treadLines.isEmpty) continue;
 
         // Draw flight background
         final outlinePath = Path();
@@ -3113,25 +3258,70 @@ mixin _FallbackScenePlanPainterMixin {
             ..style = PaintingStyle.fill,
         );
 
-        // Draw flight boundary (stringers / side borders)
-        canvas.drawPath(
-          outlinePath,
-          Paint()
-            ..color = strokeColor
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = isSelected ? 2.0 : 1.5,
-        );
+        // Stringer side lines and end caps
+        final solidStringerPaint = Paint()
+          ..color = strokeColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.4;
+
+        final dashedStringerPaint = Paint()
+          ..color = strokeColor.withValues(alpha: 0.8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 1.8 : 1.2;
+
+        final cutIdx = flight.cutStepIndex;
+        final startL = projection.project(flight.treadLines.first.$1).screen;
+        final startR = projection.project(flight.treadLines.first.$2).screen;
+        final endL = projection.project(flight.treadLines.last.$1).screen;
+        final endR = projection.project(flight.treadLines.last.$2).screen;
+
+        if (fIdx == 0 && cutIdx >= 0 && cutIdx < flight.treadLines.length) {
+          final cutL = projection.project(flight.treadLines[cutIdx].$1).screen;
+          final cutR = projection.project(flight.treadLines[cutIdx].$2).screen;
+
+          // Start tread nosing (solid)
+          canvas.drawLine(startL, startR, solidStringerPaint);
+
+          // Left stringer: solid below cut, dashed above cut
+          canvas.drawLine(startL, cutL, solidStringerPaint);
+          _drawDashedTreadLine(canvas, cutL, endL, dashedStringerPaint);
+
+          // Right stringer: solid below cut, dashed above cut
+          canvas.drawLine(startR, cutR, solidStringerPaint);
+          _drawDashedTreadLine(canvas, cutR, endR, dashedStringerPaint);
+
+          // End tread (dashed)
+          _drawDashedTreadLine(canvas, endL, endR, dashedStringerPaint);
+        } else {
+          // Upper flight (completely above cut plane): dashed stringers and end caps
+          _drawDashedTreadLine(canvas, startL, startR, dashedStringerPaint);
+          _drawDashedTreadLine(canvas, startL, endL, dashedStringerPaint);
+          _drawDashedTreadLine(canvas, startR, endR, dashedStringerPaint);
+          _drawDashedTreadLine(canvas, endL, endR, dashedStringerPaint);
+        }
 
         // Draw tread lines (nosing chiziqlari)
-        final treadPaint = Paint()
+        final solidTreadPaint = Paint()
           ..color = treadColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0;
+          ..strokeWidth = 1.1;
 
-        for (final pair in flight.treadLines) {
+        final dashedTreadPaint = Paint()
+          ..color = isSelected ? const Color(0x903B82F6) : const Color(0x90475569)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9;
+
+        for (var s = 0; s < flight.treadLines.length; s++) {
+          final pair = flight.treadLines[s];
           final pA = projection.project(pair.$1).screen;
           final pB = projection.project(pair.$2).screen;
-          canvas.drawLine(pA, pB, treadPaint);
+
+          final isDashed = cutIdx >= 0 && (fIdx > 0 || s > cutIdx);
+          if (!isDashed) {
+            canvas.drawLine(pA, pB, solidTreadPaint);
+          } else {
+            _drawDashedTreadLine(canvas, pA, pB, dashedTreadPaint);
+          }
         }
       }
 
@@ -3147,27 +3337,36 @@ mixin _FallbackScenePlanPainterMixin {
           final s2 = projection.project(seg.$2).screen;
           final mid = Offset((s1.dx + s2.dx) * 0.5, (s1.dy + s2.dy) * 0.5);
           final diff = s2 - s1;
-          final norm = Offset(-diff.dy, diff.dx);
-          final normLen = norm.distance;
-          final normUnit = normLen > 1e-4 ? norm / normLen : const Offset(0, 1);
+          final dist = diff.distance;
+          if (dist > 1.0) {
+            final u = diff / dist;
+            final n = Offset(-u.dy, u.dx);
 
-          // Standard architectural double-zigzag break line
-          final cutPath = Path()
-            ..moveTo(s1.dx, s1.dy)
-            ..lineTo(mid.dx - normUnit.dx * 7.0, mid.dy - normUnit.dy * 7.0)
-            ..lineTo(mid.dx + normUnit.dx * 7.0, mid.dy + normUnit.dy * 7.0)
-            ..lineTo(s2.dx, s2.dy);
+            // Clean architectural sharp zigzag
+            final cutPath = Path()
+              ..moveTo(s1.dx, s1.dy)
+              ..lineTo(mid.dx - u.dx * 8.0, mid.dy - u.dy * 8.0)
+              ..lineTo(mid.dx - u.dx * 3.0 + n.dx * 6.0, mid.dy - u.dy * 3.0 + n.dy * 6.0)
+              ..lineTo(mid.dx + u.dx * 3.0 - n.dx * 6.0, mid.dy + u.dx * 3.0 - n.dy * 6.0)
+              ..lineTo(mid.dx + u.dx * 8.0, mid.dy + u.dy * 8.0)
+              ..lineTo(s2.dx, s2.dy);
 
-          canvas.drawPath(cutPath, cutPaint);
+            canvas.drawPath(cutPath, cutPaint);
+          }
         }
       }
 
       // 4. Draw walkline (yurish chizig'i) with start circle and end arrowhead
       if (geom.fullWalkline.length >= 2) {
-        final walkPaint = Paint()
+        final solidWalkPaint = Paint()
           ..color = walklineColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4;
+          ..strokeWidth = 1.3;
+
+        final dashedWalkPaint = Paint()
+          ..color = walklineColor.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1;
 
         final startScreen = projection.project(geom.fullWalkline.first).screen;
         final endScreen = projection.project(geom.fullWalkline.last).screen;
@@ -3175,17 +3374,34 @@ mixin _FallbackScenePlanPainterMixin {
         // Draw start circle / dot on bottom step
         canvas.drawCircle(
           startScreen,
-          3.2,
+          3.5,
           Paint()
             ..color = walklineColor
             ..style = PaintingStyle.fill,
         );
 
-        // Draw line connecting walkline points
+        // Draw segments of walkline
         for (var i = 1; i < geom.fullWalkline.length; i++) {
           final pPrev = projection.project(geom.fullWalkline[i - 1]).screen;
           final pCurr = projection.project(geom.fullWalkline[i]).screen;
-          canvas.drawLine(pPrev, pCurr, walkPaint);
+          if (i == 1) {
+            final f0 = geom.flights.first;
+            if (f0.cutStepIndex >= 0 && f0.cutStepIndex < f0.treadLines.length) {
+              final midTread = f0.treadLines[f0.cutStepIndex];
+              final midTreadPt = RenderScenePoint(
+                x: (midTread.$1.x + midTread.$2.x) * 0.5,
+                y: (midTread.$1.y + midTread.$2.y) * 0.5,
+                z: midTread.$1.z,
+              );
+              final pCut = projection.project(midTreadPt).screen;
+              canvas.drawLine(pPrev, pCut, solidWalkPaint);
+              _drawDashedTreadLine(canvas, pCut, pCurr, dashedWalkPaint);
+            } else {
+              canvas.drawLine(pPrev, pCurr, solidWalkPaint);
+            }
+          } else {
+            _drawDashedTreadLine(canvas, pPrev, pCurr, dashedWalkPaint);
+          }
         }
 
         // Arrowhead at top step pointing UP
@@ -3195,8 +3411,8 @@ mixin _FallbackScenePlanPainterMixin {
         if (arrowDist > 1e-3) {
           final uArrow = arrowDir / arrowDist;
           final nArrow = Offset(-uArrow.dy, uArrow.dx);
-          const arrowLen = 9.0;
-          const arrowWidth = 5.0;
+          const arrowLen = 10.0;
+          const arrowWidth = 5.5;
 
           final tip = endScreen;
           final leftWing = endScreen - uArrow * arrowLen + nArrow * arrowWidth;
@@ -3216,7 +3432,7 @@ mixin _FallbackScenePlanPainterMixin {
           );
 
           // "UP" text label near arrow
-          final upLabelPos = tip + uArrow * 4.0 + nArrow * 6.0;
+          final upLabelPos = tip + uArrow * 6.0 + nArrow * 7.0;
           final upPainter = _getStairUpTextPainter(isSelected: isSelected);
           upPainter.paint(
             canvas,

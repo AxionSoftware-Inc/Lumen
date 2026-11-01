@@ -44,7 +44,11 @@ final class ViewerViewportScenePolicy {
     final familyKinds = <String>{
       for (final object in scene.objects)
         if ((object.kindKey == 'column' || object.kindKey == 'proxy') &&
-            (object.metadata['family_asset_id']?.toString().trim().isNotEmpty ??
+            ((object.metadata['family_asset_id'] ??
+                    object.metadata['property.family_asset_id'])
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
                 false))
           object.kindKey,
     };

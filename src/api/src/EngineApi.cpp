@@ -127,16 +127,155 @@ MeshBuffer make_family_box_mesh(Point2 center, double width_meters, double depth
     return mesh;
 }
 
-std::string family_plan_symbol(double width_meters, double depth_meters, std::string_view category) {
+std::string family_plan_symbol(
+    double width_meters,
+    double depth_meters,
+    std::string_view category,
+    std::string_view asset_id = {},
+    std::string_view name = {}
+) {
+    const auto hw = width_meters * 0.5;
+    const auto hd = depth_meters * 0.5;
     std::ostringstream svg;
-    svg << std::setprecision(5)
-        << "<svg viewBox=\"" << -(width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
-        << ' ' << width_meters << ' ' << depth_meters << "\" data-family-category=\""
-        << category << "\"><path d=\"M " << -(width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
-        << " L " << (width_meters * 0.5) << ' ' << -(depth_meters * 0.5)
-        << " L " << (width_meters * 0.5) << ' ' << (depth_meters * 0.5)
-        << " L " << -(width_meters * 0.5) << ' ' << (depth_meters * 0.5)
-        << " Z\"/></svg>";
+    svg << std::fixed << std::setprecision(4);
+    svg << "<svg viewBox=\"" << -hw << ' ' << -hd << ' ' << width_meters << ' ' << depth_meters
+        << "\" data-family-category=\"" << category << "\">";
+
+    auto rect = [&](double x0, double y0, double x1, double y1) {
+        svg << "<path d=\"M " << x0 << ' ' << y0
+            << " L " << x1 << ' ' << y0
+            << " L " << x1 << ' ' << y1
+            << " L " << x0 << ' ' << y1
+            << " Z\"/>";
+    };
+
+    auto line = [&](double x0, double y0, double x1, double y1) {
+        svg << "<path d=\"M " << x0 << ' ' << y0
+            << " L " << x1 << ' ' << y1 << "\"/>";
+    };
+
+    // Outer bounding frame
+    rect(-hw, -hd, hw, hd);
+
+    std::string key;
+    for (char c : asset_id) key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (char c : name) key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (char c : category) key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+    if (key.find("sofa") != std::string::npos || key.find("couch") != std::string::npos || key.find("divan") != std::string::npos) {
+        // Backrest bar along top (-hd)
+        const auto back_d = depth_meters * 0.24;
+        rect(-hw, -hd, hw, -hd + back_d);
+        // Armrests at left and right
+        const auto arm_w = width_meters * 0.12;
+        rect(-hw, -hd, -hw + arm_w, hd);
+        rect(hw - arm_w, -hd, hw, hd);
+        // Seat cushion divides
+        const auto seat_x0 = -hw + arm_w;
+        const auto seat_x1 = hw - arm_w;
+        const auto seat_w = seat_x1 - seat_x0;
+        if (width_meters >= 1.8) {
+            line(seat_x0 + seat_w / 3.0, -hd + back_d, seat_x0 + seat_w / 3.0, hd);
+            line(seat_x0 + seat_w * 2.0 / 3.0, -hd + back_d, seat_x0 + seat_w * 2.0 / 3.0, hd);
+        } else {
+            line(seat_x0 + seat_w * 0.5, -hd + back_d, seat_x0 + seat_w * 0.5, hd);
+        }
+    } else if (key.find("bed") != std::string::npos || key.find("karavot") != std::string::npos) {
+        // Headboard bar at top
+        const auto hb_d = std::min(0.12, depth_meters * 0.1);
+        rect(-hw, -hd, hw, -hd + hb_d);
+        // Pillows
+        const auto p_d = std::min(0.40, depth_meters * 0.25);
+        const auto p_y0 = -hd + hb_d + 0.05;
+        const auto p_y1 = p_y0 + p_d;
+        if (width_meters >= 1.3) {
+            const auto p_gap = std::max(0.04, width_meters * 0.05);
+            const auto p_w = (width_meters - p_gap * 3.0) * 0.5;
+            rect(-hw + p_gap, p_y0, -hw + p_gap + p_w, p_y1);
+            rect(hw - p_gap - p_w, p_y0, hw - p_gap, p_y1);
+        } else {
+            const auto p_w = width_meters * 0.65;
+            rect(-p_w * 0.5, p_y0, p_w * 0.5, p_y1);
+        }
+        // Blanket turn-down fold line
+        const auto blanket_y = -hd + depth_meters * 0.60;
+        line(-hw, blanket_y, hw, blanket_y);
+    } else if (key.find("table") != std::string::npos || key.find("desk") != std::string::npos || key.find("stol") != std::string::npos) {
+        // Inset bevel
+        const auto inset_x = width_meters * 0.06;
+        const auto inset_y = depth_meters * 0.06;
+        rect(-hw + inset_x, -hd + inset_y, hw - inset_x, hd - inset_y);
+        // Center seam
+        line(-hw * 0.7, 0.0, hw * 0.7, 0.0);
+    } else if (key.find("storage") != std::string::npos || key.find("wardrobe") != std::string::npos || key.find("closet") != std::string::npos || key.find("shkaf") != std::string::npos) {
+        // Center split line
+        line(0.0, -hd, 0.0, hd);
+        // Architectural closet diagonals
+        line(-hw, -hd, hw, hd);
+        line(hw, -hd, -hw, hd);
+    } else if (key.find("toilet") != std::string::npos || key.find("unitaz") != std::string::npos) {
+        // Tank at back
+        const auto tank_d = depth_meters * 0.32;
+        rect(-hw, -hd, hw, -hd + tank_d);
+        // Oval bowl approximation
+        svg << "<path d=\"M " << -hw * 0.75 << ' ' << -hd + tank_d
+            << " L " << hw * 0.75 << ' ' << -hd + tank_d
+            << " L " << hw * 0.75 << ' ' << hd - 0.12
+            << " L " << hw * 0.40 << ' ' << hd
+            << " L " << -hw * 0.40 << ' ' << hd
+            << " L " << -hw * 0.75 << ' ' << hd - 0.12 << " Z\"/>";
+        // Inner rim
+        svg << "<path d=\"M " << -hw * 0.50 << ' ' << -hd + tank_d + 0.06
+            << " L " << hw * 0.50 << ' ' << -hd + tank_d + 0.06
+            << " L " << hw * 0.50 << ' ' << hd - 0.16
+            << " L " << hw * 0.25 << ' ' << hd - 0.06
+            << " L " << -hw * 0.25 << ' ' << hd - 0.06
+            << " L " << -hw * 0.50 << ' ' << hd - 0.16 << " Z\"/>";
+    } else if (key.find("bathtub") != std::string::npos || key.find("vanna") != std::string::npos) {
+        // Inner tub contour
+        const auto tub_in_x = width_meters * 0.08;
+        const auto tub_in_y = depth_meters * 0.10;
+        rect(-hw + tub_in_x, -hd + tub_in_y, hw - tub_in_x, hd - tub_in_y);
+        // Drain at left end
+        const auto drain_x = -hw + tub_in_x + 0.18;
+        rect(drain_x - 0.04, -0.04, drain_x + 0.04, 0.04);
+    } else if (key.find("vanity") != std::string::npos || key.find("sink") != std::string::npos || key.find("umyvalnik") != std::string::npos) {
+        // Basin
+        const auto basin_w = width_meters * 0.55;
+        const auto basin_d = depth_meters * 0.50;
+        rect(-basin_w * 0.5, -basin_d * 0.5, basin_w * 0.5, basin_d * 0.5);
+        // Faucet
+        rect(-0.03, -hd + 0.04, 0.03, -hd + 0.10);
+    } else if (key.find("kitchen") != std::string::npos || key.find("casework") != std::string::npos) {
+        // Counter front edge line
+        line(-hw, hd - 0.06, hw, hd - 0.06);
+        // Double sink basin if wide enough
+        if (width_meters >= 1.6) {
+            rect(-0.38, -0.16, -0.05, 0.16);
+            rect(0.05, -0.16, 0.38, 0.16);
+        }
+    } else if (key.find("vehicle") != std::string::npos || key.find("car") != std::string::npos || key.find("sedan") != std::string::npos) {
+        // Windshield
+        rect(-hw * 0.75, -hd + depth_meters * 0.25, hw * 0.75, -hd + depth_meters * 0.38);
+        // Roof
+        rect(-hw * 0.70, -hd + depth_meters * 0.38, hw * 0.70, hd - depth_meters * 0.26);
+        // Rear window
+        rect(-hw * 0.75, hd - depth_meters * 0.26, hw * 0.75, hd - depth_meters * 0.16);
+    } else if (key.find("chair") != std::string::npos || key.find("kreslo") != std::string::npos || key.find("stul") != std::string::npos) {
+        // Backrest
+        rect(-hw * 0.8, -hd, hw * 0.8, -hd + depth_meters * 0.25);
+    } else if (key.find("column") != std::string::npos) {
+        // Column X
+        line(-hw, -hd, hw, hd);
+        line(hw, -hd, -hw, hd);
+    } else {
+        // Generic architectural box with inner bevel
+        const auto in_x = width_meters * 0.08;
+        const auto in_y = depth_meters * 0.08;
+        rect(-hw + in_x, -hd + in_y, hw - in_x, hd - in_y);
+    }
+
+    svg << "</svg>";
     return svg.str();
 }
 
@@ -169,7 +308,7 @@ inline ElementId add_template_builtin_family(
     document.set_element_family_reference(
         instance_id, std::string(asset_id), std::string(name), std::string(type_id),
         std::string(type_name), std::string(category), {}, {}, {},
-        family_plan_symbol(width_meters, depth_meters, category)
+        family_plan_symbol(width_meters, depth_meters, category, asset_id, name)
     );
     return instance_id;
 }
@@ -821,7 +960,7 @@ Project make_professional_house_template() {
         document.set_element_family_reference(
             instance_id, std::string(asset_id), std::string(name), std::string(type_id),
             std::string(type_name), std::string(category), {}, {}, {},
-            family_plan_symbol(width_meters, depth_meters, category));
+            family_plan_symbol(width_meters, depth_meters, category, asset_id, name));
         return instance_id;
     };
 
@@ -896,7 +1035,7 @@ Project make_professional_house_template() {
         if (story_index == 0) {
             document.create_stair_layout(
                 level_1, level_2,
-                {{.x = 4.65, .y = 0.90}, {.x = 4.65, .y = 4.30}, {.x = 6.10, .y = 4.30}},
+                {{.x = 4.65, .y = 1.75}, {.x = 4.65, .y = 4.30}, {.x = 6.45, .y = 4.30}},
                 1.15, 3.2, 18, 17, 0.90, tbe::core::StairLayoutKind::LShape, true,
                 concrete, stair_assembly);
         } else {
@@ -2847,6 +2986,14 @@ std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
     };
     std::vector<FlightSegment> flights;
 
+    struct LandingSegment {
+        Point2 center;
+        Point2 u_in;
+        Point2 u_out;
+        double elevation;
+    };
+    std::vector<LandingSegment> intermediate_landings;
+
     if (stair.layout_kind == tbe::core::StairLayoutKind::Straight || stair.path_points.size() < 3) {
         const auto dir_len = std::hypot(stair.direction.x, stair.direction.y);
         if (dir_len > 1e-9) {
@@ -2872,21 +3019,35 @@ std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
             );
         }
         if (total_path > 1e-9) {
+            const auto half_w = stair.width_meters / 2.0;
             const auto total_steps = std::max(1, stair.tread_count);
             int steps_used = 0;
             double current_rise = 0.0;
             for (std::size_t i = 1; i < stair.path_points.size(); ++i) {
-                const auto s = stair.path_points[i - 1];
-                const auto e = stair.path_points[i];
+                const auto s_orig = stair.path_points[i - 1];
+                const auto e_orig = stair.path_points[i];
+                const auto seg_len = std::hypot(e_orig.x - s_orig.x, e_orig.y - s_orig.y);
+                if (seg_len <= 1e-9) continue;
+                const auto u_x = (e_orig.x - s_orig.x) / seg_len;
+                const auto u_y = (e_orig.y - s_orig.y) / seg_len;
+
+                // Stop at intermediate landings so flights do not overlap
+                const auto s = i == 1
+                    ? s_orig
+                    : Point2{.x = s_orig.x + u_x * half_w, .y = s_orig.y + u_y * half_w};
+                const auto e = i + 1 == stair.path_points.size()
+                    ? e_orig
+                    : Point2{.x = e_orig.x - u_x * half_w, .y = e_orig.y - u_y * half_w};
                 const auto run = std::hypot(e.x - s.x, e.y - s.y);
                 if (run <= 1e-9) continue;
+
                 const auto remaining = static_cast<int>(stair.path_points.size() - i - 1);
-                const auto prop_steps = static_cast<int>(std::lround(static_cast<double>(total_steps) * run / total_path));
+                const auto prop_steps = static_cast<int>(std::lround(static_cast<double>(total_steps) * seg_len / total_path));
                 const auto steps_left = total_steps - steps_used;
                 const auto step_count = i + 1 == stair.path_points.size()
                     ? std::max(1, steps_left)
                     : std::max(1, std::min(prop_steps, steps_left - remaining));
-                const auto flight_rise = stair.total_rise_meters * run / total_path;
+                const auto flight_rise = stair.total_rise_meters * seg_len / total_path;
                 flights.push_back(FlightSegment{
                     .start = s,
                     .end = e,
@@ -2897,6 +3058,19 @@ std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
                 });
                 current_rise += flight_rise;
                 steps_used += step_count;
+
+                if (i + 1 < stair.path_points.size()) {
+                    const auto next = stair.path_points[i + 1];
+                    const auto next_len = std::hypot(next.x - e_orig.x, next.y - e_orig.y);
+                    if (next_len > 1e-9) {
+                        intermediate_landings.push_back(LandingSegment{
+                            .center = e_orig,
+                            .u_in = Point2{.x = u_x, .y = u_y},
+                            .u_out = Point2{.x = (next.x - e_orig.x) / next_len, .y = (next.y - e_orig.y) / next_len},
+                            .elevation = base_elevation + current_rise,
+                        });
+                    }
+                }
             }
         }
     }
@@ -3003,6 +3177,63 @@ std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
                 add_edge(point_at(flight.run, rail_across, flight.start_elev + flight.rise),
                          point_at(flight.run, rail_across, flight.start_elev + flight.rise + rail_h));
             }
+        }
+    }
+
+    // Intermediate landing perimeter borders
+    for (const auto& landing : intermediate_landings) {
+        const auto n_in_x = -landing.u_in.y;
+        const auto n_in_y = landing.u_in.x;
+        const auto cross = landing.u_in.x * landing.u_out.y - landing.u_in.y * landing.u_out.x;
+        const auto turns_left = cross > 0.0;
+        const auto width = half_width * 2.0;
+
+        Point2 p_inner, p1, p_outer, p2;
+        if (!turns_left) {
+            p_inner = Point2{
+                .x = landing.center.x - landing.u_in.x * half_width - n_in_x * half_width,
+                .y = landing.center.y - landing.u_in.y * half_width - n_in_y * half_width,
+            };
+            p1 = Point2{
+                .x = landing.center.x - landing.u_in.x * half_width + n_in_x * half_width,
+                .y = landing.center.y - landing.u_in.y * half_width + n_in_y * half_width,
+            };
+            p_outer = Point2{
+                .x = p1.x + landing.u_in.x * width,
+                .y = p1.y + landing.u_in.y * width,
+            };
+            p2 = Point2{
+                .x = landing.center.x + landing.u_out.x * half_width + (-landing.u_out.y) * half_width,
+                .y = landing.center.y + landing.u_out.y * half_width + landing.u_out.x * half_width,
+            };
+        } else {
+            p_inner = Point2{
+                .x = landing.center.x - landing.u_in.x * half_width + n_in_x * half_width,
+                .y = landing.center.y - landing.u_in.y * half_width + n_in_y * half_width,
+            };
+            p1 = Point2{
+                .x = landing.center.x - landing.u_in.x * half_width - n_in_x * half_width,
+                .y = landing.center.y - landing.u_in.y * half_width - n_in_y * half_width,
+            };
+            p_outer = Point2{
+                .x = p1.x + landing.u_in.x * width,
+                .y = p1.y + landing.u_in.y * width,
+            };
+            p2 = Point2{
+                .x = landing.center.x + landing.u_out.x * half_width - (-landing.u_out.y) * half_width,
+                .y = landing.center.y + landing.u_out.y * half_width - landing.u_out.x * half_width,
+            };
+        }
+
+        const auto z = landing.elevation;
+        const auto z_bot = z - 0.15;
+        const std::array<Point2, 4> pts{p_inner, p1, p_outer, p2};
+        for (std::size_t k = 0; k < 4; ++k) {
+            const auto& pt_a = pts[k];
+            const auto& pt_b = pts[(k + 1) % 4];
+            add_edge(Vec3{.x = pt_a.x, .y = pt_a.y, .z = z}, Vec3{.x = pt_b.x, .y = pt_b.y, .z = z});
+            add_edge(Vec3{.x = pt_a.x, .y = pt_a.y, .z = z_bot}, Vec3{.x = pt_b.x, .y = pt_b.y, .z = z_bot});
+            add_edge(Vec3{.x = pt_a.x, .y = pt_a.y, .z = z_bot}, Vec3{.x = pt_a.x, .y = pt_a.y, .z = z});
         }
     }
 
@@ -3552,6 +3783,7 @@ RenderSceneDTO build_render_scene(
         }
         if (const auto* source = document.find_ptr(object.element_id.value); source != nullptr) {
             for (const auto& [key, value] : source->metadata()) {
+                object.metadata[key] = value.value;
                 const auto property_key = "property." + key;
                 object.metadata[property_key] = value.value;
                 object.metadata[property_key + ".type"] = std::to_string(static_cast<int>(value.kind));

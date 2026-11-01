@@ -55,6 +55,7 @@ internal object NativeFamilyInstancingPolicy {
     // objects may enter the shared-family path; imported IFC/CAD proxy meshes
     // remain ordinary streamed/batched geometry.
     return metadata["family_asset_id"]?.isNotBlank() == true ||
+      metadata["property.family_asset_id"]?.isNotBlank() == true ||
       metadata["familyAssetId"]?.isNotBlank() == true ||
       metadata["family_asset_key"]?.isNotBlank() == true
   }

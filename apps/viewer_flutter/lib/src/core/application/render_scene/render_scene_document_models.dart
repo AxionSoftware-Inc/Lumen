@@ -292,7 +292,8 @@ class RenderScene {
 
   static bool _isFamilyPlanObject(RenderSceneObject object) {
     if (object.kindKey != 'column' && object.kindKey != 'proxy') return false;
-    final assetId = object.metadata['family_asset_id'];
+    final assetId = object.metadata['family_asset_id'] ??
+        object.metadata['property.family_asset_id'];
     return assetId != null && assetId.toString().trim().isNotEmpty;
   }
 

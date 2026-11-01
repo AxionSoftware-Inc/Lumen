@@ -32,62 +32,120 @@ abstract final class FamilyPlanSymbolGenerator {
           : _rectanglePath(-halfWidth, -halfDepth, halfWidth, halfDepth),
     ];
 
-    switch (category) {
-      case FamilyCategory.column:
-      case FamilyCategory.structural:
-        final crossX = width * 0.22;
-        final crossY = depth * 0.22;
-        paths.add('M ${_number(-crossX)} ${_number(-halfDepth)} '
-            'L ${_number(crossX)} ${_number(-halfDepth)} '
-            'L ${_number(crossX)} ${_number(halfDepth)} '
-            'L ${_number(-crossX)} ${_number(halfDepth)} Z');
-        paths.add('M ${_number(-halfWidth)} ${_number(-crossY)} '
-            'L ${_number(halfWidth)} ${_number(-crossY)} '
-            'L ${_number(halfWidth)} ${_number(crossY)} '
-            'L ${_number(-halfWidth)} ${_number(crossY)} Z');
-      case FamilyCategory.furniture:
-      case FamilyCategory.casework:
-        final insetX = width * 0.08;
-        final insetY = depth * 0.12;
-        paths.add(_rectanglePath(
-          -halfWidth + insetX,
-          -halfDepth + insetY,
-          halfWidth - insetX,
-          halfDepth - insetY,
-        ));
-        paths.add('M 0 ${_number(-halfDepth + insetY)} '
-            'L 0 ${_number(halfDepth - insetY)}');
-      case FamilyCategory.stair:
-        // Realistic architectural top-down stair view:
-        // Stringer side lines, realistic tread nosing steps (approx 280mm run),
-        // central walkline arrow pointing UP, and break line.
-        final calculatedTreads = (depth / 0.28).round().clamp(10, 18);
-        for (var index = 1; index < calculatedTreads; index++) {
-          final y = -halfDepth + depth * index / calculatedTreads;
-          paths.add('M ${_number(-halfWidth)} ${_number(y)} '
-              'L ${_number(halfWidth)} ${_number(y)}');
-        }
-        // Central walkline with start circle at bottom and arrowhead at top
-        final walkBottom = -halfDepth + (depth / calculatedTreads) * 0.5;
-        final walkTop = halfDepth - (depth / calculatedTreads) * 0.5;
-        paths.add('M 0 ${_number(walkBottom)} L 0 ${_number(walkTop)}');
-        // Arrowhead at top pointing UP (+Y in symbol coordinates)
-        final arrowSize = math.min(width * 0.15, 0.18);
-        paths.add('M ${_number(-arrowSize * 0.6)} ${_number(walkTop - arrowSize)} '
-            'L 0 ${_number(walkTop)} '
-            'L ${_number(arrowSize * 0.6)} ${_number(walkTop - arrowSize)}');
-        // Cut break line around middle of flight
-        final midY = -halfDepth + depth * 0.55;
-        final breakOffset = depth * 0.04;
-        paths.add('M ${_number(-halfWidth)} ${_number(midY - breakOffset)} '
-            'L ${_number(-width * 0.1)} ${_number(midY - breakOffset)} '
-            'L ${_number(width * 0.1)} ${_number(midY + breakOffset)} '
-            'L ${_number(halfWidth)} ${_number(midY + breakOffset)}');
-      case FamilyCategory.door:
-      case FamilyCategory.window:
-      case FamilyCategory.wallSweep:
-      case FamilyCategory.genericModel:
-        break;
+    final key = '${family.name.toLowerCase()} ${type.name.toLowerCase()} ${category.name.toLowerCase()}';
+    if (key.contains('sofa') || key.contains('couch') || key.contains('divan')) {
+      final backD = depth * 0.24;
+      paths.add(_rectanglePath(-halfWidth, -halfDepth, halfWidth, -halfDepth + backD));
+      final armW = width * 0.12;
+      paths.add(_rectanglePath(-halfWidth, -halfDepth, -halfWidth + armW, halfDepth));
+      paths.add(_rectanglePath(halfWidth - armW, -halfDepth, halfWidth, halfDepth));
+      final seatX0 = -halfWidth + armW;
+      final seatX1 = halfWidth - armW;
+      final seatW = seatX1 - seatX0;
+      if (width >= 1.8) {
+        paths.add('M ${_number(seatX0 + seatW / 3.0)} ${_number(-halfDepth + backD)} L ${_number(seatX0 + seatW / 3.0)} ${_number(halfDepth)}');
+        paths.add('M ${_number(seatX0 + seatW * 2.0 / 3.0)} ${_number(-halfDepth + backD)} L ${_number(seatX0 + seatW * 2.0 / 3.0)} ${_number(halfDepth)}');
+      } else {
+        paths.add('M ${_number(seatX0 + seatW * 0.5)} ${_number(-halfDepth + backD)} L ${_number(seatX0 + seatW * 0.5)} ${_number(halfDepth)}');
+      }
+    } else if (key.contains('bed') || key.contains('karavot')) {
+      final hbD = math.min(0.12, depth * 0.1);
+      paths.add(_rectanglePath(-halfWidth, -halfDepth, halfWidth, -halfDepth + hbD));
+      final pD = math.min(0.40, depth * 0.25);
+      final pY0 = -halfDepth + hbD + 0.05;
+      final pY1 = pY0 + pD;
+      if (width >= 1.3) {
+        final pGap = math.max(0.04, width * 0.05);
+        final pW = (width - pGap * 3.0) * 0.5;
+        paths.add(_rectanglePath(-halfWidth + pGap, pY0, -halfWidth + pGap + pW, pY1));
+        paths.add(_rectanglePath(halfWidth - pGap - pW, pY0, halfWidth - pGap, pY1));
+      } else {
+        final pW = width * 0.65;
+        paths.add(_rectanglePath(-pW * 0.5, pY0, pW * 0.5, pY1));
+      }
+      final blanketY = -halfDepth + depth * 0.60;
+      paths.add('M ${_number(-halfWidth)} ${_number(blanketY)} L ${_number(halfWidth)} ${_number(blanketY)}');
+    } else if (key.contains('table') || key.contains('desk') || key.contains('stol')) {
+      final insetX = width * 0.06;
+      final insetY = depth * 0.06;
+      paths.add(_rectanglePath(-halfWidth + insetX, -halfDepth + insetY, halfWidth - insetX, halfDepth - insetY));
+      paths.add('M ${_number(-halfWidth * 0.7)} 0 L ${_number(halfWidth * 0.7)} 0');
+    } else if (key.contains('storage') || key.contains('wardrobe') || key.contains('closet') || key.contains('shkaf')) {
+      paths.add('M 0 ${_number(-halfDepth)} L 0 ${_number(halfDepth)}');
+      paths.add('M ${_number(-halfWidth)} ${_number(-halfDepth)} L ${_number(halfWidth)} ${_number(halfDepth)}');
+      paths.add('M ${_number(halfWidth)} ${_number(-halfDepth)} L ${_number(-halfWidth)} ${_number(halfDepth)}');
+    } else if (key.contains('toilet') || key.contains('unitaz')) {
+      final tankD = depth * 0.32;
+      paths.add(_rectanglePath(-halfWidth, -halfDepth, halfWidth, -halfDepth + tankD));
+      paths.add('M ${_number(-halfWidth * 0.75)} ${_number(-halfDepth + tankD)} '
+          'L ${_number(halfWidth * 0.75)} ${_number(-halfDepth + tankD)} '
+          'L ${_number(halfWidth * 0.75)} ${_number(halfDepth - 0.12)} '
+          'L ${_number(halfWidth * 0.40)} ${_number(halfDepth)} '
+          'L ${_number(-halfWidth * 0.40)} ${_number(halfDepth)} '
+          'L ${_number(-halfWidth * 0.75)} ${_number(halfDepth - 0.12)} Z');
+    } else if (key.contains('bathtub') || key.contains('vanna')) {
+      final tubInX = width * 0.08;
+      final tubInY = depth * 0.10;
+      paths.add(_rectanglePath(-halfWidth + tubInX, -halfDepth + tubInY, halfWidth - tubInX, halfDepth - tubInY));
+      final drainX = -halfWidth + tubInX + 0.18;
+      paths.add(_rectanglePath(drainX - 0.04, -0.04, drainX + 0.04, 0.04));
+    } else if (key.contains('vanity') || key.contains('sink') || key.contains('umyvalnik')) {
+      final basinW = width * 0.55;
+      final basinD = depth * 0.50;
+      paths.add(_rectanglePath(-basinW * 0.5, -basinD * 0.5, basinW * 0.5, basinD * 0.5));
+      paths.add(_rectanglePath(-0.03, -halfDepth + 0.04, 0.03, -halfDepth + 0.10));
+    } else {
+      switch (category) {
+        case FamilyCategory.column:
+        case FamilyCategory.structural:
+          final crossX = width * 0.22;
+          final crossY = depth * 0.22;
+          paths.add('M ${_number(-crossX)} ${_number(-halfDepth)} '
+              'L ${_number(crossX)} ${_number(-halfDepth)} '
+              'L ${_number(crossX)} ${_number(halfDepth)} '
+              'L ${_number(-crossX)} ${_number(halfDepth)} Z');
+          paths.add('M ${_number(-halfWidth)} ${_number(-crossY)} '
+              'L ${_number(halfWidth)} ${_number(-crossY)} '
+              'L ${_number(halfWidth)} ${_number(crossY)} '
+              'L ${_number(-halfWidth)} ${_number(crossY)} Z');
+        case FamilyCategory.furniture:
+        case FamilyCategory.casework:
+          final insetX = width * 0.08;
+          final insetY = depth * 0.12;
+          paths.add(_rectanglePath(
+            -halfWidth + insetX,
+            -halfDepth + insetY,
+            halfWidth - insetX,
+            halfDepth - insetY,
+          ));
+          paths.add('M 0 ${_number(-halfDepth + insetY)} '
+              'L 0 ${_number(halfDepth - insetY)}');
+        case FamilyCategory.stair:
+          final calculatedTreads = (depth / 0.28).round().clamp(10, 18);
+          for (var index = 1; index < calculatedTreads; index++) {
+            final y = -halfDepth + depth * index / calculatedTreads;
+            paths.add('M ${_number(-halfWidth)} ${_number(y)} '
+                'L ${_number(halfWidth)} ${_number(y)}');
+          }
+          final walkBottom = -halfDepth + (depth / calculatedTreads) * 0.5;
+          final walkTop = halfDepth - (depth / calculatedTreads) * 0.5;
+          paths.add('M 0 ${_number(walkBottom)} L 0 ${_number(walkTop)}');
+          final arrowSize = math.min(width * 0.15, 0.18);
+          paths.add('M ${_number(-arrowSize * 0.6)} ${_number(walkTop - arrowSize)} '
+              'L 0 ${_number(walkTop)} '
+              'L ${_number(arrowSize * 0.6)} ${_number(walkTop - arrowSize)}');
+          final midY = -halfDepth + depth * 0.55;
+          final breakOffset = depth * 0.04;
+          paths.add('M ${_number(-halfWidth)} ${_number(midY - breakOffset)} '
+              'L ${_number(-width * 0.1)} ${_number(midY - breakOffset)} '
+              'L ${_number(width * 0.1)} ${_number(midY + breakOffset)} '
+              'L ${_number(halfWidth)} ${_number(midY + breakOffset)}');
+        case FamilyCategory.door:
+        case FamilyCategory.window:
+        case FamilyCategory.wallSweep:
+        case FamilyCategory.genericModel:
+          break;
+      }
     }
 
     final viewBox = '${_number(-halfWidth)} ${_number(-halfDepth)} '
