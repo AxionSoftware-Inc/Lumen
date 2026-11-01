@@ -1,6 +1,7 @@
 #include "tbe/api/EngineApi.hpp"
 
 #include "RuntimeSceneCache.hpp"
+#include "BuiltinFamilyMeshes.hpp"
 
 #include "tbe/core/Project.hpp"
 #include "tbe/core/ProjectCatalog.hpp"
@@ -100,7 +101,7 @@ std::size_t recommended_final_compute_workers() {
     return std::min<std::size_t>(4u, static_cast<std::size_t>(logical_cores - 1u));
 }
 
-MeshBuffer make_family_box_mesh(Point2 center, double width_meters, double depth_meters, double height_meters) {
+[[maybe_unused]] MeshBuffer make_family_box_mesh(Point2 center, double width_meters, double depth_meters, double height_meters) {
     const auto x0 = center.x - (width_meters * 0.5);
     const auto x1 = center.x + (width_meters * 0.5);
     const auto y0 = center.y - (depth_meters * 0.5);
@@ -303,7 +304,7 @@ inline ElementId add_template_builtin_family(
 ) {
     const auto instance_id = document.create_proxy(
         std::string(name), level_id, position, width_meters, depth_meters, height_meters,
-        make_family_box_mesh(position, width_meters, depth_meters, height_meters)
+        make_family_detailed_mesh(asset_id, position, width_meters, depth_meters, height_meters)
     );
     document.set_element_family_reference(
         instance_id, std::string(asset_id), std::string(name), std::string(type_id),
@@ -956,7 +957,7 @@ Project make_professional_house_template() {
                                 double width_meters, double depth_meters, double height_meters) {
         const auto instance_id = document.create_proxy(
             std::string(name), level_id, position, width_meters, depth_meters, height_meters,
-            make_family_box_mesh(position, width_meters, depth_meters, height_meters));
+            make_family_detailed_mesh(asset_id, position, width_meters, depth_meters, height_meters));
         document.set_element_family_reference(
             instance_id, std::string(asset_id), std::string(name), std::string(type_id),
             std::string(type_name), std::string(category), {}, {}, {},
