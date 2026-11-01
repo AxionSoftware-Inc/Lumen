@@ -410,6 +410,9 @@ struct BeamData {
     MeshBuffer mesh{};
     double length_meters{};
     double volume_cubic_meters{};
+    double elevation_offset_meters{0.0};
+    double start_cutback_meters{0.0};
+    double end_cutback_meters{0.0};
 };
 
 enum class StairLayoutKind {

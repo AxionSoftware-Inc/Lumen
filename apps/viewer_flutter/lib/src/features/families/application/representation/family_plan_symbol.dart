@@ -59,6 +59,31 @@ abstract final class FamilyPlanSymbolGenerator {
         paths.add('M ${_number(-halfWidth)} ${_number(-halfDepth + tf)} L ${_number(halfWidth)} ${_number(-halfDepth + tf)}');
         paths.add('M ${_number(-halfWidth)} ${_number(halfDepth - tf)} L ${_number(halfWidth)} ${_number(halfDepth - tf)}');
       }
+    } else if (key.contains('pile cap') ||
+        key.contains('rostverk') ||
+        key.contains('pile_cap')) {
+      final pr = math.min(width, depth) * 0.12;
+      paths.add(_circlePath(-halfWidth * 0.55, -halfDepth * 0.55, pr));
+      paths.add(_circlePath(halfWidth * 0.55, -halfDepth * 0.55, pr));
+      paths.add(_circlePath(halfWidth * 0.55, halfDepth * 0.55, pr));
+      paths.add(_circlePath(-halfWidth * 0.55, halfDepth * 0.55, pr));
+      final pedW = halfWidth * 0.40;
+      final pedD = halfDepth * 0.40;
+      paths.add(_rectanglePath(-pedW, -pedD, pedW, pedD));
+    } else if (key.contains('pile') ||
+        key.contains('qoziq') ||
+        key.contains('sva')) {
+      paths.add('M ${_number(-halfWidth)} ${_number(-halfDepth)} L ${_number(halfWidth)} ${_number(halfDepth)}');
+      paths.add('M ${_number(-halfWidth)} ${_number(halfDepth)} L ${_number(halfWidth)} ${_number(-halfDepth)}');
+    } else if (key.contains('connection') ||
+        key.contains('end-plate') ||
+        key.contains('birikma')) {
+      final br = math.min(width, depth) * 0.08;
+      paths.add(_circlePath(-halfWidth * 0.6, -halfDepth * 0.6, br));
+      paths.add(_circlePath(halfWidth * 0.6, -halfDepth * 0.6, br));
+      paths.add(_circlePath(halfWidth * 0.6, halfDepth * 0.6, br));
+      paths.add(_circlePath(-halfWidth * 0.6, halfDepth * 0.6, br));
+      paths.add('M 0 ${_number(-halfDepth)} L 0 ${_number(halfDepth)}');
     } else if (key.contains('footing') ||
         key.contains('foundation') ||
         key.contains('poydevor') ||

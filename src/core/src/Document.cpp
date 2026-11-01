@@ -1459,20 +1459,39 @@ MeshBuffer extrude_column_mesh(Point2 center, double width, double depth, double
     return extrude_polygon_mesh(rectangle_polygon(center, width, depth), height, 0.0);
 }
 
-MeshBuffer extrude_beam_mesh(Point2 start, Point2 end, double width, double height) {
-    const auto beam_length = length(Line2{.start = start, .end = end});
-    if (beam_length <= epsilon || width <= 0.0 || height <= 0.0) {
+MeshBuffer extrude_beam_mesh(
+    Point2 start,
+    Point2 end,
+    double width,
+    double height,
+    double elevation_offset = 0.0,
+    double start_cutback = 0.0,
+    double end_cutback = 0.0
+) {
+    const auto raw_length = length(Line2{.start = start, .end = end});
+    if (raw_length <= epsilon || width <= 0.0 || height <= 0.0) {
         return {};
     }
     const auto direction = unit_direction(Line2{.start = start, .end = end});
     const auto normal = scale(perpendicular_left(direction), width / 2.0);
+
+    // Apply start and end coping cutbacks (clamped so beam length cannot invert)
+    const auto safe_start_cutback = std::max(0.0, start_cutback);
+    const auto safe_end_cutback = std::max(0.0, end_cutback);
+    auto trimmed_start = start;
+    auto trimmed_end = end;
+    if (safe_start_cutback + safe_end_cutback < raw_length - 0.01) {
+        trimmed_start = add(start, scale(direction, safe_start_cutback));
+        trimmed_end = add(end, scale(direction, -safe_end_cutback));
+    }
+
     std::vector<Point2> polygon{
-        add(start, normal),
-        add(end, normal),
-        add(end, scale(normal, -1.0)),
-        add(start, scale(normal, -1.0)),
+        add(trimmed_start, normal),
+        add(trimmed_end, normal),
+        add(trimmed_end, scale(normal, -1.0)),
+        add(trimmed_start, scale(normal, -1.0)),
     };
-    return extrude_polygon_mesh(polygon, height, 0.0);
+    return extrude_polygon_mesh(polygon, height, elevation_offset);
 }
 
 MeshBuffer build_straight_stair_mesh(const StairData& stair) {
@@ -3056,6 +3075,34 @@ void Document::set_beam_column_join(ElementId beam_id, ElementId column_id, bool
     invalidate_dependency_graph_cache();
 }
 
+void Document::set_beam_elevation_offset(ElementId beam_id, double offset_meters) {
+    auto* beam_element = find_ptr(beam_id);
+    if (beam_element == nullptr || beam_element->beam() == nullptr) {
+        throw std::invalid_argument("set_beam_elevation_offset requires a beam element");
+    }
+    auto* beam = beam_element->beam();
+    if (std::abs(beam->elevation_offset_meters - offset_meters) > epsilon) {
+        beam->elevation_offset_meters = offset_meters;
+        beam->generated_geometry_dirty = true;
+        beam_element->touch();
+    }
+}
+
+void Document::set_beam_cutbacks(ElementId beam_id, double start_cutback_meters, double end_cutback_meters) {
+    if (start_cutback_meters < 0.0 || end_cutback_meters < 0.0) {
+        throw std::invalid_argument("beam cutbacks must be non-negative");
+    }
+    auto* beam_element = find_ptr(beam_id);
+    if (beam_element == nullptr || beam_element->beam() == nullptr) {
+        throw std::invalid_argument("set_beam_cutbacks requires a beam element");
+    }
+    auto* beam = beam_element->beam();
+    beam->start_cutback_meters = start_cutback_meters;
+    beam->end_cutback_meters = end_cutback_meters;
+    beam->generated_geometry_dirty = true;
+    beam_element->touch();
+}
+
 void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, bool enabled, double clearance_meters) {
     if (clearance_meters < 0.0) throw std::invalid_argument("structural cut clearance cannot be negative");
     auto& wall_element = require_wall(wall_id);
@@ -3923,7 +3970,10 @@ ElementId Document::create_beam(
     Point2 end,
     double width_meters,
     double height_meters,
-    ElementId material_id
+    ElementId material_id,
+    double elevation_offset_meters,
+    double start_cutback_meters,
+    double end_cutback_meters
 ) {
     (void)require_level(level_id);
     const auto beam_length = length(Line2{.start = start, .end = end});
@@ -3942,9 +3992,12 @@ ElementId Document::create_beam(
         .height_meters = height_meters,
         .material_id = material_id,
         .generated_geometry_dirty = false,
-        .mesh = extrude_beam_mesh(start, end, width_meters, height_meters),
+        .mesh = extrude_beam_mesh(start, end, width_meters, height_meters, elevation_offset_meters, start_cutback_meters, end_cutback_meters),
         .length_meters = beam_length,
         .volume_cubic_meters = beam_length * width_meters * height_meters,
+        .elevation_offset_meters = elevation_offset_meters,
+        .start_cutback_meters = start_cutback_meters,
+        .end_cutback_meters = end_cutback_meters,
     });
     auto_join_structural_elements();
     invalidate_dependency_graph_cache();
@@ -5028,13 +5081,17 @@ void Document::auto_join_structural_elements() {
             if (wall->openings.size() != before) mark_wall_dirty(element);
         }
     }
-    for (const auto& beam_element : elements_) {
-        const auto* beam = beam_element.beam();
+    for (auto& beam_element : elements_) {
+        auto* beam = beam_element.beam();
         if (beam == nullptr) continue;
         const auto dx = beam->end.x - beam->start.x;
         const auto dy = beam->end.y - beam->start.y;
         const auto length_squared = dx * dx + dy * dy;
         if (length_squared <= epsilon) continue;
+
+        double auto_start_cutback = 0.0;
+        double auto_end_cutback = 0.0;
+
         for (const auto& column_element : elements_) {
             Point2 col_pos{};
             ElementId col_level = 0;
@@ -5064,10 +5121,31 @@ void Document::auto_join_structural_elements() {
             const auto px = beam->start.x + t * dx;
             const auto py = beam->start.y + t * dy;
             const auto distance = std::hypot(col_pos.x - px, col_pos.y - py);
+            const auto col_radius = std::max(col_w, col_d) * 0.5;
             const auto tolerance = (beam->width_meters + std::max(col_w, col_d)) * 0.5 + 0.02;
             if (distance <= tolerance) {
                 beam_column_joins_.emplace_back(beam_element.id(), column_element.id());
                 host_relations_.push_back({.host_id = column_element.id(), .guest_id = beam_element.id(), .kind = HostRelationKind::Join, .priority = 100});
+
+                // Compute coping cutback if the column center is near the start or end endpoint
+                const auto dist_to_start = std::hypot(col_pos.x - beam->start.x, col_pos.y - beam->start.y);
+                const auto dist_to_end = std::hypot(col_pos.x - beam->end.x, col_pos.y - beam->end.y);
+                if (dist_to_start <= col_radius + 0.05) {
+                    auto_start_cutback = std::max(auto_start_cutback, col_radius);
+                }
+                if (dist_to_end <= col_radius + 0.05) {
+                    auto_end_cutback = std::max(auto_end_cutback, col_radius);
+                }
+            }
+        }
+
+        // If cutbacks changed and no explicit non-zero cutback was manually defined, apply automatic cutback
+        if (auto_start_cutback > 0.0 || auto_end_cutback > 0.0) {
+            if (std::abs(beam->start_cutback_meters - auto_start_cutback) > 0.001 ||
+                std::abs(beam->end_cutback_meters - auto_end_cutback) > 0.001) {
+                beam->start_cutback_meters = auto_start_cutback;
+                beam->end_cutback_meters = auto_end_cutback;
+                beam->generated_geometry_dirty = true;
             }
         }
     }
@@ -6571,7 +6649,15 @@ void Document::regenerate_dirty_geometry(GeometryDetail detail) {
         if (beam != nullptr && beam->generated_geometry_dirty) {
             beam->length_meters = length(Line2{.start = beam->start, .end = beam->end});
             beam->volume_cubic_meters = beam->length_meters * beam->width_meters * beam->height_meters;
-            beam->mesh = extrude_beam_mesh(beam->start, beam->end, beam->width_meters, beam->height_meters);
+            beam->mesh = extrude_beam_mesh(
+                beam->start,
+                beam->end,
+                beam->width_meters,
+                beam->height_meters,
+                beam->elevation_offset_meters,
+                beam->start_cutback_meters,
+                beam->end_cutback_meters
+            );
             beam->generated_geometry_dirty = false;
         }
 

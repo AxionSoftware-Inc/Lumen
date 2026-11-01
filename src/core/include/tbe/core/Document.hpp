@@ -106,7 +106,10 @@ public:
         Point2 end,
         double width_meters,
         double height_meters,
-        ElementId material_id
+        ElementId material_id,
+        double elevation_offset_meters = 0.0,
+        double start_cutback_meters = 0.0,
+        double end_cutback_meters = 0.0
     );
     ElementId create_stair(
         ElementId base_level_id,
@@ -260,6 +263,8 @@ public:
     /// Stores an explicit analytical beam-to-column join. Geometry remains
     /// separate and cheap to regenerate.
     void set_beam_column_join(ElementId beam_id, ElementId column_id, bool enabled);
+    void set_beam_elevation_offset(ElementId beam_id, double offset_meters);
+    void set_beam_cutbacks(ElementId beam_id, double start_cutback_meters, double end_cutback_meters);
     void set_wall_properties(ElementId wall_id, double thickness_meters, double height_meters, ElementId wall_type_id = 0);
     void set_wall_axis(ElementId wall_id, Line2 axis);
     /// Updates the analytic circular definition of an existing curved wall.
