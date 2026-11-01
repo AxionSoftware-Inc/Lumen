@@ -8,6 +8,8 @@ enum ProjectTemplate {
   glassTower9,
   glassCampus6x9,
   professionalHouse,
+  structuralFrame,
+  structuralPlusWalls,
 }
 
 /// Presentation-safe recovery metadata.

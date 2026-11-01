@@ -12,6 +12,8 @@ enum _ResidentialTemplateKind {
   glassTower9,
   glassCampus6x9,
   professionalHouse,
+  structuralFrame,
+  structuralPlusWalls,
 }
 
 class ViewerApp extends StatefulWidget {
@@ -296,6 +298,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         ProjectTemplate.glassCampus6x9 => 2,
         ProjectTemplate.professionalHouse => 3,
         ProjectTemplate.town9 => 4,
+        ProjectTemplate.structuralFrame => 5,
+        ProjectTemplate.structuralPlusWalls => 6,
         _ => null,
       };
 

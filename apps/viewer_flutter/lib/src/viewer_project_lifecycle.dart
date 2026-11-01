@@ -605,6 +605,8 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       _ResidentialTemplateKind.glassCampus6x9 => 2,
       _ResidentialTemplateKind.professionalHouse => 3,
       _ResidentialTemplateKind.town9 => 4,
+      _ResidentialTemplateKind.structuralFrame => 5,
+      _ResidentialTemplateKind.structuralPlusWalls => 6,
       _ => null,
     };
     final buildingCount =
@@ -629,6 +631,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         'Modern glass campus with six ordered buildings',
       _ResidentialTemplateKind.professionalHouse =>
         'Professional courtyard villa · 2 storey',
+      _ResidentialTemplateKind.structuralFrame =>
+        'Complete Structural Concrete Frame',
+      _ResidentialTemplateKind.structuralPlusWalls =>
+        'Structural Frame + Infill Walls',
     };
     _currentProjectName = label;
     _updateViewportState(() {

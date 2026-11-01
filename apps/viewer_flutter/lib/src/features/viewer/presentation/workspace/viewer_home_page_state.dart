@@ -408,6 +408,10 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         return _ResidentialTemplateKind.glassCampus6x9;
       case WorkspaceTemplate.professionalHouse:
         return _ResidentialTemplateKind.professionalHouse;
+      case WorkspaceTemplate.structuralFrame:
+        return _ResidentialTemplateKind.structuralFrame;
+      case WorkspaceTemplate.structuralPlusWalls:
+        return _ResidentialTemplateKind.structuralPlusWalls;
     }
   }
 

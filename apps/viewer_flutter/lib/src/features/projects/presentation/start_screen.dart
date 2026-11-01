@@ -431,6 +431,16 @@ const _allTemplateDefinitions = <_TemplateDefinition>[
     'Professional courtyard villa',
     Icons.home_work_outlined,
   ),
+  _TemplateDefinition(
+    ProjectTemplate.structuralFrame,
+    'Structural concrete frame',
+    Icons.architecture_outlined,
+  ),
+  _TemplateDefinition(
+    ProjectTemplate.structuralPlusWalls,
+    'Structure + Infill walls',
+    Icons.domain_verification_outlined,
+  ),
 ];
 
 class _StartHeader extends StatelessWidget {

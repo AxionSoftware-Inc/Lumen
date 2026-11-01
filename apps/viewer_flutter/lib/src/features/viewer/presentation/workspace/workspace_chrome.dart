@@ -299,6 +299,8 @@ enum WorkspaceTemplate {
   glassTower9,
   glassCampus6x9,
   professionalHouse,
+  structuralFrame,
+  structuralPlusWalls,
 }
 
 enum WorkspaceSidePanelTab { projectBrowser, inspector }

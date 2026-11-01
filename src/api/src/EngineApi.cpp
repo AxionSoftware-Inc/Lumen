@@ -892,6 +892,134 @@ Project make_residential_template(int building_count, int story_count) {
     return project;
 }
 
+Project make_structural_building_template(bool with_infill_walls) {
+    const std::string name = with_infill_walls
+        ? "Structural Concrete Frame + Infill Walls"
+        : "Complete Structural Concrete Frame";
+    Project project{name};
+    auto& doc = project.active_document();
+    doc.set_automatic_wall_join_enabled(false);
+
+    const auto catalog = tbe::core::ensure_default_project_catalog(doc);
+    const auto concrete_b25 = doc.create_material(
+        "Reinforced Concrete B25",
+        tbe::core::MaterialCategory::Structural,
+        2500.0,
+        120.0,
+        {{"standard", "GOST 26633"}, {"compressive_strength", "25 MPa"}},
+        "#8E9AA8"
+    );
+
+    const auto lvl_found = doc.create_level("Level -1 (Poydevor)", -2.00, 2.00);
+    const auto lvl_fl1   = doc.create_level("Level 1 (1-qavat)",    0.00, 3.30);
+    const auto lvl_fl2   = doc.create_level("Level 2 (2-qavat)",    3.30, 3.30);
+    const auto lvl_roof  = doc.create_level("Level 3 (Tom)",        6.60, 2.50);
+
+    const std::vector<double> grid_x = {0.0, 6.0, 12.0};
+    const std::vector<double> grid_y = {0.0, 6.0, 12.0};
+
+    // Deep / Shallow foundations and stub columns
+    for (size_t ix = 0; ix < grid_x.size(); ++ix) {
+        for (size_t iy = 0; iy < grid_y.size(); ++iy) {
+            const double x = grid_x[ix];
+            const double y = grid_y[iy];
+
+            MeshBuffer footing_mesh{};
+            const double h = 0.9;
+            footing_mesh.vertices = {
+                {x - h, y - h, -2.00}, {x + h, y - h, -2.00}, {x + h, y + h, -2.00}, {x - h, y + h, -2.00},
+                {x - h, y - h, -1.40}, {x + h, y - h, -1.40}, {x + h, y + h, -1.40}, {x - h, y + h, -1.40}
+            };
+            footing_mesh.indices = {
+                0,1,2, 0,2,3, 4,6,5, 4,7,6,
+                0,4,5, 0,5,1, 1,5,6, 1,6,2,
+                2,6,7, 2,7,3, 3,7,4, 3,4,0
+            };
+            const auto fid = doc.create_proxy(
+                "Footing " + std::to_string(ix+1) + "-" + std::to_string(iy+1),
+                lvl_found, {x, y}, 1.80, 1.80, 0.60, std::move(footing_mesh)
+            );
+            doc.set_element_family_reference(
+                fid, "builtin-foundation-isolated-footing-v1", "Footing", "1800x1800", "1800x1800x600", "structural"
+            );
+
+            doc.create_column(lvl_found, {x, y}, 0.50, 0.50, 2.00, concrete_b25);
+        }
+    }
+
+    // Tie Beams
+    for (double y : grid_y) {
+        doc.create_beam(lvl_found, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25);
+        doc.create_beam(lvl_found, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25);
+    }
+    for (double x : grid_x) {
+        doc.create_beam(lvl_found, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25);
+        doc.create_beam(lvl_found, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25);
+    }
+
+    // 1st Floor Frame
+    const std::vector<Point2> slab_poly = {{0.0, 0.0}, {12.0, 0.0}, {12.0, 12.0}, {0.0, 12.0}};
+    doc.create_slab(lvl_fl1, slab_poly, 0.20, concrete_b25);
+
+    for (double x : grid_x) {
+        for (double y : grid_y) {
+            doc.create_column(lvl_fl1, {x, y}, 0.40, 0.40, 3.30, concrete_b25);
+        }
+    }
+    for (double y : grid_y) {
+        doc.create_beam(lvl_fl1, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25);
+        doc.create_beam(lvl_fl1, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25);
+    }
+    for (double x : grid_x) {
+        doc.create_beam(lvl_fl1, {x, 0.0}, {x, 6.0}, 0.30, 0.50, concrete_b25);
+        doc.create_beam(lvl_fl1, {x, 6.0}, {x, 12.0}, 0.30, 0.50, concrete_b25);
+    }
+
+    // 2nd Floor Frame
+    doc.create_slab(lvl_fl2, slab_poly, 0.22, concrete_b25);
+    for (double x : grid_x) {
+        for (double y : grid_y) {
+            doc.create_column(lvl_fl2, {x, y}, 0.40, 0.40, 3.30, concrete_b25);
+        }
+    }
+    for (double y : grid_y) {
+        doc.create_beam(lvl_fl2, {0.0, y}, {6.0, y}, 0.30, 0.50, concrete_b25);
+        doc.create_beam(lvl_fl2, {6.0, y}, {12.0, y}, 0.30, 0.50, concrete_b25);
+    }
+    for (double x : grid_x) {
+        doc.create_beam(lvl_fl2, {x, 0.0}, {x, 6.0}, 0.30, 0.50, concrete_b25);
+        doc.create_beam(lvl_fl2, {x, 6.0}, {x, 12.0}, 0.30, 0.50, concrete_b25);
+    }
+
+    // Roof
+    const std::vector<Point2> roof_poly = {{-0.5, -0.5}, {12.5, -0.5}, {12.5, 12.5}, {-0.5, 12.5}};
+    doc.create_roof(lvl_roof, roof_poly, tbe::core::RoofType::Flat, 0.20, concrete_b25);
+
+    // If requested, add architectural infill walls and hosted openings
+    if (with_infill_walls) {
+        const auto w1_south = doc.create_wall("Ground South Wall", Line2{{0.0, 0.0}, {12.0, 0.0}}, 0.30, 3.30, lvl_fl1);
+        (void)doc.create_wall("Ground East Wall",  Line2{{12.0, 0.0}, {12.0, 12.0}}, 0.30, 3.30, lvl_fl1);
+        (void)doc.create_wall("Ground North Wall", Line2{{12.0, 12.0}, {0.0, 12.0}}, 0.30, 3.30, lvl_fl1);
+        (void)doc.create_wall("Ground West Wall",  Line2{{0.0, 12.0}, {0.0, 0.0}}, 0.30, 3.30, lvl_fl1);
+        const auto w1_inner = doc.create_wall("Ground Inner Wall", Line2{{0.0, 6.0}, {12.0, 6.0}}, 0.20, 3.30, lvl_fl1);
+
+        (void)doc.create_wall("Upper South Wall", Line2{{0.0, 0.0}, {12.0, 0.0}}, 0.30, 3.30, lvl_fl2);
+        (void)doc.create_wall("Upper East Wall",  Line2{{12.0, 0.0}, {12.0, 12.0}}, 0.30, 3.30, lvl_fl2);
+        (void)doc.create_wall("Upper North Wall", Line2{{12.0, 12.0}, {0.0, 12.0}}, 0.30, 3.30, lvl_fl2);
+        (void)doc.create_wall("Upper West Wall",  Line2{{0.0, 12.0}, {0.0, 0.0}}, 0.30, 3.30, lvl_fl2);
+
+        doc.create_door("Entry Door", w1_south, 3.0, 1.00, 2.10);
+        doc.create_window("Facade Window", w1_south, 8.5, 1.50, 1.50, 0.9);
+        doc.create_door("Interior Door", w1_inner, 3.0, 0.90, 2.10);
+    }
+
+    doc.auto_join_walls();
+    doc.set_automatic_wall_join_enabled(true);
+    doc.auto_join_structural_elements();
+    doc.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
+    return project;
+}
+
 Project make_professional_house_template() {
     Project project{"Modern Courtyard Villa · 2 Storey"};
     auto& document = project.active_document();
@@ -1156,8 +1284,14 @@ Project make_showcase_template(int template_kind) {
     if (template_kind == 3) {
         return make_professional_house_template();
     }
-    if (template_kind < 0 || template_kind > 4) {
-        throw std::invalid_argument("showcase template kind must be 0, 1, 2, 3 or 4");
+    if (template_kind == 5) {
+        return make_structural_building_template(false);
+    }
+    if (template_kind == 6) {
+        return make_structural_building_template(true);
+    }
+    if (template_kind < 0 || template_kind > 6) {
+        throw std::invalid_argument("showcase template kind must be 0..6");
     }
 
     const auto is_campus = template_kind == 2;
