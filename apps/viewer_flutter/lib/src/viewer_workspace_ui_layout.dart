@@ -1221,12 +1221,10 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                       if (_interactionMode == RenderSceneInteractionMode.select) ...[
                         // Context-sensitive Inspector logic:
                         // 1. If an object is selected, show its surface color, hatch pattern and properties.
-                        // 2. If nothing is selected (empty):
-                        //    - Show concise View properties card.
-                        //    - In 3D or Camera view (when Render is active), show ArchitecturalRenderInspectorCard!
+                        // 2. If nothing is selected, keep the inspector clean without clutter or duplicate buttons.
                         if (inspectorTarget.kind == InspectorTargetKind.object &&
                             inspectorTarget.object != null &&
-                            inspectorTarget.object!.elementId != null)
+                            inspectorTarget.object!.elementId != null) ...[
                           ObjectPatternInspectorCard(
                             key: ValueKey<String>(
                               'pattern-style-${inspectorTarget.object!.elementId}',
@@ -1238,34 +1236,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             elementLabel:
                                 '${inspectorTarget.object!.kind.toUpperCase()} #${inspectorTarget.object!.elementId}',
                           ),
-                        if (inspectorTarget.kind == InspectorTargetKind.empty) ...[
-                          _ActiveViewPropertiesCard(
-                            viewTab: activeTab,
-                            scene: scene,
-                            is3D: _projectionMode.is3D,
-                            hasSectionBox: _viewportController.hasSectionBox,
-                            onToggleSectionBox: _showSectionBoxDialog,
-                            onFocusModel: _fitCamera,
-                            onToggleRender: _openRenderDialog,
-                            onCreateCamera: _createCamera3dViewTab,
-                            isRenderActive: activeTab?.isCameraView ?? false,
-                          ),
-                          if (_projectionMode.is3D &&
-                              (activeTab?.isCameraView ?? false))
-                            ArchitecturalRenderInspectorCard(
-                              controller: _styleController,
-                              is3D: _projectionMode.is3D,
-                              activeViewLabel: activeTab?.label,
-                              isCameraView: true,
-                              onOpenRenderDialog: _openRenderDialog,
-                              onCreateCameraView: _createCamera3dViewTab,
-                              onReturnToStandard3D: _open3dViewTab,
-                              onApplyHumanEyeHeight: _applyHumanEyeHeight,
-                              onFocusModel: _fitCamera,
-                              onCaptureSnapshot: _openRenderDialog,
-                            ),
-                        ],
-                        if (inspectorTarget.kind != InspectorTargetKind.empty)
                           PropertyEditor(
                             scene: scene,
                             target: inspectorTarget,
@@ -1285,6 +1255,49 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             onSelectKind: (kind) => _selectElementsByKind(kind),
                             onOpenSelectCategory: _showSelectByCategoryDialog,
                           ),
+                        ] else if (inspectorTarget.kind ==
+                            InspectorTargetKind.multiple) ...[
+                          PropertyEditor(
+                            scene: scene,
+                            target: inspectorTarget,
+                            commands: _authoringCommands,
+                            familyCommands: _familyCommands,
+                            familyAssets: _dependencies.familyAssets,
+                            units: _projectUnitSettings,
+                            viewRangeMeters: _planViewRangeMeters,
+                            onViewRangeChanged: _setPlanViewRangeMeters,
+                            showPlanViewRange: _projectionMode ==
+                                RenderSceneProjectionMode.topDown,
+                            activePlanLevel: _activeLevel(scene),
+                            onApplied: (result, message) =>
+                                _applyEngineSceneResult(result, message: message),
+                            onClearSelection: _clearSelection,
+                            onCopy: _copySelectedElements,
+                            onSelectKind: (kind) => _selectElementsByKind(kind),
+                            onOpenSelectCategory: _showSelectByCategoryDialog,
+                          ),
+                        ] else if (inspectorTarget.kind ==
+                            InspectorTargetKind.level) ...[
+                          PropertyEditor(
+                            scene: scene,
+                            target: inspectorTarget,
+                            commands: _authoringCommands,
+                            familyCommands: _familyCommands,
+                            familyAssets: _dependencies.familyAssets,
+                            units: _projectUnitSettings,
+                            viewRangeMeters: _planViewRangeMeters,
+                            onViewRangeChanged: _setPlanViewRangeMeters,
+                            showPlanViewRange: _projectionMode ==
+                                RenderSceneProjectionMode.topDown,
+                            activePlanLevel: _activeLevel(scene),
+                            onApplied: (result, message) =>
+                                _applyEngineSceneResult(result, message: message),
+                            onClearSelection: _clearSelection,
+                            onCopy: _copySelectedElements,
+                            onSelectKind: (kind) => _selectElementsByKind(kind),
+                            onOpenSelectCategory: _showSelectByCategoryDialog,
+                          ),
+                        ],
                       ],
                     ],
                   ),
