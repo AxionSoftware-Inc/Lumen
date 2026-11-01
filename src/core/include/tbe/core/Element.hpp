@@ -399,6 +399,12 @@ struct ColumnData {
     double volume_cubic_meters{};
 };
 
+enum class BeamVerticalJustification {
+    Top,    // Standard in BIM/Revit: beam hangs below level (Z = offset - height .. offset)
+    Bottom, // Beam rests above level (Z = offset .. offset + height)
+    Center  // Beam centered on level (Z = offset - height/2 .. offset + height/2)
+};
+
 struct BeamData {
     ElementId level_id{};
     Point2 start{};
@@ -413,6 +419,7 @@ struct BeamData {
     double elevation_offset_meters{0.0};
     double start_cutback_meters{0.0};
     double end_cutback_meters{0.0};
+    BeamVerticalJustification vertical_justification{BeamVerticalJustification::Top};
 };
 
 enum class StairLayoutKind {

@@ -1221,6 +1221,7 @@ std::string Document::to_json() const {
                 << ",\"elevation_offset\":" << beam->elevation_offset_meters
                 << ",\"start_cutback\":" << beam->start_cutback_meters
                 << ",\"end_cutback\":" << beam->end_cutback_meters
+                << ",\"vertical_justification\":" << (beam->vertical_justification == BeamVerticalJustification::Bottom ? "\"Bottom\"" : (beam->vertical_justification == BeamVerticalJustification::Center ? "\"Center\"" : "\"Top\""))
                 << ",\"generated_geometry_dirty\":" << (beam->generated_geometry_dirty ? "true" : "false")
                 << ",\"length\":" << beam->length_meters
                 << ",\"volume\":" << beam->volume_cubic_meters;
@@ -1736,6 +1737,14 @@ Document Document::from_json(std::string_view json) {
                 .elevation_offset_meters = beam.find("elevation_offset") != beam.end() ? as_number(field(beam, "elevation_offset")) : 0.0,
                 .start_cutback_meters = beam.find("start_cutback") != beam.end() ? as_number(field(beam, "start_cutback")) : 0.0,
                 .end_cutback_meters = beam.find("end_cutback") != beam.end() ? as_number(field(beam, "end_cutback")) : 0.0,
+                .vertical_justification = [&]() {
+                    if (beam.find("vertical_justification") != beam.end()) {
+                        const auto j = as_string(field(beam, "vertical_justification"));
+                        if (j == "Bottom") return BeamVerticalJustification::Bottom;
+                        if (j == "Center") return BeamVerticalJustification::Center;
+                    }
+                    return BeamVerticalJustification::Top;
+                }(),
             }, revision);
         } else if (kind == ElementKind::Stair) {
             const auto& stair = as_object(field(object, "stair"));

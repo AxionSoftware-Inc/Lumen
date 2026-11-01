@@ -1466,7 +1466,8 @@ MeshBuffer extrude_beam_mesh(
     double height,
     double elevation_offset = 0.0,
     double start_cutback = 0.0,
-    double end_cutback = 0.0
+    double end_cutback = 0.0,
+    BeamVerticalJustification justification = BeamVerticalJustification::Top
 ) {
     const auto raw_length = length(Line2{.start = start, .end = end});
     if (raw_length <= epsilon || width <= 0.0 || height <= 0.0) {
@@ -1491,7 +1492,19 @@ MeshBuffer extrude_beam_mesh(
         add(trimmed_end, scale(normal, -1.0)),
         add(trimmed_start, scale(normal, -1.0)),
     };
-    return extrude_polygon_mesh(polygon, height, elevation_offset);
+
+    // Calculate vertical base Z based on justification:
+    // Top (Standard BIM/Revit): beam bottom is at -height, top is at 0.0
+    // Bottom: beam bottom is at 0.0, top is at +height
+    // Center: beam is centered around 0.0 (-height/2 to +height/2)
+    double base_z = elevation_offset;
+    if (justification == BeamVerticalJustification::Top) {
+        base_z = elevation_offset - height;
+    } else if (justification == BeamVerticalJustification::Center) {
+        base_z = elevation_offset - (height * 0.5);
+    }
+
+    return extrude_polygon_mesh(polygon, height, base_z);
 }
 
 MeshBuffer build_straight_stair_mesh(const StairData& stair) {
@@ -3103,6 +3116,19 @@ void Document::set_beam_cutbacks(ElementId beam_id, double start_cutback_meters,
     beam_element->touch();
 }
 
+void Document::set_beam_vertical_justification(ElementId beam_id, BeamVerticalJustification justification) {
+    auto* beam_element = find_ptr(beam_id);
+    if (beam_element == nullptr || beam_element->beam() == nullptr) {
+        throw std::invalid_argument("set_beam_vertical_justification requires a beam element");
+    }
+    auto* beam = beam_element->beam();
+    if (beam->vertical_justification != justification) {
+        beam->vertical_justification = justification;
+        beam->generated_geometry_dirty = true;
+        beam_element->touch();
+    }
+}
+
 void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, bool enabled, double clearance_meters) {
     if (clearance_meters < 0.0) throw std::invalid_argument("structural cut clearance cannot be negative");
     auto& wall_element = require_wall(wall_id);
@@ -3973,7 +3999,8 @@ ElementId Document::create_beam(
     ElementId material_id,
     double elevation_offset_meters,
     double start_cutback_meters,
-    double end_cutback_meters
+    double end_cutback_meters,
+    BeamVerticalJustification vertical_justification
 ) {
     (void)require_level(level_id);
     const auto beam_length = length(Line2{.start = start, .end = end});
@@ -3992,12 +4019,13 @@ ElementId Document::create_beam(
         .height_meters = height_meters,
         .material_id = material_id,
         .generated_geometry_dirty = false,
-        .mesh = extrude_beam_mesh(start, end, width_meters, height_meters, elevation_offset_meters, start_cutback_meters, end_cutback_meters),
+        .mesh = extrude_beam_mesh(start, end, width_meters, height_meters, elevation_offset_meters, start_cutback_meters, end_cutback_meters, vertical_justification),
         .length_meters = beam_length,
         .volume_cubic_meters = beam_length * width_meters * height_meters,
         .elevation_offset_meters = elevation_offset_meters,
         .start_cutback_meters = start_cutback_meters,
         .end_cutback_meters = end_cutback_meters,
+        .vertical_justification = vertical_justification,
     });
     auto_join_structural_elements();
     invalidate_dependency_graph_cache();
@@ -5201,6 +5229,57 @@ void Document::auto_join_structural_elements() {
                     host_relations_.push_back({.host_id = wall_element.id(), .guest_id = column_element.id(), .kind = HostRelationKind::Cut, .priority = 100});
                 } catch (const std::invalid_argument&) {
                     host_relations_.push_back({.host_id = wall_element.id(), .guest_id = column_element.id(), .kind = HostRelationKind::Embed, .priority = 10});
+                }
+            }
+        }
+    }
+
+    // Identify beam-wall intersections. If a beam runs along/over a wall,
+    // establish HostRelationKind::Join.
+    for (const auto& beam_element : elements_) {
+        const auto* beam = beam_element.beam();
+        if (beam == nullptr) continue;
+        const auto b_dx = beam->end.x - beam->start.x;
+        const auto b_dy = beam->end.y - beam->start.y;
+        const auto b_len = std::hypot(b_dx, b_dy);
+        if (b_len <= epsilon) continue;
+
+        for (const auto& wall_element : elements_) {
+            const auto* wall = wall_element.wall();
+            if (wall == nullptr) continue;
+
+            // Check if beam is on the wall's top level or level above base
+            bool levels_match = false;
+            if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id == beam->level_id) {
+                levels_match = true;
+            } else {
+                const auto wall_top_elev = level_elevation(wall->level_id) + resolved_wall_height(*wall);
+                const auto beam_elev = level_elevation(beam->level_id);
+                if (std::abs(wall_top_elev - beam_elev) <= 0.05) {
+                    levels_match = true;
+                }
+            }
+            if (!levels_match) continue;
+
+            // Check if beam axis is collinear/parallel and overlaps wall axis
+            const auto w_dx = wall->axis.end.x - wall->axis.start.x;
+            const auto w_dy = wall->axis.end.y - wall->axis.start.y;
+            const auto w_len = std::hypot(w_dx, w_dy);
+            if (w_len <= epsilon) continue;
+
+            const auto mid_beam = Point2{(beam->start.x + beam->end.x) * 0.5, (beam->start.y + beam->end.y) * 0.5};
+            const auto t_w = ((mid_beam.x - wall->axis.start.x) * w_dx + (mid_beam.y - wall->axis.start.y) * w_dy) / (w_len * w_len);
+            if (t_w >= -0.1 && t_w <= 1.1) {
+                const auto proj_x = wall->axis.start.x + std::clamp(t_w, 0.0, 1.0) * w_dx;
+                const auto proj_y = wall->axis.start.y + std::clamp(t_w, 0.0, 1.0) * w_dy;
+                const auto dist = std::hypot(mid_beam.x - proj_x, mid_beam.y - proj_y);
+                if (dist <= (wall->thickness_meters + beam->width_meters) * 0.5 + 0.05) {
+                    host_relations_.push_back({
+                        .host_id = beam_element.id(),
+                        .guest_id = wall_element.id(),
+                        .kind = HostRelationKind::Join,
+                        .priority = 90
+                    });
                 }
             }
         }
@@ -6656,7 +6735,8 @@ void Document::regenerate_dirty_geometry(GeometryDetail detail) {
                 beam->height_meters,
                 beam->elevation_offset_meters,
                 beam->start_cutback_meters,
-                beam->end_cutback_meters
+                beam->end_cutback_meters,
+                beam->vertical_justification
             );
             beam->generated_geometry_dirty = false;
         }
@@ -7662,8 +7742,20 @@ void Document::validate_wall_openings(const WallData& wall, std::optional<Elemen
             if (ignored_opening_id.has_value() && candidate.element_id == *ignored_opening_id) {
                 continue;
             }
+
+            // Check horizontal overlap
             if (openings_overlap(opening.offset_meters, opening.width_meters, candidate.offset_meters, candidate.width_meters)) {
-                throw std::invalid_argument("opening overlaps an existing hosted opening");
+                // If both openings have distinct vertical spans (e.g. transom window above door or beam cut above door),
+                // they do not clash in 3D.
+                const auto op1_bottom = opening.sill_height_meters + opening.vertical_offset_meters;
+                const auto op1_top = op1_bottom + opening.height_meters;
+                const auto op2_bottom = candidate.sill_height_meters + candidate.vertical_offset_meters;
+                const auto op2_top = op2_bottom + candidate.height_meters;
+
+                const auto vertical_overlap = (op1_bottom < op2_top - epsilon) && (op2_bottom < op1_top - epsilon);
+                if (vertical_overlap) {
+                    throw std::invalid_argument("opening overlaps an existing hosted opening");
+                }
             }
         }
     }
@@ -7932,6 +8024,7 @@ struct CopiedBeamSnapshot {
     double elevation_offset{};
     double start_cutback{};
     double end_cutback{};
+    BeamVerticalJustification vertical_justification{BeamVerticalJustification::Top};
     MetadataMap metadata{};
 };
 
@@ -8081,6 +8174,7 @@ std::vector<ElementId> Document::copy_elements_to_levels(
                 .elevation_offset = b->elevation_offset_meters,
                 .start_cutback = b->start_cutback_meters,
                 .end_cutback = b->end_cutback_meters,
+                .vertical_justification = b->vertical_justification,
                 .metadata = elem->metadata(),
             });
         } else if (const auto* st = elem->stair()) {
@@ -8322,7 +8416,8 @@ std::vector<ElementId> Document::copy_elements_to_levels(
                 bm.material_id,
                 bm.elevation_offset,
                 bm.start_cutback,
-                bm.end_cutback
+                bm.end_cutback,
+                bm.vertical_justification
             );
             if (auto* new_elem = find_ptr(new_id)) {
                 new_elem->metadata() = bm.metadata;

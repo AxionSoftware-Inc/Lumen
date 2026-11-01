@@ -1221,9 +1221,9 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                       if (_interactionMode == RenderSceneInteractionMode.select) ...[
                         // Context-sensitive Inspector logic:
                         // 1. If an object is selected, show its surface color, hatch pattern and properties.
-                        // 2. If nothing is selected:
+                        // 2. If nothing is selected (empty):
                         //    - Show concise View properties card.
-                        //    - In 3D or Camera view (or when Render is active), show ArchitecturalRenderInspectorCard!
+                        //    - In 3D or Camera view (when Render is active), show ArchitecturalRenderInspectorCard!
                         if (inspectorTarget.kind == InspectorTargetKind.object &&
                             inspectorTarget.object != null &&
                             inspectorTarget.object!.elementId != null)
@@ -1265,25 +1265,26 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                               onCaptureSnapshot: _openRenderDialog,
                             ),
                         ],
-                        PropertyEditor(
-                          scene: scene,
-                          target: inspectorTarget,
-                          commands: _authoringCommands,
-                          familyCommands: _familyCommands,
-                          familyAssets: _dependencies.familyAssets,
-                          units: _projectUnitSettings,
-                          viewRangeMeters: _planViewRangeMeters,
-                          onViewRangeChanged: _setPlanViewRangeMeters,
-                          showPlanViewRange: _projectionMode ==
-                              RenderSceneProjectionMode.topDown,
-                          activePlanLevel: _activeLevel(scene),
-                          onApplied: (result, message) =>
-                              _applyEngineSceneResult(result, message: message),
-                          onClearSelection: _clearSelection,
-                          onCopy: _copySelectedElements,
-                          onSelectKind: (kind) => _selectElementsByKind(kind),
-                          onOpenSelectCategory: _showSelectByCategoryDialog,
-                        ),
+                        if (inspectorTarget.kind != InspectorTargetKind.empty)
+                          PropertyEditor(
+                            scene: scene,
+                            target: inspectorTarget,
+                            commands: _authoringCommands,
+                            familyCommands: _familyCommands,
+                            familyAssets: _dependencies.familyAssets,
+                            units: _projectUnitSettings,
+                            viewRangeMeters: _planViewRangeMeters,
+                            onViewRangeChanged: _setPlanViewRangeMeters,
+                            showPlanViewRange: _projectionMode ==
+                                RenderSceneProjectionMode.topDown,
+                            activePlanLevel: _activeLevel(scene),
+                            onApplied: (result, message) =>
+                                _applyEngineSceneResult(result, message: message),
+                            onClearSelection: _clearSelection,
+                            onCopy: _copySelectedElements,
+                            onSelectKind: (kind) => _selectElementsByKind(kind),
+                            onOpenSelectCategory: _showSelectByCategoryDialog,
+                          ),
                       ],
                     ],
                   ),

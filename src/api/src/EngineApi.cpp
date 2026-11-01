@@ -947,7 +947,7 @@ Project make_structural_building_template(bool with_infill_walls) {
         }
     }
 
-    // Tie Beams
+    // Tie Beams at Foundation level (Z = -2.00m top, hanging down 0.60m)
     for (double y : grid_y) {
         doc.create_beam(lvl_found, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25);
         doc.create_beam(lvl_found, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25);
@@ -957,7 +957,8 @@ Project make_structural_building_template(bool with_infill_walls) {
         doc.create_beam(lvl_found, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25);
     }
 
-    // 1st Floor Frame
+    // 1st Floor Frame (Ground Floor 0.00m)
+    // Slabs are at 0.00m. Beams supporting 2nd floor (Level 2: 3.30m) hang down from Level 2!
     const std::vector<Point2> slab_poly = {{0.0, 0.0}, {12.0, 0.0}, {12.0, 12.0}, {0.0, 12.0}};
     doc.create_slab(lvl_fl1, slab_poly, 0.20, concrete_b25);
 
@@ -966,50 +967,54 @@ Project make_structural_building_template(bool with_infill_walls) {
             doc.create_column(lvl_fl1, {x, y}, 0.40, 0.40, 3.30, concrete_b25);
         }
     }
+    // Floor 1 framing beams are hosted on Level 2 (3.30m) and hang down into Level 1 ceiling
     for (double y : grid_y) {
-        doc.create_beam(lvl_fl1, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25);
-        doc.create_beam(lvl_fl1, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25);
-    }
-    for (double x : grid_x) {
-        doc.create_beam(lvl_fl1, {x, 0.0}, {x, 6.0}, 0.30, 0.50, concrete_b25);
-        doc.create_beam(lvl_fl1, {x, 6.0}, {x, 12.0}, 0.30, 0.50, concrete_b25);
-    }
-
-    // 2nd Floor Frame
-    doc.create_slab(lvl_fl2, slab_poly, 0.22, concrete_b25);
-    for (double x : grid_x) {
-        for (double y : grid_y) {
-            doc.create_column(lvl_fl2, {x, y}, 0.40, 0.40, 3.30, concrete_b25);
-        }
-    }
-    for (double y : grid_y) {
-        doc.create_beam(lvl_fl2, {0.0, y}, {6.0, y}, 0.30, 0.50, concrete_b25);
-        doc.create_beam(lvl_fl2, {6.0, y}, {12.0, y}, 0.30, 0.50, concrete_b25);
+        doc.create_beam(lvl_fl2, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25);
+        doc.create_beam(lvl_fl2, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25);
     }
     for (double x : grid_x) {
         doc.create_beam(lvl_fl2, {x, 0.0}, {x, 6.0}, 0.30, 0.50, concrete_b25);
         doc.create_beam(lvl_fl2, {x, 6.0}, {x, 12.0}, 0.30, 0.50, concrete_b25);
     }
 
-    // Roof
+    // 2nd Floor Frame (Level 2: 3.30m)
+    doc.create_slab(lvl_fl2, slab_poly, 0.22, concrete_b25);
+    for (double x : grid_x) {
+        for (double y : grid_y) {
+            doc.create_column(lvl_fl2, {x, y}, 0.40, 0.40, 3.30, concrete_b25);
+        }
+    }
+    // Roof framing beams are hosted on Level 3 (Roof: 6.60m) and hang down into Level 2 ceiling
+    for (double y : grid_y) {
+        doc.create_beam(lvl_roof, {0.0, y}, {6.0, y}, 0.30, 0.50, concrete_b25);
+        doc.create_beam(lvl_roof, {6.0, y}, {12.0, y}, 0.30, 0.50, concrete_b25);
+    }
+    for (double x : grid_x) {
+        doc.create_beam(lvl_roof, {x, 0.0}, {x, 6.0}, 0.30, 0.50, concrete_b25);
+        doc.create_beam(lvl_roof, {x, 6.0}, {x, 12.0}, 0.30, 0.50, concrete_b25);
+    }
+
+    // Roof (Level 3: 6.60m)
     const std::vector<Point2> roof_poly = {{-0.5, -0.5}, {12.5, -0.5}, {12.5, 12.5}, {-0.5, 12.5}};
     doc.create_roof(lvl_roof, roof_poly, tbe::core::RoofType::Flat, 0.20, concrete_b25);
 
     // If requested, add architectural infill walls and hosted openings
+    // Infill walls fit perfectly between columns and underneath beams (H = 3.30m - 0.60m beam = 2.70m)
     if (with_infill_walls) {
-        const auto w1_south = doc.create_wall("Ground South Wall", Line2{{0.0, 0.0}, {12.0, 0.0}}, 0.30, 3.30, lvl_fl1);
-        (void)doc.create_wall("Ground East Wall",  Line2{{12.0, 0.0}, {12.0, 12.0}}, 0.30, 3.30, lvl_fl1);
-        (void)doc.create_wall("Ground North Wall", Line2{{12.0, 12.0}, {0.0, 12.0}}, 0.30, 3.30, lvl_fl1);
-        (void)doc.create_wall("Ground West Wall",  Line2{{0.0, 12.0}, {0.0, 0.0}}, 0.30, 3.30, lvl_fl1);
-        const auto w1_inner = doc.create_wall("Ground Inner Wall", Line2{{0.0, 6.0}, {12.0, 6.0}}, 0.20, 3.30, lvl_fl1);
+        const auto w1_south = doc.create_wall("Ground South Wall", Line2{{0.0, 0.0}, {12.0, 0.0}}, 0.30, 2.70, lvl_fl1);
+        (void)doc.create_wall("Ground East Wall",  Line2{{12.0, 0.0}, {12.0, 12.0}}, 0.30, 2.70, lvl_fl1);
+        (void)doc.create_wall("Ground North Wall", Line2{{12.0, 12.0}, {0.0, 12.0}}, 0.30, 2.70, lvl_fl1);
+        (void)doc.create_wall("Ground West Wall",  Line2{{0.0, 12.0}, {0.0, 0.0}}, 0.30, 2.70, lvl_fl1);
+        const auto w1_inner = doc.create_wall("Ground Inner Wall", Line2{{0.0, 6.0}, {12.0, 6.0}}, 0.20, 2.70, lvl_fl1);
 
-        (void)doc.create_wall("Upper South Wall", Line2{{0.0, 0.0}, {12.0, 0.0}}, 0.30, 3.30, lvl_fl2);
-        (void)doc.create_wall("Upper East Wall",  Line2{{12.0, 0.0}, {12.0, 12.0}}, 0.30, 3.30, lvl_fl2);
-        (void)doc.create_wall("Upper North Wall", Line2{{12.0, 12.0}, {0.0, 12.0}}, 0.30, 3.30, lvl_fl2);
-        (void)doc.create_wall("Upper West Wall",  Line2{{0.0, 12.0}, {0.0, 0.0}}, 0.30, 3.30, lvl_fl2);
+        (void)doc.create_wall("Upper South Wall", Line2{{0.0, 0.0}, {12.0, 0.0}}, 0.30, 2.80, lvl_fl2);
+        (void)doc.create_wall("Upper East Wall",  Line2{{12.0, 0.0}, {12.0, 12.0}}, 0.30, 2.80, lvl_fl2);
+        (void)doc.create_wall("Upper North Wall", Line2{{12.0, 12.0}, {0.0, 12.0}}, 0.30, 2.80, lvl_fl2);
+        (void)doc.create_wall("Upper West Wall",  Line2{{0.0, 12.0}, {0.0, 0.0}}, 0.30, 2.80, lvl_fl2);
 
+        // Door (H=2.10m) fits under 2.70m infill wall with 0.60m concrete lintel/beam above
         doc.create_door("Entry Door", w1_south, 3.0, 1.00, 2.10);
-        doc.create_window("Facade Window", w1_south, 8.5, 1.50, 1.50, 0.9);
+        doc.create_window("Facade Window", w1_south, 8.5, 1.50, 1.40, 0.9);
         doc.create_door("Interior Door", w1_inner, 3.0, 0.90, 2.10);
     }
 
