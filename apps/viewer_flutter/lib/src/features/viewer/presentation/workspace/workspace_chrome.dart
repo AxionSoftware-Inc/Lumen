@@ -643,13 +643,13 @@ class ViewportControlDeck extends StatelessWidget {
     required this.hasScene,
     required this.projectionMode,
     required this.displayStyle,
-    required this.orbitStyle,
+    this.orbitStyle = RenderSceneOrbitProjectionStyle.perspective,
     required this.onProjectionChanged,
     required this.onDisplayStyleChanged,
-    required this.onOrbitStyleChanged,
-    required this.onFit,
-    required this.hasSectionBox,
-    required this.onSectionBox,
+    this.onOrbitStyleChanged,
+    this.onFit,
+    this.hasSectionBox = false,
+    this.onSectionBox,
     this.onCamera,
     this.onRender,
     this.isRenderActive = false,
@@ -661,10 +661,10 @@ class ViewportControlDeck extends StatelessWidget {
   final RenderSceneOrbitProjectionStyle orbitStyle;
   final ValueChanged<RenderSceneProjectionMode> onProjectionChanged;
   final ValueChanged<RenderSceneDisplayStyle> onDisplayStyleChanged;
-  final ValueChanged<RenderSceneOrbitProjectionStyle> onOrbitStyleChanged;
-  final VoidCallback onFit;
+  final ValueChanged<RenderSceneOrbitProjectionStyle>? onOrbitStyleChanged;
+  final VoidCallback? onFit;
   final bool hasSectionBox;
-  final VoidCallback onSectionBox;
+  final VoidCallback? onSectionBox;
   final VoidCallback? onCamera;
   final VoidCallback? onRender;
   final bool isRenderActive;
@@ -714,40 +714,6 @@ class ViewportControlDeck extends StatelessWidget {
                   ),
               ],
             ),
-            if (is3D)
-              _DeckIconButton(
-                tooltip:
-                    orbitStyle == RenderSceneOrbitProjectionStyle.perspective
-                        ? 'Perspective projection'
-                        : 'Orthographic projection',
-                selected:
-                    orbitStyle == RenderSceneOrbitProjectionStyle.orthographic,
-                enabled: hasScene,
-                glyph: orbitStyle == RenderSceneOrbitProjectionStyle.perspective
-                    ? _BimGlyphKind.projectionPerspective
-                    : _BimGlyphKind.projectionOrthographic,
-                onPressed: () => onOrbitStyleChanged(
-                  orbitStyle == RenderSceneOrbitProjectionStyle.perspective
-                      ? RenderSceneOrbitProjectionStyle.orthographic
-                      : RenderSceneOrbitProjectionStyle.perspective,
-                ),
-              ),
-            if (is3D)
-              _DeckIconButton(
-                tooltip:
-                    hasSectionBox ? '3D Section Box active' : '3D Section Box',
-                selected: hasSectionBox,
-                enabled: hasScene,
-                glyph: _BimGlyphKind.sectionBox,
-                onPressed: onSectionBox,
-              ),
-            const VerticalDivider(width: 14),
-            _DeckIconButton(
-              tooltip: 'Fit view',
-              enabled: hasScene,
-              glyph: _BimGlyphKind.fitView,
-              onPressed: onFit,
-            ),
             if (onCamera != null) ...[
               const SizedBox(width: 4),
               _DeckIconButton(
@@ -755,16 +721,6 @@ class ViewportControlDeck extends StatelessWidget {
                 enabled: hasScene,
                 glyph: _BimGlyphKind.cameraView,
                 onPressed: onCamera!,
-              ),
-            ],
-            if (onRender != null) ...[
-              const SizedBox(width: 4),
-              _DeckIconButton(
-                tooltip: isRenderActive ? 'Render (Faol)' : 'Render',
-                selected: isRenderActive,
-                enabled: hasScene,
-                glyph: _BimGlyphKind.renderView,
-                onPressed: onRender!,
               ),
             ],
           ],

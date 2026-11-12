@@ -396,8 +396,9 @@ class ArchitecturalDrawingRenderer {
     final edgeColor = isBlueprint
         ? const Color(0xFFE0F2FE)
         : options.resolvedEdgeColor;
-    final scaleMultiplier = (math.min(width, height) / 800.0).clamp(1.0, 2.5);
-    final edgeWidth = options.edgeWidth * scaleMultiplier;
+    final baseDim = math.min(width, height);
+    final scaleMultiplier = (baseDim / 1080.0);
+    final edgeWidth = (options.edgeWidth * scaleMultiplier).clamp(1.0, 16.0);
 
     final edgePaint = Paint()
       ..color = edgeColor
@@ -421,6 +422,11 @@ class ArchitecturalDrawingRenderer {
         fillPaint.color = item.fillColor;
         canvas.drawPath(path, fillPaint);
       } else if (item is _EdgeItem && options.showEdges) {
+        final dx = item.end.dx - item.start.dx;
+        final dy = item.end.dy - item.start.dy;
+        // Suppress microscopic subpixel segments (less than 0.6px length) which cause noise & shimmer
+        if ((dx * dx + dy * dy) < 0.36) continue;
+
         canvas.drawLine(item.start, item.end, edgePaint);
       }
     }
@@ -437,11 +443,12 @@ class ArchitecturalDrawingRenderer {
   }
 
   void _drawBlueprintGrid(Canvas canvas, Size size) {
+    final scale = (size.height / 1080.0).clamp(1.0, 8.0);
     final gridPaint = Paint()
       ..color = const Color(0x187DD3FC)
-      ..strokeWidth = 1.0;
+      ..strokeWidth = 1.0 * scale;
 
-    const step = 48.0;
+    final step = 48.0 * scale;
     for (var x = 0.0; x <= size.width; x += step) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
     }
@@ -452,21 +459,22 @@ class ArchitecturalDrawingRenderer {
     // Outer border
     final borderPaint = Paint()
       ..color = const Color(0x447DD3FC)
-      ..strokeWidth = 1.5
+      ..strokeWidth = 1.5 * scale
       ..style = PaintingStyle.stroke;
     canvas.drawRect(
-      Rect.fromLTWH(18, 18, size.width - 36, size.height - 36),
+      Rect.fromLTWH(18 * scale, 18 * scale, size.width - 36 * scale, size.height - 36 * scale),
       borderPaint,
     );
   }
 
   void _drawSubtlePaperBorder(Canvas canvas, Size size) {
+    final scale = (size.height / 1080.0).clamp(1.0, 8.0);
     final borderPaint = Paint()
       ..color = const Color(0x18000000)
-      ..strokeWidth = 1.0
+      ..strokeWidth = 1.0 * scale
       ..style = PaintingStyle.stroke;
     canvas.drawRect(
-      Rect.fromLTWH(16, 16, size.width - 32, size.height - 32),
+      Rect.fromLTWH(16 * scale, 16 * scale, size.width - 32 * scale, size.height - 32 * scale),
       borderPaint,
     );
   }
@@ -479,10 +487,11 @@ class ArchitecturalDrawingRenderer {
     required String styleModeLabel,
     required bool isDark,
   }) {
-    const cardWidth = 320.0;
-    const cardHeight = 72.0;
-    final right = size.width - 24.0;
-    final bottom = size.height - 24.0;
+    final scale = (size.height / 1080.0).clamp(1.0, 8.0);
+    final cardWidth = 320.0 * scale;
+    final cardHeight = 72.0 * scale;
+    final right = size.width - (24.0 * scale);
+    final bottom = size.height - (24.0 * scale);
     final rect = Rect.fromLTRB(right - cardWidth, bottom - cardHeight, right, bottom);
 
     // Card background
@@ -495,23 +504,23 @@ class ArchitecturalDrawingRenderer {
       ..color = isDark
           ? const Color(0x4438BDF8)
           : const Color(0x330F172A)
-      ..strokeWidth = 1.2
+      ..strokeWidth = 1.2 * scale
       ..style = PaintingStyle.stroke;
 
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(6));
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(6 * scale));
     canvas.drawRRect(rrect, bgPaint);
     canvas.drawRRect(rrect, borderPaint);
 
     final titleStyle = TextStyle(
       color: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0F172A),
-      fontSize: 12.0,
+      fontSize: 12.0 * scale,
       fontWeight: FontWeight.bold,
-      letterSpacing: 0.6,
+      letterSpacing: 0.6 * scale,
     );
 
     final subtitleStyle = TextStyle(
       color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
-      fontSize: 10.0,
+      fontSize: 10.0 * scale,
       fontWeight: FontWeight.w500,
     );
 
@@ -521,7 +530,7 @@ class ArchitecturalDrawingRenderer {
         style: titleStyle,
       ),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: cardWidth - 20);
+    )..layout(maxWidth: cardWidth - (20 * scale));
 
     final tp2 = TextPainter(
       text: TextSpan(
@@ -529,10 +538,10 @@ class ArchitecturalDrawingRenderer {
         style: subtitleStyle,
       ),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: cardWidth - 20);
+    )..layout(maxWidth: cardWidth - (20 * scale));
 
-    tp1.paint(canvas, Offset(rect.left + 12, rect.top + 8));
-    tp2.paint(canvas, Offset(rect.left + 12, rect.top + 28));
+    tp1.paint(canvas, Offset(rect.left + (12 * scale), rect.top + (8 * scale)));
+    tp2.paint(canvas, Offset(rect.left + (12 * scale), rect.top + (28 * scale)));
   }
 
   Color _parseMaterialColor(String? colorStr) {

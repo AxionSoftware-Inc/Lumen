@@ -100,6 +100,7 @@ import 'features/viewer/presentation/viewport/underlay_image_cache.dart';
 import 'core/application/engine/viewer_project_session.dart';
 import 'plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import 'features/viewer/presentation/workspace/workspace_chrome.dart';
+import 'features/viewer/presentation/workspace/viewport_settings_inspector_card.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import 'features/viewer/presentation/viewport/render_scene_viewport_painter.dart';

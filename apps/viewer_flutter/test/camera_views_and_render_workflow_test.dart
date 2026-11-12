@@ -253,10 +253,23 @@ void main() {
       expect(find.text('Kamera Proyeksiyasi'), findsOneWidget);
       expect(find.text('Perspektiv'), findsOneWidget);
       expect(find.text('Ortografik'), findsOneWidget);
-      expect(find.text('Chizma (CAD)'), findsOneWidget);
-      expect(find.text('Moviy (Blueprint)'), findsOneWidget);
+      expect(find.text('Render Uslubi'), findsOneWidget);
       expect(find.text('Gips (Clay)'), findsOneWidget);
+      expect(find.text('Render Sifati (Rezolyutsiya)'), findsOneWidget);
+      expect(find.text('2K QHD (1440p)'), findsOneWidget);
       expect(find.text('Rasmni Saqlash (PNG)'), findsOneWidget);
+
+      // Open Render Uslubi dropdown
+      await tester.tap(find.text('Gips (Clay)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Moviy (Blueprint)'), findsWidgets);
+      expect(find.text('Chizma (CAD)'), findsWidgets);
+
+      // Select Chizma (CAD)
+      await tester.tap(find.text('Chizma (CAD)').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
       // Tap Ortografik toggle
       await tester.tap(find.text('Ortografik'));

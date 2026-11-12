@@ -85,6 +85,17 @@ enum _RenderPreset {
   final IconData icon;
 }
 
+enum RenderResolution {
+  fhd('Full HD (1080p)', Size(1920, 1080)),
+  twoK('2K QHD (1440p)', Size(2560, 1440)),
+  fourK('4K UHD (2160p)', Size(3840, 2160)),
+  eightK('8K UHD (4320p)', Size(7680, 4320));
+
+  const RenderResolution(this.label, this.size);
+  final String label;
+  final Size size;
+}
+
 class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
   Uint8List? _renderedBytes;
   bool _isRendering = false;
@@ -92,11 +103,9 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
   late ArchitecturalStyleOptions _options;
   late RenderSceneOrbitProjectionStyle _projectionStyle;
   _RenderPreset _activePreset = _RenderPreset.hiddenLine;
+  RenderResolution _activeResolution = RenderResolution.twoK;
   bool _isSaving = false;
   Timer? _debounceTimer;
-
-  // Render resolution (16:9 Full HD)
-  static const Size _renderSize = Size(1920, 1080);
 
   @override
   void initState() {
@@ -191,6 +200,14 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     _scheduleRender();
   }
 
+  void _setResolution(RenderResolution resolution) {
+    if (_activeResolution == resolution) return;
+    setState(() {
+      _activeResolution = resolution;
+    });
+    _scheduleRender();
+  }
+
   void _scheduleRender() {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 90), _renderCurrent);
@@ -208,7 +225,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
         scene: widget.scene,
         camera: widget.camera,
         options: _options,
-        targetSize: _renderSize,
+        targetSize: _activeResolution.size,
         orbitProjectionStyle: _projectionStyle,
         projectName: widget.projectName,
         cameraLabel: widget.cameraLabel,
@@ -300,7 +317,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
               ],
             ),
             Text(
-              '${widget.projectName} • ${widget.cameraLabel} • 1920×1080 (Full HD)',
+              '${widget.projectName} • ${widget.cameraLabel} • ${_activeResolution.size.width.toInt()}×${_activeResolution.size.height.toInt()} (${_activeResolution.label})',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -340,7 +357,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                             child: Image.memory(
                               _renderedBytes!,
                               fit: BoxFit.contain,
-                              filterQuality: FilterQuality.medium,
+                              filterQuality: FilterQuality.high,
                             ),
                           ),
                         ),
@@ -444,6 +461,8 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                           },
                         ),
                         const Divider(height: 28),
+
+                        // Style Dropdown
                         Text(
                           'Render Uslubi',
                           style: theme.textTheme.titleSmall?.copyWith(
@@ -451,31 +470,93 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _RenderPreset.values.map((preset) {
-                            final isSel = _activePreset == preset;
-                            return ChoiceChip(
-                              avatar: Icon(
-                                preset.icon,
-                                size: 16,
-                                color: isSel ? colorScheme.onPrimary : null,
+                        DropdownButtonFormField<_RenderPreset>(
+                          value: _activePreset,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          items: _RenderPreset.values.map((preset) {
+                            return DropdownMenuItem<_RenderPreset>(
+                              value: preset,
+                              child: Row(
+                                children: [
+                                  Icon(preset.icon, size: 18),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      preset.label,
+                                      style: const TextStyle(fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              label: Text(
-                                preset.label,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              selected: isSel,
-                              selectedColor: colorScheme.primary,
-                              labelStyle: TextStyle(
-                                color: isSel ? colorScheme.onPrimary : null,
-                                fontWeight:
-                                    isSel ? FontWeight.bold : FontWeight.normal,
-                              ),
-                              onSelected: (_) => _applyPreset(preset),
                             );
                           }).toList(),
+                          onChanged: (preset) {
+                            if (preset != null) _applyPreset(preset);
+                          },
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Resolution Dropdown
+                        Text(
+                          'Render Sifati (Rezolyutsiya)',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<RenderResolution>(
+                          value: _activeResolution,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          items: RenderResolution.values.map((res) {
+                            return DropdownMenuItem<RenderResolution>(
+                              value: res,
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.high_quality_outlined, size: 18),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      res.label,
+                                      style: const TextStyle(fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${res.size.width.toInt()}×${res.size.height.toInt()}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: colorScheme.outline,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (res) {
+                            if (res != null) _setResolution(res);
+                          },
                         ),
                         const Divider(height: 28),
 
