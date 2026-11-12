@@ -42,16 +42,24 @@ class _EdgeCandidate {
 
 class _OcclusionFace {
   _OcclusionFace({
-    required this.poly,
     required this.bounds,
     required this.minDepth,
-    required this.maxDepth,
+    required this.pA,
+    required this.pB,
+    required this.pC,
+    required this.zA,
+    required this.zB,
+    required this.zC,
   });
 
-  final List<Offset> poly;
   final Rect bounds;
   final double minDepth;
-  final double maxDepth;
+  final Offset pA;
+  final Offset pB;
+  final Offset pC;
+  final double zA;
+  final double zB;
+  final double zC;
 }
 
 /// Standalone, high-fidelity architectural vector/drawing renderer.
@@ -280,10 +288,14 @@ class ArchitecturalDrawingRenderer {
           );
 
           faces.add(_OcclusionFace(
-            poly: poly,
             bounds: Rect.fromLTRB(fMinX, fMinY, fMaxX, fMaxY),
             minDepth: minD,
-            maxDepth: maxD,
+            pA: pa.screen,
+            pB: pb.screen,
+            pC: pc.screen,
+            zA: pa.depth,
+            zB: pb.depth,
+            zC: pc.depth,
           ));
         }
       } else {
@@ -414,11 +426,37 @@ class ArchitecturalDrawingRenderer {
               ),
             );
 
+            final t1Bounds = Rect.fromLTRB(
+              math.min(p0.screen.dx, math.min(p1.screen.dx, p2.screen.dx)),
+              math.min(p0.screen.dy, math.min(p1.screen.dy, p2.screen.dy)),
+              math.max(p0.screen.dx, math.max(p1.screen.dx, p2.screen.dx)),
+              math.max(p0.screen.dy, math.max(p1.screen.dy, p2.screen.dy)),
+            );
+            final t2Bounds = Rect.fromLTRB(
+              math.min(p0.screen.dx, math.min(p2.screen.dx, p3.screen.dx)),
+              math.min(p0.screen.dy, math.min(p2.screen.dy, p3.screen.dy)),
+              math.max(p0.screen.dx, math.max(p2.screen.dx, p3.screen.dx)),
+              math.max(p0.screen.dy, math.max(p2.screen.dy, p3.screen.dy)),
+            );
             faces.add(_OcclusionFace(
-              poly: poly,
-              bounds: Rect.fromLTRB(fMinX, fMinY, fMaxX, fMaxY),
-              minDepth: minD,
-              maxDepth: maxD,
+              bounds: t1Bounds,
+              minDepth: math.min(p0.depth, math.min(p1.depth, p2.depth)),
+              pA: p0.screen,
+              pB: p1.screen,
+              pC: p2.screen,
+              zA: p0.depth,
+              zB: p1.depth,
+              zC: p2.depth,
+            ));
+            faces.add(_OcclusionFace(
+              bounds: t2Bounds,
+              minDepth: math.min(p0.depth, math.min(p2.depth, p3.depth)),
+              pA: p0.screen,
+              pB: p2.screen,
+              pC: p3.screen,
+              zA: p0.depth,
+              zB: p2.depth,
+              zC: p3.depth,
             ));
           }
         }
@@ -756,26 +794,31 @@ bool _isEdgeOccluded({
     if (faces == null) continue;
 
     for (final face in faces) {
-      if (face.maxDepth >= eDepth - 0.05) continue;
+      if (face.minDepth >= eDepth - 0.05) continue;
       if (!face.bounds.contains(mid)) continue;
-      if (_pointInPolygon(mid, face.poly)) {
+
+      final a = face.pA;
+      final b = face.pB;
+      final c = face.pC;
+
+      final area2 = (b.dx - a.dx) * (c.dy - a.dy) - (b.dy - a.dy) * (c.dx - a.dx);
+      if (area2.abs() < 1e-5) continue;
+
+      final wa = ((b.dx - mid.dx) * (c.dy - mid.dy) - (b.dy - mid.dy) * (c.dx - mid.dx)) / area2;
+      if (wa < -0.001 || wa > 1.001) continue;
+
+      final wb = ((c.dx - mid.dx) * (a.dy - mid.dy) - (c.dy - mid.dy) * (a.dx - mid.dx)) / area2;
+      if (wb < -0.001 || wb > 1.001) continue;
+
+      final wc = 1.0 - wa - wb;
+      if (wc < -0.001 || wc > 1.001) continue;
+
+      final faceDepthAtPoint = wa * face.zA + wb * face.zB + wc * face.zC;
+      if (faceDepthAtPoint < eDepth - 0.05) {
         return true;
       }
     }
   }
   return false;
-}
-
-bool _pointInPolygon(Offset p, List<Offset> poly) {
-  var inside = false;
-  for (int i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    if (((poly[i].dy > p.dy) != (poly[j].dy > p.dy)) &&
-        (p.dx <
-            (poly[j].dx - poly[i].dx) * (p.dy - poly[i].dy) / (poly[j].dy - poly[i].dy) +
-                poly[i].dx)) {
-      inside = !inside;
-    }
-  }
-  return inside;
 }
 
