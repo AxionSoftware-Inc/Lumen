@@ -10,18 +10,34 @@ import 'architectural_edge_extractor.dart';
 import 'architectural_render_mode.dart';
 import 'architectural_shader_engine.dart';
 
-class _RenderedFace {
-  const _RenderedFace({
+sealed class _RenderItem {
+  double get depth;
+}
+
+class _FaceItem extends _RenderItem {
+  _FaceItem({
     required this.polygon,
     required this.depth,
     required this.fillColor,
-    required this.edges,
   });
 
   final List<Offset> polygon;
+  @override
   final double depth;
   final Color fillColor;
-  final List<(Offset, Offset)> edges;
+}
+
+class _EdgeItem extends _RenderItem {
+  _EdgeItem({
+    required this.start,
+    required this.end,
+    required this.depth,
+  });
+
+  final Offset start;
+  final Offset end;
+  @override
+  final double depth;
 }
 
 /// Standalone, high-fidelity architectural vector/drawing renderer.
@@ -135,28 +151,25 @@ class ArchitecturalDrawingRenderer {
       padding: 56.0,
     );
 
-    final targetKinds = visibleKinds ??
-        const <String>{
-          'wall',
-          'door',
-          'window',
-          'floor',
-          'slab',
-          'roof',
-          'ceiling',
-          'stair',
-          'column',
-          'furniture',
-          'room',
-        };
+    final filteredObjects = scene.objects.where((object) {
+      if (visibleKinds != null) {
+        return visibleKinds.contains(object.kindKey);
+      }
+      const excludedKinds = <String>{
+        'level',
+        'room',
+        'grid',
+        'annotation',
+      };
+      return !excludedKinds.contains(object.kindKey);
+    }).toList(growable: false);
 
-    final filteredObjects = scene.objectsForKinds(targetKinds);
     final materialColors = <int, Color>{
       for (final material in scene.materials)
         material.id: _parseMaterialColor(material.displayColor),
     };
 
-    // 4. Collect Triangles and Faces with Backface Culling
+    // 4. Collect Triangles, Faces, and Feature Edges with Backface Culling
     final basis = buildCameraBasis(
       center: camera.center,
       yawRadians: camera.yawRadians,
@@ -165,7 +178,7 @@ class ArchitecturalDrawingRenderer {
     );
     final eye = basis.eye;
 
-    final renderedFaces = <_RenderedFace>[];
+    final renderItems = <_RenderItem>[];
 
     for (final object in filteredObjects) {
       final mesh = object.mesh;
@@ -173,6 +186,7 @@ class ArchitecturalDrawingRenderer {
           _fallbackObjectColor(object.kindKey);
 
       if (mesh.hasGeometry) {
+        // Render front-facing triangles as solid fills (no internal triangulation diagonals)
         for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
           final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
           final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
@@ -211,20 +225,45 @@ class ArchitecturalDrawingRenderer {
             cavityOcclusion: normal.z < -0.1 ? 0.6 : 0.0,
           );
 
-          renderedFaces.add(
-            _RenderedFace(
+          renderItems.add(
+            _FaceItem(
               polygon: <Offset>[pa.screen, pb.screen, pc.screen],
               depth: avgDepth,
               fillColor: shadedColor,
-              edges: <(Offset, Offset)>[
-                (pa.screen, pb.screen),
-                (pb.screen, pc.screen),
-                (pc.screen, pa.screen),
-              ],
             ),
           );
         }
+
+        // Extract boundary & sharp crease edges only (filters out coplanar triangulation diagonals)
+        if (options.showEdges) {
+          final edges = edgeExtractor.extractFromVertices(
+            cacheKey: mesh,
+            vertices: mesh.positions
+                .map((p) => StyleVector3D(p.x, p.y, p.z))
+                .toList(growable: false),
+            indices: mesh.indices,
+            creaseAngleDegrees: options.creaseAngleDegrees,
+          );
+
+          for (final edge in edges) {
+            final p1 = projection.project(RenderScenePoint(x: edge.start.x, y: edge.start.y, z: edge.start.z));
+            final p2 = projection.project(RenderScenePoint(x: edge.end.x, y: edge.end.y, z: edge.end.z));
+
+            if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
+
+            final edgeDepth = (p1.depth + p2.depth) * 0.5;
+            // Bias slightly forward to prevent z-fighting against its own face
+            renderItems.add(
+              _EdgeItem(
+                start: p1.screen,
+                end: p2.screen,
+                depth: edgeDepth - 0.002,
+              ),
+            );
+          }
+        }
       } else {
+        // Fallback for bounding box BIM elements
         final min = object.bounds.min;
         final max = object.bounds.max;
         if (max.x <= min.x || max.y <= min.y || max.z < min.z) continue;
@@ -327,25 +366,27 @@ class ArchitecturalDrawingRenderer {
             cavityOcclusion: face.normal.z < -0.1 ? 0.6 : 0.0,
           );
 
-          renderedFaces.add(
-            _RenderedFace(
+          renderItems.add(
+            _FaceItem(
               polygon: <Offset>[p0.screen, p1.screen, p2.screen, p3.screen],
               depth: avgDepth,
               fillColor: shadedColor,
-              edges: <(Offset, Offset)>[
-                (p0.screen, p1.screen),
-                (p1.screen, p2.screen),
-                (p2.screen, p3.screen),
-                (p3.screen, p0.screen),
-              ],
             ),
           );
+
+          if (options.showEdges) {
+            final edgeD = avgDepth - 0.002;
+            renderItems.add(_EdgeItem(start: p0.screen, end: p1.screen, depth: edgeD));
+            renderItems.add(_EdgeItem(start: p1.screen, end: p2.screen, depth: edgeD));
+            renderItems.add(_EdgeItem(start: p2.screen, end: p3.screen, depth: edgeD));
+            renderItems.add(_EdgeItem(start: p3.screen, end: p0.screen, depth: edgeD));
+          }
         }
       }
     }
 
     // 5. Painter's Algorithm: Sort back-to-front by depth
-    renderedFaces.sort((f1, f2) => f2.depth.compareTo(f1.depth));
+    renderItems.sort((a, b) => b.depth.compareTo(a.depth));
 
     final path = Path();
     final fillPaint = Paint()
@@ -366,24 +407,21 @@ class ArchitecturalDrawingRenderer {
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
 
-    for (final face in renderedFaces) {
-      if (face.polygon.isEmpty) continue;
-      path.reset();
-      path.moveTo(face.polygon[0].dx, face.polygon[0].dy);
-      for (var i = 1; i < face.polygon.length; i++) {
-        path.lineTo(face.polygon[i].dx, face.polygon[i].dy);
-      }
-      path.close();
-
-      // 1. Draw solid, opaque face fill (occludes any farther geometry behind it!)
-      fillPaint.color = face.fillColor;
-      canvas.drawPath(path, fillPaint);
-
-      // 2. Draw crisp architectural feature edges of this face
-      if (options.showEdges && face.edges.isNotEmpty) {
-        for (final (start, end) in face.edges) {
-          canvas.drawLine(start, end, edgePaint);
+    for (final item in renderItems) {
+      if (item is _FaceItem) {
+        if (item.polygon.length < 3) continue;
+        path.reset();
+        path.moveTo(item.polygon[0].dx, item.polygon[0].dy);
+        for (var i = 1; i < item.polygon.length; i++) {
+          path.lineTo(item.polygon[i].dx, item.polygon[i].dy);
         }
+        path.close();
+
+        // 1. Draw solid, opaque face fill (occludes any farther geometry behind it!)
+        fillPaint.color = item.fillColor;
+        canvas.drawPath(path, fillPaint);
+      } else if (item is _EdgeItem && options.showEdges) {
+        canvas.drawLine(item.start, item.end, edgePaint);
       }
     }
 
@@ -515,7 +553,13 @@ class ArchitecturalDrawingRenderer {
       'floor' || 'slab' => const Color(0xFFCBD5E1),
       'roof' => const Color(0xFF94A3B8),
       'stair' => const Color(0xFFE2E8F0),
-      _ => const Color(0xFFE2E8F0),
+      'column' || 'beam' => const Color(0xFF94A3B8),
+      'furniture' || 'casework' => const Color(0xFFD97706),
+      'proxy' => const Color(0xFF64748B),
+      'genericmodel' => const Color(0xFF475569),
+      'plumbingfixture' => const Color(0xFFF1F5F9),
+      'lightingfixture' => const Color(0xFFFDE047),
+      _ => const Color(0xFFCBD5E1),
     };
   }
 }
