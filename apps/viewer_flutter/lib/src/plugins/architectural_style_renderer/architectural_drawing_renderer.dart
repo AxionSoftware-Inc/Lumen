@@ -10,11 +10,7 @@ import 'architectural_edge_extractor.dart';
 import 'architectural_render_mode.dart';
 import 'architectural_shader_engine.dart';
 
-sealed class _RenderItem {
-  double get depth;
-}
-
-class _FaceItem extends _RenderItem {
+class _FaceItem {
   _FaceItem({
     required this.polygon,
     required this.depth,
@@ -22,22 +18,40 @@ class _FaceItem extends _RenderItem {
   });
 
   final List<Offset> polygon;
-  @override
   final double depth;
   final Color fillColor;
 }
 
-class _EdgeItem extends _RenderItem {
-  _EdgeItem({
+class _EdgeCandidate {
+  _EdgeCandidate({
     required this.start,
     required this.end,
+    required this.mid,
     required this.depth,
+    required this.objectId,
+    required this.kind,
   });
 
   final Offset start;
   final Offset end;
-  @override
+  final Offset mid;
   final double depth;
+  final int objectId;
+  final String kind;
+}
+
+class _OcclusionFace {
+  _OcclusionFace({
+    required this.poly,
+    required this.bounds,
+    required this.minDepth,
+    required this.maxDepth,
+  });
+
+  final List<Offset> poly;
+  final Rect bounds;
+  final double minDepth;
+  final double maxDepth;
 }
 
 /// Standalone, high-fidelity architectural vector/drawing renderer.
@@ -178,15 +192,29 @@ class ArchitecturalDrawingRenderer {
     );
     final eye = basis.eye;
 
-    final renderItems = <_RenderItem>[];
+    // --- Pass 1: Solid Faces (Surface Shading & Scene Geometry) ---
+    final solidFaces = <_FaceItem>[];
 
-    for (final object in filteredObjects) {
+    // Track per-object geometry and bounding envelopes for hierarchical occlusion
+    final objectFaces = <int, List<_OcclusionFace>>{};
+    final objectMinDepth = <int, double>{};
+    final objectScreenBounds = <int, Rect>{};
+    final objectKind = <int, String>{};
+
+    for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
+      final object = filteredObjects[objIdx];
+      final objId = objIdx;
+      objectKind[objId] = object.kindKey;
+
       final mesh = object.mesh;
       final baseMaterialColor = materialColors[object.mesh.triangleMaterialIds.firstOrNull] ??
           _fallbackObjectColor(object.kindKey);
 
+      final faces = <_OcclusionFace>[];
+      var oMinD = double.infinity;
+      double? minX, maxX, minY, maxY;
+
       if (mesh.hasGeometry) {
-        // Render front-facing triangles as solid fills (no internal triangulation diagonals)
         for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
           final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
           final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
@@ -213,7 +241,25 @@ class ArchitecturalDrawingRenderer {
           final area = triangleArea(pa.screen, pb.screen, pc.screen).abs();
           if (area < 0.2) continue;
 
+          final minD = math.min(pa.depth, math.min(pb.depth, pc.depth));
+          final maxD = math.max(pa.depth, math.max(pb.depth, pc.depth));
           final avgDepth = (pa.depth + pb.depth + pc.depth) / 3.0;
+          if (minD < oMinD) oMinD = minD;
+
+          final poly = <Offset>[pa.screen, pb.screen, pc.screen];
+          var fMinX = poly[0].dx, fMaxX = poly[0].dx, fMinY = poly[0].dy, fMaxY = poly[0].dy;
+          for (final p in poly) {
+            if (p.dx < fMinX) fMinX = p.dx;
+            if (p.dx > fMaxX) fMaxX = p.dx;
+            if (p.dy < fMinY) fMinY = p.dy;
+            if (p.dy > fMaxY) fMaxY = p.dy;
+          }
+
+          if (minX == null || fMinX < minX) minX = fMinX;
+          if (maxX == null || fMaxX > maxX) maxX = fMaxX;
+          if (minY == null || fMinY < minY) minY = fMinY;
+          if (maxY == null || fMaxY > maxY) maxY = fMaxY;
+
           final materialId = (i ~/ 3) < mesh.triangleMaterialIds.length
               ? mesh.triangleMaterialIds[i ~/ 3]
               : null;
@@ -225,24 +271,240 @@ class ArchitecturalDrawingRenderer {
             cavityOcclusion: normal.z < -0.1 ? 0.6 : 0.0,
           );
 
-          renderItems.add(
+          solidFaces.add(
             _FaceItem(
-              polygon: <Offset>[pa.screen, pb.screen, pc.screen],
+              polygon: poly,
               depth: avgDepth,
               fillColor: shadedColor,
             ),
           );
-        }
 
-        // Extract boundary & sharp crease edges only (filters out coplanar triangulation diagonals)
-        if (options.showEdges) {
+          faces.add(_OcclusionFace(
+            poly: poly,
+            bounds: Rect.fromLTRB(fMinX, fMinY, fMaxX, fMaxY),
+            minDepth: minD,
+            maxDepth: maxD,
+          ));
+        }
+      } else {
+        // Fallback for bounding box BIM elements
+        final min = object.bounds.min;
+        final max = object.bounds.max;
+        if (max.x > min.x && max.y > min.y && max.z >= min.z) {
+          final boxFaces = <({
+            StyleVector3D normal,
+            RenderScenePoint center,
+            List<RenderScenePoint> corners,
+          })>[
+            // Top (+Z)
+            (
+              normal: const StyleVector3D(0, 0, 1),
+              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: max.z),
+              corners: <RenderScenePoint>[
+                RenderScenePoint(x: min.x, y: min.y, z: max.z),
+                RenderScenePoint(x: max.x, y: min.y, z: max.z),
+                RenderScenePoint(x: max.x, y: max.y, z: max.z),
+                RenderScenePoint(x: min.x, y: max.y, z: max.z),
+              ],
+            ),
+            // Bottom (-Z)
+            (
+              normal: const StyleVector3D(0, 0, -1),
+              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: min.z),
+              corners: <RenderScenePoint>[
+                RenderScenePoint(x: min.x, y: max.y, z: min.z),
+                RenderScenePoint(x: max.x, y: max.y, z: min.z),
+                RenderScenePoint(x: max.x, y: min.y, z: min.z),
+                RenderScenePoint(x: min.x, y: min.y, z: min.z),
+              ],
+            ),
+            // Front (-Y)
+            (
+              normal: const StyleVector3D(0, -1, 0),
+              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: min.y, z: (min.z + max.z) * 0.5),
+              corners: <RenderScenePoint>[
+                RenderScenePoint(x: min.x, y: min.y, z: min.z),
+                RenderScenePoint(x: max.x, y: min.y, z: min.z),
+                RenderScenePoint(x: max.x, y: min.y, z: max.z),
+                RenderScenePoint(x: min.x, y: min.y, z: max.z),
+              ],
+            ),
+            // Back (+Y)
+            (
+              normal: const StyleVector3D(0, 1, 0),
+              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: max.y, z: (min.z + max.z) * 0.5),
+              corners: <RenderScenePoint>[
+                RenderScenePoint(x: max.x, y: max.y, z: min.z),
+                RenderScenePoint(x: min.x, y: max.y, z: min.z),
+                RenderScenePoint(x: min.x, y: max.y, z: max.z),
+                RenderScenePoint(x: max.x, y: max.y, z: max.z),
+              ],
+            ),
+            // Left (-X)
+            (
+              normal: const StyleVector3D(-1, 0, 0),
+              center: RenderScenePoint(x: min.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
+              corners: <RenderScenePoint>[
+                RenderScenePoint(x: min.x, y: max.y, z: min.z),
+                RenderScenePoint(x: min.x, y: min.y, z: min.z),
+                RenderScenePoint(x: min.x, y: min.y, z: max.z),
+                RenderScenePoint(x: min.x, y: max.y, z: max.z),
+              ],
+            ),
+            // Right (+X)
+            (
+              normal: const StyleVector3D(1, 0, 0),
+              center: RenderScenePoint(x: max.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
+              corners: <RenderScenePoint>[
+                RenderScenePoint(x: max.x, y: min.y, z: min.z),
+                RenderScenePoint(x: max.x, y: max.y, z: min.z),
+                RenderScenePoint(x: max.x, y: max.y, z: max.z),
+                RenderScenePoint(x: max.x, y: min.y, z: max.z),
+              ],
+            ),
+          ];
+
+          for (final face in boxFaces) {
+            final toEyeX = face.center.x - eye.x;
+            final toEyeY = face.center.y - eye.y;
+            final toEyeZ = face.center.z - eye.z;
+            final dotVal = face.normal.x * toEyeX + face.normal.y * toEyeY + face.normal.z * toEyeZ;
+            if (dotVal >= -0.0001) continue;
+
+            final p0 = projection.project(face.corners[0]);
+            final p1 = projection.project(face.corners[1]);
+            final p2 = projection.project(face.corners[2]);
+            final p3 = projection.project(face.corners[3]);
+
+            if (p0.depth <= 0.05 && p1.depth <= 0.05 && p2.depth <= 0.05 && p3.depth <= 0.05) {
+              continue;
+            }
+
+            final minD = math.min(math.min(p0.depth, p1.depth), math.min(p2.depth, p3.depth));
+            final maxD = math.max(math.max(p0.depth, p1.depth), math.max(p2.depth, p3.depth));
+            final avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
+            if (minD < oMinD) oMinD = minD;
+
+            final poly = <Offset>[p0.screen, p1.screen, p2.screen, p3.screen];
+            var fMinX = poly[0].dx, fMaxX = poly[0].dx, fMinY = poly[0].dy, fMaxY = poly[0].dy;
+            for (final p in poly) {
+              if (p.dx < fMinX) fMinX = p.dx;
+              if (p.dx > fMaxX) fMaxX = p.dx;
+              if (p.dy < fMinY) fMinY = p.dy;
+              if (p.dy > fMaxY) fMaxY = p.dy;
+            }
+
+            if (minX == null || fMinX < minX) minX = fMinX;
+            if (maxX == null || fMaxX > maxX) maxX = fMaxX;
+            if (minY == null || fMinY < minY) minY = fMinY;
+            if (maxY == null || fMaxY > maxY) maxY = fMaxY;
+
+            final shadedColor = shaderEngine.shadeFace(
+              normal: face.normal,
+              originalColor: baseMaterialColor,
+              options: options,
+              cavityOcclusion: face.normal.z < -0.1 ? 0.6 : 0.0,
+            );
+
+            solidFaces.add(
+              _FaceItem(
+                polygon: poly,
+                depth: avgDepth,
+                fillColor: shadedColor,
+              ),
+            );
+
+            faces.add(_OcclusionFace(
+              poly: poly,
+              bounds: Rect.fromLTRB(fMinX, fMinY, fMaxX, fMaxY),
+              minDepth: minD,
+              maxDepth: maxD,
+            ));
+          }
+        }
+      }
+
+      if (faces.isNotEmpty && minX != null) {
+        objectFaces[objId] = faces;
+        objectMinDepth[objId] = oMinD;
+        objectScreenBounds[objId] = Rect.fromLTRB(minX, minY!, maxX!, maxY!);
+      }
+    }
+
+    // Sort solid faces back-to-front and draw opaque building surfaces (Pass 1)
+    solidFaces.sort((a, b) => b.depth.compareTo(a.depth));
+
+    final path = Path();
+    final fillPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    for (final face in solidFaces) {
+      if (face.polygon.length < 3) continue;
+      path.reset();
+      path.moveTo(face.polygon[0].dx, face.polygon[0].dy);
+      for (var i = 1; i < face.polygon.length; i++) {
+        path.lineTo(face.polygon[i].dx, face.polygon[i].dy);
+      }
+      path.close();
+
+      fillPaint.color = face.fillColor;
+      canvas.drawPath(path, fillPaint);
+    }
+
+    // --- Pass 2: Feature Edges & Line Work with Hierarchical Occlusion ---
+    if (options.showEdges) {
+      final edgeColor = isBlueprint
+          ? const Color(0xFFE0F2FE)
+          : options.resolvedEdgeColor;
+      final baseDim = math.min(width, height);
+      final scaleMultiplier = (baseDim / 1080.0);
+      final edgeWidth = (options.edgeWidth * scaleMultiplier).clamp(1.0, 16.0);
+
+      final edgePaint = Paint()
+        ..color = edgeColor
+        ..strokeWidth = edgeWidth
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..isAntiAlias = true;
+
+      final allCandidateEdges = <_EdgeCandidate>[];
+
+      for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
+        final object = filteredObjects[objIdx];
+        final objId = objIdx;
+        final mesh = object.mesh;
+
+        if (object.featureEdges.isNotEmpty) {
+          for (final fe in object.featureEdges) {
+            if (!fe.isFinite) continue;
+            final p1 = projection.project(fe.start);
+            final p2 = projection.project(fe.end);
+            if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
+
+            final dx = p2.screen.dx - p1.screen.dx;
+            final dy = p2.screen.dy - p1.screen.dy;
+            if ((dx * dx + dy * dy) < 0.36) continue;
+
+            allCandidateEdges.add(_EdgeCandidate(
+              start: p1.screen,
+              end: p2.screen,
+              mid: Offset((p1.screen.dx + p2.screen.dx) * 0.5, (p1.screen.dy + p2.screen.dy) * 0.5),
+              depth: (p1.depth + p2.depth) * 0.5,
+              objectId: objId,
+              kind: object.kindKey,
+            ));
+          }
+        } else if (mesh.hasGeometry) {
+          final effectiveCreaseAngle = math.min(options.creaseAngleDegrees, 20.0);
           final edges = edgeExtractor.extractFromVertices(
             cacheKey: mesh,
             vertices: mesh.positions
                 .map((p) => StyleVector3D(p.x, p.y, p.z))
                 .toList(growable: false),
             indices: mesh.indices,
-            creaseAngleDegrees: options.creaseAngleDegrees,
+            creaseAngleDegrees: effectiveCreaseAngle,
           );
 
           for (final edge in edges) {
@@ -251,183 +513,75 @@ class ArchitecturalDrawingRenderer {
 
             if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
 
-            final edgeDepth = (p1.depth + p2.depth) * 0.5;
-            // Bias slightly forward to prevent z-fighting against its own face
-            renderItems.add(
-              _EdgeItem(
+            final dx = p2.screen.dx - p1.screen.dx;
+            final dy = p2.screen.dy - p1.screen.dy;
+            if ((dx * dx + dy * dy) < 0.36) continue;
+
+            allCandidateEdges.add(_EdgeCandidate(
+              start: p1.screen,
+              end: p2.screen,
+              mid: Offset((p1.screen.dx + p2.screen.dx) * 0.5, (p1.screen.dy + p2.screen.dy) * 0.5),
+              depth: (p1.depth + p2.depth) * 0.5,
+              objectId: objId,
+              kind: object.kindKey,
+            ));
+          }
+        } else {
+          // Bounding box edges fallback
+          final min = object.bounds.min;
+          final max = object.bounds.max;
+          if (max.x > min.x && max.y > min.y && max.z >= min.z) {
+            final corners = <RenderScenePoint>[
+              RenderScenePoint(x: min.x, y: min.y, z: min.z),
+              RenderScenePoint(x: max.x, y: min.y, z: min.z),
+              RenderScenePoint(x: max.x, y: max.y, z: min.z),
+              RenderScenePoint(x: min.x, y: max.y, z: min.z),
+              RenderScenePoint(x: min.x, y: min.y, z: max.z),
+              RenderScenePoint(x: max.x, y: min.y, z: max.z),
+              RenderScenePoint(x: max.x, y: max.y, z: max.z),
+              RenderScenePoint(x: min.x, y: max.y, z: max.z),
+            ];
+            const boxEdgeIndices = <(int, int)>[
+              (0, 1), (1, 2), (2, 3), (3, 0),
+              (4, 5), (5, 6), (6, 7), (7, 4),
+              (0, 4), (1, 5), (2, 6), (3, 7),
+            ];
+            for (final (idx1, idx2) in boxEdgeIndices) {
+              final p1 = projection.project(corners[idx1]);
+              final p2 = projection.project(corners[idx2]);
+              if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
+              final dx = p2.screen.dx - p1.screen.dx;
+              final dy = p2.screen.dy - p1.screen.dy;
+              if ((dx * dx + dy * dy) < 0.36) continue;
+
+              allCandidateEdges.add(_EdgeCandidate(
                 start: p1.screen,
                 end: p2.screen,
-                depth: edgeDepth - 0.002,
-              ),
-            );
-          }
-        }
-      } else {
-        // Fallback for bounding box BIM elements
-        final min = object.bounds.min;
-        final max = object.bounds.max;
-        if (max.x <= min.x || max.y <= min.y || max.z < min.z) continue;
-
-        final faces = <({
-          StyleVector3D normal,
-          RenderScenePoint center,
-          List<RenderScenePoint> corners,
-        })>[
-          // Top (+Z)
-          (
-            normal: const StyleVector3D(0, 0, 1),
-            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: max.z),
-            corners: <RenderScenePoint>[
-              RenderScenePoint(x: min.x, y: min.y, z: max.z),
-              RenderScenePoint(x: max.x, y: min.y, z: max.z),
-              RenderScenePoint(x: max.x, y: max.y, z: max.z),
-              RenderScenePoint(x: min.x, y: max.y, z: max.z),
-            ],
-          ),
-          // Bottom (-Z)
-          (
-            normal: const StyleVector3D(0, 0, -1),
-            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: min.z),
-            corners: <RenderScenePoint>[
-              RenderScenePoint(x: min.x, y: max.y, z: min.z),
-              RenderScenePoint(x: max.x, y: max.y, z: min.z),
-              RenderScenePoint(x: max.x, y: min.y, z: min.z),
-              RenderScenePoint(x: min.x, y: min.y, z: min.z),
-            ],
-          ),
-          // Front (-Y)
-          (
-            normal: const StyleVector3D(0, -1, 0),
-            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: min.y, z: (min.z + max.z) * 0.5),
-            corners: <RenderScenePoint>[
-              RenderScenePoint(x: min.x, y: min.y, z: min.z),
-              RenderScenePoint(x: max.x, y: min.y, z: min.z),
-              RenderScenePoint(x: max.x, y: min.y, z: max.z),
-              RenderScenePoint(x: min.x, y: min.y, z: max.z),
-            ],
-          ),
-          // Back (+Y)
-          (
-            normal: const StyleVector3D(0, 1, 0),
-            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: max.y, z: (min.z + max.z) * 0.5),
-            corners: <RenderScenePoint>[
-              RenderScenePoint(x: max.x, y: max.y, z: min.z),
-              RenderScenePoint(x: min.x, y: max.y, z: min.z),
-              RenderScenePoint(x: min.x, y: max.y, z: max.z),
-              RenderScenePoint(x: max.x, y: max.y, z: max.z),
-            ],
-          ),
-          // Left (-X)
-          (
-            normal: const StyleVector3D(-1, 0, 0),
-            center: RenderScenePoint(x: min.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
-            corners: <RenderScenePoint>[
-              RenderScenePoint(x: min.x, y: max.y, z: min.z),
-              RenderScenePoint(x: min.x, y: min.y, z: min.z),
-              RenderScenePoint(x: min.x, y: min.y, z: max.z),
-              RenderScenePoint(x: min.x, y: max.y, z: max.z),
-            ],
-          ),
-          // Right (+X)
-          (
-            normal: const StyleVector3D(1, 0, 0),
-            center: RenderScenePoint(x: max.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
-            corners: <RenderScenePoint>[
-              RenderScenePoint(x: max.x, y: min.y, z: min.z),
-              RenderScenePoint(x: max.x, y: max.y, z: min.z),
-              RenderScenePoint(x: max.x, y: max.y, z: max.z),
-              RenderScenePoint(x: max.x, y: min.y, z: max.z),
-            ],
-          ),
-        ];
-
-        for (final face in faces) {
-          final toEyeX = face.center.x - eye.x;
-          final toEyeY = face.center.y - eye.y;
-          final toEyeZ = face.center.z - eye.z;
-          final dotVal = face.normal.x * toEyeX + face.normal.y * toEyeY + face.normal.z * toEyeZ;
-          // Backface culling: skip faces facing away from camera
-          if (dotVal >= -0.0001) continue;
-
-          final p0 = projection.project(face.corners[0]);
-          final p1 = projection.project(face.corners[1]);
-          final p2 = projection.project(face.corners[2]);
-          final p3 = projection.project(face.corners[3]);
-
-          if (p0.depth <= 0.05 && p1.depth <= 0.05 && p2.depth <= 0.05 && p3.depth <= 0.05) {
-            continue;
-          }
-
-          final avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
-          final shadedColor = shaderEngine.shadeFace(
-            normal: face.normal,
-            originalColor: baseMaterialColor,
-            options: options,
-            cavityOcclusion: face.normal.z < -0.1 ? 0.6 : 0.0,
-          );
-
-          renderItems.add(
-            _FaceItem(
-              polygon: <Offset>[p0.screen, p1.screen, p2.screen, p3.screen],
-              depth: avgDepth,
-              fillColor: shadedColor,
-            ),
-          );
-
-          if (options.showEdges) {
-            final edgeD = avgDepth - 0.002;
-            renderItems.add(_EdgeItem(start: p0.screen, end: p1.screen, depth: edgeD));
-            renderItems.add(_EdgeItem(start: p1.screen, end: p2.screen, depth: edgeD));
-            renderItems.add(_EdgeItem(start: p2.screen, end: p3.screen, depth: edgeD));
-            renderItems.add(_EdgeItem(start: p3.screen, end: p0.screen, depth: edgeD));
+                mid: Offset((p1.screen.dx + p2.screen.dx) * 0.5, (p1.screen.dy + p2.screen.dy) * 0.5),
+                depth: (p1.depth + p2.depth) * 0.5,
+                objectId: objId,
+                kind: object.kindKey,
+              ));
+            }
           }
         }
       }
-    }
 
-    // 5. Painter's Algorithm: Sort back-to-front by depth
-    renderItems.sort((a, b) => b.depth.compareTo(a.depth));
+      final candidateObjectIds = objectFaces.keys.toList(growable: false);
 
-    final path = Path();
-    final fillPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-
-    final edgeColor = isBlueprint
-        ? const Color(0xFFE0F2FE)
-        : options.resolvedEdgeColor;
-    final baseDim = math.min(width, height);
-    final scaleMultiplier = (baseDim / 1080.0);
-    final edgeWidth = (options.edgeWidth * scaleMultiplier).clamp(1.0, 16.0);
-
-    final edgePaint = Paint()
-      ..color = edgeColor
-      ..strokeWidth = edgeWidth
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true;
-
-    for (final item in renderItems) {
-      if (item is _FaceItem) {
-        if (item.polygon.length < 3) continue;
-        path.reset();
-        path.moveTo(item.polygon[0].dx, item.polygon[0].dy);
-        for (var i = 1; i < item.polygon.length; i++) {
-          path.lineTo(item.polygon[i].dx, item.polygon[i].dy);
+      for (final edge in allCandidateEdges) {
+        if (_isEdgeOccluded(
+          edge: edge,
+          candidateObjectIds: candidateObjectIds,
+          objectKind: objectKind,
+          objectMinDepth: objectMinDepth,
+          objectScreenBounds: objectScreenBounds,
+          objectFaces: objectFaces,
+        )) {
+          continue;
         }
-        path.close();
 
-        // 1. Draw solid, opaque face fill (occludes any farther geometry behind it!)
-        fillPaint.color = item.fillColor;
-        canvas.drawPath(path, fillPaint);
-      } else if (item is _EdgeItem && options.showEdges) {
-        final dx = item.end.dx - item.start.dx;
-        final dy = item.end.dy - item.start.dy;
-        // Suppress microscopic subpixel segments (less than 0.6px length) which cause noise & shimmer
-        if ((dx * dx + dy * dy) < 0.36) continue;
-
-        canvas.drawLine(item.start, item.end, edgePaint);
+        canvas.drawLine(edge.start, edge.end, edgePaint);
       }
     }
 
@@ -572,3 +726,56 @@ class ArchitecturalDrawingRenderer {
     };
   }
 }
+
+bool _isEdgeOccluded({
+  required _EdgeCandidate edge,
+  required List<int> candidateObjectIds,
+  required Map<int, String> objectKind,
+  required Map<int, double> objectMinDepth,
+  required Map<int, Rect> objectScreenBounds,
+  required Map<int, List<_OcclusionFace>> objectFaces,
+}) {
+  final mid = edge.mid;
+  final eDepth = edge.depth;
+  final eObjId = edge.objectId;
+  final eKind = edge.kind;
+
+  for (final otherId in candidateObjectIds) {
+    if (otherId == eObjId) continue;
+
+    final otherKind = objectKind[otherId];
+    if (otherKind == 'wall' && (eKind == 'window' || eKind == 'door')) continue;
+
+    final otherMinD = objectMinDepth[otherId];
+    if (otherMinD == null || otherMinD >= eDepth - 0.05) continue;
+
+    final otherRect = objectScreenBounds[otherId];
+    if (otherRect == null || !otherRect.contains(mid)) continue;
+
+    final faces = objectFaces[otherId];
+    if (faces == null) continue;
+
+    for (final face in faces) {
+      if (face.maxDepth >= eDepth - 0.05) continue;
+      if (!face.bounds.contains(mid)) continue;
+      if (_pointInPolygon(mid, face.poly)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool _pointInPolygon(Offset p, List<Offset> poly) {
+  var inside = false;
+  for (int i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    if (((poly[i].dy > p.dy) != (poly[j].dy > p.dy)) &&
+        (p.dx <
+            (poly[j].dx - poly[i].dx) * (p.dy - poly[i].dy) / (poly[j].dy - poly[i].dy) +
+                poly[i].dx)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+

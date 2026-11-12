@@ -97,7 +97,7 @@ class ArchitecturalStyleOptions {
     this.showEdges = true,
     this.edgeColor,
     this.edgeWidth = 1.25,
-    this.creaseAngleDegrees = 32.0,
+    this.creaseAngleDegrees = 20.0,
     this.ambientOcclusionIntensity = 0.35,
     this.ambientLightIntensity = 0.40,
     this.directionalLightIntensity = 0.60,
