@@ -428,6 +428,8 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
   });
   Future<void> clearScene();
   Future<void> fitCamera();
+  Future<void> restoreCameraState(RenderSceneCameraState state);
+  Future<RenderSceneCameraState> getLiveCamera();
   Future<void> setVisibleKinds(Set<String> kinds);
   Future<void> setProjectionMode(RenderSceneProjectionMode mode);
   Future<void> setOrbitOrientation({

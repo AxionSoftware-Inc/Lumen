@@ -1362,14 +1362,28 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
 
   Future<void> _createCamera3dViewTab() async {
     final cameraCount = _viewWorkspace.cameraViews.length + 1;
-    final currentCamera = _viewportController.camera;
+    var currentCamera = await _viewportController.getLiveCamera();
+    if (_viewportController.projectionMode.isPlanar) {
+      final planCenter = _viewportController.planCamera.center;
+      currentCamera = RenderSceneCameraState(
+        center: RenderScenePoint(
+          x: planCenter.x,
+          y: planCenter.y,
+          z: _scene?.bounds.center.z ?? planCenter.z,
+        ),
+        distance: currentCamera.distance,
+        yawRadians: currentCamera.yawRadians,
+        pitchRadians: currentCamera.pitchRadians,
+        zoomScale: currentCamera.zoomScale,
+      );
+    }
     final tabId = 'camera-$cameraCount-${DateTime.now().millisecondsSinceEpoch}';
     final tab = OpenedViewTab(
       id: tabId,
       label: 'Kamera $cameraCount',
       kind: OpenedViewKind.threeD,
       projectionMode: RenderSceneProjectionMode.isometric,
-      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      orbitProjectionStyle: _orbitProjectionStyle,
       displayStyle: _displayStyle,
       cameraState: currentCamera,
     );
@@ -1444,6 +1458,9 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         await _setProjectionModeNow(
           tab.projectionMode ?? RenderSceneProjectionMode.isometric,
         );
+        if (tab.cameraState case final savedCamera?) {
+          await _viewportController.restoreCameraState(savedCamera);
+        }
       case OpenedViewKind.floorPlan:
         final targetMode =
             tab.projectionMode ?? RenderSceneProjectionMode.topDown;

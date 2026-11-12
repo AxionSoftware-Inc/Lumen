@@ -629,6 +629,40 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _scheduleNativeCameraSync();
   }
 
+  @override
+  Future<void> restoreCameraState(RenderSceneCameraState state) async {
+    if (_projectionMode != RenderSceneProjectionMode.isometric) {
+      _projectionMode = RenderSceneProjectionMode.isometric;
+    }
+    _orbitCenter = state.center;
+    _orbitYawRadians = state.yawRadians;
+    _orbitPitchRadians = state.pitchRadians.clamp(
+      -math.pi / 2.0 + 0.12,
+      math.pi / 2.0 - 0.12,
+    );
+    _orbitDistance = state.distance;
+    _orbitZoomScale = state.zoomScale;
+    _cachedCameraState = null;
+    notifyListeners();
+    await _runNativeBridgeBatch<void>(
+      () => _invokeNow(
+        'setCamera',
+        _nativeCameraPayload(forceOrbitCamera: true),
+      ),
+    );
+  }
+
+  @override
+  Future<RenderSceneCameraState> getLiveCamera() async {
+    try {
+      final res = await _channel?.invokeMethod<Map<Object?, Object?>>('getCamera');
+      if (res != null) {
+        _adoptNativeCamera(res);
+      }
+    } catch (_) {}
+    return camera;
+  }
+
   static double _emptyPlanZoomForViewport(Size viewportSize) {
     if (viewportSize.height <= _planPadding * 2) {
       // The first scene update can happen before PlatformView layout. The

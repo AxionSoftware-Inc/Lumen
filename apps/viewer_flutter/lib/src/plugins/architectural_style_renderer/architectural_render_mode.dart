@@ -64,15 +64,15 @@ extension ClayToneX on ClayTone {
       };
 
   Color get baseSurfaceColor => switch (this) {
-        ClayTone.warmPlaster => const Color(0xFFF6F4EE),
-        ClayTone.coolWhite => const Color(0xFFF8FAFC),
-        ClayTone.alabaster => const Color(0xFFEFEFEA),
+        ClayTone.warmPlaster => const Color(0xFFFBF8F2),
+        ClayTone.coolWhite => const Color(0xFFFFFFFF),
+        ClayTone.alabaster => const Color(0xFFF4F4EE),
         ClayTone.graphite => const Color(0xFF334155),
-        ClayTone.blueprintCyan => const Color(0xFF1E3A8A),
+        ClayTone.blueprintCyan => const Color(0xFF132B5C),
       };
 
   Color get defaultEdgeColor => switch (this) {
-        ClayTone.warmPlaster => const Color(0xFF2D3748),
+        ClayTone.warmPlaster => const Color(0xFF334155),
         ClayTone.coolWhite => const Color(0xFF1E293B),
         ClayTone.alabaster => const Color(0xFF3F3F46),
         ClayTone.graphite => const Color(0xFFE2E8F0),
@@ -80,11 +80,11 @@ extension ClayToneX on ClayTone {
       };
 
   Color get defaultBackgroundColor => switch (this) {
-        ClayTone.warmPlaster => const Color(0xFFECE8E0),
+        ClayTone.warmPlaster => const Color(0xFFE2E7ED),
         ClayTone.coolWhite => const Color(0xFFEDF2F7),
-        ClayTone.alabaster => const Color(0xFFE5E5DF),
+        ClayTone.alabaster => const Color(0xFFDFE3E8),
         ClayTone.graphite => const Color(0xFF0F172A),
-        ClayTone.blueprintCyan => const Color(0xFF0B1936),
+        ClayTone.blueprintCyan => const Color(0xFF0C2146),
       };
 }
 

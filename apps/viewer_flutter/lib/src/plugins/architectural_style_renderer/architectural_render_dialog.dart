@@ -90,6 +90,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
   bool _isRendering = false;
   String? _errorMessage;
   late ArchitecturalStyleOptions _options;
+  late RenderSceneOrbitProjectionStyle _projectionStyle;
   _RenderPreset _activePreset = _RenderPreset.hiddenLine;
   bool _isSaving = false;
   Timer? _debounceTimer;
@@ -101,6 +102,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
   void initState() {
     super.initState();
     _options = widget.controller.options;
+    _projectionStyle = widget.orbitProjectionStyle;
 
     // Detect initial preset
     if (_options.clayTone == ClayTone.blueprintCyan) {
@@ -181,6 +183,14 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     _scheduleRender();
   }
 
+  void _setProjectionStyle(RenderSceneOrbitProjectionStyle style) {
+    if (_projectionStyle == style) return;
+    setState(() {
+      _projectionStyle = style;
+    });
+    _scheduleRender();
+  }
+
   void _scheduleRender() {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 90), _renderCurrent);
@@ -199,7 +209,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
         camera: widget.camera,
         options: _options,
         targetSize: _renderSize,
-        orbitProjectionStyle: widget.orbitProjectionStyle,
+        orbitProjectionStyle: _projectionStyle,
         projectName: widget.projectName,
         cameraLabel: widget.cameraLabel,
       );
@@ -408,6 +418,32 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text(
+                          'Kamera Proyeksiyasi',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<RenderSceneOrbitProjectionStyle>(
+                          segments: const [
+                            ButtonSegment(
+                              value: RenderSceneOrbitProjectionStyle.perspective,
+                              label: Text('Perspektiv', style: TextStyle(fontSize: 12)),
+                              icon: Icon(Icons.camera_alt_outlined, size: 16),
+                            ),
+                            ButtonSegment(
+                              value: RenderSceneOrbitProjectionStyle.orthographic,
+                              label: Text('Ortografik', style: TextStyle(fontSize: 12)),
+                              icon: Icon(Icons.view_in_ar_outlined, size: 16),
+                            ),
+                          ],
+                          selected: {_projectionStyle},
+                          onSelectionChanged: (set) {
+                            if (set.isNotEmpty) _setProjectionStyle(set.first);
+                          },
+                        ),
+                        const Divider(height: 28),
                         Text(
                           'Render Uslubi',
                           style: theme.textTheme.titleSmall?.copyWith(

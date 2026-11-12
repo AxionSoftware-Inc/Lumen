@@ -3,6 +3,7 @@ import '../../core/domain/assemblies/wall_type_catalog.dart';
 import 'wall_layer_models.dart';
 import 'wall_layer_controller.dart';
 import 'wall_layer_cross_section_painter.dart';
+import '../bim_material_manager/bim_material_manager_plugin.dart';
 
 /// Professional BIM dialog for configuring compound wall layers, materials,
 /// and core assembly structures without monolithic coupling.
@@ -122,6 +123,12 @@ class _WallLayerEditorDialogState extends State<WallLayerEditorDialog> {
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
         ),
+        ActionChip(
+          avatar: const Icon(Icons.palette_outlined, size: 16),
+          label: const Text('Materiallar'),
+          onPressed: () => BimMaterialManagerDialog.show(context),
+        ),
+        const SizedBox(width: 6),
         PopupMenuButton<String>(
           tooltip: 'Standart shablonlar',
           child: const Chip(

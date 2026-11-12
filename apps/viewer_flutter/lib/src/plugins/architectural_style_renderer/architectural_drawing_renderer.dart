@@ -10,20 +10,18 @@ import 'architectural_edge_extractor.dart';
 import 'architectural_render_mode.dart';
 import 'architectural_shader_engine.dart';
 
-class _RenderedTriangle {
-  const _RenderedTriangle({
-    required this.a,
-    required this.b,
-    required this.c,
+class _RenderedFace {
+  const _RenderedFace({
+    required this.polygon,
     required this.depth,
     required this.fillColor,
+    required this.edges,
   });
 
-  final Offset a;
-  final Offset b;
-  final Offset c;
+  final List<Offset> polygon;
   final double depth;
   final Color fillColor;
+  final List<(Offset, Offset)> edges;
 }
 
 /// Standalone, high-fidelity architectural vector/drawing renderer.
@@ -158,147 +156,233 @@ class ArchitecturalDrawingRenderer {
         material.id: _parseMaterialColor(material.displayColor),
     };
 
-    // 4. Collect Triangles and Faces
-    final renderedTriangles = <_RenderedTriangle>[];
+    // 4. Collect Triangles and Faces with Backface Culling
+    final basis = buildCameraBasis(
+      center: camera.center,
+      yawRadians: camera.yawRadians,
+      pitchRadians: camera.pitchRadians,
+      distance: camera.distance,
+    );
+    final eye = basis.eye;
+
+    final renderedFaces = <_RenderedFace>[];
 
     for (final object in filteredObjects) {
       final mesh = object.mesh;
-      final rawTriangles = <List<RenderScenePoint>>[];
+      final baseMaterialColor = materialColors[object.mesh.triangleMaterialIds.firstOrNull] ??
+          _fallbackObjectColor(object.kindKey);
 
       if (mesh.hasGeometry) {
         for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
           final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
           final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
           final c = safeMeshPoint(mesh.positions, mesh.indices[i + 2]);
-          if (a != null && b != null && c != null) {
-            rawTriangles.add(<RenderScenePoint>[a, b, c]);
-          }
-        }
-      }
+          if (a == null || b == null || c == null) continue;
 
-      if (rawTriangles.isEmpty) {
-        rawTriangles.addAll(fallbackBoxTriangles(object.bounds));
-      }
+          final v0 = StyleVector3D(a.x, a.y, a.z);
+          final v1 = StyleVector3D(b.x, b.y, b.z);
+          final v2 = StyleVector3D(c.x, c.y, c.z);
+          final normal = (v1 - v0).cross(v2 - v0).normalized();
 
-      for (var tIdx = 0; tIdx < rawTriangles.length; tIdx++) {
-        final tri = rawTriangles[tIdx];
-        if (tri.length < 3) continue;
+          final mx = (a.x + b.x + c.x) / 3.0;
+          final my = (a.y + b.y + c.y) / 3.0;
+          final mz = (a.z + b.z + c.z) / 3.0;
+          final dotVal = normal.x * (mx - eye.x) + normal.y * (my - eye.y) + normal.z * (mz - eye.z);
+          if (dotVal >= -0.0001) continue; // backface culling
 
-        final projected = projection.projectTriangle(tri);
-        if (projected.isEmpty) continue;
+          final pa = projection.project(a);
+          final pb = projection.project(b);
+          final pc = projection.project(c);
 
-        // Compute 3D face normal
-        final p0 = tri[0];
-        final p1 = tri[1];
-        final p2 = tri[2];
-        final v0 = StyleVector3D(p0.x, p0.y, p0.z);
-        final v1 = StyleVector3D(p1.x, p1.y, p1.z);
-        final v2 = StyleVector3D(p2.x, p2.y, p2.z);
-        final normal = (v1 - v0).cross(v2 - v0).normalized();
+          if (pa.depth <= 0.05 && pb.depth <= 0.05 && pc.depth <= 0.05) continue;
 
-        final materialId = tIdx < mesh.triangleMaterialIds.length
-            ? mesh.triangleMaterialIds[tIdx]
-            : null;
-        final baseMaterialColor = materialColors[materialId] ??
-            _fallbackObjectColor(object.kindKey);
-
-        final shadedColor = shaderEngine.shadeFace(
-          normal: normal,
-          originalColor: baseMaterialColor,
-          options: options,
-          cavityOcclusion: normal.z < -0.1 ? 0.6 : 0.0,
-        );
-
-        for (final (a, b, c) in projected) {
-          final area = triangleArea(a.screen, b.screen, c.screen).abs();
+          final area = triangleArea(pa.screen, pb.screen, pc.screen).abs();
           if (area < 0.2) continue;
 
-          renderedTriangles.add(
-            _RenderedTriangle(
-              a: a.screen,
-              b: b.screen,
-              c: c.screen,
-              depth: (a.depth + b.depth + c.depth) / 3.0,
+          final avgDepth = (pa.depth + pb.depth + pc.depth) / 3.0;
+          final materialId = (i ~/ 3) < mesh.triangleMaterialIds.length
+              ? mesh.triangleMaterialIds[i ~/ 3]
+              : null;
+          final color = materialColors[materialId] ?? baseMaterialColor;
+          final shadedColor = shaderEngine.shadeFace(
+            normal: normal,
+            originalColor: color,
+            options: options,
+            cavityOcclusion: normal.z < -0.1 ? 0.6 : 0.0,
+          );
+
+          renderedFaces.add(
+            _RenderedFace(
+              polygon: <Offset>[pa.screen, pb.screen, pc.screen],
+              depth: avgDepth,
               fillColor: shadedColor,
+              edges: <(Offset, Offset)>[
+                (pa.screen, pb.screen),
+                (pb.screen, pc.screen),
+                (pc.screen, pa.screen),
+              ],
+            ),
+          );
+        }
+      } else {
+        final min = object.bounds.min;
+        final max = object.bounds.max;
+        if (max.x <= min.x || max.y <= min.y || max.z < min.z) continue;
+
+        final faces = <({
+          StyleVector3D normal,
+          RenderScenePoint center,
+          List<RenderScenePoint> corners,
+        })>[
+          // Top (+Z)
+          (
+            normal: const StyleVector3D(0, 0, 1),
+            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: max.z),
+            corners: <RenderScenePoint>[
+              RenderScenePoint(x: min.x, y: min.y, z: max.z),
+              RenderScenePoint(x: max.x, y: min.y, z: max.z),
+              RenderScenePoint(x: max.x, y: max.y, z: max.z),
+              RenderScenePoint(x: min.x, y: max.y, z: max.z),
+            ],
+          ),
+          // Bottom (-Z)
+          (
+            normal: const StyleVector3D(0, 0, -1),
+            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: min.z),
+            corners: <RenderScenePoint>[
+              RenderScenePoint(x: min.x, y: max.y, z: min.z),
+              RenderScenePoint(x: max.x, y: max.y, z: min.z),
+              RenderScenePoint(x: max.x, y: min.y, z: min.z),
+              RenderScenePoint(x: min.x, y: min.y, z: min.z),
+            ],
+          ),
+          // Front (-Y)
+          (
+            normal: const StyleVector3D(0, -1, 0),
+            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: min.y, z: (min.z + max.z) * 0.5),
+            corners: <RenderScenePoint>[
+              RenderScenePoint(x: min.x, y: min.y, z: min.z),
+              RenderScenePoint(x: max.x, y: min.y, z: min.z),
+              RenderScenePoint(x: max.x, y: min.y, z: max.z),
+              RenderScenePoint(x: min.x, y: min.y, z: max.z),
+            ],
+          ),
+          // Back (+Y)
+          (
+            normal: const StyleVector3D(0, 1, 0),
+            center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: max.y, z: (min.z + max.z) * 0.5),
+            corners: <RenderScenePoint>[
+              RenderScenePoint(x: max.x, y: max.y, z: min.z),
+              RenderScenePoint(x: min.x, y: max.y, z: min.z),
+              RenderScenePoint(x: min.x, y: max.y, z: max.z),
+              RenderScenePoint(x: max.x, y: max.y, z: max.z),
+            ],
+          ),
+          // Left (-X)
+          (
+            normal: const StyleVector3D(-1, 0, 0),
+            center: RenderScenePoint(x: min.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
+            corners: <RenderScenePoint>[
+              RenderScenePoint(x: min.x, y: max.y, z: min.z),
+              RenderScenePoint(x: min.x, y: min.y, z: min.z),
+              RenderScenePoint(x: min.x, y: min.y, z: max.z),
+              RenderScenePoint(x: min.x, y: max.y, z: max.z),
+            ],
+          ),
+          // Right (+X)
+          (
+            normal: const StyleVector3D(1, 0, 0),
+            center: RenderScenePoint(x: max.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
+            corners: <RenderScenePoint>[
+              RenderScenePoint(x: max.x, y: min.y, z: min.z),
+              RenderScenePoint(x: max.x, y: max.y, z: min.z),
+              RenderScenePoint(x: max.x, y: max.y, z: max.z),
+              RenderScenePoint(x: max.x, y: min.y, z: max.z),
+            ],
+          ),
+        ];
+
+        for (final face in faces) {
+          final toEyeX = face.center.x - eye.x;
+          final toEyeY = face.center.y - eye.y;
+          final toEyeZ = face.center.z - eye.z;
+          final dotVal = face.normal.x * toEyeX + face.normal.y * toEyeY + face.normal.z * toEyeZ;
+          // Backface culling: skip faces facing away from camera
+          if (dotVal >= -0.0001) continue;
+
+          final p0 = projection.project(face.corners[0]);
+          final p1 = projection.project(face.corners[1]);
+          final p2 = projection.project(face.corners[2]);
+          final p3 = projection.project(face.corners[3]);
+
+          if (p0.depth <= 0.05 && p1.depth <= 0.05 && p2.depth <= 0.05 && p3.depth <= 0.05) {
+            continue;
+          }
+
+          final avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
+          final shadedColor = shaderEngine.shadeFace(
+            normal: face.normal,
+            originalColor: baseMaterialColor,
+            options: options,
+            cavityOcclusion: face.normal.z < -0.1 ? 0.6 : 0.0,
+          );
+
+          renderedFaces.add(
+            _RenderedFace(
+              polygon: <Offset>[p0.screen, p1.screen, p2.screen, p3.screen],
+              depth: avgDepth,
+              fillColor: shadedColor,
+              edges: <(Offset, Offset)>[
+                (p0.screen, p1.screen),
+                (p1.screen, p2.screen),
+                (p2.screen, p3.screen),
+                (p3.screen, p0.screen),
+              ],
             ),
           );
         }
       }
     }
 
-    // 5. Painter's Algorithm: Sort back-to-front
-    renderedTriangles.sort((t1, t2) => t2.depth.compareTo(t1.depth));
+    // 5. Painter's Algorithm: Sort back-to-front by depth
+    renderedFaces.sort((f1, f2) => f2.depth.compareTo(f1.depth));
 
     final path = Path();
     final fillPaint = Paint()
       ..style = PaintingStyle.fill
       ..isAntiAlias = true;
 
-    for (final tri in renderedTriangles) {
-      fillPaint.color = tri.fillColor;
+    final edgeColor = isBlueprint
+        ? const Color(0xFFE0F2FE)
+        : options.resolvedEdgeColor;
+    final scaleMultiplier = (math.min(width, height) / 800.0).clamp(1.0, 2.5);
+    final edgeWidth = options.edgeWidth * scaleMultiplier;
+
+    final edgePaint = Paint()
+      ..color = edgeColor
+      ..strokeWidth = edgeWidth
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+
+    for (final face in renderedFaces) {
+      if (face.polygon.isEmpty) continue;
       path.reset();
-      path.moveTo(tri.a.dx, tri.a.dy);
-      path.lineTo(tri.b.dx, tri.b.dy);
-      path.lineTo(tri.c.dx, tri.c.dy);
+      path.moveTo(face.polygon[0].dx, face.polygon[0].dy);
+      for (var i = 1; i < face.polygon.length; i++) {
+        path.lineTo(face.polygon[i].dx, face.polygon[i].dy);
+      }
       path.close();
+
+      // 1. Draw solid, opaque face fill (occludes any farther geometry behind it!)
+      fillPaint.color = face.fillColor;
       canvas.drawPath(path, fillPaint);
-    }
 
-    // 6. Draw Crisp Architectural Feature Edges
-    if (options.showEdges) {
-      final edgeColor = isBlueprint
-          ? const Color(0xFFE0F2FE)
-          : options.resolvedEdgeColor;
-      final scaleMultiplier = (math.min(width, height) / 800.0).clamp(1.0, 2.5);
-      final edgeWidth = options.edgeWidth * scaleMultiplier;
-
-      final edgePaint = Paint()
-        ..color = edgeColor
-        ..strokeWidth = edgeWidth
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..isAntiAlias = true;
-
-      for (final object in filteredObjects) {
-        final mesh = object.mesh;
-        if (mesh.hasGeometry) {
-          final edges = edgeExtractor.extractFromVertices(
-            cacheKey: mesh,
-            vertices: mesh.positions
-                .map((p) => StyleVector3D(p.x, p.y, p.z))
-                .toList(growable: false),
-            indices: mesh.indices,
-            creaseAngleDegrees: options.creaseAngleDegrees,
-          );
-
-          for (final edge in edges) {
-            final pStart = projection.project(
-              RenderScenePoint(x: edge.start.x, y: edge.start.y, z: edge.start.z),
-            );
-            final pEnd = projection.project(
-              RenderScenePoint(x: edge.end.x, y: edge.end.y, z: edge.end.z),
-            );
-
-            // Filter near plane clip
-            if (pStart.depth <= -0.99 || pEnd.depth <= -0.99) continue;
-            canvas.drawLine(pStart.screen, pEnd.screen, edgePaint);
-          }
-        } else {
-          // Fallback box edges
-          final corners = boundsCorners(object.bounds);
-          const boxEdgeIndices = <(int, int)>[
-            (0, 1), (1, 2), (2, 3), (3, 0),
-            (4, 5), (5, 6), (6, 7), (7, 4),
-            (0, 5), (1, 6), (2, 7), (3, 4),
-          ];
-
-          for (final (i1, i2) in boxEdgeIndices) {
-            final p1 = projection.project(corners[i1]);
-            final p2 = projection.project(corners[i2]);
-            if (p1.depth <= -0.99 || p2.depth <= -0.99) continue;
-            canvas.drawLine(p1.screen, p2.screen, edgePaint);
-          }
+      // 2. Draw crisp architectural feature edges of this face
+      if (options.showEdges && face.edges.isNotEmpty) {
+        for (final (start, end) in face.edges) {
+          canvas.drawLine(start, end, edgePaint);
         }
       }
     }

@@ -5,6 +5,7 @@ import 'package:viewer_flutter/src/core/application/render_scene/render_scene_mo
 import 'package:viewer_flutter/src/features/projects/presentation/browser/project_browser_views.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_drawing_renderer.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_dialog.dart';
@@ -249,10 +250,74 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Arxitektura Chizma Renderi'), findsOneWidget);
+      expect(find.text('Kamera Proyeksiyasi'), findsOneWidget);
+      expect(find.text('Perspektiv'), findsOneWidget);
+      expect(find.text('Ortografik'), findsOneWidget);
       expect(find.text('Chizma (CAD)'), findsOneWidget);
       expect(find.text('Moviy (Blueprint)'), findsOneWidget);
       expect(find.text('Gips (Clay)'), findsOneWidget);
       expect(find.text('Rasmni Saqlash (PNG)'), findsOneWidget);
+
+      // Tap Ortografik toggle
+      await tester.tap(find.text('Ortografik'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    });
+
+    test('Perspective projection produces natural proportional scale matching orthographic at focus center', () {
+      final scene = _sceneWithLevel();
+      const camera = RenderSceneCameraState(
+        yawRadians: 0.0,
+        pitchRadians: 0.0,
+        distance: 20.0,
+        zoomScale: 1.0,
+        center: RenderScenePoint(x: 0, y: 0, z: 0),
+      );
+
+      final orthoProj = RenderSceneProjection(
+        sceneBounds: scene.bounds,
+        canvasSize: const Size(1920, 1080),
+        projectionMode: RenderSceneProjectionMode.isometric,
+        orbitProjectionStyle: RenderSceneOrbitProjectionStyle.orthographic,
+        planCamera: const RenderScenePlanCameraState(
+          center: RenderScenePoint(x: 0, y: 0, z: 0),
+          zoom: 1.0,
+        ),
+        camera: camera,
+        padding: 0.0,
+      );
+
+      final perspProj = RenderSceneProjection(
+        sceneBounds: scene.bounds,
+        canvasSize: const Size(1920, 1080),
+        projectionMode: RenderSceneProjectionMode.isometric,
+        orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+        planCamera: const RenderScenePlanCameraState(
+          center: RenderScenePoint(x: 0, y: 0, z: 0),
+          zoom: 1.0,
+        ),
+        camera: camera,
+        padding: 0.0,
+      );
+
+      // A point 2 meters to the side at the focus plane (depth = distance = 20)
+      final testPoint = const RenderScenePoint(x: 0, y: 2, z: 0);
+      final orthoScreen = orthoProj.project(testPoint).screen;
+      final perspScreen = perspProj.project(testPoint).screen;
+
+      // In natural perspective, at the focus center distance, scale matches orthographic
+      expect(perspScreen.dx, closeTo(orthoScreen.dx, 0.001));
+      expect(perspScreen.dy, closeTo(orthoScreen.dy, 0.001));
+
+      // Near point (depth = 15) is moderately larger (approx 20/15 = 1.33x)
+      final nearPoint = const RenderScenePoint(x: 5, y: 2, z: 0); // eye is at (20, 0, 0), so x=5 is distance 15
+      final nearProj = perspProj.project(nearPoint).screen;
+      final centerOffset = perspProj.viewportCenter;
+      final distFromCenter = (nearProj - centerOffset).distance;
+      expect(distFromCenter, greaterThan(0));
+      expect(distFromCenter.isFinite, isTrue);
+      // Ensure no rubber explosion (not thousands of pixels off)
+      expect(distFromCenter, lessThan(3000));
     });
   });
 }

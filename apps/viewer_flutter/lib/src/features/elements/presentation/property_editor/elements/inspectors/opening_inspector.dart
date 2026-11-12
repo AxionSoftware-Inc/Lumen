@@ -139,34 +139,115 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
   }
 
   @override
-  Widget build(BuildContext context) => _InspectorCard(
-          title: _label(widget.object),
-          icon: _icon(widget.object.kindKey),
-          children: <Widget>[
-            if (_FamilyInstanceStateData.fromObject(widget.object) != null &&
-                widget.familyCommands != null)
-              _FamilyPropertiesSection(
-                object: widget.object,
-                scene: widget.scene,
-                levels: widget.levels,
-                units: widget.units,
-                commands: widget.commands,
-                familyCommands: widget.familyCommands,
-                familyAssets: widget.familyAssets,
-                onApplied: widget.onApplied,
-              ),
-            _row(
-              'Host wall',
-              OpeningElementParameters.fromObject(widget.object)
-                      .hostWallId
-                      ?.toString() ??
-                  '-',
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isWindow = widget.object.kindKey.contains('window');
+    final hostWallId =
+        OpeningElementParameters.fromObject(widget.object).hostWallId;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Header Identity Bar
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            color: colors.primaryContainer.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: colors.primary.withValues(alpha: 0.2),
             ),
-            _openingPresetDrop(),
-            _row('Dimensions', _preset.dimensionsLabelFor(widget.units)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: colors.primary,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  _icon(widget.object.kindKey),
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isWindow ? 'Oyna xususiyatlari' : 'Eshik xususiyatlari',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      'Element #${widget.object.elementId ?? '-'} · ${_preset.label}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '${(_preset.widthMeters * 1000).toStringAsFixed(0)}×${(_preset.heightMeters * 1000).toStringAsFixed(0)}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // If it's a parametric Family instance, embed its family parameters
+        if (_FamilyInstanceStateData.fromObject(widget.object) != null &&
+            widget.familyCommands != null) ...[
+          _FamilyPropertiesSection(
+            object: widget.object,
+            scene: widget.scene,
+            levels: widget.levels,
+            units: widget.units,
+            commands: widget.commands,
+            familyCommands: widget.familyCommands,
+            familyAssets: widget.familyAssets,
+            onApplied: widget.onApplied,
+          ),
+          const SizedBox(height: 6),
+        ],
+
+        // Section 1: Joylashtirish va Qavat (Placement & Host)
+        _InspectorCollapsibleSection(
+          title: 'JOYLASHTIRISH VA QAVAT',
+          icon: Icons.place_outlined,
+          initiallyExpanded: true,
+          children: [
+            _propertyRow(
+              'Asosiy devor (Host)',
+              hostWallId != null ? 'Devor #$hostWallId' : 'Bog‘lanmagan',
+            ),
+            const SizedBox(height: 6),
             _openingLevelDrop(),
+            const SizedBox(height: 4),
             _compactSwitch(
-              label: 'Lock to level',
+              label: 'Qavatga bog‘lash (Lock to level)',
               value: _locked,
               onChanged: (value) {
                 if (_busy) return;
@@ -175,28 +256,53 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
                 unawaited(_saveLock(previous, value));
               },
             ),
-            _sectionLabel('BIM & openBIM (IFC)'),
-            _row(
-              'IFC Entity',
-              widget.object.kindKey.contains('window') ? 'IfcWindow' : 'IfcDoor',
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // Section 2: O'lchamlar va Turlar (Dimensions & Types)
+        _InspectorCollapsibleSection(
+          title: 'O‘LCHAMLAR VA TURLAR',
+          icon: Icons.straighten_outlined,
+          initiallyExpanded: true,
+          children: [
+            _openingPresetDrop(),
+            const SizedBox(height: 4),
+            _propertyRow('Kenglik (Width)',
+                _number(_preset.widthMeters, units: widget.units)),
+            _propertyRow('Balandlik (Height)',
+                _number(_preset.heightMeters, units: widget.units)),
+            if (isWindow)
+              _propertyRow('Tokcha balandligi (Sill)',
+                  _number(_preset.sillHeightMeters, units: widget.units)),
+            _propertyRow(
+              'Teshik maydoni (Area)',
+              '${(_preset.widthMeters * _preset.heightMeters).toStringAsFixed(2)} m²',
             ),
-            _row(
-              'Property Set',
-              widget.object.kindKey.contains('window')
-                  ? 'Pset_WindowCommon'
-                  : 'Pset_DoorCommon',
-            ),
-            _row(
-              'Fire rating',
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // Section 3: BIM / IFC Standart
+        _InspectorCollapsibleSection(
+          title: 'BIM / IFC STANDART',
+          icon: Icons.verified_outlined,
+          initiallyExpanded: false,
+          children: [
+            _propertyRow('IFC Entity', isWindow ? 'IfcWindow' : 'IfcDoor'),
+            _propertyRow('Property Set',
+                isWindow ? 'Pset_WindowCommon' : 'Pset_DoorCommon'),
+            _propertyRow(
+              'Yong‘inga chidamlilik',
               widget.object.metadata['property.FireRating']?.toString() ??
                   widget.object.metadata['FireRating']?.toString() ??
                   'EI 30',
             ),
-            _row(
-              'Opening area',
-              '${(_preset.widthMeters * _preset.heightMeters).toStringAsFixed(2)} m²',
-            ),
-          ]);
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _openingPresetDrop() {
     final presets = openingPresetsForKind(widget.object.kindKey);

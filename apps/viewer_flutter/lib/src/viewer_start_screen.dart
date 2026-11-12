@@ -162,6 +162,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   bool _previewSessionFullScopeEnabled = false;
   Timer? _previewSessionIdleTimer;
   StartScreenRecoveryCandidate? _recoveryEntry;
+  String? _initialSelectKind;
+  bool _initialOpenMaterials = false;
 
   @override
   void initState() {
@@ -170,6 +172,30 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     _recoveryRepository = widget.dependencies.recovery;
     _projectPicker = widget.dependencies.projectPicker;
     unawaited(_loadRecoveryEntry());
+    unawaited(_loadInitialLaunchFromIntent());
+  }
+
+  Future<void> _loadInitialLaunchFromIntent() async {
+    try {
+      const channel = MethodChannel('tbe/app_launch');
+      final args = await channel.invokeMapMethod<String, dynamic>('getLaunchArgs');
+      if (args != null && mounted) {
+        final templateName = args['template'] as String?;
+        final createBlank = args['create_blank'] as bool? ?? false;
+        _initialSelectKind = args['select_kind'] as String?;
+        _initialOpenMaterials = args['open_materials'] as bool? ?? false;
+        if (templateName != null && templateName.isNotEmpty) {
+          final tmpl = ProjectTemplate.values
+              .where((t) => t.name == templateName)
+              .firstOrNull;
+          if (tmpl != null) {
+            _selectTemplate(tmpl);
+          }
+        } else if (createBlank) {
+          await _createProject();
+        }
+      }
+    } catch (_) {}
   }
 
   @override
@@ -494,6 +520,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         initialProjectJson: json,
         initialProjectName: launch.projectName,
         initialProjectPath: launch.projectPath,
+        initialSelectKind: _initialSelectKind,
+        initialOpenMaterials: _initialOpenMaterials,
         projectPreviewRepository: widget.dependencies.projectPreviews,
         projectPreviewKey: _projectPreviewKey(launch, template: template),
         viewportTheme: widget.viewportTheme.renderSceneTheme,
@@ -509,9 +537,11 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       onSettings: () => _showSettings(context),
       templatePreferencesRepository: widget.dependencies.templatePreferences,
       projectPreviewRepository: widget.dependencies.projectPreviews,
-      onRenderDefaultPreview: widget.dependencies.sessionFactory == null
-          ? null
-          : _renderDefaultTemplatePreview,
+      onRenderDefaultPreview:
+          (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) ||
+                  widget.dependencies.sessionFactory == null
+              ? null
+              : _renderDefaultTemplatePreview,
       recoveryEntry: recoveryEntry == null
           ? null
           : ProjectRecoverySummary(projectName: recoveryEntry.projectName),
@@ -560,6 +590,8 @@ class ViewerHomePage extends StatefulWidget {
     this.projectPreviewRepository,
     this.projectPreviewKey,
     this.initialBlankProject = false,
+    this.initialSelectKind,
+    this.initialOpenMaterials = false,
     this.viewportTheme = RenderSceneViewportTheme.light,
     this.onReturnToStart,
   });
@@ -575,6 +607,8 @@ class ViewerHomePage extends StatefulWidget {
   final StartScreenProjectPreviewRepository? projectPreviewRepository;
   final String? projectPreviewKey;
   final bool initialBlankProject;
+  final String? initialSelectKind;
+  final bool initialOpenMaterials;
   final RenderSceneViewportTheme viewportTheme;
   final Future<void> Function()? onReturnToStart;
 

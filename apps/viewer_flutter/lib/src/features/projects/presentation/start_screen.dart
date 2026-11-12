@@ -89,6 +89,8 @@ class _StartScreenState extends State<StartScreen> {
     try {
       for (final definition in _allTemplateDefinitions) {
         if (!mounted) return;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        if (!mounted) return;
         final key = definition.template.name;
         final existing = _projectPreviews[key];
         if (existing != null &&

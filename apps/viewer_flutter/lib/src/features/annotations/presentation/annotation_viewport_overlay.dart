@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/units/project_unit_settings.dart';
+import '../../viewer/domain/view/view_configuration.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import '../application/annotation_render_batches.dart';
 import '../domain/annotation_store.dart';
+import '../domain/annotative_scale.dart';
+import 'architectural_datum_heads.dart';
 
 /// Flutter annotation renderer used while the native glyph/line atlas is being
 /// integrated. It consumes only the active-view render plan, so annotations in
@@ -21,6 +24,8 @@ class AnnotationViewportOverlay extends StatelessWidget {
     required this.viewId,
     this.selectedAnnotationId,
     this.units = const ProjectUnitSettings.defaults(),
+    this.annotativeScale = AnnotativeScale.scale1_100,
+    this.isPaperSpace = false,
   });
 
   final RenderSceneViewportController controller;
@@ -28,6 +33,8 @@ class AnnotationViewportOverlay extends StatelessWidget {
   final int viewId;
   final int? selectedAnnotationId;
   final ProjectUnitSettings units;
+  final AnnotativeScale annotativeScale;
+  final bool isPaperSpace;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +61,8 @@ class AnnotationViewportOverlay extends StatelessWidget {
                 plan: AnnotationRenderPlanner.forView(store, viewId),
                 selectedAnnotationId: selectedAnnotationId,
                 units: units,
+                annotativeScale: annotativeScale,
+                isPaperSpace: isPaperSpace,
                 lineColor: colors.primary,
                 textColor: colors.onSurface,
                 tagBackground: colors.surface.withValues(alpha: 0.92),
@@ -74,6 +83,8 @@ final class _AnnotationPainter extends CustomPainter {
     required this.plan,
     required this.selectedAnnotationId,
     required this.units,
+    required this.annotativeScale,
+    required this.isPaperSpace,
     required this.lineColor,
     required this.textColor,
     required this.tagBackground,
@@ -85,6 +96,8 @@ final class _AnnotationPainter extends CustomPainter {
   final AnnotationRenderPlan plan;
   final int? selectedAnnotationId;
   final ProjectUnitSettings units;
+  final AnnotativeScale annotativeScale;
+  final bool isPaperSpace;
   final Color lineColor;
   final Color textColor;
   final Color tagBackground;
@@ -92,7 +105,6 @@ final class _AnnotationPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (plan.visibleAnnotationCount == 0) return;
     final projection = RenderSceneProjection(
       sceneBounds: controller.sceneBounds,
       canvasSize: size,
@@ -102,6 +114,11 @@ final class _AnnotationPainter extends CustomPainter {
       camera: controller.camera,
       padding: 48,
     );
+
+    // Architectural standards: Always render building grid axes in planar floor views
+    _paintBuildingGrids(canvas, projection);
+
+    if (plan.visibleAnnotationCount == 0) return;
 
     final textRow = _rowLookup(store.length, store.text.annotationIndices);
     final dimensionRow =
@@ -265,16 +282,26 @@ final class _AnnotationPainter extends CustomPainter {
     final lengthPixels = delta.distance;
     if (lengthPixels <= 1e-6) return;
     final normal = Offset(-delta.dy / lengthPixels, delta.dx / lengthPixels);
-    final screenOffset = normal * (18 + store.dimensions.offsets[row] * 10);
+    final screenOffsetVal = annotativeScale.computeScreenDimensionOffset(
+      baseOffsetMeters: store.dimensions.offsets[row],
+      isPaperSpace: isPaperSpace,
+    );
+    final screenOffset = normal * screenOffsetVal;
     a += screenOffset;
     b += screenOffset;
+
+    final arrowLen = annotativeScale.computeScreenArrowSize(
+      styleArrowSizeMeters: style.arrowSizeMeters,
+      isPaperSpace: isPaperSpace,
+    );
+    final tickLen = math.max(4.0, arrowLen * 0.5);
 
     final paint = Paint()
       ..color = lineColor
       ..strokeWidth = math.max(style.lineWeight.toDouble(), 1)
       ..style = PaintingStyle.stroke;
     canvas.drawLine(a, b, paint);
-    final tick = normal * 5;
+    final tick = normal * tickLen;
     canvas.drawLine(a - tick, a + tick, paint);
     canvas.drawLine(b - tick, b + tick, paint);
 
@@ -469,8 +496,11 @@ final class _AnnotationPainter extends CustomPainter {
     if (dist > 1e-4) {
       final unit = delta / dist;
       final normal = Offset(-unit.dy, unit.dx);
-      const arrowLen = 10.0;
-      const arrowHalfWidth = 4.0;
+      final arrowLen = annotativeScale.computeScreenArrowSize(
+        styleArrowSizeMeters: style.arrowSizeMeters,
+        isPaperSpace: isPaperSpace,
+      );
+      final arrowHalfWidth = arrowLen * 0.4;
       final arrowBase = start + unit * arrowLen;
       final arrowPath = Path()
         ..moveTo(start.dx, start.dy)
@@ -554,7 +584,10 @@ final class _AnnotationPainter extends CustomPainter {
         text: elevStr,
         style: TextStyle(
           color: textColor,
-          fontSize: math.max(11, style.textHeightMeters * 5000),
+          fontSize: annotativeScale.computeScreenFontSize(
+            styleTextHeightMeters: style.textHeightMeters,
+            isPaperSpace: isPaperSpace,
+          ),
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -673,19 +706,24 @@ final class _AnnotationPainter extends CustomPainter {
     required bool background,
     bool centered = false,
   }) {
+    final fontSize = annotativeScale.computeScreenFontSize(
+      styleTextHeightMeters: style.textHeightMeters,
+      viewportZoomScale: controller.planCamera.zoom,
+      isPaperSpace: isPaperSpace,
+    );
     final painter = TextPainter(
       text: TextSpan(
         text: value,
         style: TextStyle(
           color: textColor,
-          fontSize: math.max(11, style.textHeightMeters * 5000),
+          fontSize: fontSize,
           fontWeight: FontWeight.w500,
         ),
       ),
       textDirection: TextDirection.ltr,
       maxLines: 2,
       ellipsis: '…',
-    )..layout(maxWidth: 220);
+    )..layout(maxWidth: 260);
     final origin = centered
         ? point - Offset(painter.width * 0.5, painter.height * 0.5)
         : point + const Offset(5, -5);
@@ -706,11 +744,54 @@ final class _AnnotationPainter extends CustomPainter {
     painter.paint(canvas, origin);
   }
 
+  void _paintBuildingGrids(Canvas canvas, RenderSceneProjection projection) {
+    if (!kOrthographicProjectionModes.contains(controller.projectionMode)) return;
+    final scene = controller.scene;
+    if (scene == null) return;
+    final grids = scene.effectiveGrids;
+    if (grids.isEmpty) return;
+
+    final bubbleRadius =
+        annotativeScale.computeScreenFontSize(isPaperSpace: isPaperSpace) * 1.05;
+
+    for (final grid in grids) {
+      final startScreen = projection.project(grid.start).screen;
+      final endScreen = projection.project(grid.end).screen;
+
+      ArchitecturalDatumRenderer.drawGridLine(
+        canvas: canvas,
+        start: startScreen,
+        end: endScreen,
+        color: const Color(0xFF64748B).withValues(alpha: 0.75),
+        lineWeight: 1.2,
+      );
+
+      ArchitecturalDatumRenderer.drawGridHead(
+        canvas: canvas,
+        center: startScreen,
+        label: grid.tag,
+        strokeColor: const Color(0xFF334155),
+        textColor: const Color(0xFF0F172A),
+        radius: bubbleRadius.clamp(12.0, 24.0),
+      );
+      ArchitecturalDatumRenderer.drawGridHead(
+        canvas: canvas,
+        center: endScreen,
+        label: grid.tag,
+        strokeColor: const Color(0xFF334155),
+        textColor: const Color(0xFF0F172A),
+        radius: bubbleRadius.clamp(12.0, 24.0),
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(covariant _AnnotationPainter oldDelegate) =>
       oldDelegate.store != store ||
       oldDelegate.plan.viewId != plan.viewId ||
       oldDelegate.selectedAnnotationId != selectedAnnotationId ||
+      oldDelegate.annotativeScale != annotativeScale ||
+      oldDelegate.isPaperSpace != isPaperSpace ||
       oldDelegate.lineColor != lineColor ||
       oldDelegate.textColor != textColor ||
       oldDelegate.tagBackground != tagBackground ||

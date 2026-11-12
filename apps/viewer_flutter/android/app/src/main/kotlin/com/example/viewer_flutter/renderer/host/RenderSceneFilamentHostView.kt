@@ -6757,6 +6757,21 @@ internal class RenderSceneFilamentHostView(
     markLiveCameraStateDirty()
   }
 
+  fun getLiveCameraMap(): Map<String, Any?> {
+    val sourceCenter = fromFilamentPoint(orbitCenter)
+    return mapOf(
+      "orbitCenter" to mapOf(
+        "x" to sourceCenter.x,
+        "y" to sourceCenter.y,
+        "z" to sourceCenter.z,
+      ),
+      "orbitYawRadians" to orbitYawRadians,
+      "orbitPitchRadians" to orbitPitchRadians,
+      "orbitDistance" to orbitDistance,
+      "orbitZoomScale" to 1.0,
+    )
+  }
+
   private fun markLiveCameraStateDirty() {
     if (projectionMode == "isometric") liveCameraStateDirty = true
   }

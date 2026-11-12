@@ -382,10 +382,73 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _viewportController.addListener(_onViewportChanged);
     _viewportController.cameraChanges.addListener(_onCameraChangedForActiveTab);
     _styleController.addListener(_onStyleControllerChanged);
+    const MethodChannel('tbe/app_launch').setMethodCallHandler((call) async {
+      if (call.method == 'onNewIntentArgs') {
+        final args = call.arguments as Map<Object?, Object?>?;
+        if (args != null && mounted) {
+          final selectKind = args['select_kind'] as String?;
+          final openMaterials = args['open_materials'] as bool? ?? false;
+          final openRender = args['open_render'] as bool? ?? false;
+          if (selectKind != null && selectKind.isNotEmpty) {
+            unawaited(_selectElementByKindAndOpenInspector(selectKind));
+          }
+          if (openMaterials) {
+            unawaited(
+              showDialog<void>(
+                context: context,
+                builder: (_) => const BimMaterialManagerDialog(),
+              ),
+            );
+          }
+          if (openRender) {
+            unawaited(_openRenderDialog());
+          }
+        }
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_startInitialLoad());
+      if (widget.initialSelectKind != null) {
+        Future<void>.delayed(const Duration(milliseconds: 1500), () {
+          if (mounted) {
+            unawaited(_selectElementByKindAndOpenInspector(widget.initialSelectKind!));
+          }
+        });
+      }
+      if (widget.initialOpenMaterials) {
+        Future<void>.delayed(const Duration(milliseconds: 1600), () {
+          if (mounted) {
+            unawaited(
+              showDialog<void>(
+                context: context,
+                builder: (_) => const BimMaterialManagerDialog(),
+              ),
+            );
+          }
+        });
+      }
     });
+  }
+
+  Future<void> _selectElementByKindAndOpenInspector(String kind) async {
+    final scene = _scene;
+    if (scene == null) return;
+    final target = scene.objects
+        .where((o) =>
+            o.kind.toLowerCase() == kind.toLowerCase() &&
+            o.selectable &&
+            o.elementId != null)
+        .firstOrNull;
+    if (target != null) {
+      await _selectionController.selectObject(target);
+      if (mounted) {
+        _updateViewportState(() {
+          _showSidePanel = true;
+          _sidePanelTab = WorkspaceSidePanelTab.inspector;
+        });
+      }
+    }
   }
 
   _ResidentialTemplateKind _residentialTemplateKind(

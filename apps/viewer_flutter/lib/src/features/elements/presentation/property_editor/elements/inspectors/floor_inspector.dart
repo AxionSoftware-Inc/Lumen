@@ -73,58 +73,152 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
     final current = widget.scene.floorTypes
         .where((floorType) => floorType.id == _assemblyId)
         .firstOrNull;
-    return _InspectorCard(
-      title: '${_label(widget.object)} properties',
-      icon: _icon(widget.object.kindKey),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (widget.scene.floorTypes.isNotEmpty) ...<Widget>[
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            initialValue: widget.scene.floorTypes.any(
-              (floorType) => floorType.id == _assemblyId,
-            )
-                ? _assemblyId
-                : null,
-            decoration: _dropdownDecoration('Floor type'),
-            hint: const Text('Select floor type'),
-            items: [
-              for (final floorType in widget.scene.floorTypes)
-                DropdownMenuItem<int>(
-                  value: floorType.id,
+        // Header Identity Bar
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            color: colors.primaryContainer.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: colors.primary.withValues(alpha: 0.2),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: colors.primary,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  _icon(widget.object.kindKey),
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pol / Plita xususiyatlari',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      'Element #${widget.object.elementId ?? '-'} · ${current?.name ?? parameters.typeName ?? 'Standart'}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (current != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                   child: Text(
-                    '${floorType.name} · ${floorType.surfaceLabel}',
-                    overflow: TextOverflow.ellipsis,
+                    _number(current.totalThicknessMeters, units: widget.units),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: colors.onPrimaryContainer,
+                    ),
                   ),
                 ),
             ],
-            onChanged: (next) {
-              if (next != null && !_busy) {
-                final previous = _assemblyId;
-                setState(() => _assemblyId = next);
-                unawaited(_save(previous));
-              }
-            },
           ),
-          if (current != null)
-            _row(
-              'Assembly',
-              '${current.surfaceLabel} · '
-                  '${_number(current.totalThicknessMeters, units: widget.units)} · '
-                  '${current.layers.length} layers',
+        ),
+
+        // Section 1: Konstruksiya va Turlar (Floor Type)
+        _InspectorCollapsibleSection(
+          title: 'KONSTRUKSIYA VA TURLAR',
+          icon: Icons.layers_outlined,
+          initiallyExpanded: true,
+          children: [
+            if (widget.scene.floorTypes.isNotEmpty) ...<Widget>[
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: widget.scene.floorTypes.any(
+                  (floorType) => floorType.id == _assemblyId,
+                )
+                    ? _assemblyId
+                    : null,
+                decoration: _dropdownDecoration('Pol turi (Floor type)'),
+                hint: const Text('Pol turini tanlang'),
+                items: [
+                  for (final floorType in widget.scene.floorTypes)
+                    DropdownMenuItem<int>(
+                      value: floorType.id,
+                      child: Text(
+                        '${floorType.name} · ${floorType.surfaceLabel}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (next) {
+                  if (next != null && !_busy) {
+                    final previous = _assemblyId;
+                    setState(() => _assemblyId = next);
+                    unawaited(_save(previous));
+                  }
+                },
+              ),
+              if (current != null) ...[
+                const SizedBox(height: 6),
+                _propertyRow('Qatlamlar soni', '${current.layers.length} ta'),
+                _propertyRow('Konstruktsiya turi', current.surfaceLabel),
+                _propertyRow(
+                  'Umumiy qalinlik',
+                  _number(current.totalThicknessMeters, units: widget.units),
+                ),
+              ],
+            ] else
+              _propertyRow('Pol turi', parameters.typeName ?? '-'),
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // Section 2: Geometriya va Joylashuv
+        _InspectorCollapsibleSection(
+          title: 'GEOMETRIYA VA JOYLASHUV',
+          icon: Icons.square_foot_outlined,
+          initiallyExpanded: true,
+          children: [
+            _propertyRow('Qavat (Level)', parameters.levelId?.toString() ?? '-'),
+            _propertyRow(
+              'Maydoni (${widget.units.areaSymbol})',
+              parameters.areaSquareMeters == null
+                  ? '-'
+                  : widget.units.formatArea(parameters.areaSquareMeters!),
             ),
-        ] else
-          _row('Floor type', parameters.typeName ?? '-'),
-        _row('Level', parameters.levelId?.toString() ?? '-'),
-        _row(
-            'Area (${widget.units.areaSymbol})',
-            parameters.areaSquareMeters == null
-                ? '-'
-                : widget.units.formatArea(parameters.areaSquareMeters!)),
-        _row(
-            'Vertical offset (${widget.units.lengthSymbol})',
-            parameters.verticalOffsetMeters == null
-                ? '-'
-                : widget.units.formatLength(parameters.verticalOffsetMeters!)),
+            _propertyRow(
+              'Vertikal siljish (${widget.units.lengthSymbol})',
+              parameters.verticalOffsetMeters == null
+                  ? '-'
+                  : widget.units.formatLength(parameters.verticalOffsetMeters!),
+            ),
+          ],
+        ),
       ],
     );
   }

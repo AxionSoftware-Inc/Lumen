@@ -372,6 +372,22 @@ final class AnnotationDocumentController extends ApplicationChangeNotifier {
         ),
       );
 
+  /// Commits batch updates for associative dimensions and dynamic tags.
+  bool applyAssociativeUpdates({
+    Map<int, AssociativeDimensionUpdate> dimensionUpdates =
+        const <int, AssociativeDimensionUpdate>{},
+    Map<int, AssociativeTagUpdate> tagUpdates =
+        const <int, AssociativeTagUpdate>{},
+  }) {
+    if (dimensionUpdates.isEmpty && tagUpdates.isEmpty) return false;
+    final next = AnnotationStoreEditor.applyAssociativeUpdates(
+      _store,
+      dimensionUpdates: dimensionUpdates,
+      tagUpdates: tagUpdates,
+    );
+    return _commitPackedRewrite(next);
+  }
+
   void _beginMutation() {
     _undo.add(_store);
     if (_undo.length > maxHistoryEntries) {

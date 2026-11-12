@@ -7,6 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../annotations/application/annotation_snap_service.dart';
+import '../../../annotations/application/dynamic_tag_resolver.dart';
+import '../../../annotations/application/chain_dimension_service.dart';
+import '../../../annotations/application/curved_dimension_calculator.dart';
+import '../../../annotations/application/room_area_calculator.dart';
+import '../../../annotations/application/hatch_geometry_engine.dart';
+import '../../../annotations/domain/hatch_pattern.dart';
+import '../../../annotations/presentation/architectural_datum_heads.dart';
 import '../../../annotations/presentation/annotation_history_controls.dart';
 import '../../../annotations/presentation/annotation_hit_test.dart';
 import '../../../annotations/presentation/annotation_interaction_overlay.dart';
@@ -112,6 +119,9 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
   RenderScenePoint? _annotationDragOrigin;
   bool _annotationDragMoved = false;
   bool _annotationDraftDragging = false;
+  final List<RenderScenePoint> _chainPoints = <RenderScenePoint>[];
+  final List<int?> _chainRefIds = <int?>[];
+  final List<RenderScenePoint> _angularPoints = <RenderScenePoint>[];
 
   RenderScene? _structuralScene;
   RenderSceneProjectionMode? _structuralProjectionMode;
@@ -250,6 +260,9 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     _annotationDragOrigin = null;
     _annotationDragMoved = false;
     _annotationDraftDragging = false;
+    _chainPoints.clear();
+    _chainRefIds.clear();
+    _angularPoints.clear();
   }
 
   bool get _shouldUseNativeAndroidView {
@@ -324,6 +337,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
               selectedAnnotationId:
                   AnnotationWorkspaceRuntime.selectedAnnotationId.value,
               units: widget.units,
+              annotativeScale: AnnotationWorkspaceRuntime.annotativeScale,
             ),
           if (_annotationModeActive)
             AnnotationInteractionOverlay(

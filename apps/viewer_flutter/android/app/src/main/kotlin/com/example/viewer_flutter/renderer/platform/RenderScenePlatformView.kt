@@ -496,6 +496,10 @@ internal class RenderScenePlatformView(
         result.success(null)
       }
 
+      "getCamera" -> {
+        result.success(view.getLiveCameraMap())
+      }
+
       "setCamera" -> {
         view.setCamera(call.arguments as? Map<*, *>)
         result.success(null)

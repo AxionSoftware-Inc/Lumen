@@ -410,6 +410,11 @@ enum AuthoringToolDockSide { left, right }
 enum AnnotationWorkspaceTool {
   select,
   dimension,
+  chainDimension,
+  angularDimension,
+  radialDimension,
+  roomTag,
+  hatchRegion,
   leaderNote,
   spotElevation,
   tag,
@@ -1033,6 +1038,36 @@ const List<_AnnotationTool> _annotationTools = <_AnnotationTool>[
     'Create a persistent linear/aligned dimension',
   ),
   _AnnotationTool(
+    AnnotationWorkspaceTool.chainDimension,
+    _BimGlyphKind.chainDimension,
+    'Chain',
+    'Continuous chain dimensioning across grid axes / walls',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.angularDimension,
+    _BimGlyphKind.angularDimension,
+    'Angle',
+    'Measure and annotate angles between non-parallel edges',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.radialDimension,
+    _BimGlyphKind.radialDimension,
+    'Radius',
+    'Measure and annotate arc radius or circle diameter',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.roomTag,
+    _BimGlyphKind.roomTag,
+    'Room Tag',
+    'Automatic room name and square-meter area calculation',
+  ),
+  _AnnotationTool(
+    AnnotationWorkspaceTool.hatchRegion,
+    _BimGlyphKind.hatchRegion,
+    'Hatch',
+    '2D construction layer hatch / filled pattern region',
+  ),
+  _AnnotationTool(
     AnnotationWorkspaceTool.leaderNote,
     _BimGlyphKind.leaderNote,
     'Leader',
@@ -1100,6 +1135,11 @@ enum _BimGlyphKind {
   stair,
   textNote,
   dimension,
+  chainDimension,
+  angularDimension,
+  radialDimension,
+  roomTag,
+  hatchRegion,
   tag,
   detailLine,
   symbol,
@@ -1365,6 +1405,53 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.14, 0.46), pt(0.86, 0.46), stroke);
         canvas.drawLine(pt(0.12, 0.54), pt(0.24, 0.38), stroke);
         canvas.drawLine(pt(0.76, 0.54), pt(0.88, 0.38), stroke);
+
+      case _BimGlyphKind.chainDimension:
+        // Continuous chain dimension: two linked segments in a row.
+        canvas.drawLine(pt(0.14, 0.28), pt(0.14, 0.72), thinStroke);
+        canvas.drawLine(pt(0.50, 0.28), pt(0.50, 0.72), thinStroke);
+        canvas.drawLine(pt(0.86, 0.28), pt(0.86, 0.72), thinStroke);
+        canvas.drawLine(pt(0.10, 0.50), pt(0.90, 0.50), stroke);
+        canvas.drawLine(pt(0.10, 0.56), pt(0.18, 0.44), stroke);
+        canvas.drawLine(pt(0.46, 0.56), pt(0.54, 0.44), stroke);
+        canvas.drawLine(pt(0.82, 0.56), pt(0.90, 0.44), stroke);
+
+      case _BimGlyphKind.angularDimension:
+        // Angular dimension: vertex, two rays, and dimension arc.
+        canvas.drawLine(pt(0.20, 0.80), pt(0.80, 0.80), stroke);
+        canvas.drawLine(pt(0.20, 0.80), pt(0.68, 0.24), stroke);
+        final arcRect = Rect.fromCircle(center: pt(0.20, 0.80), radius: w * 0.45);
+        canvas.drawArc(arcRect, -0.9, 0.9, false, stroke);
+        canvas.drawCircle(pt(0.20, 0.80), w * 0.04, fill);
+
+      case _BimGlyphKind.radialDimension:
+        // Radial dimension: circle arc with radius leader from center.
+        final rimArc = Rect.fromCircle(center: pt(0.30, 0.70), radius: w * 0.48);
+        canvas.drawArc(rimArc, -1.2, 1.2, false, stroke);
+        canvas.drawCircle(pt(0.30, 0.70), w * 0.04, fill);
+        canvas.drawLine(pt(0.30, 0.70), pt(0.70, 0.30), stroke);
+        canvas.drawLine(pt(0.70, 0.30), pt(0.88, 0.30), stroke);
+
+      case _BimGlyphKind.roomTag:
+        // Room Tag: room box with division line and area notation.
+        final roomBox = Rect.fromLTRB(w * 0.16, h * 0.22, w * 0.84, h * 0.78);
+        canvas.drawRect(roomBox, softFill);
+        canvas.drawRect(roomBox, stroke);
+        canvas.drawLine(pt(0.16, 0.50), pt(0.84, 0.50), thinStroke);
+        canvas.drawCircle(pt(0.50, 0.36), w * 0.05, fill);
+        canvas.drawLine(pt(0.34, 0.64), pt(0.66, 0.64), stroke);
+
+      case _BimGlyphKind.hatchRegion:
+        // Hatching: boundary box with diagonal construction stripes.
+        final hatchBox = Rect.fromLTRB(w * 0.16, h * 0.20, w * 0.84, h * 0.80);
+        canvas.drawRect(hatchBox, softFill);
+        canvas.drawRect(hatchBox, stroke);
+        canvas.save();
+        canvas.clipRect(hatchBox);
+        for (var x = -0.2; x <= 1.2; x += 0.20) {
+          canvas.drawLine(pt(x, 0.20), pt(x + 0.6, 0.80), thinStroke);
+        }
+        canvas.restore();
 
       case _BimGlyphKind.tag:
         // BIM element tag with leader line and hexagonal callout badge.

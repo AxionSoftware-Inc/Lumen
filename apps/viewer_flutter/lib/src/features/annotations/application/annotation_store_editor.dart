@@ -72,6 +72,250 @@ abstract final class AnnotationStoreEditor {
         dz: dz,
       );
 
+  /// Batch-updates associative dimensions and dynamic tags following BIM model mutations.
+  static AnnotationStore applyAssociativeUpdates(
+    AnnotationStore store, {
+    Map<int, AssociativeDimensionUpdate> dimensionUpdates =
+        const <int, AssociativeDimensionUpdate>{},
+    Map<int, AssociativeTagUpdate> tagUpdates =
+        const <int, AssociativeTagUpdate>{},
+  }) {
+    if (dimensionUpdates.isEmpty && tagUpdates.isEmpty) return store;
+
+    final builder = AnnotationStoreBuilder();
+    var mutated = false;
+
+    final textRows = _rowMap(store.text.annotationIndices);
+    final dimensionRows = _rowMap(store.dimensions.annotationIndices);
+    final tagRows = _rowMap(store.tags.annotationIndices);
+    final detailRows = _rowMap(store.detailLines.annotationIndices);
+    final symbolRows = _rowMap(store.symbols.annotationIndices);
+    final leaderNoteRows = _rowMap(store.leaderNotes.annotationIndices);
+    final spotElevationRows = _rowMap(store.spotElevations.annotationIndices);
+    final revisionCloudRows = _rowMap(store.revisionClouds.annotationIndices);
+
+    for (var annotationIndex = 0;
+        annotationIndex < store.length;
+        annotationIndex++) {
+      final id = store.annotationIds[annotationIndex];
+      final anchor = annotationIndex * 3;
+      final style = store.styles[store.styleIds[annotationIndex]];
+
+      final dimUpdate = dimensionUpdates[id];
+      final tagUpdate = tagUpdates[id];
+
+      final currentAnchorX = store.anchors[anchor];
+      final currentAnchorY = store.anchors[anchor + 1];
+      final currentAnchorZ = store.anchors[anchor + 2];
+
+      final nextAnchorX = dimUpdate != null
+          ? dimUpdate.anchorX
+          : (tagUpdate?.anchorX ?? currentAnchorX);
+      final nextAnchorY = dimUpdate != null
+          ? dimUpdate.anchorY
+          : (tagUpdate?.anchorY ?? currentAnchorY);
+      final nextAnchorZ = dimUpdate != null
+          ? dimUpdate.anchorZ
+          : (tagUpdate?.anchorZ ?? currentAnchorZ);
+
+      if (dimUpdate != null ||
+          tagUpdate?.anchorX != null ||
+          tagUpdate?.anchorY != null ||
+          tagUpdate?.anchorZ != null) {
+        mutated = true;
+      }
+
+      final common = (
+        id: id,
+        viewId: store.viewIds[annotationIndex],
+        levelId: store.levelIds[annotationIndex],
+        x: nextAnchorX,
+        y: nextAnchorY,
+        z: nextAnchorZ,
+        flags: store.flags[annotationIndex],
+      );
+
+      switch (store.kindAt(annotationIndex)) {
+        case AnnotationKind.text:
+          final row = textRows[annotationIndex];
+          if (row == null) continue;
+          builder.addText(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            x: common.x,
+            y: common.y,
+            z: common.z,
+            value: store.strings[store.text.stringIds[row]],
+            style: style,
+            rotationRadians: store.text.rotations[row],
+            flags: common.flags,
+          );
+        case AnnotationKind.linearDimension:
+          final row = dimensionRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          final referenceA = store.dimensions.referenceAIds[row];
+          final referenceB = store.dimensions.referenceBIds[row];
+          final startX = dimUpdate != null
+              ? dimUpdate.startX
+              : store.dimensions.startPoints[p];
+          final startY = dimUpdate != null
+              ? dimUpdate.startY
+              : store.dimensions.startPoints[p + 1];
+          final startZ = dimUpdate != null
+              ? dimUpdate.startZ
+              : store.dimensions.startPoints[p + 2];
+          final endX = dimUpdate != null
+              ? dimUpdate.endX
+              : store.dimensions.endPoints[p];
+          final endY = dimUpdate != null
+              ? dimUpdate.endY
+              : store.dimensions.endPoints[p + 1];
+          final endZ = dimUpdate != null
+              ? dimUpdate.endZ
+              : store.dimensions.endPoints[p + 2];
+
+          if (dimUpdate != null) mutated = true;
+
+          builder.addLinearDimension(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            anchorX: common.x,
+            anchorY: common.y,
+            anchorZ: common.z,
+            startX: startX,
+            startY: startY,
+            startZ: startZ,
+            endX: endX,
+            endY: endY,
+            endZ: endZ,
+            referenceAId: referenceA < 0 ? null : referenceA,
+            referenceBId: referenceB < 0 ? null : referenceB,
+            offsetMeters: store.dimensions.offsets[row],
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.tag:
+          final row = tagRows[annotationIndex];
+          if (row == null) continue;
+          final oldLabel = store.strings[store.tags.labelStringIds[row]];
+          final nextLabel = tagUpdate?.label ?? oldLabel;
+          if (nextLabel != oldLabel) mutated = true;
+
+          builder.addTag(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            x: common.x,
+            y: common.y,
+            z: common.z,
+            targetElementId: store.tags.targetElementIds[row],
+            label: nextLabel,
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.detailLine:
+          final row = detailRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          builder.addDetailLine(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            startX: store.detailLines.startPoints[p],
+            startY: store.detailLines.startPoints[p + 1],
+            startZ: store.detailLines.startPoints[p + 2],
+            endX: store.detailLines.endPoints[p],
+            endY: store.detailLines.endPoints[p + 1],
+            endZ: store.detailLines.endPoints[p + 2],
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.symbol:
+          final row = symbolRows[annotationIndex];
+          if (row == null) continue;
+          builder.addSymbol(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            x: common.x,
+            y: common.y,
+            z: common.z,
+            assetKey: store.strings[store.symbols.assetStringIds[row]],
+            rotationRadians: store.symbols.rotations[row],
+            scale: store.symbols.scales[row],
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.leaderNote:
+          final row = leaderNoteRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          final target = store.leaderNotes.targetElementIds[row];
+          builder.addLeaderNote(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            startX: store.leaderNotes.startPoints[p],
+            startY: store.leaderNotes.startPoints[p + 1],
+            startZ: store.leaderNotes.startPoints[p + 2],
+            elbowX: store.leaderNotes.elbowPoints[p],
+            elbowY: store.leaderNotes.elbowPoints[p + 1],
+            elbowZ: store.leaderNotes.elbowPoints[p + 2],
+            endX: store.leaderNotes.endPoints[p],
+            endY: store.leaderNotes.endPoints[p + 1],
+            endZ: store.leaderNotes.endPoints[p + 2],
+            text: store.strings[store.leaderNotes.stringIds[row]],
+            targetElementId: target < 0 ? null : target,
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.spotElevation:
+          final row = spotElevationRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          builder.addSpotElevation(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            x: common.x,
+            y: common.y,
+            z: common.z,
+            elevationMeters: store.spotElevations.elevationValues[row],
+            prefix: store.strings[store.spotElevations.prefixStringIds[row]],
+            leaderEndX: store.spotElevations.leaderEndPoints[p],
+            leaderEndY: store.spotElevations.leaderEndPoints[p + 1],
+            leaderEndZ: store.spotElevations.leaderEndPoints[p + 2],
+            style: style,
+            flags: common.flags,
+          );
+        case AnnotationKind.revisionCloud:
+          final row = revisionCloudRows[annotationIndex];
+          if (row == null) continue;
+          final p = row * 3;
+          builder.addRevisionCloud(
+            annotationId: common.id,
+            viewId: common.viewId,
+            levelId: common.levelId,
+            minX: store.revisionClouds.minPoints[p],
+            minY: store.revisionClouds.minPoints[p + 1],
+            minZ: store.revisionClouds.minPoints[p + 2],
+            maxX: store.revisionClouds.maxPoints[p],
+            maxY: store.revisionClouds.maxPoints[p + 1],
+            maxZ: store.revisionClouds.maxPoints[p + 2],
+            arcRadius: store.revisionClouds.arcRadii[row],
+            comment: store.strings[store.revisionClouds.commentStringIds[row]],
+            style: style,
+            flags: common.flags,
+          );
+      }
+    }
+
+    return mutated ? builder.build() : store;
+  }
+
   static AnnotationStore _rewrite(
     AnnotationStore store, {
     required int annotationId,
@@ -468,4 +712,46 @@ abstract final class AnnotationStoreEditor {
     }
     return result;
   }
+}
+
+final class AssociativeDimensionUpdate {
+  const AssociativeDimensionUpdate({
+    required this.annotationId,
+    required this.startX,
+    required this.startY,
+    required this.startZ,
+    required this.endX,
+    required this.endY,
+    required this.endZ,
+    required this.anchorX,
+    required this.anchorY,
+    required this.anchorZ,
+  });
+
+  final int annotationId;
+  final double startX;
+  final double startY;
+  final double startZ;
+  final double endX;
+  final double endY;
+  final double endZ;
+  final double anchorX;
+  final double anchorY;
+  final double anchorZ;
+}
+
+final class AssociativeTagUpdate {
+  const AssociativeTagUpdate({
+    required this.annotationId,
+    this.label,
+    this.anchorX,
+    this.anchorY,
+    this.anchorZ,
+  });
+
+  final int annotationId;
+  final String? label;
+  final double? anchorX;
+  final double? anchorY;
+  final double? anchorZ;
 }

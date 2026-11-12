@@ -210,23 +210,57 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     final scene = _scene;
     if (scene == null) return;
 
-    if (_orbitProjectionStyle != RenderSceneOrbitProjectionStyle.perspective) {
-      _setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle.perspective);
+    final currentCamera = await _viewportController.getLiveCamera();
+    RenderSceneCameraState renderCamera = currentCamera;
+
+    if (_viewportController.projectionMode.isPlanar) {
+      final planCenter = _viewportController.planCamera.center;
+      renderCamera = RenderSceneCameraState(
+        center: RenderScenePoint(
+          x: planCenter.x,
+          y: planCenter.y,
+          z: _scene?.bounds.center.z ?? planCenter.z,
+        ),
+        distance: math.max(currentCamera.distance, 15.0),
+        yawRadians: currentCamera.yawRadians,
+        pitchRadians: currentCamera.pitchRadians,
+        zoomScale: currentCamera.zoomScale,
+      );
     }
 
-    final activeTab = _viewWorkspace.activeTab;
-    final cameraLabel = (activeTab != null && activeTab.isCameraView)
-        ? activeTab.label
-        : '3D Kamera';
+    OpenedViewTab? activeTab = _viewWorkspace.activeTab;
+    String cameraLabel;
+
+    if (activeTab != null && activeTab.isCameraView) {
+      cameraLabel = activeTab.label;
+      final updatedTab = activeTab.copyWith(cameraState: renderCamera);
+      _viewWorkspace.replaceTab(updatedTab);
+    } else {
+      final cameraCount = _viewWorkspace.cameraViews.length + 1;
+      cameraLabel = 'Kamera $cameraCount';
+      final tabId = 'camera-$cameraCount-${DateTime.now().millisecondsSinceEpoch}';
+      final tab = OpenedViewTab(
+        id: tabId,
+        label: cameraLabel,
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+        orbitProjectionStyle: _orbitProjectionStyle,
+        displayStyle: _displayStyle,
+        cameraState: renderCamera,
+      );
+      _viewWorkspace.registerCameraView(tab);
+    }
+
+    if (!mounted) return;
 
     await ArchitecturalRenderDialog.show(
       context: context,
       scene: scene,
-      camera: _viewportController.camera,
+      camera: renderCamera,
       controller: _styleController,
       projectName: _currentProjectName,
       cameraLabel: cameraLabel,
-      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+      orbitProjectionStyle: _orbitProjectionStyle,
     );
   }
 
@@ -940,8 +974,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     required InspectorTarget inspectorTarget,
   }) {
     final theme = Theme.of(context);
-    final activeTab =
-        _activeViewTabId == null ? null : _openedViewTabById(_activeViewTabId!);
     return Container(
       width: 340,
       decoration: BoxDecoration(

@@ -475,6 +475,7 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       preferred: _activeLevelId,
     );
     _viewWorkspace.clearSheetCache();
+    AnnotationWorkspaceRuntime.syncWithScene(nextScene);
 
     final nextViewportScene = _sceneForViewport(nextScene);
     final nextVisibleKinds = _usesProjectionDefaultVisibility

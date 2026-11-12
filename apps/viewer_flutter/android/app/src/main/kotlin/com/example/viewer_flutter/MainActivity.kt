@@ -60,6 +60,23 @@ class MainActivity : FlutterActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     NativeRendererBenchmarkHarness.handleIntent(this, intent)
+    val template = intent.getStringExtra("initial_template")
+    val createBlank = intent.getBooleanExtra("create_blank", false)
+    val selectKind = intent.getStringExtra("select_kind")
+    val openMaterials = intent.getBooleanExtra("open_materials", false)
+    val openRender = intent.getBooleanExtra("open_render", false)
+    flutterEngine?.dartExecutor?.binaryMessenger?.let { messenger ->
+      MethodChannel(messenger, "tbe/app_launch").invokeMethod(
+        "onNewIntentArgs",
+        mapOf(
+          "template" to template,
+          "create_blank" to createBlank,
+          "select_kind" to selectKind,
+          "open_materials" to openMaterials,
+          "open_render" to openRender
+        )
+      )
+    }
   }
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -85,6 +102,28 @@ class MainActivity : FlutterActivity() {
       RenderScenePlatformViewFactory.BRIDGE_VIEW_TYPE,
       RenderSceneViewportStabilityGuardFactory(flutterEngine.dartExecutor.binaryMessenger)
     )
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tbe/app_launch")
+      .setMethodCallHandler { call, result ->
+        when (call.method) {
+          "getLaunchArgs" -> {
+            val template = intent?.getStringExtra("initial_template")
+            val createBlank = intent?.getBooleanExtra("create_blank", false) ?: false
+            val selectKind = intent?.getStringExtra("select_kind")
+            val openMaterials = intent?.getBooleanExtra("open_materials", false) ?: false
+            val openRender = intent?.getBooleanExtra("open_render", false) ?: false
+            result.success(
+              mapOf(
+                "template" to template,
+                "create_blank" to createBlank,
+                "select_kind" to selectKind,
+                "open_materials" to openMaterials,
+                "open_render" to openRender
+              )
+            )
+          }
+          else -> result.notImplemented()
+        }
+      }
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tbe/app_storage")
       .setMethodCallHandler { call, result ->
         when (call.method) {

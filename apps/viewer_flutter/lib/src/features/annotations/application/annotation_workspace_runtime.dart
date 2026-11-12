@@ -1,7 +1,9 @@
 import '../../../core/application/signals/application_notifier.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../domain/annotation_view_key.dart';
+import '../domain/annotative_scale.dart';
 import 'annotation_document_controller.dart';
+import 'annotation_reactive_tracker.dart';
 
 /// Workspace-level annotation session.
 ///
@@ -33,11 +35,13 @@ abstract final class AnnotationWorkspaceRuntime {
   static int activeLevelId = 0;
   static String activeWorkspaceViewId = '';
   static bool activeViewAcceptsAnnotations = false;
+  static AnnotativeScale annotativeScale = AnnotativeScale.scale1_100;
 
   static void activateView({
     required String workspaceViewId,
     required int levelId,
     required bool acceptsAnnotations,
+    AnnotativeScale? scale,
   }) {
     final nextViewId = workspaceViewId.isEmpty
         ? 0
@@ -50,6 +54,7 @@ abstract final class AnnotationWorkspaceRuntime {
     activeViewId = nextViewId;
     activeLevelId = levelId;
     activeViewAcceptsAnnotations = acceptsAnnotations && nextViewId != 0;
+    if (scale != null) annotativeScale = scale;
   }
 
   static void selectAnnotation(int? annotationId) {
@@ -85,7 +90,22 @@ abstract final class AnnotationWorkspaceRuntime {
     activeLevelId = 0;
     activeWorkspaceViewId = '';
     activeViewAcceptsAnnotations = false;
+    _lastTrackedScene = null;
     document.reset();
+  }
+
+  static RenderScene? _lastTrackedScene;
+
+  /// Synchronizes associative dimensions and dynamic tags when BIM scene changes.
+  static bool syncWithScene(RenderScene scene) {
+    final prev = _lastTrackedScene;
+    _lastTrackedScene = scene;
+    if (prev == null || identical(prev, scene)) return false;
+    return AnnotationReactiveTracker.syncDocumentWithScene(
+      documentController: document,
+      currentScene: scene,
+      previousScene: prev,
+    );
   }
 }
 
@@ -93,7 +113,15 @@ abstract final class AnnotationWorkspaceRuntime {
 ///
 /// Keep this independent from WorkspaceToolSelection so annotation command
 /// identity is not owned by presentation chrome.
-enum AnnotationDraftKind { dimension, detailLine, leaderNote, revisionCloud }
+enum AnnotationDraftKind {
+  dimension,
+  chainDimension,
+  angularDimension,
+  radialDimension,
+  detailLine,
+  leaderNote,
+  revisionCloud,
+}
 
 final class AnnotationDraftPoint {
   const AnnotationDraftPoint({

@@ -10,6 +10,7 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/assemblies/wall_type_catalog.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../plugins/wall_assembly_layer_editor/wall_assembly_layer_plugin.dart';
+import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import '../../application/bim_element_registry.dart';
 import '../../domain/bim_element_module.dart';
 import '../../application/element_parameter_values.dart';
@@ -645,6 +646,158 @@ class _InspectorCard extends StatelessWidget {
     );
   }
 }
+
+class _InspectorCollapsibleSection extends StatefulWidget {
+  const _InspectorCollapsibleSection({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.children,
+    this.initiallyExpanded = true,
+    this.badge,
+    this.trailing,
+  });
+
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+  final bool initiallyExpanded;
+  final Widget? badge;
+  final Widget? trailing;
+
+  @override
+  State<_InspectorCollapsibleSection> createState() =>
+      _InspectorCollapsibleSectionState();
+}
+
+class _InspectorCollapsibleSectionState
+    extends State<_InspectorCollapsibleSection> {
+  late bool _expanded;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 7),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    widget.icon,
+                    size: 15,
+                    color: colors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.title.toUpperCase(),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                        color: colors.onSurface,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ),
+                  if (widget.badge != null) widget.badge!,
+                  if (widget.trailing != null) ...[
+                    const SizedBox(width: 4),
+                    widget.trailing!,
+                  ],
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded) ...[
+            Divider(
+              height: 1,
+              color: colors.outlineVariant.withValues(alpha: 0.35),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.children,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+Widget _propertyRow(String label, String value, {Widget? trailing}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(
+            flex: 5,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: Color(0xFF64748B),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 6,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Flexible(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 4),
+                  trailing,
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
 
 Widget _field(
   String label,

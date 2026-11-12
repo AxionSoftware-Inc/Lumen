@@ -55,8 +55,7 @@ class RenderSceneProjection {
     }
 
     projectedBounds = Rect.fromLTWH(0, 0, canvasSize.width, canvasSize.height);
-    screenScale =
-        math.max(math.min(canvasSize.width, canvasSize.height) * 0.42, 1.0);
+    screenScale = math.max(canvasSize.height, 1.0);
     screenOffset = viewportCenter;
   }
 
@@ -116,7 +115,7 @@ class RenderSceneProjection {
     final d1 = dotPoint(subtractPoint(p1, basis.eye), basis.forward);
     final d2 = dotPoint(subtractPoint(p2, basis.eye), basis.forward);
 
-    const near = 0.05;
+    final near = math.max(0.15, camera.distance * 0.05);
     final in0 = d0 >= near;
     final in1 = d1 >= near;
     final in2 = d2 >= near;
@@ -217,16 +216,24 @@ class RenderSceneProjection {
         final forwardDistance = dotPoint(relative, basis.forward);
         final depth = forwardDistance;
 
+        // Standard architectural FOV matching Filament (45° vertical FOV)
+        // tan(45° / 2) = tan(22.5°) ≈ 0.41421356237
+        // fovFactor = 1.0 / (2.0 * tan(22.5°)) ≈ 1.2071067811865475
+        const fovFactor = 1.2071067811865475;
+        final focalDistance = math.max(camera.distance, 1.0);
+
         if (orbitProjectionStyle ==
             RenderSceneOrbitProjectionStyle.orthographic) {
+          final orthoScale = (camera.zoomScale * fovFactor) / focalDistance;
           return RenderSceneProjectedPoint(
-            screen: Offset(x * camera.zoomScale, -y * camera.zoomScale),
+            screen: Offset(x * orthoScale, -y * orthoScale),
             depth: depth,
           );
         }
 
-        final safeDepth = math.max(0.001, depth);
-        final perspectiveScale = camera.zoomScale / safeDepth;
+        final near = math.max(0.15, camera.distance * 0.05);
+        final safeDepth = math.max(near, depth);
+        final perspectiveScale = (camera.zoomScale * fovFactor) / safeDepth;
         return RenderSceneProjectedPoint(
           screen: Offset(x * perspectiveScale, -y * perspectiveScale),
           depth: depth,
@@ -494,7 +501,7 @@ RenderSceneCameraBasis buildCameraBasis({
 }) {
   final eye = RenderScenePoint(
     x: center.x + distance * math.cos(pitchRadians) * math.cos(yawRadians),
-    y: center.y + distance * math.cos(pitchRadians) * math.sin(yawRadians),
+    y: center.y - distance * math.cos(pitchRadians) * math.sin(yawRadians),
     z: center.z + distance * math.sin(pitchRadians),
   );
 
