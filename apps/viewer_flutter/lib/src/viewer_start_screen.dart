@@ -332,11 +332,7 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       var result = showcaseKind == null
           ? await session.createResidentialTemplate(
               buildingCount: template == ProjectTemplate.campus6x9 ? 10 : 1,
-              storyCount: template == ProjectTemplate.default3
-                  ? 3
-                  : template == ProjectTemplate.campus6x9
-                      ? 30
-                      : 9,
+              storyCount: template == ProjectTemplate.default3 ? 3 : 9,
             )
           : await session.createShowcaseTemplate(
               templateKind: showcaseKind,

@@ -611,16 +611,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     };
     final buildingCount =
         template == _ResidentialTemplateKind.campus6x9 ? 10 : 1;
-    final storyCount = template == _ResidentialTemplateKind.default3
-        ? 3
-        : template == _ResidentialTemplateKind.campus6x9
-            ? 30
-            : 9;
+    final storyCount = template == _ResidentialTemplateKind.default3 ? 3 : 9;
     final label = switch (template) {
       _ResidentialTemplateKind.default3 => '3-storey starter building',
       _ResidentialTemplateKind.tower9 => '9-storey residential building',
       _ResidentialTemplateKind.campus6x9 =>
-        'Performance campus with ten 30-storey buildings',
+        'Performance campus with ten 9-storey buildings',
       _ResidentialTemplateKind.town9 =>
         'Arvela Meadow Town · residences, offices and green streets',
       _ResidentialTemplateKind.modern3 =>
@@ -662,9 +658,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       final openFullScene = _initialViewRequiresFullScene;
-      final initialRenderScene = openFullScene
+      var initialRenderScene = openFullScene
           ? await _sceneViews.setFullSceneRenderScope(true)
           : launch.renderScene!;
+      if (initialRenderScene.scene == null && launch.renderScene?.scene != null) {
+        initialRenderScene = launch.renderScene!;
+      }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
@@ -700,9 +699,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       );
       _projectSession.activate(launch.session);
       final openFullScene = _initialViewRequiresFullScene;
-      final initialRenderScene = openFullScene
+      var initialRenderScene = openFullScene
           ? await _sceneViews.setFullSceneRenderScope(true)
           : launch.renderScene!;
+      if (initialRenderScene.scene == null && launch.renderScene?.scene != null) {
+        initialRenderScene = launch.renderScene!;
+      }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );

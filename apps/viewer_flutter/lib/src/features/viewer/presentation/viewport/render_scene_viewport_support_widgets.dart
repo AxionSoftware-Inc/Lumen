@@ -151,9 +151,9 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
   void _handlePanUpdate(DragUpdateDetails details) {
     if (!widget.enabled) return;
     _dragged = true;
-    // Match the native viewport's yaw convention as well as its pitch
-    // convention: dragging right rotates the camera to the right.
-    _dragYaw = (_dragYaw ?? _camera.yawRadians) + details.delta.dx * 0.018;
+    // Match the native viewport's yaw convention: dragging right turns the
+    // ViewCube and scene naturally in the drag direction.
+    _dragYaw = (_dragYaw ?? _camera.yawRadians) - details.delta.dx * 0.018;
     // Match the native viewport's orbit convention: dragging down raises the
     // camera pitch and dragging up lowers it. The old minus sign made the
     // ViewCube feel vertically inverted even though horizontal orbit matched.
@@ -247,8 +247,8 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
       child: Tooltip(
         message: 'Drag to orbit · tap a face to view it in 3D',
         child: SizedBox(
-          width: 132,
-          height: 132,
+          width: 84,
+          height: 84,
           child: LayoutBuilder(
             builder: (context, constraints) => GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -604,14 +604,14 @@ class _ViewCubePainter extends CustomPainter {
         text: label,
         style: textStyle?.copyWith(
           color: color,
-          fontSize: 8.5,
+          fontSize: 7.2,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.2,
         ),
       ),
       textDirection: TextDirection.ltr,
       maxLines: 1,
-    )..layout(maxWidth: 46);
+    )..layout(maxWidth: 30);
     canvas.save();
     canvas.clipPath(facePath);
     painter.paint(
