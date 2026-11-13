@@ -10,7 +10,7 @@ class RenderSceneEdgeGeometryTest {
     val wallAtModelScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
       edgeKind = "wall",
       radiusScale = 1.0,
-      pixelsPerMeter = 200.0,
+      pixelsPerMeter = 300.0,
     )
     val wallAtFarScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
       edgeKind = "wall",

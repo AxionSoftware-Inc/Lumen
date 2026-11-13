@@ -3405,7 +3405,7 @@ internal class RenderSceneFilamentHostView(
     }
 
     var failedObjects = 0
-    val batchFaces = objects.size >= 256
+    val batchFaces = objects.size >= 64
     instanceGroupingEnabled = true
     val faceChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
     val instanceChunks = linkedMapOf<InstanceFaceKey, MutableList<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>>()
@@ -3513,7 +3513,7 @@ internal class RenderSceneFilamentHostView(
     if (faceBatches.isNotEmpty() || staticShadowBatch != null) return null
     // Crossing the batching threshold would change the representation of all
     // faces. Let the existing full rebuild choose the correct layout instead.
-    if (previousScene.objects.size >= 256 || newScene.objects.size >= 256) return null
+    if (previousScene.objects.size >= 64 || newScene.objects.size >= 64) return null
 
     val previousObjects = previousScene.objects.mapNotNull { objectData ->
       objectData.elementId?.let { it to objectData }
