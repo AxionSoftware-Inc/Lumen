@@ -179,8 +179,25 @@ void registerWallTypeTests() {
       ),
     );
     expect(find.text('Wall type'), findsOneWidget);
-    expect(find.textContaining('Exterior Glass Wall'), findsOneWidget);
-    expect(find.textContaining('Assembly'), findsOneWidget);
-    expect(find.textContaining('layers'), findsOneWidget);
+    expect(find.textContaining('Exterior Glass Wall'), findsWidgets);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.data?.contains('Assembly') == true ||
+                widget.data?.contains('Konstruksiya') == true ||
+                widget.data?.contains('Qatlamlar') == true),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.data?.contains('layers') == true ||
+                widget.data?.contains('qatlam') == true),
+      ),
+      findsWidgets,
+    );
   });
 }

@@ -87,7 +87,7 @@ class ViewerRepository
     _currentJsonPath = sourcePath;
     _currentPackagePath = null;
     _activeLevelId = 0;
-    _fullSceneRenderScope = true;
+    _fullSceneRenderScope = false;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
@@ -135,7 +135,7 @@ class ViewerRepository
     _currentJsonPath = null;
     _currentPackagePath = packagePath;
     _activeLevelId = 0;
-    _fullSceneRenderScope = true;
+    _fullSceneRenderScope = false;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
@@ -276,7 +276,7 @@ class ViewerRepository
         _currentJson = null;
         _currentJsonPath = null;
         _currentPackagePath = null;
-        _fullSceneRenderScope = true;
+        _fullSceneRenderScope = false;
         _handle ??= _api.createSession();
         final handle = _handle!;
         _api.configureInteractiveSession(handle);

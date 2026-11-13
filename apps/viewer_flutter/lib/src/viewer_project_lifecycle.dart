@@ -347,22 +347,22 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
-      final openFullScene = _initialViewRequiresFullScene;
-      final result = openFullScene
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : await _sceneViews.refreshPrimary();
+      final result = await _sceneViews.refreshPrimary();
       await _applyLoadResult(
         result,
         sourceLabel: projectName,
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading && !openFullScene) {
+      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+        scene: result.scene,
+      );
+      if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: generation,
           sourceLabel: projectName,
         );
-      } else if (!openFullScene) {
+      } else {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: generation,
@@ -657,25 +657,28 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
-      final openFullScene = _initialViewRequiresFullScene;
-      var initialRenderScene = openFullScene
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : launch.renderScene!;
-      if (initialRenderScene.scene == null && launch.renderScene?.scene != null) {
-        initialRenderScene = launch.renderScene!;
+      var initialRenderScene = launch.renderScene;
+      if (initialRenderScene == null || initialRenderScene.scene == null) {
+        initialRenderScene = await _sceneViews.refreshPrimary();
       }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = openFullScene;
+      _interiorDetailsLoaded = false;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         initialRenderScene,
         sourceLabel: '$label template',
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading && !openFullScene) {
+      if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
+          session: launch.session,
+          generation: _sceneLoadGeneration,
+          sourceLabel: '$label template',
+        );
+      } else {
+        _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,
           sourceLabel: '$label template',
@@ -698,23 +701,33 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
-      final openFullScene = _initialViewRequiresFullScene;
-      var initialRenderScene = openFullScene
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : launch.renderScene!;
-      if (initialRenderScene.scene == null && launch.renderScene?.scene != null) {
-        initialRenderScene = launch.renderScene!;
+      var initialRenderScene = launch.renderScene;
+      if (initialRenderScene == null || initialRenderScene.scene == null) {
+        initialRenderScene = await _sceneViews.refreshPrimary();
       }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = openFullScene;
+      _interiorDetailsLoaded = false;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         initialRenderScene,
         sourceLabel: 'Layered house',
         resetProjectChanges: true,
       );
+      if (_stagedProjectLoading) {
+        _scheduleStagedProjectLoading(
+          session: launch.session,
+          generation: _sceneLoadGeneration,
+          sourceLabel: 'Layered house',
+        );
+      } else {
+        _hydrateSecondaryScene(
+          session: launch.session,
+          generation: _sceneLoadGeneration,
+          sourceLabel: 'Layered house',
+        );
+      }
       return true;
     } catch (error) {
       _projectSession.markUnavailable();
@@ -921,7 +934,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
 
   Future<void> _requestReturnToStart() async {
     final returnToStart = widget.onReturnToStart;
-    if (returnToStart == null || !mounted || _isBusy || _scene == null) {
+    if (returnToStart == null || !mounted || _isBusy) {
+      return;
+    }
+    if (_scene == null) {
+      await returnToStart();
       return;
     }
 

@@ -26,11 +26,20 @@ final class TbeSceneQueryRepository {
     final levelId = _activeLevelId();
     final timer = Stopwatch()..start();
     final nearby = !_fullSceneRenderScope() && levelId > 0;
-    final json = nearby
-        ? _api.getRenderSceneJsonNearLevel(handle, levelId)
-        : _api.getRenderSceneJson(handle);
+    String json;
+    var usedNearby = false;
+    if (nearby) {
+      try {
+        json = _api.getRenderSceneJsonNearLevel(handle, levelId);
+        usedNearby = true;
+      } catch (_) {
+        json = _api.getRenderSceneJson(handle);
+      }
+    } else {
+      json = _api.getRenderSceneJson(handle);
+    }
     timer.stop();
-    final source = nearby
+    final source = usedNearby
         ? 'engine:nearby levels active=$levelId · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:full 3D snapshot · ${timer.elapsedMilliseconds} ms · '
@@ -43,11 +52,20 @@ final class TbeSceneQueryRepository {
     final levelId = _activeLevelId();
     final timer = Stopwatch()..start();
     final nearby = !_fullSceneRenderScope() && levelId > 0;
-    final json = nearby
-        ? _api.getRenderSceneJsonPrimary(handle, levelId)
-        : _api.getRenderSceneJson(handle);
+    String json;
+    var usedNearby = false;
+    if (nearby) {
+      try {
+        json = _api.getRenderSceneJsonPrimary(handle, levelId);
+        usedNearby = true;
+      } catch (_) {
+        json = _api.getRenderSceneJson(handle);
+      }
+    } else {
+      json = _api.getRenderSceneJson(handle);
+    }
     timer.stop();
-    final source = nearby
+    final source = usedNearby
         ? 'engine:primary active=$levelId · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:primary full fallback · '
@@ -60,11 +78,20 @@ final class TbeSceneQueryRepository {
     final levelId = _activeLevelId();
     final timer = Stopwatch()..start();
     final nearby = !_fullSceneRenderScope() && levelId > 0;
-    final json = nearby
-        ? _api.getRenderSceneJsonOpenings(handle, levelId)
-        : _api.getRenderSceneJson(handle);
+    String json;
+    var usedNearby = false;
+    if (nearby) {
+      try {
+        json = _api.getRenderSceneJsonOpenings(handle, levelId);
+        usedNearby = true;
+      } catch (_) {
+        json = _api.getRenderSceneJson(handle);
+      }
+    } else {
+      json = _api.getRenderSceneJson(handle);
+    }
     timer.stop();
-    final source = nearby
+    final source = usedNearby
         ? 'engine:openings active=$levelId · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:openings full fallback · '

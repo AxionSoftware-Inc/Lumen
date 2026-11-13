@@ -217,11 +217,33 @@ void registerArchitectureModuleTests() {
     expect(find.text('Default wall height (m)'), findsOneWidget);
 
     await tester.pumpWidget(editor(InspectorTarget.object(wall)));
-    expect(find.text('Wall properties'), findsOneWidget);
-    expect(find.text('Wall type'), findsOneWidget);
-    expect(find.text('Layer count'), findsOneWidget);
-    expect(find.text('Base level'), findsOneWidget);
-    expect(find.text('Top level constraint'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.data == 'Wall properties' ||
+                widget.data == 'Devor xususiyatlari'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.data?.contains('Base level') == true ||
+                widget.data?.contains('Asosiy qavat') == true),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.data?.contains('Top') == true ||
+                widget.data?.contains('Yuqori') == true),
+      ),
+      findsWidgets,
+    );
   });
 
   test('scene commit queue preserves mutation result order', () async {

@@ -174,39 +174,42 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                       : colorScheme.outlineVariant,
                 ),
               ),
-              child: ListTile(
-                dense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                leading: Icon(
-                  Icons.crop_free,
-                  color: hasSectionBox
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                  size: 20,
-                ),
-                title: const Text(
-                  'Section Box (3D Kesim)',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  hasSectionBox
-                      ? 'Faol — kesish chegaralari yoqilgan'
-                      : 'O‘chirilgan — barcha model ko‘rinadi',
-                  style: const TextStyle(fontSize: 11),
-                ),
-                trailing: TextButton(
-                  onPressed: onSectionBox,
-                  child: Text(
-                    hasSectionBox ? 'Sozlash' : 'Yoqish',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: hasSectionBox ? colorScheme.primary : null,
+              child: Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  dense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  leading: Icon(
+                    Icons.crop_free,
+                    color: hasSectionBox
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  title: const Text(
+                    'Section Box (3D Kesim)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    hasSectionBox
+                        ? 'Faol — kesish chegaralari yoqilgan'
+                        : 'O‘chirilgan — barcha model ko‘rinadi',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  trailing: TextButton(
+                    onPressed: onSectionBox,
+                    child: Text(
+                      hasSectionBox ? 'Sozlash' : 'Yoqish',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: hasSectionBox ? colorScheme.primary : null,
+                      ),
                     ),
                   ),
+                  onTap: onSectionBox,
                 ),
-                onTap: onSectionBox,
               ),
             ),
             const SizedBox(height: 12),
