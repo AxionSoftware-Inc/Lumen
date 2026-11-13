@@ -214,18 +214,57 @@ internal fun parseMesh(payload: Any?, warnings: MutableList<String>): SceneMesh 
     return SceneMesh(emptyList(), emptyList())
   }
   val positions = mutableListOf<ScenePoint>()
-  val rawPositions = payload["positions"]
-  if (rawPositions is List<*>) {
-    for (entry in rawPositions) {
-      val point = parsePoint(entry)
-      if (point != null) {
-        positions.add(point)
+  val rawFlatPositions = payload["flat_positions"]
+  if (rawFlatPositions is FloatArray) {
+    val count = rawFlatPositions.size / 3
+    val list = ArrayList<ScenePoint>(count)
+    var i = 0
+    while (i <= rawFlatPositions.size - 3) {
+      list.add(ScenePoint(rawFlatPositions[i].toDouble(), rawFlatPositions[i + 1].toDouble(), rawFlatPositions[i + 2].toDouble()))
+      i += 3
+    }
+    positions.addAll(list)
+  } else if (rawFlatPositions is DoubleArray) {
+    val count = rawFlatPositions.size / 3
+    val list = ArrayList<ScenePoint>(count)
+    var i = 0
+    while (i <= rawFlatPositions.size - 3) {
+      list.add(ScenePoint(rawFlatPositions[i], rawFlatPositions[i + 1], rawFlatPositions[i + 2]))
+      i += 3
+    }
+    positions.addAll(list)
+  } else if (rawFlatPositions is List<*>) {
+    val count = rawFlatPositions.size / 3
+    val list = ArrayList<ScenePoint>(count)
+    var i = 0
+    while (i <= rawFlatPositions.size - 3) {
+      val x = toDouble(rawFlatPositions[i]) ?: 0.0
+      val y = toDouble(rawFlatPositions[i + 1]) ?: 0.0
+      val z = toDouble(rawFlatPositions[i + 2]) ?: 0.0
+      list.add(ScenePoint(x, y, z))
+      i += 3
+    }
+    positions.addAll(list)
+  } else {
+    val rawPositions = payload["positions"]
+    if (rawPositions is List<*>) {
+      for (entry in rawPositions) {
+        val point = parsePoint(entry)
+        if (point != null) {
+          positions.add(point)
+        }
       }
     }
   }
   val indices = mutableListOf<Int>()
   val rawIndices = payload["indices"]
-  if (rawIndices is List<*>) {
+  if (rawIndices is IntArray) {
+    val list = ArrayList<Int>(rawIndices.size)
+    for (element in rawIndices) {
+      list.add(element)
+    }
+    indices.addAll(list)
+  } else if (rawIndices is List<*>) {
     for (entry in rawIndices) {
       val number = toDouble(entry)
       if (number != null) {

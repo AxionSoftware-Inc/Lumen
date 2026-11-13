@@ -166,6 +166,38 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
   /// 3D mesh is deliberately omitted while the native projection is 2D. The
   /// selection overlay draws the persisted family plan symbol instead. When
   /// switching to 3D this method returns the authoritative scene unchanged.
+  Map<String, Object?> _nativeObjectPayload(
+    RenderSceneObject object, {
+    bool emptyMesh = false,
+  }) {
+    return <String, Object?>{
+      if (object.elementId != null) 'element_id': object.elementId,
+      'kind': object.kind,
+      if (object.levelId != null) 'level_id': object.levelId,
+      'selectable': object.selectable,
+      'visible_by_default': object.visibleByDefault,
+      'revision': object.revision,
+      'bounds': object.bounds.toJson(),
+      'mesh': emptyMesh || object.mesh.positions.isEmpty
+          ? RenderSceneMesh.empty().toJson()
+          : <String, Object?>{
+              'flat_positions': object.mesh.toFlatPositions(),
+              'indices': object.mesh.toInt32Indices(),
+              if (object.mesh.triangleMaterialIds.isNotEmpty)
+                'triangle_material_ids': object.mesh.triangleMaterialIds,
+            },
+      'material_category': object.materialCategory,
+      if (object.metadata.isNotEmpty) 'metadata': object.metadata,
+      if (object.featureEdges.isNotEmpty)
+        'feature_edges': object.featureEdges.map((e) => e.toJson()).toList(),
+    };
+  }
+
+  /// Extracts the exact payload the native engine expects. Plan-only family
+  /// instances still keep their bounds and metadata for picking, but their
+  /// 3D mesh is deliberately omitted while the native projection is 2D. The
+  /// selection overlay draws the persisted family plan symbol instead. When
+  /// switching to 3D this method returns the authoritative scene unchanged.
   Map<String, Object?> _nativeScenePayload(
     RenderScene scene, {
     RenderSceneProjectionMode? projectionMode,
@@ -174,26 +206,12 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     final effectiveProjectionMode = projectionMode ?? _projectionMode;
     final useLargeSceneProxyGeometry =
         effectiveProjectionMode != RenderSceneProjectionMode.topDown &&
-            scene.objects.length > 500;
+            scene.objects.length > 2500;
     if (useLargeSceneProxyGeometry) {
-      // Do not serialize the authoritative meshes just to throw them away
-      // below. Large 3D scenes use bounds-only native proxy geometry, so
-      // construct that compact payload directly and keep the mesh peak out of
-      // Dart, StandardMessageCodec and Kotlin.
+      // Large 3D campuses use bounds-only native proxy geometry.
       final objects = <Map<String, Object?>>[
         for (final object in scene.objects)
-          <String, Object?>{
-            if (object.elementId != null) 'element_id': object.elementId,
-            'kind': object.kind,
-            if (object.levelId != null) 'level_id': object.levelId,
-            'selectable': object.selectable,
-            'visible_by_default': object.visibleByDefault,
-            'revision': object.revision,
-            'bounds': object.bounds.toJson(),
-            'mesh': RenderSceneMesh.empty().toJson(),
-            'material_category': object.materialCategory,
-            if (object.metadata.isNotEmpty) 'metadata': object.metadata,
-          },
+          _nativeObjectPayload(object, emptyMesh: true),
       ];
       return <String, Object?>{
         'scene_version': scene.sceneVersion,
@@ -220,42 +238,17 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
       };
     }
 
-    if (effectiveProjectionMode != RenderSceneProjectionMode.topDown ||
-        !scene.objects.any(_isFamilyPlanObject)) {
-      final payload = Map<String, Object?>.from(scene.toJson());
-      payload['projectionMode'] = effectiveProjectionMode.name;
-      if (preserveCamera != null) {
-        payload['preserveCamera'] = preserveCamera;
-      }
-      return payload;
-    }
-
-    final emptyMeshJson = RenderSceneMesh.empty().toJson();
     final objects = <Map<String, Object?>>[];
     var vertexCount = 0;
     var indexCount = 0;
     for (final object in scene.objects) {
-      if (_isFamilyPlanObject(object)) {
-        // Native RenderScene falls back to a bounded box when this plan-only
-        // family mesh is empty, while its metadata remains available for
-        // picking and the persisted plan symbol remains available to Flutter.
-        objects.add(<String, Object?>{
-          if (object.elementId != null) 'element_id': object.elementId,
-          'kind': object.kind,
-          if (object.levelId != null) 'level_id': object.levelId,
-          'selectable': object.selectable,
-          'visible_by_default': object.visibleByDefault,
-          'revision': object.revision,
-          'bounds': object.bounds.toJson(),
-          'mesh': emptyMeshJson,
-          'material_category': object.materialCategory,
-          if (object.metadata.isNotEmpty) 'metadata': object.metadata,
-        });
-      } else {
+      final isFamily = effectiveProjectionMode == RenderSceneProjectionMode.topDown &&
+          _isFamilyPlanObject(object);
+      if (!isFamily) {
         vertexCount += object.mesh.positions.length;
         indexCount += object.mesh.indices.length;
-        objects.add(object.toJson());
       }
+      objects.add(_nativeObjectPayload(object, emptyMesh: isFamily));
     }
     return <String, Object?>{
       'scene_version': scene.sceneVersion,

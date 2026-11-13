@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 /// Renderer-neutral point in the engine scene coordinate system.
 class RenderScenePoint {
@@ -234,6 +235,25 @@ class RenderSceneMesh {
   int get triangleCount => indices.length ~/ 3;
   bool get hasGeometry => positions.isNotEmpty && indices.length >= 3;
 
+  Float32List toFlatPositions() {
+    final list = Float32List(positions.length * 3);
+    var offset = 0;
+    for (var i = 0; i < positions.length; i++) {
+      final p = positions[i];
+      list[offset++] = p.x;
+      list[offset++] = p.y;
+      list[offset++] = p.z;
+    }
+    return list;
+  }
+
+  Int32List toInt32Indices() {
+    if (indices is Int32List) {
+      return indices as Int32List;
+    }
+    return Int32List.fromList(indices);
+  }
+
   Map<String, Object?> toJson() => <String, Object?>{
         'positions': positions.map((point) => point.toJson()).toList(),
         'indices': indices,
@@ -259,26 +279,58 @@ class RenderSceneMesh {
     }
 
     final positions = <RenderScenePoint>[];
-    final rawPositions = value['positions'];
-    if (rawPositions is List) {
-      for (final entry in rawPositions) {
-        final point = RenderScenePoint.fromJson(entry);
-        if (point != null) positions.add(point);
+    final flatPositions = value['flat_positions'];
+    if (flatPositions is List && flatPositions.isNotEmpty) {
+      for (var i = 0; i <= flatPositions.length - 3; i += 3) {
+        final x = _toFiniteDouble(flatPositions[i]);
+        final y = _toFiniteDouble(flatPositions[i + 1]);
+        final z = _toFiniteDouble(flatPositions[i + 2]);
+        if (x != null && y != null && z != null) {
+          positions.add(RenderScenePoint(x: x, y: y, z: z));
+        }
       }
     } else {
-      warnings.add('Mesh positions were missing.');
+      final rawPositions = value['positions'];
+      if (rawPositions is List && rawPositions.isNotEmpty) {
+        final first = rawPositions.first;
+        if (first is num) {
+          for (var i = 0; i <= rawPositions.length - 3; i += 3) {
+            final x = _toFiniteDouble(rawPositions[i]);
+            final y = _toFiniteDouble(rawPositions[i + 1]);
+            final z = _toFiniteDouble(rawPositions[i + 2]);
+            if (x != null && y != null && z != null) {
+              positions.add(RenderScenePoint(x: x, y: y, z: z));
+            }
+          }
+        } else {
+          for (final entry in rawPositions) {
+            final point = RenderScenePoint.fromJson(entry);
+            if (point != null) positions.add(point);
+          }
+        }
+      } else {
+        warnings.add('Mesh positions were missing.');
+      }
     }
 
     final indices = <int>[];
     var invalidIndexCount = 0;
     final rawIndices = value['indices'];
     if (rawIndices is List) {
-      for (final entry in rawIndices) {
-        final parsed = _toFiniteDouble(entry);
-        if (parsed != null) {
-          indices.add(parsed.floor());
-        } else {
-          invalidIndexCount += 1;
+      if (rawIndices is List<int>) {
+        indices.addAll(rawIndices);
+      } else {
+        for (final entry in rawIndices) {
+          if (entry is int) {
+            indices.add(entry);
+          } else {
+            final parsed = _toFiniteDouble(entry);
+            if (parsed != null) {
+              indices.add(parsed.floor());
+            } else {
+              invalidIndexCount += 1;
+            }
+          }
         }
       }
     } else {
