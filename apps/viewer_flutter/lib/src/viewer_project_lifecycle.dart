@@ -486,8 +486,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         )) {
           return;
         }
-
-        await _loadInteriorProjectDetails(background: true);
         return;
       }
 

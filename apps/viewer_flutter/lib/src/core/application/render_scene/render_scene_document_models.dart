@@ -352,9 +352,9 @@ Future<RenderSceneLoadResult> parseRenderSceneJsonAsync(
       ],
     );
   }
-  // In test environments or for small payloads (< 512 KiB), parse synchronously
+  // In test environments or for small payloads (< 128 KiB), parse synchronously
   // to avoid blocking Flutter fakeAsync test event loops.
-  if (text.length < 512 * 1024 ||
+  if (text.length < 128 * 1024 ||
       Platform.environment.containsKey('FLUTTER_TEST')) {
     return parseRenderSceneJson(text, source: source);
   }

@@ -180,7 +180,7 @@ class ViewerRepository
     _currentJsonPath = null;
     _currentPackagePath = null;
     await _buildSnapshot(handle, _projectName!);
-    if (buildingCount > 1) {
+    if (buildingCount > 1 || storyCount > 3) {
       return _sceneQueries.currentFullPrimaryRenderScene();
     }
     return _currentRenderSceneNow();
