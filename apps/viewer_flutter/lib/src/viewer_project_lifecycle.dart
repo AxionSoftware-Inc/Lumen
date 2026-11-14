@@ -460,6 +460,47 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
             _scene?.source.contains('full primary') ?? false;
         if (!alreadyFullPrimary) {
           try {
+            if (session is ViewerBimRuntimeCacheGateway &&
+                _viewportController.backend == RenderSceneViewportBackend.native) {
+              try {
+                final projectDir = await AppProjectStorage.projectDirectory();
+                final cacheDir = Directory(
+                  '${projectDir.path}${Platform.pathSeparator}runtime-cache',
+                );
+                if (!await cacheDir.exists()) {
+                  await cacheDir.create(recursive: true);
+                }
+                final cachePath =
+                    '${cacheDir.path}${Platform.pathSeparator}session_${session.hashCode}.bimcache';
+                final sourceKey = 'session:${session.hashCode}';
+
+                await (session as ViewerBimRuntimeCacheGateway)
+                    .compileBimRuntimeCache(
+                  sourceIfcPath: sourceKey,
+                  cachePath: cachePath,
+                );
+
+                final bridgeReady =
+                    await _viewportController.waitForNativeBridge();
+                if (bridgeReady && mounted) {
+                  final payload = await _viewportController.prepareNativeBimCache(
+                    sourceIfcPath: sourceKey,
+                    cachePath: cachePath,
+                  );
+                  if (payload != null && _scene != null && mounted) {
+                    await _viewportController.setActiveLevelId(_activeLevelId);
+                    await _viewportController.updateRenderScene(
+                      _sceneForViewport(_scene!),
+                      preserveNativeGeometry: true,
+                    );
+                    return;
+                  }
+                }
+              } catch (_) {
+                // Graceful fallback to standard full primary query below.
+              }
+            }
+
             final fullPrimary = await _sceneViews.refreshFullPrimary();
             if (!_canCommitStagedLoad(
                   session: session,

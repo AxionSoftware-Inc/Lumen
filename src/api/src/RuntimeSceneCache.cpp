@@ -688,9 +688,22 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
 } // namespace
 
 BimCacheSourceDTO source_signature(const std::string& source_ifc_path) {
+    if (source_ifc_path.empty()) {
+        return BimCacheSourceDTO{
+            .source_path = "",
+            .source_size_bytes = 0,
+            .source_modified_ticks = 0,
+            .source_fingerprint = 0,
+        };
+    }
     const fs::path source(source_ifc_path);
-    if (source.empty() || !fs::exists(source) || !fs::is_regular_file(source)) {
-        throw std::runtime_error("IFC source does not exist: " + source_ifc_path);
+    if (!fs::exists(source) || !fs::is_regular_file(source)) {
+        return BimCacheSourceDTO{
+            .source_path = source_ifc_path,
+            .source_size_bytes = 0,
+            .source_modified_ticks = 0,
+            .source_fingerprint = static_cast<std::uint64_t>(std::hash<std::string>{}(source_ifc_path)),
+        };
     }
     const auto modified = fs::last_write_time(source).time_since_epoch().count();
     return BimCacheSourceDTO{
