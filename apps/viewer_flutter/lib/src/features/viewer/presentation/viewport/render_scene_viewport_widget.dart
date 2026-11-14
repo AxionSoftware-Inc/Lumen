@@ -371,29 +371,14 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
   }
 
   Widget _buildViewport(BuildContext context) {
-    final useNativeAndroidView = _shouldUseNativeAndroidView;
     final scene = widget.controller.scene;
     if (scene == null) {
-      if (useNativeAndroidView) {
-        return Stack(
-          children: <Widget>[
-            Positioned.fill(
-              child: _AndroidRenderSceneView(controller: widget.controller),
-            ),
-            const Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          ],
-        );
-      }
       return const Center(
         child: Text('Load a RenderScene sample to preview the viewport.'),
       );
     }
+
+    final useNativeAndroidView = _shouldUseNativeAndroidView;
     final nativeClipOwnsInteraction = widget.controller.nativeOwnsClipGestures;
     return _FallbackRenderSceneView(
       controller: widget.controller,
