@@ -3915,7 +3915,7 @@ RenderSceneDTO build_render_scene(
             interactive_triangle_budget(owner, mesh, detail));
     };
 
-    auto append_object = [&](RenderSceneObjectDTO object) {
+    auto append_object = [&](RenderSceneObjectDTO object, const Element* source_element = nullptr) {
         if (visible_level_ids != nullptr && !visible_level_ids->contains(object.level_id.value)) {
             const auto host_level = object.metadata.find("host_render_level_id");
             if (host_level == object.metadata.end() ||
@@ -3926,7 +3926,8 @@ RenderSceneDTO build_render_scene(
         if (!render_scene_stage_includes_kind(stage, object.kind)) {
             return;
         }
-        if (const auto* source = document.find_ptr(object.element_id.value); source != nullptr) {
+        const auto* source = source_element != nullptr ? source_element : document.find_ptr(object.element_id.value);
+        if (source != nullptr) {
             for (const auto& [key, value] : source->metadata()) {
                 object.metadata[key] = value.value;
                 const auto property_key = "property." + key;
@@ -4182,7 +4183,7 @@ RenderSceneDTO build_render_scene(
                 }
             );
             wall_object.feature_edges = wall_feature_edges(*wall, base_elevation);
-            append_object(std::move(wall_object));
+            append_object(std::move(wall_object), &element);
             for (const auto& opening : wall->openings) {
                 // Structural voids cut the host wall geometry but the cutter
                 // (column/beam) is rendered once as its own authoritative
@@ -4240,7 +4241,7 @@ RenderSceneDTO build_render_scene(
                     }
                 );
                 opening_object.feature_edges = std::move(opening_edges);
-                append_object(std::move(opening_object));
+                append_object(std::move(opening_object), opening_element);
             }
             continue;
         }
@@ -4288,7 +4289,7 @@ RenderSceneDTO build_render_scene(
                         {"name", room_name},
                         {"room_number", std::to_string(element.id())},
                     }
-                ));
+                ), &element);
             }
             continue;
         }
@@ -4312,7 +4313,7 @@ RenderSceneDTO build_render_scene(
                     {"floor_type_name", assembly == nullptr ? "Generic Floor" : assembly->name},
                     {"footprint_points", polygon_points_string(slab->boundary_polygon)},
                 }
-            ));
+            ), &element);
             (void)elevation;
             continue;
         }
@@ -4340,7 +4341,7 @@ RenderSceneDTO build_render_scene(
                     {"overhang_meters", roof->overhang_meters.has_value() ? std::to_string(*roof->overhang_meters) : ""},
                     {"footprint_points", polygon_points_string(roof->boundary_polygon)},
                 }
-            ));
+            ), &element);
             continue;
         }
         if (const auto* column = element.column(); column != nullptr) {
@@ -4360,7 +4361,7 @@ RenderSceneDTO build_render_scene(
                     {"height_meters", std::to_string(column->height_meters)},
                     {"level_locked", "true"},
                 }
-            ));
+            ), &element);
             continue;
         }
         if (const auto* beam = element.beam(); beam != nullptr) {
@@ -4372,7 +4373,7 @@ RenderSceneDTO build_render_scene(
                 element.revision(),
                 mesh_for_render(beam->mesh, level_elevation(elevations, beam->level_id, 0.0), element),
                 material_category_name(ApiElementKind::Beam)
-            ));
+            ), &element);
             continue;
         }
         if (const auto* stair = element.stair(); stair != nullptr) {
@@ -4412,7 +4413,7 @@ RenderSceneDTO build_render_scene(
                 }
             );
             stair_object.feature_edges = stair_feature_edges(*stair, assembly, base_elevation);
-            append_object(std::move(stair_object));
+            append_object(std::move(stair_object), &element);
             continue;
         }
         if (const auto* proxy = element.proxy(); proxy != nullptr) {
@@ -4457,7 +4458,7 @@ RenderSceneDTO build_render_scene(
                     // targets even though the source has no Door/Window IDs.
                     {"ifc_entity", std::string(ifc_entity_type(element))},
                 }
-            ));
+            ), &element);
         }
     }
 

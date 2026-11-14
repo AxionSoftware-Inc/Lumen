@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace tbe::core {
@@ -402,6 +403,9 @@ private:
     std::string name_;
     UnitSettings unit_settings_{};
     std::vector<Element> elements_;
+    std::unordered_map<ElementId, std::size_t> element_index_map_{};
+    void rebuild_element_index() noexcept;
+    void index_element(ElementId id) noexcept;
     // Level elevations are unique within epsilon. Keep that invariant in an
     // ordered index so level authoring and large-model loading stay O(log n)
     // instead of scanning every element for each new level.

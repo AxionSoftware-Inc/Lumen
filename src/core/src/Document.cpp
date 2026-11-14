@@ -2476,6 +2476,7 @@ ElementId Document::create_level(std::string name, double elevation_meters, doub
         .elevation_meters = elevation_meters,
         .default_wall_height_meters = default_wall_height_meters,
     });
+    index_element(id);
     index_level(id, elevation_meters);
     invalidate_dependency_graph_cache();
     return id;
@@ -2532,6 +2533,7 @@ ElementId Document::create_wall(
         .thickness_meters = thickness_meters,
         .height_meters = height_meters,
     });
+    index_element(id);
     if (level_id != 0) {
         dirty_room_level_ids_.push_back(level_id);
     }
@@ -2607,6 +2609,7 @@ ElementId Document::create_curved_wall(
         .height_meters = height_meters,
         .arc = std::move(arc),
     });
+    index_element(id);
     if (level_id != 0) {
         dirty_room_level_ids_.push_back(level_id);
     }
@@ -3704,6 +3707,7 @@ ElementId Document::split_wall(ElementId wall_id, double offset_meters) {
         .top_offset_meters = wall->top_offset_meters,
         .height_mode = wall->height_mode,
     });
+    index_element(new_wall_id);
 
     for (const auto& opening : original_openings) {
         if (opening.offset_meters < offset_meters) {
@@ -3759,6 +3763,7 @@ ElementId Document::create_door(std::string name, ElementId host_wall_id, double
         .vertical_offset_meters = 0.0,
         .level_locked = true,
     });
+    index_element(id);
 
     add_opening_to_wall(host_wall_id, HostedOpening{
         .element_id = id,
@@ -3812,6 +3817,7 @@ ElementId Document::create_window(
         .vertical_offset_meters = 0.0,
         .level_locked = true,
     });
+    index_element(id);
 
     add_opening_to_wall(host_wall_id, HostedOpening{
         .element_id = id,
@@ -3879,6 +3885,7 @@ ElementId Document::create_slab(
     slab.envelope_geometry.assembly_revision = cache_assembly_revision(slab_assembly);
     slab.envelope_geometry.mesh = slab.mesh;
     elements_.emplace_back(id, ElementKind::Slab, "Slab", std::move(slab));
+    index_element(id);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -3954,6 +3961,7 @@ ElementId Document::create_roof(
         assembly_id == 0 ? nullptr : get_layered_assembly(assembly_id)
     );
     elements_.emplace_back(id, ElementKind::Roof, "Roof", std::move(roof_data));
+    index_element(id);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -3985,6 +3993,7 @@ ElementId Document::create_column(
         .mesh = extrude_column_mesh(position, width_meters, depth_meters, height_meters),
         .volume_cubic_meters = width_meters * depth_meters * height_meters,
     });
+    index_element(id);
     auto_join_structural_elements();
     invalidate_dependency_graph_cache();
     return id;
@@ -4027,6 +4036,7 @@ ElementId Document::create_beam(
         .end_cutback_meters = end_cutback_meters,
         .vertical_justification = vertical_justification,
     });
+    index_element(id);
     auto_join_structural_elements();
     invalidate_dependency_graph_cache();
     return id;
@@ -4187,6 +4197,7 @@ ElementId Document::create_stair_layout(
         assembly_id == 0 ? nullptr : get_layered_assembly(assembly_id)
     );
     elements_.emplace_back(id, ElementKind::Stair, "Stair", stair);
+    index_element(id);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -4300,6 +4311,7 @@ ElementId Document::create_proxy(
         .height_meters = height_meters,
         .mesh = std::move(mesh),
     });
+    index_element(id);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -4340,6 +4352,7 @@ ElementId Document::create_room(
         .baseboard_length_meters = perimeter,
         .interior_wall_finish_area_square_meters = perimeter * 3.0,
     });
+    index_element(id);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -5372,6 +5385,7 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
         return element.kind() == ElementKind::Room && (target_levels.empty() ||
             target_levels.find(element.room()->level_id) != target_levels.end());
     }), elements_.end());
+    rebuild_element_index();
 
     struct WallRef {
         ElementId id{};
@@ -5943,6 +5957,7 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
     // See pending_rooms above: only now is it safe to grow elements_.
     for (auto& [room_id, room] : pending_rooms) {
         elements_.emplace_back(room_id, ElementKind::Room, "Room", std::move(room));
+        index_element(room_id);
     }
 
     for (auto it = floor_systems_.begin(); it != floor_systems_.end();) {
@@ -7479,7 +7494,31 @@ std::optional<Element> Document::find(ElementId id) const {
     return *found;
 }
 
+void Document::rebuild_element_index() noexcept {
+    element_index_map_.clear();
+    element_index_map_.reserve(elements_.size());
+    for (std::size_t i = 0; i < elements_.size(); ++i) {
+        element_index_map_[elements_[i].id()] = i;
+    }
+}
+
+void Document::index_element(ElementId id) noexcept {
+    element_index_map_[id] = elements_.size() - 1;
+}
+
 const Element* Document::find_ptr(ElementId id) const noexcept {
+    if (id == 0) {
+        return nullptr;
+    }
+
+    const auto it = element_index_map_.find(id);
+    if (it != element_index_map_.end()) {
+        const auto index = it->second;
+        if (index < elements_.size() && elements_[index].id() == id) {
+            return &elements_[index];
+        }
+    }
+
     const auto found = std::find_if(elements_.begin(), elements_.end(), [id](const Element& element) {
         return element.id() == id;
     });
@@ -7492,15 +7531,7 @@ const Element* Document::find_ptr(ElementId id) const noexcept {
 }
 
 Element* Document::find_ptr(ElementId id) noexcept {
-    const auto found = std::find_if(elements_.begin(), elements_.end(), [id](const Element& element) {
-        return element.id() == id;
-    });
-
-    if (found == elements_.end()) {
-        return nullptr;
-    }
-
-    return &(*found);
+    return const_cast<Element*>(std::as_const(*this).find_ptr(id));
 }
 
 void Document::restore_element(Element element) {
@@ -7531,6 +7562,7 @@ void Document::restore_element(Element element) {
     const auto level_elevation = element.level() == nullptr ? 0.0 : element.level()->elevation_meters;
     const auto is_level = element.level() != nullptr;
     elements_.push_back(std::move(element));
+    index_element(level_id);
     if (is_level) {
         index_level(level_id, level_elevation);
     }
@@ -7546,6 +7578,7 @@ void Document::remove_element(ElementId id) {
     elements_.erase(std::remove_if(elements_.begin(), elements_.end(), [id](const Element& element) {
         return element.id() == id;
     }), elements_.end());
+    rebuild_element_index();
     invalidate_dependency_graph_cache();
 }
 
@@ -7969,6 +8002,7 @@ void Document::replace_state(std::string name, std::vector<Element> elements, El
 
     name_ = std::move(name);
     elements_ = std::move(elements);
+    rebuild_element_index();
     level_ids_by_elevation_ = std::move(rebuilt_level_index);
     next_id_ = next_id;
     invalidate_dependency_graph_cache();
