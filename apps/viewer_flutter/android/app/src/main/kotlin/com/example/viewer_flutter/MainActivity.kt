@@ -60,6 +60,7 @@ class MainActivity : FlutterActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     NativeRendererBenchmarkHarness.handleIntent(this, intent)
+    val ifcPath = intent.getStringExtra("ifc_path")
     val template = intent.getStringExtra("initial_template")
     val createBlank = intent.getBooleanExtra("create_blank", false)
     val selectKind = intent.getStringExtra("select_kind")
@@ -69,6 +70,7 @@ class MainActivity : FlutterActivity() {
       MethodChannel(messenger, "tbe/app_launch").invokeMethod(
         "onNewIntentArgs",
         mapOf(
+          "ifc_path" to ifcPath,
           "template" to template,
           "create_blank" to createBlank,
           "select_kind" to selectKind,
@@ -106,6 +108,7 @@ class MainActivity : FlutterActivity() {
       .setMethodCallHandler { call, result ->
         when (call.method) {
           "getLaunchArgs" -> {
+            val ifcPath = intent?.getStringExtra("ifc_path")
             val template = intent?.getStringExtra("initial_template")
             val createBlank = intent?.getBooleanExtra("create_blank", false) ?: false
             val selectKind = intent?.getStringExtra("select_kind")
@@ -113,6 +116,7 @@ class MainActivity : FlutterActivity() {
             val openRender = intent?.getBooleanExtra("open_render", false) ?: false
             result.success(
               mapOf(
+                "ifc_path" to ifcPath,
                 "template" to template,
                 "create_blank" to createBlank,
                 "select_kind" to selectKind,

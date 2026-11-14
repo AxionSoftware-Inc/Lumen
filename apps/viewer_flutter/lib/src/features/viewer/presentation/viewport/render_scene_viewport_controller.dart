@@ -627,7 +627,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     // Native fit uses renderable bounds and is only a surface-level fallback.
     // Re-apply Flutter's plan camera after it so a floor plan cannot open with
     // the native 3D framing and require a gesture to recover.
-    _scheduleNativeCameraSync();
+    if (_projectionMode != RenderSceneProjectionMode.isometric) {
+      _scheduleNativeCameraSync();
+    }
   }
 
   @override

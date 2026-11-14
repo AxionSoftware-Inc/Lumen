@@ -347,7 +347,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
-      final result = await _sceneViews.refreshPrimary();
+      final openFullScene = _initialViewRequiresFullScene;
+      final result = openFullScene
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : await _sceneViews.refreshPrimary();
       await _applyLoadResult(
         result,
         sourceLabel: projectName,
@@ -356,13 +359,13 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: result.scene,
       );
-      if (_stagedProjectLoading) {
+      if (_stagedProjectLoading && !openFullScene) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: generation,
           sourceLabel: projectName,
         );
-      } else {
+      } else if (!openFullScene) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: generation,
@@ -657,27 +660,32 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
-      var initialRenderScene = launch.renderScene;
+      final openFullScene = _initialViewRequiresFullScene;
+      var initialRenderScene = openFullScene
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
-        initialRenderScene = await _sceneViews.refreshPrimary();
+        initialRenderScene = openFullScene
+            ? await _sceneViews.setFullSceneRenderScope(true)
+            : await _sceneViews.refreshPrimary();
       }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = false;
+      _interiorDetailsLoaded = openFullScene;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         initialRenderScene,
         sourceLabel: '$label template',
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading) {
+      if (_stagedProjectLoading && !openFullScene) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: _sceneLoadGeneration,
           sourceLabel: '$label template',
         );
-      } else {
+      } else if (!openFullScene) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,
@@ -701,27 +709,32 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
-      var initialRenderScene = launch.renderScene;
+      final openFullScene = _initialViewRequiresFullScene;
+      var initialRenderScene = openFullScene
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
-        initialRenderScene = await _sceneViews.refreshPrimary();
+        initialRenderScene = openFullScene
+            ? await _sceneViews.setFullSceneRenderScope(true)
+            : await _sceneViews.refreshPrimary();
       }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = false;
+      _interiorDetailsLoaded = openFullScene;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         initialRenderScene,
         sourceLabel: 'Layered house',
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading) {
+      if (_stagedProjectLoading && !openFullScene) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: _sceneLoadGeneration,
           sourceLabel: 'Layered house',
         );
-      } else {
+      } else if (!openFullScene) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,

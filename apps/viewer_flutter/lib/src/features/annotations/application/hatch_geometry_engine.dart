@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'dart:ui';
 
 import '../domain/hatch_pattern.dart';
 

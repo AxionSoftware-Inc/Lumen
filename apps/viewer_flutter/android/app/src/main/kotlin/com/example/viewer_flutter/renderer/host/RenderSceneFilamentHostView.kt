@@ -1029,7 +1029,7 @@ internal class RenderSceneFilamentHostView(
       // also applies to ordinary JSON scenes after a full 3D view is ready.
       if (targetProjectionMode != null && targetProjectionMode != projectionMode) {
         projectionMode = targetProjectionMode
-        nativeOrbitCameraActive = false
+        nativeOrbitCameraActive = (projectionMode == "isometric")
         filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
       }
       currentScene = currentScene ?: nativeBimCache?.let(::nativeCacheSceneState)
@@ -1070,7 +1070,7 @@ internal class RenderSceneFilamentHostView(
       targetProjectionMode != null && targetProjectionMode != projectionMode
     if (projectionChanged) {
       projectionMode = targetProjectionMode!!
-      nativeOrbitCameraActive = false
+      nativeOrbitCameraActive = (projectionMode == "isometric")
       filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
       if (projectionMode != "isometric" && gridBatch != null) {
         destroyGridBatch(engine, scene)
@@ -1252,8 +1252,13 @@ internal class RenderSceneFilamentHostView(
     selectionOverlay.setDisplayStyle(displayStyle)
     syncVisibility()
     refreshTintState()
-    configureCameraProjection()
-    updateOrbitCamera()
+    if (projectionMode == "isometric") {
+      fitCamera()
+    } else {
+      refreshNativeCacheVisibility()
+      configureCameraProjection()
+      updateOrbitCamera()
+    }
     requestRender()
     invalidate()
   }
@@ -1396,7 +1401,32 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun nativeCacheBounds(cache: NativeBimCacheBridge.NativeBimCache): SceneBounds {
-    val bounds = cache.chunks.map { chunk -> transformBounds(chunk.sourceBounds) }
+    val nonZeroChunks = cache.chunks.filter { chunk ->
+      val b = chunk.sourceBounds
+      b.max.x > b.min.x || b.max.y > b.min.y || b.max.z > b.min.z
+    }
+    if (nonZeroChunks.isEmpty()) {
+      return SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
+    }
+
+    // For models with geographic/UTM coordinates, an IFC site origin marker
+    // or coordinate datum can sit at (0, 0) while the entire building is hundreds of
+    // kilometers away (e.g. UTM 417585, 78704). Unioning that isolated point creates
+    // a 400 km bounding box that breaks camera fitting and streaming relevance.
+    val centersX = nonZeroChunks.map { (it.sourceBounds.min.x + it.sourceBounds.max.x) * 0.5 }.sorted()
+    val centersY = nonZeroChunks.map { (it.sourceBounds.min.y + it.sourceBounds.max.y) * 0.5 }.sorted()
+    val medianX = centersX[centersX.size / 2]
+    val medianY = centersY[centersY.size / 2]
+
+    val inlierChunks = nonZeroChunks.filter { chunk ->
+      val cx = (chunk.sourceBounds.min.x + chunk.sourceBounds.max.x) * 0.5
+      val cy = (chunk.sourceBounds.min.y + chunk.sourceBounds.max.y) * 0.5
+      val dx = cx - medianX
+      val dy = cy - medianY
+      (dx * dx + dy * dy) <= 5000.0 * 5000.0
+    }.ifEmpty { nonZeroChunks }
+
+    val bounds = inlierChunks.map { chunk -> transformBounds(chunk.sourceBounds) }
     return bounds.reduceOrNull(::unionBounds)
       ?: SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
   }
@@ -1576,7 +1606,7 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun applyFittedCameraParameters(bounds: SceneBounds) {
-    nativeOrbitCameraActive = false
+    nativeOrbitCameraActive = (projectionMode == "isometric")
     val width = max(bounds.max.x - bounds.min.x, 0.001)
     // Filament uses Y as vertical.  Section scenes are intentionally very
     // shallow in Z, so treating Z as elevation here fitted a 9-storey cut to
@@ -1614,11 +1644,19 @@ internal class RenderSceneFilamentHostView(
     // An explicit fit is a new camera authority boundary. The next Flutter
     // sync may safely apply its freshly reset fit snapshot.
     val metrics = sceneMetrics
-    // sceneMetrics already comes from Filament-space renderable bounds.
-    // Transforming it again moves the fitted camera away from the mesh.
-    applyFittedCameraParameters(metrics.bounds)
+    val cacheBounds = nativeCacheFullBounds
+    val boundsToFit = if (nativeBimCache != null && cacheBounds != null &&
+      cacheBounds.max.x > cacheBounds.min.x) {
+      cacheBounds
+    } else {
+      metrics.bounds
+    }
+    applyFittedCameraParameters(boundsToFit)
     configureCameraProjection()
     updateOrbitCamera()
+    if (nativeBimCache != null) {
+      refreshNativeCacheVisibility()
+    }
     interactiveUntilMs = SystemClock.uptimeMillis() + 500L
     syncVisualOverlay()
     requestRender(500L)
@@ -1641,8 +1679,9 @@ internal class RenderSceneFilamentHostView(
             !objectData.metadata["family_asset_id"].isNullOrBlank()
         } == true &&
         nativeBimCache == null
+    val previousMode = projectionMode
     projectionMode = mode
-    nativeOrbitCameraActive = false
+    nativeOrbitCameraActive = (mode == "isometric")
     filamentView?.setShadowingEnabled(realShadowVisible(mode))
     if (mode == "isometric" && shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady) {
       createGroundReceiver(engine ?: return, scene ?: return, currentScene!!)
@@ -1684,9 +1723,13 @@ internal class RenderSceneFilamentHostView(
       // manifest or sending a compatibility mesh through Flutter.
       refreshNativeCacheVisibility()
     }
-    resetCameraOrientationForProjection()
-    configureCameraProjection()
-    updateOrbitCamera()
+    if (mode == "isometric" && previousMode != "isometric" && nativeBimCache != null) {
+      fitCamera()
+    } else {
+      resetCameraOrientationForProjection()
+      configureCameraProjection()
+      updateOrbitCamera()
+    }
     syncVisualOverlay()
     requestRender(250L)
     updateStatus()
@@ -1730,9 +1773,13 @@ internal class RenderSceneFilamentHostView(
         }
       }
     } else if (orbitCenterPayload != null &&
-      !(projectionMode == "isometric" && nativeOrbitCameraActive && !forceOrbitCamera)
+      !(projectionMode == "isometric" && (nativeOrbitCameraActive || nativeBimCache != null) && !forceOrbitCamera)
     ) {
-      orbitCenter = toFilamentPoint(orbitCenterPayload)
+      if (nativeBimCache != null && orbitCenterPayload.x == 0.0 && orbitCenterPayload.y == 0.0 && orbitCenterPayload.z == 0.0) {
+        // Retain native BIM cache center; Flutter has no geometry bounds
+      } else {
+        orbitCenter = toFilamentPoint(orbitCenterPayload)
+      }
     }
     // Flutter and Filament now use the same orbit yaw convention.  Do not
     // mirror it here: doing so made a horizontal drag rotate the model in the
@@ -1749,7 +1796,9 @@ internal class RenderSceneFilamentHostView(
     if (distance != null && !isPlanarProjection() &&
       (!nativeOrbitCameraActive || forceOrbitCamera)
     ) {
-      orbitDistance = (distance / (zoom ?: 1.0)).coerceIn(minimumOrbitDistance(), 250.0)
+      if (nativeBimCache == null || distance > 25.0) {
+        orbitDistance = (distance / (zoom ?: 1.0)).coerceIn(minimumOrbitDistance(), 2500.0)
+      }
     }
     configureCameraProjection()
     updateOrbitCamera()

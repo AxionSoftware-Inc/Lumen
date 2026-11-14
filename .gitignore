@@ -12,3 +12,4 @@ cmake-build-*/
 **/xcshareddata/
 
 apps/viewer_flutter/tmp/
+sample_imports/large_ifc/

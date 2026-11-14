@@ -164,6 +164,7 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   StartScreenRecoveryCandidate? _recoveryEntry;
   String? _initialSelectKind;
   bool _initialOpenMaterials = false;
+  String? _initialIfcPath;
 
   @override
   void initState() {
@@ -182,9 +183,17 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       if (args != null && mounted) {
         final templateName = args['template'] as String?;
         final createBlank = args['create_blank'] as bool? ?? false;
+        final ifcPath = args['ifc_path'] as String?;
         _initialSelectKind = args['select_kind'] as String?;
         _initialOpenMaterials = args['open_materials'] as bool? ?? false;
-        if (templateName != null && templateName.isNotEmpty) {
+        if (ifcPath != null && ifcPath.isNotEmpty) {
+          _initialIfcPath = ifcPath;
+          _launch.openProject(
+            json: '{}',
+            projectName: ifcPath.split('/').last,
+            projectPath: ifcPath,
+          );
+        } else if (templateName != null && templateName.isNotEmpty) {
           final tmpl = ProjectTemplate.values
               .where((t) => t.name == templateName)
               .firstOrNull;
@@ -512,8 +521,9 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         source: const AssetRenderSceneSource(),
         preferEngineBackedBundledSample: true,
         initialTemplate: template,
+        initialIfcPath: _initialIfcPath,
         initialBlankProject: launch.createBlank,
-        initialProjectJson: json,
+        initialProjectJson: _initialIfcPath != null ? null : json,
         initialProjectName: launch.projectName,
         initialProjectPath: launch.projectPath,
         initialSelectKind: _initialSelectKind,

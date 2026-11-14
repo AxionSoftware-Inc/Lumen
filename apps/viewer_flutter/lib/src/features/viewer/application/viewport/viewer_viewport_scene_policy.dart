@@ -100,7 +100,12 @@ final class ViewerViewportScenePolicy {
     if (preferred != null && scene.levelById(preferred) != null) {
       return preferred;
     }
-    return levels.first.levelId;
+    // Prefer the lowest above-grade level (elevation ≥ 0) so that basement
+    // or pit storeys do not become the default view when a multi-storey IFC
+    // is first opened.  Fall back to levels.first only when every level is
+    // below grade (all-underground structures).
+    final aboveGrade = levels.where((l) => l.elevationMeters >= -0.01);
+    return (aboveGrade.isNotEmpty ? aboveGrade.first : levels.first).levelId;
   }
 
   RenderSceneLevel? activeLevel(RenderScene? scene) {
