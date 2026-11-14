@@ -39,6 +39,7 @@ class MainActivity : FlutterActivity() {
     // block Flutter's first frame on System.loadLibrary: the start screen
     // must remain usable while the engine is being prepared in the background.
     startNativeEngineLoad()
+    RenderSceneFilamentHostView.prewarm()
     NativeRendererBenchmarkHarness.handleIntent(this, intent)
   }
 

@@ -644,11 +644,16 @@ internal class RenderScenePlatformView(
         summary = NativeBimCacheBridge.describeManifest(cachePath, sourceIfcPath)
       }
       val readySummary = summary
+      val loaded = if (readySummary != null) NativeBimCacheBridge.open(cachePath, sourceIfcPath) else null
       val posted = view.post {
         val pendingResult = synchronized(cachePreparationLock) {
           pendingCachePreparation.also { pendingCachePreparation = null }
-        } ?: return@post
-        if (readySummary == null) {
+        } ?: run {
+          loaded?.close()
+          return@post
+        }
+        if (readySummary == null || loaded == null) {
+          loaded?.close()
           pendingResult.error(
             "native_cache_unavailable",
             NativeBimCacheBridge.lastError().ifBlank { "Could not prepare native BIM cache." },
@@ -656,9 +661,8 @@ internal class RenderScenePlatformView(
           )
           return@post
         }
-        // The host performs its own validated open to retain direct buffers
-        // for the renderer; [readySummary] contains metadata only.
-        view.loadNativeBimCache(cachePath, sourceIfcPath)
+        // Direct buffers from the background open are installed immediately.
+        view.loadNativeBimCache(loaded, sourceIfcPath)
         pendingResult.success(
           linkedMapOf<String, Any?>(
             "scene" to readySummary,
@@ -669,6 +673,7 @@ internal class RenderScenePlatformView(
         )
       }
       if (!posted) {
+        loaded?.close()
         val pendingResult = synchronized(cachePreparationLock) {
           pendingCachePreparation.also { pendingCachePreparation = null }
         }

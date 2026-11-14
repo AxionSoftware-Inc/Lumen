@@ -347,14 +347,16 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
+      final nativeCacheReady = await _tryFastNativeBimCacheLaunch(launch.session);
       final result = await _sceneViews.refreshPrimary();
+      _stagedProjectLoading = !nativeCacheReady && LargeProjectLoadPolicy.shouldStage(
+        scene: result.scene,
+      );
       await _applyLoadResult(
         result,
         sourceLabel: projectName,
         resetProjectChanges: true,
-      );
-      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
-        scene: result.scene,
+        nativeGeometryAlreadyLoaded: nativeCacheReady,
       );
       if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
@@ -362,7 +364,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           generation: generation,
           sourceLabel: projectName,
         );
-      } else {
+      } else if (!nativeCacheReady) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: generation,
@@ -431,6 +433,40 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         });
       }
     }());
+  }
+
+  Future<bool> _tryFastNativeBimCacheLaunch(ViewerEngineSession session) async {
+    if (session is! ViewerBimRuntimeCacheGateway ||
+        _viewportController.backend != RenderSceneViewportBackend.native) {
+      return false;
+    }
+    try {
+      final projectDir = await AppProjectStorage.projectDirectory();
+      final cacheDir = Directory(
+        '${projectDir.path}${Platform.pathSeparator}runtime-cache',
+      );
+      if (!await cacheDir.exists()) {
+        await cacheDir.create(recursive: true);
+      }
+      final cachePath =
+          '${cacheDir.path}${Platform.pathSeparator}session_${session.hashCode}.bimcache';
+      final sourceKey = 'session:${session.hashCode}';
+
+      await (session as ViewerBimRuntimeCacheGateway).compileBimRuntimeCache(
+        sourceIfcPath: sourceKey,
+        cachePath: cachePath,
+      );
+
+      final bridgeReady = await _viewportController.waitForNativeBridge();
+      if (bridgeReady && mounted) {
+        final payload = await _viewportController.prepareNativeBimCache(
+          sourceIfcPath: sourceKey,
+          cachePath: cachePath,
+        );
+        return payload != null && mounted;
+      }
+    } catch (_) {}
+    return false;
   }
 
   void _scheduleStagedProjectLoading({
@@ -724,11 +760,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
+      final nativeCacheReady = await _tryFastNativeBimCacheLaunch(launch.session);
       var initialRenderScene = launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
         initialRenderScene = await _sceneViews.refreshPrimary();
       }
-      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+      _stagedProjectLoading = !nativeCacheReady && LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
       _interiorDetailsLoaded = false;
@@ -737,6 +774,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         initialRenderScene,
         sourceLabel: '$label template',
         resetProjectChanges: true,
+        nativeGeometryAlreadyLoaded: nativeCacheReady,
       );
       if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
@@ -744,7 +782,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           generation: _sceneLoadGeneration,
           sourceLabel: '$label template',
         );
-      } else {
+      } else if (!nativeCacheReady) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,
@@ -768,11 +806,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
+      final nativeCacheReady = await _tryFastNativeBimCacheLaunch(launch.session);
       var initialRenderScene = launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
         initialRenderScene = await _sceneViews.refreshPrimary();
       }
-      _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
+      _stagedProjectLoading = !nativeCacheReady && LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
       _interiorDetailsLoaded = false;
@@ -781,6 +820,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         initialRenderScene,
         sourceLabel: 'Layered house',
         resetProjectChanges: true,
+        nativeGeometryAlreadyLoaded: nativeCacheReady,
       );
       if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
@@ -788,7 +828,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
           generation: _sceneLoadGeneration,
           sourceLabel: 'Layered house',
         );
-      } else {
+      } else if (!nativeCacheReady) {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,

@@ -141,6 +141,73 @@ private data class CompiledMaterialKey(
 private val compiledMaterialPackages =
   java.util.concurrent.ConcurrentHashMap<CompiledMaterialKey, ByteBuffer>()
 
+private fun compileMaterialPackage(
+  engine: Engine,
+  name: String,
+  source: String,
+  transparent: Boolean = false,
+  lit: Boolean = false,
+  grid: Boolean = false,
+  depthCulling: Boolean = true,
+  depthWrite: Boolean = true,
+): ByteBuffer? {
+  val cacheKey = CompiledMaterialKey(
+    source = source,
+    transparent = transparent,
+    lit = lit,
+    grid = grid,
+    depthCulling = depthCulling,
+    depthWrite = depthWrite,
+  )
+  compiledMaterialPackages[cacheKey]?.let { buffer ->
+    return synchronized(buffer) {
+      buffer.duplicate().apply { rewind() }
+    }
+  }
+  val builder = MaterialBuilder()
+    .name(name)
+    .shading(if (lit) MaterialBuilder.Shading.LIT else MaterialBuilder.Shading.UNLIT)
+    .culling(MaterialBuilder.CullingMode.NONE)
+    .doubleSided(true)
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "baseColor")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "displayShade")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "surfaceKind")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "floorKind")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "sectionBoxEnabled")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMin")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMax")
+    .targetApi(MaterialBuilder.TargetApi.OPENGL)
+    .platform(MaterialBuilder.Platform.MOBILE)
+    .optimization(MaterialBuilder.Optimization.NONE)
+  if (grid) {
+    builder
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "gridCenter")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridRadius")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridFadeStart")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMinorStep")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMajorStep")
+  }
+  builder.material(source)
+  builder.depthCulling(depthCulling).depthWrite(depthWrite)
+  if (transparent) {
+    builder
+      .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
+      .transparencyMode(MaterialBuilder.TransparencyMode.TWO_PASSES_TWO_SIDES)
+      .depthWrite(false)
+  }
+  val packageData: MaterialPackage = builder.build(engine)
+  if (!packageData.isValid) return null
+  val packageBuffer = packageData.buffer.duplicate().apply { rewind() }
+  val directCopy = ByteBuffer.allocateDirect(packageBuffer.remaining())
+    .order(ByteOrder.nativeOrder())
+    .apply {
+      put(packageBuffer)
+      flip()
+    }
+  compiledMaterialPackages[cacheKey] = directCopy
+  return directCopy
+}
+
 private data class CachedVisualObject(
   val revision: Int,
   val isSection: Boolean,
@@ -477,6 +544,41 @@ internal class RenderSceneFilamentHostView(
       Filament.init()
       MaterialBuilder.init()
       Utils.init()
+    }
+
+    @Volatile
+    private var prewarmStarted = false
+
+    fun prewarm() {
+      if (prewarmStarted) return
+      prewarmStarted = true
+      Thread({
+        try {
+          Filament.init()
+          MaterialBuilder.init()
+          Utils.init()
+          val engine = Engine.create(Engine.Backend.OPENGL)
+          try {
+            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWallGlass", WALL_SURFACE_MAT, transparent = true, lit = false)
+            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneEdges", FLAT_COLOR_MAT, lit = false, depthWrite = false)
+            compileMaterialPackage(engine, "RenderScenePlanEdges", FLAT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
+            compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true)
+            compileMaterialPackage(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneBakedShadow", FLAT_COLOR_MAT, transparent = true, lit = false)
+            Log.i(TAG, "Filament prewarm complete: precompiled ${compiledMaterialPackages.size} material packages in background.")
+          } finally {
+            engine.destroy()
+          }
+        } catch (t: Throwable) {
+          Log.w(TAG, "Filament prewarm non-fatal: ${t.message}")
+        }
+      }, "filament-prewarm").start()
     }
   }
 
@@ -2820,69 +2922,36 @@ internal class RenderSceneFilamentHostView(
     depthCulling: Boolean = true,
     depthWrite: Boolean = true,
   ): Material? {
-      val cacheKey = CompiledMaterialKey(
-        source = source,
-        transparent = transparent,
-        lit = lit,
-        grid = grid,
-        depthCulling = depthCulling,
-        depthWrite = depthWrite,
-      )
-      val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
-        synchronized(buffer) {
-          buffer.duplicate().apply { rewind() }
-        }
+    val cacheKey = CompiledMaterialKey(
+      source = source,
+      transparent = transparent,
+      lit = lit,
+      grid = grid,
+      depthCulling = depthCulling,
+      depthWrite = depthWrite,
+    )
+    val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
+      synchronized(buffer) {
+        buffer.duplicate().apply { rewind() }
       }
-      if (cachedBuffer != null) {
-        return Material.Builder()
-          .payload(cachedBuffer, cachedBuffer.remaining())
-          .build(engine)
+    } ?: compileMaterialPackage(
+      engine = engine,
+      name = name,
+      source = source,
+      transparent = transparent,
+      lit = lit,
+      grid = grid,
+      depthCulling = depthCulling,
+      depthWrite = depthWrite,
+    )?.let { buffer ->
+      synchronized(buffer) {
+        buffer.duplicate().apply { rewind() }
       }
-      val builder = MaterialBuilder()
-        .name(name)
-        .shading(if (lit) MaterialBuilder.Shading.LIT else MaterialBuilder.Shading.UNLIT)
-        .culling(MaterialBuilder.CullingMode.NONE)
-        .doubleSided(true)
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "baseColor")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "displayShade")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "surfaceKind")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "floorKind")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "sectionBoxEnabled")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMin")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMax")
-        .targetApi(MaterialBuilder.TargetApi.OPENGL)
-        .platform(MaterialBuilder.Platform.MOBILE)
-        .optimization(MaterialBuilder.Optimization.NONE)
-      if (grid) {
-        builder
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "gridCenter")
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridRadius")
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridFadeStart")
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMinorStep")
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMajorStep")
-      }
-      builder.material(source)
-      builder.depthCulling(depthCulling).depthWrite(depthWrite)
-      if (transparent) {
-        builder
-          .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
-          .transparencyMode(MaterialBuilder.TransparencyMode.TWO_PASSES_TWO_SIDES)
-          .depthWrite(false)
-      }
-      val packageData: MaterialPackage = builder.build(engine)
-      if (!packageData.isValid) return null
-      val packageBuffer = packageData.buffer.duplicate().apply { rewind() }
-      val directCopy = ByteBuffer.allocateDirect(packageBuffer.remaining())
-        .order(ByteOrder.nativeOrder())
-        .apply {
-          put(packageBuffer)
-          flip()
-        }
-      compiledMaterialPackages[cacheKey] = directCopy
-      val buildPayload = directCopy.duplicate().apply { rewind() }
-      return Material.Builder()
-        .payload(buildPayload, buildPayload.remaining())
-        .build(engine)
+    } ?: return null
+
+    return Material.Builder()
+      .payload(cachedBuffer, cachedBuffer.remaining())
+      .build(engine)
   }
 
   private fun rebuildNativeBimCacheScene(
