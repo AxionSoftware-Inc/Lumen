@@ -72,7 +72,7 @@ private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 8
 private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 4
 private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
 private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
-private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 60_000
+private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 15_000
 // Edge geometry is regenerated only after a meaningful camera-scale change;
 // rebuilding on every pinch sample would trade shimmer for upload churn.
 private const val EDGE_WIDTH_REBUILD_RATIO = 1.35
@@ -4131,10 +4131,8 @@ internal class RenderSceneFilamentHostView(
    * separate, already-transformed edge mesh.
    */
   private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? {
-    // A window is rendered as a single opaque panel. Its separate contour
-    // pass only adds coplanar edges over that panel and can reintroduce the
-    // tablet flicker we are deliberately removing from the window material.
-    if (normalizeKind(chunk.kind) == "window") return null
+    val kind = normalizeKind(chunk.kind)
+    if (kind == "window" || kind == "ceiling" || kind == "beam") return null
     if (nativeCacheEdgeBudgetRemaining <= 0) return null
     val vertexCount = chunk.positions.capacity() / 12
     val indexCount = chunk.indices.capacity()
