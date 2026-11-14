@@ -4398,11 +4398,20 @@ internal class RenderSceneFilamentHostView(
     return generated
   }
 
+  private fun currentTileSizeMeters(): Double {
+    val count = currentScene?.objectCount ?: 0
+    return when {
+      count >= 1500 -> 96.0
+      count >= 500 -> 64.0
+      else -> 24.0
+    }
+  }
+
   private fun edgeBatchKey(
     objectData: SceneObject,
     bounds: SceneBounds,
   ): EdgeBatchKey {
-    val tileSizeMeters = 24.0
+    val tileSizeMeters = currentTileSizeMeters()
     val centerX = (bounds.min.x + bounds.max.x) * 0.5
     val centerZ = (bounds.min.z + bounds.max.z) * 0.5
     return EdgeBatchKey(
@@ -4417,7 +4426,7 @@ internal class RenderSceneFilamentHostView(
 
   private fun faceBatchKey(objectData: SceneObject, bounds: SceneBounds): FaceBatchKey {
     val kind = normalizeKind(objectData.kind)
-    val tileSizeMeters = 24.0
+    val tileSizeMeters = currentTileSizeMeters()
     val centerX = (bounds.min.x + bounds.max.x) * 0.5
     val centerZ = (bounds.min.z + bounds.max.z) * 0.5
     val materialVariant = faceMaterialVariant(objectData)

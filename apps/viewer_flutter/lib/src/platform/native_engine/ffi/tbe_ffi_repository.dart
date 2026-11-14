@@ -181,7 +181,7 @@ class ViewerRepository
     _currentPackagePath = null;
     await _buildSnapshot(handle, _projectName!);
     if (buildingCount > 1 || storyCount > 3) {
-      return _sceneQueries.currentFullPrimaryRenderScene();
+      return _sceneQueries.currentPrimaryRenderScene();
     }
     return _currentRenderSceneNow();
   }
@@ -216,7 +216,7 @@ class ViewerRepository
     _currentPackagePath = null;
     await _buildSnapshot(handle, _projectName!);
     if (templateKind == 2 || templateKind == 4) {
-      return _sceneQueries.currentFullPrimaryRenderScene();
+      return _sceneQueries.currentPrimaryRenderScene();
     }
     return _currentRenderSceneNow();
   }
