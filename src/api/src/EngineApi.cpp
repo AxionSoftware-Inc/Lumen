@@ -1747,10 +1747,12 @@ Project make_showcase_template(int template_kind) {
     document.auto_join_structural_elements();
     // Room-derived systems exercise the same authoring path users will use
     // after opening a template, while manual slabs remain visible as the
-    // structural floor plates.
+    // structural floor plates. Multi-building templates already have floor plates.
     (void)document.detect_rooms();
-    (void)document.generate_floor_systems_for_all_rooms(interior_floor_assembly);
-    (void)document.generate_ceiling_systems_for_all_rooms(ceiling_assembly, 2.85);
+    if (!is_campus && !is_town) {
+        (void)document.generate_floor_systems_for_all_rooms(interior_floor_assembly);
+        (void)document.generate_ceiling_systems_for_all_rooms(ceiling_assembly, 2.85);
+    }
     document.clear_dirty_room_requests();
     document.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
     return project;

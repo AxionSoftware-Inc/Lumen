@@ -44,7 +44,7 @@ final class TbeSceneQueryRepository {
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:full 3D snapshot · ${timer.elapsedMilliseconds} ms · '
             '${json.length ~/ 1024} KiB';
-    return parseRenderSceneJson(json, source: source);
+    return parseRenderSceneJsonAsync(json, source: source);
   }
 
   Future<RenderSceneLoadResult> currentPrimaryRenderScene() async {
@@ -70,7 +70,7 @@ final class TbeSceneQueryRepository {
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:primary full fallback · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
-    return parseRenderSceneJson(json, source: source);
+    return parseRenderSceneJsonAsync(json, source: source);
   }
 
   Future<RenderSceneLoadResult> currentFullPrimaryRenderScene() async {
@@ -80,7 +80,7 @@ final class TbeSceneQueryRepository {
     timer.stop();
     final source = 'engine:full primary all-levels · '
         '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
-    return parseRenderSceneJson(json, source: source);
+    return parseRenderSceneJsonAsync(json, source: source);
   }
 
   Future<RenderSceneLoadResult> currentOpeningsRenderScene() async {
@@ -106,7 +106,7 @@ final class TbeSceneQueryRepository {
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
         : 'engine:openings full fallback · '
             '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
-    return parseRenderSceneJson(json, source: source);
+    return parseRenderSceneJsonAsync(json, source: source);
   }
 
   Future<RenderSceneLoadResult> sectionScene(
@@ -114,7 +114,7 @@ final class TbeSceneQueryRepository {
     RenderScenePoint end,
   ) async {
     final json = _api.getSectionSceneJson(_requireHandle(), start, end);
-    return parseRenderSceneJson(json, source: 'engine:section');
+    return parseRenderSceneJsonAsync(json, source: 'engine:section');
   }
 
   List<HitCandidateView> hitTest(

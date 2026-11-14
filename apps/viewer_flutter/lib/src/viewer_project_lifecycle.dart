@@ -456,24 +456,28 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       // scene in the background so all storeys and details appear without
       // blocking the initial fast frame.
       if (_projectionMode != RenderSceneProjectionMode.topDown) {
-        try {
-          final fullPrimary = await _sceneViews.refreshFullPrimary();
-          if (!_canCommitStagedLoad(
-                session: session,
-                generation: generation,
+        final alreadyFullPrimary =
+            _scene?.source.contains('full primary') ?? false;
+        if (!alreadyFullPrimary) {
+          try {
+            final fullPrimary = await _sceneViews.refreshFullPrimary();
+            if (!_canCommitStagedLoad(
+                  session: session,
+                  generation: generation,
+                  expectedSceneDataRevision: expectedSceneDataRevision,
+                )) {
+              return;
+            }
+            await _sceneCommitQueue.run(
+              () => _applyLoadResult(
+                fullPrimary,
+                sourceLabel: '$sourceLabel · structural envelope',
+                preserveViewport: true,
                 expectedSceneDataRevision: expectedSceneDataRevision,
-              )) {
-            return;
-          }
-          await _sceneCommitQueue.run(
-            () => _applyLoadResult(
-              fullPrimary,
-              sourceLabel: '$sourceLabel · structural envelope',
-              preserveViewport: true,
-              expectedSceneDataRevision: expectedSceneDataRevision,
-            ),
-          );
-        } catch (_) {}
+              ),
+            );
+          } catch (_) {}
+        }
 
         if (!_canCommitStagedLoad(
           session: session,

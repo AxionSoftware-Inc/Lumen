@@ -4736,29 +4736,45 @@ void Document::update_hosted_opening(
 void Document::auto_join_walls() {
     constexpr double endpoint_join_tolerance_meters = 0.35;
 
+    std::unordered_map<ElementId, std::vector<Element*>> walls_by_level;
     for (auto& element : elements_) {
         if (auto* wall = element.wall()) {
             if (!wall->joins.empty()) {
                 wall->joins.clear();
                 mark_wall_dirty(element);
             }
+            walls_by_level[wall->level_id].push_back(&element);
         }
     }
 
-    for (auto first = elements_.begin(); first != elements_.end(); ++first) {
-        auto* first_wall = first->wall();
-        if (first_wall == nullptr) {
-            continue;
-        }
+    for (auto& [level_id, walls] : walls_by_level) {
+        const auto count = walls.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            auto* first = walls[i];
+            auto* first_wall = first->wall();
+            if (first_wall == nullptr) {
+                continue;
+            }
 
-        for (auto second = std::next(first); second != elements_.end(); ++second) {
-            auto* second_wall = second->wall();
-            if (second_wall == nullptr) {
-                continue;
-            }
-            if (first_wall->level_id != second_wall->level_id) {
-                continue;
-            }
+            const auto first_min_x = std::min(first_wall->axis.start.x, first_wall->axis.end.x) - endpoint_join_tolerance_meters;
+            const auto first_max_x = std::max(first_wall->axis.start.x, first_wall->axis.end.x) + endpoint_join_tolerance_meters;
+            const auto first_min_y = std::min(first_wall->axis.start.y, first_wall->axis.end.y) - endpoint_join_tolerance_meters;
+            const auto first_max_y = std::max(first_wall->axis.start.y, first_wall->axis.end.y) + endpoint_join_tolerance_meters;
+
+            for (std::size_t j = i + 1; j < count; ++j) {
+                auto* second = walls[j];
+                auto* second_wall = second->wall();
+                if (second_wall == nullptr) {
+                    continue;
+                }
+
+                const auto second_min_x = std::min(second_wall->axis.start.x, second_wall->axis.end.x) - endpoint_join_tolerance_meters;
+                const auto second_max_x = std::max(second_wall->axis.start.x, second_wall->axis.end.x) + endpoint_join_tolerance_meters;
+                if (first_max_x < second_min_x || second_max_x < first_min_x) continue;
+
+                const auto second_min_y = std::min(second_wall->axis.start.y, second_wall->axis.end.y) - endpoint_join_tolerance_meters;
+                const auto second_max_y = std::max(second_wall->axis.start.y, second_wall->axis.end.y) + endpoint_join_tolerance_meters;
+                if (first_max_y < second_min_y || second_max_y < first_min_y) continue;
 
             // A curved wall's axis is an endpoint chord, not its visible
             // centerline. Never run the straight-line intersection/mitre
@@ -5077,6 +5093,7 @@ void Document::auto_join_walls() {
             mark_wall_dirty(*second);
         }
     }
+}
 
     auto_join_structural_elements();
     invalidate_dependency_graph_cache();
@@ -5109,6 +5126,40 @@ void Document::auto_join_structural_elements() {
             if (wall->openings.size() != before) mark_wall_dirty(element);
         }
     }
+    struct ColumnData {
+        ElementId id;
+        ElementId level_id;
+        Point2 pos;
+        double width;
+        double depth;
+    };
+    std::unordered_map<ElementId, std::vector<ColumnData>> columns_by_level;
+    std::unordered_map<ElementId, std::vector<const Element*>> walls_by_level;
+    for (const auto& element : elements_) {
+        if (const auto* column = element.column()) {
+            columns_by_level[column->level_id].push_back(ColumnData{
+                .id = element.id(),
+                .level_id = column->level_id,
+                .pos = column->position,
+                .width = column->width_meters,
+                .depth = column->depth_meters,
+            });
+        } else if (const auto* proxy = element.proxy()) {
+            const auto it = element.metadata().find("family_category");
+            if (it != element.metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
+                columns_by_level[proxy->level_id].push_back(ColumnData{
+                    .id = element.id(),
+                    .level_id = proxy->level_id,
+                    .pos = proxy->position,
+                    .width = proxy->width_meters,
+                    .depth = proxy->depth_meters,
+                });
+            }
+        } else if (const auto* wall = element.wall()) {
+            walls_by_level[wall->level_id].push_back(&element);
+        }
+    }
+
     for (auto& beam_element : elements_) {
         auto* beam = beam_element.beam();
         if (beam == nullptr) continue;
@@ -5120,49 +5171,38 @@ void Document::auto_join_structural_elements() {
         double auto_start_cutback = 0.0;
         double auto_end_cutback = 0.0;
 
-        for (const auto& column_element : elements_) {
-            Point2 col_pos{};
-            ElementId col_level = 0;
-            double col_w = 0.0;
-            double col_d = 0.0;
-            if (const auto* column = column_element.column()) {
-                col_pos = column->position;
-                col_level = column->level_id;
-                col_w = column->width_meters;
-                col_d = column->depth_meters;
-            } else if (const auto* proxy = column_element.proxy()) {
-                const auto it = column_element.metadata().find("family_category");
-                if (it != column_element.metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
-                    col_pos = proxy->position;
-                    col_level = proxy->level_id;
-                    col_w = proxy->width_meters;
-                    col_d = proxy->depth_meters;
-                } else {
+        const auto col_it = columns_by_level.find(beam->level_id);
+        if (col_it != columns_by_level.end()) {
+            const auto beam_min_x = std::min(beam->start.x, beam->end.x) - 1.0;
+            const auto beam_max_x = std::max(beam->start.x, beam->end.x) + 1.0;
+            const auto beam_min_y = std::min(beam->start.y, beam->end.y) - 1.0;
+            const auto beam_max_y = std::max(beam->start.y, beam->end.y) + 1.0;
+
+            for (const auto& col : col_it->second) {
+                if (col.pos.x < beam_min_x || col.pos.x > beam_max_x ||
+                    col.pos.y < beam_min_y || col.pos.y > beam_max_y) {
                     continue;
                 }
-            } else {
-                continue;
-            }
-            if (col_level != beam->level_id) continue;
-            const auto t = std::clamp(((col_pos.x - beam->start.x) * dx +
-                (col_pos.y - beam->start.y) * dy) / length_squared, 0.0, 1.0);
-            const auto px = beam->start.x + t * dx;
-            const auto py = beam->start.y + t * dy;
-            const auto distance = std::hypot(col_pos.x - px, col_pos.y - py);
-            const auto col_radius = std::max(col_w, col_d) * 0.5;
-            const auto tolerance = (beam->width_meters + std::max(col_w, col_d)) * 0.5 + 0.02;
-            if (distance <= tolerance) {
-                beam_column_joins_.emplace_back(beam_element.id(), column_element.id());
-                host_relations_.push_back({.host_id = column_element.id(), .guest_id = beam_element.id(), .kind = HostRelationKind::Join, .priority = 100});
+                const auto t = std::clamp(((col.pos.x - beam->start.x) * dx +
+                    (col.pos.y - beam->start.y) * dy) / length_squared, 0.0, 1.0);
+                const auto px = beam->start.x + t * dx;
+                const auto py = beam->start.y + t * dy;
+                const auto distance = std::hypot(col.pos.x - px, col.pos.y - py);
+                const auto col_radius = std::max(col.width, col.depth) * 0.5;
+                const auto tolerance = (beam->width_meters + std::max(col.width, col.depth)) * 0.5 + 0.02;
+                if (distance <= tolerance) {
+                    beam_column_joins_.emplace_back(beam_element.id(), col.id);
+                    host_relations_.push_back({.host_id = col.id, .guest_id = beam_element.id(), .kind = HostRelationKind::Join, .priority = 100});
 
-                // Compute coping cutback if the column center is near the start or end endpoint
-                const auto dist_to_start = std::hypot(col_pos.x - beam->start.x, col_pos.y - beam->start.y);
-                const auto dist_to_end = std::hypot(col_pos.x - beam->end.x, col_pos.y - beam->end.y);
-                if (dist_to_start <= col_radius + 0.05) {
-                    auto_start_cutback = std::max(auto_start_cutback, col_radius);
-                }
-                if (dist_to_end <= col_radius + 0.05) {
-                    auto_end_cutback = std::max(auto_end_cutback, col_radius);
+                    // Compute coping cutback if the column center is near the start or end endpoint
+                    const auto dist_to_start = std::hypot(col.pos.x - beam->start.x, col.pos.y - beam->start.y);
+                    const auto dist_to_end = std::hypot(col.pos.x - beam->end.x, col.pos.y - beam->end.y);
+                    if (dist_to_start <= col_radius + 0.05) {
+                        auto_start_cutback = std::max(auto_start_cutback, col_radius);
+                    }
+                    if (dist_to_end <= col_radius + 0.05) {
+                        auto_end_cutback = std::max(auto_end_cutback, col_radius);
+                    }
                 }
             }
         }
@@ -5181,54 +5221,43 @@ void Document::auto_join_structural_elements() {
     // Columns precisely embedded in a same-level wall are cut automatically.
     // Beams retain Embed by default: an arbitrary beam crossing a wall is not
     // enough evidence for a destructive structural opening.
-    for (const auto& column_element : elements_) {
-        Point2 col_pos{};
-        ElementId col_level = 0;
-        double col_width = 0.0;
-        double col_depth = 0.0;
-        if (const auto* column = column_element.column()) {
-            col_pos = column->position;
-            col_level = column->level_id;
-            col_width = column->width_meters;
-            col_depth = column->depth_meters;
-        } else if (const auto* proxy = column_element.proxy()) {
-            const auto it = column_element.metadata().find("family_category");
-            if (it != column_element.metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
-                col_pos = proxy->position;
-                col_level = proxy->level_id;
-                col_width = proxy->width_meters;
-                col_depth = proxy->depth_meters;
-            } else {
-                continue;
-            }
-        } else {
-            continue;
-        }
-        (void)col_width;
-        (void)col_depth;
-        for (const auto& wall_element : elements_) {
-            const auto* wall = wall_element.wall();
-            if (wall == nullptr || wall->level_id != col_level) continue;
-            const auto dx = wall->axis.end.x - wall->axis.start.x;
-            const auto dy = wall->axis.end.y - wall->axis.start.y;
-            const auto length_squared = dx * dx + dy * dy;
-            if (length_squared <= epsilon) continue;
-            const auto t = ((col_pos.x - wall->axis.start.x) * dx +
-                (col_pos.y - wall->axis.start.y) * dy) / length_squared;
-            if (t <= 0.0 || t >= 1.0) continue;
-            const auto px = wall->axis.start.x + t * dx;
-            const auto py = wall->axis.start.y + t * dy;
-            const auto distance = std::hypot(col_pos.x - px, col_pos.y - py);
-            if (distance <= wall->thickness_meters * 0.5 + 0.01) {
-                if (disabled_auto_structural_cuts_.contains(std::make_pair(wall_element.id(), column_element.id()))) {
-                    host_relations_.push_back({.host_id = wall_element.id(), .guest_id = column_element.id(), .kind = HostRelationKind::Embed, .priority = 10});
-                    continue;
-                }
-                try {
-                    set_structural_wall_cut(wall_element.id(), column_element.id(), true);
-                    host_relations_.push_back({.host_id = wall_element.id(), .guest_id = column_element.id(), .kind = HostRelationKind::Cut, .priority = 100});
-                } catch (const std::invalid_argument&) {
-                    host_relations_.push_back({.host_id = wall_element.id(), .guest_id = column_element.id(), .kind = HostRelationKind::Embed, .priority = 10});
+    for (const auto& [level_id, columns] : columns_by_level) {
+        const auto wall_it = walls_by_level.find(level_id);
+        if (wall_it == walls_by_level.end()) continue;
+        const auto& level_walls = wall_it->second;
+
+        for (const auto& col : columns) {
+            for (const auto* wall_element : level_walls) {
+                const auto* wall = wall_element->wall();
+                if (wall == nullptr) continue;
+                const auto wall_min_x = std::min(wall->axis.start.x, wall->axis.end.x) - 0.5;
+                const auto wall_max_x = std::max(wall->axis.start.x, wall->axis.end.x) + 0.5;
+                if (col.pos.x < wall_min_x || col.pos.x > wall_max_x) continue;
+                const auto wall_min_y = std::min(wall->axis.start.y, wall->axis.end.y) - 0.5;
+                const auto wall_max_y = std::max(wall->axis.start.y, wall->axis.end.y) + 0.5;
+                if (col.pos.y < wall_min_y || col.pos.y > wall_max_y) continue;
+
+                const auto dx = wall->axis.end.x - wall->axis.start.x;
+                const auto dy = wall->axis.end.y - wall->axis.start.y;
+                const auto length_squared = dx * dx + dy * dy;
+                if (length_squared <= epsilon) continue;
+                const auto t = ((col.pos.x - wall->axis.start.x) * dx +
+                    (col.pos.y - wall->axis.start.y) * dy) / length_squared;
+                if (t <= 0.0 || t >= 1.0) continue;
+                const auto px = wall->axis.start.x + t * dx;
+                const auto py = wall->axis.start.y + t * dy;
+                const auto distance = std::hypot(col.pos.x - px, col.pos.y - py);
+                if (distance <= wall->thickness_meters * 0.5 + 0.01) {
+                    if (disabled_auto_structural_cuts_.contains(std::make_pair(wall_element->id(), col.id))) {
+                        host_relations_.push_back({.host_id = wall_element->id(), .guest_id = col.id, .kind = HostRelationKind::Embed, .priority = 10});
+                        continue;
+                    }
+                    try {
+                        set_structural_wall_cut(wall_element->id(), col.id, true);
+                        host_relations_.push_back({.host_id = wall_element->id(), .guest_id = col.id, .kind = HostRelationKind::Cut, .priority = 100});
+                    } catch (const std::invalid_argument&) {
+                        host_relations_.push_back({.host_id = wall_element->id(), .guest_id = col.id, .kind = HostRelationKind::Embed, .priority = 10});
+                    }
                 }
             }
         }

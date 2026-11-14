@@ -339,6 +339,30 @@ const int kMaxRenderScenePayloadBytes = 64 * 1024 * 1024;
 const int kMaxRenderSceneObjects = 150000;
 const int kMaxRenderSceneIndices = 15 * 1000 * 1000;
 
+Future<RenderSceneLoadResult> parseRenderSceneJsonAsync(
+  String text, {
+  String source = 'render_scene.json',
+}) async {
+  if (text.length > kMaxRenderScenePayloadBytes) {
+    return RenderSceneLoadResult(
+      scene: null,
+      warnings: const <String>[],
+      errors: <String>[
+        'RenderScene payload from $source exceeds the ${kMaxRenderScenePayloadBytes ~/ (1024 * 1024)} MiB memory guard. Use nearby-level streaming.',
+      ],
+    );
+  }
+  // In test environments or for small payloads (< 512 KiB), parse synchronously
+  // to avoid blocking Flutter fakeAsync test event loops.
+  if (text.length < 512 * 1024 ||
+      Platform.environment.containsKey('FLUTTER_TEST')) {
+    return parseRenderSceneJson(text, source: source);
+  }
+  return Isolate.run<RenderSceneLoadResult>(
+    () => parseRenderSceneJson(text, source: source),
+  );
+}
+
 RenderSceneLoadResult parseRenderSceneJson(
   String text, {
   String source = 'render_scene.json',
