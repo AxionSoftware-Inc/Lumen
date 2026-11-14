@@ -68,8 +68,8 @@ private const val TAG = "RenderSceneFilament"
 // A cache tile can still contain a substantial piece of facade geometry.  Do
 // not turn a cache hit into one giant UI-thread GPU upload: show a useful
 // first image, then submit the remaining immutable tiles in small pulses.
-private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 3
-private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 1
+private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 8
+private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 4
 private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
 private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
 private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 60_000
@@ -3323,7 +3323,14 @@ internal class RenderSceneFilamentHostView(
         .bufferType(IndexBuffer.Builder.IndexType.UINT)
         .build(engine)
         .also { buffer ->
-          buffer.setBuffer(engine, chunk.indices.duplicate().apply { rewind() })
+          val directIndices = ByteBuffer.allocateDirect(indexCount * 4)
+            .order(ByteOrder.nativeOrder())
+            .asIntBuffer()
+            .apply {
+              put(chunk.indices.duplicate().apply { rewind() })
+              flip()
+            }
+          buffer.setBuffer(engine, directIndices)
         }
       // Cache chunks are already partitioned by element kind, but the same
       // semantic material contract must apply to cached and live faces. In

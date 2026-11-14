@@ -532,33 +532,6 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       visibleKinds: _visibleKinds,
     );
 
-    if (preserveNative &&
-        _projectSession.session is ViewerBimRuntimeCacheGateway &&
-        _viewportController.backend == RenderSceneViewportBackend.native) {
-      unawaited(() async {
-        try {
-          final session = _projectSession.session!;
-          final projectDir = await AppProjectStorage.projectDirectory();
-          final cacheDir = Directory(
-            '${projectDir.path}${Platform.pathSeparator}runtime-cache',
-          );
-          final cachePath =
-              '${cacheDir.path}${Platform.pathSeparator}session_${session.hashCode}.bimcache';
-          final sourceKey = 'session:${session.hashCode}';
-          await (session as ViewerBimRuntimeCacheGateway).compileBimRuntimeCache(
-            sourceIfcPath: sourceKey,
-            cachePath: cachePath,
-          );
-          if (mounted) {
-            await _viewportController.prepareNativeBimCache(
-              sourceIfcPath: sourceKey,
-              cachePath: cachePath,
-            );
-          }
-        } catch (_) {}
-      }());
-    }
-
     if (selectElementId != null &&
         nextScene.objectById(selectElementId) != null) {
       // Selection and visibility are committed together for placement. This
