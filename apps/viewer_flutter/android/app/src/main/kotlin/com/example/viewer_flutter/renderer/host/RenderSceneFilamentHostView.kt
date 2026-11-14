@@ -580,6 +580,28 @@ internal class RenderSceneFilamentHostView(
         }
       }, "filament-prewarm").start()
     }
+
+    private val STATIC_SURFACE_TRIANGLES = listOf(
+      intArrayOf(0, 1, 2), intArrayOf(0, 2, 3),
+      intArrayOf(4, 6, 5), intArrayOf(4, 7, 6),
+      intArrayOf(0, 4, 5), intArrayOf(0, 5, 1),
+      intArrayOf(1, 5, 6), intArrayOf(1, 6, 2),
+      intArrayOf(2, 6, 7), intArrayOf(2, 7, 4),
+      intArrayOf(3, 7, 4), intArrayOf(3, 4, 0),
+    )
+
+    private val STATIC_SELECTION_BOUNDS_EDGES = listOf(
+      0 to 1, 1 to 2, 2 to 3, 3 to 0,
+      4 to 5, 5 to 6, 6 to 7, 7 to 4,
+      0 to 4, 1 to 5, 2 to 6, 3 to 7,
+    ).map { (first, second) ->
+      NativeVisualEdge(
+        first = first,
+        second = second,
+        triangleIndices = intArrayOf(),
+        sharp = true,
+      )
+    }
   }
 
   private val renderSurface = TextureView(context)
@@ -1318,8 +1340,17 @@ internal class RenderSceneFilamentHostView(
     updateMetrics()
     fitCamera()
     rebuildScene()
+    val overlayPrimitives = if (loaded.primitives.size > 8000) {
+      loaded.primitives.filter {
+        it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
+        it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
+        it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
+      }
+    } else {
+      loaded.primitives
+    }
     selectionOverlay.setVisualScene(
-      loaded.primitives.map(::nativeCacheVisualObject).also { visualObjects ->
+      overlayPrimitives.map(::nativeCacheVisualObject).also { visualObjects ->
         val importedCount = visualObjects.count { it.metadata["external_mesh"] == "true" }
         val edgeCount = visualObjects.sumOf { it.featureEdges.size }
         Log.i(TAG, "Native cache overlay: primitives=${visualObjects.size}, imported=$importedCount, boundsEdges=$edgeCount")
@@ -1346,8 +1377,17 @@ internal class RenderSceneFilamentHostView(
     currentScene = nativeCacheSceneState(cache)
     currentSceneFingerprint = null
     val bounds = nativeCacheFullBounds ?: sceneMetrics.bounds
+    val overlayPrimitives = if (cache.primitives.size > 8000) {
+      cache.primitives.filter {
+        it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
+        it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
+        it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
+      }
+    } else {
+      cache.primitives
+    }
     selectionOverlay.setVisualScene(
-      cache.primitives.map(::nativeCacheVisualObject),
+      overlayPrimitives.map(::nativeCacheVisualObject),
       currentScene?.levels?.map { level -> level.name to level.elevationMeters } ?: emptyList(),
       bounds,
     )
@@ -1581,47 +1621,25 @@ internal class RenderSceneFilamentHostView(
     // fallback.  Keep that box even when authoritative feature edges exist;
     // edge-only overlay data cannot answer a 3D selection query.
     val surfacePoints = boxCorners(primitive.sourceBounds).map(::toFilamentPoint)
-    val surfaceTriangles = listOf(
-      intArrayOf(0, 1, 2), intArrayOf(0, 2, 3),
-      intArrayOf(4, 6, 5), intArrayOf(4, 7, 6),
-      intArrayOf(0, 4, 5), intArrayOf(0, 5, 1),
-      intArrayOf(1, 5, 6), intArrayOf(1, 6, 2),
-      intArrayOf(2, 6, 7), intArrayOf(2, 7, 4),
-      intArrayOf(3, 7, 4), intArrayOf(3, 4, 0),
-    )
-    val edgePointBase = surfacePoints.size
-    val points = surfacePoints + authoritativeFeatureEdges.flatMap { edge ->
-      listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
-    }
-    val triangles = surfaceTriangles
-    // Cache meshes stay in native DirectByteBuffers, so the overlay never
-    // receives their full edges.  Keep just the twelve bounds edges as a
-    // selection-only affordance: it makes a picked IFC element visibly blue
-    // without reintroducing per-triangle Dart/Kotlin work for large models.
-    val selectionBoundsEdges = listOf(
-      0 to 1, 1 to 2, 2 to 3, 3 to 0,
-      4 to 5, 5 to 6, 6 to 7, 7 to 4,
-      0 to 4, 1 to 5, 2 to 6, 3 to 7,
-    ).map { (first, second) ->
-      NativeVisualEdge(
-        first = first,
-        second = second,
-        triangleIndices = intArrayOf(),
-        sharp = true,
-      )
+    val points = if (authoritativeFeatureEdges.isNotEmpty()) {
+      surfacePoints + authoritativeFeatureEdges.flatMap { edge ->
+        listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
+      }
+    } else {
+      surfacePoints
     }
     val featureEdges = if (authoritativeFeatureEdges.isNotEmpty()) {
       authoritativeFeatureEdges.indices.map { index ->
         NativeVisualEdge(
-          first = edgePointBase + index * 2,
-          second = edgePointBase + index * 2 + 1,
+          first = surfacePoints.size + index * 2,
+          second = surfacePoints.size + index * 2 + 1,
           triangleIndices = intArrayOf(),
           sharp = true,
           wallAxis = wallAxisEndpoints(primitive.metadata),
         )
       }
     } else {
-      selectionBoundsEdges
+      STATIC_SELECTION_BOUNDS_EDGES
     }
     return NativeVisualObject(
       elementId = primitive.elementId,
@@ -1633,11 +1651,6 @@ internal class RenderSceneFilamentHostView(
         put("level_id", primitive.levelId.toString())
         putAll(primitive.metadata)
         if (importedPart) {
-          // Native cache primitives for collapsed IFC/CAD payloads are the
-          // same semantic class as an imported FBX part. Their mesh stays in
-          // native memory, so the Android overlay needs this small marker to
-          // draw a stable bounds outline when the GPU edge pass is occluded
-          // or temporarily absent on a mobile OpenGL driver.
           put("external_mesh", "true")
         }
         sourceElementId?.let { sourceId ->
@@ -1646,7 +1659,7 @@ internal class RenderSceneFilamentHostView(
         }
       },
       points = points,
-      triangles = triangles,
+      triangles = STATIC_SURFACE_TRIANGLES,
       featureEdges = featureEdges,
     )
   }

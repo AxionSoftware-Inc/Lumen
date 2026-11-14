@@ -8,6 +8,8 @@ enum _ResidentialTemplateKind {
   tower9,
   campus6x9,
   town9,
+  megatown100x9,
+  megacity100x90,
   modern3,
   glassTower9,
   glassCampus6x9,
@@ -347,6 +349,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         ProjectTemplate.town9 => 4,
         ProjectTemplate.structuralFrame => 5,
         ProjectTemplate.structuralPlusWalls => 6,
+        ProjectTemplate.megatown100x9 => 7,
+        ProjectTemplate.megacity100x90 => 8,
         _ => null,
       };
 

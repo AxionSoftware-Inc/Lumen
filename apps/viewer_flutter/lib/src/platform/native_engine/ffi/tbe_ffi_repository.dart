@@ -209,13 +209,21 @@ class ViewerRepository
       0 => 'Modern Glass Courtyard House',
       1 => 'Modern Glass Residential Tower',
       2 => 'Modern Glass Courtyard Campus',
+      4 => 'Arvela Meadow Town · 9 storeys',
+      5 => 'Structural Concrete Frame',
+      6 => 'Structural Frame + Infill Walls',
+      7 => 'Arvela Megatown · 100 buildings, 9 storeys',
+      8 => 'Arvela Megacity · 100 skyscrapers, 90 storeys',
       _ => 'Modern Courtyard Villa · 2 Storey',
     };
     _currentJson = null;
     _currentJsonPath = null;
     _currentPackagePath = null;
     await _buildSnapshot(handle, _projectName!);
-    if (templateKind == 2 || templateKind == 4) {
+    if (templateKind == 2 ||
+        templateKind == 4 ||
+        templateKind == 7 ||
+        templateKind == 8) {
       return _sceneQueries.currentPrimaryRenderScene();
     }
     return _currentRenderSceneNow();
@@ -444,7 +452,17 @@ class ViewerRepository
 
   @override
   Future<RenderSceneLoadResult> currentRenderScene() =>
-      _authoringQueue.run(_currentRenderSceneNow);
+      _authoringQueue.run(() async {
+        final isLarge = _projectName != null &&
+            (_projectName!.contains('Megatown') ||
+             _projectName!.contains('Megacity') ||
+             _projectName!.contains('Town') ||
+             _projectName!.contains('Campus'));
+        if (isLarge && _fullSceneRenderScope) {
+          return _sceneQueries.currentPrimaryRenderScene();
+        }
+        return _currentRenderSceneNow();
+      });
 
   Future<RenderSceneLoadResult> _currentRenderSceneNow() =>
       _sceneQueries.currentRenderScene();
@@ -491,6 +509,14 @@ class ViewerRepository
   Future<RenderSceneLoadResult> setFullSceneRenderScope(bool enabled) async {
     return _authoringQueue.run(() async {
       _fullSceneRenderScope = enabled;
+      final isLarge = _projectName != null &&
+          (_projectName!.contains('Megatown') ||
+           _projectName!.contains('Megacity') ||
+           _projectName!.contains('Town') ||
+           _projectName!.contains('Campus'));
+      if (isLarge) {
+        return _sceneQueries.currentPrimaryRenderScene();
+      }
       return _currentRenderSceneNow();
     });
   }

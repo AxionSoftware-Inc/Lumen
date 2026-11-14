@@ -4,6 +4,8 @@ enum ProjectTemplate {
   tower9,
   campus6x9,
   town9,
+  megatown100x9,
+  megacity100x90,
   modern3,
   glassTower9,
   glassCampus6x9,

@@ -712,6 +712,8 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       _ResidentialTemplateKind.town9 => 4,
       _ResidentialTemplateKind.structuralFrame => 5,
       _ResidentialTemplateKind.structuralPlusWalls => 6,
+      _ResidentialTemplateKind.megatown100x9 => 7,
+      _ResidentialTemplateKind.megacity100x90 => 8,
       _ => null,
     };
     final buildingCount =
@@ -724,6 +726,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         'Performance campus with ten 9-storey buildings',
       _ResidentialTemplateKind.town9 =>
         'Arvela Meadow Town · residences, offices and green streets',
+      _ResidentialTemplateKind.megatown100x9 =>
+        'Arvela Megatown · 100 buildings, 9 storeys',
+      _ResidentialTemplateKind.megacity100x90 =>
+        'Arvela Megacity · 100 skyscrapers, 90 storeys',
       _ResidentialTemplateKind.modern3 =>
         'Modern glass courtyard house with site landscape',
       _ResidentialTemplateKind.glassTower9 =>

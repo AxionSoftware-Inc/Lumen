@@ -389,6 +389,15 @@ class _ViewerHomePageState extends State<ViewerHomePage>
           final selectKind = args['select_kind'] as String?;
           final openMaterials = args['open_materials'] as bool? ?? false;
           final openRender = args['open_render'] as bool? ?? false;
+          final templateName = args['template'] as String?;
+          if (templateName != null && templateName.isNotEmpty) {
+            final tmpl = _ResidentialTemplateKind.values
+                .where((t) => t.name == templateName)
+                .firstOrNull;
+            if (tmpl != null) {
+              unawaited(_createResidentialTemplate(tmpl));
+            }
+          }
           if (selectKind != null && selectKind.isNotEmpty) {
             unawaited(_selectElementByKindAndOpenInspector(selectKind));
           }
@@ -463,6 +472,10 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         return _ResidentialTemplateKind.campus6x9;
       case WorkspaceTemplate.town9:
         return _ResidentialTemplateKind.town9;
+      case WorkspaceTemplate.megatown100x9:
+        return _ResidentialTemplateKind.megatown100x9;
+      case WorkspaceTemplate.megacity100x90:
+        return _ResidentialTemplateKind.megacity100x90;
       case WorkspaceTemplate.modern3:
         return _ResidentialTemplateKind.modern3;
       case WorkspaceTemplate.glassTower9:

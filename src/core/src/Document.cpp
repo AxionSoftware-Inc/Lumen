@@ -14,6 +14,12 @@
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+#ifdef __ANDROID__
+#include <android/log.h>
+#define LOG_BENCH(...) __android_log_print(ANDROID_LOG_INFO, "TBE_BENCH", __VA_ARGS__)
+#else
+#define LOG_BENCH(...)
+#endif
 
 namespace tbe::core {
 
@@ -5148,7 +5154,8 @@ void Document::auto_join_structural_elements() {
     };
     std::unordered_map<ElementId, std::vector<ColumnData>> columns_by_level;
     std::unordered_map<ElementId, std::vector<const Element*>> walls_by_level;
-    for (const auto& element : elements_) {
+    std::unordered_map<ElementId, std::vector<Element*>> beams_by_level;
+    for (auto& element : elements_) {
         if (const auto* column = element.column()) {
             columns_by_level[column->level_id].push_back(ColumnData{
                 .id = element.id(),
@@ -5170,28 +5177,38 @@ void Document::auto_join_structural_elements() {
             }
         } else if (const auto* wall = element.wall()) {
             walls_by_level[wall->level_id].push_back(&element);
+            if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id != 0 && wall->top_level_id != wall->level_id) {
+                walls_by_level[wall->top_level_id].push_back(&element);
+            }
+        } else if (element.beam() != nullptr) {
+            beams_by_level[element.beam()->level_id].push_back(&element);
         }
     }
 
-    for (auto& beam_element : elements_) {
-        auto* beam = beam_element.beam();
-        if (beam == nullptr) continue;
-        const auto dx = beam->end.x - beam->start.x;
-        const auto dy = beam->end.y - beam->start.y;
-        const auto length_squared = dx * dx + dy * dy;
-        if (length_squared <= epsilon) continue;
+    LOG_BENCH("auto_join_structural_elements: elements bucketed by level.");
 
-        double auto_start_cutback = 0.0;
-        double auto_end_cutback = 0.0;
+    for (const auto& [level_id, beams] : beams_by_level) {
+        const auto col_it = columns_by_level.find(level_id);
+        if (col_it == columns_by_level.end()) continue;
+        const auto& level_columns = col_it->second;
 
-        const auto col_it = columns_by_level.find(beam->level_id);
-        if (col_it != columns_by_level.end()) {
+        for (auto* beam_element : beams) {
+            auto* beam = beam_element->beam();
+            if (beam == nullptr) continue;
+            const auto dx = beam->end.x - beam->start.x;
+            const auto dy = beam->end.y - beam->start.y;
+            const auto length_squared = dx * dx + dy * dy;
+            if (length_squared <= epsilon) continue;
+
+            double auto_start_cutback = 0.0;
+            double auto_end_cutback = 0.0;
+
             const auto beam_min_x = std::min(beam->start.x, beam->end.x) - 1.0;
             const auto beam_max_x = std::max(beam->start.x, beam->end.x) + 1.0;
             const auto beam_min_y = std::min(beam->start.y, beam->end.y) - 1.0;
             const auto beam_max_y = std::max(beam->start.y, beam->end.y) + 1.0;
 
-            for (const auto& col : col_it->second) {
+            for (const auto& col : level_columns) {
                 if (col.pos.x < beam_min_x || col.pos.x > beam_max_x ||
                     col.pos.y < beam_min_y || col.pos.y > beam_max_y) {
                     continue;
@@ -5204,8 +5221,8 @@ void Document::auto_join_structural_elements() {
                 const auto col_radius = std::max(col.width, col.depth) * 0.5;
                 const auto tolerance = (beam->width_meters + std::max(col.width, col.depth)) * 0.5 + 0.02;
                 if (distance <= tolerance) {
-                    beam_column_joins_.emplace_back(beam_element.id(), col.id);
-                    host_relations_.push_back({.host_id = col.id, .guest_id = beam_element.id(), .kind = HostRelationKind::Join, .priority = 100});
+                    beam_column_joins_.emplace_back(beam_element->id(), col.id);
+                    host_relations_.push_back({.host_id = col.id, .guest_id = beam_element->id(), .kind = HostRelationKind::Join, .priority = 100});
 
                     // Compute coping cutback if the column center is near the start or end endpoint
                     const auto dist_to_start = std::hypot(col.pos.x - beam->start.x, col.pos.y - beam->start.y);
@@ -5218,18 +5235,20 @@ void Document::auto_join_structural_elements() {
                     }
                 }
             }
-        }
 
-        // If cutbacks changed and no explicit non-zero cutback was manually defined, apply automatic cutback
-        if (auto_start_cutback > 0.0 || auto_end_cutback > 0.0) {
-            if (std::abs(beam->start_cutback_meters - auto_start_cutback) > 0.001 ||
-                std::abs(beam->end_cutback_meters - auto_end_cutback) > 0.001) {
-                beam->start_cutback_meters = auto_start_cutback;
-                beam->end_cutback_meters = auto_end_cutback;
-                beam->generated_geometry_dirty = true;
+            // If cutbacks changed and no explicit non-zero cutback was manually defined, apply automatic cutback
+            if (auto_start_cutback > 0.0 || auto_end_cutback > 0.0) {
+                if (std::abs(beam->start_cutback_meters - auto_start_cutback) > 0.001 ||
+                    std::abs(beam->end_cutback_meters - auto_end_cutback) > 0.001) {
+                    beam->start_cutback_meters = auto_start_cutback;
+                    beam->end_cutback_meters = auto_end_cutback;
+                    beam->generated_geometry_dirty = true;
+                }
             }
         }
     }
+
+    LOG_BENCH("auto_join_structural_elements: beam_column cutbacks done.");
 
     // Columns precisely embedded in a same-level wall are cut automatically.
     // Beams retain Embed by default: an arbitrary beam crossing a wall is not
@@ -5278,79 +5297,105 @@ void Document::auto_join_structural_elements() {
 
     // Identify beam-wall intersections. If a beam runs along/over a wall,
     // establish HostRelationKind::Join.
-    for (const auto& beam_element : elements_) {
-        const auto* beam = beam_element.beam();
-        if (beam == nullptr) continue;
-        const auto b_dx = beam->end.x - beam->start.x;
-        const auto b_dy = beam->end.y - beam->start.y;
-        const auto b_len = std::hypot(b_dx, b_dy);
-        if (b_len <= epsilon) continue;
+    for (const auto& [level_id, beams] : beams_by_level) {
+        const auto wall_it = walls_by_level.find(level_id);
+        if (wall_it == walls_by_level.end()) continue;
+        const auto& level_walls = wall_it->second;
 
-        for (const auto& wall_element : elements_) {
-            const auto* wall = wall_element.wall();
-            if (wall == nullptr) continue;
+        for (const auto* beam_element : beams) {
+            const auto* beam = beam_element->beam();
+            if (beam == nullptr) continue;
+            const auto b_dx = beam->end.x - beam->start.x;
+            const auto b_dy = beam->end.y - beam->start.y;
+            const auto b_len = std::hypot(b_dx, b_dy);
+            if (b_len <= epsilon) continue;
 
-            // Check if beam is on the wall's top level or level above base
-            bool levels_match = false;
-            if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id == beam->level_id) {
-                levels_match = true;
-            } else {
-                const auto wall_top_elev = level_elevation(wall->level_id) + resolved_wall_height(*wall);
-                const auto beam_elev = level_elevation(beam->level_id);
-                if (std::abs(wall_top_elev - beam_elev) <= 0.05) {
+            const auto b_min_x = std::min(beam->start.x, beam->end.x) - 1.0;
+            const auto b_max_x = std::max(beam->start.x, beam->end.x) + 1.0;
+            const auto b_min_y = std::min(beam->start.y, beam->end.y) - 1.0;
+            const auto b_max_y = std::max(beam->start.y, beam->end.y) + 1.0;
+            const auto beam_elev = level_elevation(beam->level_id);
+
+            for (const auto* wall_element : level_walls) {
+                const auto* wall = wall_element->wall();
+                if (wall == nullptr) continue;
+
+                const auto w_min_x = std::min(wall->axis.start.x, wall->axis.end.x) - 0.5;
+                const auto w_max_x = std::max(wall->axis.start.x, wall->axis.end.x) + 0.5;
+                if (b_max_x < w_min_x || b_min_x > w_max_x) continue;
+
+                const auto w_min_y = std::min(wall->axis.start.y, wall->axis.end.y) - 0.5;
+                const auto w_max_y = std::max(wall->axis.start.y, wall->axis.end.y) + 0.5;
+                if (b_max_y < w_min_y || b_min_y > w_max_y) continue;
+
+                // Check if beam is on the wall's top level or level above base
+                bool levels_match = false;
+                if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id == beam->level_id) {
                     levels_match = true;
+                } else {
+                    const auto wall_top_elev = level_elevation(wall->level_id) + resolved_wall_height(*wall);
+                    if (std::abs(wall_top_elev - beam_elev) <= 0.05) {
+                        levels_match = true;
+                    }
+                }
+                if (!levels_match) continue;
+
+                // Check if beam axis is collinear/parallel and overlaps wall axis
+                const auto w_dx = wall->axis.end.x - wall->axis.start.x;
+                const auto w_dy = wall->axis.end.y - wall->axis.start.y;
+                const auto w_len = std::hypot(w_dx, w_dy);
+                if (w_len <= epsilon) continue;
+
+                const auto mid_beam = Point2{(beam->start.x + beam->end.x) * 0.5, (beam->start.y + beam->end.y) * 0.5};
+                const auto t_w = ((mid_beam.x - wall->axis.start.x) * w_dx + (mid_beam.y - wall->axis.start.y) * w_dy) / (w_len * w_len);
+                if (t_w >= -0.1 && t_w <= 1.1) {
+                    const auto proj_x = wall->axis.start.x + std::clamp(t_w, 0.0, 1.0) * w_dx;
+                    const auto proj_y = wall->axis.start.y + std::clamp(t_w, 0.0, 1.0) * w_dy;
+                    const auto dist = std::hypot(mid_beam.x - proj_x, mid_beam.y - proj_y);
+                    if (dist <= (wall->thickness_meters + beam->width_meters) * 0.5 + 0.05) {
+                        host_relations_.push_back({
+                            .host_id = beam_element->id(),
+                            .guest_id = wall_element->id(),
+                            .kind = HostRelationKind::Join,
+                            .priority = 90
+                        });
+                    }
                 }
             }
-            if (!levels_match) continue;
-
-            // Check if beam axis is collinear/parallel and overlaps wall axis
-            const auto w_dx = wall->axis.end.x - wall->axis.start.x;
-            const auto w_dy = wall->axis.end.y - wall->axis.start.y;
-            const auto w_len = std::hypot(w_dx, w_dy);
-            if (w_len <= epsilon) continue;
-
-            const auto mid_beam = Point2{(beam->start.x + beam->end.x) * 0.5, (beam->start.y + beam->end.y) * 0.5};
-            const auto t_w = ((mid_beam.x - wall->axis.start.x) * w_dx + (mid_beam.y - wall->axis.start.y) * w_dy) / (w_len * w_len);
-            if (t_w >= -0.1 && t_w <= 1.1) {
-                const auto proj_x = wall->axis.start.x + std::clamp(t_w, 0.0, 1.0) * w_dx;
-                const auto proj_y = wall->axis.start.y + std::clamp(t_w, 0.0, 1.0) * w_dy;
-                const auto dist = std::hypot(mid_beam.x - proj_x, mid_beam.y - proj_y);
-                if (dist <= (wall->thickness_meters + beam->width_meters) * 0.5 + 0.05) {
-                    host_relations_.push_back({
-                        .host_id = beam_element.id(),
-                        .guest_id = wall_element.id(),
-                        .kind = HostRelationKind::Join,
-                        .priority = 90
-                    });
-                }
+        }
+    }
+    std::unordered_map<ElementId, std::vector<ElementId>> stairs_by_top_level;
+    for (const auto& element : elements_) {
+        if (const auto* stair = element.stair()) {
+            if (stair->top_level_id != 0) {
+                stairs_by_top_level[stair->top_level_id].push_back(element.id());
             }
         }
     }
 
     for (auto& [system_id, system] : floor_systems_) {
         system.stair_opening_ids.clear();
-        for (const auto& element : elements_) {
-            const auto* stair = element.stair();
-            if (stair != nullptr && stair->top_level_id != 0 && stair->top_level_id == system.level_id) {
-                system.stair_opening_ids.push_back(element.id());
-                host_relations_.push_back({.host_id = system_id, .guest_id = element.id(), .kind = HostRelationKind::Host, .priority = 50});
+        const auto it = stairs_by_top_level.find(system.level_id);
+        if (it != stairs_by_top_level.end()) {
+            for (const auto stair_id : it->second) {
+                system.stair_opening_ids.push_back(stair_id);
+                host_relations_.push_back({.host_id = system_id, .guest_id = stair_id, .kind = HostRelationKind::Host, .priority = 50});
             }
         }
         system.dirty = true;
-        (void)system_id;
     }
     for (auto& [system_id, system] : ceiling_systems_) {
         system.stair_opening_ids.clear();
-        for (const auto& element : elements_) {
-            const auto* stair = element.stair();
-            if (stair != nullptr && stair->top_level_id != 0 && stair->top_level_id == system.level_id) {
-                system.stair_opening_ids.push_back(element.id());
-                host_relations_.push_back({.host_id = system_id, .guest_id = element.id(), .kind = HostRelationKind::Host, .priority = 50});
+        const auto it = stairs_by_top_level.find(system.level_id);
+        if (it != stairs_by_top_level.end()) {
+            for (const auto stair_id : it->second) {
+                system.stair_opening_ids.push_back(stair_id);
+                host_relations_.push_back({.host_id = system_id, .guest_id = stair_id, .kind = HostRelationKind::Host, .priority = 50});
             }
         }
         system.dirty = true;
-        (void)system_id;
     }
+    LOG_BENCH("auto_join_structural_elements: floor and ceiling system stairs linked.");
     invalidate_dependency_graph_cache();
 }
 

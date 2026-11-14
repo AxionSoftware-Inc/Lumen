@@ -27,6 +27,12 @@
 #include <thread>
 #include <limits>
 #include <utility>
+#ifdef __ANDROID__
+#include <android/log.h>
+#define LOG_BENCH(...) __android_log_print(ANDROID_LOG_INFO, "TBE_BENCH", __VA_ARGS__)
+#else
+#define LOG_BENCH(...)
+#endif
 
 namespace tbe::api {
 
@@ -358,6 +364,9 @@ Project make_residential_template(int building_count, int story_count) {
     constexpr double building_pitch_x = 18.0;
     constexpr double building_pitch_y = 15.0;
     for (int building = 0; building < building_count; ++building) {
+        if ((building + 1) % 10 == 0 || building == 0) {
+            LOG_BENCH("Creating building %d / %d (%d storeys)...", building + 1, building_count, story_count);
+        }
         const auto origin_x = static_cast<double>(building % 3) * building_pitch_x;
         const auto origin_y = static_cast<double>(building / 3) * building_pitch_y;
         // Deliberately use an orthogonal L-shaped residential footprint in
@@ -1297,21 +1306,28 @@ Project make_showcase_template(int template_kind) {
     if (template_kind == 6) {
         return make_structural_building_template(true);
     }
-    if (template_kind < 0 || template_kind > 6) {
-        throw std::invalid_argument("showcase template kind must be 0..6");
+    if (template_kind < 0 || template_kind > 8) {
+        throw std::invalid_argument("showcase template kind must be 0..8");
     }
 
     const auto is_campus = template_kind == 2;
     const auto is_town = template_kind == 4;
-    const auto building_count = is_town ? 12 : (is_campus ? 6 : 1);
-    const auto story_count = template_kind == 0 ? 3 : 9;
+    const auto is_megatown = template_kind == 7;
+    const auto is_megacity = template_kind == 8;
+    const auto is_town_network = is_town || is_megatown || is_megacity;
+    const auto building_count = (is_megatown || is_megacity) ? 100 : (is_town ? 12 : (is_campus ? 6 : 1));
+    const auto story_count = is_megacity ? 90 : (template_kind == 0 ? 3 : 9);
     const auto project_name = template_kind == 0
         ? "Modern Glass Courtyard House"
         : template_kind == 1
             ? "Modern Glass Residential Tower"
-            : is_town
-                ? "Arvela Meadow Town"
-                : "Modern Glass Courtyard Campus";
+            : is_megacity
+                ? "Arvela Megacity · 100 Skyscrapers × 90 Storeys"
+                : is_megatown
+                    ? "Arvela Megatown · 100 Buildings × 9 Storeys"
+                    : is_town
+                        ? "Arvela Meadow Town"
+                        : "Modern Glass Courtyard Campus";
     Project project{project_name};
     auto& document = project.active_document();
     // The showcase fixture is intentionally authored as one deterministic
@@ -1355,20 +1371,20 @@ Project make_showcase_template(int template_kind) {
     constexpr double pitch_y = 20.0;
     constexpr double margin_x = 4.0;
     constexpr double margin_y = 5.0;
-    const auto columns = is_town ? 4 : (is_campus ? 3 : 1);
-    const auto rows = is_town ? 3 : (is_campus ? 2 : 1);
-    const auto max_building_width = is_town ? 19.0 : width;
-    const auto max_building_depth = is_town ? 12.0 : depth;
+    const auto columns = (is_megatown || is_megacity) ? 10 : (is_town ? 4 : (is_campus ? 3 : 1));
+    const auto rows = (is_megatown || is_megacity) ? 10 : (is_town ? 3 : (is_campus ? 2 : 1));
+    const auto max_building_width = is_town_network ? 19.0 : width;
+    const auto max_building_depth = is_town_network ? 12.0 : depth;
     const auto site_min_x = -margin_x;
     const auto site_min_y = -margin_y;
     const auto site_max_x = is_campus
         ? 5.0 + (columns - 1) * pitch_x + width + margin_x
-        : is_town
+        : is_town_network
             ? 5.0 + (columns - 1) * pitch_x + max_building_width + margin_x
         : 5.0 + width + margin_x;
     const auto site_max_y = is_campus
         ? (rows - 1) * pitch_y + depth + margin_y
-        : is_town
+        : is_town_network
             ? (rows - 1) * pitch_y + max_building_depth + margin_y
         : depth + margin_y;
     const auto rectangle = [](double min_x, double min_y, double max_x, double max_y) {
@@ -1396,8 +1412,8 @@ Project make_showcase_template(int template_kind) {
             levels.front(), rectangle(site_min_x, 18.2, site_max_x, 22.0),
             0.08, asphalt, asphalt_assembly, -0.34);
     }
-    if (is_town) {
-        // A small town reads better as a connected street network than as a
+    if (is_town_network) {
+        // A town/city reads better as a connected street network than as a
         // grid of isolated towers. Split the north/south roads at each
         // east/west road so their coplanar intersections never shimmer on
         // mobile depth buffers.
@@ -1422,28 +1438,33 @@ Project make_showcase_template(int template_kind) {
                 levels.front(), rectangle(road_start, segment_start, road_start + 2.2, site_max_y),
                 0.08, asphalt, asphalt_assembly, -0.34);
         }
-        const auto plaza_x = 5.0 + (1.5 * pitch_x);
-        const auto plaza_y = 5.0 + pitch_y - 5.5;
+        const auto plaza_col = is_megatown || is_megacity ? 4.5 : 1.5;
+        const auto plaza_row = is_megatown || is_megacity ? 4.5 : 1.0;
+        const auto plaza_x = 5.0 + (plaza_col * pitch_x);
+        const auto plaza_y = 5.0 + (plaza_row * pitch_y) - 5.5;
         document.create_slab(
             levels.front(), rectangle(plaza_x, plaza_y, plaza_x + 9.0, plaza_y + 5.0),
             0.06, paving, paving_assembly, -0.25);
     }
     for (int building = 0; building < building_count; ++building) {
+        if ((building + 1) % 10 == 0 || building == 0) {
+            LOG_BENCH("Creating building %d / %d (%d storeys)...", building + 1, building_count, story_count);
+        }
         const auto column = building % columns;
         const auto row = building / columns;
         const auto origin_x = 5.0 + static_cast<double>(column) * pitch_x;
         const auto origin_y = 5.0 + static_cast<double>(row) * pitch_y;
-        const auto variant = is_town ? building % 4 : 0;
-        const auto is_office = is_town && (building % 5 == 0 || building % 5 == 3);
-        const auto width = is_town
+        const auto variant = is_town_network ? building % 4 : 0;
+        const auto is_office = is_town_network && (building % 5 == 0 || building % 5 == 3);
+        const auto width = is_town_network
             ? (variant == 3 ? 19.0 : (variant == 1 ? 16.0 : (variant == 2 ? 13.0 : 12.0)))
             : 14.0;
-        const auto depth = is_town
+        const auto depth = is_town_network
             ? (variant == 3 ? 8.0 : (variant == 1 ? 10.0 : (variant == 2 ? 12.0 : 9.0)))
             : 10.0;
-        const auto building_label = std::string(is_office ? "Office " : "Residential ") +
+        const auto building_label = std::string(is_office ? "Office " : (is_megacity ? "Skyscraper " : "Residential ")) +
             std::to_string(building + 1) + " ";
-        const std::vector<Point2> footprint = is_town && variant == 2
+        const std::vector<Point2> footprint = is_town_network && variant == 2
             ? std::vector<Point2>{
                 {.x = origin_x, .y = origin_y},
                 {.x = origin_x + width, .y = origin_y},
@@ -1525,47 +1546,84 @@ Project make_showcase_template(int template_kind) {
             // The town's compact/L-shaped variants keep a single robust main
             // entry; the facade windows are added only to the regular campus
             // rectangles where their host intervals are deterministic.
-            if (!is_town) {
+            if (!is_town && !is_megatown && !is_megacity) {
                 document.create_door(
                     "Building " + std::to_string(building + 1) + " core door",
                     front_core_wall_id,
                     1.30, 1.0, 2.1);
-            }
 
-            document.create_door(
-                "Building " + std::to_string(building + 1) + " main entry",
-                perimeter.front(), width * 0.5 - 0.65, 1.30, 2.20);
-            if (!is_town) document.create_window(
-                "Building " + std::to_string(building + 1) + " front glazing",
-                perimeter.front(), 2.40, 1.80, 1.45, 0.90);
-            if (!is_town && !(variant == 2)) {
+                document.create_door(
+                    "Building " + std::to_string(building + 1) + " main entry",
+                    perimeter.front(), width * 0.5 - 0.65, 1.30, 2.20);
                 document.create_window(
-                    "Building " + std::to_string(building + 1) + " rear glazing",
-                    perimeter[2], 4.20, 2.20, 1.45, 0.90);
-            }
-            if (!is_town) document.create_window(
-                "Building " + std::to_string(building + 1) + " front window A",
-                perimeter.front(), 9.20, 1.60, 1.35, 1.00);
-            if (!is_town) document.create_window(
-                "Building " + std::to_string(building + 1) + " front window B",
-                perimeter.front(), width >= 14.0 ? width - 2.60 : 7.20, 1.60, 1.35, 1.00);
-            if (!is_town && variant == 2) {
-                // The L-wing's short rear edge cannot host the same offsets as
-                // a rectangle. Use its long return edge instead and keep both
-                // openings comfortably away from the corners.
+                    "Building " + std::to_string(building + 1) + " front glazing",
+                    perimeter.front(), 2.40, 1.80, 1.45, 0.90);
+                if (!(variant == 2)) {
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear glazing",
+                        perimeter[2], 4.20, 2.20, 1.45, 0.90);
+                }
                 document.create_window(
-                    "Building " + std::to_string(building + 1) + " rear window A",
-                    perimeter[4], 1.00, 1.60, 1.20, 1.00);
+                    "Building " + std::to_string(building + 1) + " front window A",
+                    perimeter.front(), 9.20, 1.60, 1.35, 1.00);
                 document.create_window(
-                    "Building " + std::to_string(building + 1) + " rear window B",
-                    perimeter[4], 4.40, 1.60, 1.20, 1.00);
-            } else if (!is_town) {
+                    "Building " + std::to_string(building + 1) + " front window B",
+                    perimeter.front(), width >= 14.0 ? width - 2.60 : 7.20, 1.60, 1.35, 1.00);
+                if (variant == 2) {
+                    // The L-wing's short rear edge cannot host the same offsets as
+                    // a rectangle. Use its long return edge instead and keep both
+                    // openings comfortably away from the corners.
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window A",
+                        perimeter[4], 1.00, 1.60, 1.20, 1.00);
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window B",
+                        perimeter[4], 4.40, 1.60, 1.20, 1.00);
+                } else {
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window A",
+                        perimeter[2], 1.50, 1.60, 1.35, 1.00);
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window B",
+                        perimeter[2], std::max(1.0, width - 5.00), 1.60, 1.35, 1.00);
+                }
+            } else if (is_megatown || is_megacity) {
+                // Symmetrically spaced and robust doors and windows for mega-grid architectures
+                document.create_door(
+                    "Building " + std::to_string(building + 1) + " core door",
+                    front_core_wall_id,
+                    1.80, 1.0, 2.1);
+
+                document.create_door(
+                    "Building " + std::to_string(building + 1) + " main entry",
+                    perimeter.front(), width * 0.50, 1.20, 2.20);
+
+                // Front windows placed symmetrically around entry
                 document.create_window(
-                    "Building " + std::to_string(building + 1) + " rear window A",
-                    perimeter[2], 1.50, 1.60, 1.35, 1.00);
+                    "Building " + std::to_string(building + 1) + " front window left",
+                    perimeter.front(), width * 0.22, 1.40, 1.40, 0.90);
                 document.create_window(
-                    "Building " + std::to_string(building + 1) + " rear window B",
-                    perimeter[2], std::max(1.0, width - 5.00), 1.60, 1.35, 1.00);
+                    "Building " + std::to_string(building + 1) + " front window right",
+                    perimeter.front(), width * 0.78, 1.40, 1.40, 0.90);
+
+                // Rear windows
+                if (variant == 2) {
+                    const auto rear_len = width * 0.58;
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window",
+                        perimeter[4], rear_len * 0.50, 1.40, 1.30, 0.90);
+                } else {
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window left",
+                        perimeter[2], width * 0.28, 1.40, 1.30, 0.90);
+                    document.create_window(
+                        "Building " + std::to_string(building + 1) + " rear window right",
+                        perimeter[2], width * 0.72, 1.40, 1.30, 0.90);
+                }
+            } else {
+                document.create_door(
+                    "Building " + std::to_string(building + 1) + " main entry",
+                    perimeter.front(), width * 0.5 - 0.65, 1.30, 2.20);
             }
 
             document.create_column(level_id, {.x = origin_x + 1.2, .y = origin_y + 1.2}, 0.28, 0.28, 3.2, concrete);
@@ -1740,21 +1798,76 @@ Project make_showcase_template(int template_kind) {
             "builtin-lighting-garden-bollard-v1-type", "Garden Bollard Luminaire", "genericModel",
             levels[0], {.x = 13.00, .y = -2.00}, 0.18, 0.18, 0.85
         );
+    } else if (is_megatown || is_megacity) {
+        // Furnish representative units and ground-floor lobbies with full architecture
+        const auto furnished_buildings = std::min(building_count, 16);
+        for (int b = 0; b < furnished_buildings; ++b) {
+            const auto col = b % columns;
+            const auto rw = b / columns;
+            const auto bx = 5.0 + static_cast<double>(col) * pitch_x;
+            const auto by = 5.0 + static_cast<double>(rw) * pitch_y;
+            // Car in driveway
+            add_template_builtin_family(
+                document, "Vehicle · Building " + std::to_string(b + 1), "builtin-vehicle-car-sedan-v1",
+                "builtin-vehicle-car-sedan-v1-type", "Sedan 1850 × 4800 × 1450", "genericModel",
+                levels[0], {.x = bx + 2.0, .y = by - 3.50}, 1.85, 4.80, 1.45
+            );
+            // Living room sectional sofa
+            add_template_builtin_family(
+                document, "Sectional Sofa · Building " + std::to_string(b + 1), "builtin-sofa-sectional-v1",
+                "builtin-sofa-sectional-v1-type", "Sectional Sofa 2600 × 1800 × 850", "furniture",
+                levels[0], {.x = bx + 2.50, .y = by + 4.80}, 2.60, 1.80, 0.85
+            );
+            // Coffee table
+            add_template_builtin_family(
+                document, "Coffee Table · Building " + std::to_string(b + 1), "builtin-table-coffee-simple-v1",
+                "builtin-table-coffee-simple-v1-type", "Coffee Table 1000 × 600 × 420", "furniture",
+                levels[0], {.x = bx + 2.50, .y = by + 6.00}, 1.00, 0.60, 0.42
+            );
+            // Conference / dining table
+            add_template_builtin_family(
+                document, "Dining Table · Building " + std::to_string(b + 1), "builtin-table-dining-v1",
+                "builtin-table-dining-v1-type", "Dining 1800 × 900 × 750", "furniture",
+                levels[0], {.x = bx + 10.00, .y = by + 2.20}, 1.80, 0.90, 0.75
+            );
+            // Office study desk
+            add_template_builtin_family(
+                document, "Work Desk · Building " + std::to_string(b + 1), "builtin-table-desk-simple-v1",
+                "builtin-table-desk-simple-v1-type", "Desk 1200 × 600 × 750", "furniture",
+                levels[0], {.x = bx + 1.40, .y = by + 1.40}, 1.20, 0.60, 0.75
+            );
+            // Wardrobe cabinet
+            add_template_builtin_family(
+                document, "Wardrobe Cabinet · Building " + std::to_string(b + 1), "builtin-wardrobe-two-door-simple-v1",
+                "builtin-wardrobe-two-door-simple-v1-type", "Wardrobe 1200 × 600 × 2100", "casework",
+                levels[0], {.x = bx + 0.80, .y = by + 7.20}, 1.20, 0.60, 2.10
+            );
+        }
     }
 
+    LOG_BENCH("All buildings generated. Starting auto_join_walls...");
     document.auto_join_walls();
+    LOG_BENCH("auto_join_walls done. Starting auto_join_structural_elements...");
     document.set_automatic_wall_join_enabled(true);
     document.auto_join_structural_elements();
+    LOG_BENCH("auto_join_structural_elements done. Starting room detection...");
     // Room-derived systems exercise the same authoring path users will use
     // after opening a template, while manual slabs remain visible as the
     // structural floor plates. Multi-building templates already have floor plates.
-    (void)document.detect_rooms();
-    if (!is_campus && !is_town) {
+    if (is_megatown || is_megacity) {
+        (void)document.detect_rooms_for_levels({levels.front()});
+    } else {
+        (void)document.detect_rooms();
+    }
+    LOG_BENCH("Room detection done. Generating floor/ceiling systems if applicable...");
+    if (!is_campus && !is_town && !is_megatown && !is_megacity) {
         (void)document.generate_floor_systems_for_all_rooms(interior_floor_assembly);
         (void)document.generate_ceiling_systems_for_all_rooms(ceiling_assembly, 2.85);
     }
     document.clear_dirty_room_requests();
+    LOG_BENCH("Starting regenerate_dirty_geometry(Envelope)...");
     document.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
+    LOG_BENCH("regenerate_dirty_geometry done! Showcase project is ready.");
     return project;
 }
 

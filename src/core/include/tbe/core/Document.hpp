@@ -316,6 +316,7 @@ public:
     /// until a deliberate authoring operation asks for it.
     void set_automatic_wall_join_enabled(bool enabled) noexcept;
     std::vector<ElementId> detect_rooms();
+    [[nodiscard]] std::vector<ElementId> detect_rooms_for_levels(const std::vector<ElementId>& level_ids);
     void regenerate_dirty_geometry(GeometryDetail detail = GeometryDetail::Layered);
     [[nodiscard]] DependencyGraph build_dependency_graph() const;
     [[nodiscard]] const DependencyGraph& dependency_graph() const;
@@ -396,7 +397,6 @@ private:
     void unindex_level(ElementId level_id, double elevation_meters) noexcept;
     void add_issue(ValidationReport& report, ValidationSeverity severity, ValidationIssueCode code, ElementId element_id, std::string message) const;
     void invalidate_dependency_graph_cache() noexcept;
-    [[nodiscard]] std::vector<ElementId> detect_rooms_for_levels(const std::vector<ElementId>& level_ids);
     void mark_wall_dirty(Element& wall) noexcept;
     void replace_state(std::string name, std::vector<Element> elements, ElementId next_id);
 

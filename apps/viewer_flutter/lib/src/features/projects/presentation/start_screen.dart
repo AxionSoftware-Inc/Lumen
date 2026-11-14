@@ -414,6 +414,16 @@ const _allTemplateDefinitions = <_TemplateDefinition>[
     Icons.location_city_rounded,
   ),
   _TemplateDefinition(
+    ProjectTemplate.megatown100x9,
+    'Megatown 100×9',
+    Icons.holiday_village_outlined,
+  ),
+  _TemplateDefinition(
+    ProjectTemplate.megacity100x90,
+    'Megacity 100×90',
+    Icons.domain_add_outlined,
+  ),
+  _TemplateDefinition(
     ProjectTemplate.modern3,
     'Modern glass house',
     Icons.house_siding_outlined,

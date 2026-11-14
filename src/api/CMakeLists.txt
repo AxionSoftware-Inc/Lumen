@@ -68,6 +68,11 @@ target_include_directories(tbe_capi_shared
 target_compile_features(tbe_capi_shared PUBLIC cxx_std_20)
 target_link_libraries(tbe_capi_shared PUBLIC tbe_api)
 
+if(ANDROID)
+    target_link_libraries(tbe_api PRIVATE log)
+    target_link_libraries(tbe_capi_shared PRIVATE log)
+endif()
+
 if(MSVC)
     target_compile_options(tbe_api PRIVATE /W4)
     target_compile_options(tbe_capi PRIVATE /W4)
