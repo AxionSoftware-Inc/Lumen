@@ -444,11 +444,13 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       // selected tab is already 3D/elevation. Re-fetch the intended scope so
       // the roof is not lost when the user returns to the same view tab.
       if (_viewportController.hasNativeGeometry) {
-        await _viewportController.setVisibleKinds(_visibleKinds);
-        await _viewportController.setProjectionMode(mode);
-        await _viewportController.setDisplayStyle(_displayStyle);
-        await _viewportController.fitCamera();
-        return;
+        if (!_hasDeferredProjectDetails || !navigationScope.refreshSceneScope) {
+          await _viewportController.setVisibleKinds(_visibleKinds);
+          await _viewportController.setProjectionMode(mode);
+          await _viewportController.setDisplayStyle(_displayStyle);
+          await _viewportController.fitCamera();
+          return;
+        }
       }
       final repository = _engineRepository;
       if (_engineBackedMode &&
@@ -458,6 +460,9 @@ extension _ViewerViewCommands on _ViewerHomePageState {
         final result = await _sceneViews.setFullSceneRenderScope(
           navigationScope.useFullScene,
         );
+        if (navigationScope.useFullScene) {
+          _interiorDetailsLoaded = true;
+        }
         await _applyLoadResult(
           result,
           sourceLabel: navigationScope.sourceLabel,

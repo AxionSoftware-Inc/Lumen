@@ -179,32 +179,44 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   Future<void> _loadInitialLaunchFromIntent() async {
     try {
       const channel = MethodChannel('tbe/app_launch');
+      channel.setMethodCallHandler((call) async {
+        if (call.method == 'onNewIntentArgs' && mounted) {
+          final args = call.arguments as Map?;
+          if (args != null) {
+            _applyLaunchArgs(Map<String, dynamic>.from(args));
+          }
+        }
+      });
       final args = await channel.invokeMapMethod<String, dynamic>('getLaunchArgs');
       if (args != null && mounted) {
-        final templateName = args['template'] as String?;
-        final createBlank = args['create_blank'] as bool? ?? false;
-        final ifcPath = args['ifc_path'] as String?;
-        _initialSelectKind = args['select_kind'] as String?;
-        _initialOpenMaterials = args['open_materials'] as bool? ?? false;
-        if (ifcPath != null && ifcPath.isNotEmpty) {
-          _initialIfcPath = ifcPath;
-          _launch.openProject(
-            json: '{}',
-            projectName: ifcPath.split('/').last,
-            projectPath: ifcPath,
-          );
-        } else if (templateName != null && templateName.isNotEmpty) {
-          final tmpl = ProjectTemplate.values
-              .where((t) => t.name == templateName)
-              .firstOrNull;
-          if (tmpl != null) {
-            _selectTemplate(tmpl);
-          }
-        } else if (createBlank) {
-          await _createProject();
-        }
+        _applyLaunchArgs(args);
       }
     } catch (_) {}
+  }
+
+  void _applyLaunchArgs(Map<String, dynamic> args) {
+    final templateName = args['template'] as String?;
+    final createBlank = args['create_blank'] as bool? ?? false;
+    final ifcPath = args['ifc_path'] as String?;
+    _initialSelectKind = args['select_kind'] as String?;
+    _initialOpenMaterials = args['open_materials'] as bool? ?? false;
+    if (ifcPath != null && ifcPath.isNotEmpty) {
+      _initialIfcPath = ifcPath;
+      _launch.openProject(
+        json: '{}',
+        projectName: ifcPath.split('/').last,
+        projectPath: ifcPath,
+      );
+    } else if (templateName != null && templateName.isNotEmpty) {
+      final tmpl = ProjectTemplate.values
+          .where((t) => t.name == templateName)
+          .firstOrNull;
+      if (tmpl != null) {
+        _selectTemplate(tmpl);
+      }
+    } else if (createBlank) {
+      unawaited(_createProject());
+    }
   }
 
   @override

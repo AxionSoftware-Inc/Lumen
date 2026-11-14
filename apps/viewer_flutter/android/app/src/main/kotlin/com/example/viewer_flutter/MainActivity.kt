@@ -79,6 +79,12 @@ class MainActivity : FlutterActivity() {
         )
       )
     }
+    intent.removeExtra("ifc_path")
+    intent.removeExtra("initial_template")
+    intent.removeExtra("create_blank")
+    intent.removeExtra("select_kind")
+    intent.removeExtra("open_materials")
+    intent.removeExtra("open_render")
   }
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -114,6 +120,12 @@ class MainActivity : FlutterActivity() {
             val selectKind = intent?.getStringExtra("select_kind")
             val openMaterials = intent?.getBooleanExtra("open_materials", false) ?: false
             val openRender = intent?.getBooleanExtra("open_render", false) ?: false
+            intent?.removeExtra("ifc_path")
+            intent?.removeExtra("initial_template")
+            intent?.removeExtra("create_blank")
+            intent?.removeExtra("select_kind")
+            intent?.removeExtra("open_materials")
+            intent?.removeExtra("open_render")
             result.success(
               mapOf(
                 "ifc_path" to ifcPath,

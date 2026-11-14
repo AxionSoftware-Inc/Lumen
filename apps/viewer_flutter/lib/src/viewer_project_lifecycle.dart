@@ -347,10 +347,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
-      final openFullScene = _initialViewRequiresFullScene;
-      final result = openFullScene
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : await _sceneViews.refreshPrimary();
+      final result = await _sceneViews.refreshPrimary();
       await _applyLoadResult(
         result,
         sourceLabel: projectName,
@@ -359,13 +356,13 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: result.scene,
       );
-      if (_stagedProjectLoading && !openFullScene) {
+      if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: generation,
           sourceLabel: projectName,
         );
-      } else if (!openFullScene) {
+      } else {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: generation,
@@ -380,12 +377,6 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         _isBusy = false;
       });
     }
-  }
-
-  bool get _initialViewRequiresFullScene {
-    final restoredKind = _restoredInitialView?.kind;
-    return restoredKind == OpenedViewKind.threeD ||
-        restoredKind == OpenedViewKind.elevation;
   }
 
   void _hydrateSecondaryScene({
@@ -461,9 +452,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       )) {
         return;
       }
-      // If the active view is already 3D or an elevation, never overwrite the
-      // full building scene with a 2-floor nearby openings snapshot.
+      // If the active view is 3D or an elevation, hydrate the full building
+      // scene in the background so all storeys and details appear without
+      // blocking the initial fast frame.
       if (_projectionMode != RenderSceneProjectionMode.topDown) {
+        await _loadInteriorProjectDetails();
         return;
       }
 
@@ -660,32 +653,27 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
-      final openFullScene = _initialViewRequiresFullScene;
-      var initialRenderScene = openFullScene
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : launch.renderScene;
+      var initialRenderScene = launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
-        initialRenderScene = openFullScene
-            ? await _sceneViews.setFullSceneRenderScope(true)
-            : await _sceneViews.refreshPrimary();
+        initialRenderScene = await _sceneViews.refreshPrimary();
       }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = openFullScene;
+      _interiorDetailsLoaded = false;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         initialRenderScene,
         sourceLabel: '$label template',
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading && !openFullScene) {
+      if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: _sceneLoadGeneration,
           sourceLabel: '$label template',
         );
-      } else if (!openFullScene) {
+      } else {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,
@@ -709,32 +697,27 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
-      final openFullScene = _initialViewRequiresFullScene;
-      var initialRenderScene = openFullScene
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : launch.renderScene;
+      var initialRenderScene = launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
-        initialRenderScene = openFullScene
-            ? await _sceneViews.setFullSceneRenderScope(true)
-            : await _sceneViews.refreshPrimary();
+        initialRenderScene = await _sceneViews.refreshPrimary();
       }
       _stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
         scene: initialRenderScene.scene,
       );
-      _interiorDetailsLoaded = openFullScene;
+      _interiorDetailsLoaded = false;
       _engineLoadDiagnostic = null;
       await _applyLoadResult(
         initialRenderScene,
         sourceLabel: 'Layered house',
         resetProjectChanges: true,
       );
-      if (_stagedProjectLoading && !openFullScene) {
+      if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,
           generation: _sceneLoadGeneration,
           sourceLabel: 'Layered house',
         );
-      } else if (!openFullScene) {
+      } else {
         _hydrateSecondaryScene(
           session: launch.session,
           generation: _sceneLoadGeneration,
