@@ -34,6 +34,13 @@ extension _TbeViewerApiMethods on TbeViewerApi {
       _readOwnedString(handle, _getApiVersion);
   String getRenderSceneJson(ffi.Pointer<ffi.Void> handle) =>
       _readOwnedString(handle, _getRenderSceneJson);
+  String getRenderSceneJsonFullPrimary(ffi.Pointer<ffi.Void> handle) {
+    final fn = _getRenderSceneJsonFullPrimary;
+    if (fn == null) {
+      return getRenderSceneJson(handle);
+    }
+    return _readOwnedString(handle, fn);
+  }
   String getRenderSceneJsonNearLevel(
     ffi.Pointer<ffi.Void> handle,
     int activeLevelId, {

@@ -5087,7 +5087,7 @@ void Document::set_automatic_wall_join_enabled(bool enabled) noexcept {
 }
 
 void Document::auto_join_structural_elements() {
-    if (resolving_structural_relations_) {
+    if (resolving_structural_relations_ || !automatic_wall_join_enabled_) {
         return;
     }
     struct ResolutionScope {
@@ -5368,11 +5368,6 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
         return {};
     }
 
-    const auto min_global_x = *std::min_element(all_xs.begin(), all_xs.end()) - 1.0;
-    const auto max_global_x = *std::max_element(all_xs.begin(), all_xs.end()) + 1.0;
-    const auto min_global_y = *std::min_element(all_ys.begin(), all_ys.end()) - 1.0;
-    const auto max_global_y = *std::max_element(all_ys.begin(), all_ys.end()) + 1.0;
-
     std::vector<ElementId> room_ids;
     // Room detection reads wall pointers from elements_.  Appending a room to
     // that vector while the sweep is still running can reallocate it and
@@ -5532,46 +5527,88 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
         if (!target_levels.empty() && target_levels.find(level_id) == target_levels.end()) {
             continue;
         }
-        std::vector<double> xs{min_global_x, max_global_x};
-        std::vector<double> ys{min_global_y, max_global_y};
-        std::vector<IntervalWallRef> vertical_walls;
-        std::vector<IntervalWallRef> horizontal_walls;
-
-        for (const auto& wall_ref : walls) {
-            xs.push_back(wall_ref.wall->axis.start.x);
-            xs.push_back(wall_ref.wall->axis.end.x);
-            ys.push_back(wall_ref.wall->axis.start.y);
-            ys.push_back(wall_ref.wall->axis.end.y);
-
-            if (is_vertical(wall_ref.wall->axis)) {
-                vertical_walls.push_back(IntervalWallRef{
-                    .wall_id = wall_ref.id,
-                    .fixed = wall_ref.wall->axis.start.x,
-                    .range_min = min_y(wall_ref.wall->axis),
-                    .range_max = max_y(wall_ref.wall->axis),
-                });
-            } else if (is_horizontal(wall_ref.wall->axis)) {
-                horizontal_walls.push_back(IntervalWallRef{
-                    .wall_id = wall_ref.id,
-                    .fixed = wall_ref.wall->axis.start.y,
-                    .range_min = min_x(wall_ref.wall->axis),
-                    .range_max = max_x(wall_ref.wall->axis),
-                });
+        // Cluster walls on this level into connected spatial groups
+        // (e.g. separate buildings on a campus).
+        std::vector<std::vector<WallRef>> wall_clusters;
+        std::vector<bool> wall_assigned(walls.size(), false);
+        for (std::size_t i = 0; i < walls.size(); ++i) {
+            if (wall_assigned[i]) continue;
+            std::vector<WallRef> cluster;
+            std::vector<std::size_t> queue{i};
+            wall_assigned[i] = true;
+            for (std::size_t c = 0; c < queue.size(); ++c) {
+                const auto curr_idx = queue[c];
+                cluster.push_back(walls[curr_idx]);
+                const auto& w1 = *walls[curr_idx].wall;
+                const auto min_x1 = min_x(w1.axis) - 0.5;
+                const auto max_x1 = max_x(w1.axis) + 0.5;
+                const auto min_y1 = min_y(w1.axis) - 0.5;
+                const auto max_y1 = max_y(w1.axis) + 0.5;
+                for (std::size_t j = 0; j < walls.size(); ++j) {
+                    if (wall_assigned[j]) continue;
+                    const auto& w2 = *walls[j].wall;
+                    if (max_x(w2.axis) >= min_x1 && min_x(w2.axis) <= max_x1 &&
+                        max_y(w2.axis) >= min_y1 && min_y(w2.axis) <= max_y1) {
+                        wall_assigned[j] = true;
+                        queue.push_back(j);
+                    }
+                }
             }
+            wall_clusters.push_back(std::move(cluster));
         }
 
-        std::sort(xs.begin(), xs.end());
-        xs.erase(std::unique(xs.begin(), xs.end(), [](double left, double right) {
-            return near(left, right);
-        }), xs.end());
-        std::sort(ys.begin(), ys.end());
-        ys.erase(std::unique(ys.begin(), ys.end(), [](double left, double right) {
-            return near(left, right);
-        }), ys.end());
+        for (const auto& cluster_walls : wall_clusters) {
+            double cluster_min_x = std::numeric_limits<double>::max();
+            double cluster_max_x = std::numeric_limits<double>::lowest();
+            double cluster_min_y = std::numeric_limits<double>::max();
+            double cluster_max_y = std::numeric_limits<double>::lowest();
+            for (const auto& w : cluster_walls) {
+                cluster_min_x = std::min({cluster_min_x, w.wall->axis.start.x, w.wall->axis.end.x});
+                cluster_max_x = std::max({cluster_max_x, w.wall->axis.start.x, w.wall->axis.end.x});
+                cluster_min_y = std::min({cluster_min_y, w.wall->axis.start.y, w.wall->axis.end.y});
+                cluster_max_y = std::max({cluster_max_y, w.wall->axis.start.y, w.wall->axis.end.y});
+            }
 
-        if (xs.size() < 2 || ys.size() < 2) {
-            continue;
-        }
+            std::vector<double> xs{cluster_min_x - 1.0, cluster_max_x + 1.0};
+            std::vector<double> ys{cluster_min_y - 1.0, cluster_max_y + 1.0};
+            std::vector<IntervalWallRef> vertical_walls;
+            std::vector<IntervalWallRef> horizontal_walls;
+
+            for (const auto& wall_ref : cluster_walls) {
+                xs.push_back(wall_ref.wall->axis.start.x);
+                xs.push_back(wall_ref.wall->axis.end.x);
+                ys.push_back(wall_ref.wall->axis.start.y);
+                ys.push_back(wall_ref.wall->axis.end.y);
+
+                if (is_vertical(wall_ref.wall->axis)) {
+                    vertical_walls.push_back(IntervalWallRef{
+                        .wall_id = wall_ref.id,
+                        .fixed = wall_ref.wall->axis.start.x,
+                        .range_min = min_y(wall_ref.wall->axis),
+                        .range_max = max_y(wall_ref.wall->axis),
+                    });
+                } else if (is_horizontal(wall_ref.wall->axis)) {
+                    horizontal_walls.push_back(IntervalWallRef{
+                        .wall_id = wall_ref.id,
+                        .fixed = wall_ref.wall->axis.start.y,
+                        .range_min = min_x(wall_ref.wall->axis),
+                        .range_max = max_x(wall_ref.wall->axis),
+                    });
+                }
+            }
+
+            std::sort(xs.begin(), xs.end());
+            xs.erase(std::unique(xs.begin(), xs.end(), [](double left, double right) {
+                return near(left, right);
+            }), xs.end());
+            std::sort(ys.begin(), ys.end());
+            ys.erase(std::unique(ys.begin(), ys.end(), [](double left, double right) {
+                return near(left, right);
+            }), ys.end());
+
+            if (xs.size() < 2 || ys.size() < 2) {
+                continue;
+            }
 
         const auto width = xs.size() - 1;
         const auto height = ys.size() - 1;
@@ -5870,6 +5907,7 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
                 });
                 room_ids.push_back(room_id);
             }
+        }
         }
     }
 

@@ -43,6 +43,11 @@ class TbeViewerApi {
         _getRenderSceneJson =
             library.lookupFunction<_StringGetterNative, _StringGetterDart>(
                 'tbe_get_render_scene_json'),
+        _getRenderSceneJsonFullPrimary = library
+                .providesSymbol('tbe_get_render_scene_json_full_primary')
+            ? library.lookupFunction<_StringGetterNative, _StringGetterDart>(
+                'tbe_get_render_scene_json_full_primary')
+            : null,
         _getRenderSceneJsonNearLevel = library.lookupFunction<
             _NearbyRenderSceneNative,
             _NearbyRenderSceneDart>('tbe_get_render_scene_json_near_level'),
@@ -263,6 +268,7 @@ class TbeViewerApi {
   final _StringGetterDart _getEngineVersion;
   final _StringGetterDart _getApiVersion;
   final _StringGetterDart _getRenderSceneJson;
+  final _StringGetterDart? _getRenderSceneJsonFullPrimary;
   final _NearbyRenderSceneDart _getRenderSceneJsonNearLevel;
   final _PrimaryRenderSceneDart? _getRenderSceneJsonPrimary;
   final _OpeningsRenderSceneDart? _getRenderSceneJsonOpenings;

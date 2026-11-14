@@ -451,6 +451,13 @@ class ViewerRepository
       _sceneQueries.currentPrimaryRenderScene();
 
   @override
+  Future<RenderSceneLoadResult> currentFullPrimaryRenderScene() =>
+      _authoringQueue.run(_currentFullPrimaryRenderSceneNow);
+
+  Future<RenderSceneLoadResult> _currentFullPrimaryRenderSceneNow() =>
+      _sceneQueries.currentFullPrimaryRenderScene();
+
+  @override
   Future<RenderSceneLoadResult> currentOpeningsRenderScene() =>
       _authoringQueue.run(_currentOpeningsRenderSceneNow);
 

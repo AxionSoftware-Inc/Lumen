@@ -886,6 +886,7 @@ Project make_residential_template(int building_count, int story_count) {
     // joins while avoiding repeated work during creation of each wall.
     document.auto_join_walls();
     document.set_automatic_wall_join_enabled(true);
+    document.auto_join_structural_elements();
     (void)document.detect_rooms();
     document.clear_dirty_room_requests();
     document.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
@@ -1279,6 +1280,7 @@ Project make_professional_house_template() {
 
     document.auto_join_walls();
     document.set_automatic_wall_join_enabled(true);
+    document.auto_join_structural_elements();
     (void)document.detect_rooms();
     document.clear_dirty_room_requests();
     document.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
@@ -1742,6 +1744,7 @@ Project make_showcase_template(int template_kind) {
 
     document.auto_join_walls();
     document.set_automatic_wall_join_enabled(true);
+    document.auto_join_structural_elements();
     // Room-derived systems exercise the same authoring path users will use
     // after opening a template, while manual slabs remain visible as the
     // structural floor plates.
@@ -5867,6 +5870,16 @@ RepairReportDTO repair_project_impl(SessionImpl& impl, RepairOptionsDTO options)
     return report;
 }
 
+constexpr std::size_t kMaxUndoTransactions = 30;
+
+template <typename UndoStack>
+inline void push_capped_undo_transaction(UndoStack& undo_stack, SessionTransaction transaction) {
+    if (undo_stack.size() >= kMaxUndoTransactions) {
+        undo_stack.erase(undo_stack.begin());
+    }
+    undo_stack.push_back(std::move(transaction));
+}
+
 template <typename SessionImpl, typename Fn>
 ApiVoidResult apply_mutation(SessionImpl& impl, const std::string& name, Fn&& fn) {
     const auto before = impl.project.to_json();
@@ -5874,7 +5887,7 @@ ApiVoidResult apply_mutation(SessionImpl& impl, const std::string& name, Fn&& fn
         fn(impl.document());
         const auto after = impl.project.to_json();
         if (after != before) {
-            impl.undo_stack.push_back(SessionTransaction{
+            push_capped_undo_transaction(impl.undo_stack, SessionTransaction{
                 .name = name,
                 .before_json = before,
                 .after_json = after,
@@ -5898,7 +5911,7 @@ ApiResult<T> apply_mutation_with_value(SessionImpl& impl, const std::string& nam
         fn(impl.document(), value);
         const auto after = impl.project.to_json();
         if (after != before) {
-            impl.undo_stack.push_back(SessionTransaction{
+            push_capped_undo_transaction(impl.undo_stack, SessionTransaction{
                 .name = name,
                 .before_json = before,
                 .after_json = after,
@@ -6145,6 +6158,19 @@ ApiResult<std::string> EngineSession::get_render_scene_json() const {
         }
         return success_result(render_scene_to_json(build_render_scene(
             impl_->document(), nullptr, RenderSceneDetail::Interactive)));
+    } catch (const std::exception& error) {
+        return error_result<std::string>(status_from_exception(error), error.what());
+    }
+}
+
+ApiResult<std::string> EngineSession::get_render_scene_json_full_primary() const {
+    try {
+        auto recompute = recompute_impl(*impl_, ComputeMode::InteractivePreview);
+        if (!recompute.ok()) {
+            return error_result<std::string>(recompute.status, recompute.message);
+        }
+        return success_result(render_scene_to_json(build_render_scene(
+            impl_->document(), nullptr, RenderSceneDetail::Interactive, RenderSceneStage::Primary)));
     } catch (const std::exception& error) {
         return error_result<std::string>(status_from_exception(error), error.what());
     }
@@ -7483,7 +7509,7 @@ ApiVoidResult EngineSession::redo() {
         auto transaction = impl_->redo_stack.back();
         impl_->redo_stack.pop_back();
         impl_->project = Project::from_json(transaction.after_json);
-        impl_->undo_stack.push_back(std::move(transaction));
+        push_capped_undo_transaction(impl_->undo_stack, std::move(transaction));
         impl_->clear_caches();
         impl_->freshness = FreshnessSummaryDTO{};
         impl_->mark_all_derived_dirty();

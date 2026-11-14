@@ -456,7 +456,34 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       // scene in the background so all storeys and details appear without
       // blocking the initial fast frame.
       if (_projectionMode != RenderSceneProjectionMode.topDown) {
-        await _loadInteriorProjectDetails();
+        try {
+          final fullPrimary = await _sceneViews.refreshFullPrimary();
+          if (!_canCommitStagedLoad(
+                session: session,
+                generation: generation,
+                expectedSceneDataRevision: expectedSceneDataRevision,
+              )) {
+            return;
+          }
+          await _sceneCommitQueue.run(
+            () => _applyLoadResult(
+              fullPrimary,
+              sourceLabel: '$sourceLabel · structural envelope',
+              preserveViewport: true,
+              expectedSceneDataRevision: expectedSceneDataRevision,
+            ),
+          );
+        } catch (_) {}
+
+        if (!_canCommitStagedLoad(
+          session: session,
+          generation: generation,
+          expectedSceneDataRevision: expectedSceneDataRevision,
+        )) {
+          return;
+        }
+
+        await _loadInteriorProjectDetails(background: true);
         return;
       }
 
@@ -530,14 +557,14 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         identical(_projectSession.session, session);
   }
 
-  Future<void> _loadInteriorProjectDetails() async {
-    if (!_hasDeferredProjectDetails || _isBusy || !mounted) return;
+  Future<void> _loadInteriorProjectDetails({bool background = false}) async {
+    if (!_hasDeferredProjectDetails || (!background && _isBusy) || !mounted) return;
     final session = _projectSession.session;
     if (session == null || !_engineBackedMode) return;
     final generation = _sceneLoadGeneration;
     final expectedSceneDataRevision = _sceneDataRevision;
     _updateViewportState(() {
-      _isBusy = true;
+      if (!background) _isBusy = true;
       _loadError = null;
       _statusMessage = 'Loading interior elements and families...';
     });
@@ -569,6 +596,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _updateViewportState(() {
+        _isBusy = false;
         _interiorDetailsLoaded = true;
         final detailKinds = _usesProjectionDefaultVisibility
             ? _defaultVisibleKindsForProjection(scene)

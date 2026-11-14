@@ -38,6 +38,14 @@ class SceneViewService {
     return repository.currentRenderScene();
   }
 
+  Future<RenderSceneLoadResult> refreshFullPrimary() {
+    final repository = _resolver.requireSceneGateway();
+    if (repository is ViewerPrimarySceneGateway) {
+      return repository.currentFullPrimaryRenderScene();
+    }
+    return repository.currentRenderScene();
+  }
+
   Future<RenderSceneLoadResult> refreshOpenings() {
     final repository = _resolver.requireSceneGateway();
     if (repository is ViewerPrimarySceneGateway) {

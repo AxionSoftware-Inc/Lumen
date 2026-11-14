@@ -73,6 +73,16 @@ final class TbeSceneQueryRepository {
     return parseRenderSceneJson(json, source: source);
   }
 
+  Future<RenderSceneLoadResult> currentFullPrimaryRenderScene() async {
+    final handle = _requireHandle();
+    final timer = Stopwatch()..start();
+    final json = _api.getRenderSceneJsonFullPrimary(handle);
+    timer.stop();
+    final source = 'engine:full primary all-levels · '
+        '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
+    return parseRenderSceneJson(json, source: source);
+  }
+
   Future<RenderSceneLoadResult> currentOpeningsRenderScene() async {
     final handle = _requireHandle();
     final levelId = _activeLevelId();

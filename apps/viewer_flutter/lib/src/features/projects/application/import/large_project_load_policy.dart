@@ -7,9 +7,10 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 /// so authoring, save/export and selection data keep their existing authority.
 abstract final class LargeProjectLoadPolicy {
   static const int minimumSourceBytes = 8 * 1024 * 1024;
-  // The bundled ten-building campus is ~700 objects and is a useful tablet
-  // stress case, so it should exercise the same staged path as a large IFC.
-  static const int minimumSceneObjects = 600;
+  // Multi-storey towers (9+ storeys) and campuses exercise staged loading
+  // so the structural shell is immediately interactive without waiting for
+  // interior fittings or opening boolean cuts.
+  static const int minimumSceneObjects = 120;
 
   static const Set<String> structuralKinds = <String>{
     'wall',
