@@ -893,6 +893,7 @@ public:
     );
     ApiVoidResult update_wall_properties(std::uint64_t wall_id, double thickness_meters, double height_meters, std::uint64_t wall_type_id = 0);
     ApiVoidResult set_element_assembly(std::uint64_t element_id, std::uint64_t assembly_id);
+    ApiVoidResult apply_material_to_element(std::uint64_t element_id, std::uint64_t material_id);
     ApiVoidResult set_element_family_reference(
         std::uint64_t element_id,
         std::string family_asset_id,

@@ -171,6 +171,39 @@ class PropertyEditor extends StatelessWidget {
                       onPressed: onOpenSelectCategory,
                     ),
                   ],
+                  if (target.object?.elementId != null) ...[
+                    const SizedBox(width: 4),
+                    ActionChip(
+                      avatar: const Icon(Icons.palette_outlined, size: 14),
+                      label: const Text('Material...', style: TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        final obj = target.object!;
+                        final elementId = obj.elementId;
+                        if (elementId == null) return;
+                        BimMaterialManagerDialog.show(
+                          context,
+                          selectedObjectId: elementId,
+                          selectedObjectKind: obj.kind,
+                          selectedObjectName: obj.kind,
+                          onApplyToElement: (material) async {
+                            final service = BimMaterialService(
+                              commands: commands,
+                              registry: BimMaterialRegistry.instance,
+                            );
+                            final result = await service.applyMaterialToElement(
+                              elementId: elementId,
+                              material: material,
+                            );
+                            await onApplied(
+                              result,
+                              'Material "${material.name}" obyektga qo‘llandi',
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -10,4 +10,5 @@ library bim_material_manager_plugin;
 export 'bim_material_models.dart';
 export 'bim_material_preview.dart';
 export 'bim_material_registry.dart';
+export 'bim_material_service.dart';
 export 'bim_material_manager_dialog.dart';

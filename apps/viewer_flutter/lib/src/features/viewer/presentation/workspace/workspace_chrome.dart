@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../annotations/application/annotation_workspace_runtime.dart';
 import '../../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 
@@ -137,6 +138,13 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
           icon: const Icon(Icons.widgets_outlined),
         ),
         IconButton(
+          tooltip: 'Materiallar tizimi va kutubxonasi',
+          onPressed: busy || !engineBacked || !hasScene
+              ? null
+              : () => BimMaterialManagerDialog.show(context),
+          icon: const Icon(Icons.texture_outlined),
+        ),
+        IconButton(
           tooltip: 'Import (3D, DWG, Image)',
           onPressed: busy || !engineBacked ? null : () => (onImport ?? onImportIfc)(),
           icon: const Icon(Icons.file_download_outlined),
@@ -161,6 +169,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
                 (onImport ?? onImportIfc)();
               case _WorkspaceMoreAction.loadFamily:
                 onLoadFamily();
+              case _WorkspaceMoreAction.materials:
+                BimMaterialManagerDialog.show(context);
               case _WorkspaceMoreAction.exportIfc:
                 onExportIfc();
               case _WorkspaceMoreAction.projectUnits:
@@ -217,6 +227,14 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
               child: const ListTile(
                 leading: Icon(Icons.widgets_outlined),
                 title: Text('Family library'),
+              ),
+            ),
+            PopupMenuItem(
+              value: _WorkspaceMoreAction.materials,
+              enabled: !busy && engineBacked && hasScene,
+              child: const ListTile(
+                leading: Icon(Icons.texture_outlined),
+                title: Text('Materiallar tizimi (Materials)'),
               ),
             ),
             PopupMenuItem(
@@ -396,6 +414,7 @@ enum _WorkspaceMoreAction {
   documentation,
   importIfc,
   loadFamily,
+  materials,
   exportIfc,
   projectUnits,
   createSection,

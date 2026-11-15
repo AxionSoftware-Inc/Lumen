@@ -336,6 +336,25 @@ TbeApiStatusCode tbe_trim_extend_walls(
     int second_uses_start
 );
 TbeApiStatusCode tbe_set_element_assembly(TbeEngineHandle* handle, uint64_t element_id, uint64_t assembly_id);
+TbeApiStatusCode tbe_apply_material_to_element(TbeEngineHandle* handle, uint64_t element_id, uint64_t material_id);
+TbeApiStatusCode tbe_create_material(
+    TbeEngineHandle* handle,
+    const char* name,
+    int category,
+    double density_kg_per_m3,
+    double unit_cost,
+    const char* display_color,
+    uint64_t* out_material_id
+);
+TbeApiStatusCode tbe_update_material(
+    TbeEngineHandle* handle,
+    uint64_t material_id,
+    const char* name,
+    int category,
+    double density_kg_per_m3,
+    double unit_cost,
+    const char* display_color
+);
 TbeApiStatusCode tbe_set_element_family_reference(
     TbeEngineHandle* handle,
     uint64_t element_id,

@@ -722,6 +722,58 @@ TbeApiStatusCode tbe_set_element_assembly(TbeEngineHandle* handle, uint64_t elem
     return apply_result(handle, handle->session->set_element_assembly(element_id, assembly_id));
 }
 
+TbeApiStatusCode tbe_apply_material_to_element(TbeEngineHandle* handle, uint64_t element_id, uint64_t material_id) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(handle, handle->session->apply_material_to_element(element_id, material_id));
+}
+
+TbeApiStatusCode tbe_create_material(
+    TbeEngineHandle* handle,
+    const char* name,
+    int category,
+    double density_kg_per_m3,
+    double unit_cost,
+    const char* display_color,
+    uint64_t* out_material_id
+) {
+    if (handle == nullptr || handle->session == nullptr || name == nullptr || out_material_id == nullptr) {
+        return null_handle_error(handle);
+    }
+    const auto result = handle->session->create_material(
+        name,
+        static_cast<tbe::api::ApiMaterialCategory>(category),
+        density_kg_per_m3 > 0.0 ? std::optional<double>(density_kg_per_m3) : std::nullopt,
+        unit_cost >= 0.0 ? std::optional<double>(unit_cost) : std::nullopt,
+        display_color != nullptr ? display_color : "#B0B7C3"
+    );
+    if (result.ok() && result.value.has_value()) {
+        *out_material_id = result.value->value;
+    }
+    return apply_result(handle, result);
+}
+
+TbeApiStatusCode tbe_update_material(
+    TbeEngineHandle* handle,
+    uint64_t material_id,
+    const char* name,
+    int category,
+    double density_kg_per_m3,
+    double unit_cost,
+    const char* display_color
+) {
+    if (handle == nullptr || handle->session == nullptr || name == nullptr) {
+        return null_handle_error(handle);
+    }
+    return apply_result(handle, handle->session->update_material(tbe::api::MaterialDTO{
+        .id = {.value = material_id},
+        .name = name,
+        .category = static_cast<tbe::api::ApiMaterialCategory>(category),
+        .density_kg_per_m3 = density_kg_per_m3 > 0.0 ? std::optional<double>(density_kg_per_m3) : std::nullopt,
+        .unit_cost = unit_cost >= 0.0 ? std::optional<double>(unit_cost) : std::nullopt,
+        .display_color = display_color != nullptr ? display_color : "#B0B7C3"
+    }));
+}
+
 TbeApiStatusCode tbe_set_element_family_reference(
     TbeEngineHandle* handle,
     uint64_t element_id,

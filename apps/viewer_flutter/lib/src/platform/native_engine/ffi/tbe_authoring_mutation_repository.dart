@@ -653,6 +653,14 @@ final class TbeAuthoringMutationRepository {
     return _afterMutation();
   }
 
+  Future<RenderSceneLoadResult> applyMaterialToElement({
+    required int elementId,
+    required int materialId,
+  }) async {
+    _api.applyMaterialToElement(_requireHandle(), elementId, materialId);
+    return _afterMutation();
+  }
+
   Future<RenderSceneLoadResult> setElementFamilyReference({
     required int elementId,
     required String familyAssetId,

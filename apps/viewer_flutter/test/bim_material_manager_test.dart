@@ -129,5 +129,58 @@ void main() {
 
       expect(find.byType(BimMaterialManagerDialog), findsNothing);
     });
+
+    testWidgets('renders target element chip and triggers onApplyToElement when requested',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      BimMaterialDefinition? appliedMaterial;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return Center(
+                  child: ElevatedButton(
+                    onPressed: () => BimMaterialManagerDialog.show(
+                      context,
+                      selectedObjectId: 105,
+                      selectedObjectKind: 'Devor',
+                      selectedObjectName: 'Devor',
+                      onApplyToElement: (material) async {
+                        appliedMaterial = material;
+                      },
+                    ),
+                    child: const Text('Open Apply Materials'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Apply Materials'));
+      await tester.pumpAndSettle();
+
+      // Check object chip presence
+      expect(find.text('Obyekt: Devor #105'), findsOneWidget);
+
+      // Check apply button presence
+      final applyBtn = find.byKey(const ValueKey('apply_to_element_btn'));
+      expect(applyBtn, findsOneWidget);
+      expect(find.text('Devorga qo‘llash'), findsOneWidget);
+
+      // Tap apply button
+      await tester.tap(applyBtn);
+      await tester.pumpAndSettle();
+
+      expect(appliedMaterial, isNotNull);
+      expect(find.byType(BimMaterialManagerDialog), findsNothing);
+    });
   });
 }

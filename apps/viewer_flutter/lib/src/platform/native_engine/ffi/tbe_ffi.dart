@@ -132,6 +132,9 @@ class TbeViewerApi {
             _TrimExtendWallsDart>('tbe_trim_extend_walls'),
         _setElementAssembly = library.lookupFunction<_SetElementAssemblyNative,
             _SetElementAssemblyDart>('tbe_set_element_assembly'),
+        _applyMaterialToElement = library.lookupFunction<
+            _ApplyMaterialToElementNative,
+            _ApplyMaterialToElementDart>('tbe_apply_material_to_element'),
         _setElementFamilyReference = library.lookupFunction<
             _SetElementFamilyReferenceNative,
             _SetElementFamilyReferenceDart>('tbe_set_element_family_reference'),
@@ -298,6 +301,7 @@ class TbeViewerApi {
   final _AutoJoinWallsDart _autoJoinWalls;
   final _TrimExtendWallsDart _trimExtendWalls;
   final _SetElementAssemblyDart _setElementAssembly;
+  final _ApplyMaterialToElementDart _applyMaterialToElement;
   final _SetElementFamilyReferenceDart _setElementFamilyReference;
   final _MoveElementDart _moveElement;
   final _UpdateFamilyInstanceDart _updateFamilyInstance;

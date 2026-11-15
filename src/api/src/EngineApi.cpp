@@ -4556,13 +4556,19 @@ RenderSceneDTO build_render_scene(
         }
         if (const auto* column = element.column(); column != nullptr) {
             if (!render_scene_stage_includes_kind(stage, ApiElementKind::Column)) continue;
+            std::string column_mat = material_category_name(ApiElementKind::Column);
+            if (column->material_id != 0) {
+                if (const auto* mat = document.get_material(column->material_id)) {
+                    column_mat = mat->category == tbe::core::MaterialCategory::Glass ? "glass" : "structural";
+                }
+            }
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Column,
                 column->level_id,
                 element.revision(),
                 mesh_for_render(column->mesh, level_elevation(elevations, column->level_id, 0.0), element),
-                material_category_name(ApiElementKind::Column),
+                column_mat,
                 {
                     {"position_x", std::to_string(column->position.x)},
                     {"position_y", std::to_string(column->position.y)},
@@ -4576,13 +4582,19 @@ RenderSceneDTO build_render_scene(
         }
         if (const auto* beam = element.beam(); beam != nullptr) {
             if (!render_scene_stage_includes_kind(stage, ApiElementKind::Beam)) continue;
+            std::string beam_mat = material_category_name(ApiElementKind::Beam);
+            if (beam->material_id != 0) {
+                if (const auto* mat = document.get_material(beam->material_id)) {
+                    beam_mat = mat->category == tbe::core::MaterialCategory::Glass ? "glass" : "structural";
+                }
+            }
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Beam,
                 beam->level_id,
                 element.revision(),
                 mesh_for_render(beam->mesh, level_elevation(elevations, beam->level_id, 0.0), element),
-                material_category_name(ApiElementKind::Beam)
+                beam_mat
             ), &element);
             continue;
         }
@@ -7128,6 +7140,12 @@ ApiVoidResult EngineSession::update_wall_properties(std::uint64_t wall_id, doubl
 ApiVoidResult EngineSession::set_element_assembly(std::uint64_t element_id, std::uint64_t assembly_id) {
     return apply_mutation(*impl_, "set_element_assembly", [&](Document& document) {
         document.set_element_assembly(element_id, assembly_id);
+    });
+}
+
+ApiVoidResult EngineSession::apply_material_to_element(std::uint64_t element_id, std::uint64_t material_id) {
+    return apply_mutation(*impl_, "apply_material_to_element", [&](Document& document) {
+        document.set_element_material(element_id, material_id);
     });
 }
 

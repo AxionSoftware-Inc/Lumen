@@ -648,6 +648,11 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     _check(handle, _setElementAssembly(handle, elementId, assemblyId));
   }
 
+  void applyMaterialToElement(
+      ffi.Pointer<ffi.Void> handle, int elementId, int materialId) {
+    _check(handle, _applyMaterialToElement(handle, elementId, materialId));
+  }
+
   void updateRoofProperties(
     ffi.Pointer<ffi.Void> handle, {
     required int roofId,

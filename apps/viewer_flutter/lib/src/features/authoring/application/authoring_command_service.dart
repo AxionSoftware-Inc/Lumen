@@ -125,6 +125,15 @@ class AuthoringCommandService {
             assemblyId: assemblyId,
           );
 
+  Future<RenderSceneLoadResult> applyMaterialToElement({
+    required int elementId,
+    required int materialId,
+  }) =>
+      _requirePorts().elements.applyMaterialToElement(
+            elementId: elementId,
+            materialId: materialId,
+          );
+
   Future<RenderSceneLoadResult> setWallAxis({
     required int wallId,
     required RenderScenePoint start,

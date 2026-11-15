@@ -460,6 +460,16 @@ typedef _SetElementAssemblyDart = int Function(
   int,
   int,
 );
+typedef _ApplyMaterialToElementNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Uint64,
+);
+typedef _ApplyMaterialToElementDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  int,
+);
 typedef _SetElementFamilyReferenceNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Uint64,

@@ -13,6 +13,11 @@ abstract interface class ViewerElementAuthoringGateway {
     required int assemblyId,
   });
 
+  Future<RenderSceneLoadResult> applyMaterialToElement({
+    required int elementId,
+    required int materialId,
+  });
+
   Future<RenderSceneLoadResult> deleteElement({
     required int elementId,
   });

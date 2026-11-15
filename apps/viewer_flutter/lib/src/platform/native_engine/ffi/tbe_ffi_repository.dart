@@ -1170,6 +1170,18 @@ class ViewerRepository
       );
 
   @override
+  Future<RenderSceneLoadResult> applyMaterialToElement({
+    required int elementId,
+    required int materialId,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.applyMaterialToElement(
+          elementId: elementId,
+          materialId: materialId,
+        ),
+      );
+
+  @override
   Future<RenderSceneLoadResult> setElementFamilyReference({
     required int elementId,
     required String familyAssetId,

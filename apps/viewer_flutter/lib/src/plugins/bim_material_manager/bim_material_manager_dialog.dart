@@ -11,19 +11,35 @@ class BimMaterialManagerDialog extends StatefulWidget {
   const BimMaterialManagerDialog({
     super.key,
     this.initialMaterialId,
+    this.selectedObjectId,
+    this.selectedObjectKind,
+    this.selectedObjectName,
+    this.onApplyToElement,
   });
 
   final int? initialMaterialId;
+  final int? selectedObjectId;
+  final String? selectedObjectKind;
+  final String? selectedObjectName;
+  final Future<void> Function(BimMaterialDefinition material)? onApplyToElement;
 
   static Future<BimMaterialDefinition?> show(
     BuildContext context, {
     int? initialMaterialId,
+    int? selectedObjectId,
+    String? selectedObjectKind,
+    String? selectedObjectName,
+    Future<void> Function(BimMaterialDefinition material)? onApplyToElement,
   }) {
     return showDialog<BimMaterialDefinition>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => BimMaterialManagerDialog(
         initialMaterialId: initialMaterialId,
+        selectedObjectId: selectedObjectId,
+        selectedObjectKind: selectedObjectKind,
+        selectedObjectName: selectedObjectName,
+        onApplyToElement: onApplyToElement,
       ),
     );
   }
@@ -228,6 +244,32 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                       ],
                     ),
                   ),
+                  if (widget.selectedObjectId != null) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.touch_app, size: 14, color: colors.onPrimaryContainer),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Obyekt: ${widget.selectedObjectKind ?? "Tanlangan"} #${widget.selectedObjectId}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: colors.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   IconButton(
                     tooltip: 'Yopish',
                     icon: const Icon(Icons.close),
@@ -581,13 +623,32 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                     child: const Text('Bekor qilish'),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(
+                  OutlinedButton(
                     onPressed: () {
                       _saveCurrentMaterial();
                       Navigator.of(context).pop(_selectedMaterial);
                     },
-                    child: const Text('Tanlash va Saqlash'),
+                    child: const Text('Kutubxonada saqlash'),
                   ),
+                  if (widget.onApplyToElement != null) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: const ValueKey('apply_to_element_btn'),
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: Text(widget.selectedObjectName != null && widget.selectedObjectName!.isNotEmpty
+                          ? '${widget.selectedObjectName}ga qo‘llash'
+                          : 'Obyektga qo‘llash'),
+                      onPressed: () async {
+                        _saveCurrentMaterial();
+                        if (widget.onApplyToElement != null) {
+                          await widget.onApplyToElement!(_selectedMaterial);
+                        }
+                        if (context.mounted) {
+                          Navigator.of(context).pop(_selectedMaterial);
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

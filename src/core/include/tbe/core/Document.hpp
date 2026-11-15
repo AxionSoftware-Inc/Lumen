@@ -214,6 +214,8 @@ public:
     /// assembly is accepted only for low-level legacy compatibility; wall
     /// authoring uses set_wall_type instead.
     void set_element_assembly(ElementId element_id, ElementId assembly_id);
+    /// Applies a material directly to any element (wall, slab, roof, stair, column, beam, etc.).
+    void set_element_material(ElementId element_id, ElementId material_id);
     /// Stores the reusable family definition reference on an instance. The
     /// instance keeps only this small reference and its native parameters;
     /// family geometry remains owned by the family asset/type layer.

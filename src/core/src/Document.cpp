@@ -2899,6 +2899,90 @@ void Document::set_element_assembly(ElementId element_id, ElementId assembly_id)
     invalidate_dependency_graph_cache();
 }
 
+void Document::set_element_material(ElementId element_id, ElementId material_id) {
+    const auto* material = get_material(material_id);
+    if (material == nullptr) throw std::invalid_argument("material does not exist");
+
+    auto* element = find_ptr(element_id);
+    if (element == nullptr) {
+        const auto floor_sys = floor_systems_.find(element_id);
+        if (floor_sys != floor_systems_.end()) {
+            const auto assembly_id = create_layered_assembly(
+                LayeredAssemblyKind::Floor,
+                material->name + " Floor System",
+                {{.material_id = material_id, .thickness_meters = 0.20, .function = WallLayerFunction::Core, .structural = true}}
+            );
+            floor_sys->second.assembly_id = assembly_id;
+            floor_sys->second.dirty = true;
+            invalidate_dependency_graph_cache();
+            return;
+        }
+        const auto ceil_sys = ceiling_systems_.find(element_id);
+        if (ceil_sys != ceiling_systems_.end()) {
+            const auto assembly_id = create_layered_assembly(
+                LayeredAssemblyKind::Ceiling,
+                material->name + " Ceiling System",
+                {{.material_id = material_id, .thickness_meters = 0.05, .function = WallLayerFunction::Core, .structural = true}}
+            );
+            ceil_sys->second.assembly_id = assembly_id;
+            ceil_sys->second.dirty = true;
+            invalidate_dependency_graph_cache();
+            return;
+        }
+        throw std::invalid_argument("element does not exist");
+    }
+
+    if (auto* wall = element->wall()) {
+        const double thickness = wall->thickness_meters > 0.02 ? wall->thickness_meters : 0.20;
+        const auto wall_type_id = create_wall_type(
+            material->name + " Wall",
+            {{.material_id = material_id, .thickness_meters = thickness, .function = WallLayerFunction::Core, .structural = true}}
+        );
+        auto wt_it = wall_types_.find(wall_type_id);
+        if (wt_it != wall_types_.end()) {
+            wt_it->second.category = material->category == MaterialCategory::Glass ? WallTypeCategory::Exterior : WallTypeCategory::Generic;
+        }
+        set_wall_type(element_id, wall_type_id);
+    } else if (auto* slab = element->slab()) {
+        const double thickness = slab->thickness_meters > 0.01 ? slab->thickness_meters : 0.20;
+        const auto assembly_id = create_layered_assembly(
+            LayeredAssemblyKind::Floor,
+            material->name + " Slab",
+            {{.material_id = material_id, .thickness_meters = thickness, .function = WallLayerFunction::Core, .structural = true}}
+        );
+        set_element_assembly(element_id, assembly_id);
+    } else if (auto* roof = element->roof()) {
+        const double thickness = roof->thickness_meters > 0.01 ? roof->thickness_meters : 0.25;
+        const auto assembly_id = create_layered_assembly(
+            LayeredAssemblyKind::Roof,
+            material->name + " Roof",
+            {{.material_id = material_id, .thickness_meters = thickness, .function = WallLayerFunction::Core, .structural = true}}
+        );
+        set_element_assembly(element_id, assembly_id);
+    } else if (auto* stair = element->stair()) {
+        const auto assembly_id = create_layered_assembly(
+            LayeredAssemblyKind::Stair,
+            material->name + " Stair",
+            {{.material_id = material_id, .thickness_meters = 0.20, .function = WallLayerFunction::Core, .structural = true}}
+        );
+        set_element_assembly(element_id, assembly_id);
+    } else if (auto* column = element->column()) {
+        column->material_id = material_id;
+        column->generated_geometry_dirty = true;
+        element->touch();
+    } else if (auto* beam = element->beam()) {
+        beam->material_id = material_id;
+        beam->generated_geometry_dirty = true;
+        element->touch();
+    } else {
+        element->metadata()["material_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(material_id)};
+        element->metadata()["material_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->name};
+        element->metadata()["material_color"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->display_color};
+        element->touch();
+    }
+    invalidate_dependency_graph_cache();
+}
+
 void Document::set_element_family_reference(
     ElementId element_id,
     std::string family_asset_id,
@@ -6848,6 +6932,9 @@ void Document::regenerate_dirty_geometry(GeometryDetail detail) {
         if (column != nullptr && column->generated_geometry_dirty) {
             column->volume_cubic_meters = column->width_meters * column->depth_meters * column->height_meters;
             column->mesh = extrude_column_mesh(column->position, column->width_meters, column->depth_meters, column->height_meters);
+            if (column->material_id != 0 && !column->mesh.indices.empty()) {
+                column->mesh.triangle_material_ids.assign(column->mesh.indices.size() / 3, column->material_id);
+            }
             column->generated_geometry_dirty = false;
         }
 
@@ -6865,6 +6952,9 @@ void Document::regenerate_dirty_geometry(GeometryDetail detail) {
                 beam->end_cutback_meters,
                 beam->vertical_justification
             );
+            if (beam->material_id != 0 && !beam->mesh.indices.empty()) {
+                beam->mesh.triangle_material_ids.assign(beam->mesh.indices.size() / 3, beam->material_id);
+            }
             beam->generated_geometry_dirty = false;
         }
 
