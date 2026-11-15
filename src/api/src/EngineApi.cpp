@@ -4283,13 +4283,36 @@ RenderSceneDTO build_render_scene(
             const auto* wall_assembly = wall->assembly_id == 0
                 ? nullptr
                 : document.get_layered_assembly(wall->assembly_id);
+            bool is_glass = document.wall_uses_glass(*wall);
+            if (!is_glass && wall_type != nullptr) {
+                std::string tn = wall_type->name;
+                for (char& c : tn) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (tn.find("glass") != std::string::npos || tn.find("shisha") != std::string::npos ||
+                    tn.find("curtain") != std::string::npos || tn.find("vitraj") != std::string::npos ||
+                    tn.find("oyna") != std::string::npos) {
+                    is_glass = true;
+                }
+            }
+            if (!is_glass && wall_assembly != nullptr) {
+                std::string an = wall_assembly->name;
+                for (char& c : an) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (an.find("glass") != std::string::npos || an.find("shisha") != std::string::npos ||
+                    an.find("curtain") != std::string::npos || an.find("vitraj") != std::string::npos ||
+                    an.find("oyna") != std::string::npos) {
+                    is_glass = true;
+                }
+            }
+            if (!is_glass && (layer_profile.find("Glass") != std::string::npos || layer_profile.find("glass") != std::string::npos ||
+                              layer_profile.find("Shisha") != std::string::npos || layer_profile.find("shisha") != std::string::npos)) {
+                is_glass = true;
+            }
             auto wall_object = make_object_dto(
                 element.id(),
                 ApiElementKind::Wall,
                 wall->level_id,
                 element.revision(),
                 mesh_for_render(wall->geometry.mesh, base_elevation, element),
-                material_category_name(ApiElementKind::Wall),
+                is_glass ? "glass" : material_category_name(ApiElementKind::Wall),
                 {
                     {"start_x", std::to_string(wall->axis.start.x)},
                     {"start_y", std::to_string(wall->axis.start.y)},
@@ -4319,6 +4342,7 @@ RenderSceneDTO build_render_scene(
                     {"top_offset_meters", std::to_string(wall->top_offset_meters)},
                     {"height_mode", wall->height_mode == tbe::core::WallHeightMode::TopLevel ? "TopLevel" : "Unconnected"},
                     {"level_locked", "true"},
+                    {"is_glass", is_glass ? "true" : "false"},
                     {"layer_profile", layer_profile},
                     {"profile_corners", wall_profile_corners(*wall)},
                     {"curve_kind", wall->arc.has_value() ? "arc" : "straight"},

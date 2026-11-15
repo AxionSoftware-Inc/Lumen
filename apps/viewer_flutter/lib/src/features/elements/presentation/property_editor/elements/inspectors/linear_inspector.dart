@@ -46,8 +46,10 @@ Widget _buildLinearInspectorFromParameters(
     title: '${_label(context.object)} properties',
     rows: rows,
   );
-  if (elementParameterText(context.object, 'property.family_asset_id') ==
-      null) {
+  final familyAssetId =
+      elementParameterText(context.object, 'property.family_asset_id') ??
+          elementParameterText(context.object, 'family_asset_id');
+  if (familyAssetId == null) {
     return card;
   }
   final familyCommands = context.familyCommands;

@@ -54,10 +54,20 @@ ElementId ensure_material(
         // Keep the old document-local ID and all layer references, but expose
         // one stable semantic name to the Inspector and future saves.
         const auto* existing = document.get_material(id);
-        if (existing != nullptr && existing->name != name) {
+        if (existing != nullptr) {
+            bool changed = false;
             auto canonical = *existing;
-            canonical.name = std::string(name);
-            document.update_material(std::move(canonical));
+            if (canonical.name != name) {
+                canonical.name = std::string(name);
+                changed = true;
+            }
+            if (name == "Glass" && (canonical.display_color.empty() || canonical.display_color == "#A8D8E8")) {
+                canonical.display_color = std::string(color);
+                changed = true;
+            }
+            if (changed) {
+                document.update_material(std::move(canonical));
+            }
         }
         return id;
     }
@@ -177,7 +187,7 @@ DefaultProjectCatalog ensure_default_project_catalog(Document& document) {
         : ensure_material(document, "Stair Tile", MaterialCategory::Finish, 2100.0, 36.0, "#D6A84A", {"Template Stair Tile", "Showcase Stair Tile"});
     catalog.glass_material = catalog.glass_material != 0
         ? catalog.glass_material
-        : ensure_material(document, "Glass", MaterialCategory::Glass, 2500.0, 80.0, "#A8D8E8", {"Template Glass", "Showcase Glass"});
+        : ensure_material(document, "Glass", MaterialCategory::Glass, 2500.0, 80.0, "#339EEB", {"Template Glass", "Showcase Glass", "Shisha", "Oyna"});
     catalog.aluminum_material = catalog.aluminum_material != 0
         ? catalog.aluminum_material
         : ensure_material(document, "Aluminum", MaterialCategory::Structural, 2700.0, 95.0, "#B9C6D2", {"Showcase Aluminum"});

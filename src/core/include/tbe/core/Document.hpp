@@ -338,6 +338,7 @@ public:
     [[nodiscard]] std::vector<ColumnScheduleRow> generate_column_schedule() const;
     [[nodiscard]] std::vector<BeamScheduleRow> generate_beam_schedule() const;
     [[nodiscard]] std::vector<StairScheduleRow> generate_stair_schedule() const;
+    [[nodiscard]] bool wall_uses_glass(const WallData& wall) const;
     [[nodiscard]] std::vector<FloorFinishScheduleRow> generate_floor_finish_schedule() const;
     [[nodiscard]] std::vector<CeilingScheduleRow> generate_ceiling_schedule() const;
     [[nodiscard]] std::vector<MaterialTakeoffRow> generate_material_takeoff() const;
@@ -375,7 +376,6 @@ private:
     [[nodiscard]] double total_wall_type_thickness(const WallTypeData& wall_type) const;
     [[nodiscard]] bool wall_type_uses_glass(const WallTypeData& wall_type) const;
     [[nodiscard]] bool layered_assembly_uses_glass(const LayeredAssemblyData& assembly) const;
-    [[nodiscard]] bool wall_uses_glass(const WallData& wall) const;
     [[nodiscard]] ElementId wall_type_for_assembly(const LayeredAssemblyData& assembly);
     [[nodiscard]] std::string layered_assembly_name(ElementId assembly_id) const;
     [[nodiscard]] double level_elevation(ElementId level_id) const;

@@ -102,13 +102,14 @@ class RenderSceneViewportHitTest {
         final screenTolerance = touchFriendly ? 24.0 : 10.0;
         final modelTolerance =
             (screenTolerance / controller.planCamera.zoom).clamp(0.12, 0.75);
-        return resolver(
+        final resolved = resolver(
           modelPoint,
           interactionMode == RenderSceneInteractionMode.select
               ? const <String>{}
               : authoringPickKinds,
           modelTolerance,
         );
+        if (resolved != null) return resolved;
       }
     }
 

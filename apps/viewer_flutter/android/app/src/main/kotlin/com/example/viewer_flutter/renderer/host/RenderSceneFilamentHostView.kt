@@ -2845,7 +2845,7 @@ internal class RenderSceneFilamentHostView(
       wallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWallGlass",
-        WALL_SURFACE_MAT,
+        ARCHITECTURAL_SHADED_MAT,
         transparent = true,
         lit = false,
       )
@@ -2873,7 +2873,7 @@ internal class RenderSceneFilamentHostView(
       solidWallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneSolidWallGlass",
-        WALL_SURFACE_MAT,
+        FLAT_COLOR_MAT,
         transparent = true,
         lit = false,
       )
@@ -3059,8 +3059,11 @@ internal class RenderSceneFilamentHostView(
     return objects.asSequence()
       .filter { objectData ->
         if (normalizeKind(objectData.kind) != chunkKind || objectData.levelId != chunk.levelId) return@filter false
-        val chunkIsGlass = chunk.materialCategory.contains("glass", ignoreCase = true)
-        val objectIsGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
+        val chunkIsGlass = chunk.materialCategory.contains("glass", ignoreCase = true) ||
+          chunk.materialCategory.contains("shisha", ignoreCase = true)
+        val objectIsGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
+          objectData.materialCategory.contains("shisha", ignoreCase = true) ||
+          (normalizeKind(objectData.kind) == "wall" && wallSurfaceVariant(objectData) == "glass")
         chunkIsGlass == objectIsGlass
       }
       .minByOrNull { objectData ->
@@ -3392,7 +3395,8 @@ internal class RenderSceneFilamentHostView(
       // alone use the transparent pipeline.
       val chunkMaterial = chunk.materialCategory.trim().lowercase()
       val isWindow = normalizeKind(chunk.kind) == "window"
-      val isGlass = chunkMaterial.contains("glass")
+      val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
+        chunkMaterial.contains("curtain") || (normalizeKind(chunk.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
       val sharedMaterial = if (isGlass) {
         if (displayStyle == "solid") {
           solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallbackMaterial
@@ -3879,11 +3883,8 @@ internal class RenderSceneFilamentHostView(
       } else if (kind == "wall") {
         val variant = wallSurfaceVariant(objectData)
         if (variant == "glass") {
-          // Solid glass still uses a transparent material, but it must not
-          // borrow the lit Shaded material. Keeping the family explicit
-          // prevents a display-style change from leaking blend state into
-          // opaque walls and floors.
-          solidWallGlassMaterial ?: wallGlassMaterial ?: fallback
+          // Solid glass uses the dedicated translucent flat material.
+          solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallback
         } else if (variant == "brick") {
           // Brick is still an opaque Solid surface, but its procedural
           // pattern must be evaluated by the real wall mesh. The old
@@ -3908,7 +3909,7 @@ internal class RenderSceneFilamentHostView(
     }
     return when (kind) {
       "wall" -> if (wallSurfaceVariant(objectData) == "glass") {
-        wallGlassMaterial ?: fallback
+        windowGlassMaterial ?: wallGlassMaterial ?: fallback
       } else {
         wallMaterial ?: fallback
       }
@@ -3925,20 +3926,26 @@ internal class RenderSceneFilamentHostView(
 
   /** Stable renderer-only material family derived from the semantic wall type. */
   private fun wallSurfaceVariant(objectData: SceneObject): String {
+    val isGlassMeta = objectData.metadata["is_glass"]?.trim()?.lowercase() == "true"
     val typeName = objectData.metadata["wall_type_name"]?.trim()?.lowercase().orEmpty()
     val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
+    val layerProfile = objectData.metadata["layer_profile"]?.trim()?.lowercase().orEmpty()
     // Native BIM cache chunks carry the compact wall semantic envelope in
     // materialCategory (for example `wall:Exterior|Exterior Brick Wall`).
     // Keep metadata as the authoritative path for live scenes, then use this
     // cache hint so Solid preserves the same neutral brick-joint language.
     val cacheSurface = objectData.materialCategory.trim().lowercase()
     return when {
-      typeName.contains("glass") -> "glass"
+      isGlassMeta -> "glass"
+      category == "glass" || category.contains("curtain") -> "glass"
+      typeName.contains("glass") || typeName.contains("shisha") || typeName.contains("oyna") ||
+        typeName.contains("curtain") || typeName.contains("vitraj") -> "glass"
+      layerProfile.contains("glass") || layerProfile.contains("shisha") -> "glass"
       typeName.contains("concrete") -> "concrete"
       typeName.contains("brick") -> "brick"
       typeName.contains("interior") || category == "interior" -> "plaster"
       typeName.contains("exterior") || category == "exterior" -> "brick"
-      cacheSurface.contains("glass") -> "glass"
+      cacheSurface.contains("glass") || cacheSurface.contains("shisha") || cacheSurface.contains("curtain") -> "glass"
       cacheSurface.contains("concrete") -> "concrete"
       cacheSurface.contains("brick") -> "brick"
       cacheSurface.contains("interior") -> "plaster"
@@ -3997,7 +4004,7 @@ internal class RenderSceneFilamentHostView(
       if (kind == "wall") {
         return when (wallSurfaceVariant(objectData)) {
           // Keep Solid glass visibly see-through with a soft azure architectural tint.
-          "glass" -> floatArrayOf(0.72f, 0.86f, 0.96f, 0.25f)
+          "glass" -> floatArrayOf(0.70f, 0.85f, 0.96f, 0.28f)
           // Exterior and interior wall faces use a light neutral fill in
           // Solid. Keep enough separation from the paper-white viewport so a
           // valid unselected wall (especially a curved wall) never reads as
@@ -4061,7 +4068,7 @@ internal class RenderSceneFilamentHostView(
       // Shaded owns the semantic palette, with distinct architectural colors for each category.
       kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
       kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.22f, 0.58f, 0.88f, 0.45f)
+      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
       kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
       kind == "window" && isGlass -> floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)

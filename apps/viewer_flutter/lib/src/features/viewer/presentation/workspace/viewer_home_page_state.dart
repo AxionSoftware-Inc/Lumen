@@ -266,6 +266,17 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         }
         if (bestCandidate != null) return bestCandidate;
       }
+      if (allowedKinds.isEmpty || allowedKinds.contains('wall')) {
+        final nearbyWall = _findWallNearPlanPoint(
+          scene,
+          point,
+          toleranceMeters: toleranceMeters,
+        );
+        if (nearbyWall != null &&
+            (_visibleKinds.isEmpty || _visibleKinds.contains('wall'))) {
+          return nearbyWall;
+        }
+      }
       // Tap inside room interior selects the room element
       if (allowedKinds.isEmpty || allowedKinds.contains('room')) {
         final room = RenderSceneEditor.roomContainingPoint(

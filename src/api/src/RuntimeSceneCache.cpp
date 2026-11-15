@@ -676,10 +676,16 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
     // the same small semantic hint so the renderer can choose the correct
     // Solid/Shaded surface without sending the full scene back through JSON.
     if (object.kind == ApiElementKind::Wall) {
+        const auto is_glass = object.metadata.find("is_glass");
+        const bool glass = (is_glass != object.metadata.end() && is_glass->second == "true") ||
+                           object.material_category == "glass";
         const auto category = object.metadata.find("wall_type_category");
         const auto name = object.metadata.find("wall_type_name");
         const std::string category_value = category == object.metadata.end() ? "Generic" : category->second;
         const std::string name_value = name == object.metadata.end() ? "Generic Wall" : name->second;
+        if (glass) {
+            return "wall:glass|" + name_value;
+        }
         return "wall:" + category_value + "|" + name_value;
     }
     return object.material_category.empty() ? "generic" : object.material_category;
