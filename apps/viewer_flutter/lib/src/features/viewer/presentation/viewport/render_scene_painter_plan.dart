@@ -765,9 +765,20 @@ mixin _FallbackScenePlanPainterMixin {
         object.kindKey != 'generic') {
       return false;
     }
+    final hasSvg = (object.metadata['family_plan_svg'] ??
+            object.metadata['property.family_plan_svg'])
+        ?.toString()
+        .trim()
+        .isNotEmpty ??
+        false;
+    if (hasSvg) return true;
     final assetId = object.metadata['family_asset_id'] ??
-        object.metadata['property.family_asset_id'];
-    return assetId != null && assetId.toString().trim().isNotEmpty;
+        object.metadata['property.family_asset_id'] ??
+        object.metadata['asset_id'];
+    if (assetId != null && assetId.toString().trim().isNotEmpty) return true;
+    return object.kindKey == 'furniture' ||
+        object.kindKey == 'fixture' ||
+        object.kindKey == 'equipment';
   }
 
   void _drawPlanFamilySymbols(
@@ -843,6 +854,13 @@ mixin _FallbackScenePlanPainterMixin {
     }
   }
 
+  FamilyCategory _familyCategoryForKind(String kindKey) => switch (kindKey) {
+        'furniture' => FamilyCategory.furniture,
+        'fixture' || 'equipment' => FamilyCategory.casework,
+        'column' => FamilyCategory.column,
+        _ => FamilyCategory.genericModel,
+      };
+
   void _drawPlanFamilySymbol(
     Canvas canvas,
     RenderSceneProjection projection,
@@ -856,13 +874,42 @@ mixin _FallbackScenePlanPainterMixin {
             ? const Color(0xFFDC2626)
             : const Color(0xFF475569);
     final center = object.bounds.center;
-    final svg = object.metadata['family_plan_svg'] ??
+
+    // Fast screen-size evaluation for 2D LOD (Level of Detail)
+    final pMin = projection.project(object.bounds.min).screen;
+    final pMax = projection.project(object.bounds.max).screen;
+    final screenSpan = math.max((pMax.dx - pMin.dx).abs(), (pMax.dy - pMin.dy).abs());
+    final isCoarseLod = screenSpan < 16.0;
+
+    var svg = object.metadata['family_plan_svg'] ??
         object.metadata['property.family_plan_svg'];
+    if (svg == null || (svg is String && svg.trim().isEmpty)) {
+      final name = object.metadata['name']?.toString() ??
+          object.metadata['family_name']?.toString() ??
+          object.kindKey;
+      final width = (object.bounds.max.x - object.bounds.min.x).abs();
+      final depth = (object.bounds.max.y - object.bounds.min.y).abs();
+      if (width > 0.05 && depth > 0.05) {
+        svg = FamilyPlanSymbolGenerator.svgForDimensions(
+          width: width,
+          depth: depth,
+          name: name,
+          category: _familyCategoryForKind(object.kindKey),
+          detailLevel: isCoarseLod
+              ? FamilyPlanDetailLevel.coarse
+              : FamilyPlanDetailLevel.fine,
+        );
+      }
+    }
+
     final symbols = svg is String && svg.isNotEmpty
         ? (_familyPlanSymbolCache[object] ??= FamilyPlanSymbolPath.parse(svg))
         : const <FamilyPlanSymbolPath>[];
     if (symbols.isNotEmpty) {
-      for (final symbol in symbols) {
+      final symbolList = isCoarseLod && symbols.length > 1
+          ? symbols.take(1)
+          : symbols;
+      for (final symbol in symbolList) {
         final path = Path();
         for (final command in symbol.commands) {
           if (command.isClose) {
@@ -884,12 +931,14 @@ mixin _FallbackScenePlanPainterMixin {
             path.lineTo(point.dx, point.dy);
           }
         }
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.fill
-            ..color = color.withValues(alpha: 0.12),
-        );
+        if (symbol.isClosed) {
+          canvas.drawPath(
+            path,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = color.withValues(alpha: 0.12),
+          );
+        }
         canvas.drawPath(
           path,
           Paint()
@@ -1660,6 +1709,97 @@ mixin _FallbackScenePlanPainterMixin {
         final end = projection.project(line.$2).screen;
         if ((end - start).distance > 0.5) {
           canvas.drawLine(start, end, wallSidePaint);
+        }
+      }
+    }
+
+    // Draw join interface / seam lines at L-joins, T-joins, and cross-intersections
+    final joinSeamPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = displayStyle == RenderSceneDisplayStyle.solid ? 1.0 : 0.85
+      ..strokeCap = StrokeCap.butt
+      ..color = wallColor.withValues(
+        alpha: displayStyle == RenderSceneDisplayStyle.solid ? 0.70 : 0.45,
+      );
+
+    double pointDistToSegment(RenderScenePoint p, RenderScenePoint a, RenderScenePoint b) {
+      final abX = b.x - a.x;
+      final abY = b.y - a.y;
+      final lenSq = abX * abX + abY * abY;
+      if (lenSq < 1e-6) return p.distanceTo(a);
+      final t = math.max(0.0, math.min(1.0, ((p.x - a.x) * abX + (p.y - a.y) * abY) / lenSq));
+      final projX = a.x + t * abX;
+      final projY = a.y + t * abY;
+      final dx = p.x - projX;
+      final dy = p.y - projY;
+      return math.sqrt(dx * dx + dy * dy);
+    }
+
+    for (var i = 0; i < footprints.length; i++) {
+      final geomI = footprints[i].geometry;
+      if (geomI.corners.length < 4) continue;
+
+      var startJoined = false;
+      var endJoined = false;
+
+      for (var j = 0; j < footprints.length; j++) {
+        if (i == j) continue;
+        final geomJ = footprints[j].geometry;
+        final tolerance = (geomJ.thickness * 0.5) + 0.35;
+
+        if (!startJoined && pointDistToSegment(geomI.start, geomJ.start, geomJ.end) <= tolerance) {
+          startJoined = true;
+        }
+        if (!endJoined && pointDistToSegment(geomI.end, geomJ.start, geomJ.end) <= tolerance) {
+          endJoined = true;
+        }
+
+        // Cross-intersection seam lines
+        if (i < j) {
+          final ab = geomI.end - geomI.start;
+          final cd = geomJ.end - geomJ.start;
+          final cross = ab.x * cd.y - ab.y * cd.x;
+          if (cross.abs() > 1e-5) {
+            final qpx = geomJ.start.x - geomI.start.x;
+            final qpy = geomJ.start.y - geomI.start.y;
+            final t = (qpx * cd.y - qpy * cd.x) / cross;
+            final u = (qpx * ab.y - qpy * ab.x) / cross;
+            if (t > 0.05 && t < 0.95 && u > 0.05 && u < 0.95) {
+              // The two walls cross each other: draw crossing boundary seam lines
+              final intPt = RenderScenePoint(
+                x: geomI.start.x + t * ab.x,
+                y: geomI.start.y + t * ab.y,
+                z: geomI.start.z,
+              );
+              final abLen = ab.distanceTo(RenderScenePoint.zero());
+              final cdLen = cd.distanceTo(RenderScenePoint.zero());
+              if (abLen > 1e-4 && cdLen > 1e-4) {
+                final nA = RenderScenePoint(x: -ab.y / abLen * geomI.thickness * 0.5, y: ab.x / abLen * geomI.thickness * 0.5, z: 0);
+                final nB = RenderScenePoint(x: -cd.y / cdLen * geomJ.thickness * 0.5, y: cd.x / cdLen * geomJ.thickness * 0.5, z: 0);
+                final s1 = projection.project(intPt + nA - nB).screen;
+                final e1 = projection.project(intPt + nA + nB).screen;
+                final s2 = projection.project(intPt - nA - nB).screen;
+                final e2 = projection.project(intPt - nA + nB).screen;
+                if ((e1 - s1).distance > 0.5) canvas.drawLine(s1, e1, joinSeamPaint);
+                if ((e2 - s2).distance > 0.5) canvas.drawLine(s2, e2, joinSeamPaint);
+              }
+            }
+          }
+        }
+      }
+
+      if (startJoined) {
+        final p1 = projection.project(geomI.corners[3]).screen;
+        final p2 = projection.project(geomI.corners[0]).screen;
+        if ((p2 - p1).distance > 0.5) {
+          canvas.drawLine(p1, p2, joinSeamPaint);
+        }
+      }
+      if (endJoined) {
+        final p1 = projection.project(geomI.corners[1]).screen;
+        final p2 = projection.project(geomI.corners[2]).screen;
+        if ((p2 - p1).distance > 0.5) {
+          canvas.drawLine(p1, p2, joinSeamPaint);
         }
       }
     }

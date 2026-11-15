@@ -528,6 +528,23 @@ int main() {
         assert(ceiling.area_square_meters > 0.0);
     }
 
+    tbe::core::Document crossing_wall_document{"Crossing Wall Room Test"};
+    const auto crossing_level = crossing_wall_document.create_level("Level 1", 0.0, 3.0);
+    crossing_wall_document.create_wall("Outer Bottom", {{0.0, 0.0}, {10.0, 0.0}}, 0.2, 3.0, crossing_level);
+    crossing_wall_document.create_wall("Outer Right", {{10.0, 0.0}, {10.0, 10.0}}, 0.2, 3.0, crossing_level);
+    crossing_wall_document.create_wall("Outer Top", {{10.0, 10.0}, {0.0, 10.0}}, 0.2, 3.0, crossing_level);
+    crossing_wall_document.create_wall("Outer Left", {{0.0, 10.0}, {0.0, 0.0}}, 0.2, 3.0, crossing_level);
+    crossing_wall_document.create_wall("Cross H", {{0.0, 5.0}, {10.0, 5.0}}, 0.2, 3.0, crossing_level);
+    crossing_wall_document.create_wall("Cross V", {{5.0, 0.0}, {5.0, 10.0}}, 0.2, 3.0, crossing_level);
+    crossing_wall_document.auto_join_walls();
+    const auto crossing_room_ids = crossing_wall_document.detect_rooms();
+    assert(crossing_room_ids.size() == 4);
+    for (const auto room_id : crossing_room_ids) {
+        const auto* room = crossing_wall_document.find_ptr(room_id)->room();
+        assert(room != nullptr);
+        assert(near(room->centerline_area_square_meters, 25.0));
+    }
+
     tbe::core::Document invalid_room_document{"Invalid Room Test"};
     const auto invalid_level_id = invalid_room_document.create_level("Level 1", 0.0, 3.0);
     invalid_room_document.create_wall(
@@ -3639,6 +3656,36 @@ int main() {
             }
         }
         assert(has_join);
+
+        // Scenario 5: Multi-story Wall and Column on upper level
+        const auto level2 = doc.create_level("Level 2", 3.0, 3.0);
+        const auto multi_wall = doc.create_wall("Multi Wall", tbe::core::Line2{{20.0, 0.0}, {30.0, 0.0}}, 0.30, 6.0, level);
+        // Column on Level 2 (elevation = 3.0m) intersecting the multi-story wall
+        const auto col_l2 = doc.create_column(level2, {25.0, 0.0}, 0.40, 0.40, 3.0, concrete);
+        const auto* mw = doc.find_ptr(multi_wall)->wall();
+        assert(!mw->openings.empty());
+        bool found_l2_cut = false;
+        for (const auto& op : mw->openings) {
+            if (op.element_id == col_l2 && op.kind == tbe::core::OpeningKind::StructuralVoid) {
+                found_l2_cut = true;
+                // Vertical offset must match Level 2 elevation (3.0m)
+                assert(std::abs(op.vertical_offset_meters - 3.0) < 0.01);
+            }
+        }
+        assert(found_l2_cut);
+
+        // Scenario 6: Slab and Stair inter-floor hosting
+        const auto stair1 = doc.create_stair(level, level2, {12.0, 0.0}, {1.0, 0.0}, 1.2, 3.0, 4.0, 15, 14, concrete);
+        const auto slab_l2 = doc.create_slab(level2, {{10.0, -2.0}, {15.0, -2.0}, {15.0, 5.0}, {10.0, 5.0}}, 0.20, concrete);
+        doc.auto_join_structural_elements();
+        bool found_slab_stair_host = false;
+        for (const auto& rel : doc.host_relations()) {
+            if (rel.host_id == slab_l2 && rel.guest_id == stair1 && rel.kind == tbe::core::HostRelationKind::Host) {
+                found_slab_stair_host = true;
+                break;
+            }
+        }
+        assert(found_slab_stair_host);
     }
 
     return 0;

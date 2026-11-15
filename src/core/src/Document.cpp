@@ -414,95 +414,75 @@ std::vector<RoomCandidate> graph_room_candidates(
         return {};
     }
 
-    struct Endpoint {
-        Point2 point{};
+    struct Segment {
+        Point2 start{};
+        Point2 end{};
+        ElementId wall_id{};
         std::size_t wall_index{};
-        bool is_start{};
+        std::vector<double> split_params{0.0, 1.0};
     };
-    std::vector<Endpoint> endpoints;
-    endpoints.reserve(walls.size() * 2);
+    std::vector<Segment> segments;
+    segments.reserve(walls.size());
     for (std::size_t index = 0; index < walls.size(); ++index) {
         if (walls[index].wall == nullptr || length(walls[index].wall->axis) <= epsilon) {
             continue;
         }
-        endpoints.push_back(Endpoint{
-            .point = walls[index].wall->axis.start,
+        segments.push_back(Segment{
+            .start = walls[index].wall->axis.start,
+            .end = walls[index].wall->axis.end,
+            .wall_id = walls[index].id,
             .wall_index = index,
-            .is_start = true,
-        });
-        endpoints.push_back(Endpoint{
-            .point = walls[index].wall->axis.end,
-            .wall_index = index,
-            .is_start = false,
         });
     }
-    if (endpoints.size() < 6) {
+    if (segments.size() < 3) {
         return {};
     }
 
-    std::vector<std::size_t> parent(endpoints.size());
-    std::iota(parent.begin(), parent.end(), 0);
-    const auto find_root = [&](std::size_t value, const auto& self) -> std::size_t {
-        if (parent[value] == value) {
-            return value;
-        }
-        parent[value] = self(parent[value], self);
-        return parent[value];
-    };
-    const auto unite = [&](std::size_t first, std::size_t second) {
-        auto first_root = find_root(first, find_root);
-        auto second_root = find_root(second, find_root);
-        if (first_root != second_root) {
-            parent[second_root] = first_root;
-        }
-    };
+    // T-junction projection and crossing intersection splits
+    for (std::size_t i = 0; i < segments.size(); ++i) {
+        auto& seg_i = segments[i];
+        const auto ab = subtract(seg_i.end, seg_i.start);
+        const auto len_sq = (ab.x * ab.x) + (ab.y * ab.y);
+        if (len_sq < 1e-6) continue;
 
-    // Exact/shared endpoints are always the same graph node. Join metadata is
-    // also honoured so a small, explicitly repaired gap remains connected
-    // without merging nearby parallel walls that merely look close on touch.
-    for (std::size_t first = 0; first < endpoints.size(); ++first) {
-        for (std::size_t second = first + 1; second < endpoints.size(); ++second) {
-            if (same_point(endpoints[first].point, endpoints[second].point)) {
-                unite(first, second);
-            }
-        }
-    }
+        for (std::size_t j = 0; j < segments.size(); ++j) {
+            if (i == j) continue;
+            auto& seg_j = segments[j];
 
-    std::map<ElementId, std::size_t> wall_index_by_id;
-    for (std::size_t index = 0; index < walls.size(); ++index) {
-        wall_index_by_id[walls[index].id] = index;
-    }
-    const auto endpoint_index = [&](std::size_t wall_index, Point2 point) -> std::optional<std::size_t> {
-        std::optional<std::size_t> best;
-        auto best_distance = endpoint_tolerance;
-        for (std::size_t index = 0; index < endpoints.size(); ++index) {
-            if (endpoints[index].wall_index != wall_index) {
-                continue;
-            }
-            const auto distance = std::hypot(
-                endpoints[index].point.x - point.x,
-                endpoints[index].point.y - point.y);
-            if (distance <= best_distance) {
-                best_distance = distance;
-                best = index;
-            }
-        }
-        return best;
-    };
-    for (std::size_t index = 0; index < walls.size(); ++index) {
-        const auto* wall = walls[index].wall;
-        if (wall == nullptr) {
-            continue;
-        }
-        for (const auto& join : wall->joins) {
-            const auto other = wall_index_by_id.find(join.other_wall_id);
-            if (other == wall_index_by_id.end()) {
-                continue;
-            }
-            const auto first_endpoint = endpoint_index(index, join.point);
-            const auto second_endpoint = endpoint_index(other->second, join.point);
-            if (first_endpoint.has_value() && second_endpoint.has_value()) {
-                unite(*first_endpoint, *second_endpoint);
+            const auto check_endpoint = [&](Point2 p, bool is_start) {
+                const auto t = (((p.x - seg_i.start.x) * ab.x) + ((p.y - seg_i.start.y) * ab.y)) / len_sq;
+                if (t >= 0.01 && t <= 0.99) {
+                    const auto proj = Point2{
+                        .x = seg_i.start.x + (t * ab.x),
+                        .y = seg_i.start.y + (t * ab.y),
+                    };
+                    const auto dist_sq = ((p.x - proj.x) * (p.x - proj.x)) + ((p.y - proj.y) * (p.y - proj.y));
+                    if (dist_sq <= endpoint_tolerance * endpoint_tolerance) {
+                        seg_i.split_params.push_back(t);
+                        if (is_start) {
+                            seg_j.start = proj;
+                        } else {
+                            seg_j.end = proj;
+                        }
+                    }
+                }
+            };
+            check_endpoint(seg_j.start, true);
+            check_endpoint(seg_j.end, false);
+
+            if (i < j) {
+                const auto cd = subtract(seg_j.end, seg_j.start);
+                const auto cross = (ab.x * cd.y) - (ab.y * cd.x);
+                if (std::abs(cross) > 1e-6) {
+                    const auto qpx = seg_j.start.x - seg_i.start.x;
+                    const auto qpy = seg_j.start.y - seg_i.start.y;
+                    const auto t = ((qpx * cd.y) - (qpy * cd.x)) / cross;
+                    const auto u = ((qpx * ab.y) - (qpy * ab.x)) / cross;
+                    if (t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99) {
+                        seg_i.split_params.push_back(t);
+                        seg_j.split_params.push_back(u);
+                    }
+                }
             }
         }
     }
@@ -510,17 +490,16 @@ std::vector<RoomCandidate> graph_room_candidates(
     struct GraphNode {
         Point2 point{};
     };
-    std::map<std::size_t, std::size_t> node_by_root;
     std::vector<GraphNode> nodes;
-    std::vector<std::size_t> endpoint_nodes(endpoints.size());
-    for (std::size_t index = 0; index < endpoints.size(); ++index) {
-        const auto root = find_root(index, find_root);
-        const auto [it, inserted] = node_by_root.emplace(root, nodes.size());
-        if (inserted) {
-            nodes.push_back(GraphNode{.point = endpoints[index].point});
+    const auto get_or_create_node = [&](Point2 p) -> std::size_t {
+        for (std::size_t idx = 0; idx < nodes.size(); ++idx) {
+            if (std::hypot(nodes[idx].point.x - p.x, nodes[idx].point.y - p.y) <= endpoint_tolerance) {
+                return idx;
+            }
         }
-        endpoint_nodes[index] = it->second;
-    }
+        nodes.push_back(GraphNode{.point = p});
+        return nodes.size() - 1;
+    };
 
     struct HalfEdge {
         std::size_t from{};
@@ -530,42 +509,56 @@ std::vector<RoomCandidate> graph_room_candidates(
         std::vector<Point2> path{};
     };
     std::vector<HalfEdge> half_edges;
-    std::vector<std::vector<std::size_t>> outgoing(nodes.size());
-    for (std::size_t wall_index = 0; wall_index < walls.size(); ++wall_index) {
-        const auto start = std::find_if(
-            endpoints.begin(), endpoints.end(), [&](const auto& endpoint) {
-                return endpoint.wall_index == wall_index && endpoint.is_start;
-            });
-        const auto end = std::find_if(
-            endpoints.begin(), endpoints.end(), [&](const auto& endpoint) {
-                return endpoint.wall_index == wall_index && !endpoint.is_start;
-            });
-        if (start == endpoints.end() || end == endpoints.end()) {
-            continue;
+    std::vector<std::vector<std::size_t>> outgoing;
+
+    for (auto& seg : segments) {
+        std::sort(seg.split_params.begin(), seg.split_params.end());
+        std::vector<double> clean;
+        for (const auto p : seg.split_params) {
+            if (clean.empty() || std::abs(p - clean.back()) > 1e-4) {
+                clean.push_back(p);
+            }
         }
-        const auto from = endpoint_nodes[static_cast<std::size_t>(std::distance(endpoints.begin(), start))];
-        const auto to = endpoint_nodes[static_cast<std::size_t>(std::distance(endpoints.begin(), end))];
-        if (from == to) {
-            continue;
+        const auto ab = subtract(seg.end, seg.start);
+        for (std::size_t k = 0; k + 1 < clean.size(); ++k) {
+            const auto t1 = clean[k];
+            const auto t2 = clean[k + 1];
+            const auto p1 = Point2{.x = seg.start.x + (ab.x * t1), .y = seg.start.y + (ab.y * t1)};
+            const auto p2 = Point2{.x = seg.start.x + (ab.x * t2), .y = seg.start.y + (ab.y * t2)};
+            if (std::hypot(p2.x - p1.x, p2.y - p1.y) < 0.03) continue;
+
+            const auto from = get_or_create_node(p1);
+            const auto to = get_or_create_node(p2);
+            if (from == to) continue;
+
+            if (outgoing.size() < nodes.size()) {
+                outgoing.resize(nodes.size());
+            }
+
+            const auto forward = half_edges.size();
+            std::vector<Point2> sub_path;
+            if (walls[seg.wall_index].wall != nullptr && walls[seg.wall_index].wall->arc.has_value() && clean.size() == 2) {
+                sub_path = wall_path_points(*walls[seg.wall_index].wall);
+            } else {
+                sub_path = {p1, p2};
+            }
+            half_edges.push_back(HalfEdge{
+                .from = from,
+                .to = to,
+                .twin = forward + 1,
+                .wall_id = seg.wall_id,
+                .path = sub_path,
+            });
+            half_edges.push_back(HalfEdge{
+                .from = to,
+                .to = from,
+                .twin = forward,
+                .wall_id = seg.wall_id,
+                .path = std::vector<Point2>(sub_path.rbegin(), sub_path.rend()),
+            });
+            outgoing[from].push_back(forward);
+            outgoing[to].push_back(forward + 1);
         }
-        const auto forward = half_edges.size();
-        const auto path = wall_path_points(*walls[wall_index].wall);
-        half_edges.push_back(HalfEdge{
-            .from = from,
-            .to = to,
-            .twin = forward + 1,
-            .wall_id = walls[wall_index].id,
-            .path = path,
-        });
-        half_edges.push_back(HalfEdge{
-            .from = to,
-            .to = from,
-            .twin = forward,
-            .wall_id = walls[wall_index].id,
-            .path = std::vector<Point2>(path.rbegin(), path.rend()),
-        });
-        outgoing[from].push_back(forward);
-        outgoing[to].push_back(forward + 1);
     }
 
     for (auto& edges : outgoing) {
@@ -3279,14 +3272,20 @@ void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, b
             height = proxy->height_meters;
         }
         const auto offset = ((center.x - updated.axis.start.x) * dx + (center.y - updated.axis.start.y) * dy) / length;
+        const auto cutter_level_id = cutter->column() ? cutter->column()->level_id : (cutter->beam() ? cutter->beam()->level_id : cutter->proxy()->level_id);
+        const auto cutter_elevation = level_elevation(cutter_level_id);
+        const auto wall_base = resolved_wall_base_elevation(updated);
+        const auto vertical_offset = std::max(0.0, cutter_elevation - wall_base);
+        const auto max_allowed_height = std::max(0.01, resolved_wall_height(updated) - vertical_offset);
+
         updated.openings.push_back(HostedOpening{
             .element_id = cutter_id,
             .kind = OpeningKind::StructuralVoid,
             .offset_meters = offset,
             .width_meters = width + (2.0 * clearance_meters),
-            .height_meters = std::min(height + clearance_meters, resolved_wall_height(updated)),
+            .height_meters = std::min(height + clearance_meters, max_allowed_height),
             .sill_height_meters = 0.0,
-            .vertical_offset_meters = 0.0,
+            .vertical_offset_meters = vertical_offset,
         });
         validate_wall_openings(updated);
     }
@@ -5270,6 +5269,13 @@ void Document::auto_join_structural_elements() {
         double width;
         double depth;
     };
+    std::vector<std::pair<ElementId, double>> all_levels;
+    for (const auto& element : elements_) {
+        if (const auto* level = element.level()) {
+            all_levels.push_back({element.id(), level->elevation_meters});
+        }
+    }
+
     std::unordered_map<ElementId, std::vector<ColumnData>> columns_by_level;
     std::unordered_map<ElementId, std::vector<const Element*>> walls_by_level;
     std::unordered_map<ElementId, std::vector<Element*>> beams_by_level;
@@ -5295,8 +5301,15 @@ void Document::auto_join_structural_elements() {
             }
         } else if (const auto* wall = element.wall()) {
             walls_by_level[wall->level_id].push_back(&element);
-            if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id != 0 && wall->top_level_id != wall->level_id) {
-                walls_by_level[wall->top_level_id].push_back(&element);
+            const auto wall_base_z = resolved_wall_base_elevation(*wall);
+            const auto wall_top_z = wall_base_z + resolved_wall_height(*wall);
+            for (const auto& [lvl_id, lvl_elev] : all_levels) {
+                if (lvl_id == wall->level_id) continue;
+                if (lvl_elev >= wall_base_z - 0.05 && lvl_elev < wall_top_z - 0.05) {
+                    walls_by_level[lvl_id].push_back(&element);
+                } else if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id == lvl_id) {
+                    walls_by_level[lvl_id].push_back(&element);
+                }
             }
         } else if (element.beam() != nullptr) {
             beams_by_level[element.beam()->level_id].push_back(&element);
@@ -5483,10 +5496,14 @@ void Document::auto_join_structural_elements() {
         }
     }
     std::unordered_map<ElementId, std::vector<ElementId>> stairs_by_top_level;
+    std::unordered_map<ElementId, std::vector<ElementId>> stairs_by_base_level;
     for (const auto& element : elements_) {
         if (const auto* stair = element.stair()) {
             if (stair->top_level_id != 0) {
                 stairs_by_top_level[stair->top_level_id].push_back(element.id());
+            }
+            if (stair->base_level_id != 0) {
+                stairs_by_base_level[stair->base_level_id].push_back(element.id());
             }
         }
     }
@@ -5513,7 +5530,63 @@ void Document::auto_join_structural_elements() {
         }
         system.dirty = true;
     }
-    LOG_BENCH("auto_join_structural_elements: floor and ceiling system stairs linked.");
+
+    // Structural Slab cross-element and multi-story relationships
+    for (const auto& element : elements_) {
+        const auto* slab = element.slab();
+        if (slab == nullptr) continue;
+        const auto slab_elev = level_elevation(slab->level_id) + slab->elevation_offset_meters;
+        const auto& slab_poly = slab->boundary_polygon;
+
+        // Stairs reaching or originating from this slab
+        const auto it_top = stairs_by_top_level.find(slab->level_id);
+        if (it_top != stairs_by_top_level.end()) {
+            for (const auto stair_id : it_top->second) {
+                host_relations_.push_back({.host_id = element.id(), .guest_id = stair_id, .kind = HostRelationKind::Host, .priority = 50});
+            }
+        }
+        const auto it_base = stairs_by_base_level.find(slab->level_id);
+        if (it_base != stairs_by_base_level.end()) {
+            for (const auto stair_id : it_base->second) {
+                host_relations_.push_back({.host_id = element.id(), .guest_id = stair_id, .kind = HostRelationKind::Join, .priority = 40});
+            }
+        }
+
+        if (slab_poly.size() >= 3) {
+            // Columns resting on or supporting this slab
+            const auto col_it = columns_by_level.find(slab->level_id);
+            if (col_it != columns_by_level.end()) {
+                for (const auto& col : col_it->second) {
+                    if (point_in_polygon(col.pos, slab_poly)) {
+                        host_relations_.push_back({.host_id = element.id(), .guest_id = col.id, .kind = HostRelationKind::Join, .priority = 90});
+                    }
+                }
+            }
+
+            // Walls supporting the slab or resting on it
+            const auto wall_it = walls_by_level.find(slab->level_id);
+            if (wall_it != walls_by_level.end()) {
+                for (const auto* wall_elem : wall_it->second) {
+                    const auto* wall = wall_elem->wall();
+                    if (wall == nullptr) continue;
+                    const auto mid_x = (wall->axis.start.x + wall->axis.end.x) * 0.5;
+                    const auto mid_y = (wall->axis.start.y + wall->axis.end.y) * 0.5;
+                    if (point_in_polygon({mid_x, mid_y}, slab_poly) ||
+                        point_in_polygon(wall->axis.start, slab_poly) ||
+                        point_in_polygon(wall->axis.end, slab_poly)) {
+                        const auto wall_base = resolved_wall_base_elevation(*wall);
+                        const auto wall_top = wall_base + resolved_wall_height(*wall);
+                        if (std::abs(wall_top - slab_elev) <= 0.05) {
+                            host_relations_.push_back({.host_id = element.id(), .guest_id = wall_elem->id(), .kind = HostRelationKind::Join, .priority = 80});
+                        } else if (std::abs(wall_base - slab_elev) <= 0.05) {
+                            host_relations_.push_back({.host_id = element.id(), .guest_id = wall_elem->id(), .kind = HostRelationKind::Host, .priority = 75});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LOG_BENCH("auto_join_structural_elements: floor, ceiling, and slab relationships linked.");
     invalidate_dependency_graph_cache();
 }
 

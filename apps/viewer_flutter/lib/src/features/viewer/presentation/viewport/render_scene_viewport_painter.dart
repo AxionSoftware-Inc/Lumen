@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../families/application/representation/family_plan_symbol.dart';
+import '../../../families/domain/document/family_document.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import 'render_scene_level_overlay.dart';
 import 'render_scene_native_overlay_painter.dart';

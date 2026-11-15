@@ -2349,6 +2349,32 @@ int main() {
         assert(custom_mat_id > 0);
         assert(tbe_apply_material_to_element(handle, c_w1, custom_mat_id) == TBE_API_OK);
 
+        // Test 2D Plan Family Vector metadata and symbol pass-through
+        auto fam_session_res = tbe::api::create_session();
+        assert(fam_session_res.ok() && fam_session_res.value.has_value());
+        auto fam_session = std::move(*fam_session_res.value);
+        assert(fam_session->new_project("Vector Plan Test").ok());
+        const auto fam_lvl = fam_session->create_level("Plan Level", 0.0, 3.0);
+        assert(fam_lvl.ok() && fam_lvl.value.has_value());
+        const auto fam_proxy = fam_session->create_proxy(
+            "Corner Shower", fam_lvl.value->value, {.x = 1.0, .y = 1.0}, 0.9, 0.9, 2.1,
+            {{.x = 0, .y = 0, .z = 0}, {.x = 0.9, .y = 0, .z = 0}, {.x = 0, .y = 0.9, .z = 0}},
+            {0, 1, 2}
+        );
+        assert(fam_proxy.ok() && fam_proxy.value.has_value());
+        assert(fam_session->set_element_family_reference(
+            fam_proxy.value->value, "shower-asset-1", "Corner Shower", "type-1", "Shower 900x900", "casework",
+            {}, {}, {}, "<svg viewBox=\"-0.45 -0.45 0.9 0.9\"><path d=\"M -0.45 -0.45 L 0.45 -0.45\"/></svg>"
+        ).ok());
+        const auto fam_scene = fam_session->get_render_scene();
+        assert(fam_scene.ok() && fam_scene.value.has_value());
+        const auto fam_obj = std::find_if(
+            fam_scene.value->objects.begin(), fam_scene.value->objects.end(),
+            [&](const auto& cand) { return cand.element_id.value == fam_proxy.value->value; });
+        assert(fam_obj != fam_scene.value->objects.end());
+        assert(fam_obj->metadata.find("family_plan_svg") != fam_obj->metadata.end());
+        assert(fam_obj->metadata.at("family_plan_svg").find("<svg") != std::string::npos);
+
         tbe_engine_destroy(handle);
     }
 

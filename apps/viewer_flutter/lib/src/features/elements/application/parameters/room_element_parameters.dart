@@ -8,12 +8,16 @@ final class RoomElementParameters {
     this.number = '',
     required this.areaSquareMeters,
     required this.perimeterMeters,
+    this.heightMeters,
+    this.volumeCubicMeters,
     this.boundaryWallCount = 0,
   });
 
   factory RoomElementParameters.fromObject(RenderSceneObject object) {
     var area = elementParameterDouble(object, 'area_m2');
     var perimeter = elementParameterDouble(object, 'perimeter_m');
+    final height = elementParameterDouble(object, 'height_m');
+    var volume = elementParameterDouble(object, 'volume_m3');
     final rawPolygon = object.metadata['boundary_polygon'];
     List<RenderScenePoint>? polygon;
     if (rawPolygon is List) {
@@ -64,6 +68,10 @@ final class RoomElementParameters {
       wallCount = rawWallIds.split(',').where((id) => id.trim().isNotEmpty).length;
     }
 
+    if ((volume == null || volume <= 0.0) && area != null && area > 0.0) {
+      volume = area * (height ?? 3.0);
+    }
+
     final name = object.metadata['name']?.toString() ??
         object.metadata['room_name']?.toString() ??
         'Room ${object.elementId ?? ''}'.trim();
@@ -76,6 +84,8 @@ final class RoomElementParameters {
       number: number,
       areaSquareMeters: area,
       perimeterMeters: perimeter,
+      heightMeters: height,
+      volumeCubicMeters: volume,
       boundaryWallCount: wallCount,
     );
   }
@@ -84,5 +94,7 @@ final class RoomElementParameters {
   final String number;
   final double? areaSquareMeters;
   final double? perimeterMeters;
+  final double? heightMeters;
+  final double? volumeCubicMeters;
   final int boundaryWallCount;
 }

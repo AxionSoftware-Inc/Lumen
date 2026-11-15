@@ -105,6 +105,12 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
     final perimeterText = parameters.perimeterMeters != null
         ? '${parameters.perimeterMeters!.toStringAsFixed(2)} m'
         : '-';
+    final heightText = parameters.heightMeters != null
+        ? '${parameters.heightMeters!.toStringAsFixed(2)} m'
+        : '-';
+    final volumeText = parameters.volumeCubicMeters != null
+        ? '${parameters.volumeCubicMeters!.toStringAsFixed(2)} m³'
+        : '-';
 
     return _InspectorCard(
       title: 'Room properties',
@@ -120,6 +126,8 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
         ),
         _row('Area', areaText),
         _row('Perimeter', perimeterText),
+        _row('Unbounded Height', heightText),
+        _row('Volume', volumeText),
         _row('Boundary walls', '${parameters.boundaryWallCount}'),
         _sectionLabel('BIM & openBIM (IFC)'),
         _row('IFC Entity', 'IfcSpace'),
