@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../object_pattern_style/pattern_type.dart';
 import 'bim_material_models.dart';
 
-/// Central singleton registry for architectural BIM materials in the workspace.
+/// Central singleton registry for architectural, structural, and MEP BIM materials.
 class BimMaterialRegistry extends ChangeNotifier {
   BimMaterialRegistry._() {
     _initDefaults();
@@ -16,6 +16,7 @@ class BimMaterialRegistry extends ChangeNotifier {
 
   void _initDefaults() {
     final defaults = <BimMaterialDefinition>[
+      // 1. G'isht / Masonry (STR / AR)
       const BimMaterialDefinition(
         id: 1,
         name: 'Qizil pishiq g‘isht M-150',
@@ -31,8 +32,13 @@ class BimMaterialRegistry extends ChangeNotifier {
         costPerUnit: 120000.0,
         unitType: 'm²',
         description: 'Standart pishiq qizil g‘isht terilishi, qalinligi 250 mm.',
-        tags: ['brick', 'masonry', 'structural', 'external'],
+        tags: ['brick', 'masonry', 'structural', 'external', 'g‘isht'],
+        discipline: BimMaterialDiscipline.structure,
+        compressiveStrengthMpa: 15.0,
+        elasticModulusGpa: 2.5,
       ),
+
+      // 2. Izolyatsiya / Thermal (AR)
       const BimMaterialDefinition(
         id: 2,
         name: 'Mineral paxta (Minvata)',
@@ -48,8 +54,11 @@ class BimMaterialRegistry extends ChangeNotifier {
         costPerUnit: 45000.0,
         unitType: 'm²',
         description: 'Bazalt asosli yong‘inga chidamli issiqlik izolyatsiyasi.',
-        tags: ['insulation', 'thermal', 'acoustic'],
+        tags: ['insulation', 'thermal', 'acoustic', 'minvata'],
+        discipline: BimMaterialDiscipline.architecture,
       ),
+
+      // 3. Konstruksion Temir-beton B25 (STR)
       const BimMaterialDefinition(
         id: 3,
         name: 'Monolit temir-beton B25',
@@ -65,8 +74,13 @@ class BimMaterialRegistry extends ChangeNotifier {
         costPerUnit: 850000.0,
         unitType: 'm³',
         description: 'Konstruktsion monolit armaturali og‘ir beton B25 (M350).',
-        tags: ['concrete', 'structural', 'core'],
+        tags: ['concrete', 'structural', 'core', 'beton', 'b25'],
+        discipline: BimMaterialDiscipline.structure,
+        compressiveStrengthMpa: 25.0,
+        elasticModulusGpa: 30.0,
       ),
+
+      // 4. Gipsokarton (AR)
       const BimMaterialDefinition(
         id: 4,
         name: 'Gipsokarton va shpatlyovka',
@@ -82,7 +96,10 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm²',
         description: 'Ichki devor va to‘siqlar uchun 12.5 mm gipsokarton listi.',
         tags: ['gypsum', 'finish', 'interior'],
+        discipline: BimMaterialDiscipline.architecture,
       ),
+
+      // 5. Gazobeton D500 (STR / AR)
       const BimMaterialDefinition(
         id: 5,
         name: 'Gazobeton blok D500',
@@ -99,7 +116,12 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm³',
         description: 'Energiya tejamkor avtoklav gazobeton bloklari.',
         tags: ['aerated', 'masonry', 'energy_efficient'],
+        discipline: BimMaterialDiscipline.structure,
+        compressiveStrengthMpa: 3.5,
+        elasticModulusGpa: 1.8,
       ),
+
+      // 6. Yog'och / Parket (AR)
       const BimMaterialDefinition(
         id: 6,
         name: 'Eman parketi / Laminat',
@@ -116,7 +138,11 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm²',
         description: 'Tabiiy eman teksturali pol qoplamasi.',
         tags: ['wood', 'parquet', 'floor'],
+        discipline: BimMaterialDiscipline.architecture,
+        elasticModulusGpa: 11.0,
       ),
+
+      // 7. Shisha paket / Curtain wall (AR)
       const BimMaterialDefinition(
         id: 7,
         name: 'Shisha paket 24mm (Low-E)',
@@ -132,7 +158,11 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm²',
         description: 'Ikki kamerali energiya tejamkor Low-E shisha paket va shisha devorlar.',
         tags: ['glass', 'window', 'wall', 'curtain_wall', 'transparent', 'shisha'],
+        discipline: BimMaterialDiscipline.architecture,
+        roughness: 0.05,
       ),
+
+      // 8. Keramik kafel (AR)
       const BimMaterialDefinition(
         id: 8,
         name: 'Keramik kafel / Plitka',
@@ -149,7 +179,10 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm²',
         description: 'Sanitariya xonalari uchun 600x600 mm sirlangan plitka.',
         tags: ['tile', 'ceramic', 'finish'],
+        discipline: BimMaterialDiscipline.architecture,
       ),
+
+      // 9. Konstruktsion po‘lat C245 (STR)
       const BimMaterialDefinition(
         id: 9,
         name: 'Konstruktsion po‘lat C245',
@@ -166,7 +199,13 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm³',
         description: 'Bino karkasi, ustun va fermalar uchun qora prokat po‘lat.',
         tags: ['steel', 'metal', 'structural'],
+        discipline: BimMaterialDiscipline.structure,
+        compressiveStrengthMpa: 245.0,
+        elasticModulusGpa: 206.0,
+        metallic: 0.85,
       ),
+
+      // 10. Suvoq / Plaster (AR)
       const BimMaterialDefinition(
         id: 10,
         name: 'Qum-sement suvoq (M-100)',
@@ -183,6 +222,136 @@ class BimMaterialRegistry extends ChangeNotifier {
         unitType: 'm²',
         description: 'Tashqi va ichki sirtlarni tekislash suvog‘i, 20 mm.',
         tags: ['plaster', 'cement', 'finish'],
+        discipline: BimMaterialDiscipline.architecture,
+      ),
+
+      // 11. MEP - Polipropilen quvur PPR-PN20 (Issiq va sovuq suv ta'minoti)
+      const BimMaterialDefinition(
+        id: 11,
+        name: 'PPR-PN20 Polipropilen quvur',
+        category: 'Plastik / Santexnika',
+        color: Color(0xFF43A047),
+        patternType: ArchitecturalPatternType.none,
+        densityKgM3: 910.0,
+        thermalConductivityW_mK: 0.24,
+        fireResistanceClass: 'B2',
+        manufacturer: 'Akfa Piping Systems',
+        costPerUnit: 15000.0,
+        unitType: 'm',
+        description: 'Ichki ichimlik va issiq suv tizimi uchun PN20 polipropilen quvur.',
+        tags: ['mep', 'pipe', 'plumbing', 'water', 'ppr', 'santexnika'],
+        discipline: BimMaterialDiscipline.mep,
+        mepSystemType: 'Domestic Water (Suv ta’minoti)',
+        nominalDiameterMm: 25.0,
+      ),
+
+      // 12. MEP - Ventilyatsiya tunuka kanali (HVAC Galvanized Steel Duct)
+      const BimMaterialDefinition(
+        id: 12,
+        name: 'Galvanizatsiyalangan tunuka 0.7mm',
+        category: 'Metall / HVAC',
+        color: Color(0xFFB0BEC5),
+        patternType: ArchitecturalPatternType.crossHatch,
+        patternColor: Color(0x4437474F),
+        densityKgM3: 7850.0,
+        thermalConductivityW_mK: 52.0,
+        fireResistanceClass: 'A1 (Yonmaydi)',
+        manufacturer: 'Toshkent Ventzavod',
+        costPerUnit: 95000.0,
+        unitType: 'm²',
+        description: 'Markaziy havo almashtirish va konditsionerlik havovodi (Ductwork).',
+        tags: ['mep', 'hvac', 'duct', 'ventilation', 'ventilyatsiya'],
+        discipline: BimMaterialDiscipline.mep,
+        mepSystemType: 'HVAC Air Duct (Havovod)',
+        metallic: 0.9,
+        roughness: 0.2,
+      ),
+
+      // 13. MEP - PVX Kanalizatsiya quvuri Ø110
+      const BimMaterialDefinition(
+        id: 13,
+        name: 'PVX Kanalizatsiya quvuri Ø110',
+        category: 'Plastik / Santexnika',
+        color: Color(0xFF78909C),
+        patternType: ArchitecturalPatternType.none,
+        densityKgM3: 1400.0,
+        thermalConductivityW_mK: 0.16,
+        fireResistanceClass: 'B1',
+        manufacturer: 'Pikoplast',
+        costPerUnit: 38000.0,
+        unitType: 'm',
+        description: 'Maishiy oqova va kanalizatsiya tarmog‘i quvurlari.',
+        tags: ['mep', 'drainage', 'sewage', 'pvc', 'kanalizatsiya'],
+        discipline: BimMaterialDiscipline.mep,
+        mepSystemType: 'Sanitary Drainage (Kanalizatsiya)',
+        nominalDiameterMm: 110.0,
+      ),
+
+      // 14. MEP - Sovitish mis quvurlari (Copper Refrigerant Line)
+      const BimMaterialDefinition(
+        id: 14,
+        name: 'Mis quvur (Freon & VRF tizimi)',
+        category: 'Metall / HVAC',
+        color: Color(0xFFB87333),
+        patternType: ArchitecturalPatternType.none,
+        densityKgM3: 8960.0,
+        thermalConductivityW_mK: 390.0,
+        fireResistanceClass: 'A1',
+        manufacturer: 'Halcor Copper',
+        costPerUnit: 140000.0,
+        unitType: 'm',
+        description: 'Konditsioner freon va sovutish liniyalari uchun choksiz mis quvur.',
+        tags: ['mep', 'copper', 'hvac', 'refrigerant', 'freon', 'mis'],
+        discipline: BimMaterialDiscipline.mep,
+        mepSystemType: 'HVAC Refrigerant (Sovutish)',
+        nominalDiameterMm: 15.88,
+        metallic: 0.95,
+        roughness: 0.15,
+      ),
+
+      // 15. STR - Og'ir beton B30 (M400)
+      const BimMaterialDefinition(
+        id: 15,
+        name: 'Og‘ir konstruksion beton B30 (M400)',
+        category: 'Beton / Concrete',
+        color: Color(0xFF90A4AE),
+        patternType: ArchitecturalPatternType.concreteStipple,
+        patternColor: Color(0x77263238),
+        patternScale: 1.0,
+        densityKgM3: 2450.0,
+        thermalConductivityW_mK: 1.80,
+        fireResistanceClass: 'REI 240',
+        manufacturer: 'Toshkent Beton Markazi',
+        costPerUnit: 980000.0,
+        unitType: 'm³',
+        description: 'Ko‘p qavatli binolar poydevori, monolit ustun va qavat plitalari betoni.',
+        tags: ['concrete', 'structural', 'b30', 'm400', 'heavy_concrete'],
+        discipline: BimMaterialDiscipline.structure,
+        compressiveStrengthMpa: 30.0,
+        elasticModulusGpa: 32.5,
+      ),
+
+      // 16. STR - Armatura A500C
+      const BimMaterialDefinition(
+        id: 16,
+        name: 'Armatura po‘lati A500C',
+        category: 'Metall / Metal',
+        color: Color(0xFF37474F),
+        patternType: ArchitecturalPatternType.crossHatch,
+        patternColor: Color(0x66212121),
+        patternScale: 0.6,
+        densityKgM3: 7850.0,
+        thermalConductivityW_mK: 48.0,
+        fireResistanceClass: 'R 15',
+        manufacturer: 'Bekobod Metallurgiya Kombinati',
+        costPerUnit: 11500000.0,
+        unitType: 't',
+        description: 'Temir-beton konstruksiyalarini karkaslash davriy profilli armatura.',
+        tags: ['steel', 'rebar', 'structural', 'armatura', 'a500c'],
+        discipline: BimMaterialDiscipline.structure,
+        compressiveStrengthMpa: 500.0,
+        elasticModulusGpa: 200.0,
+        metallic: 0.8,
       ),
     ];
 
@@ -232,17 +401,25 @@ class BimMaterialRegistry extends ChangeNotifier {
     return removed;
   }
 
-  List<BimMaterialDefinition> search(String query, {String? category}) {
+  List<BimMaterialDefinition> search(
+    String query, {
+    String? category,
+    BimMaterialDiscipline? discipline,
+  }) {
     final q = query.trim().toLowerCase();
     return _materials.values.where((m) {
       final matchesQuery = q.isEmpty ||
           m.name.toLowerCase().contains(q) ||
           m.category.toLowerCase().contains(q) ||
+          m.description.toLowerCase().contains(q) ||
           m.tags.any((t) => t.toLowerCase().contains(q));
       final matchesCategory = category == null ||
           category == 'Barchasi' ||
           m.category.toLowerCase() == category.toLowerCase();
-      return matchesQuery && matchesCategory;
+      final matchesDiscipline = discipline == null ||
+          discipline == BimMaterialDiscipline.generic ||
+          m.discipline == discipline;
+      return matchesQuery && matchesCategory && matchesDiscipline;
     }).toList();
   }
 

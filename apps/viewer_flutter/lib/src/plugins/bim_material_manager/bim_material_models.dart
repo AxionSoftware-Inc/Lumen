@@ -2,8 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../object_pattern_style/pattern_type.dart';
 
+/// Engineering discipline domain for the material.
+enum BimMaterialDiscipline {
+  architecture, // Me'moriy (AR)
+  structure,    // Konstruktsion (STR)
+  mep,          // Muhandislik (MEP)
+  generic,      // Umumiy
+}
+
 /// Full BIM Material Definition compliant with architectural specifications,
-/// graphics shading, procedural hatching, thermal physics, and cost estimation.
+/// graphics PBR shading, procedural hatching, structural mechanics,
+/// MEP systems, and cost estimation.
 @immutable
 class BimMaterialDefinition {
   const BimMaterialDefinition({
@@ -24,6 +33,13 @@ class BimMaterialDefinition {
     this.unitType = 'm²',
     this.description = '',
     this.tags = const <String>[],
+    this.discipline = BimMaterialDiscipline.architecture,
+    this.roughness = 0.5,
+    this.metallic = 0.0,
+    this.compressiveStrengthMpa,
+    this.elasticModulusGpa,
+    this.mepSystemType = '',
+    this.nominalDiameterMm,
   });
 
   final int id;
@@ -44,6 +60,42 @@ class BimMaterialDefinition {
   final String description;
   final List<String> tags;
 
+  /// Engineering discipline domain
+  final BimMaterialDiscipline discipline;
+
+  /// PBR Rendering Properties
+  final double roughness;
+  final double metallic;
+
+  /// Structural & Solid Mechanics Properties
+  final double? compressiveStrengthMpa;
+  final double? elasticModulusGpa;
+
+  /// MEP Domain Properties
+  final String mepSystemType;
+  final double? nominalDiameterMm;
+
+  String get disciplineLabel => switch (discipline) {
+        BimMaterialDiscipline.architecture => "Me'moriy (AR)",
+        BimMaterialDiscipline.structure => "Konstruktsiya (STR)",
+        BimMaterialDiscipline.mep => "Muhandislik (MEP)",
+        BimMaterialDiscipline.generic => "Umumiy",
+      };
+
+  String get disciplineBadge => switch (discipline) {
+        BimMaterialDiscipline.architecture => "AR",
+        BimMaterialDiscipline.structure => "STR",
+        BimMaterialDiscipline.mep => "MEP",
+        BimMaterialDiscipline.generic => "GEN",
+      };
+
+  Color get disciplineBadgeColor => switch (discipline) {
+        BimMaterialDiscipline.architecture => const Color(0xFF0288D1),
+        BimMaterialDiscipline.structure => const Color(0xFFE65100),
+        BimMaterialDiscipline.mep => const Color(0xFF2E7D32),
+        BimMaterialDiscipline.generic => const Color(0xFF546E7A),
+      };
+
   BimMaterialDefinition copyWith({
     int? id,
     String? name,
@@ -62,6 +114,13 @@ class BimMaterialDefinition {
     String? unitType,
     String? description,
     List<String>? tags,
+    BimMaterialDiscipline? discipline,
+    double? roughness,
+    double? metallic,
+    double? compressiveStrengthMpa,
+    double? elasticModulusGpa,
+    String? mepSystemType,
+    double? nominalDiameterMm,
   }) {
     return BimMaterialDefinition(
       id: id ?? this.id,
@@ -82,6 +141,14 @@ class BimMaterialDefinition {
       unitType: unitType ?? this.unitType,
       description: description ?? this.description,
       tags: tags ?? this.tags,
+      discipline: discipline ?? this.discipline,
+      roughness: roughness ?? this.roughness,
+      metallic: metallic ?? this.metallic,
+      compressiveStrengthMpa:
+          compressiveStrengthMpa ?? this.compressiveStrengthMpa,
+      elasticModulusGpa: elasticModulusGpa ?? this.elasticModulusGpa,
+      mepSystemType: mepSystemType ?? this.mepSystemType,
+      nominalDiameterMm: nominalDiameterMm ?? this.nominalDiameterMm,
     );
   }
 
@@ -103,6 +170,16 @@ class BimMaterialDefinition {
         'unit_type': unitType,
         'description': description,
         'tags': tags,
+        'discipline': discipline.index,
+        'roughness': roughness,
+        'metallic': metallic,
+        if (compressiveStrengthMpa != null)
+          'compressive_strength_mpa': compressiveStrengthMpa,
+        if (elasticModulusGpa != null)
+          'elastic_modulus_gpa': elasticModulusGpa,
+        'mep_system_type': mepSystemType,
+        if (nominalDiameterMm != null)
+          'nominal_diameter_mm': nominalDiameterMm,
       };
 
   factory BimMaterialDefinition.fromJson(Map<String, dynamic> json) {
@@ -134,6 +211,17 @@ class BimMaterialDefinition {
       description: json['description'] as String? ?? '',
       tags: (json['tags'] as List?)?.map((e) => e.toString()).toList() ??
           const <String>[],
+      discipline: json['discipline'] != null &&
+              (json['discipline'] as int) < BimMaterialDiscipline.values.length
+          ? BimMaterialDiscipline.values[json['discipline'] as int]
+          : BimMaterialDiscipline.architecture,
+      roughness: (json['roughness'] as num?)?.toDouble() ?? 0.5,
+      metallic: (json['metallic'] as num?)?.toDouble() ?? 0.0,
+      compressiveStrengthMpa:
+          (json['compressive_strength_mpa'] as num?)?.toDouble(),
+      elasticModulusGpa: (json['elastic_modulus_gpa'] as num?)?.toDouble(),
+      mepSystemType: json['mep_system_type'] as String? ?? '',
+      nominalDiameterMm: (json['nominal_diameter_mm'] as num?)?.toDouble(),
     );
   }
 }

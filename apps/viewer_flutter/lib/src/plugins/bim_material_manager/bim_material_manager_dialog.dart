@@ -57,6 +57,7 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
 
   String _searchQuery = '';
   String _selectedCategory = 'Barchasi';
+  BimMaterialDiscipline? _selectedDisciplineFilter;
   late BimMaterialDefinition _selectedMaterial;
 
   late TextEditingController _nameController;
@@ -66,6 +67,10 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
   late TextEditingController _manufacturerController;
   late TextEditingController _costController;
   late TextEditingController _descriptionController;
+  late TextEditingController _compressiveStrengthController;
+  late TextEditingController _elasticModulusController;
+  late TextEditingController _mepSystemTypeController;
+  late TextEditingController _nominalDiameterController;
 
   @override
   void initState() {
@@ -79,6 +84,9 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
     );
 
     _initControllers();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    });
   }
 
   void _initControllers() {
@@ -100,6 +108,24 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
     );
     _descriptionController =
         TextEditingController(text: _selectedMaterial.description);
+
+    _compressiveStrengthController = TextEditingController(
+      text: _selectedMaterial.compressiveStrengthMpa != null
+          ? _selectedMaterial.compressiveStrengthMpa!.toStringAsFixed(1)
+          : '',
+    );
+    _elasticModulusController = TextEditingController(
+      text: _selectedMaterial.elasticModulusGpa != null
+          ? _selectedMaterial.elasticModulusGpa!.toStringAsFixed(1)
+          : '',
+    );
+    _mepSystemTypeController =
+        TextEditingController(text: _selectedMaterial.mepSystemType);
+    _nominalDiameterController = TextEditingController(
+      text: _selectedMaterial.nominalDiameterMm != null
+          ? _selectedMaterial.nominalDiameterMm!.toStringAsFixed(1)
+          : '',
+    );
   }
 
   void _updateControllersFromSelected() {
@@ -114,6 +140,20 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
         ? _selectedMaterial.costPerUnit.toStringAsFixed(0)
         : '';
     _descriptionController.text = _selectedMaterial.description;
+
+    _compressiveStrengthController.text =
+        _selectedMaterial.compressiveStrengthMpa != null
+            ? _selectedMaterial.compressiveStrengthMpa!.toStringAsFixed(1)
+            : '';
+    _elasticModulusController.text =
+        _selectedMaterial.elasticModulusGpa != null
+            ? _selectedMaterial.elasticModulusGpa!.toStringAsFixed(1)
+            : '';
+    _mepSystemTypeController.text = _selectedMaterial.mepSystemType;
+    _nominalDiameterController.text =
+        _selectedMaterial.nominalDiameterMm != null
+            ? _selectedMaterial.nominalDiameterMm!.toStringAsFixed(1)
+            : '';
   }
 
   @override
@@ -127,6 +167,10 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
     _manufacturerController.dispose();
     _costController.dispose();
     _descriptionController.dispose();
+    _compressiveStrengthController.dispose();
+    _elasticModulusController.dispose();
+    _mepSystemTypeController.dispose();
+    _nominalDiameterController.dispose();
     super.dispose();
   }
 
@@ -141,6 +185,7 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
       id: nextId,
       name: 'Yangi material $nextId',
       category: 'General',
+      discipline: _selectedDisciplineFilter ?? BimMaterialDiscipline.architecture,
       color: const Color(0xFFCFD8DC),
       patternType: ArchitecturalPatternType.none,
       densityKgM3: 1800,
@@ -183,26 +228,32 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final filteredMaterials =
-        _registry.search(_searchQuery, category: _selectedCategory);
+    final filteredMaterials = _registry.search(
+      _searchQuery,
+      category: _selectedCategory,
+      discipline: _selectedDisciplineFilter,
+    );
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 960,
-          maxHeight: 680,
-          minWidth: 480,
-          minHeight: 450,
-        ),
-        child: Column(
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        behavior: HitTestBehavior.translucent,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: 960,
+            maxHeight: 660,
+            minWidth: 480,
+            minHeight: 440,
+          ),
+          child: Column(
           children: [
             // Top Modal Header Bar
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerHighest.withValues(alpha: 0.4),
+                color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(16)),
                 border: Border(bottom: BorderSide(color: colors.outlineVariant)),
@@ -210,20 +261,20 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
               child: Row(
                 children: [
                   Container(
-                    width: 32,
-                    height: 32,
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
                       color: colors.primary,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(9),
                     ),
                     alignment: Alignment.center,
                     child: const Icon(
-                      Icons.palette,
-                      size: 18,
+                      Icons.texture,
+                      size: 20,
                       color: Colors.white,
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,6 +284,7 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           'Sirt ranglari, arxitektura shtrixlari, fizik xususiyatlar va smeta',
@@ -246,18 +298,21 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                   ),
                   if (widget.selectedObjectId != null) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
                       margin: const EdgeInsets.only(right: 8),
                       decoration: BoxDecoration(
                         color: colors.primaryContainer.withValues(alpha: 0.8),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+                        border: Border.all(
+                            color: colors.primary.withValues(alpha: 0.3)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.touch_app, size: 14, color: colors.onPrimaryContainer),
-                          const SizedBox(width: 4),
+                          Icon(Icons.touch_app,
+                              size: 14, color: colors.onPrimaryContainer),
+                          const SizedBox(width: 5),
                           Text(
                             'Obyekt: ${widget.selectedObjectKind ?? "Tanlangan"} #${widget.selectedObjectId}',
                             style: TextStyle(
@@ -284,9 +339,9 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Left Column: Material List & Filter (Width: ~260)
+                  // Left Column: Material List & Filter (Width: ~270)
                   SizedBox(
-                    width: 260,
+                    width: 270,
                     child: Container(
                       decoration: BoxDecoration(
                         border: Border(
@@ -295,18 +350,74 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                       ),
                       child: Column(
                         children: [
+                          // Discipline Segment Filter Bar
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _disciplineChoiceChip(
+                                    label: 'Barcha sohalar',
+                                    selected: _selectedDisciplineFilter == null,
+                                    onTap: () => setState(() =>
+                                        _selectedDisciplineFilter = null),
+                                    colors: colors,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _disciplineChoiceChip(
+                                    label: 'AR Me\'moriy',
+                                    badge: 'AR',
+                                    badgeColor: const Color(0xFF0288D1),
+                                    selected: _selectedDisciplineFilter ==
+                                        BimMaterialDiscipline.architecture,
+                                    onTap: () => setState(() =>
+                                        _selectedDisciplineFilter =
+                                            BimMaterialDiscipline.architecture),
+                                    colors: colors,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _disciplineChoiceChip(
+                                    label: 'STR Konstruktiv',
+                                    badge: 'STR',
+                                    badgeColor: const Color(0xFFE65100),
+                                    selected: _selectedDisciplineFilter ==
+                                        BimMaterialDiscipline.structure,
+                                    onTap: () => setState(() =>
+                                        _selectedDisciplineFilter =
+                                            BimMaterialDiscipline.structure),
+                                    colors: colors,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _disciplineChoiceChip(
+                                    label: 'MEP Muhandislik',
+                                    badge: 'MEP',
+                                    badgeColor: const Color(0xFF2E7D32),
+                                    selected: _selectedDisciplineFilter ==
+                                        BimMaterialDiscipline.mep,
+                                    onTap: () => setState(() =>
+                                        _selectedDisciplineFilter =
+                                            BimMaterialDiscipline.mep),
+                                    colors: colors,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
                           // Search bar
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                            padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
                             child: TextField(
                               controller: _searchController,
+                              style: const TextStyle(fontSize: 12),
                               decoration: InputDecoration(
-                                hintText: 'Materiallarni qidirish...',
+                                hintText: 'Qidirish (nom, teglash, tur)...',
                                 prefixIcon:
-                                    const Icon(Icons.search, size: 18),
+                                    const Icon(Icons.search, size: 17),
                                 suffixIcon: _searchQuery.isNotEmpty
                                     ? IconButton(
-                                        icon: const Icon(Icons.clear, size: 16),
+                                        icon: const Icon(Icons.clear, size: 15),
                                         onPressed: () {
                                           _searchController.clear();
                                           setState(() => _searchQuery = '');
@@ -318,8 +429,8 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                  horizontal: 10,
+                                  vertical: 6,
+                                  horizontal: 8,
                                 ),
                               ),
                               onChanged: (val) =>
@@ -329,27 +440,28 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
 
                           // Category chips bar
                           SizedBox(
-                            height: 36,
+                            height: 32,
                             child: ListView(
                               scrollDirection: Axis.horizontal,
                               padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                                  const EdgeInsets.symmetric(horizontal: 10),
                               children: _registry.getAllCategories().map((cat) {
                                 final isSelected = _selectedCategory == cat;
                                 return Padding(
-                                  padding: const EdgeInsets.only(right: 6),
+                                  padding: const EdgeInsets.only(right: 4),
                                   child: FilterChip(
                                     selected: isSelected,
                                     label: Text(
                                       cat,
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 10.5,
                                         fontWeight: isSelected
                                             ? FontWeight.bold
                                             : FontWeight.normal,
                                       ),
                                     ),
                                     visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
                                     onSelected: (_) =>
                                         setState(() => _selectedCategory = cat),
                                   ),
@@ -357,67 +469,134 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                               }).toList(),
                             ),
                           ),
-                          const Divider(height: 12),
+                          const Divider(height: 8),
 
                           // Material items list
                           Expanded(
-                            child: ListView.builder(
-                              itemCount: filteredMaterials.length,
-                              itemBuilder: (context, index) {
-                                final mat = filteredMaterials[index];
-                                final isSelected =
-                                    mat.id == _selectedMaterial.id;
-
-                                return ListTile(
-                                  dense: true,
-                                  selected: isSelected,
-                                  selectedTileColor: colors.primaryContainer
-                                      .withValues(alpha: 0.35),
-                                  leading: Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: mat.color,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? colors.primary
-                                            : Colors.black26,
-                                        width: isSelected ? 2 : 1,
+                            child: filteredMaterials.isEmpty
+                                ? Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.inventory_2_outlined,
+                                              size: 32,
+                                              color: colors.onSurfaceVariant
+                                                  .withValues(alpha: 0.5)),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            'Mos materiallar topilmadi',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    child: mat.patternType !=
-                                            ArchitecturalPatternType.none
-                                        ? Icon(
-                                            mat.patternType.icon,
-                                            size: 14,
-                                            color: Colors.black45,
-                                          )
-                                        : null,
+                                  )
+                                : ListView.separated(
+                                    itemCount: filteredMaterials.length,
+                                    separatorBuilder: (_, __) =>
+                                        const Divider(height: 1, indent: 46),
+                                    itemBuilder: (context, index) {
+                                      final mat = filteredMaterials[index];
+                                      final isSelected =
+                                          mat.id == _selectedMaterial.id;
+
+                                      return ListTile(
+                                        dense: true,
+                                        selected: isSelected,
+                                        selectedTileColor: colors.primaryContainer
+                                            .withValues(alpha: 0.35),
+                                        leading: Stack(
+                                          children: [
+                                            Container(
+                                              width: 32,
+                                              height: 32,
+                                              decoration: BoxDecoration(
+                                                color: mat.color,
+                                                borderRadius:
+                                                    BorderRadius.circular(7),
+                                                border: Border.all(
+                                                  color: isSelected
+                                                      ? colors.primary
+                                                      : Colors.black26,
+                                                  width: isSelected ? 2 : 1,
+                                                ),
+                                              ),
+                                              child: mat.patternType !=
+                                                      ArchitecturalPatternType.none
+                                                  ? Icon(
+                                                      mat.patternType.icon,
+                                                      size: 15,
+                                                      color: Colors.black45,
+                                                    )
+                                                  : null,
+                                            ),
+                                          ],
+                                        ),
+                                        title: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                mat.name,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.bold
+                                                      : FontWeight.w600,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: mat.disciplineBadgeColor
+                                                    .withValues(alpha: 0.15),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                border: Border.all(
+                                                  color: mat
+                                                      .disciplineBadgeColor
+                                                      .withValues(alpha: 0.5),
+                                                  width: 0.7,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                mat.disciplineBadge,
+                                                style: TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                  color:
+                                                      mat.disciplineBadgeColor,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        subtitle: Text(
+                                          _buildMaterialSubtitle(mat),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        onTap: () {
+                                          setState(() {
+                                            _selectedMaterial = mat;
+                                            _updateControllersFromSelected();
+                                          });
+                                        },
+                                      );
+                                    },
                                   ),
-                                  title: Text(
-                                    mat.name,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Text(
-                                    '${mat.category} · ${mat.densityKgM3.toStringAsFixed(0)} kg/m³',
-                                    style: const TextStyle(fontSize: 10.5),
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      _selectedMaterial = mat;
-                                      _updateControllersFromSelected();
-                                    });
-                                  },
-                                );
-                              },
-                            ),
                           ),
 
                           // Bottom Left Actions
@@ -434,13 +613,13 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    icon: const Icon(Icons.add, size: 16),
+                                    icon: const Icon(Icons.add, size: 15),
                                     label: const Text('Yangi',
                                         style: TextStyle(fontSize: 11)),
                                     style: OutlinedButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 8),
+                                          horizontal: 6),
                                     ),
                                     onPressed: _createNewMaterial,
                                   ),
@@ -448,13 +627,13 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    icon: const Icon(Icons.copy, size: 15),
+                                    icon: const Icon(Icons.copy, size: 14),
                                     label: const Text('Dublikat',
                                         style: TextStyle(fontSize: 11)),
                                     style: OutlinedButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 8),
+                                          horizontal: 6),
                                     ),
                                     onPressed: _duplicateMaterial,
                                   ),
@@ -486,10 +665,10 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                               // Live Surface Preview Box
                               SizedBox(
                                 width: 150,
-                                height: 110,
+                                height: 115,
                                 child: BimMaterialPreviewWidget(
                                   material: _selectedMaterial,
-                                  height: 110,
+                                  height: 115,
                                 ),
                               ),
                               const SizedBox(width: 14),
@@ -506,7 +685,7 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                                             controller: _nameController,
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
-                                              fontSize: 14.5,
+                                              fontSize: 15,
                                             ),
                                             decoration: const InputDecoration(
                                               labelText: 'Material nomi',
@@ -535,8 +714,35 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                                     ),
                                     const SizedBox(height: 6),
                                     Wrap(
-                                      spacing: 8,
+                                      spacing: 6,
+                                      runSpacing: 4,
                                       children: [
+                                        // Discipline tag
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: _selectedMaterial
+                                                .disciplineBadgeColor
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(
+                                              color: _selectedMaterial
+                                                  .disciplineBadgeColor,
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            _selectedMaterial.disciplineLabel,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: _selectedMaterial
+                                                  .disciplineBadgeColor,
+                                            ),
+                                          ),
+                                        ),
                                         Chip(
                                           label: Text(_selectedMaterial.category),
                                           visualDensity: VisualDensity.compact,
@@ -560,6 +766,18 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                                           labelStyle:
                                               const TextStyle(fontSize: 10.5),
                                         ),
+                                        if (_selectedMaterial
+                                                .compressiveStrengthMpa !=
+                                            null)
+                                          Chip(
+                                            label: Text(
+                                                'f_ck = ${_selectedMaterial.compressiveStrengthMpa!.toStringAsFixed(0)} MPa'),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            labelStyle: const TextStyle(
+                                                fontSize: 10.5),
+                                          ),
                                       ],
                                     ),
                                   ],
@@ -635,7 +853,8 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                     FilledButton.icon(
                       key: const ValueKey('apply_to_element_btn'),
                       icon: const Icon(Icons.check_circle_outline, size: 16),
-                      label: Text(widget.selectedObjectName != null && widget.selectedObjectName!.isNotEmpty
+                      label: Text(widget.selectedObjectName != null &&
+                              widget.selectedObjectName!.isNotEmpty
                           ? '${widget.selectedObjectName}ga qo‘llash'
                           : 'Obyektga qo‘llash'),
                       onPressed: () async {
@@ -655,7 +874,84 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
           ],
         ),
       ),
+    ),
+  );
+}
+
+  Widget _disciplineChoiceChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    required ColorScheme colors,
+    String? badge,
+    Color? badgeColor,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected
+              ? (badgeColor != null
+                  ? badgeColor.withValues(alpha: 0.2)
+                  : colors.primaryContainer)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? (badgeColor ?? colors.primary)
+                : colors.outlineVariant,
+            width: selected ? 1.2 : 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (badge != null && badgeColor != null) ...[
+              Container(
+                width: 6,
+                height: 6,
+                margin: const EdgeInsets.only(right: 4),
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                color: selected
+                    ? (badgeColor ?? colors.primary)
+                    : colors.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+
+  String _buildMaterialSubtitle(BimMaterialDefinition mat) {
+    if (mat.discipline == BimMaterialDiscipline.mep) {
+      final sys = mat.mepSystemType.isNotEmpty
+          ? mat.mepSystemType.split(' ').first
+          : 'MEP';
+      final dia = mat.nominalDiameterMm != null
+          ? ' · Ø${mat.nominalDiameterMm!.round()}mm'
+          : '';
+      return '$sys$dia · ${mat.densityKgM3.round()} kg/m³';
+    }
+    if (mat.discipline == BimMaterialDiscipline.structure) {
+      final str = mat.compressiveStrengthMpa != null
+          ? ' · ${mat.compressiveStrengthMpa!.round()} MPa'
+          : '';
+      return 'STR · ${mat.densityKgM3.round()} kg/m³$str';
+    }
+    return '${mat.category} · ${mat.densityKgM3.round()} kg/m³';
   }
 
   Widget _buildGraphicsTab(ThemeData theme) {
@@ -665,8 +961,21 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 1. Surface Color Palette
-          Text('Asosiy sirt rangi (Surface Color):',
-              style: theme.textTheme.labelMedium),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Asosiy sirt rangi (Surface Color):',
+                  style: theme.textTheme.labelMedium),
+              Text(
+                '#${_selectedMaterial.color.toARGB32().toRadixString(16).toUpperCase().padLeft(8, '0').substring(2)}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -686,8 +995,8 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                     },
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
-                      width: 26,
-                      height: 26,
+                      width: 28,
+                      height: 28,
                       margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
                         color: item.color,
@@ -714,10 +1023,10 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                   style: theme.textTheme.bodySmall),
               Expanded(
                 child: Slider(
-                  value: _selectedMaterial.opacity.clamp(0.1, 1.0),
-                  min: 0.1,
+                  value: _selectedMaterial.opacity.clamp(0.05, 1.0),
+                  min: 0.05,
                   max: 1.0,
-                  divisions: 18,
+                  divisions: 19,
                   label: '${(_selectedMaterial.opacity * 100).round()}%',
                   onChanged: (val) {
                     setState(() {
@@ -728,13 +1037,92 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                   },
                 ),
               ),
-              Text('${(_selectedMaterial.opacity * 100).round()}%',
-                  style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+              Container(
+                width: 80,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  _selectedMaterial.opacity < 0.95
+                      ? '${(_selectedMaterial.opacity * 100).round()}% (Shaffof)'
+                      : '100% (Qattiq)',
+                  style: const TextStyle(
+                      fontSize: 10.5, fontFamily: 'monospace'),
+                ),
+              ),
             ],
           ),
-          const Divider(height: 20),
 
-          // 3. Pattern / Hatching Type Dropdown
+          // 3. PBR Roughness & Metallic Sliders
+          Row(
+            children: [
+              const SizedBox(
+                width: 130,
+                child: Text('G‘adir-budurlik (Roughness):',
+                    style: TextStyle(fontSize: 11)),
+              ),
+              Expanded(
+                child: Slider(
+                  value: _selectedMaterial.roughness.clamp(0.0, 1.0),
+                  min: 0.0,
+                  max: 1.0,
+                  divisions: 10,
+                  label: _selectedMaterial.roughness.toStringAsFixed(1),
+                  onChanged: (val) {
+                    setState(() {
+                      _selectedMaterial =
+                          _selectedMaterial.copyWith(roughness: val);
+                      _saveCurrentMaterial();
+                    });
+                  },
+                ),
+              ),
+              Container(
+                width: 30,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  _selectedMaterial.roughness.toStringAsFixed(1),
+                  style: const TextStyle(
+                      fontSize: 10.5, fontFamily: 'monospace'),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              const SizedBox(
+                width: 130,
+                child: Text('Metallik (Metallic):',
+                    style: TextStyle(fontSize: 11)),
+              ),
+              Expanded(
+                child: Slider(
+                  value: _selectedMaterial.metallic.clamp(0.0, 1.0),
+                  min: 0.0,
+                  max: 1.0,
+                  divisions: 10,
+                  label: _selectedMaterial.metallic.toStringAsFixed(1),
+                  onChanged: (val) {
+                    setState(() {
+                      _selectedMaterial =
+                          _selectedMaterial.copyWith(metallic: val);
+                      _saveCurrentMaterial();
+                    });
+                  },
+                ),
+              ),
+              Container(
+                width: 30,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  _selectedMaterial.metallic.toStringAsFixed(1),
+                  style: const TextStyle(
+                      fontSize: 10.5, fontFamily: 'monospace'),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 16),
+
+          // 4. Pattern / Hatching Type Dropdown
           Text('Arxitektura shtrixi / Naqsh turi (Hatch Pattern):',
               style: theme.textTheme.labelMedium),
           const SizedBox(height: 6),
@@ -769,9 +1157,9 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
               }
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
-          // 4. Pattern Scale Slider
+          // 5. Pattern Scale Slider
           if (_selectedMaterial.patternType !=
               ArchitecturalPatternType.none) ...[
             Row(
@@ -814,6 +1202,7 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Row 1: Density & Thermal Conductivity
           Row(
             children: [
               Expanded(
@@ -858,11 +1247,57 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
             ],
           ),
           const SizedBox(height: 12),
+
+          // Row 2: Structural Compressive Strength & Young's Modulus
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _compressiveStrengthController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Siqilish mustahkamligi (f_ck, MPa)',
+                    hintText: 'B25=25, B30=30, A500C=500',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (val) {
+                    final s = double.tryParse(val);
+                    _selectedMaterial =
+                        _selectedMaterial.copyWith(compressiveStrengthMpa: s);
+                    _saveCurrentMaterial();
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _elasticModulusController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Elastiklik moduli (E, GPa)',
+                    hintText: 'Beton=30-33, Po‘lat=200',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (val) {
+                    final e = double.tryParse(val);
+                    _selectedMaterial =
+                        _selectedMaterial.copyWith(elasticModulusGpa: e);
+                    _saveCurrentMaterial();
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Row 3: Fire Resistance
           TextField(
             controller: _fireRatingController,
             decoration: const InputDecoration(
               labelText: 'Yong‘inga chidamlilik klassi (Fire Resistance)',
-              hintText: 'REI 120, A1, EI 30',
+              hintText: 'REI 120, REI 240, A1, B1, EI 30',
               border: OutlineInputBorder(),
               isDense: true,
             ),
@@ -872,7 +1307,9 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
               _saveCurrentMaterial();
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+
+          // Info banner
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -886,7 +1323,7 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Ushbu parametrlar bino energo-auditi, issiqlik yo‘qotishlari (U-value) va qatlamlar og‘irligini avtomatik hisoblashda qo‘llaniladi.',
+                    'Ushbu parametrlar bino energo-auditi, issiqlik yo‘qotishlari (U-value), konstruktiv hisob-kitoblar (FEM) va qatlamlar og‘irligini hisoblashda qo‘llaniladi.',
                     style: TextStyle(fontSize: 11, color: Colors.blueGrey),
                   ),
                 ),
@@ -903,8 +1340,87 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
+          // Row 1: Discipline & MEP System
           Row(
             children: [
+              Expanded(
+                child: DropdownButtonFormField<BimMaterialDiscipline>(
+                  value: _selectedMaterial.discipline,
+                  decoration: const InputDecoration(
+                    labelText: 'Muhandislik sohasi (Discipline)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: BimMaterialDiscipline.values.map((d) {
+                    return DropdownMenuItem(
+                      value: d,
+                      child: Text(
+                        switch (d) {
+                          BimMaterialDiscipline.architecture =>
+                            "Me'moriy (AR)",
+                          BimMaterialDiscipline.structure =>
+                            "Konstruksiya (STR)",
+                          BimMaterialDiscipline.mep => "Muhandislik (MEP)",
+                          BimMaterialDiscipline.generic => "Umumiy (GEN)",
+                        },
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() {
+                        _selectedMaterial =
+                            _selectedMaterial.copyWith(discipline: val);
+                        _saveCurrentMaterial();
+                      });
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _mepSystemTypeController,
+                  decoration: const InputDecoration(
+                    labelText: 'MEP Tizim turi (System Type)',
+                    hintText: 'Sovuq suv, Kanalizatsiya, HVAC havovod',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (val) {
+                    _selectedMaterial =
+                        _selectedMaterial.copyWith(mepSystemType: val);
+                    _saveCurrentMaterial();
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Row 2: Nominal Diameter & Manufacturer
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _nominalDiameterController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Nominal diametr (Ø, mm)',
+                    hintText: 'Ø20, Ø25, Ø110',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (val) {
+                    final dia = double.tryParse(val);
+                    _selectedMaterial =
+                        _selectedMaterial.copyWith(nominalDiameterMm: dia);
+                    _saveCurrentMaterial();
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: TextField(
                   controller: _manufacturerController,
@@ -920,30 +1436,32 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                   },
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _costController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText:
-                        'Smeta narxi (so‘m/${_selectedMaterial.unitType})',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: (val) {
-                    final c = double.tryParse(val);
-                    if (c != null) {
-                      _selectedMaterial =
-                          _selectedMaterial.copyWith(costPerUnit: c);
-                      _saveCurrentMaterial();
-                    }
-                  },
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 12),
+
+          // Row 3: Cost
+          TextField(
+            controller: _costController,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText:
+                  'Smeta narxi (so‘m/${_selectedMaterial.unitType})',
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+            onChanged: (val) {
+              final c = double.tryParse(val);
+              if (c != null) {
+                _selectedMaterial =
+                    _selectedMaterial.copyWith(costPerUnit: c);
+                _saveCurrentMaterial();
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+
+          // Row 4: Description
           TextField(
             controller: _descriptionController,
             maxLines: 3,
@@ -971,23 +1489,31 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
         children: [
           Text(
             'Materialdan foydalanuvchi konstruksiyalar:',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+            style:
+                theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+              color: theme.colorScheme.surfaceContainerHighest
+                  .withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
             child: Column(
               children: [
-                _usageRow('Devor konstruksiyalari (Wall assemblies):', '3 ta devor turida'),
+                _usageRow('Devor konstruksiyalari (Wall assemblies):',
+                    '3 ta devor turida'),
                 const Divider(height: 12),
-                _usageRow('Pol va plitalar (Floor & slabs):', '1 ta pol turida'),
+                _usageRow('Pol va plitalar (Floor & slabs):',
+                    '1 ta pol turida'),
                 const Divider(height: 12),
-                _usageRow('Parametrik Family instancelar:', '2 ta instanceda bog‘langan'),
+                _usageRow('MEP Quvurlar va havovodlar:',
+                    'Trassa elementlarida integratsiyalashgan'),
+                const Divider(height: 12),
+                _usageRow('Parametrik Family instancelar:',
+                    '2 ta instanceda bog‘langan'),
               ],
             ),
           ),
