@@ -748,8 +748,9 @@ private class RenderSceneCanvasView(context: Context) : View(context) {
     drawAxes(canvas, fit)
 
     for (sceneObject in filteredObjects) {
-      val isSelected = sceneObject.elementId != null && sceneObject.elementId == selectedElementId
-      val isHighlighted = sceneObject.elementId != null && sceneObject.elementId == highlightedElementId
+      val id = sceneObject.elementId
+      val isSelected = id != null && (id == selectedElementId || NativeBimCacheBridge.virtualIfcPartSourceId(id) == selectedElementId)
+      val isHighlighted = id != null && (id == highlightedElementId || NativeBimCacheBridge.virtualIfcPartSourceId(id) == highlightedElementId)
       drawObject(canvas, sceneObject, fit, isSelected, isHighlighted)
     }
   }

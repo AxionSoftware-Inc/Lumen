@@ -560,10 +560,12 @@ internal class RenderSceneFilamentHostView(
           val engine = Engine.create(Engine.Backend.OPENGL)
           try {
             compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWindowGlass", ARCHITECTURAL_SHADED_MAT, transparent = true, lit = false)
             compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneWallGlass", WALL_SURFACE_MAT, transparent = true, lit = false)
             compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", FLAT_COLOR_MAT, transparent = true, lit = false)
             compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneEdges", FLAT_COLOR_MAT, lit = false, depthWrite = false)
@@ -802,6 +804,7 @@ internal class RenderSceneFilamentHostView(
   private var wallMaterial: Material? = null
   private var wallGlassMaterial: Material? = null
   private var windowMaterial: Material? = null
+  private var windowGlassMaterial: Material? = null
   private var plasterMaterial: Material? = null
   private var woodMaterial: Material? = null
   private var floorMaterial: Material? = null
@@ -812,6 +815,7 @@ internal class RenderSceneFilamentHostView(
   private var solidWallMaterial: Material? = null
   private var solidWallGlassMaterial: Material? = null
   private var solidWindowMaterial: Material? = null
+  private var solidWindowGlassMaterial: Material? = null
   private var edgeMaterial: Material? = null
   private var planEdgeMaterial: Material? = null
   private var gridMaterial: Material? = null
@@ -2774,6 +2778,7 @@ internal class RenderSceneFilamentHostView(
     wallMaterial?.let { material -> engine?.destroyMaterial(material) }
     wallGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
     windowMaterial?.let { material -> engine?.destroyMaterial(material) }
+    windowGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
     plasterMaterial?.let { material -> engine?.destroyMaterial(material) }
     woodMaterial?.let { material -> engine?.destroyMaterial(material) }
     floorMaterial?.let { material -> engine?.destroyMaterial(material) }
@@ -2784,6 +2789,7 @@ internal class RenderSceneFilamentHostView(
     solidWallMaterial?.let { material -> engine?.destroyMaterial(material) }
     solidWallGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
     solidWindowMaterial?.let { material -> engine?.destroyMaterial(material) }
+    solidWindowGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
     edgeMaterial?.let { material -> engine?.destroyMaterial(material) }
     planEdgeMaterial?.let { material -> engine?.destroyMaterial(material) }
     gridMaterial?.let { material -> engine?.destroyMaterial(material) }
@@ -2807,6 +2813,7 @@ internal class RenderSceneFilamentHostView(
     wallMaterial = null
     wallGlassMaterial = null
     windowMaterial = null
+    windowGlassMaterial = null
     plasterMaterial = null
     woodMaterial = null
     floorMaterial = null
@@ -2817,6 +2824,7 @@ internal class RenderSceneFilamentHostView(
     solidWallMaterial = null
     solidWallGlassMaterial = null
     solidWindowMaterial = null
+    solidWindowGlassMaterial = null
     edgeMaterial = null
     planEdgeMaterial = null
     gridMaterial = null
@@ -2841,11 +2849,16 @@ internal class RenderSceneFilamentHostView(
         transparent = true,
         lit = false,
       )
-      // A window is a real, opaque BIM panel in the coordination viewport.
-      // The wall owns the void; making the panel transparent disables depth
-      // writes and lets it alternate with the jamb/reveal faces while moving
-      // the 3D camera.
+      // Window frame is an opaque architectural profile. Window glass is a
+      // dedicated transparent material with alpha blending.
       windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = false)
+      windowGlassMaterial = buildMaterial(
+        engine,
+        "RenderSceneWindowGlass",
+        ARCHITECTURAL_SHADED_MAT,
+        transparent = true,
+        lit = false,
+      )
       plasterMaterial = buildMaterial(engine, "RenderScenePlaster", ARCHITECTURAL_SHADED_MAT, lit = false)
       woodMaterial = buildMaterial(engine, "RenderSceneWood", ARCHITECTURAL_SHADED_MAT, lit = false)
       floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
@@ -2868,6 +2881,13 @@ internal class RenderSceneFilamentHostView(
         engine,
         "RenderSceneSolidWindow",
         FLAT_COLOR_MAT,
+        lit = false,
+      )
+      solidWindowGlassMaterial = buildMaterial(
+        engine,
+        "RenderSceneSolidWindowGlass",
+        FLAT_COLOR_MAT,
+        transparent = true,
         lit = false,
       )
       // Architectural edges must test against faces, but they are an overlay
@@ -2909,10 +2929,10 @@ internal class RenderSceneFilamentHostView(
         transparent = true,
         lit = false,
       )
-      if (listOf(material, wallMaterial, wallGlassMaterial, windowMaterial, plasterMaterial,
+      if (listOf(material, wallMaterial, wallGlassMaterial, windowMaterial, windowGlassMaterial, plasterMaterial,
           woodMaterial, floorMaterial, roofMaterial, concreteMaterial,
            solidMaterial, solidFloorMaterial, solidWallMaterial, solidWallGlassMaterial,
-           solidWindowMaterial, edgeMaterial, planEdgeMaterial, gridMaterial,
+           solidWindowMaterial, solidWindowGlassMaterial, edgeMaterial, planEdgeMaterial, gridMaterial,
            groundMaterial, shadowMaterial).any { it == null }) {
         statusMessage = "Filament material build returned an invalid package."
         updateStatus()
@@ -3372,33 +3392,33 @@ internal class RenderSceneFilamentHostView(
       // alone use the transparent pipeline.
       val chunkMaterial = chunk.materialCategory.trim().lowercase()
       val isWindow = normalizeKind(chunk.kind) == "window"
-      val isGlass = !isWindow && chunkMaterial.contains("glass")
-      val sharedMaterial = if (isWindow) {
+      val isGlass = chunkMaterial.contains("glass")
+      val sharedMaterial = if (isGlass) {
+        if (displayStyle == "solid") {
+          solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallbackMaterial
+        } else {
+          windowGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
+        }
+      } else if (isWindow) {
         if (displayStyle == "solid") {
           solidWindowMaterial ?: fallbackMaterial
         } else {
           windowMaterial ?: fallbackMaterial
         }
-      } else if (isGlass) {
-        if (displayStyle == "solid") {
-          solidWallGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
-        } else {
-          wallGlassMaterial ?: fallbackMaterial
-        }
       } else {
         materialForObject(representative, fallbackMaterial)
       }
-      val baseColor = if (isWindow) {
+      val baseColor = if (isGlass) {
         if (displayStyle == "solid") {
-          floatArrayOf(0.82f, 0.88f, 0.94f, 1.0f)
+          floatArrayOf(0.70f, 0.85f, 0.96f, 0.28f)
         } else {
-          floatArrayOf(0.65f, 0.80f, 0.92f, 1.0f)
+          floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)
         }
-      } else if (isGlass) {
+      } else if (isWindow) {
         if (displayStyle == "solid") {
-          floatArrayOf(0.72f, 0.86f, 0.96f, 0.25f)
+          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
         } else {
-          floatArrayOf(0.22f, 0.58f, 0.88f, 0.45f)
+          floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
         }
       } else {
         displayBaseColor(representative)
@@ -3560,11 +3580,12 @@ internal class RenderSceneFilamentHostView(
     val scene = scene ?: return
     val sceneState = currentScene ?: return
     if ((material == null || wallMaterial == null || wallGlassMaterial == null || windowMaterial == null ||
+        windowGlassMaterial == null || solidWindowMaterial == null || solidWindowGlassMaterial == null ||
         plasterMaterial == null || woodMaterial == null || floorMaterial == null ||
-         roofMaterial == null || concreteMaterial == null || edgeMaterial == null || planEdgeMaterial == null ||
-         gridMaterial == null ||
-         groundMaterial == null || shadowMaterial == null || solidWallMaterial == null ||
-         solidWallGlassMaterial == null) &&
+        roofMaterial == null || concreteMaterial == null || edgeMaterial == null || planEdgeMaterial == null ||
+        gridMaterial == null ||
+        groundMaterial == null || shadowMaterial == null || solidWallMaterial == null ||
+        solidWallGlassMaterial == null) &&
       materialBuilderReady) {
       buildRuntimeMaterial()
     }
@@ -3845,9 +3866,14 @@ internal class RenderSceneFilamentHostView(
     // A material swap here without the corresponding alpha/parameter update
     // below is a common way to regress glass transparency or make Solid look
     // like Wireframe on tablet GPUs.
+    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
     if (displayStyle == "solid") {
       return if (kind == "window") {
-        solidWindowMaterial ?: fallback
+        if (isGlass) {
+          solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallback
+        } else {
+          solidWindowMaterial ?: fallback
+        }
       } else if (kind == "floor" || kind == "slab") {
         solidFloorMaterial ?: solidMaterial ?: fallback
       } else if (kind == "wall") {
@@ -3873,7 +3899,13 @@ internal class RenderSceneFilamentHostView(
         solidMaterial ?: fallback
       }
     }
-    if (kind == "window") return windowMaterial ?: fallback
+    if (kind == "window") {
+      return if (isGlass) {
+        windowGlassMaterial ?: wallGlassMaterial ?: fallback
+      } else {
+        windowMaterial ?: fallback
+      }
+    }
     return when (kind) {
       "wall" -> if (wallSurfaceVariant(objectData) == "glass") {
         wallGlassMaterial ?: fallback
@@ -3974,7 +4006,12 @@ internal class RenderSceneFilamentHostView(
           else -> floatArrayOf(0.78f, 0.79f, 0.80f, 1.0f)
         }
       } else if (kind == "window") {
-        return floatArrayOf(0.82f, 0.88f, 0.94f, 1.0f)
+        val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
+        return if (isGlass) {
+          floatArrayOf(0.70f, 0.85f, 0.96f, 0.28f)
+        } else {
+          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
+        }
       } else if (kind == "door") {
         return floatArrayOf(0.86f, 0.82f, 0.76f, 1.0f)
       }
@@ -3993,11 +4030,13 @@ internal class RenderSceneFilamentHostView(
       // the sun establish the form, instead of dark category colors masking
       // the light/shadow boundary. Dark viewport themes keep the same palette
       // but scale it down so the model remains comfortable to read.
+      val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
       revitShadedColor(
         kind,
         if (kind == "wall") wallSurfaceVariant(objectData) else null,
         if (kind == "floor" || kind == "slab") floorSurfaceKind(objectData) else null,
         if (kind == "stair") stairSurfaceVariant(objectData) else null,
+        isGlass = isGlass,
       )
     }
   }
@@ -4016,6 +4055,7 @@ internal class RenderSceneFilamentHostView(
     wallVariant: String?,
     floorKind: Float?,
     stairVariant: String? = null,
+    isGlass: Boolean = false,
   ): FloatArray {
     val base = when {
       // Shaded owns the semantic palette, with distinct architectural colors for each category.
@@ -4024,7 +4064,8 @@ internal class RenderSceneFilamentHostView(
       kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.22f, 0.58f, 0.88f, 0.45f)
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
       kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
-      kind == "window" -> floatArrayOf(0.22f, 0.58f, 0.88f, 0.55f)
+      kind == "window" && isGlass -> floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)
+      kind == "window" -> floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.42f, 0.68f, 0.36f, 1.0f)
@@ -4713,6 +4754,8 @@ internal class RenderSceneFilamentHostView(
       )
     }
     val visible = faceVisible(representative)
+    val isGlass = representative.materialCategory.contains("glass", ignoreCase = true) ||
+      (normalizeKind(representative.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
     val transformManager = engine.transformManager
     val entities = ArrayList<Int>(sources.size)
     for ((_, _, normalized) in sources) {
@@ -4720,6 +4763,7 @@ internal class RenderSceneFilamentHostView(
       RenderableManager.Builder(1)
         .boundingBox(filamentBox(local.bounds))
         .culling(true)
+        .priority(if (isGlass) 2 else 0)
         .castShadows(shadowsEnabled)
         .receiveShadows(shadowsEnabled)
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, local.indexCount)
@@ -4793,9 +4837,12 @@ internal class RenderSceneFilamentHostView(
           baseColor[0], baseColor[1], baseColor[2], baseColor[3],
         )
       }
+      val isGlass = key.materialVariant.contains("glass", ignoreCase = true) ||
+        (normalizeKind(key.kind) == "wall" && key.materialVariant == "glass")
       RenderableManager.Builder(1)
         .boundingBox(filamentBox(geometry.bounds))
         .culling(true)
+        .priority(if (isGlass) 2 else 0)
         .castShadows(shadowsEnabled)
         .receiveShadows(shadowsEnabled)
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
@@ -5514,12 +5561,15 @@ internal class RenderSceneFilamentHostView(
     // A second conversion corrupts the culling box and makes geometry pop
     // in/out while orbiting.
     val bounds = geometry.bounds
+    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
+      (normalizeKind(objectData.kind) == "wall" && wallSurfaceVariant(objectData) == "glass")
     RenderableManager.Builder(1)
       // Filament Box is center + half extent, not min + max. Passing raw
       // min/max makes transformed BIM meshes appear to have zero depth and
       // lets frustum culling discard the entire scene.
       .boundingBox(filamentBox(bounds))
       .culling(true)
+      .priority(if (isGlass) 2 else 0)
       .castShadows(shadowsEnabled)
       .receiveShadows(shadowsEnabled)
       .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
@@ -6863,7 +6913,8 @@ internal class RenderSceneFilamentHostView(
     if (view == null || projectionMode == "topDown") {
       val overlayHit = selectionOverlay.pickElementAt(x, y, visibleKinds)
       if (overlayHit != null) {
-        onObjectTapped(overlayHit)
+        val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overlayHit) ?: overlayHit
+        onObjectTapped(resolved)
         return
       }
     }
@@ -6886,7 +6937,8 @@ internal class RenderSceneFilamentHostView(
       selectionOverlay.pickByLiveCameraRay(x, y, visibleKinds)
     }
     if (rayElementId != null) {
-      onObjectTapped(rayElementId)
+      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(rayElementId) ?: rayElementId
+      onObjectTapped(resolved)
       return
     }
     // Native cache picking is exact, but older cache files and a few Android
@@ -6894,7 +6946,8 @@ internal class RenderSceneFilamentHostView(
     // overlay keeps lightweight bounds for every primitive, so use it as a
     // deterministic screen-space fallback instead of silently clearing a tap.
     selectionOverlay.pickElementAt(x, y, visibleKinds)?.let {
-      onObjectTapped(it)
+      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(it) ?: it
+      onObjectTapped(resolved)
       return
     }
     // Do not fall back to Filament's asynchronous GPU pick here. On this
@@ -8284,7 +8337,10 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   fun setSelection(ids: Set<Long>, active: Long?) {
     selectedIds = ids
     activeId = active
-    val selected = allObjects.filter { it.elementId != null && ids.contains(it.elementId) }
+    val selected = allObjects.filter { objectData ->
+      val id = objectData.elementId
+      id != null && (ids.contains(id) || NativeBimCacheBridge.virtualIfcPartSourceId(id)?.let { ids.contains(it) } == true)
+    }
     objects = (objects + selected).distinctBy { it.elementId ?: it.hashCode().toLong() }
     invalidate()
   }
@@ -8432,7 +8488,8 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       if (visibleKinds.isNotEmpty() &&
         !visibleKinds.contains(normalizeKind(objectData.kind))
       ) continue
-      val selected = objectData.elementId != null && selectedIds.contains(objectData.elementId)
+      val selected = objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
+        NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
       // Family instances use their compact semantic plan symbol in 2D. Their
       // fallback bounds are retained for picking, but must not be painted as
       // a second outline over the symbol (or it becomes a noisy rectangle).
@@ -8608,10 +8665,12 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       if (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind)) continue
       val center = ScenePoint(
         (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5 +
-          if (objectData.elementId == movePreviewId) movePreviewDx else 0.0,
+          if (objectData.elementId == movePreviewId ||
+              (objectData.elementId != null && NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId) == movePreviewId)) movePreviewDx else 0.0,
         0.0,
         (objectData.bounds.min.z + objectData.bounds.max.z) * 0.5 -
-          if (objectData.elementId == movePreviewId) movePreviewDy else 0.0,
+          if (objectData.elementId == movePreviewId ||
+              (objectData.elementId != null && NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId) == movePreviewId)) movePreviewDy else 0.0,
       )
       val width = objectData.metadata["width_meters"]?.toDoubleOrNull()
         ?.takeIf { it.isFinite() && it > 1.0e-6 }
@@ -8621,7 +8680,8 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
         ?: (objectData.bounds.max.z - objectData.bounds.min.z).coerceAtLeast(0.1)
       val halfWidth = width * 0.5
       val halfDepth = depth * 0.5
-      val selected = objectData.elementId != null && selectedIds.contains(objectData.elementId)
+      val selected = objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
+        NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
       val color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(71, 85, 105)
       val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -8963,7 +9023,8 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       if (normalizeKind(objectData.kind) != "stair") continue
       if (visibleKinds.isNotEmpty() && !visibleKinds.contains("stair")) continue
 
-      val selected = objectData.elementId != null && selectedIds.contains(objectData.elementId)
+      val selected = objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
+        NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
       val width = objectData.metadata["width_meters"]?.toDoubleOrNull()
         ?.takeIf { it.isFinite() && it > 1.0e-6 }
         ?: run {

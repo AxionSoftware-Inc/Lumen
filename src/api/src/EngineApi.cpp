@@ -2533,7 +2533,9 @@ RenderSceneMeshDTO make_opening_mesh(
     const tbe::core::WallData& wall,
     const tbe::core::HostedOpening& opening,
     double z_offset = 0.0,
-    std::vector<RenderSceneFeatureEdgeDTO>* out_edges = nullptr
+    std::vector<RenderSceneFeatureEdgeDTO>* out_edges = nullptr,
+    RenderSceneMeshDTO* out_glass_mesh = nullptr,
+    std::vector<RenderSceneFeatureEdgeDTO>* out_glass_edges = nullptr
 ) {
     RenderSceneMeshDTO dto;
     const auto& axis = wall.axis;
@@ -2607,17 +2609,17 @@ RenderSceneMeshDTO make_opening_mesh(
         add_edge(p3, p0);
     };
 
-    auto append_box = [&](double u_min, double u_max, double n_min, double n_max, double z_min, double z_max) {
+    auto append_box_to = [&](RenderSceneMeshDTO& target, double u_min, double u_max, double n_min, double n_max, double z_min, double z_max) {
         if (u_min >= u_max || n_min >= n_max || z_min >= z_max) return;
-        const auto base_idx = static_cast<std::uint32_t>(dto.positions.size());
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_min), .y = center_y + (uy * u_min) + (ny * n_min), .z = z_min});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_min), .y = center_y + (uy * u_max) + (ny * n_min), .z = z_min});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_max), .y = center_y + (uy * u_max) + (ny * n_max), .z = z_min});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_max), .y = center_y + (uy * u_min) + (ny * n_max), .z = z_min});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_min), .y = center_y + (uy * u_min) + (ny * n_min), .z = z_max});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_min), .y = center_y + (uy * u_max) + (ny * n_min), .z = z_max});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_max), .y = center_y + (uy * u_max) + (ny * n_max), .z = z_max});
-        dto.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_max), .y = center_y + (uy * u_min) + (ny * n_max), .z = z_max});
+        const auto base_idx = static_cast<std::uint32_t>(target.positions.size());
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_min), .y = center_y + (uy * u_min) + (ny * n_min), .z = z_min});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_min), .y = center_y + (uy * u_max) + (ny * n_min), .z = z_min});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_max), .y = center_y + (uy * u_max) + (ny * n_max), .z = z_min});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_max), .y = center_y + (uy * u_min) + (ny * n_max), .z = z_min});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_min), .y = center_y + (uy * u_min) + (ny * n_min), .z = z_max});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_min), .y = center_y + (uy * u_max) + (ny * n_min), .z = z_max});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_max) + (nx * n_max), .y = center_y + (uy * u_max) + (ny * n_max), .z = z_max});
+        target.positions.push_back(Vec3{.x = center_x + (ux * u_min) + (nx * n_max), .y = center_y + (uy * u_min) + (ny * n_max), .z = z_max});
 
         const std::uint32_t box_indices[] = {
             base_idx + 0, base_idx + 1, base_idx + 2, base_idx + 0, base_idx + 2, base_idx + 3,
@@ -2627,7 +2629,23 @@ RenderSceneMeshDTO make_opening_mesh(
             base_idx + 2, base_idx + 6, base_idx + 7, base_idx + 2, base_idx + 7, base_idx + 3,
             base_idx + 3, base_idx + 7, base_idx + 4, base_idx + 3, base_idx + 4, base_idx + 0,
         };
-        dto.indices.insert(dto.indices.end(), std::begin(box_indices), std::end(box_indices));
+        target.indices.insert(target.indices.end(), std::begin(box_indices), std::end(box_indices));
+    };
+
+    auto add_rect_to = [&](std::vector<RenderSceneFeatureEdgeDTO>& target_edges, double u_min, double u_max, double n, double z_min, double z_max) {
+        if (u_min >= u_max || z_min >= z_max) return;
+        const auto p0 = pt(u_min, n, z_min);
+        const auto p1 = pt(u_max, n, z_min);
+        const auto p2 = pt(u_max, n, z_max);
+        const auto p3 = pt(u_min, n, z_max);
+        target_edges.push_back(RenderSceneFeatureEdgeDTO{.start = p0, .end = p1, .role = RenderSceneFeatureEdgeRole::OpeningContour});
+        target_edges.push_back(RenderSceneFeatureEdgeDTO{.start = p1, .end = p2, .role = RenderSceneFeatureEdgeRole::OpeningContour});
+        target_edges.push_back(RenderSceneFeatureEdgeDTO{.start = p2, .end = p3, .role = RenderSceneFeatureEdgeRole::OpeningContour});
+        target_edges.push_back(RenderSceneFeatureEdgeDTO{.start = p3, .end = p0, .role = RenderSceneFeatureEdgeRole::OpeningContour});
+    };
+
+    auto append_box = [&](double u_min, double u_max, double n_min, double n_max, double z_min, double z_max) {
+        append_box_to(dto, u_min, u_max, n_min, n_max, z_min, z_max);
     };
 
     if (width < 0.25 || height < 0.25) {
@@ -2713,7 +2731,11 @@ RenderSceneMeshDTO make_opening_mesh(
         const auto half_gt = glass_t / 2.0;
 
         if (inner_w <= 0.1 || inner_h <= 0.1) {
-            append_box(inner_u_min, inner_u_max, -half_gt, half_gt, inner_z_min, inner_z_max);
+            if (out_glass_mesh != nullptr) {
+                append_box_to(*out_glass_mesh, inner_u_min, inner_u_max, -half_gt, half_gt, inner_z_min, inner_z_max);
+            } else {
+                append_box(inner_u_min, inner_u_max, -half_gt, half_gt, inner_z_min, inner_z_max);
+            }
             return dto;
         }
 
@@ -2722,8 +2744,15 @@ RenderSceneMeshDTO make_opening_mesh(
             const auto sw = su_max - su_min;
             const auto sh = sz_max - sz_min;
             if (sw <= 0.08 || sh <= 0.08) {
-                append_box(su_min, su_max, -half_gt, half_gt, sz_min, sz_max);
-                add_rect(su_min, su_max, half_fd, sz_min, sz_max);
+                if (out_glass_mesh != nullptr) {
+                    append_box_to(*out_glass_mesh, su_min, su_max, -half_gt, half_gt, sz_min, sz_max);
+                    if (out_glass_edges != nullptr) {
+                        add_rect_to(*out_glass_edges, su_min, su_max, half_fd, sz_min, sz_max);
+                    }
+                } else {
+                    append_box(su_min, su_max, -half_gt, half_gt, sz_min, sz_max);
+                    add_rect(su_min, su_max, half_fd, sz_min, sz_max);
+                }
                 return;
             }
 
@@ -2750,11 +2779,17 @@ RenderSceneMeshDTO make_opening_mesh(
             const auto g_z_max = sz_max - sash_prof_w;
             if (g_u_max > g_u_min && g_z_max > g_z_min) {
                 // Double-glazed glass unit
-                append_box(g_u_min, g_u_max, -half_gt, half_gt, g_z_min, g_z_max);
-
-                // Feature edges: Glass perimeter / Daylight edge
-                add_rect(g_u_min, g_u_max, sn_max, g_z_min, g_z_max);
-                add_rect(g_u_min, g_u_max, sn_min, g_z_min, g_z_max);
+                if (out_glass_mesh != nullptr) {
+                    append_box_to(*out_glass_mesh, g_u_min, g_u_max, -half_gt, half_gt, g_z_min, g_z_max);
+                    if (out_glass_edges != nullptr) {
+                        add_rect_to(*out_glass_edges, g_u_min, g_u_max, sn_max, g_z_min, g_z_max);
+                        add_rect_to(*out_glass_edges, g_u_min, g_u_max, sn_min, g_z_min, g_z_max);
+                    }
+                } else {
+                    append_box(g_u_min, g_u_max, -half_gt, half_gt, g_z_min, g_z_max);
+                    add_rect(g_u_min, g_u_max, sn_max, g_z_min, g_z_max);
+                    add_rect(g_u_min, g_u_max, sn_min, g_z_min, g_z_max);
+                }
 
                 // Subtle glazing bead (shtapik) profile around the pane
                 const auto bead_w = 0.008;
@@ -4330,19 +4365,27 @@ RenderSceneDTO build_render_scene(
                 // dimensions so legacy/imported meshes cannot keep an old
                 // height or sill after the Inspector changes it.
                 std::vector<RenderSceneFeatureEdgeDTO> opening_edges;
+                std::vector<RenderSceneFeatureEdgeDTO> glass_edges;
+                RenderSceneMeshDTO glass_mesh;
+                const auto is_window = opening.kind == tbe::core::OpeningKind::Window;
                 const auto opening_mesh = make_opening_mesh(
                     *wall,
                     opening,
                     base_elevation,
-                    &opening_edges
+                    &opening_edges,
+                    is_window ? &glass_mesh : nullptr,
+                    is_window ? &glass_edges : nullptr
                 );
+                const std::string opening_material = is_window
+                    ? "window_frame"
+                    : material_category_name(opening_kind);
                 auto opening_object = make_object_dto(
                     opening.element_id,
                     opening_kind,
                     opening_level_id,
                     element.revision(),
                     std::move(opening_mesh),
-                    material_category_name(opening_kind),
+                    opening_material,
                     {
                         {"host_wall_id", std::to_string(element.id())},
                         {"host_render_level_id", std::to_string(wall->level_id)},
@@ -4357,6 +4400,34 @@ RenderSceneDTO build_render_scene(
                 );
                 opening_object.feature_edges = std::move(opening_edges);
                 append_object(std::move(opening_object), opening_element);
+
+                if (!glass_mesh.positions.empty()) {
+                    constexpr std::uint64_t kVirtualOpeningGlassTag = 0x4000000000000000ULL;
+                    const auto glass_id = kVirtualOpeningGlassTag | (static_cast<std::uint64_t>(opening.element_id) << 16) | 1ULL;
+                    auto glass_object = make_object_dto(
+                        glass_id,
+                        opening_kind,
+                        opening_level_id,
+                        element.revision(),
+                        std::move(glass_mesh),
+                        "glass",
+                        {
+                            {"host_wall_id", std::to_string(element.id())},
+                            {"host_render_level_id", std::to_string(wall->level_id)},
+                            {"parent_element_id", std::to_string(opening.element_id)},
+                            {"sub_part", "glazing"},
+                            {"offset_meters", std::to_string(opening.offset_meters)},
+                            {"width_meters", std::to_string(opening.width_meters)},
+                            {"height_meters", std::to_string(opening.height_meters)},
+                            {"sill_height_meters", std::to_string(opening.sill_height_meters)},
+                            {"vertical_offset_meters", std::to_string(opening.vertical_offset_meters)},
+                            {"level_offset_meters", std::to_string(opening_level_offset)},
+                            {"level_locked", opening_locked ? "true" : "false"},
+                        }
+                    );
+                    glass_object.feature_edges = std::move(glass_edges);
+                    append_object(std::move(glass_object), opening_element);
+                }
             }
             continue;
         }
