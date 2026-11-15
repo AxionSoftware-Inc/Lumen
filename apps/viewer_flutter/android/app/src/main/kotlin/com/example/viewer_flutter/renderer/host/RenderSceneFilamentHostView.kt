@@ -68,8 +68,8 @@ private const val TAG = "RenderSceneFilament"
 // A cache tile can still contain a substantial piece of facade geometry.  Do
 // not turn a cache hit into one giant UI-thread GPU upload: show a useful
 // first image, then submit the remaining immutable tiles in small pulses.
-private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 48
-private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 32
+private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 128
+private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 64
 private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
 private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
 private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 15_000
@@ -3125,8 +3125,8 @@ internal class RenderSceneFilamentHostView(
       }
       val pendingCount = nativeCachePendingChunks.size
       val steadyChunks = when {
-        pendingCount > 2000 -> 64
-        pendingCount > 500 -> 48
+        pendingCount > 2000 -> 128
+        pendingCount > 500 -> 96
         else -> NATIVE_CACHE_STEADY_UPLOAD_CHUNKS
       }
       uploadNativeBimCacheChunks(
@@ -4160,6 +4160,11 @@ internal class RenderSceneFilamentHostView(
     val kind = normalizeKind(chunk.kind)
     if (kind == "window" || kind == "ceiling" || kind == "beam") return null
     if (nativeCacheEdgeBudgetRemaining <= 0) return null
+    // In multi-building town / megacity models (>500 chunks), computing edge prisms
+    // in Kotlin on the CPU and allocating thousands of edge entities overflows
+    // Filament's HandleAllocator arena and takes 15-20 seconds.
+    val totalChunks = nativeBimCache?.chunks?.size ?: 0
+    if (totalChunks > 500) return null
     val vertexCount = chunk.positions.capacity() / 12
     val indexCount = chunk.indices.capacity()
     if (vertexCount <= 0 || indexCount < 3) return null
