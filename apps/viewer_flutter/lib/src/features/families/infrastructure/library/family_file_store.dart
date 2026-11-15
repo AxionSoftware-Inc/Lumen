@@ -24,10 +24,19 @@ abstract final class FamilyFileStore {
   static Future<void> ensureBuiltInFamilies() async {
     final directory = await _libraryDirectory();
     final existingIds = <String>{};
+    final outdatedIds = <String>{};
     await for (final entity in directory.list()) {
       if (entity is! File || !_isFamilyFile(entity)) continue;
       final document = await _readDocument(entity);
-      if (document != null) existingIds.add(document.id);
+      if (document != null) {
+        existingIds.add(document.id);
+        final isOldBoxOpening = (document.category == FamilyCategory.door ||
+                document.category == FamilyCategory.window) &&
+            document.features.any((f) => f.kind == FamilyFeatureKind.box);
+        if (isOldBoxOpening) {
+          outdatedIds.add(document.id);
+        }
+      }
     }
 
     final seeds = composeSeedCatalog(
@@ -35,7 +44,9 @@ abstract final class FamilyFileStore {
       bundled: await FamilyBundledCatalog.load(),
     );
     for (final family in seeds) {
-      if (existingIds.contains(family.id)) continue;
+      if (existingIds.contains(family.id) && !outdatedIds.contains(family.id)) {
+        continue;
+      }
       await _saveToLibrary(family);
       existingIds.add(family.id);
     }

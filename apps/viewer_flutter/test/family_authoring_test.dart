@@ -416,7 +416,7 @@ Connections:  {
           reason: family.id);
       final mesh = FamilyGeometryEvaluator.evaluateMesh(
         family,
-        family.types.single,
+        family.types.first,
       );
       expect(mesh.vertices, isNotEmpty, reason: family.id);
       expect(mesh.faces, isNotEmpty, reason: family.id);

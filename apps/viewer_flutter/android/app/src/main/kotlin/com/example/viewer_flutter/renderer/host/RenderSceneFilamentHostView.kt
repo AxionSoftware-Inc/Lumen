@@ -2036,9 +2036,9 @@ internal class RenderSceneFilamentHostView(
 
   private fun viewportEdgeColor(): FloatArray {
     return if (viewportTheme == "light") {
-      floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
+      floatArrayOf(0.24f, 0.27f, 0.30f, 0.88f)
     } else {
-      floatArrayOf(0.72f, 0.77f, 0.80f, 1.0f)
+      floatArrayOf(0.72f, 0.77f, 0.80f, 0.90f)
     }
   }
 
@@ -4302,7 +4302,7 @@ internal class RenderSceneFilamentHostView(
         points,
         triangles,
         creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
-        includeBoundaryEdges = true,
+        includeBoundaryEdges = normalizeKind(range.kind) != "wall",
       ).filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
         val second = points.getOrNull(edge.second) ?: return@filter false

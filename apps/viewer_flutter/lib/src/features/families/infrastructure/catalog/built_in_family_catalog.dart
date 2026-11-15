@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import '../../domain/document/family_document.dart';
+import 'curated_opening_family_data.dart';
 
 /// Curated families shipped with the authoring module.
 ///
@@ -132,49 +135,17 @@ abstract final class BuiltInFamilyCatalog {
         }),
       );
 
-  static FamilyDocument _singleFlushDoor() => _boxFamily(
-        id: 'builtin-door-single-flush-v1',
-        name: 'Door · Single Flush',
-        category: FamilyCategory.door,
-        description: 'A compact single-leaf interior door.',
-        width: 0.90,
-        depth: 0.20,
-        height: 2.10,
-        typeName: 'Single 900 × 2100',
-      );
+  static FamilyDocument _singleFlushDoor() =>
+      FamilyDocument.fromJson(jsonDecode(singleFlushDoorFamilyJson))!;
 
-  static FamilyDocument _doubleGlazedDoor() => _boxFamily(
-        id: 'builtin-door-double-glazed-v1',
-        name: 'Door · Double Glazed',
-        category: FamilyCategory.door,
-        description: 'A wider double-leaf glazed entrance door.',
-        width: 1.60,
-        depth: 0.20,
-        height: 2.20,
-        typeName: 'Double 1600 × 2200',
-      );
+  static FamilyDocument _doubleGlazedDoor() =>
+      FamilyDocument.fromJson(jsonDecode(doubleGlazedDoorFamilyJson))!;
 
-  static FamilyDocument _singleCasementWindow() => _openingFamily(
-        id: 'builtin-window-single-casement-v1',
-        name: 'Window · Single Casement',
-        description: 'A practical single opening window for regular rooms.',
-        width: 1.20,
-        depth: 0.18,
-        height: 1.40,
-        sillHeight: 0.90,
-        typeName: 'Casement 1200 × 1400',
-      );
+  static FamilyDocument _singleCasementWindow() =>
+      FamilyDocument.fromJson(jsonDecode(singleCasementWindowFamilyJson))!;
 
-  static FamilyDocument _widePictureWindow() => _openingFamily(
-        id: 'builtin-window-wide-picture-v1',
-        name: 'Window · Wide Picture',
-        description: 'A wide fixed window for living rooms and facades.',
-        width: 2.40,
-        depth: 0.18,
-        height: 1.50,
-        sillHeight: 0.75,
-        typeName: 'Picture 2400 × 1500',
-      );
+  static FamilyDocument _widePictureWindow() =>
+      FamilyDocument.fromJson(jsonDecode(widePictureWindowFamilyJson))!;
 
   static FamilyDocument _straightStair() => _meshFamily(
         id: 'builtin-stair-straight-v1',
@@ -520,88 +491,7 @@ abstract final class BuiltInFamilyCatalog {
         }),
       );
 
-  static FamilyDocument _boxFamily({
-    required String id,
-    required String name,
-    required FamilyCategory category,
-    required String description,
-    required double width,
-    required double depth,
-    required double height,
-    required String typeName,
-  }) {
-    return _meshOrBoxFamily(
-      id: id,
-      name: name,
-      category: category,
-      description: description,
-      width: width,
-      depth: depth,
-      height: height,
-      typeName: typeName,
-      features: <FamilyFeature>[
-        FamilyFeature(
-          id: '$id-box',
-          kind: FamilyFeatureKind.box,
-          label: 'Parametric box',
-          parameters: <String, Object?>{
-            'width': 'width',
-            'depth': 'depth',
-            'height': 'height',
-          },
-        ),
-      ],
-    );
-  }
 
-  static FamilyDocument _openingFamily({
-    required String id,
-    required String name,
-    required String description,
-    required double width,
-    required double depth,
-    required double height,
-    required double sillHeight,
-    required String typeName,
-  }) {
-    final parameters = _dimensionParameters(
-      width: width,
-      depth: depth,
-      height: height,
-    )..add(
-        FamilyParameterDefinition(
-          id: 'sillHeight',
-          label: 'Sill height',
-          kind: FamilyParameterKind.length,
-          defaultValue: sillHeight,
-          minimum: 0.0,
-        ),
-      );
-    return _meshOrBoxFamily(
-      id: id,
-      name: name,
-      category: FamilyCategory.window,
-      description: description,
-      width: width,
-      depth: depth,
-      height: height,
-      typeName: typeName,
-      parameters: parameters,
-      extraValues: <String, Object?>{'sillHeight': sillHeight},
-      features: <FamilyFeature>[
-        FamilyFeature(
-          id: '$id-box',
-          kind: FamilyFeatureKind.box,
-          label: 'Window opening envelope',
-          parameters: <String, Object?>{
-            'width': 'width',
-            'depth': 'depth',
-            'height': 'height',
-          },
-        ),
-      ],
-    );
-  }
 
   static FamilyDocument _meshFamily({
     required String id,

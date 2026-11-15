@@ -153,6 +153,8 @@ internal object RenderSceneEdgeTopology {
       .mapNotNull { points.getOrNull(it)?.let(::pointKey) }
       .toSet()
     val fallbackOpeningEdgeLength = min(2.5, axisLength * 0.45)
+    val wallMaxY = points.maxOfOrNull { it.y } ?: 0.0
+    val wallMinY = points.minOfOrNull { it.y } ?: 0.0
     return edges.filter { edge ->
       val first = points.getOrNull(edge.first) ?: return@filter false
       val second = points.getOrNull(edge.second) ?: return@filter false
@@ -170,13 +172,14 @@ internal object RenderSceneEdgeTopology {
       if (!followsWall) return@filter false
 
       // Keep horizontal edges that attach to vertical corners of the wall mesh:
-      // this retains both true wall contours (top parapet/roofline and bottom) as well
-      // as window/door opening boundaries without keeping random internal triangulation.
+      // only if they are the true wall contour (top parapet/roofline, base) or opening boundary (sill/header).
       val bothEndpointsOnVerticalCorner =
         pointKey(first) in verticalEdgePoints && pointKey(second) in verticalEdgePoints
+      val isWallContour = (abs(first.y - wallMaxY) <= 0.05 && abs(second.y - wallMaxY) <= 0.05) ||
+        (abs(first.y - wallMinY) <= 0.05 && abs(second.y - wallMinY) <= 0.05)
       val inferredOpeningBoundary =
         horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance && bothEndpointsOnVerticalCorner
-      bothEndpointsOnVerticalCorner || inferredOpeningBoundary
+      bothEndpointsOnVerticalCorner && (isWallContour || inferredOpeningBoundary)
     }
   }
 
