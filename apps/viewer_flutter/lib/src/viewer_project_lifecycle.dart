@@ -580,8 +580,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
                 session: session,
                 generation: generation,
                 expectedSceneDataRevision: expectedSceneDataRevision,
-              ) ||
-              _projectionMode != RenderSceneProjectionMode.topDown) {
+              )) {
             return;
           }
           await _sceneCommitQueue.run(

@@ -3371,17 +3371,30 @@ internal class RenderSceneFilamentHostView(
       // particular, Solid floors/walls must stay opaque while glass walls
       // alone use the transparent pipeline.
       val chunkMaterial = chunk.materialCategory.trim().lowercase()
-      val isGlass = chunkMaterial.contains("glass") || normalizeKind(chunk.kind) == "window"
-      val sharedMaterial = if (isGlass) {
+      val isWindow = normalizeKind(chunk.kind) == "window"
+      val isGlass = !isWindow && chunkMaterial.contains("glass")
+      val sharedMaterial = if (isWindow) {
+        if (displayStyle == "solid") {
+          solidWindowMaterial ?: fallbackMaterial
+        } else {
+          windowMaterial ?: fallbackMaterial
+        }
+      } else if (isGlass) {
         if (displayStyle == "solid") {
           solidWallGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
         } else {
-          wallGlassMaterial ?: windowMaterial ?: fallbackMaterial
+          wallGlassMaterial ?: fallbackMaterial
         }
       } else {
         materialForObject(representative, fallbackMaterial)
       }
-      val baseColor = if (isGlass) {
+      val baseColor = if (isWindow) {
+        if (displayStyle == "solid") {
+          floatArrayOf(0.82f, 0.88f, 0.94f, 1.0f)
+        } else {
+          floatArrayOf(0.65f, 0.80f, 0.92f, 1.0f)
+        }
+      } else if (isGlass) {
         if (displayStyle == "solid") {
           floatArrayOf(0.72f, 0.86f, 0.96f, 0.25f)
         } else {
@@ -3960,6 +3973,10 @@ internal class RenderSceneFilamentHostView(
           // pass.
           else -> floatArrayOf(0.78f, 0.79f, 0.80f, 1.0f)
         }
+      } else if (kind == "window") {
+        return floatArrayOf(0.82f, 0.88f, 0.94f, 1.0f)
+      } else if (kind == "door") {
+        return floatArrayOf(0.86f, 0.82f, 0.76f, 1.0f)
       }
       val surface = when (viewportTheme) {
         "standardDark" -> 0.34f
@@ -4193,7 +4210,7 @@ internal class RenderSceneFilamentHostView(
    */
   private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? {
     val kind = normalizeKind(chunk.kind)
-    if (kind == "ceiling" || (kind == "window" && chunk.materialCategory.contains("glass", ignoreCase = true))) return null
+    if (kind == "ceiling") return null
     if (nativeCacheEdgeBudgetRemaining <= 0) return null
     val vertexCount = chunk.positions.capacity() / 12
     val indexCount = chunk.indices.capacity()

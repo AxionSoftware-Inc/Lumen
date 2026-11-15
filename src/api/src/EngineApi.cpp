@@ -2320,7 +2320,9 @@ bool render_scene_stage_includes_kind(RenderSceneStage stage, ApiElementKind kin
         kind == ApiElementKind::CeilingSystem ||
         kind == ApiElementKind::Roof ||
         kind == ApiElementKind::Column ||
-        kind == ApiElementKind::Beam) {
+        kind == ApiElementKind::Beam ||
+        kind == ApiElementKind::Door ||
+        kind == ApiElementKind::Window) {
         return true;
     }
     if (stage == RenderSceneStage::Openings &&
