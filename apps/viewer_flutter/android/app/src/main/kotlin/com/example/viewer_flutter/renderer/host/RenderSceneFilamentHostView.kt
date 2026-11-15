@@ -3037,7 +3037,10 @@ internal class RenderSceneFilamentHostView(
     // is sufficient because the cache already partitions by kind and tile.
     return objects.asSequence()
       .filter { objectData ->
-        normalizeKind(objectData.kind) == chunkKind && objectData.levelId == chunk.levelId
+        if (normalizeKind(objectData.kind) != chunkKind || objectData.levelId != chunk.levelId) return@filter false
+        val chunkIsGlass = chunk.materialCategory.contains("glass", ignoreCase = true)
+        val objectIsGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
+        chunkIsGlass == objectIsGlass
       }
       .minByOrNull { objectData ->
         val centerX = (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5
@@ -3366,12 +3369,34 @@ internal class RenderSceneFilamentHostView(
       // semantic material contract must apply to cached and live faces. In
       // particular, Solid floors/walls must stay opaque while glass walls
       // alone use the transparent pipeline.
-      val sharedMaterial = materialForObject(representative, fallbackMaterial)
-      val baseColor = displayBaseColor(representative)
+      val chunkMaterial = chunk.materialCategory.trim().lowercase()
+      val isGlass = chunkMaterial.contains("glass") || normalizeKind(chunk.kind) == "window"
+      val sharedMaterial = if (isGlass) {
+        if (displayStyle == "solid") {
+          solidWallGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
+        } else {
+          wallGlassMaterial ?: windowMaterial ?: fallbackMaterial
+        }
+      } else {
+        materialForObject(representative, fallbackMaterial)
+      }
+      val baseColor = if (isGlass) {
+        if (displayStyle == "solid") {
+          floatArrayOf(0.92f, 0.92f, 0.92f, 0.15f)
+        } else {
+          floatArrayOf(0.55f, 0.78f, 0.90f, 0.35f)
+        }
+      } else {
+        displayBaseColor(representative)
+      }
       val materialInstance = sharedMaterial.createInstance().also { instance ->
         applySectionBoxState(instance)
         applyDisplayStyle(instance)
-        applyWallSurfaceKind(instance, representative)
+        if (isGlass) {
+          instance.setParameter("surfaceKind", 3.0f)
+        } else {
+          applyWallSurfaceKind(instance, representative)
+        }
         applyFloorSurfaceKind(instance, representative)
         instance.setParameter(
           "baseColor",
@@ -3386,6 +3411,7 @@ internal class RenderSceneFilamentHostView(
         // Filament coordinates, allowing hardware-accelerated SIMD view frustum
         // culling on mobile GPUs without popping or driver artifacts.
         .culling(true)
+        .priority(if (isGlass) 2 else 0)
         .castShadows(false)
         .receiveShadows(false)
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
@@ -4160,11 +4186,6 @@ internal class RenderSceneFilamentHostView(
     val kind = normalizeKind(chunk.kind)
     if (kind == "window" || kind == "ceiling" || kind == "beam") return null
     if (nativeCacheEdgeBudgetRemaining <= 0) return null
-    // In multi-building town / megacity models (>500 chunks), computing edge prisms
-    // in Kotlin on the CPU and allocating thousands of edge entities overflows
-    // Filament's HandleAllocator arena and takes 15-20 seconds.
-    val totalChunks = nativeBimCache?.chunks?.size ?: 0
-    if (totalChunks > 500) return null
     val vertexCount = chunk.positions.capacity() / 12
     val indexCount = chunk.indices.capacity()
     if (vertexCount <= 0 || indexCount < 3) return null
@@ -4346,11 +4367,6 @@ internal class RenderSceneFilamentHostView(
       appendPrimitiveRange(range)
     }
     if (edgePoints.isEmpty() || edges.isEmpty()) return null
-    Log.i(
-      TAG,
-      "Native cache edge topology: kind=${chunk.kind} primitives=${ranges.size} " +
-        "edges=${edges.size} vertices=${edgePoints.size} triangles=${edgeTriangles.size}",
-    )
     val edgeKind = normalizeKind(chunk.kind)
     val baseRadiusScale = 1.0
     return RenderSceneEdgeGeometry.build(
