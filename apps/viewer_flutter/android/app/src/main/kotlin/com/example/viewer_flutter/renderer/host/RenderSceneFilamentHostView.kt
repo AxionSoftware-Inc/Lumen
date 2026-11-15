@@ -4151,7 +4151,7 @@ internal class RenderSceneFilamentHostView(
     // A cache primitive can contain many imported detail triangles. Keep a
     // balanced contour subset per semantic object so all objects receive
     // readable architectural contours without exhausting the global segment budget.
-    val allowed = min(36, nativeCacheEdgeBudgetRemaining)
+    val allowed = min(96, nativeCacheEdgeBudgetRemaining)
     if (allowed <= 0) return emptyList()
     val capped = RenderSceneEdgeTopology.capEdges(edges, allowed)
     nativeCacheEdgeBudgetRemaining -= capped.size
@@ -4310,7 +4310,7 @@ internal class RenderSceneFilamentHostView(
 
       val minimumLength = when (normalizeKind(range.kind)) {
         "wall" -> 0.18
-        "window", "door" -> 0.06
+        "window", "door" -> 0.02
         "column", "beam" -> 0.10
         "stair" -> 0.08
         else -> 0.12
@@ -4319,7 +4319,7 @@ internal class RenderSceneFilamentHostView(
         points,
         triangles,
         creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
-        includeBoundaryEdges = true,
+        includeBoundaryEdges = normalizeKind(range.kind) != "wall",
       ).filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
         val second = points.getOrNull(edge.second) ?: return@filter false
@@ -4329,8 +4329,9 @@ internal class RenderSceneFilamentHostView(
         val lengthSquared = dx * dx + dy * dy + dz * dz
         if (lengthSquared < minimumLength * minimumLength) return@filter false
         val boundary = edge.triangleIndices.size == 1
+        val minBoundary = if (rangeKind == "window" || rangeKind == "door") 0.03 else 0.45
         val longBoundary = boundary && lengthSquared >=
-          max(minimumLength * minimumLength * 6.25, 0.45 * 0.45)
+          max(minimumLength * minimumLength * 2.25, minBoundary * minBoundary)
         val isFeature = (!boundary && edge.sharp) || longBoundary
         isFeature
       }
@@ -7517,7 +7518,7 @@ internal class RenderSceneFilamentHostView(
       sourcePoints,
       sourceTriangles,
       creaseDotThreshold = if (normalizeKind(objectData.kind) == "roof") 0.995 else 0.90,
-      includeBoundaryEdges = true,
+      includeBoundaryEdges = normalizeKind(objectData.kind) != "wall",
     )
     if (isImportedMeshObject(objectData)) {
       featureEdges = RenderSceneEdgeTopology.cleanImportedEdges(sourcePoints, featureEdges)

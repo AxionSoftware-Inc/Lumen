@@ -170,18 +170,16 @@ internal object RenderSceneEdgeGeometry {
       "window", "door" -> {
         val centerX = (bounds.min.x + bounds.max.x) * 0.5
         val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-        val midpointX = (first.x + second.x) * 0.5 - centerX
-        val midpointZ = (first.z + second.z) * 0.5 - centerZ
-        val length = kotlin.math.sqrt(midpointX * midpointX + midpointZ * midpointZ)
-        if (!length.isFinite() || length <= 1.0e-9) {
-          ScenePoint(0.0, 0.0, OPENING_EDGE_LIFT_METERS)
+        val depthX = bounds.max.x - bounds.min.x
+        val depthZ = bounds.max.z - bounds.min.z
+        val (normalX, normalZ) = if (depthX < depthZ) {
+          val sign = if ((first.x + second.x) * 0.5 >= centerX) 1.0 else -1.0
+          sign to 0.0
         } else {
-          ScenePoint(
-            midpointX / length * OPENING_EDGE_LIFT_METERS,
-            0.0,
-            midpointZ / length * OPENING_EDGE_LIFT_METERS,
-          )
+          val sign = if ((first.z + second.z) * 0.5 >= centerZ) 1.0 else -1.0
+          0.0 to sign
         }
+        ScenePoint(normalX * OPENING_EDGE_LIFT_METERS, 0.0, normalZ * OPENING_EDGE_LIFT_METERS)
       }
       "stair" -> ScenePoint(0.0, 0.004, 0.0)
       else -> null

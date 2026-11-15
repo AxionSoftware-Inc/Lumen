@@ -177,11 +177,11 @@ internal object RenderSceneEdgeTopology {
         (abs(first.y - wallMinY) <= 0.08 && abs(second.y - wallMinY) <= 0.08)
       if (isWallContour) return@filter true
 
-      // 2) Hosted opening boundaries (sill and header connecting to vertical jambs)
-      val onVerticalCorner =
-        pointKey(first) in verticalEdgePoints || pointKey(second) in verticalEdgePoints
+      // 2) Hosted opening boundaries: must connect between two vertical jambs of the opening
+      val bothEndpointsOnVerticalCorner =
+        pointKey(first) in verticalEdgePoints && pointKey(second) in verticalEdgePoints
       val inferredOpeningBoundary =
-        horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance && onVerticalCorner
+        horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance && bothEndpointsOnVerticalCorner
       inferredOpeningBoundary
     }
   }
