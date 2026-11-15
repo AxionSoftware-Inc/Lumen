@@ -371,9 +371,16 @@ internal object NativeBimCacheBridge {
   ): List<NativeBimCachePrimitive> {
     val data = nativePrimitiveData(handle) ?: LongArray(0)
     val bounds = nativePrimitiveBounds(handle) ?: DoubleArray(0)
-    val edgeCounts = nativePrimitiveFeatureEdgeCounts(handle) ?: LongArray(0)
-    val edgeData = nativePrimitiveFeatureEdgeData(handle) ?: DoubleArray(0)
-    val featureEdges = decodePrimitiveFeatureEdges(edgeCounts, edgeData)
+    val primitiveCount = minOf(data.size / 4, bounds.size / 6)
+    // Decoding millions of individual SceneFeatureEdge and ScenePoint objects in Dalvik/ART
+    // exhausts the Android 512MB heap limit on megacity models (>25,000 primitives).
+    val featureEdges = if (primitiveCount > 25_000) {
+      emptyList()
+    } else {
+      val edgeCounts = nativePrimitiveFeatureEdgeCounts(handle) ?: LongArray(0)
+      val edgeData = nativePrimitiveFeatureEdgeData(handle) ?: DoubleArray(0)
+      decodePrimitiveFeatureEdges(edgeCounts, edgeData)
+    }
     val metadata = cachePrimitiveMetadata(chunks)
     return buildPrimitives(data, bounds, metadata, featureEdges)
   }

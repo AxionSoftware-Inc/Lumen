@@ -18,10 +18,10 @@ internal class NativeSpatialStreamingPolicy(
   private val config: Config = Config(),
 ) {
   data class Config(
-    val maxResidentChunks: Int = 8192,
-    val maxResidentBytes: Long = 1024L * 1024L * 1024L,
-    val alwaysResidentDistanceMeters: Double = 500.0,
-    val streamDistanceMeters: Double = 2500.0,
+    val maxResidentChunks: Int = 2048,
+    val maxResidentBytes: Long = 512L * 1024L * 1024L,
+    val alwaysResidentDistanceMeters: Double = 100.0,
+    val streamDistanceMeters: Double = 1500.0,
     val residentHysteresisMultiplier: Double = 1.35,
     val rearHemisphereDotThreshold: Double = -0.35,
   )

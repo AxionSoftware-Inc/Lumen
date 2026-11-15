@@ -68,8 +68,8 @@ private const val TAG = "RenderSceneFilament"
 // A cache tile can still contain a substantial piece of facade geometry.  Do
 // not turn a cache hit into one giant UI-thread GPU upload: show a useful
 // first image, then submit the remaining immutable tiles in small pulses.
-private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 8
-private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 4
+private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 48
+private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 32
 private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
 private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
 private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 15_000
@@ -734,6 +734,7 @@ internal class RenderSceneFilamentHostView(
   private val nativeSpatialStreamingPolicy = NativeSpatialStreamingPolicy()
   private var nativeCacheTargetResidentBytes = 0L
   private var nativeCacheEvictionCount = 0L
+  private var lastNativeMetricsUpdateMs = 0L
   private var currentSceneFingerprint: Long? = null
   private var selectedElementId: Long? = null
   private var selectedElementIds = emptySet<Long>()
@@ -1341,11 +1342,11 @@ internal class RenderSceneFilamentHostView(
     fitCamera()
     rebuildScene()
     val overlayPrimitives = if (loaded.primitives.size > 8000) {
-      loaded.primitives.filter {
+      loaded.primitives.asSequence().filter {
         it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
         it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
         it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
-      }
+      }.take(8000).toList()
     } else {
       loaded.primitives
     }
@@ -1378,11 +1379,11 @@ internal class RenderSceneFilamentHostView(
     currentSceneFingerprint = null
     val bounds = nativeCacheFullBounds ?: sceneMetrics.bounds
     val overlayPrimitives = if (cache.primitives.size > 8000) {
-      cache.primitives.filter {
+      cache.primitives.asSequence().filter {
         it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
         it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
         it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
-      }
+      }.take(8000).toList()
     } else {
       cache.primitives
     }
@@ -3085,12 +3086,17 @@ internal class RenderSceneFilamentHostView(
     rendererBenchmark?.takeIf {
       it.mode == "NEW_BIMCACHE" && nativeCacheResidentChunks.isNotEmpty()
     }?.let(::markBenchmarkFirstSceneVisible)
-    updateMetrics()
-    syncVisibility()
+    val finished = nativeCachePendingChunks.isEmpty()
+    val nowMs = SystemClock.uptimeMillis()
+    if (finished || nowMs - lastNativeMetricsUpdateMs >= 500L) {
+      lastNativeMetricsUpdateMs = nowMs
+      updateMetrics()
+      syncVisibility()
+    }
     renderDirty = true
     requestRender(250L)
 
-    if (nativeCachePendingChunks.isEmpty()) {
+    if (finished) {
       statusMessage = "Resident ${nativeCacheResidentChunks.size}/${cache.chunks.size} native BIM chunks (camera-bounded working set)."
       Log.i(TAG, statusMessage)
       rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let(::markBenchmarkFullSceneReady)
@@ -3112,13 +3118,24 @@ internal class RenderSceneFilamentHostView(
     postDelayed({
       nativeCacheUploadPosted = false
       if (disposed || revision != nativeCacheUploadRevision || cache !== nativeBimCache) return@postDelayed
+      // Yield to user gesture/orbit interactions so touch orbit stays at 60 FPS
+      if (touching || multiTouching || orbitInertiaActive) {
+        scheduleNativeBimCacheUpload(engine, scene, cache, fallbackMaterial, revision)
+        return@postDelayed
+      }
+      val pendingCount = nativeCachePendingChunks.size
+      val steadyChunks = when {
+        pendingCount > 2000 -> 64
+        pendingCount > 500 -> 48
+        else -> NATIVE_CACHE_STEADY_UPLOAD_CHUNKS
+      }
       uploadNativeBimCacheChunks(
         engine = engine,
         scene = scene,
         cache = cache,
         fallbackMaterial = fallbackMaterial,
         revision = revision,
-        maxChunks = NATIVE_CACHE_STEADY_UPLOAD_CHUNKS,
+        maxChunks = steadyChunks,
       )
     }, NATIVE_CACHE_UPLOAD_DELAY_MS)
   }
@@ -3365,14 +3382,10 @@ internal class RenderSceneFilamentHostView(
       val entity = EntityManager.get().create()
       RenderableManager.Builder(1)
         .boundingBox(filamentBox(transformBounds(chunk.sourceBounds)))
-        // The cache mesh is authored in the source (X/Y plan, Z up) space and
-        // receives the axis remap in TransformManager below.  On the tablet's
-        // Adreno/OpenGL path the renderer can evaluate the local AABB before
-        // that remap and cull the complete face pass, while the separate edge
-        // overlay remains visible.  Cache chunks are already spatially
-        // streamed (only a handful of entities), so keep their face pass
-        // visible and leave fine-grained culling to the native chunk loader.
-        .culling(false)
+        // Cache vertex positions and bounding boxes are converted directly to
+        // Filament coordinates, allowing hardware-accelerated SIMD view frustum
+        // culling on mobile GPUs without popping or driver artifacts.
+        .culling(true)
         .castShadows(false)
         .receiveShadows(false)
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
