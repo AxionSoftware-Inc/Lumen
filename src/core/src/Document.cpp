@@ -6895,7 +6895,7 @@ void Document::regenerate_dirty_geometry(GeometryDetail detail) {
 
             if (detail == GeometryDetail::Envelope) {
                 if (needs_recompute || roof->geometry_is_layered ||
-                    roof->envelope_geometry.dirty) {
+                    roof->envelope_geometry.dirty || roof->mesh.indices.empty()) {
                     if (!needs_recompute && !roof->envelope_geometry.dirty &&
                         !roof->envelope_geometry.mesh.indices.empty()) {
                         refresh_envelope_material();

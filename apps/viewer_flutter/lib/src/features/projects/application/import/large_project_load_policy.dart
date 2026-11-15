@@ -33,21 +33,15 @@ abstract final class LargeProjectLoadPolicy {
     RenderScene scene,
     Set<String> projectionDefaults,
   ) {
-    final available = scene.kindCounts.keys.toSet();
-    final structural = structuralKinds.intersection(available);
-    if (structural.isNotEmpty) return structural;
-    final fallback = projectionDefaults.intersection(available);
-    return fallback.isNotEmpty ? fallback : <String>{};
+    if (structuralKinds.isNotEmpty) return Set<String>.from(structuralKinds);
+    return Set<String>.from(projectionDefaults);
   }
 
   static Set<String> openingKindsFor(
     RenderScene scene,
     Set<String> currentKinds,
   ) {
-    final available = scene.kindCounts.keys.toSet();
-    final structural = structuralKinds.intersection(available);
-    final openings = openingKinds.intersection(available);
-    return <String>{...currentKinds, ...structural, ...openings};
+    return <String>{...currentKinds, ...structuralKinds, ...openingKinds};
   }
 
   static Set<String> detailKinds(

@@ -19,19 +19,41 @@ final class OpeningElementParameters {
     required this.levelLocked,
   });
 
-  factory OpeningElementParameters.fromObject(RenderSceneObject object) =>
-      OpeningElementParameters(
-        hostWallId: elementParameterInt(object, 'host_wall_id'),
-        levelId: object.levelId,
-        offsetMeters: elementParameterDouble(object, 'offset_meters'),
-        widthMeters: elementParameterDouble(object, 'width_meters'),
-        heightMeters: elementParameterDouble(object, 'height_meters'),
-        sillHeightMeters: elementParameterDouble(object, 'sill_height_meters'),
-        levelOffsetMeters:
-            elementParameterDouble(object, 'level_offset_meters') ?? 0,
-        levelLocked:
-            elementParameterBool(object, 'level_locked', fallback: true),
-      );
+  factory OpeningElementParameters.fromObject(RenderSceneObject object) {
+    final b = object.bounds;
+    final fallbackWidth = b.width > 0.05 ? b.width : (b.depth > 0.05 ? b.depth : null);
+    final fallbackHeight = b.height > 0.05 ? b.height : null;
+    return OpeningElementParameters(
+      hostWallId: elementParameterInt(object, 'host_wall_id') ??
+          elementParameterInt(object, 'property.host_wall_id'),
+      levelId: object.levelId,
+      offsetMeters: elementParameterDouble(object, 'offset_meters') ??
+          elementParameterDouble(object, 'property.offset_meters') ??
+          0.0,
+      widthMeters: elementParameterDouble(object, 'width_meters') ??
+          elementParameterDouble(object, 'property.width_meters') ??
+          fallbackWidth,
+      heightMeters: elementParameterDouble(object, 'height_meters') ??
+          elementParameterDouble(object, 'property.height_meters') ??
+          fallbackHeight,
+      sillHeightMeters:
+          elementParameterDouble(object, 'sill_height_meters') ??
+              elementParameterDouble(object, 'property.sill_height_meters'),
+      levelOffsetMeters:
+          elementParameterDouble(object, 'level_offset_meters') ??
+              elementParameterDouble(object, 'property.level_offset_meters') ??
+              0,
+      levelLocked: elementParameterBool(
+        object,
+        'level_locked',
+        fallback: elementParameterBool(
+          object,
+          'property.level_locked',
+          fallback: true,
+        ),
+      ),
+    );
+  }
 
   final int? hostWallId;
   final int? levelId;

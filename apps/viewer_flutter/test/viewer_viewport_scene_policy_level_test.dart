@@ -85,4 +85,31 @@ void main() {
       isNull,
     );
   });
+
+  test('3D defaultVisibleKinds always includes roof and architectural kinds', () {
+    final scene = _scene(); // Has no roof objects in kindCounts
+    const orbitPolicy = ViewerViewportScenePolicy(
+      projectionMode: RenderSceneProjectionMode.isometric,
+      activeLevelId: 10,
+    );
+    final kinds = orbitPolicy.defaultVisibleKinds(scene);
+    expect(kinds, contains('roof'));
+    expect(kinds, contains('wall'));
+    expect(kinds, contains('floor'));
+  });
+
+  test('sanitizeVisibleKinds never discards standard architectural kinds like roof', () {
+    final scene = _scene(); // Has no roof objects
+    const orbitPolicy = ViewerViewportScenePolicy(
+      projectionMode: RenderSceneProjectionMode.isometric,
+      activeLevelId: 10,
+    );
+    final sanitized = orbitPolicy.sanitizeVisibleKinds(
+      visibleKinds: {'wall', 'door', 'roof'},
+      scene: scene,
+    );
+    expect(sanitized, contains('roof'));
+    expect(sanitized, contains('wall'));
+    expect(sanitized, contains('door'));
+  });
 }

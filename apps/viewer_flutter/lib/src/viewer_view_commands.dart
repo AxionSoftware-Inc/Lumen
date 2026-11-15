@@ -445,6 +445,13 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       // the roof is not lost when the user returns to the same view tab.
       if (_viewportController.hasNativeGeometry) {
         if (!_hasDeferredProjectDetails || !navigationScope.refreshSceneScope) {
+          if (mode != RenderSceneProjectionMode.topDown &&
+              !_visibleKinds.contains('roof')) {
+            _visibleKinds = {
+              ..._visibleKinds,
+              ...BimElementRegistry.standard.architecturalKinds,
+            };
+          }
           await _viewportController.setVisibleKinds(_visibleKinds);
           await _viewportController.setProjectionMode(mode);
           await _viewportController.setDisplayStyle(_displayStyle);
@@ -492,6 +499,18 @@ extension _ViewerViewCommands on _ViewerHomePageState {
         'view_changed',
         properties: <String, Object?>{'view': mode.name},
       );
+      if (mode != RenderSceneProjectionMode.topDown &&
+          previousProjectionMode == RenderSceneProjectionMode.topDown) {
+        // Transitioning from 2D Plan back to 3D / Elevation: restore full architectural
+        // visibility so that roofs and 3D elements are immediately shown.
+        if (_usesProjectionDefaultVisibility || !_visibleKinds.contains('roof')) {
+          _visibleKinds = {
+            ..._visibleKinds,
+            ...BimElementRegistry.standard.architecturalKinds,
+          };
+          _usesProjectionDefaultVisibility = true;
+        }
+      }
       if (scene != null && _usesProjectionDefaultVisibility) {
         _visibleKinds = _defaultVisibleKindsForProjection(scene);
       } else if (scene != null) {
@@ -548,6 +567,12 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       // The full JSON scene is already resident in Filament from the last
       // 3D view. Restore its semantic overlay and switch projection without
       // asking the engine or rebuilding thousands of renderables.
+      if (!_visibleKinds.contains('roof')) {
+        _visibleKinds = {
+          ..._visibleKinds,
+          ...BimElementRegistry.standard.architecturalKinds,
+        };
+      }
       await _viewportController.restoreRetainedNativeScenePresentation();
       await _viewportController.setVisibleKinds(_visibleKinds);
       await _viewportController.setProjectionMode(mode);

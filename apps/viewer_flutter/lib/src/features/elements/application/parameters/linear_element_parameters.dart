@@ -11,13 +11,23 @@ final class LinearElementParameters {
     this.depthMeters,
   });
 
-  factory LinearElementParameters.fromObject(RenderSceneObject object) =>
-      LinearElementParameters(
-        heightMeters: elementParameterDouble(object, 'height_meters'),
-        lengthMeters: elementParameterDouble(object, 'length_meters'),
-        widthMeters: elementParameterDouble(object, 'width_meters'),
-        depthMeters: elementParameterDouble(object, 'depth_meters'),
-      );
+  factory LinearElementParameters.fromObject(RenderSceneObject object) {
+    final b = object.bounds;
+    return LinearElementParameters(
+      heightMeters: elementParameterDouble(object, 'height_meters') ??
+          elementParameterDouble(object, 'property.height_meters') ??
+          (b.height > 0.001 ? b.height : null),
+      lengthMeters: elementParameterDouble(object, 'length_meters') ??
+          elementParameterDouble(object, 'property.length_meters') ??
+          (b.width > 0.001 ? b.width : null),
+      widthMeters: elementParameterDouble(object, 'width_meters') ??
+          elementParameterDouble(object, 'property.width_meters') ??
+          (b.width > 0.001 ? b.width : null),
+      depthMeters: elementParameterDouble(object, 'depth_meters') ??
+          elementParameterDouble(object, 'property.depth_meters') ??
+          (b.depth > 0.001 ? b.depth : null),
+    );
+  }
 
   final double? heightMeters;
   final double? lengthMeters;

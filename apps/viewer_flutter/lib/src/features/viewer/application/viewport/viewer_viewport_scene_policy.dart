@@ -65,7 +65,7 @@ final class ViewerViewportScenePolicy {
     final architectural = <String>{
       ...BimElementRegistry.standard.architecturalKinds,
       ...familyKinds,
-    }.intersection(available);
+    };
     if (architectural.isNotEmpty) {
       return architectural;
     }
@@ -91,7 +91,14 @@ final class ViewerViewportScenePolicy {
     if (visibleKinds.isEmpty) {
       return <String>{};
     }
-    return visibleKinds.intersection(scene.kindCounts.keys.toSet());
+    // Never strip standard architectural BIM categories (e.g. 'roof') from
+    // visibleKinds just because the active floor snapshot doesn't happen
+    // to have instances on this particular level.
+    final standardArchitectural = BimElementRegistry.standard.architecturalKinds;
+    final available = scene.kindCounts.keys.toSet();
+    return visibleKinds.where((kind) {
+      return standardArchitectural.contains(kind) || available.contains(kind);
+    }).toSet();
   }
 
   int? resolveInitialLevelId(RenderScene scene, {int? preferred}) {

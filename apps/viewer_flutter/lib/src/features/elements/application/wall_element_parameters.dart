@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../../core/application/render_scene/render_scene_models.dart';
 import 'element_parameter_values.dart';
 
@@ -22,24 +24,48 @@ final class WallElementParameters {
     required this.wallTypeCategory,
   });
 
-  factory WallElementParameters.fromObject(RenderSceneObject object) =>
-      WallElementParameters(
-        baseLevelId:
-            elementParameterInt(object, 'base_level_id') ?? object.levelId,
-        topLevelId: elementParameterInt(object, 'top_level_id'),
-        wallTypeId: elementParameterInt(object, 'wall_type_id') ?? 0,
-        heightMode: elementParameterText(object, 'height_mode'),
-        baseOffsetMeters:
-            elementParameterDouble(object, 'base_offset_meters') ?? 0,
-        topOffsetMeters:
-            elementParameterDouble(object, 'top_offset_meters') ?? 0,
-        thicknessMeters:
-            elementParameterDouble(object, 'thickness_meters') ?? 0,
-        heightMeters: elementParameterDouble(object, 'height_meters'),
-        lengthMeters: elementParameterDouble(object, 'length_meters') ?? 0,
-        layerProfile: elementParameterText(object, 'layer_profile'),
-        wallTypeCategory: elementParameterText(object, 'wall_type_category'),
-      );
+  factory WallElementParameters.fromObject(RenderSceneObject object) {
+    final b = object.bounds;
+    final fallbackThickness = (b.width > 0 && b.depth > 0)
+        ? math.min(b.width, b.depth)
+        : 0.20;
+    final fallbackLength = (b.width > 0 && b.depth > 0)
+        ? math.max(b.width, b.depth)
+        : 0.0;
+    final fallbackHeight = b.height > 0.1 ? b.height : null;
+
+    return WallElementParameters(
+      baseLevelId: elementParameterInt(object, 'base_level_id') ??
+          elementParameterInt(object, 'property.base_level_id') ??
+          object.levelId,
+      topLevelId: elementParameterInt(object, 'top_level_id') ??
+          elementParameterInt(object, 'property.top_level_id'),
+      wallTypeId: elementParameterInt(object, 'wall_type_id') ??
+          elementParameterInt(object, 'property.wall_type_id') ??
+          0,
+      heightMode: elementParameterText(object, 'height_mode') ??
+          elementParameterText(object, 'property.height_mode'),
+      baseOffsetMeters: elementParameterDouble(object, 'base_offset_meters') ??
+          elementParameterDouble(object, 'property.base_offset_meters') ??
+          0,
+      topOffsetMeters: elementParameterDouble(object, 'top_offset_meters') ??
+          elementParameterDouble(object, 'property.top_offset_meters') ??
+          0,
+      thicknessMeters: elementParameterDouble(object, 'thickness_meters') ??
+          elementParameterDouble(object, 'property.thickness_meters') ??
+          fallbackThickness,
+      heightMeters: elementParameterDouble(object, 'height_meters') ??
+          elementParameterDouble(object, 'property.height_meters') ??
+          fallbackHeight,
+      lengthMeters: elementParameterDouble(object, 'length_meters') ??
+          elementParameterDouble(object, 'property.length_meters') ??
+          fallbackLength,
+      layerProfile: elementParameterText(object, 'layer_profile') ??
+          elementParameterText(object, 'property.layer_profile'),
+      wallTypeCategory: elementParameterText(object, 'wall_type_category') ??
+          elementParameterText(object, 'property.wall_type_category'),
+    );
+  }
 
   final int? baseLevelId;
   final int? topLevelId;
