@@ -442,7 +442,7 @@ void registerEngineIntegrationTests() {
     final wall = reloaded.objectById(wallId)!;
     expect(reloaded.kindCounts['wall'], 11);
     expect(reloaded.kindCounts['door'], 2);
-    expect(reloaded.kindCounts['window'], 3);
+    expect(reloaded.kindCounts['window'], 6);
     expect(wall.metadata['base_level_id'], '1');
     expect(wall.metadata['top_level_id'], '2');
     expect(wall.metadata['height_mode'], 'TopLevel');

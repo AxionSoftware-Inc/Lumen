@@ -590,6 +590,13 @@ internal class RenderScenePlatformView(
 
       "getDiagnostics" -> result.success(view.diagnostics())
 
+      "requestRender" -> {
+        view.post {
+          view.requestRender()
+        }
+        result.success(null)
+      }
+
       else -> result.notImplemented()
     }
   }

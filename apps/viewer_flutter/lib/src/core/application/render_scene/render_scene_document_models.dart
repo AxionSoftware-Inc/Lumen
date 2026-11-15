@@ -339,9 +339,13 @@ const int kMaxRenderScenePayloadBytes = 64 * 1024 * 1024;
 const int kMaxRenderSceneObjects = 150000;
 const int kMaxRenderSceneIndices = 15 * 1000 * 1000;
 
+/// When true, [parseRenderSceneJsonAsync] parses synchronously. Useful in test suites.
+bool renderSceneForceSyncParsing = false;
+
 Future<RenderSceneLoadResult> parseRenderSceneJsonAsync(
   String text, {
   String source = 'render_scene.json',
+  bool? forceSync,
 }) async {
   if (text.length > kMaxRenderScenePayloadBytes) {
     return RenderSceneLoadResult(
@@ -352,10 +356,11 @@ Future<RenderSceneLoadResult> parseRenderSceneJsonAsync(
       ],
     );
   }
-  // In test environments or for small payloads (< 128 KiB), parse synchronously
+  // For small payloads (< 128 KiB) or when forced, parse synchronously
   // to avoid blocking Flutter fakeAsync test event loops.
-  if (text.length < 128 * 1024 ||
-      Platform.environment.containsKey('FLUTTER_TEST')) {
+  if (forceSync == true ||
+      renderSceneForceSyncParsing ||
+      text.length < 128 * 1024) {
     return parseRenderSceneJson(text, source: source);
   }
   return Isolate.run<RenderSceneLoadResult>(

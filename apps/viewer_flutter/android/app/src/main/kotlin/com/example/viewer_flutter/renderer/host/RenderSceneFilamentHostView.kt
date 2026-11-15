@@ -706,6 +706,7 @@ internal class RenderSceneFilamentHostView(
   private var fillLightEntity: Int? = null
   private var colorGrading: ColorGrading? = null
   private var swapChain: SwapChain? = null
+  private var currentSurface: Surface? = null
   private var sceneMetrics = FilamentSceneMetrics(
     bounds = SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
     objectCount = 0,
@@ -2456,27 +2457,100 @@ internal class RenderSceneFilamentHostView(
     invalidate()
   }
 
+  private fun destroySwapChainSafely() {
+    val chain = swapChain
+    swapChain = null
+    surfaceReady = false
+    if (chain != null) {
+      try {
+        engine?.destroySwapChain(chain)
+      } catch (t: Throwable) {
+        Log.w(TAG, "Error destroying old swapChain", t)
+      }
+    }
+  }
+
+  private fun recoverSwapChain() {
+    val engine = engine ?: return
+    Log.w(TAG, "Attempting to recover Filament SwapChain (failure count=$consecutiveBeginFrameFailures)...")
+    destroySwapChainSafely()
+
+    var targetSurface = currentSurface
+    if (targetSurface == null || !targetSurface.isValid) {
+      val st = renderSurface.surfaceTexture
+      if (st != null) {
+        try {
+          targetSurface = Surface(st)
+          currentSurface = targetSurface
+        } catch (t: Throwable) {
+          Log.w(TAG, "Failed to create Surface from TextureView SurfaceTexture", t)
+          targetSurface = null
+        }
+      }
+    }
+
+    if (targetSurface != null && targetSurface.isValid) {
+      try {
+        swapChain = engine.createSwapChain(targetSurface)
+        if (swapChain != null) {
+          surfaceReady = true
+          consecutiveBeginFrameFailures = 0
+          renderDirty = true
+          renderSurface.display?.let { display ->
+            renderer?.let { displayHelper.attach(it, display) }
+          }
+          Log.i(TAG, "Successfully recovered Filament SwapChain!")
+          requestRender()
+        }
+      } catch (e: Throwable) {
+        Log.e(TAG, "Failed to recover SwapChain", e)
+        swapChain = null
+        surfaceReady = false
+      }
+    } else {
+      Log.w(TAG, "Cannot recover SwapChain: No valid surface available.")
+    }
+  }
+
   override fun onNativeWindowChanged(surface: Surface) {
     val engine = engine ?: return
-    swapChain = engine.createSwapChain(surface)
-    surfaceReady = true
-    statusMessage = "Surface attached."
-    Log.i(TAG, statusMessage)
-    updateStatus()
-    renderSurface.display?.let { display ->
-      renderer?.let { displayHelper.attach(it, display) }
+    if (!surface.isValid) {
+      Log.w(TAG, "onNativeWindowChanged called with invalid surface.")
+      return
     }
-    requestRender()
-    postFrameWatchdog()
+    if (currentSurface == surface && swapChain != null) {
+      surfaceReady = true
+      requestRender()
+      return
+    }
+    destroySwapChainSafely()
+    currentSurface = surface
+    try {
+      swapChain = engine.createSwapChain(surface)
+      surfaceReady = (swapChain != null)
+      consecutiveBeginFrameFailures = 0
+      statusMessage = "Surface attached."
+      Log.i(TAG, statusMessage)
+      updateStatus()
+      renderSurface.display?.let { display ->
+        renderer?.let { displayHelper.attach(it, display) }
+      }
+      requestRender()
+      postFrameWatchdog()
+    } catch (error: Throwable) {
+      statusMessage = "SwapChain creation failed: ${error.message}"
+      Log.e(TAG, statusMessage, error)
+      swapChain = null
+      surfaceReady = false
+      updateStatus()
+    }
   }
 
   override fun onDetachedFromSurface() {
     surfaceReady = false
     displayHelper.detach()
-    swapChain?.let { chain ->
-      engine?.destroySwapChain(chain)
-    }
-    swapChain = null
+    destroySwapChainSafely()
+    currentSurface = null
     statusMessage = "Surface detached."
     Log.i(TAG, statusMessage)
     updateStatus()
@@ -2540,6 +2614,9 @@ internal class RenderSceneFilamentHostView(
         beginFrameFailureCount += 1L
         if (consecutiveBeginFrameFailures == 1 || consecutiveBeginFrameFailures % 30 == 0) {
           Log.w(TAG, "Filament beginFrame failed; retrying (consecutive=$consecutiveBeginFrameFailures)")
+        }
+        if (consecutiveBeginFrameFailures in 2..6) {
+          recoverSwapChain()
         }
       }
     }
@@ -6617,7 +6694,7 @@ internal class RenderSceneFilamentHostView(
     sectionBoxHandler.postDelayed(frameWatchdog, 250L)
   }
 
-  private fun requestRender(interactiveForMs: Long = 0L) {
+  internal fun requestRender(interactiveForMs: Long = 0L) {
     renderDirty = true
     if (interactiveForMs > 0L) {
       interactiveUntilMs = max(interactiveUntilMs, SystemClock.uptimeMillis() + interactiveForMs)
@@ -6630,6 +6707,9 @@ internal class RenderSceneFilamentHostView(
       sectionBoxHandler.removeCallbacks(shadowResume)
       sectionBoxHandler.postDelayed(shadowResume, 80L)
     }
+    if (!surfaceReady && swapChain == null && renderSurface.isAvailable) {
+      recoverSwapChain()
+    }
     if (surfaceReady) {
       // TextureView does not always invalidate itself after Flutter moves or
       // resizes the PlatformView (notably when the Inspector opens). Keep the
@@ -6639,6 +6719,30 @@ internal class RenderSceneFilamentHostView(
       renderSurface.postInvalidateOnAnimation()
       scheduleFrame()
       postFrameWatchdog()
+    }
+  }
+
+  override fun onWindowVisibilityChanged(visibility: Int) {
+    super.onWindowVisibilityChanged(visibility)
+    if (visibility == android.view.View.VISIBLE) {
+      if (swapChain == null || !surfaceReady) {
+        if (renderSurface.isAvailable) {
+          recoverSwapChain()
+        }
+      }
+      requestRender()
+    }
+  }
+
+  override fun onVisibilityAggregated(isVisible: Boolean) {
+    super.onVisibilityAggregated(isVisible)
+    if (isVisible) {
+      if (swapChain == null || !surfaceReady) {
+        if (renderSurface.isAvailable) {
+          recoverSwapChain()
+        }
+      }
+      requestRender()
     }
   }
 

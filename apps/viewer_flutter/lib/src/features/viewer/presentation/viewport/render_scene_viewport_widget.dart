@@ -190,11 +190,18 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     return false;
   }
 
+  late final AppLifecycleListener _lifecycleListener;
+
   @override
   void initState() {
     super.initState();
     _rememberStructuralControllerState();
     widget.controller.addListener(_handleControllerChanged);
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        widget.controller.resyncViewport();
+      },
+    );
     AnnotationWorkspaceRuntime.document.addListener(_handleAnnotationChanged);
     AnnotationWorkspaceRuntime.selectedAnnotationId
         .addListener(_handleAnnotationChanged);
@@ -227,6 +234,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     AnnotationWorkspaceRuntime.moveSelectedArmed
         .removeListener(_handleAnnotationChanged);
     WorkspaceToolSelection.changes.removeListener(_handleWorkspaceToolChanged);
+    _lifecycleListener.dispose();
     super.dispose();
   }
 

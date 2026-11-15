@@ -775,6 +775,19 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _scheduleNativeCameraSync(forceOrbitCamera: true);
   }
 
+  /// Resynchronizes viewport state, camera transforms, and triggers an
+  /// immediate native/fallback render pass. Call after returning from dialogs,
+  /// modal sheets, app resume, or tool transitions.
+  Future<void> resyncViewport() async {
+    if (_disposed) return;
+    _cameraChanges.value++;
+    _scheduleCameraNotification();
+    _scheduleNativeCameraSync(forceOrbitCamera: true);
+    if (_backend == RenderSceneViewportBackend.native && _channel != null) {
+      await _invokeNow('requestRender');
+    }
+  }
+
   @override
   Future<void> setOrbitProjectionStyle(
     RenderSceneOrbitProjectionStyle style,
@@ -1042,7 +1055,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
             .clamp(-math.pi / 2.0 + 0.12, math.pi / 2.0 - 0.12);
     _cameraChanges.value++;
     _scheduleCameraNotification();
-    _scheduleNativeCameraSync();
+    _scheduleNativeCameraSync(forceOrbitCamera: true);
   }
 
   @override
@@ -1062,7 +1075,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _orbitCenter = addPoint(_orbitCenter, addPoint(moveRight, moveUp));
     _cameraChanges.value++;
     _scheduleCameraNotification();
-    _scheduleNativeCameraSync();
+    _scheduleNativeCameraSync(forceOrbitCamera: true);
   }
 
   @override
@@ -1077,7 +1090,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _orbitZoomScale = math.max(_orbitZoomScale * scaleDelta, 0.005);
     _cameraChanges.value++;
     _scheduleCameraNotification();
-    _scheduleNativeCameraSync();
+    _scheduleNativeCameraSync(forceOrbitCamera: true);
   }
 
   @override
