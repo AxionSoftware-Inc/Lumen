@@ -72,7 +72,7 @@ private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 128
 private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 64
 private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
 private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
-private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 15_000
+private const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 120_000
 // Edge geometry is regenerated only after a meaningful camera-scale change;
 // rebuilding on every pinch sample would trade shimmer for upload churn.
 private const val EDGE_WIDTH_REBUILD_RATIO = 1.35
@@ -277,10 +277,10 @@ void material(inout MaterialInputs material) {
     float3 concrete = materialParams.baseColor.rgb * (1.0 + concreteGrain * 0.025 * detailFade * materialParams.displayShade);
 
     float glassLine = step(0.965, fract((surfaceU + world.y) * 0.42));
-    // Keep Solid glass neutral; introduce the light cyan tint only in Shaded.
-    float3 glassTint = mix(float3(0.84, 0.84, 0.84), float3(0.38, 0.68, 0.76), materialParams.displayShade);
-    float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.28);
-    glass *= 1.0 - glassLine * 0.18;
+    // Rich architectural sky-blue glass tint in Shaded; soft azure tint in Solid.
+    float3 glassTint = mix(float3(0.70, 0.85, 0.96), float3(0.18, 0.58, 0.88), materialParams.displayShade);
+    float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.55);
+    glass *= 1.0 - glassLine * 0.15;
 
     float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask;
     float directionalShade = mix(1.0, 0.88 + 0.12 * step(abs(faceNormal.x), abs(faceNormal.z)), materialParams.displayShade);
@@ -1328,6 +1328,7 @@ internal class RenderSceneFilamentHostView(
     }
     closeNativeBimCache()
     nativeBimCache = loaded
+    resetNativeCacheEdgeBudget(loaded)
     nativeCacheFullBounds = nativeCacheBounds(loaded)
     resetClipVolumeState()
     currentScene = nativeCacheSceneState(loaded)
@@ -1958,7 +1959,7 @@ internal class RenderSceneFilamentHostView(
     val cache = nativeBimCache ?: return
     edgeGeometryPixelsPerMeter = currentIsometricPixelsPerMeter() ?: 0.0
     edgeGeometryScaleRefreshPending = false
-    nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
+    resetNativeCacheEdgeBudget(cache)
     destroyEdgeBatches(engine, scene)
     // Native cache edges are also needed in Solid/Shaded.  They are generated
     // from the complete chunk topology below, so this is an architectural
@@ -2981,7 +2982,7 @@ internal class RenderSceneFilamentHostView(
     nativeCacheUploadPosted = false
     nativeCachePendingChunks.clear()
     nativeCacheResidentChunks.clear()
-    nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
+    resetNativeCacheEdgeBudget(cache)
     val revision = nativeCacheUploadRevision
     val initialDecision = nativeSpatialStreamingPolicy.decide(
       camera = nativeCacheStreamingCamera(),
@@ -3178,7 +3179,7 @@ internal class RenderSceneFilamentHostView(
       if (nativeCachePendingChunks.isNotEmpty()) {
         val currentSceneRequired = currentScene ?: return@postDelayed
         val fallbackMaterial = material ?: return@postDelayed
-        nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
+        resetNativeCacheEdgeBudget(cache)
         uploadNativeBimCacheChunks(
           engine = currentEngine,
           scene = currentSceneRequired,
@@ -3221,7 +3222,7 @@ internal class RenderSceneFilamentHostView(
     }
     decision.loadOrder.forEach(nativeCachePendingChunks::addLast)
     nativeCacheTargetResidentBytes = decision.targetResidentBytes
-    nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
+    resetNativeCacheEdgeBudget(cache)
     val revision = nativeCacheUploadRevision
     if (nativeCachePendingChunks.isNotEmpty()) {
       uploadNativeBimCacheChunks(
@@ -3382,9 +3383,9 @@ internal class RenderSceneFilamentHostView(
       }
       val baseColor = if (isGlass) {
         if (displayStyle == "solid") {
-          floatArrayOf(0.92f, 0.92f, 0.92f, 0.15f)
+          floatArrayOf(0.72f, 0.86f, 0.96f, 0.25f)
         } else {
-          floatArrayOf(0.55f, 0.78f, 0.90f, 0.35f)
+          floatArrayOf(0.22f, 0.58f, 0.88f, 0.45f)
         }
       } else {
         displayBaseColor(representative)
@@ -3531,6 +3532,14 @@ internal class RenderSceneFilamentHostView(
 
   private fun resetImportedMeshEdgeBudget() {
     importedMeshEdgeBudgetRemaining = IMPORTED_MESH_EDGE_SEGMENT_BUDGET
+  }
+
+  private fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache? = nativeBimCache) {
+    val chunkCount = cache?.chunks?.size ?: 0
+    nativeCacheEdgeBudgetRemaining = maxOf(
+      NATIVE_CACHE_EDGE_SEGMENT_BUDGET,
+      chunkCount * 64,
+    ).coerceAtMost(350_000)
   }
 
   private fun rebuildScene() {
@@ -3942,9 +3951,8 @@ internal class RenderSceneFilamentHostView(
       // alpha.  Wall colors belong exclusively to the light Shaded view.
       if (kind == "wall") {
         return when (wallSurfaceVariant(objectData)) {
-          // Keep Solid glass visibly see-through even when several coplanar
-          // faces overlap; the low neutral alpha avoids a dark glass slab.
-          "glass" -> floatArrayOf(0.92f, 0.92f, 0.92f, 0.10f)
+          // Keep Solid glass visibly see-through with a soft azure architectural tint.
+          "glass" -> floatArrayOf(0.72f, 0.86f, 0.96f, 0.25f)
           // Exterior and interior wall faces use a light neutral fill in
           // Solid. Keep enough separation from the paper-white viewport so a
           // valid unselected wall (especially a curved wall) never reads as
@@ -3996,10 +4004,10 @@ internal class RenderSceneFilamentHostView(
       // Shaded owns the semantic palette, with distinct architectural colors for each category.
       kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
       kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.55f, 0.78f, 0.90f, 0.35f)
+      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.22f, 0.58f, 0.88f, 0.45f)
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
       kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
-      kind == "window" -> floatArrayOf(0.46f, 0.72f, 0.88f, 1.0f)
+      kind == "window" -> floatArrayOf(0.22f, 0.58f, 0.88f, 0.55f)
       (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.42f, 0.68f, 0.36f, 1.0f)
@@ -4124,10 +4132,9 @@ internal class RenderSceneFilamentHostView(
 
   private fun capNativeCacheEdges(edges: List<NativeVisualEdge>): List<NativeVisualEdge> {
     // A cache primitive can contain many imported detail triangles. Keep a
-    // bounded contour subset per semantic object so the filled model stays
-    // readable at fit-to-view scale; close-up detail remains available
-    // through selection and the source mesh itself.
-    val allowed = min(96, nativeCacheEdgeBudgetRemaining)
+    // balanced contour subset per semantic object so all objects receive
+    // readable architectural contours without exhausting the global segment budget.
+    val allowed = min(36, nativeCacheEdgeBudgetRemaining)
     if (allowed <= 0) return emptyList()
     val capped = RenderSceneEdgeTopology.capEdges(edges, allowed)
     nativeCacheEdgeBudgetRemaining -= capped.size
@@ -4171,8 +4178,10 @@ internal class RenderSceneFilamentHostView(
       // structures and create heavy distorted corner clusters.
       if (dy > 0.02 && dy >= dxz * 0.25) return@filter false
       val avgY = (first.y + second.y) * 0.5
-      val isTopFace = kotlin.math.abs(avgY - maxY) <= 0.05 || (bounds.max.y - bounds.min.y) <= 0.05
-      isTopFace
+      val isPerimeter = kotlin.math.abs(avgY - maxY) <= 0.08 ||
+        kotlin.math.abs(avgY - bounds.min.y) <= 0.08 ||
+        (bounds.max.y - bounds.min.y) <= 0.25
+      isPerimeter
     }
   }
 
@@ -4184,7 +4193,7 @@ internal class RenderSceneFilamentHostView(
    */
   private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? {
     val kind = normalizeKind(chunk.kind)
-    if (kind == "window" || kind == "ceiling" || kind == "beam") return null
+    if (kind == "ceiling" || (kind == "window" && chunk.materialCategory.contains("glass", ignoreCase = true))) return null
     if (nativeCacheEdgeBudgetRemaining <= 0) return null
     val vertexCount = chunk.positions.capacity() / 12
     val indexCount = chunk.indices.capacity()
@@ -4285,7 +4294,7 @@ internal class RenderSceneFilamentHostView(
       val minimumLength = when (normalizeKind(range.kind)) {
         "wall" -> 0.18
         "window", "door" -> 0.06
-        "column" -> 0.10
+        "column", "beam" -> 0.10
         "stair" -> 0.08
         else -> 0.12
       }
@@ -4293,7 +4302,7 @@ internal class RenderSceneFilamentHostView(
         points,
         triangles,
         creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
-        includeBoundaryEdges = normalizeKind(range.kind) != "wall",
+        includeBoundaryEdges = true,
       ).filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
         val second = points.getOrNull(edge.second) ?: return@filter false

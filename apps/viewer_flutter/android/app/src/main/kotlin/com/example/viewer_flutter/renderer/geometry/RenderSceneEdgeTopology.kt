@@ -169,16 +169,14 @@ internal object RenderSceneEdgeTopology {
       if (vertical) return@filter true
       if (!followsWall) return@filter false
 
-      // A layered wall can expose a horizontal side edge at every material
-      // or storey break. Those are real mesh edges, but not architectural
-      // facade contours. Without an external opening-profile hint, retain a
-      // sill/head only when both endpoints are attached to real vertical
-      // jambs from the same mesh.
+      // Keep horizontal edges that attach to vertical corners of the wall mesh:
+      // this retains both true wall contours (top parapet/roofline and bottom) as well
+      // as window/door opening boundaries without keeping random internal triangulation.
+      val bothEndpointsOnVerticalCorner =
+        pointKey(first) in verticalEdgePoints && pointKey(second) in verticalEdgePoints
       val inferredOpeningBoundary =
-        horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance &&
-        pointKey(first) in verticalEdgePoints &&
-        pointKey(second) in verticalEdgePoints
-      inferredOpeningBoundary
+        horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance && bothEndpointsOnVerticalCorner
+      bothEndpointsOnVerticalCorner || inferredOpeningBoundary
     }
   }
 
