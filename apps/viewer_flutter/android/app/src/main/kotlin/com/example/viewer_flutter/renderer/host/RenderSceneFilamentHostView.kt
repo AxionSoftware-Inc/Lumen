@@ -2036,9 +2036,9 @@ internal class RenderSceneFilamentHostView(
 
   private fun viewportEdgeColor(): FloatArray {
     return if (viewportTheme == "light") {
-      floatArrayOf(0.24f, 0.27f, 0.30f, 0.88f)
+      floatArrayOf(0.22f, 0.25f, 0.29f, 0.85f)
     } else {
-      floatArrayOf(0.72f, 0.77f, 0.80f, 0.90f)
+      floatArrayOf(0.72f, 0.77f, 0.80f, 0.88f)
     }
   }
 
@@ -4069,7 +4069,7 @@ internal class RenderSceneFilamentHostView(
       !(projectionMode == "topDown" && (normalizeKind(objectData.kind) == "wall" || normalizeKind(objectData.kind) == "stair"))
 
   private fun edgeVisible(kind: String): Boolean =
-    (displayStyle == "solid" || displayStyle == "shaded") &&
+    (displayStyle == "wireframe" || displayStyle == "solid" || displayStyle == "shaded") &&
       kindVisible(kind) && openingVisibleInPlan(kind) &&
       !(projectionMode == "topDown" && (kind == "wall" || kind == "stair"))
 
@@ -4319,7 +4319,7 @@ internal class RenderSceneFilamentHostView(
         points,
         triangles,
         creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
-        includeBoundaryEdges = normalizeKind(range.kind) != "wall",
+        includeBoundaryEdges = true,
       ).filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
         val second = points.getOrNull(edge.second) ?: return@filter false
@@ -4429,9 +4429,6 @@ internal class RenderSceneFilamentHostView(
       return null
     }
     val wallEdges = kind == "wall"
-    // Legacy plain window box with no feature edges needs no edge mesh;
-    // detailed architectural windows with feature edges generate their crisp linework.
-    if (kind == "window" && objectData.featureEdges.isEmpty()) return null
     val isSectionLike = projectionMode != "topDown" && projectionMode != "isometric"
     val relevantJunctions = if (wallEdges && isSectionLike && wallJunctionElevations.isNotEmpty()) {
       val bounds = geometry?.bounds ?: toVisualObject(objectData).bounds
@@ -7520,7 +7517,7 @@ internal class RenderSceneFilamentHostView(
       sourcePoints,
       sourceTriangles,
       creaseDotThreshold = if (normalizeKind(objectData.kind) == "roof") 0.995 else 0.90,
-      includeBoundaryEdges = normalizeKind(objectData.kind) != "wall",
+      includeBoundaryEdges = true,
     )
     if (isImportedMeshObject(objectData)) {
       featureEdges = RenderSceneEdgeTopology.cleanImportedEdges(sourcePoints, featureEdges)

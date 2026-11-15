@@ -171,15 +171,18 @@ internal object RenderSceneEdgeTopology {
       if (vertical) return@filter true
       if (!followsWall) return@filter false
 
-      // Keep horizontal edges that attach to vertical corners of the wall mesh:
-      // only if they are the true wall contour (top parapet/roofline, base) or opening boundary (sill/header).
-      val bothEndpointsOnVerticalCorner =
-        pointKey(first) in verticalEdgePoints && pointKey(second) in verticalEdgePoints
-      val isWallContour = (abs(first.y - wallMaxY) <= 0.05 && abs(second.y - wallMaxY) <= 0.05) ||
-        (abs(first.y - wallMinY) <= 0.05 && abs(second.y - wallMinY) <= 0.05)
+      // Keep horizontal edges that represent real architectural boundaries:
+      // 1) Wall top parapet/roofline and bottom base contours
+      val isWallContour = (abs(first.y - wallMaxY) <= 0.08 && abs(second.y - wallMaxY) <= 0.08) ||
+        (abs(first.y - wallMinY) <= 0.08 && abs(second.y - wallMinY) <= 0.08)
+      if (isWallContour) return@filter true
+
+      // 2) Hosted opening boundaries (sill and header connecting to vertical jambs)
+      val onVerticalCorner =
+        pointKey(first) in verticalEdgePoints || pointKey(second) in verticalEdgePoints
       val inferredOpeningBoundary =
-        horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance && bothEndpointsOnVerticalCorner
-      bothEndpointsOnVerticalCorner && (isWallContour || inferredOpeningBoundary)
+        horizontalLength <= fallbackOpeningEdgeLength + boundaryTolerance && onVerticalCorner
+      inferredOpeningBoundary
     }
   }
 
