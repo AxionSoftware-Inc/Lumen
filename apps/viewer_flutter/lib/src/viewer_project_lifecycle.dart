@@ -367,6 +367,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
             cachePath: fastCachePath,
           );
         }
+        _hydrateSecondaryScene(
+          session: launch.session,
+          generation: generation,
+          sourceLabel: projectName,
+        );
       } else if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,
@@ -792,6 +797,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
             cachePath: fastCachePath,
           );
         }
+        _hydrateSecondaryScene(
+          session: launch.session,
+          generation: _sceneLoadGeneration,
+          sourceLabel: '$label template',
+        );
       } else if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,
@@ -847,6 +857,11 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
             cachePath: fastCachePath,
           );
         }
+        _hydrateSecondaryScene(
+          session: launch.session,
+          generation: _sceneLoadGeneration,
+          sourceLabel: 'Layered house',
+        );
       } else if (_stagedProjectLoading) {
         _scheduleStagedProjectLoading(
           session: launch.session,

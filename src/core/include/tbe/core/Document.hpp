@@ -165,6 +165,11 @@ public:
         std::vector<Point2> polygon,
         std::vector<ElementId> boundary_wall_ids = {}
     );
+    void update_room(
+        ElementId room_id,
+        std::optional<std::string> name,
+        std::optional<std::string> number = std::nullopt
+    );
     ElementId create_floor_system_for_room(ElementId room_id, ElementId assembly_id);
     ElementId create_ceiling_system_for_room(ElementId room_id, ElementId assembly_id, double height_offset_meters = 0.0);
     std::vector<ElementId> generate_floor_systems_for_all_rooms(ElementId default_assembly_id);

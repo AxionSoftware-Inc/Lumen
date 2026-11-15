@@ -745,6 +745,7 @@ public:
     [[nodiscard]] ElementId id() const noexcept;
     [[nodiscard]] ElementKind kind() const noexcept;
     [[nodiscard]] std::string_view name() const noexcept;
+    void set_name(std::string name) noexcept;
     [[nodiscard]] Revision revision() const noexcept;
     [[nodiscard]] const MetadataMap& metadata() const noexcept;
     [[nodiscard]] MetadataMap& metadata() noexcept;

@@ -69,6 +69,11 @@ std::string_view Element::name() const noexcept {
     return name_;
 }
 
+void Element::set_name(std::string name) noexcept {
+    name_ = std::move(name);
+    touch();
+}
+
 Revision Element::revision() const noexcept {
     return revision_;
 }

@@ -848,6 +848,18 @@ bool polygon_has_self_intersection(const std::vector<Point2>& polygon) {
     return false;
 }
 
+bool point_in_polygon(Point2 point, const std::vector<Point2>& polygon) {
+    if (polygon.size() < 3) return false;
+    bool inside = false;
+    for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        if (((polygon[i].y > point.y) != (polygon[j].y > point.y)) &&
+            (point.x < (polygon[j].x - polygon[i].x) * (point.y - polygon[i].y) / (polygon[j].y - polygon[i].y) + polygon[i].x)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
 struct PickWallLoopResult {
     std::vector<Point2> polygon{};
     std::vector<ElementId> ordered_wall_ids{};
@@ -4447,6 +4459,28 @@ ElementId Document::create_room(
     return id;
 }
 
+void Document::update_room(
+    ElementId room_id,
+    std::optional<std::string> name,
+    std::optional<std::string> number
+) {
+    auto* element = find_ptr(room_id);
+    if (element == nullptr || element->kind() != ElementKind::Room) {
+        throw std::invalid_argument("Element is not a room or does not exist: " + std::to_string(room_id));
+    }
+    if (name.has_value() && !name->empty()) {
+        element->set_name(std::move(*name));
+    }
+    if (number.has_value()) {
+        element->metadata()["room_number"] = MetadataValue{
+            .kind = MetadataValueKind::Text,
+            .value = std::move(*number),
+        };
+    }
+    element->touch();
+    invalidate_dependency_graph_cache();
+}
+
 ElementId Document::create_floor_system_for_room(ElementId room_id, ElementId assembly_id) {
     const auto& room_element = require_room(room_id);
     const auto* room = room_element.room();
@@ -5493,7 +5527,15 @@ std::vector<ElementId> Document::detect_rooms() {
 
 std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<ElementId>& requested_level_ids) {
     std::set<ElementId> target_levels(requested_level_ids.begin(), requested_level_ids.end());
-    std::map<std::string, ElementId> previous_room_ids;
+    struct PreservedRoomInfo {
+        ElementId id{};
+        std::string name{"Room"};
+        MetadataMap metadata{};
+        ElementId level_id{};
+        Point2 centroid{};
+    };
+    std::map<std::string, PreservedRoomInfo> previous_rooms_by_key;
+    std::vector<PreservedRoomInfo> previous_rooms_list;
     for (const auto& element : elements_) {
         const auto* room = element.room();
         if (room == nullptr) {
@@ -5504,10 +5546,35 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
         }
 
         std::ostringstream key;
-        for (const auto wall_id : room->boundary_wall_ids) {
+        auto sorted_ids = room->boundary_wall_ids;
+        std::sort(sorted_ids.begin(), sorted_ids.end());
+        for (const auto wall_id : sorted_ids) {
             key << wall_id << '-';
         }
-        previous_room_ids[key.str()] = element.id();
+
+        Point2 centroid{};
+        const auto& poly = !room->centerline_boundary_polygon.empty()
+            ? room->centerline_boundary_polygon
+            : room->interior_boundary_polygon;
+        if (!poly.empty()) {
+            double cx = 0.0;
+            double cy = 0.0;
+            for (const auto& pt : poly) {
+                cx += pt.x;
+                cy += pt.y;
+            }
+            centroid = Point2{.x = cx / poly.size(), .y = cy / poly.size()};
+        }
+
+        PreservedRoomInfo info{
+            .id = element.id(),
+            .name = std::string(element.name()),
+            .metadata = element.metadata(),
+            .level_id = room->level_id,
+            .centroid = centroid,
+        };
+        previous_rooms_by_key[key.str()] = info;
+        previous_rooms_list.push_back(std::move(info));
     }
 
     elements_.erase(std::remove_if(elements_.begin(), elements_.end(), [&target_levels](const Element& element) {
@@ -5547,7 +5614,13 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
     // separate until all wall-derived work is complete, then publish them in
     // one pass.  This is particularly important for multi-storey templates,
     // where one level can discover many rooms.
-    std::vector<std::pair<ElementId, RoomData>> pending_rooms;
+    struct PendingRoom {
+        ElementId id{};
+        std::string name{"Room"};
+        MetadataMap metadata{};
+        RoomData data{};
+    };
+    std::vector<PendingRoom> pending_rooms;
     std::set<ElementId> graph_detected_levels;
 
     // The original sweep below is very fast for orthogonal plans. A wall
@@ -5640,13 +5713,18 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
             };
 
             auto [interior_polygon, interior_area, interior_perimeter] = build_interior(false);
-            if (interior_area > candidate.area_square_meters) {
+            if (interior_area > candidate.area_square_meters || polygon_has_self_intersection(interior_polygon)) {
                 auto [alternate_polygon, alternate_area, alternate_perimeter] = build_interior(true);
-                if (alternate_area < interior_area) {
+                if (alternate_area < interior_area && !polygon_has_self_intersection(alternate_polygon)) {
                     interior_polygon = std::move(alternate_polygon);
                     interior_area = alternate_area;
                     interior_perimeter = alternate_perimeter;
                 }
+            }
+            if (interior_polygon.size() < 3 || interior_area <= 0.0 || interior_area > candidate.area_square_meters || polygon_has_self_intersection(interior_polygon)) {
+                interior_polygon = polygon;
+                interior_area = candidate.area_square_meters;
+                interior_perimeter = candidate.perimeter_meters;
             }
 
             auto boundary_wall_ids = candidate.boundary_wall_ids;
@@ -5666,27 +5744,54 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
             for (const auto wall_id : boundary_wall_ids) {
                 room_key << wall_id << '-';
             }
-            const auto reused = previous_room_ids.find(room_key.str());
-            const auto room_id = reused == previous_room_ids.end() ? allocate_id() : reused->second;
+            const auto reused_it = previous_rooms_by_key.find(room_key.str());
+            ElementId room_id = 0;
+            std::string room_name = "Room";
+            MetadataMap room_meta{};
+            if (reused_it != previous_rooms_by_key.end()) {
+                room_id = reused_it->second.id;
+                room_name = reused_it->second.name;
+                room_meta = reused_it->second.metadata;
+            } else {
+                for (const auto& prev : previous_rooms_list) {
+                    if (prev.level_id == level_id && point_in_polygon(prev.centroid, polygon)) {
+                        room_id = prev.id;
+                        room_name = prev.name;
+                        room_meta = prev.metadata;
+                        break;
+                    }
+                }
+                if (room_id == 0) {
+                    room_id = allocate_id();
+                }
+            }
+            if (room_name.empty()) {
+                room_name = "Room";
+            }
             const auto wall_height = walls.empty() || walls.front().wall == nullptr
                 ? 3.0
                 : resolved_wall_height(*walls.front().wall);
-            pending_rooms.emplace_back(room_id, RoomData{
-                .boundary_wall_ids = std::move(boundary_wall_ids),
-                .level_id = level_id,
-                .preferred_boundary_mode = RoomBoundaryMode::InteriorFinishFace,
-                .centerline_boundary_polygon = polygon,
-                .interior_boundary_polygon = interior_polygon,
-                .centerline_area_square_meters = candidate.area_square_meters,
-                .interior_area_square_meters = interior_area,
-                .centerline_perimeter_meters = candidate.perimeter_meters,
-                .interior_perimeter_meters = interior_perimeter,
-                .floor_finish_area_square_meters = interior_area,
-                .ceiling_area_square_meters = interior_area,
-                .baseboard_length_meters = interior_perimeter,
-                .interior_wall_finish_area_square_meters = std::max(
-                    0.0,
-                    (interior_perimeter * wall_height) - opening_area_on_boundary),
+            pending_rooms.push_back(PendingRoom{
+                .id = room_id,
+                .name = std::move(room_name),
+                .metadata = std::move(room_meta),
+                .data = RoomData{
+                    .boundary_wall_ids = std::move(boundary_wall_ids),
+                    .level_id = level_id,
+                    .preferred_boundary_mode = RoomBoundaryMode::InteriorFinishFace,
+                    .centerline_boundary_polygon = polygon,
+                    .interior_boundary_polygon = interior_polygon,
+                    .centerline_area_square_meters = candidate.area_square_meters,
+                    .interior_area_square_meters = interior_area,
+                    .centerline_perimeter_meters = candidate.perimeter_meters,
+                    .interior_perimeter_meters = interior_perimeter,
+                    .floor_finish_area_square_meters = interior_area,
+                    .ceiling_area_square_meters = interior_area,
+                    .baseboard_length_meters = interior_perimeter,
+                    .interior_wall_finish_area_square_meters = std::max(
+                        0.0,
+                        (interior_perimeter * wall_height) - opening_area_on_boundary),
+                },
             });
             room_ids.push_back(room_id);
         }
@@ -6034,13 +6139,18 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
                 };
 
                 auto [interior_polygon, interior_area, interior_perimeter] = build_interior(false);
-                if (interior_area > centerline_area) {
+                if (interior_area > centerline_area || polygon_has_self_intersection(interior_polygon)) {
                     auto [alt_polygon, alt_area, alt_perimeter] = build_interior(true);
-                    if (alt_area < interior_area) {
+                    if (alt_area < interior_area && !polygon_has_self_intersection(alt_polygon)) {
                         interior_polygon = std::move(alt_polygon);
                         interior_area = alt_area;
                         interior_perimeter = alt_perimeter;
                     }
+                }
+                if (interior_polygon.size() < 3 || interior_area <= 0.0 || interior_area > centerline_area || polygon_has_self_intersection(interior_polygon)) {
+                    interior_polygon = polygon;
+                    interior_area = centerline_area;
+                    interior_perimeter = centerline_perimeter;
                 }
 
                 std::sort(boundary_wall_ids.begin(), boundary_wall_ids.end());
@@ -6060,22 +6170,49 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
                     room_key << wall_id << '-';
                 }
 
-                const auto reused = previous_room_ids.find(room_key.str());
-                const auto room_id = reused == previous_room_ids.end() ? allocate_id() : reused->second;
-                pending_rooms.emplace_back(room_id, RoomData{
-                    .boundary_wall_ids = boundary_wall_ids,
-                    .level_id = level_id,
-                    .preferred_boundary_mode = RoomBoundaryMode::InteriorFinishFace,
-                    .centerline_boundary_polygon = polygon,
-                    .interior_boundary_polygon = interior_polygon,
-                    .centerline_area_square_meters = centerline_area,
-                    .interior_area_square_meters = interior_area,
-                    .centerline_perimeter_meters = centerline_perimeter,
-                    .interior_perimeter_meters = interior_perimeter,
-                    .floor_finish_area_square_meters = interior_area,
-                    .ceiling_area_square_meters = interior_area,
-                    .baseboard_length_meters = interior_perimeter,
-                    .interior_wall_finish_area_square_meters = std::max(0.0, (interior_perimeter * resolved_wall_height(*walls.front().wall)) - opening_area_on_boundary),
+                const auto reused_it = previous_rooms_by_key.find(room_key.str());
+                ElementId room_id = 0;
+                std::string room_name = "Room";
+                MetadataMap room_meta{};
+                if (reused_it != previous_rooms_by_key.end()) {
+                    room_id = reused_it->second.id;
+                    room_name = reused_it->second.name;
+                    room_meta = reused_it->second.metadata;
+                } else {
+                    for (const auto& prev : previous_rooms_list) {
+                        if (prev.level_id == level_id && point_in_polygon(prev.centroid, polygon)) {
+                            room_id = prev.id;
+                            room_name = prev.name;
+                            room_meta = prev.metadata;
+                            break;
+                        }
+                    }
+                    if (room_id == 0) {
+                        room_id = allocate_id();
+                    }
+                }
+                if (room_name.empty()) {
+                    room_name = "Room";
+                }
+                pending_rooms.push_back(PendingRoom{
+                    .id = room_id,
+                    .name = std::move(room_name),
+                    .metadata = std::move(room_meta),
+                    .data = RoomData{
+                        .boundary_wall_ids = boundary_wall_ids,
+                        .level_id = level_id,
+                        .preferred_boundary_mode = RoomBoundaryMode::InteriorFinishFace,
+                        .centerline_boundary_polygon = polygon,
+                        .interior_boundary_polygon = interior_polygon,
+                        .centerline_area_square_meters = centerline_area,
+                        .interior_area_square_meters = interior_area,
+                        .centerline_perimeter_meters = centerline_perimeter,
+                        .interior_perimeter_meters = interior_perimeter,
+                        .floor_finish_area_square_meters = interior_area,
+                        .ceiling_area_square_meters = interior_area,
+                        .baseboard_length_meters = interior_perimeter,
+                        .interior_wall_finish_area_square_meters = std::max(0.0, (interior_perimeter * resolved_wall_height(*walls.front().wall)) - opening_area_on_boundary),
+                    },
                 });
                 room_ids.push_back(room_id);
             }
@@ -6084,9 +6221,9 @@ std::vector<ElementId> Document::detect_rooms_for_levels(const std::vector<Eleme
     }
 
     // See pending_rooms above: only now is it safe to grow elements_.
-    for (auto& [room_id, room] : pending_rooms) {
-        elements_.emplace_back(room_id, ElementKind::Room, "Room", std::move(room));
-        index_element(room_id);
+    for (auto& pending : pending_rooms) {
+        elements_.emplace_back(pending.id, ElementKind::Room, std::move(pending.name), std::move(pending.data), 1, std::move(pending.metadata));
+        index_element(pending.id);
     }
 
     for (auto it = floor_systems_.begin(); it != floor_systems_.end();) {

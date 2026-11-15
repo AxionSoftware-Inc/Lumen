@@ -987,6 +987,29 @@ internal class RenderSceneFilamentHostView(
       // Transparency here caused the window faces to fight the wall/opening
       // depth on the tablet while zooming and orbiting.
       filamentView?.isTransparentPickingEnabled = true
+      filamentView?.antiAliasing = View.AntiAliasing.FXAA
+      filamentView?.dithering = View.Dithering.TEMPORAL
+      val aoOptions = View.AmbientOcclusionOptions().apply {
+        enabled = true
+        radius = 1.0f
+        bias = 0.005f
+        power = 1.2f
+        resolution = 0.5f
+        intensity = 0.85f
+        quality = View.QualityLevel.HIGH
+        lowPassFilter = View.QualityLevel.HIGH
+      }
+      filamentView?.ambientOcclusionOptions = aoOptions
+      filamentView?.ambientOcclusion = View.AmbientOcclusion.SSAO
+      val bloomOptions = View.BloomOptions().apply {
+        enabled = true
+        strength = 0.12f
+      }
+      filamentView?.bloomOptions = bloomOptions
+      val qualityOptions = View.RenderQuality().apply {
+        hdrColorBuffer = View.QualityLevel.HIGH
+      }
+      filamentView?.renderQuality = qualityOptions
       camera = filamentEngine.createCamera(EntityManager.get().create())
       filamentView?.scene = scene
       filamentView?.camera = camera
@@ -1060,7 +1083,7 @@ internal class RenderSceneFilamentHostView(
 
   private fun realShadowVisible(mode: String = projectionMode): Boolean =
     shadowsEnabled && sunLightEntity != null &&
-      mode == "isometric" && displayStyle == "shaded"
+      mode == "isometric" && (displayStyle == "shaded" || displayStyle == "solid")
 
   private fun loadHdriEnvironment(engine: Engine): Boolean {
     return try {
@@ -1166,10 +1189,12 @@ internal class RenderSceneFilamentHostView(
       compatibilityScene = newScene
       currentSceneFingerprint = null
       resetClipVolumeState()
-      val overlayBounds = newScene.objects
-        .map { it.bounds }
-        .reduceOrNull(::unionBounds)
-        ?: sceneMetrics.bounds
+      val overlayBounds = nativeCacheFullBounds ?: (
+        newScene.objects
+          .map { it.bounds }
+          .reduceOrNull(::unionBounds)
+          ?: sceneMetrics.bounds
+      )
       selectionOverlay.setVisualScene(
         newScene.objects.map(::toVisualObject),
         newScene.levels.map { level -> level.name to level.elevationMeters },
@@ -3409,6 +3434,23 @@ internal class RenderSceneFilamentHostView(
     if (nativeCacheResidentChunks.remove(chunkIndex)) nativeCacheEvictionCount += 1L
   }
 
+  private fun buildFallbackRepresentative(chunk: NativeBimCacheChunk, index: Int): SceneObject {
+    val firstRange = chunk.primitiveRanges.firstOrNull()
+    return SceneObject(
+      elementId = -(chunk.levelId * 100000L + index + 1L),
+      kind = chunk.kind,
+      levelId = chunk.levelId,
+      selectable = true,
+      visibleByDefault = true,
+      revision = 1,
+      bounds = chunk.sourceBounds,
+      mesh = SceneMesh(emptyList(), emptyList()),
+      featureEdges = firstRange?.featureEdges ?: emptyList(),
+      materialCategory = chunk.materialCategory,
+      metadata = firstRange?.metadata ?: emptyMap(),
+    )
+  }
+
   private fun createNativeBimCacheChunk(
     engine: Engine,
     scene: Scene,
@@ -3419,8 +3461,7 @@ internal class RenderSceneFilamentHostView(
     val sceneState = currentScene ?: return false
     val chunk = cache.chunks.getOrNull(index) ?: return false
     val representative = nativeCacheRepresentative(chunk, sceneState.objects)
-      ?: sceneState.objects.getOrNull(index)
-      ?: return false
+      ?: buildFallbackRepresentative(chunk, index)
     // Keep the cache's native memory ownership, but upload the small axis-remap
     // staging buffer in Filament coordinates.  Relying on a per-entity matrix
     // for this conversion made the Adreno/OpenGL driver validate the face AABB
@@ -3527,8 +3568,8 @@ internal class RenderSceneFilamentHostView(
         // culling on mobile GPUs without popping or driver artifacts.
         .culling(true)
         .priority(if (isGlass) 2 else 0)
-        .castShadows(false)
-        .receiveShadows(false)
+        .castShadows(shadowsEnabled && !isGlass)
+        .receiveShadows(shadowsEnabled)
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
         .material(0, materialInstance)
         .build(engine, entity)
@@ -3537,9 +3578,9 @@ internal class RenderSceneFilamentHostView(
       faceBatches.add(
         FaceBatchEntry(
           key = FaceBatchKey(
-            kind = normalizeKind(representative.kind),
-            materialVariant = representative.materialCategory,
-            levelId = representative.levelId,
+            kind = normalizeKind(chunk.kind),
+            materialVariant = chunk.materialCategory,
+            levelId = chunk.levelId,
             tileX = 0,
             tileZ = 0,
           ),

@@ -3,11 +3,44 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
+import 'package:viewer_flutter/src/features/annotations/application/room_area_calculator.dart';
 import 'package:viewer_flutter/src/features/authoring/application/geometry/wall_authoring_geometry.dart';
 import 'package:viewer_flutter/src/features/authoring/application/room/room_placement_preview_planner.dart';
 import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
 
 void main() {
+  group('RoomAreaCalculator', () {
+    test('computes accurate area from metadata or ordered polygon', () {
+      final roomObject = RenderSceneObject(
+        elementId: 101,
+        kind: 'Room',
+        levelId: 1,
+        selectable: true,
+        visibleByDefault: true,
+        revision: 1,
+        bounds: const RenderSceneBounds(
+          min: RenderScenePoint(x: 0.0, y: 0.0, z: 0.0),
+          max: RenderScenePoint(x: 5.0, y: 4.0, z: 3.0),
+        ),
+        mesh: RenderSceneMesh.empty(),
+        materialCategory: 'room',
+        metadata: const {
+          'name': 'Living Room',
+          'room_number': '101',
+          'area_m2': 20.0,
+          'perimeter_m': 18.0,
+        },
+      );
+
+      final result = RoomAreaCalculator.calculate(object: roomObject);
+      expect(result.roomName, equals('Living Room'));
+      expect(result.roomNumber, equals('101'));
+      expect(result.areaSquareMeters, closeTo(20.0, 0.01));
+      expect(result.perimeterMeters, closeTo(18.0, 0.01));
+      expect(result.formattedTagText, contains('20.0 m²'));
+    });
+  });
+
   group('RoomPlacementPreviewPlanner', () {
     test('returns empty previewPoints and valid=false when outside room', () {
       final scene = parseRenderSceneJson(

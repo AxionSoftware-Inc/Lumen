@@ -591,7 +591,11 @@ int main() {
     editable_processor.execute(editable_document, edit_right);
     editable_processor.execute(editable_document, edit_left);
     editable_document.detect_rooms();
-    const auto original_room = editable_document.find_ptr(editable_document.detect_rooms().front())->room();
+    const auto first_room_id = editable_document.detect_rooms().front();
+    editable_document.update_room(first_room_id, "Master Bedroom", "101");
+    assert(editable_document.find_ptr(first_room_id)->name() == "Master Bedroom");
+    assert(editable_document.find_ptr(first_room_id)->metadata().at("room_number").value == "101");
+    const auto original_room = editable_document.find_ptr(first_room_id)->room();
     assert(original_room != nullptr);
     assert(near(original_room->centerline_area_square_meters, 24.0));
 
@@ -607,7 +611,10 @@ int main() {
     assert(moved_dirty_areas == moved_full_areas);
     const auto moved_room_ids = editable_document.detect_rooms();
     assert(moved_room_ids.size() == 1);
-    const auto* moved_room = editable_document.find_ptr(moved_room_ids.front())->room();
+    const auto* moved_room_el = editable_document.find_ptr(moved_room_ids.front());
+    assert(moved_room_el->name() == "Master Bedroom");
+    assert(moved_room_el->metadata().at("room_number").value == "101");
+    const auto* moved_room = moved_room_el->room();
     assert(near(moved_room->centerline_area_square_meters, 28.0));
     const auto dependency_graph = editable_document.build_dependency_graph();
     assert(dependency_graph.dependent_rooms(edit_right.created_id()).size() == 1);

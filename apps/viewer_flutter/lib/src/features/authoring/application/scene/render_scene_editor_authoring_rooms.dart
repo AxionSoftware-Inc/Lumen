@@ -350,6 +350,9 @@ List<Map<String, Object?>> _detectPlanarRooms({
   }
   if (segments.length < 3) return const <Map<String, Object?>>[];
 
+  const toleranceMeters = 0.35;
+  const toleranceSq = toleranceMeters * toleranceMeters;
+
   // T-junction projection and intersection splits
   for (var i = 0; i < segments.length; i++) {
     final segI = segments[i];
@@ -368,7 +371,7 @@ List<Map<String, Object?>> _detectPlanarRooms({
           final projX = segI.start.x + t * ab.x;
           final projY = segI.start.y + t * ab.y;
           final distSq = (p.x - projX) * (p.x - projX) + (p.y - projY) * (p.y - projY);
-          if (distSq <= 0.38 * 0.38) {
+          if (distSq <= toleranceSq) {
             segI.splitParams.add(t);
             final snapped = RenderScenePoint(x: projX, y: projY, z: p.z);
             if (isStart) {
@@ -408,7 +411,7 @@ List<Map<String, Object?>> _detectPlanarRooms({
       final v = vertices[k];
       final dx = v.x - x;
       final dy = v.y - y;
-      if (dx * dx + dy * dy <= 0.28 * 0.28) {
+      if (dx * dx + dy * dy <= toleranceSq) {
         return k;
       }
     }

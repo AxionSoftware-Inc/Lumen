@@ -69,34 +69,47 @@ abstract final class RoomAreaCalculator {
         meta['room_number']?.toString() ??
         (object.elementId != null ? '10${object.elementId}' : '101');
 
-    // 1. Check if mesh has planar horizontal vertices to apply Shoelace formula
     var area = 0.0;
     var perimeter = 0.0;
 
-    final positions = object.mesh.positions;
-    if (positions.length >= 3) {
-      // Extract unique boundary points along the top horizontal face
-      final topPoints = <RenderScenePoint>[];
-      final zMax = bounds.max.z;
-      for (final pt in positions) {
-        if ((pt.z - zMax).abs() < 0.05) {
-          topPoints.add(pt);
-        }
+    // 1. First check authoritative area and perimeter from engine metadata
+    final metaArea = meta['area_m2'] ??
+        meta['area'] ??
+        meta['area_sqm'] ??
+        meta['floor_area'] ??
+        meta['interior_area_square_meters'];
+    final metaPerimeter = meta['perimeter_m'] ??
+        meta['perimeter'] ??
+        meta['interior_perimeter_meters'];
+
+    if (metaArea is num && metaArea > 0) {
+      area = metaArea.toDouble();
+    }
+    if (metaPerimeter is num && metaPerimeter > 0) {
+      perimeter = metaPerimeter.toDouble();
+    }
+
+    // 2. Derive from ordered boundary polygon if available
+    if (area <= 0.01) {
+      final rawPolygon = meta['boundary_polygon'] ?? meta['interior_boundary_polygon'];
+      List<RenderScenePoint>? polygon;
+      if (rawPolygon is List) {
+        polygon = rawPolygon
+            .map(RenderScenePoint.fromJson)
+            .whereType<RenderScenePoint>()
+            .toList(growable: false);
       }
-      if (topPoints.length >= 3) {
-        area = computePolygonArea(topPoints);
-        perimeter = computePolygonPerimeter(topPoints);
+      if (polygon != null && polygon.length >= 3) {
+        area = computePolygonArea(polygon);
+        if (perimeter <= 0.01) {
+          perimeter = computePolygonPerimeter(polygon);
+        }
       }
     }
 
-    // 2. Fallback to bounding area or metadata area if mesh is simplified
+    // 3. Fallback to bounding area if neither metadata nor polygon is available
     if (area <= 0.01) {
-      final metaArea = meta['area'] ?? meta['area_sqm'] ?? meta['floor_area'];
-      if (metaArea is num && metaArea > 0) {
-        area = metaArea.toDouble();
-      } else {
-        area = bounds.width * bounds.depth;
-      }
+      area = bounds.width * bounds.depth;
       perimeter = (bounds.width + bounds.depth) * 2.0;
     }
 

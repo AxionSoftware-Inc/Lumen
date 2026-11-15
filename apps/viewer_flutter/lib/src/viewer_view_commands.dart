@@ -542,6 +542,22 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       if (mode != RenderSceneProjectionMode.topDown &&
           previousProjectionMode == RenderSceneProjectionMode.topDown) {
         await _viewportController.restoreNativeBimCachePresentation();
+        if (_engineBackedMode && repository != null && !_interiorDetailsLoaded) {
+          unawaited(() async {
+            try {
+              final fullResult = await _sceneViews.setFullSceneRenderScope(true);
+              if (mounted && _projectionMode.is3D) {
+                _interiorDetailsLoaded = true;
+                await _applyLoadResult(
+                  fullResult,
+                  sourceLabel: 'Full 3D scene',
+                  preserveViewport: true,
+                  nativeGeometryAlreadyLoaded: true,
+                );
+              }
+            } catch (_) {}
+          }());
+        }
       }
       if (scene != null) {
         await _viewportController.setVisibleKinds(_visibleKinds);
