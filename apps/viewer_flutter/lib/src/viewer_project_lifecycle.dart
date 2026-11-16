@@ -153,6 +153,20 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       _interiorDetailsLoaded = false;
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
+
+      final isImperial =
+          _settings.lengthUnit == 'foot' || _settings.lengthUnit == 'inch';
+      await _projectPersistence.setUnitSettings(
+        system: isImperial ? 'imperial' : 'metric',
+        length: _settings.lengthUnit,
+        angle: _settings.angleUnit,
+      );
+      _projectUnitSettings = ProjectUnitSettings(
+        system: isImperial ? 'imperial' : 'metric',
+        length: _settings.lengthUnit,
+        angle: _settings.angleUnit,
+      );
+
       await _applyLoadResult(
         launch.renderScene!,
         sourceLabel: 'New Project',
@@ -2095,20 +2109,34 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   }
 
   Future<void> _refreshProjectUnitSettings() async {
+    final isImperial =
+        _settings.lengthUnit == 'foot' || _settings.lengthUnit == 'inch';
+    final userPreferredSettings = ProjectUnitSettings(
+      system: isImperial ? 'imperial' : 'metric',
+      length: _settings.lengthUnit,
+      angle: _settings.angleUnit,
+    );
+
     final repository = _engineRepository;
     if (!_engineBackedMode || repository == null) {
-      if (mounted &&
-          _projectUnitSettings != const ProjectUnitSettings.defaults()) {
+      if (mounted && _projectUnitSettings != userPreferredSettings) {
         _updateViewportState(() {
-          _projectUnitSettings = const ProjectUnitSettings.defaults();
+          _projectUnitSettings = userPreferredSettings;
         });
       }
       return;
     }
     try {
-      final settings = ProjectUnitSettings.fromMap(
-        await _projectPersistence.getUnitSettings(),
-      );
+      final raw = await _projectPersistence.getUnitSettings();
+      var settings = ProjectUnitSettings.fromMap(raw);
+      if (raw.isEmpty) {
+        settings = userPreferredSettings;
+        await _projectPersistence.setUnitSettings(
+          system: settings.system,
+          length: settings.length,
+          angle: settings.angle,
+        );
+      }
       if (!mounted) return;
       if (_projectUnitSettings != settings) {
         _updateViewportState(() {
