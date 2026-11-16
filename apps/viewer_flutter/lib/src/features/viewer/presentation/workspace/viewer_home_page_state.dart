@@ -37,6 +37,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool get _engineBackedMode => _projectSession.isEngineBacked;
 
   RenderScene? _scene;
+  ViewerAppSettings _settings = const ViewerAppSettings.defaults();
   ProjectUnitSettings _projectUnitSettings =
       const ProjectUnitSettings.defaults();
   String? _statusMessage;
@@ -122,7 +123,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   double? _moveLevelOriginalElevation;
   WallMoveMode _wallMoveMode = WallMoveMode.translate;
   String? _editStatusMessage;
-  final bool _snapDraftToGrid = true;
+  bool get _snapDraftToGrid => _settings.snappingEnabled && _settings.gridSnap;
+  double get _gridStepMeters => _settings.gridSpacing;
   bool _surfaceBoundaryMultiTouch = false;
   // A hosted opening belongs to the wall touched at gesture start.  Keeping
   // this separate from the hover preview prevents a release hit-test on a

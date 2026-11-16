@@ -490,6 +490,10 @@ final class WallAuthoringGeometry {
     required bool wallOrthogonalSnap,
     int? excludeWallId,
     WallSnapIndex? snapIndex,
+    double? gridStepMeters,
+    double? snapToleranceMeters,
+    bool endpointSnap = true,
+    bool midpointSnap = true,
   }) {
     final index = snapIndex ??
         (scene == null
@@ -503,12 +507,17 @@ final class WallAuthoringGeometry {
                 ),
                 excludeWallId: excludeWallId,
               ));
-    final candidatePoints = _wallEndpointCandidates(
-      index,
-      rawPoint,
-      referenceStart: referenceStart,
-      wallOrthogonalSnap: wallOrthogonalSnap,
-    );
+    final candidatePoints = endpointSnap
+        ? _wallEndpointCandidates(
+            index,
+            rawPoint,
+            referenceStart: referenceStart,
+            wallOrthogonalSnap: wallOrthogonalSnap,
+          )
+        : const <RenderScenePoint>[];
+    final midpointCandidates = midpointSnap
+        ? _wallMidpointCandidates(index)
+        : const <RenderScenePoint>[];
     final alignmentCandidates = _wallAlignmentCandidates(
       index,
       rawPoint,
@@ -526,13 +535,17 @@ final class WallAuthoringGeometry {
       referenceStart: referenceStart,
       candidatePoints: <RenderScenePoint>[
         ...candidatePoints,
+        ...midpointCandidates,
         ...alignmentCandidates,
         ...projectedCandidates,
       ],
       useGridSnap: snapToGrid,
-      gridStepMeters: wallOrthogonalSnap
-          ? wallGridStepMeters
-          : PlanSketchGeometry.defaultGridStepMeters,
+      gridStepMeters: gridStepMeters ??
+          (wallOrthogonalSnap
+              ? wallGridStepMeters
+              : PlanSketchGeometry.defaultGridStepMeters),
+      endpointToleranceMeters: snapToleranceMeters ??
+          PlanSketchGeometry.defaultEndpointToleranceMeters,
       lockElevationAxis: projectionMode.isElevationProjection,
       snapVertical: projectionMode.isElevationProjection,
       orthogonalDominance: useOrthogonalSnap && wallOrthogonalSnap
@@ -543,6 +556,22 @@ final class WallAuthoringGeometry {
       return _quantizeFreehandLength(resolved, referenceStart);
     }
     return resolved;
+  }
+
+  static Iterable<RenderScenePoint> _wallMidpointCandidates(
+    WallSnapIndex index,
+  ) {
+    final list = <RenderScenePoint>[];
+    for (final seg in index.segments) {
+      list.add(
+        RenderScenePoint(
+          x: (seg.start.x + seg.end.x) * 0.5,
+          y: (seg.start.y + seg.end.y) * 0.5,
+          z: (seg.start.z + seg.end.z) * 0.5,
+        ),
+      );
+    }
+    return list;
   }
 
   static Iterable<RenderScenePoint> _wallEndpointCandidates(
