@@ -2922,6 +2922,25 @@ void Document::set_element_material(ElementId element_id, ElementId material_id)
 
     auto* element = find_ptr(element_id);
     if (element == nullptr) {
+        // Check if element_id is a hosted opening in a wall
+        for (auto& elem : elements_) {
+            if (auto* w = elem.wall()) {
+                for (const auto& op : w->openings) {
+                    if (op.element_id == element_id) {
+                        element = &elem;
+                        elem.metadata()["material_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(material_id)};
+                        elem.metadata()["material_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->name};
+                        elem.metadata()["material_color"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->display_color};
+                        elem.metadata()["opening." + std::to_string(element_id) + ".material_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(material_id)};
+                        elem.metadata()["opening." + std::to_string(element_id) + ".material_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->name};
+                        elem.metadata()["opening." + std::to_string(element_id) + ".material_color"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->display_color};
+                        elem.touch();
+                        invalidate_dependency_graph_cache();
+                        return;
+                    }
+                }
+            }
+        }
         const auto floor_sys = floor_systems_.find(element_id);
         if (floor_sys != floor_systems_.end()) {
             const auto assembly_id = create_layered_assembly(
@@ -2986,17 +3005,15 @@ void Document::set_element_material(ElementId element_id, ElementId material_id)
     } else if (auto* column = element->column()) {
         column->material_id = material_id;
         column->generated_geometry_dirty = true;
-        element->touch();
     } else if (auto* beam = element->beam()) {
         beam->material_id = material_id;
         beam->generated_geometry_dirty = true;
-        element->touch();
-    } else {
-        element->metadata()["material_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(material_id)};
-        element->metadata()["material_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->name};
-        element->metadata()["material_color"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->display_color};
-        element->touch();
     }
+
+    element->metadata()["material_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(material_id)};
+    element->metadata()["material_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->name};
+    element->metadata()["material_color"] = MetadataValue{.kind = MetadataValueKind::Text, .value = material->display_color};
+    element->touch();
     invalidate_dependency_graph_cache();
 }
 

@@ -1164,7 +1164,8 @@ internal class RenderSceneFilamentHostView(
     movePreviewElementId = null
     movePreviewDelta = ScenePoint(0.0, 0.0, 0.0)
     selectionOverlay.setMovePreview(null, 0.0, 0.0)
-    val keepNativeGeometry = preserveNativeCache &&
+    val isTopDownPlan = (targetProjectionMode == "topDown" || projectionMode == "topDown")
+    val keepNativeGeometry = preserveNativeCache && isTopDownPlan &&
       (nativeBimCache != null || hasRetainedSceneGeometry())
     if (!keepNativeGeometry) {
       nativeCacheLoadRevision += 1L
@@ -1955,6 +1956,38 @@ internal class RenderSceneFilamentHostView(
     // frame. Render the new state once instead of extending a native 500 ms
     // animation window for every pointer event.
     requestRender()
+    invalidate()
+  }
+
+  fun setRenderPerformanceSettings(
+    shadows: Boolean?,
+    ambientOcclusion: Boolean?,
+    antiAliasing: String?,
+    targetFps: Int?,
+  ) {
+    if (shadows != null && shadowsEnabled != shadows) {
+      shadowsEnabled = shadows
+      filamentView?.setShadowingEnabled(realShadowVisible())
+      if (shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady && projectionMode == "isometric") {
+        engine?.let { eng ->
+          scene?.let { scn ->
+            createGroundReceiver(eng, scn, currentScene!!)
+          }
+        }
+      }
+    }
+    if (ambientOcclusion != null) {
+      filamentView?.ambientOcclusion =
+        if (ambientOcclusion) View.AmbientOcclusion.SSAO else View.AmbientOcclusion.NONE
+    }
+    if (antiAliasing != null) {
+      filamentView?.antiAliasing = when (antiAliasing) {
+        "msaa2x", "msaa4x" -> View.AntiAliasing.FXAA
+        "off" -> View.AntiAliasing.NONE
+        else -> View.AntiAliasing.FXAA
+      }
+    }
+    requestRender(250L)
     invalidate()
   }
 
@@ -4062,14 +4095,14 @@ internal class RenderSceneFilamentHostView(
       typeName.contains("glass") || typeName.contains("shisha") || typeName.contains("oyna") ||
         typeName.contains("curtain") || typeName.contains("vitraj") -> "glass"
       layerProfile.contains("glass") || layerProfile.contains("shisha") -> "glass"
-      typeName.contains("concrete") -> "concrete"
-      typeName.contains("brick") -> "brick"
-      typeName.contains("interior") || category == "interior" -> "plaster"
+      typeName.contains("concrete") || typeName.contains("beton") -> "concrete"
+      typeName.contains("brick") || typeName.contains("g'isht") || typeName.contains("gisht") -> "brick"
+      typeName.contains("interior") || category == "interior" || typeName.contains("gips") -> "plaster"
       typeName.contains("exterior") || category == "exterior" -> "brick"
       cacheSurface.contains("glass") || cacheSurface.contains("shisha") || cacheSurface.contains("curtain") -> "glass"
-      cacheSurface.contains("concrete") -> "concrete"
-      cacheSurface.contains("brick") -> "brick"
-      cacheSurface.contains("interior") -> "plaster"
+      cacheSurface.contains("concrete") || cacheSurface.contains("beton") -> "concrete"
+      cacheSurface.contains("brick") || cacheSurface.contains("g'isht") || cacheSurface.contains("gisht") -> "brick"
+      cacheSurface.contains("interior") || cacheSurface.contains("gips") -> "plaster"
       cacheSurface.contains("exterior") -> "brick"
       else -> "plaster"
     }
@@ -4089,18 +4122,21 @@ internal class RenderSceneFilamentHostView(
 
   private fun floorSurfaceKind(objectData: SceneObject): Float {
     val value = (
-      objectData.metadata["floor_type"]
+      objectData.metadata["material_name"]
+        ?: objectData.metadata["floor_type"]
         ?: objectData.metadata["floor_type_name"]
         ?: objectData.materialCategory
       ).trim().lowercase()
     return when {
       value.contains("asphalt") || value.contains("bitumen") -> 0.0f
       value.contains("wood") || value.contains("timber") ||
-        value.contains("laminate") || value.contains("parquet") -> 2.0f
+        value.contains("laminate") || value.contains("parquet") ||
+        value.contains("eman") || value.contains("yog'och") -> 2.0f
       value.contains("grass") || value.contains("lawn") ||
-        value.contains("landscape") -> 3.0f
+        value.contains("landscape") || value.contains("maysazor") -> 3.0f
       value.contains("paving") || value.contains("walkway") ||
-        value.contains("sidewalk") || value.contains("paver") -> 4.0f
+        value.contains("sidewalk") || value.contains("paver") ||
+        value.contains("bruschatka") || value.contains("yo'lka") -> 4.0f
       else -> 1.0f
     }
   }
@@ -4115,8 +4151,39 @@ internal class RenderSceneFilamentHostView(
     instance.setParameter("displayShade", if (displayStyle == "shaded") 1.0f else 0.0f)
   }
 
+  private fun parseHexRgba(hex: String?): FloatArray? {
+    if (hex.isNullOrBlank()) return null
+    val clean = hex.trim().removePrefix("#")
+    return try {
+      when (clean.length) {
+        6 -> {
+          val r = clean.substring(0, 2).toInt(16) / 255.0f
+          val g = clean.substring(2, 4).toInt(16) / 255.0f
+          val b = clean.substring(4, 6).toInt(16) / 255.0f
+          floatArrayOf(r, g, b, 1.0f)
+        }
+        8 -> {
+          val a = clean.substring(0, 2).toInt(16) / 255.0f
+          val r = clean.substring(2, 4).toInt(16) / 255.0f
+          val g = clean.substring(4, 6).toInt(16) / 255.0f
+          val b = clean.substring(6, 8).toInt(16) / 255.0f
+          floatArrayOf(r, g, b, a)
+        }
+        else -> null
+      }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
   private fun displayBaseColor(objectData: SceneObject): FloatArray {
     val kind = normalizeKind(objectData.kind)
+    val customColor = parseHexRgba(objectData.metadata["material_color"])
+
+    if (customColor != null) {
+      return customColor
+    }
+
     return if (displayStyle == "solid") {
       // Viewport contract: Solid is deliberately monochrome.  Do not add
       // semantic wall colors here: exterior brick is represented by neutral
@@ -4758,12 +4825,19 @@ internal class RenderSceneFilamentHostView(
 
   private fun faceMaterialVariant(objectData: SceneObject): String {
     val kind = normalizeKind(objectData.kind)
-    return if (kind == "wall") {
+    val customColor = objectData.metadata["material_color"] ?: ""
+    val customMaterial = objectData.metadata["material_name"] ?: ""
+    val base = if (kind == "wall") {
       wallSurfaceVariant(objectData)
     } else if (kind == "floor" || kind == "slab") {
       "floor:${floorSurfaceKind(objectData)}"
     } else {
       objectData.materialCategory
+    }
+    return if (customColor.isNotEmpty() || customMaterial.isNotEmpty()) {
+      "$base:$customColor:$customMaterial"
+    } else {
+      base
     }
   }
 
@@ -6414,9 +6488,10 @@ internal class RenderSceneFilamentHostView(
       val active = entry.objectData.elementId != null && entry.objectData.elementId == selectedElementId
       val highlighted = entry.objectData.elementId != null && entry.objectData.elementId == highlightedElementId
       val solidColor = displayBaseColor(entry.objectData)
+      val customColor = parseHexRgba(entry.objectData.metadata["material_color"])
       val color = when {
-        active -> floatArrayOf(0.08f, 0.28f, 0.82f, 1f)
-        selected -> floatArrayOf(0.18f, 0.45f, 0.95f, 1f)
+        active -> customColor ?: floatArrayOf(0.08f, 0.28f, 0.82f, 1f)
+        selected -> customColor ?: floatArrayOf(0.18f, 0.45f, 0.95f, 1f)
         highlighted -> floatArrayOf(0.92f, 0.34f, 0.16f, 1f)
         else -> solidColor
       }

@@ -11,6 +11,7 @@ import 'render_scene_level_overlay.dart';
 import 'render_scene_native_overlay_painter.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../app/settings/app_settings_model.dart';
 import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
@@ -58,14 +59,21 @@ class FallbackRenderScenePainter extends CustomPainter
     this.showObjectLabels = true,
     this.showReferenceGrid = true,
     this.units = const ProjectUnitSettings.defaults(),
+    ViewerAppSettings? settings,
     this.styleRegistry,
   })  : _camera = camera,
-        _planCamera = planCamera;
+        _planCamera = planCamera,
+        _settings = settings;
 
   static const double padding = 48;
 
   final RenderSceneViewportController? controller;
   final ObjectStyleRegistry? styleRegistry;
+  final ViewerAppSettings? _settings;
+
+  @override
+  ViewerAppSettings get settings =>
+      controller?.settings ?? _settings ?? const ViewerAppSettings.defaults();
 
   @override
   ObjectStyleRegistry? get effectiveStyleRegistry =>
@@ -353,6 +361,9 @@ class FallbackRenderScenePainter extends CustomPainter
   }
 
     if (projectionMode == RenderSceneProjectionMode.topDown) {
+      if (settings.showGrid) {
+        _drawPlanBackgroundGrid(canvas, projection, size);
+      }
       _drawPlanUnderlays(canvas, projection, filteredObjects);
       _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
       _drawCustomElementPatterns(canvas, projection, filteredObjects);
@@ -362,7 +373,9 @@ class FallbackRenderScenePainter extends CustomPainter
       _drawPlanOpeningSymbols(canvas, projection, filteredObjects);
       _drawPlanFamilySymbols(canvas, projection, filteredObjects);
       _drawPlanBuildingGrids(canvas, projection);
-      _drawPlanRoomTags(canvas, projection, filteredObjects);
+      if (settings.showRoomTags) {
+        _drawPlanRoomTags(canvas, projection, filteredObjects);
+      }
       _drawPlanOpeningTags(canvas, projection, filteredObjects);
     }
 

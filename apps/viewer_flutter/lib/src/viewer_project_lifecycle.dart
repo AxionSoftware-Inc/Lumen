@@ -786,6 +786,18 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         return;
       }
       _projectSession.activate(launch.session);
+      final isImperial =
+          _settings.lengthUnit == 'foot' || _settings.lengthUnit == 'inch';
+      await _projectPersistence.setUnitSettings(
+        system: isImperial ? 'imperial' : 'metric',
+        length: _settings.lengthUnit,
+        angle: _settings.angleUnit,
+      );
+      _projectUnitSettings = ProjectUnitSettings(
+        system: isImperial ? 'imperial' : 'metric',
+        length: _settings.lengthUnit,
+        angle: _settings.angleUnit,
+      );
       final fastCachePath = await _compileNativeBimCacheIfSupported(launch.session);
       var initialRenderScene = launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
@@ -846,6 +858,18 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
         storyCount: 3,
       );
       _projectSession.activate(launch.session);
+      final isImperial =
+          _settings.lengthUnit == 'foot' || _settings.lengthUnit == 'inch';
+      await _projectPersistence.setUnitSettings(
+        system: isImperial ? 'imperial' : 'metric',
+        length: _settings.lengthUnit,
+        angle: _settings.angleUnit,
+      );
+      _projectUnitSettings = ProjectUnitSettings(
+        system: isImperial ? 'imperial' : 'metric',
+        length: _settings.lengthUnit,
+        angle: _settings.angleUnit,
+      );
       final fastCachePath = await _compileNativeBimCacheIfSupported(launch.session);
       var initialRenderScene = launch.renderScene;
       if (initialRenderScene == null || initialRenderScene.scene == null) {
@@ -968,11 +992,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     }
   }
 
-  void _openMaterialManager() {
-    final selectedId = _viewportController.selectedElementId;
+  Future<void> _openMaterialManager() async {
+    final selectedId = _viewportController.selectedElementId ??
+        _viewportController.selectedElementIds.firstOrNull;
     final parsedId = selectedId != null ? int.tryParse(selectedId) : null;
     final selectedObj = parsedId != null ? _scene?.objectById(parsedId) : null;
-    BimMaterialManagerDialog.show(
+    final pickedMaterial = await BimMaterialManagerDialog.show(
       context,
       selectedObjectId: selectedObj?.elementId,
       selectedObjectKind: selectedObj?.kind,
@@ -998,6 +1023,12 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
               );
             },
     );
+    if (pickedMaterial != null && selectedObj == null && mounted) {
+      _updateViewportState(() {
+        _statusMessage =
+            'Material "${pickedMaterial.name}" tanlandi. Obyektga qo‘llash uchun avval obyektni tanlang.';
+      });
+    }
   }
 
   Future<void> _showProjectUnitsDialog() async {
@@ -2129,7 +2160,9 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     try {
       final raw = await _projectPersistence.getUnitSettings();
       var settings = ProjectUnitSettings.fromMap(raw);
-      if (raw.isEmpty) {
+      final rawLength = raw['length']?.toString();
+      final hasCustomLength = rawLength != null && rawLength.isNotEmpty && rawLength != 'meter';
+      if ((raw.isEmpty || !hasCustomLength) && _settings.lengthUnit != 'meter') {
         settings = userPreferredSettings;
         await _projectPersistence.setUnitSettings(
           system: settings.system,

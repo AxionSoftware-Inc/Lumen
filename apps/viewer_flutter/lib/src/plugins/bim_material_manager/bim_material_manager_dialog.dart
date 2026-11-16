@@ -324,6 +324,34 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                         ],
                       ),
                     ),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: colors.outlineVariant.withValues(alpha: 0.5)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.library_books_outlined,
+                              size: 14, color: colors.onSurfaceVariant),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Kutubxona rejimi',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                   IconButton(
                     tooltip: 'Yopish',

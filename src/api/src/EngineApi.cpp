@@ -4632,6 +4632,18 @@ RenderSceneDTO build_render_scene(
                 object.metadata[property_key + ".type"] = std::to_string(static_cast<int>(value.kind));
                 if (!value.unit.empty()) object.metadata[property_key + ".unit"] = value.unit;
             }
+            const auto mat_name_it = source->metadata().find("material_name");
+            if (mat_name_it != source->metadata().end() && !mat_name_it->second.value.empty()) {
+                object.material_category = mat_name_it->second.value;
+            }
+            const auto mat_color_it = source->metadata().find("material_color");
+            if (mat_color_it != source->metadata().end() && !mat_color_it->second.value.empty()) {
+                object.metadata["material_color"] = mat_color_it->second.value;
+            }
+            const auto mat_id_it = source->metadata().find("material_id");
+            if (mat_id_it != source->metadata().end() && !mat_id_it->second.value.empty()) {
+                object.metadata["material_id"] = mat_id_it->second.value;
+            }
         }
         if (object.mesh.positions.empty() || object.mesh.indices.empty()) {
             return;
@@ -4947,9 +4959,30 @@ RenderSceneDTO build_render_scene(
                     is_window ? &glass_mesh : nullptr,
                     is_window ? &glass_edges : nullptr
                 );
-                const std::string opening_material = is_window
+                std::string opening_material = is_window
                     ? "window_frame"
                     : material_category_name(opening_kind);
+                const auto host_op_mat = element.metadata().find("opening." + std::to_string(opening.element_id) + ".material_name");
+                if (host_op_mat != element.metadata().end() && !host_op_mat->second.value.empty()) {
+                    opening_material = host_op_mat->second.value;
+                }
+                const auto host_op_color = element.metadata().find("opening." + std::to_string(opening.element_id) + ".material_color");
+                const auto host_op_id = element.metadata().find("opening." + std::to_string(opening.element_id) + ".material_id");
+                std::map<std::string, std::string> opening_meta = {
+                    {"host_wall_id", std::to_string(element.id())},
+                    {"host_render_level_id", std::to_string(wall->level_id)},
+                    {"offset_meters", std::to_string(opening.offset_meters)},
+                    {"width_meters", std::to_string(opening.width_meters)},
+                    {"height_meters", std::to_string(opening.height_meters)},
+                    {"sill_height_meters", std::to_string(opening.sill_height_meters)},
+                    {"vertical_offset_meters", std::to_string(opening.vertical_offset_meters)},
+                    {"level_offset_meters", std::to_string(opening_level_offset)},
+                    {"level_locked", opening_locked ? "true" : "false"},
+                };
+                if (host_op_mat != element.metadata().end()) opening_meta["material_name"] = host_op_mat->second.value;
+                if (host_op_color != element.metadata().end()) opening_meta["material_color"] = host_op_color->second.value;
+                if (host_op_id != element.metadata().end()) opening_meta["material_id"] = host_op_id->second.value;
+
                 auto opening_object = make_object_dto(
                     opening.element_id,
                     opening_kind,
@@ -4957,17 +4990,7 @@ RenderSceneDTO build_render_scene(
                     element.revision(),
                     std::move(opening_mesh),
                     opening_material,
-                    {
-                        {"host_wall_id", std::to_string(element.id())},
-                        {"host_render_level_id", std::to_string(wall->level_id)},
-                        {"offset_meters", std::to_string(opening.offset_meters)},
-                        {"width_meters", std::to_string(opening.width_meters)},
-                        {"height_meters", std::to_string(opening.height_meters)},
-                        {"sill_height_meters", std::to_string(opening.sill_height_meters)},
-                        {"vertical_offset_meters", std::to_string(opening.vertical_offset_meters)},
-                        {"level_offset_meters", std::to_string(opening_level_offset)},
-                        {"level_locked", opening_locked ? "true" : "false"},
-                    }
+                    std::move(opening_meta)
                 );
                 opening_object.feature_edges = std::move(opening_edges);
                 append_object(std::move(opening_object), opening_element);

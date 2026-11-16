@@ -40,18 +40,15 @@ class BimMaterialService {
       // Graceful fallback for client-side or offline preview modes
     }
 
-    if (engineResult != null && engineResult.scene != null) {
-      return engineResult;
-    }
-
-    // 4. Client-side immediate scene synthesis:
-    // If native engine did not return a scene (or in client-side / offline / test mode),
-    // update the target object's materialCategory and metadata in currentScene so the
-    // Inspector and 3D viewport update immediately.
-    if (currentScene != null) {
+    // 4. Guaranteed scene synthesis:
+    // Ensure the resulting scene (from native engine or client-side fallback)
+    // has the target object's materialCategory, metadata, and scene materials
+    // updated so the Inspector and 2D/3D viewports reflect the change immediately.
+    final baseScene = engineResult?.scene ?? currentScene;
+    if (baseScene != null) {
       final hexColor =
           '#${(material.color.toARGB32() & 0x00FFFFFF).toRadixString(16).padLeft(6, '0')}';
-      final updatedObjects = currentScene.objects.map((obj) {
+      final updatedObjects = baseScene.objects.map((obj) {
         if (obj.elementId == elementId) {
           final updatedMetadata = Map<String, Object?>.from(obj.metadata)
             ..['material_id'] = material.id.toString()
@@ -66,7 +63,7 @@ class BimMaterialService {
       }).toList();
 
       final existingMaterials =
-          List<RenderSceneMaterial>.from(currentScene.materials);
+          List<RenderSceneMaterial>.from(baseScene.materials);
       final matIndex = existingMaterials.indexWhere((m) => m.id == material.id);
       final sceneMat = RenderSceneMaterial(
         id: material.id,
@@ -80,7 +77,7 @@ class BimMaterialService {
         existingMaterials.add(sceneMat);
       }
 
-      final synthesizedScene = currentScene.copyWith(
+      final synthesizedScene = baseScene.copyWith(
         objects: updatedObjects,
         materials: existingMaterials,
       );

@@ -229,6 +229,16 @@ class PropertyEditor extends StatelessWidget {
                 ],
               ),
             ),
+            if (styleRegistry != null && target.object?.elementId != null) ...[
+              const SizedBox(height: 6),
+              _InspectorMaterialSectionCard(
+                object: target.object!,
+                scene: scene,
+                styleRegistry: styleRegistry!,
+                commands: commands,
+                onApplied: onApplied,
+              ),
+            ],
             const SizedBox(height: 6),
             _ObjectInspectorRouter(
               object: target.object!,
@@ -241,16 +251,6 @@ class PropertyEditor extends StatelessWidget {
               styleRegistry: styleRegistry,
               onApplied: onApplied,
             ),
-            if (styleRegistry != null && target.object?.elementId != null) ...[
-              const SizedBox(height: 6),
-              _InspectorMaterialSectionCard(
-                object: target.object!,
-                scene: scene,
-                styleRegistry: styleRegistry!,
-                commands: commands,
-                onApplied: onApplied,
-              ),
-            ],
           ],
         ),
     };

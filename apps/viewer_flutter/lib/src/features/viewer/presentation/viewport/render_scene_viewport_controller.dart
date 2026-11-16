@@ -146,7 +146,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   void _scheduleNativePerformanceSync() {
-    final channel = _nativeChannel;
+    final channel = _channel;
     if (channel == null) return;
     unawaited(
       channel.invokeMethod<void>(

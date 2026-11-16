@@ -575,6 +575,7 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
     }
 
     final preserveNative = !wasElementDeleted &&
+        _projectionMode == RenderSceneProjectionMode.topDown &&
         (_viewportController.hasNativeGeometry ||
             _viewportController.hasRetainedNativeScene);
     // Scene and its visibility policy are one viewport presentation commit.

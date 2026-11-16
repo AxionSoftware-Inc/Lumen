@@ -680,9 +680,11 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
                 Expanded(
                   child: _row(
                     'Material',
-                    object.materialCategory.isEmpty
-                        ? 'Standart'
-                        : object.materialCategory,
+                    object.metadata['material_name']?.toString().isNotEmpty == true
+                        ? object.metadata['material_name']!.toString()
+                        : (object.materialCategory.isNotEmpty
+                            ? object.materialCategory
+                            : 'Standart'),
                   ),
                 ),
                 if (object.elementId != null)
@@ -705,7 +707,7 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
                         );
                         await widget.onApplied(
                           result,
-                          'Material "${material.name}" mebelga qo‘llandi',
+                          'Material "${material.name}" obyektga qo‘llandi',
                         );
                       },
                     ),

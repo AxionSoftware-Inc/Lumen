@@ -379,6 +379,7 @@ mixin _FallbackScenePlanPainterMixin {
   Color _floorSurfaceColor(RenderSceneObject object);
   RenderSceneObjectMoveDraft? get draftObjectMove;
   ProjectUnitSettings get units;
+  ViewerAppSettings get settings;
   RenderSceneInteractionMode get interactionMode;
   RenderSceneSurfaceDraft? get draftSurface;
 
@@ -1744,6 +1745,19 @@ mixin _FallbackScenePlanPainterMixin {
         ..color = wallColor.withValues(alpha: wallFillAlpha),
     );
 
+    if (settings.wallCutPattern == 'diagonal') {
+      canvas.save();
+      canvas.clipPath(joinedWallPath);
+      _drawHatchPattern(
+        canvas,
+        joinedWallPath,
+        joinedWallPath.getBounds(),
+        1,
+        wallColor.withValues(alpha: 0.35),
+      );
+      canvas.restore();
+    }
+
     // Render individual wall custom styles (material color and hatch patterns)
     for (final footprint in footprints) {
       final style = effectiveStyleRegistry?.getEffectiveStyle(
@@ -1878,7 +1892,7 @@ mixin _FallbackScenePlanPainterMixin {
       joinedWallPath,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
+        ..strokeWidth = settings.thinLines ? 1.0 : 1.6
         ..strokeJoin = StrokeJoin.miter
         ..color = wallColor,
     );
@@ -2260,26 +2274,36 @@ mixin _FallbackScenePlanPainterMixin {
         }
         continue;
       }
-      canvas.drawLine(p0, po, paint);
-      final radius = (p1 - p0).distance;
-      if (radius <= 1.0) continue;
-      final startAngle = math.atan2(p1.dy - p0.dy, p1.dx - p0.dx);
-      final endAngle = math.atan2(po.dy - p0.dy, po.dx - p0.dx);
-      var sweep = endAngle - startAngle;
-      while (sweep > math.pi) {
-        sweep -= math.pi * 2;
+      if (settings.doorSwingStyle == 'straight') {
+        canvas.drawLine(p0, po, paint);
+      } else {
+        canvas.drawLine(p0, po, paint);
+        final radius = (p1 - p0).distance;
+        if (radius > 1.0) {
+          final startAngle = math.atan2(p1.dy - p0.dy, p1.dx - p0.dx);
+          final endAngle = math.atan2(po.dy - p0.dy, po.dx - p0.dx);
+          var sweep = endAngle - startAngle;
+          while (sweep > math.pi) {
+            sweep -= math.pi * 2;
+          }
+          while (sweep < -math.pi) {
+            sweep += math.pi * 2;
+          }
+          if (sweep.abs() < 0.08) {
+            sweep = sweep < 0 ? -math.pi / 2 : math.pi / 2;
+          }
+          if (settings.doorSwingStyle == 'arc45') {
+            sweep = sweep.sign * (math.pi / 4.0);
+          }
+          canvas.drawArc(
+            Rect.fromCircle(center: p0, radius: radius),
+            startAngle,
+            sweep,
+            false,
+            paint,
+          );
+        }
       }
-      while (sweep < -math.pi) {
-        sweep += math.pi * 2;
-      }
-      if (sweep.abs() < 0.08) sweep = sweep < 0 ? -math.pi / 2 : math.pi / 2;
-      canvas.drawArc(
-        Rect.fromCircle(center: p0, radius: radius),
-        startAngle,
-        sweep,
-        false,
-        paint,
-      );
     }
   }
 
@@ -2525,6 +2549,62 @@ mixin _FallbackScenePlanPainterMixin {
       point + const Offset(tickLen, -tickLen),
       tickPaint,
     );
+  }
+
+  void _drawPlanBackgroundGrid(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Size size,
+  ) {
+    if (!settings.showGrid) return;
+    final spacing = settings.gridSpacing.clamp(0.05, 10.0);
+    final majorStep = settings.majorGridDivisions.clamp(1, 20);
+    final pTopLeft = projection.unprojectPlan(Offset.zero);
+    final pBottomRight =
+        projection.unprojectPlan(Offset(size.width, size.height));
+    if (pTopLeft == null || pBottomRight == null) return;
+
+    final minX = math.min(pTopLeft.x, pBottomRight.x);
+    final maxX = math.max(pTopLeft.x, pBottomRight.x);
+    final minY = math.min(pTopLeft.y, pBottomRight.y);
+    final maxY = math.max(pTopLeft.y, pBottomRight.y);
+
+    final startX = (minX / spacing).floor() * spacing;
+    final endX = (maxX / spacing).ceil() * spacing;
+    final startY = (minY / spacing).floor() * spacing;
+    final endY = (maxY / spacing).ceil() * spacing;
+
+    final countX = ((endX - startX) / spacing).round();
+    final countY = ((endY - startY) / spacing).round();
+    if (countX > 300 || countY > 300) return;
+
+    final minorPaint = Paint()
+      ..color = const Color(0xFF64748B).withValues(alpha: 0.12)
+      ..strokeWidth = 0.5;
+    final majorPaint = Paint()
+      ..color = const Color(0xFF64748B).withValues(alpha: 0.28)
+      ..strokeWidth = 1.0;
+
+    var idxX = (startX / spacing).round();
+    for (var x = startX; x <= endX + (spacing * 0.1); x += spacing, idxX++) {
+      final s = projection
+          .project(RenderScenePoint(x: x, y: startY, z: 0))
+          .screen;
+      final e =
+          projection.project(RenderScenePoint(x: x, y: endY, z: 0)).screen;
+      final isMajor = (idxX % majorStep) == 0;
+      canvas.drawLine(s, e, isMajor ? majorPaint : minorPaint);
+    }
+
+    var idxY = (startY / spacing).round();
+    for (var y = startY; y <= endY + (spacing * 0.1); y += spacing, idxY++) {
+      final s =
+          projection.project(RenderScenePoint(x: startX, y: y, z: 0)).screen;
+      final e =
+          projection.project(RenderScenePoint(x: endX, y: y, z: 0)).screen;
+      final isMajor = (idxY % majorStep) == 0;
+      canvas.drawLine(s, e, isMajor ? majorPaint : minorPaint);
+    }
   }
 
   void _drawPlanBuildingGrids(

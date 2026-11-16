@@ -588,6 +588,21 @@ internal class RenderScenePlatformView(
         result.success(null)
       }
 
+      "setRenderPerformanceSettings" -> {
+        val payload = call.arguments as? Map<*, *>
+        val dynamicShadows = payload?.get("dynamicShadows") as? Boolean
+        val ambientOcclusion = payload?.get("ambientOcclusion") as? Boolean
+        val antiAliasing = payload?.get("antiAliasing") as? String
+        val targetFps = (payload?.get("targetFps") as? Number)?.toInt()
+        view.setRenderPerformanceSettings(
+          shadows = dynamicShadows,
+          ambientOcclusion = ambientOcclusion,
+          antiAliasing = antiAliasing,
+          targetFps = targetFps,
+        )
+        result.success(null)
+      }
+
       "getDiagnostics" -> result.success(view.diagnostics())
 
       "requestRender" -> {

@@ -119,6 +119,8 @@ class _ViewerAppState extends State<ViewerApp> {
               preferEngineBackedBundledSample:
                   widget.preferEngineBackedBundledSample,
               viewportTheme: _settings.viewportTheme.renderSceneTheme,
+              settings: _settings,
+              onSettingsChanged: _updateSettings,
             ),
     );
   }
