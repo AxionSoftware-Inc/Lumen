@@ -453,6 +453,20 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentProjectName = widget.initialProjectName ?? _currentProjectName;
+    _settings = widget.settings ?? const ViewerAppSettings.defaults();
+    if (widget.settings != null) {
+      _applySettingsToWorkspace(_settings);
+    } else {
+      unawaited(
+        ViewerAppSettingsStore.load().then((loaded) {
+          if (mounted) {
+            _updateViewportState(() {
+              _applySettingsToWorkspace(loaded);
+            });
+          }
+        }),
+      );
+    }
     _viewportController.styleRegistry = _objectStyleRegistry;
     unawaited(_viewportController.setViewportTheme(widget.viewportTheme));
     _selectionController = SelectionController(_viewportController);
@@ -594,6 +608,17 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       case WorkspaceTemplate.structuralPlusWalls:
         return _ResidentialTemplateKind.structuralPlusWalls;
     }
+  }
+
+  void _applySettingsToWorkspace(ViewerAppSettings s) {
+    _settings = s;
+    final isImperial = s.lengthUnit == 'foot' || s.lengthUnit == 'inch';
+    _projectUnitSettings = ProjectUnitSettings(
+      system: isImperial ? 'imperial' : 'metric',
+      length: s.lengthUnit,
+      angle: s.angleUnit,
+    );
+    _viewportController.applySettings(s);
   }
 
   @override
