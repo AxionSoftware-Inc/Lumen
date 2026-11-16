@@ -243,6 +243,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
         onTextScaleChanged: (val) => widget.onTextScaleChanged?.call(val),
         onSettingsChanged: (updated) async {
           widget.onSettingsChanged?.call(updated);
+          _applySettingsToWorkspace(updated);
           if (updated.lengthUnit != _projectUnitSettings.length ||
               updated.angleUnit != _projectUnitSettings.angle) {
             final isImperial = updated.lengthUnit == 'foot' || updated.lengthUnit == 'inch';
@@ -251,13 +252,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               length: updated.lengthUnit,
               angle: updated.angleUnit,
             );
-            _updateViewportState(() {
-              _projectUnitSettings = ProjectUnitSettings(
-                system: isImperial ? 'imperial' : 'metric',
-                length: updated.lengthUnit,
-                angle: updated.angleUnit,
-              );
-            });
           }
           _updateViewportState(() {
             _statusMessage = 'Sozlamalar saqlandi.';

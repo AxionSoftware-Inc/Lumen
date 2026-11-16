@@ -289,11 +289,11 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
     return _draftHostWall;
   }
 
-  RenderScenePoint _snapPoint(RenderScenePoint point, [double step = 0.25]) {
+  RenderScenePoint _snapPoint(RenderScenePoint point, [double? step]) {
     return WallAuthoringGeometry.snapPoint(
       point,
       enabled: _snapDraftToGrid,
-      stepMeters: step,
+      stepMeters: step ?? _gridStepMeters,
     );
   }
 
@@ -331,14 +331,19 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
     bool useOrthogonalSnap = true,
     int? excludeWallId,
   }) {
+    final tolerance = (_settings.snapTolerancePixels / 40.0).clamp(0.1, 1.0);
     return WallAuthoringGeometry.resolveLineEndpoint(
       rawPoint: rawPoint,
       referenceStart: referenceStart,
       scene: _scene,
       activeLevelId: _activeLevelId,
       snapToGrid: _snapDraftToGrid,
+      gridStepMeters: _gridStepMeters,
+      snapToleranceMeters: tolerance,
+      endpointSnap: _settings.snappingEnabled && _settings.endpointSnap,
+      midpointSnap: _settings.snappingEnabled && _settings.midpointSnap,
       projectionMode: _projectionMode,
-      useOrthogonalSnap: useOrthogonalSnap,
+      useOrthogonalSnap: useOrthogonalSnap && _settings.snappingEnabled,
       wallOrthogonalSnap:
           _interactionMode == RenderSceneInteractionMode.addWall ||
               _interactionMode == RenderSceneInteractionMode.moveWall,
