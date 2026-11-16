@@ -106,6 +106,8 @@ class _ViewerAppState extends State<ViewerApp> {
                   onTextScaleChanged: (value) => _updateSettings(
                     _settings.copyWith(textScale: value),
                   ),
+                  settings: _settings,
+                  onSettingsChanged: _updateSettings,
                 )
               : OnboardingPage(
                   onComplete: () => _updateSettings(
@@ -136,6 +138,8 @@ class _StartScreenGate extends StatefulWidget {
     required this.onLargeTouchTargetsChanged,
     required this.onHighContrastChanged,
     required this.onTextScaleChanged,
+    this.settings,
+    this.onSettingsChanged,
   });
 
   final ViewerStartDependencies dependencies;
@@ -150,6 +154,8 @@ class _StartScreenGate extends StatefulWidget {
   final ValueChanged<bool> onLargeTouchTargetsChanged;
   final ValueChanged<bool> onHighContrastChanged;
   final ValueChanged<double> onTextScaleChanged;
+  final ViewerAppSettings? settings;
+  final ValueChanged<ViewerAppSettings>? onSettingsChanged;
 
   @override
   State<_StartScreenGate> createState() => _StartScreenGateState();
@@ -547,6 +553,17 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         projectPreviewRepository: widget.dependencies.projectPreviews,
         projectPreviewKey: _projectPreviewKey(launch, template: template),
         viewportTheme: widget.viewportTheme.renderSceneTheme,
+        appTheme: widget.appTheme,
+        largeTouchTargets: widget.largeTouchTargets,
+        highContrast: widget.highContrast,
+        textScale: widget.textScale,
+        onAppThemeChanged: widget.onAppThemeChanged,
+        onViewportThemeChanged: widget.onViewportThemeChanged,
+        onLargeTouchTargetsChanged: widget.onLargeTouchTargetsChanged,
+        onHighContrastChanged: widget.onHighContrastChanged,
+        onTextScaleChanged: widget.onTextScaleChanged,
+        settings: widget.settings,
+        onSettingsChanged: widget.onSettingsChanged,
         onReturnToStart: _returnToStart,
       );
     }
@@ -583,11 +600,13 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         largeTouchTargets: widget.largeTouchTargets,
         highContrast: widget.highContrast,
         textScale: widget.textScale,
+        settings: widget.settings,
         onAppThemeChanged: widget.onAppThemeChanged,
         onViewportThemeChanged: widget.onViewportThemeChanged,
         onLargeTouchTargetsChanged: widget.onLargeTouchTargetsChanged,
         onHighContrastChanged: widget.onHighContrastChanged,
         onTextScaleChanged: widget.onTextScaleChanged,
+        onSettingsChanged: widget.onSettingsChanged,
       ),
     );
   }
@@ -615,6 +634,17 @@ class ViewerHomePage extends StatefulWidget {
     this.initialSelectKind,
     this.initialOpenMaterials = false,
     this.viewportTheme = RenderSceneViewportTheme.light,
+    this.appTheme = AppThemeMode.light,
+    this.largeTouchTargets = true,
+    this.highContrast = false,
+    this.textScale = 1.0,
+    this.onAppThemeChanged,
+    this.onViewportThemeChanged,
+    this.onLargeTouchTargetsChanged,
+    this.onHighContrastChanged,
+    this.onTextScaleChanged,
+    this.settings,
+    this.onSettingsChanged,
     this.onReturnToStart,
   });
 
@@ -632,6 +662,17 @@ class ViewerHomePage extends StatefulWidget {
   final String? initialSelectKind;
   final bool initialOpenMaterials;
   final RenderSceneViewportTheme viewportTheme;
+  final AppThemeMode appTheme;
+  final bool largeTouchTargets;
+  final bool highContrast;
+  final double textScale;
+  final ValueChanged<AppThemeMode>? onAppThemeChanged;
+  final ValueChanged<AppViewportTheme>? onViewportThemeChanged;
+  final ValueChanged<bool>? onLargeTouchTargetsChanged;
+  final ValueChanged<bool>? onHighContrastChanged;
+  final ValueChanged<double>? onTextScaleChanged;
+  final ViewerAppSettings? settings;
+  final ValueChanged<ViewerAppSettings>? onSettingsChanged;
   final Future<void> Function()? onReturnToStart;
 
   @override

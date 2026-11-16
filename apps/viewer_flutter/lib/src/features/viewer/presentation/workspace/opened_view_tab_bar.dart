@@ -25,30 +25,26 @@ class OpenedViewTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Material(
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
+      color: Colors.transparent,
       child: SizedBox(
-        height: 46,
-        child: Scrollbar(
-          thumbVisibility: tabs.length > 4,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            itemCount: tabs.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 3),
-            itemBuilder: (context, index) {
-              final tab = tabs[index];
-              final selected = tab.id == activeTabId;
-              return _OpenedViewTabItem(
-                tab: tab,
-                selected: selected,
-                enabled: enabled,
-                onSelect: () => onSelect(tab.id),
-                onClose: () => onClose(tab.id),
-              );
-            },
-          ),
+        height: 38,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          itemCount: tabs.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemBuilder: (context, index) {
+            final tab = tabs[index];
+            final selected = tab.id == activeTabId;
+            return _OpenedViewTabItem(
+              tab: tab,
+              selected: selected,
+              enabled: enabled,
+              onSelect: () => onSelect(tab.id),
+              onClose: () => onClose(tab.id),
+            );
+          },
         ),
       ),
     );
@@ -73,25 +69,39 @@ class _OpenedViewTabItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = selected
-        ? theme.colorScheme.primaryContainer
-        : theme.colorScheme.surface;
+    final colors = theme.colorScheme;
+
+    // Translucent floating pill styling over the viewport
+    final backgroundColor = selected
+        ? colors.surface.withValues(alpha: 0.94)
+        : colors.surface.withValues(alpha: 0.78);
+
+    final borderColor = selected
+        ? colors.primary.withValues(alpha: 0.85)
+        : colors.outlineVariant.withValues(alpha: 0.45);
+
+    final iconColor = selected
+        ? colors.primary
+        : colors.onSurfaceVariant.withValues(alpha: 0.85);
+
+    final textColor = selected ? colors.onSurface : colors.onSurfaceVariant;
+
     return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(8),
+      color: backgroundColor,
+      elevation: selected ? 2.5 : 1.0,
+      shadowColor: Colors.black.withValues(alpha: 0.25),
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: enabled ? onSelect : null,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         child: Container(
-          constraints: const BoxConstraints(minWidth: 142, maxWidth: 250),
-          padding: const EdgeInsets.only(left: 11, right: 3),
+          constraints: const BoxConstraints(minWidth: 110, maxWidth: 220),
+          padding: const EdgeInsets.only(left: 10, right: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: selected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.outlineVariant,
-              width: selected ? 1.3 : 0.8,
+              color: borderColor,
+              width: selected ? 1.4 : 0.8,
             ),
           ),
           child: Row(
@@ -101,28 +111,36 @@ class _OpenedViewTabItem extends StatelessWidget {
                 tab.isCameraView
                     ? Icons.photo_camera_outlined
                     : _openedViewIcon(tab.kind),
-                size: 17,
+                size: 16,
+                color: iconColor,
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   tab.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: textColor,
+                  ),
                 ),
               ),
-              const SizedBox(width: 2),
-              IconButton(
-                tooltip: 'Close ${tab.label}',
-                onPressed: enabled ? onClose : null,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 30,
-                  height: 30,
+              const SizedBox(width: 4),
+              InkResponse(
+                radius: 12,
+                onTap: enabled ? onClose : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.close,
+                    size: 14,
+                    color: selected
+                        ? colors.onSurfaceVariant
+                        : colors.outline,
+                  ),
                 ),
-                iconSize: 17,
-                icon: const Icon(Icons.close),
               ),
             ],
           ),

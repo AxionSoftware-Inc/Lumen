@@ -22,10 +22,10 @@ void registerWorkspaceDocumentationTests() {
     expect(find.text('3D View'), findsWidgets);
     expect(find.byTooltip('Open 3D view'), findsOneWidget);
     expect(find.byTooltip('Wall'), findsOneWidget);
-    expect(find.byTooltip('Workspace actions'), findsOneWidget);
-    await tester.tap(find.byTooltip('Workspace actions'));
-    await tester.pumpAndSettle();
-    expect(find.text('Documentation and PDF'), findsOneWidget);
+    expect(find.byTooltip('Documentation and PDF'), findsOneWidget);
+    expect(find.byTooltip('Create section'), findsOneWidget);
+    expect(find.byTooltip('Project units'), findsOneWidget);
+    expect(find.byTooltip('Export IFC'), findsOneWidget);
   });
 
   testWidgets('camera view tab stays active and can be switched back to',

@@ -1,18 +1,21 @@
 part of '../../property_editor.dart';
 
 class _WallPropertiesSection extends StatefulWidget {
-  const _WallPropertiesSection(
-      {required this.object,
-      required this.scene,
-      required this.levels,
-      required this.units,
-      required this.commands,
-      required this.onApplied});
+  const _WallPropertiesSection({
+    required this.object,
+    required this.scene,
+    required this.levels,
+    required this.units,
+    required this.commands,
+    this.styleRegistry,
+    required this.onApplied,
+  });
   final RenderSceneObject object;
   final RenderScene scene;
   final List<RenderSceneLevel> levels;
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
+  final ObjectStyleRegistry? styleRegistry;
   final ApplyInspectorResult onApplied;
   @override
   State<_WallPropertiesSection> createState() => _WallPropertiesSectionState();
@@ -252,6 +255,9 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.object.kindKey != 'wall') {
+      return const SizedBox.shrink();
+    }
     final parameters = WallElementParameters.fromObject(widget.object);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -540,45 +546,156 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
               ),
             ),
             const SizedBox(height: 6),
-            for (final layer in layers.take(3))
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 1.5),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: _materialColorForLayer(
-                            layer.materialId, layers.indexOf(layer)),
-                        shape: BoxShape.circle,
-                      ),
+            for (int i = 0; i < layers.length; i++) ...[
+              Builder(
+                builder: (context) {
+                  final layer = layers[i];
+                  final bimMat = BimMaterialRegistry.instance.getMaterial(layer.materialId);
+                  final lambda = bimMat?.thermalConductivityW_mK;
+                  final density = bimMat?.densityKgM3;
+
+                  return Container(
+                    margin: const EdgeInsets.symmetric(vertical: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _materialNameForLayer(layer.materialId, layer.function),
-                        style: const TextStyle(fontSize: 11),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: _materialColorForLayer(layer.materialId, i),
+                            borderRadius: BorderRadius.circular(3),
+                            border: Border.all(color: Colors.black26),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _materialNameForLayer(layer.materialId, layer.function),
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                                    decoration: BoxDecoration(
+                                      color: layer.structural
+                                          ? colors.primaryContainer
+                                          : colors.surfaceContainerHighest,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                    child: Text(
+                                      layer.function.label,
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: layer.structural ? FontWeight.bold : FontWeight.normal,
+                                        color: layer.structural ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                  if (lambda != null) ...[
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'λ=${lambda.toStringAsFixed(2)}',
+                                      style: TextStyle(fontSize: 9.5, color: colors.onSurfaceVariant),
+                                    ),
+                                  ],
+                                  if (density != null) ...[
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'ρ=${density.toStringAsFixed(0)}',
+                                      style: TextStyle(fontSize: 9.5, color: colors.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '${(layer.thicknessMeters * 1000).toStringAsFixed(0)} mm',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      '${(layer.thicknessMeters * 1000).toStringAsFixed(0)} mm',
-                      style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
-            if (layers.length > 3)
-              Text(
-                '+ yana ${layers.length - 3} ta qatlam...',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontStyle: FontStyle.italic,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
+            ],
             const SizedBox(height: 8),
+
+            // Live Physical / Thermal metrics summary
+            Builder(
+              builder: (context) {
+                double totalR = 0.0;
+                double totalMass = 0.0;
+                String fireClass = 'EI 30';
+
+                for (final l in layers) {
+                  final bimMat = BimMaterialRegistry.instance.getMaterial(l.materialId);
+                  final lambda = bimMat?.thermalConductivityW_mK ?? 0.81;
+                  final density = bimMat?.densityKgM3 ?? 1800.0;
+                  if (lambda > 0) totalR += l.thicknessMeters / lambda;
+                  totalMass += density * l.thicknessMeters;
+                  if (bimMat != null && l.structural) {
+                    fireClass = bimMat.fireResistanceClass;
+                  }
+                }
+                final uVal = (totalR + 0.17) > 0 ? 1.0 / (totalR + 0.17) : 0.0;
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      Column(
+                        children: [
+                          Text('R-qiymat', style: TextStyle(fontSize: 9.5, color: colors.onSurfaceVariant)),
+                          Text('${totalR.toStringAsFixed(2)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                      Column(
+                        children: [
+                          Text('U-qiymat', style: TextStyle(fontSize: 9.5, color: colors.onSurfaceVariant)),
+                          Text('${uVal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                      Column(
+                        children: [
+                          Text('Massa', style: TextStyle(fontSize: 9.5, color: colors.onSurfaceVariant)),
+                          Text('${totalMass.toStringAsFixed(0)} kg/m²', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                      Column(
+                        children: [
+                          Text('Yong‘in', style: TextStyle(fontSize: 9.5, color: colors.onSurfaceVariant)),
+                          Text(fireClass, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ],
 
           // Big Full Modal Overlay Button (Hybrid approach)
@@ -607,7 +724,28 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
             ),
-            onPressed: () => BimMaterialManagerDialog.show(context),
+            onPressed: () => BimMaterialManagerDialog.show(
+              context,
+              selectedObjectId: widget.object.elementId,
+              selectedObjectKind: widget.object.kind,
+              selectedObjectName: 'Devor #${widget.object.elementId}',
+              onApplyToElement: (material) async {
+                final service = BimMaterialService(
+                  commands: widget.commands,
+                  registry: BimMaterialRegistry.instance,
+                  styleRegistry: widget.styleRegistry,
+                );
+                final result = await service.applyMaterialToElement(
+                  elementId: widget.object.elementId!,
+                  material: material,
+                  currentScene: widget.scene,
+                );
+                await widget.onApplied(
+                  result,
+                  'Material "${material.name}" devorga qo‘llandi',
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -624,6 +762,10 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
               0xFF9E9E9E,
         );
         return parsed;
+      }
+      final bimMat = BimMaterialRegistry.instance.getMaterial(matId);
+      if (bimMat != null) {
+        return bimMat.color;
       }
     }
     const fallbackColors = [
@@ -642,6 +784,10 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
           widget.scene.materials.where((m) => m.id == matId).firstOrNull;
       if (mat != null && mat.name.trim().isNotEmpty) {
         return mat.name;
+      }
+      final bimMat = BimMaterialRegistry.instance.getMaterial(matId);
+      if (bimMat != null && bimMat.name.trim().isNotEmpty) {
+        return bimMat.name;
       }
     }
     return function.label;
@@ -718,26 +864,6 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
           unawaited(_saveWallType(previous));
         }
       },
-    );
-  }
-
-  Widget _wallAssemblySummary() {
-    final wallType = widget.scene.wallTypes
-        .where((candidate) => candidate.id == _wallTypeId)
-        .firstOrNull;
-    if (wallType == null) return const SizedBox.shrink();
-    return _row(
-      'Assembly',
-      _number(wallType.totalThicknessMeters, units: widget.units),
-    );
-  }
-
-  Widget _wallGeometryRow() {
-    final parameters = WallElementParameters.fromObject(widget.object);
-    return _row(
-      'Size',
-      '${_number(parameters.thicknessMeters, units: widget.units)} thick · '
-          '${_number(parameters.lengthMeters, units: widget.units)} long',
     );
   }
 

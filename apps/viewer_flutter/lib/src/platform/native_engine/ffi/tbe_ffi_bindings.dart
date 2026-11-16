@@ -508,6 +508,20 @@ typedef _MoveElementDart = int Function(
   double,
   double,
 );
+typedef _RotateElementNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Double,
+  ffi.Double,
+  ffi.Double,
+);
+typedef _RotateElementDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  double,
+  double,
+  double,
+);
 typedef _UpdateFamilyInstanceNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Uint64,

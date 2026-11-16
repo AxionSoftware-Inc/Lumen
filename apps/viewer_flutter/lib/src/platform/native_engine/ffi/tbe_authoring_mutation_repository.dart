@@ -88,6 +88,22 @@ final class TbeAuthoringMutationRepository {
     return _afterMutation();
   }
 
+  Future<RenderSceneLoadResult> rotateElement({
+    required int elementId,
+    required double angleRadians,
+    required double centerX,
+    required double centerY,
+  }) async {
+    _api.rotateElement(
+      _requireHandle(),
+      elementId: elementId,
+      angleRadians: angleRadians,
+      centerX: centerX,
+      centerY: centerY,
+    );
+    return _afterMutation();
+  }
+
   Future<RenderSceneLoadResult> updateLevel({
     required int levelId,
     String? name,

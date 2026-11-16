@@ -867,6 +867,17 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
                         }
                       },
                     ),
+                  ] else ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: const ValueKey('select_material_btn'),
+                      icon: const Icon(Icons.check, size: 16),
+                      label: const Text('Materialni tanlash'),
+                      onPressed: () {
+                        _saveCurrentMaterial();
+                        Navigator.of(context).pop(_selectedMaterial);
+                      },
+                    ),
                   ],
                 ],
               ),

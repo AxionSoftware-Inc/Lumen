@@ -141,6 +141,9 @@ class TbeViewerApi {
         _moveElement =
             library.lookupFunction<_MoveElementNative, _MoveElementDart>(
                 'tbe_move_element'),
+        _rotateElement =
+            library.lookupFunction<_RotateElementNative, _RotateElementDart>(
+                'tbe_rotate_element'),
         _updateFamilyInstance = library.lookupFunction<
             _UpdateFamilyInstanceNative,
             _UpdateFamilyInstanceDart>('tbe_update_family_instance'),
@@ -304,6 +307,7 @@ class TbeViewerApi {
   final _ApplyMaterialToElementDart _applyMaterialToElement;
   final _SetElementFamilyReferenceDart _setElementFamilyReference;
   final _MoveElementDart _moveElement;
+  final _RotateElementDart _rotateElement;
   final _UpdateFamilyInstanceDart _updateFamilyInstance;
   final _UpdateRoofPropertiesDart _updateRoofProperties;
   final _SetStructuralWallCutDart _setStructuralWallCut;

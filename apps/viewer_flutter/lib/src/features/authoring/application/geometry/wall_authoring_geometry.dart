@@ -823,9 +823,19 @@ final class WallAuthoringGeometry {
     bool snapToGrid = true,
     WallSnapIndex? snapIndex,
   }) {
-    var bestPoint = snapPoint(point, enabled: snapToGrid);
-    var bestDistance = toleranceMeters;
-    final candidates = <RenderScenePoint?>[
+    final index = snapIndex ??
+        WallSnapIndex.fromScene(
+          scene,
+          levelId: wall.levelId,
+          excludeWallId: wall.elementId,
+        );
+    final endpointCandidates = <RenderScenePoint>[];
+    for (final segment in index.segments) {
+      endpointCandidates
+        ..add(segment.start)
+        ..add(segment.end);
+    }
+    final projectionCandidates = <RenderScenePoint>[
       ...wallSnapCandidates(
         scene,
         point,
@@ -834,20 +844,34 @@ final class WallAuthoringGeometry {
         snapIndex: snapIndex,
       ),
     ];
-    final index = snapIndex ??
-        WallSnapIndex.fromScene(
-          scene,
-          levelId: wall.levelId,
-          excludeWallId: wall.elementId,
-        );
-    for (final segment in index.segments) {
-      candidates
-        ..add(segment.start)
-        ..add(segment.end);
-    }
     final draggingAwayFromOrigin = point.distanceTo(originalPoint) > 0.15;
-    for (final candidate in candidates) {
-      if (candidate == null) continue;
+
+    // Prioritize clean corner endpoints over interior line projections.
+    // This prevents a wall endpoint from snapping onto the interior side of
+    // an adjoining wall (causing crooked, lifted T-joins instead of 90-degree corners).
+    RenderScenePoint? bestEndpoint;
+    var bestEndpointDistance = toleranceMeters;
+    for (final candidate in endpointCandidates) {
+      if (draggingAwayFromOrigin && candidate.distanceTo(originalPoint) <= 0.15) {
+        continue;
+      }
+      final distance = candidate.distanceTo(point);
+      if (distance < bestEndpointDistance) {
+        bestEndpointDistance = distance;
+        bestEndpoint = candidate;
+      }
+    }
+    if (bestEndpoint != null) {
+      return RenderScenePoint(
+        x: bestEndpoint.x,
+        y: bestEndpoint.y,
+        z: originalPoint.z,
+      );
+    }
+
+    var bestPoint = snapPoint(point, enabled: snapToGrid);
+    var bestDistance = toleranceMeters;
+    for (final candidate in projectionCandidates) {
       if (draggingAwayFromOrigin && candidate.distanceTo(originalPoint) <= 0.08) {
         continue;
       }
@@ -884,6 +908,87 @@ final class WallAuthoringGeometry {
       y: anchor.y + normal.y * t,
       z: point.z,
     );
+  }
+
+  /// Clamps the translation delta so that immediately attached perpendicular
+  /// walls do not collapse or invert when moving a wall fast or far.
+  static RenderScenePoint clampWallTranslationDelta({
+    required RenderScene scene,
+    required RenderSceneObject wall,
+    required RenderScenePoint originalStart,
+    required RenderScenePoint originalEnd,
+    required RenderScenePoint delta,
+    double minAttachedLengthMeters = 0.25,
+    double toleranceMeters = 0.35,
+  }) {
+    final deltaLengthSquared = delta.x * delta.x + delta.y * delta.y;
+    if (deltaLengthSquared <= 1e-9) return delta;
+
+    var allowedScale = 1.0;
+    for (final other in scene.objects) {
+      if (other.kindKey != 'wall' ||
+          other.elementId == null ||
+          other.elementId == wall.elementId) {
+        continue;
+      }
+      final otherStart = RenderSceneEditor.wallStartPoint(other);
+      final otherEnd = RenderSceneEditor.wallEndPoint(other);
+      if (otherStart == null || otherEnd == null) continue;
+
+      RenderScenePoint? attachedPoint;
+      RenderScenePoint? fixedPoint;
+
+      final startNearStart =
+          (otherStart.x - originalStart.x).abs() <= toleranceMeters &&
+              (otherStart.y - originalStart.y).abs() <= toleranceMeters;
+      final startNearEnd =
+          (otherStart.x - originalEnd.x).abs() <= toleranceMeters &&
+              (otherStart.y - originalEnd.y).abs() <= toleranceMeters;
+      final endNearStart =
+          (otherEnd.x - originalStart.x).abs() <= toleranceMeters &&
+              (otherEnd.y - originalStart.y).abs() <= toleranceMeters;
+      final endNearEnd =
+          (otherEnd.x - originalEnd.x).abs() <= toleranceMeters &&
+              (otherEnd.y - originalEnd.y).abs() <= toleranceMeters;
+
+      if (startNearStart || startNearEnd) {
+        attachedPoint = otherStart;
+        fixedPoint = otherEnd;
+      } else if (endNearStart || endNearEnd) {
+        attachedPoint = otherEnd;
+        fixedPoint = otherStart;
+      }
+
+      if (attachedPoint == null || fixedPoint == null) continue;
+
+      final currentVx = attachedPoint.x - fixedPoint.x;
+      final currentVy = attachedPoint.y - fixedPoint.y;
+      final currentLength = math.sqrt(currentVx * currentVx + currentVy * currentVy);
+      if (currentLength <= minAttachedLengthMeters) continue;
+
+      final dot = delta.x * currentVx + delta.y * currentVy;
+      if (dot < -1e-6) {
+        final unitVx = currentVx / currentLength;
+        final unitVy = currentVy / currentLength;
+        final shrinkWithFullDelta = -(delta.x * unitVx + delta.y * unitVy);
+        final maxAllowedShrink = currentLength - minAttachedLengthMeters;
+        if (shrinkWithFullDelta > maxAllowedShrink && shrinkWithFullDelta > 1e-6) {
+          final scaleForWall = maxAllowedShrink / shrinkWithFullDelta;
+          if (scaleForWall < allowedScale) {
+            allowedScale = math.max(0.0, scaleForWall);
+          }
+        }
+      }
+    }
+
+    if (allowedScale < 1.0) {
+      return RenderScenePoint(
+        x: delta.x * allowedScale,
+        y: delta.y * allowedScale,
+        z: delta.z,
+      );
+    }
+    return delta;
   }
 
   static double snapDouble(

@@ -216,10 +216,10 @@ class RenderSceneProjection {
         final forwardDistance = dotPoint(relative, basis.forward);
         final depth = forwardDistance;
 
-        // Standard architectural FOV matching Filament (45° vertical FOV)
-        // tan(45° / 2) = tan(22.5°) ≈ 0.41421356237
-        // fovFactor = 1.0 / (2.0 * tan(22.5°)) ≈ 1.2071067811865475
-        const fovFactor = 1.2071067811865475;
+        // Architectural FOV matching settings and camera state
+        final fovDegrees = camera.fovDegrees.clamp(20.0, 120.0);
+        final halfFovRad = (fovDegrees / 2.0) * math.pi / 180.0;
+        final fovFactor = 1.0 / (2.0 * math.tan(halfFovRad));
         final focalDistance = math.max(camera.distance, 1.0);
 
         if (orbitProjectionStyle ==
@@ -297,7 +297,7 @@ RenderSceneObject? pickObjectAt({
     final centerDistance = hit;
     final objectDepth = projectObjectDepth(object.bounds, projection);
     final score = centerDistance - objectDepth * 0.0001;
-    final priority = _selectionPriorityForKind(object.kindKey);
+    final priority = _selectionPriorityForObject(object);
 
     // In plan views, elements with higher architectural priority (openings = 0,
     // families/fixtures = 1, walls = 2) always take precedence over ambient
@@ -343,6 +343,11 @@ double? _pickScoreForObject({
 
   final isFamily = object.kindKey == 'proxy' ||
       object.kindKey == 'column' ||
+      object.kindKey == 'furniture' ||
+      object.kindKey == 'fixture' ||
+      object.kindKey == 'equipment' ||
+      object.kindKey == 'casework' ||
+      object.materialCategory.toLowerCase() == 'furniture' ||
       object.metadata.containsKey('family_asset_id') ||
       object.metadata.containsKey('property.family_asset_id');
   if (isFamily) {
@@ -393,6 +398,23 @@ double? _pickScoreForObject({
   return math.min(bestTriangleDistance, envelopeDistance);
 }
 
+int _selectionPriorityForObject(RenderSceneObject object) {
+  if (object.kindKey == 'door' || object.kindKey == 'window') return 0;
+  if (object.kindKey == 'proxy' ||
+      object.kindKey == 'furniture' ||
+      object.kindKey == 'column' ||
+      object.kindKey == 'stair' ||
+      object.kindKey == 'fixture' ||
+      object.kindKey == 'equipment' ||
+      object.kindKey == 'casework' ||
+      object.materialCategory.toLowerCase() == 'furniture' ||
+      object.metadata.containsKey('family_asset_id') ||
+      object.metadata.containsKey('property.family_asset_id')) {
+    return 1;
+  }
+  return _selectionPriorityForKind(object.kindKey);
+}
+
 int _selectionPriorityForKind(String kind) {
   switch (normalizePointLikeKind(kind)) {
     case 'door':
@@ -400,6 +422,9 @@ int _selectionPriorityForKind(String kind) {
       return 0;
     case 'proxy':
     case 'furniture':
+    case 'fixture':
+    case 'casework':
+    case 'equipment':
     case 'column':
     case 'stair':
       return 1;

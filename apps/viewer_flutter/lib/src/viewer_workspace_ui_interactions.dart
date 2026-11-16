@@ -445,14 +445,7 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
             unawaited(_handleMoveWallTap(scene, object, details.modelPoint));
           } else if (object.kindKey == 'door' || object.kindKey == 'window') {
             unawaited(_handleMoveOpeningTap(scene, object, details.modelPoint));
-          } else if (object.kindKey == 'column' ||
-              object.kindKey == 'proxy' ||
-              object.kindKey == 'furniture' ||
-              object.kindKey == 'fixture' ||
-              object.kindKey == 'casework' ||
-              object.kindKey == 'generic' ||
-              object.metadata.containsKey('family_asset_id') ||
-              object.metadata.containsKey('property.family_asset_id')) {
+          } else if (object.isFamilyInstance) {
             _handleMoveElementStart(scene, object, details.modelPoint);
           } else {
             unawaited(_selectObject(object));
@@ -620,8 +613,7 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           } else if (target?.kindKey == 'door' || target?.kindKey == 'window') {
             _updateMoveOpeningPreview(
                 scene: scene, opening: target!, point: point);
-          } else if (target?.kindKey == 'column' ||
-              target?.kindKey == 'proxy') {
+          } else if (target?.isFamilyInstance == true) {
             final anchor = _moveAnchorPoint;
             if (anchor != null) {
               final snapResult = FamilyWallSnapping.snapPoint(
@@ -869,8 +861,7 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
             );
           }
           await _clearDraft();
-        } else if ((_draftMoveTarget?.kindKey == 'column' ||
-                _draftMoveTarget?.kindKey == 'proxy') &&
+        } else if (_draftMoveTarget?.isFamilyInstance == true &&
             _draftMoveTarget?.elementId != null &&
             _moveAnchorPoint != null &&
             _draftMoveElementPoint != null) {

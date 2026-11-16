@@ -954,6 +954,38 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     }
   }
 
+  void _openMaterialManager() {
+    final selectedId = _viewportController.selectedElementId;
+    final parsedId = selectedId != null ? int.tryParse(selectedId) : null;
+    final selectedObj = parsedId != null ? _scene?.objectById(parsedId) : null;
+    BimMaterialManagerDialog.show(
+      context,
+      selectedObjectId: selectedObj?.elementId,
+      selectedObjectKind: selectedObj?.kind,
+      selectedObjectName: selectedObj != null
+          ? '${BimElementRegistry.standard.displayName(selectedObj.kindKey)} #${selectedObj.elementId}'
+          : null,
+      onApplyToElement: selectedObj?.elementId == null
+          ? null
+          : (material) async {
+              final service = BimMaterialService(
+                commands: _authoringCommands,
+                registry: BimMaterialRegistry.instance,
+                styleRegistry: _objectStyleRegistry,
+              );
+              final result = await service.applyMaterialToElement(
+                elementId: selectedObj!.elementId!,
+                material: material,
+                currentScene: _scene,
+              );
+              await _applyEngineSceneResult(
+                result,
+                message: 'Material "${material.name}" obyektga qo‘llandi',
+              );
+            },
+    );
+  }
+
   Future<void> _showProjectUnitsDialog() async {
     if (_isBusy || !_engineBackedMode || _engineRepository == null) return;
     try {

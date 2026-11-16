@@ -206,7 +206,7 @@ class DocumentPdfService {
       draftSurface: null,
       draftWallThicknessMeters: 0.2,
       draftWallHeightMeters: 3,
-      showObjectLabels: false,
+      showObjectLabels: true,
       showReferenceGrid: false,
     );
     painter.paint(canvas, rasterSize);
@@ -285,7 +285,7 @@ class DocumentPdfService {
       draftSurface: null,
       draftWallThicknessMeters: 0.2,
       draftWallHeightMeters: 3,
-      showObjectLabels: false,
+      showObjectLabels: true,
       showReferenceGrid: false,
     ).paint(canvas, rasterSize);
     final picture = recorder.endRecording();
@@ -773,10 +773,19 @@ class DocumentPdfService {
 
   String _pdfSafe(String value) {
     return value
+        .replaceAll('\u02BB', "'")
+        .replaceAll('\u02BC', "'")
+        .replaceAll('\u02BD', "'")
         .replaceAll('‘', "'")
         .replaceAll('’', "'")
+        .replaceAll('ʻ', "'")
+        .replaceAll('ʼ', "'")
         .replaceAll('×', 'x')
-        .replaceAll(RegExp(r'[^\x20-\x7E]'), '?');
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll('²', '2')
+        .replaceAll('³', '3')
+        .replaceAll(RegExp(r'[^\x20-\x7E]'), '');
   }
 }
 

@@ -846,10 +846,10 @@ class RenderSceneQueries {
     required RenderSceneObject wall,
     required RenderScenePoint start,
     required RenderScenePoint end,
-    // Native scenes carry exact semantic axes. Legacy scenes may only have
-    // miter-expanded bounds, so allow half a typical wall thickness while
-    // still limiting propagation to immediate neighbours.
-    double toleranceMeters = 0.15,
+    // Native scenes carry exact semantic axes. Allow up to 0.35m tolerance
+    // to match core joined_endpoint_tolerance_meters and handle thick walls
+    // while still limiting propagation to immediate neighbours.
+    double toleranceMeters = 0.35,
   }) {
     if (wall.kindKey != 'wall' || wall.elementId == null) {
       return const <int, ({RenderScenePoint start, RenderScenePoint end})>{};

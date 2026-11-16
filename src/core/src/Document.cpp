@@ -2905,8 +2905,20 @@ void Document::set_element_assembly(ElementId element_id, ElementId assembly_id)
 }
 
 void Document::set_element_material(ElementId element_id, ElementId material_id) {
-    const auto* material = get_material(material_id);
-    if (material == nullptr) throw std::invalid_argument("material does not exist");
+    auto mat_it = materials_.find(material_id);
+    if (mat_it == materials_.end()) {
+        materials_[material_id] = MaterialDefinition{
+            .material_id = material_id,
+            .name = "Material " + std::to_string(material_id),
+            .category = MaterialCategory::Generic,
+            .density_kg_per_m3 = 1800.0,
+            .unit_cost = 0.0,
+            .display_color = "#B0B7C3",
+            .metadata = {},
+        };
+        mat_it = materials_.find(material_id);
+    }
+    const auto* material = &mat_it->second;
 
     auto* element = find_ptr(element_id);
     if (element == nullptr) {
@@ -3098,6 +3110,58 @@ void Document::move_element(ElementId element_id, Point2 delta) {
         return;
     }
     throw std::invalid_argument("element kind is not movable by plane translation");
+}
+
+void Document::rotate_element(ElementId element_id, double angle_radians, Point2 center) {
+    if (!std::isfinite(angle_radians) || !std::isfinite(center.x) || !std::isfinite(center.y)) {
+        throw std::invalid_argument("element rotate parameters must be finite");
+    }
+    auto* element = find_ptr(element_id);
+    if (element == nullptr) throw std::invalid_argument("element does not exist");
+
+    const double cos_a = std::cos(angle_radians);
+    const double sin_a = std::sin(angle_radians);
+
+    if (auto* column = element->column()) {
+        const double rx = column->position.x - center.x;
+        const double ry = column->position.y - center.y;
+        column->position.x = center.x + rx * cos_a - ry * sin_a;
+        column->position.y = center.y + rx * sin_a + ry * cos_a;
+        const double half_pi = M_PI / 2.0;
+        const double angle_mod_pi = std::fmod(std::abs(angle_radians), M_PI);
+        if (std::abs(angle_mod_pi - half_pi) < 0.1) {
+            std::swap(column->width_meters, column->depth_meters);
+        }
+        column->generated_geometry_dirty = true;
+        element->touch();
+        auto_join_structural_elements();
+        return;
+    }
+    if (auto* proxy = element->proxy()) {
+        const double rx = proxy->position.x - center.x;
+        const double ry = proxy->position.y - center.y;
+        proxy->position.x = center.x + rx * cos_a - ry * sin_a;
+        proxy->position.y = center.y + rx * sin_a + ry * cos_a;
+        for (auto& vertex : proxy->mesh.vertices) {
+            const double vx = vertex.x - center.x;
+            const double vy = vertex.y - center.y;
+            vertex.x = center.x + vx * cos_a - vy * sin_a;
+            vertex.y = center.y + vx * sin_a + vy * cos_a;
+        }
+        double current_rot = 0.0;
+        const auto it = element->metadata().find("rotation_radians");
+        if (it != element->metadata().end()) {
+            try { current_rot = std::stod(it->second.value); } catch (...) {}
+        }
+        current_rot += angle_radians;
+        while (current_rot >= 2.0 * M_PI) current_rot -= 2.0 * M_PI;
+        while (current_rot < 0.0) current_rot += 2.0 * M_PI;
+        element->metadata()["rotation_radians"] = MetadataValue{.value = std::to_string(current_rot)};
+        element->metadata()["rotation_degrees"] = MetadataValue{.value = std::to_string(current_rot * 180.0 / M_PI)};
+        element->touch();
+        return;
+    }
+    throw std::invalid_argument("element kind is not rotatable");
 }
 
 void Document::update_family_instance(
@@ -3424,15 +3488,23 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
     std::vector<AxisUpdate> updates{
         AxisUpdate{.id = wall_id, .before = wall->axis, .after = axis},
     };
+    const auto raw_start_delta = subtract(axis.start, wall->axis.start);
+    const auto raw_end_delta = subtract(axis.end, wall->axis.end);
+    const auto input_is_translation = std::abs(raw_start_delta.x - raw_end_delta.x) <= epsilon &&
+        std::abs(raw_start_delta.y - raw_end_delta.y) <= epsilon;
+
     // Endpoint drags are allowed to be a few pixels inaccurate on touch. If
     // the moved endpoint lands close to another wall's endpoint or line,
     // resolve that contact before the join graph is rebuilt. Otherwise the
     // two walls can be recorded as joined at a shallow diagonal intersection
     // even though the user's intention was a perpendicular/T connection.
-    if (std::abs(axis.start.x - wall->axis.start.x) > epsilon ||
+    // Body translations must preserve rigid deltas across both endpoints so
+    // attached neighbors are never detached by an asymmetric endpoint snap.
+    if (!input_is_translation && (
+        std::abs(axis.start.x - wall->axis.start.x) > epsilon ||
         std::abs(axis.start.y - wall->axis.start.y) > epsilon ||
         std::abs(axis.end.x - wall->axis.end.x) > epsilon ||
-        std::abs(axis.end.y - wall->axis.end.y) > epsilon) {
+        std::abs(axis.end.y - wall->axis.end.y) > epsilon)) {
         constexpr double endpoint_snap_tolerance_meters = 0.35;
         const auto point_on_segment = [](Point2 point, Line2 line) {
             return between(point.x, line.start.x, line.end.x) &&
@@ -7330,6 +7402,126 @@ Revision Document::dependency_graph_version() const noexcept {
     return dependency_graph_version_;
 }
 
+Plan2dSceneView Document::export_plan_2d(std::int64_t level_id) const {
+    Plan2dSceneView view;
+    view.header.level_id = level_id;
+
+    float min_x = 1e9f, min_y = 1e9f, max_x = -1e9f, max_y = -1e9f;
+    auto update_bounds = [&](float x, float y) {
+        if (x < min_x) min_x = x;
+        if (y < min_y) min_y = y;
+        if (x > max_x) max_x = x;
+        if (y > max_y) max_y = y;
+    };
+
+    for (const auto& element : elements_) {
+        if (const auto* wall = element.wall()) {
+            if (level_id != 0 && wall->level_id != 0 && static_cast<std::int64_t>(wall->level_id) != level_id) {
+                continue;
+            }
+            const float sx = static_cast<float>(wall->axis.start.x);
+            const float sy = static_cast<float>(wall->axis.start.y);
+            const float ex = static_cast<float>(wall->axis.end.x);
+            const float ey = static_cast<float>(wall->axis.end.y);
+            update_bounds(sx, sy);
+            update_bounds(ex, ey);
+
+            std::uint32_t flags = 0;
+            float bulge = 0.0f;
+
+            view.walls.push_back(Plan2dWallRecord{
+                .id = static_cast<std::int64_t>(element.id()),
+                .start_x = sx,
+                .start_y = sy,
+                .end_x = ex,
+                .end_y = ey,
+                .thickness = static_cast<float>(wall->thickness_meters),
+                .flags = flags,
+                .arc_bulge = bulge,
+            });
+
+            for (const auto& opening : wall->openings) {
+                view.openings.push_back(Plan2dOpeningRecord{
+                    .id = static_cast<std::int64_t>(opening.element_id),
+                    .host_wall_id = static_cast<std::int64_t>(element.id()),
+                    .kind = opening.kind == OpeningKind::Door ? static_cast<std::uint16_t>(1) : static_cast<std::uint16_t>(2),
+                    .swing_direction = 1,
+                    .offset_meters = static_cast<float>(opening.offset_meters),
+                    .width_meters = static_cast<float>(opening.width_meters),
+                    .sill_height_meters = static_cast<float>(opening.sill_height_meters),
+                });
+            }
+        } else if (const auto* column = element.column()) {
+            if (level_id != 0 && column->level_id != 0 && static_cast<std::int64_t>(column->level_id) != level_id) {
+                continue;
+            }
+            const float cx = static_cast<float>(column->position.x);
+            const float cy = static_cast<float>(column->position.y);
+            const float w = static_cast<float>(column->width_meters);
+            const float d = static_cast<float>(column->depth_meters);
+            update_bounds(cx - w * 0.5f, cy - d * 0.5f);
+            update_bounds(cx + w * 0.5f, cy + d * 0.5f);
+
+            view.columns.push_back(Plan2dColumnRecord{
+                .id = static_cast<std::int64_t>(element.id()),
+                .center_x = cx,
+                .center_y = cy,
+                .width = w,
+                .depth = d,
+                .rotation_radians = 0.0f,
+            });
+        } else if (const auto* stair = element.stair()) {
+            if (level_id != 0 && stair->base_level_id != 0 && static_cast<std::int64_t>(stair->base_level_id) != level_id) {
+                continue;
+            }
+            const float sx = static_cast<float>(stair->start.x);
+            const float sy = static_cast<float>(stair->start.y);
+            const auto dir_len = std::sqrt(stair->direction.x * stair->direction.x + stair->direction.y * stair->direction.y);
+            float ex = sx, ey = sy;
+            if (dir_len > 1e-6) {
+                ex += static_cast<float>(stair->direction.x / dir_len * stair->total_run_meters);
+                ey += static_cast<float>(stair->direction.y / dir_len * stair->total_run_meters);
+            }
+            update_bounds(sx, sy);
+            update_bounds(ex, ey);
+
+            view.stairs.push_back(Plan2dStairRecord{
+                .id = static_cast<std::int64_t>(element.id()),
+                .start_x = sx,
+                .start_y = sy,
+                .end_x = ex,
+                .end_y = ey,
+                .width = static_cast<float>(stair->width_meters),
+                .step_count = static_cast<std::uint32_t>(stair->riser_count > 0 ? stair->riser_count : 16),
+                .cut_step_index = 8,
+            });
+        } else if (const auto* room = element.room()) {
+            if (level_id != 0 && room->level_id != 0 && static_cast<std::int64_t>(room->level_id) != level_id) {
+                continue;
+            }
+            Plan2dRoomData r;
+            r.id = static_cast<std::int64_t>(element.id());
+            r.area_square_meters = static_cast<float>(room->interior_area_square_meters);
+            const auto& poly = !room->interior_boundary_polygon.empty() ? room->interior_boundary_polygon : room->centerline_boundary_polygon;
+            for (const auto& pt : poly) {
+                const float px = static_cast<float>(pt.x);
+                const float py = static_cast<float>(pt.y);
+                update_bounds(px, py);
+                r.polygon.push_back(Plan2dPoint{.x = px, .y = py});
+            }
+            view.rooms.push_back(std::move(r));
+        }
+    }
+
+    if (min_x <= max_x && min_y <= max_y) {
+        view.header.min_x = min_x;
+        view.header.min_y = min_y;
+        view.header.max_x = max_x;
+        view.header.max_y = max_y;
+    }
+
+    return view;
+}
 
 void Document::export_floorplan_svg(const std::filesystem::path& path) const {
     std::ofstream out(path);
@@ -7562,7 +7754,10 @@ void Document::export_debug_report_json(const std::filesystem::path& path) const
                 out << ',';
             }
             first_material = false;
-            out << "{\"material_id\":" << material_id << ",\"name\":\"" << escape_json(material.name) << "\"}";
+            out << "{\"material_id\":" << material_id
+                << ",\"name\":\"" << escape_json(material.name) << "\""
+                << ",\"category\":\"" << material_category_label(material.category) << "\""
+                << ",\"display_color\":\"" << escape_json(material.display_color) << "\"}";
         }
     }
     out << "],\"wall_types\":[";

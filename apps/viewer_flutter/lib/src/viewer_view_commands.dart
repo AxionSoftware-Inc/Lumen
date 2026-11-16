@@ -562,16 +562,11 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       if (scene != null) {
         await _viewportController.setVisibleKinds(_visibleKinds);
       }
-      if (_viewportController.projectionMode != mode && scene != null) {
-        await _viewportController.setProjectionMode(mode);
-        await _viewportController.updateRenderScene(
-          _sceneForViewport(scene),
-          preserveNativeGeometry: _viewportController.hasNativeGeometry,
-          visibleKinds: _visibleKinds,
-        );
-      }
       if (_viewportController.projectionMode != mode) {
         await _viewportController.setProjectionMode(mode);
+        if (_activeLevelId != null) {
+          await _viewportController.setActiveLevelId(_activeLevelId);
+        }
       }
       await _viewportController.setDisplayStyle(_displayStyle);
       await _viewportController.fitCamera();
@@ -605,14 +600,23 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       if (!scope.refreshSceneScope) {
         if (scene != null && !_viewportController.hasRetainedNativeScene) {
           final retainNativeScene = _viewportController.hasRetainableNativeScene;
-          await _viewportController.updateRenderScene(
-            _sceneForViewport(scene),
-            preserveNativeGeometry: retainNativeScene,
-            syncCompatibilitySceneWithNativeGeometry: retainNativeScene &&
-                mode == RenderSceneProjectionMode.topDown,
-            visibleKinds: _visibleKinds,
-            payloadProjectionMode: mode,
-          );
+          if (mode == RenderSceneProjectionMode.topDown && retainNativeScene) {
+            // 2D ga o'tganda katta JSON sahnani qayta jo'natish to'xtatildi.
+            // Mavjud native geometriya/kesh va faol qavat orqali ishlaydi.
+            await _viewportController.setProjectionMode(mode);
+            if (_activeLevelId != null) {
+              await _viewportController.setActiveLevelId(_activeLevelId);
+            }
+            await _viewportController.setVisibleKinds(_visibleKinds);
+          } else {
+            await _viewportController.updateRenderScene(
+              _sceneForViewport(scene),
+              preserveNativeGeometry: retainNativeScene,
+              syncCompatibilitySceneWithNativeGeometry: false,
+              visibleKinds: _visibleKinds,
+              payloadProjectionMode: mode,
+            );
+          }
         } else {
           await _viewportController.setVisibleKinds(_visibleKinds);
         }

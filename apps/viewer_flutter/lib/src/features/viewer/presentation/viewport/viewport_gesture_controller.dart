@@ -70,11 +70,15 @@ final class ViewportGestureController {
     _previousFocalPoint = details.localFocalPoint;
   }
 
-  void handleScaleEnd({required bool nativeOwned}) {
+  void handleScaleEnd({
+    required bool nativeOwned,
+    ViewportCameraTarget? target,
+  }) {
     if (nativeOwned || _trackpadActive) return;
     _previousScale = 1.0;
     _previousFocalPoint = null;
     _previousPointerCount = 0;
+    target?.navigationGestureEnded();
   }
 
   void handlePointerSignal(
@@ -176,11 +180,9 @@ final class ViewportGestureController {
     required double scaleDelta,
   }) {
     if (target.projectionMode.isPlanar) {
-      if (focalDelta.distanceSquared > 0.0) {
-        target.panPlanBy(focalDelta);
-      }
-      target.zoomPlanBy(
-        scaleDelta,
+      target.panAndZoomPlanBy(
+        focalDelta: focalDelta,
+        scaleDelta: scaleDelta,
         focalPoint: focalPoint,
         viewportSize: viewportSize,
       );

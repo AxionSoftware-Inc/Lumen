@@ -374,6 +374,13 @@ TbeApiStatusCode tbe_move_element(
     double delta_x_meters,
     double delta_y_meters
 );
+TbeApiStatusCode tbe_rotate_element(
+    TbeEngineHandle* handle,
+    uint64_t element_id,
+    double angle_radians,
+    double center_x,
+    double center_y
+);
 TbeApiStatusCode tbe_update_family_instance(
     TbeEngineHandle* handle,
     uint64_t element_id,

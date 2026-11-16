@@ -12,6 +12,7 @@ import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../app/settings/app_settings_model.dart';
 
 part 'render_scene_viewport_camera.dart';
 part 'render_scene_viewport_native.dart';
@@ -132,6 +133,33 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   );
 
   RenderScenePoint? _draftWallStart;
+
+  ViewerAppSettings _settings = const ViewerAppSettings.defaults();
+  ViewerAppSettings get settings => _settings;
+
+  void applySettings(ViewerAppSettings settings) {
+    if (_settings == settings) return;
+    _settings = settings;
+    _cachedCameraState = null;
+    _scheduleNativePerformanceSync();
+    notifyListeners();
+  }
+
+  void _scheduleNativePerformanceSync() {
+    final channel = _nativeChannel;
+    if (channel == null) return;
+    unawaited(
+      channel.invokeMethod<void>(
+        'setRenderPerformanceSettings',
+        <String, Object?>{
+          'dynamicShadows': _settings.dynamicShadows,
+          'ambientOcclusion': _settings.ambientOcclusion,
+          'antiAliasing': _settings.antiAliasing,
+          'targetFps': _settings.targetFps,
+        },
+      ).catchError((_) {}),
+    );
+  }
   RenderScenePoint? _draftWallEnd;
   RenderSceneWallArcDraft? _draftWallArc;
   RenderSceneOpeningDraft? _draftOpening;
@@ -208,7 +236,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         cached.distance == _orbitDistance &&
         cached.yawRadians == _orbitYawRadians &&
         cached.pitchRadians == _orbitPitchRadians &&
-        cached.zoomScale == _orbitZoomScale) {
+        cached.zoomScale == _orbitZoomScale &&
+        cached.fovDegrees == _settings.cameraFov) {
       return cached;
     }
     return _cachedCameraState = RenderSceneCameraState(
@@ -217,6 +246,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       yawRadians: _orbitYawRadians,
       pitchRadians: _orbitPitchRadians,
       zoomScale: _orbitZoomScale,
+      fovDegrees: _settings.cameraFov,
     );
   }
 
@@ -984,7 +1014,14 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       center: descriptor.planarPan(_planCamera.center, delta, zoom),
     );
     _cameraChanges.value++;
-    _scheduleCameraNotification();
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        _backend == RenderSceneViewportBackend.native) {
+      // In native Android backend, native Filament & NativeSelectionOverlay
+      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
+      // on every sample.
+    } else {
+      _scheduleCameraNotification();
+    }
     _scheduleNativeCameraSync();
   }
 
@@ -1004,7 +1041,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     }
 
     final oldZoom = _planCamera.zoom;
-    final nextZoom = (oldZoom * scaleDelta).clamp(0.1, 1500.0);
+    final effectiveScale = _settings.invertZoom && scaleDelta != 0.0
+        ? (1.0 / scaleDelta)
+        : scaleDelta;
+    final nextZoom = (oldZoom * effectiveScale).clamp(0.1, 1500.0);
     if ((nextZoom - oldZoom).abs() < 1e-9) {
       return;
     }
@@ -1035,8 +1075,88 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       zoom: nextZoom,
     );
     _cameraChanges.value++;
-    _scheduleCameraNotification();
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        _backend == RenderSceneViewportBackend.native) {
+      // In native Android backend, native Filament & NativeSelectionOverlay
+      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
+      // on every sample.
+    } else {
+      _scheduleCameraNotification();
+    }
     _scheduleNativeCameraSync();
+  }
+
+  @override
+  void panAndZoomPlanBy({
+    required Offset focalDelta,
+    required double scaleDelta,
+    required Offset focalPoint,
+    required Size viewportSize,
+  }) {
+    final descriptor = _projectionMode.planarDescriptor;
+    if (descriptor == null) return;
+
+    final targetSize = viewportSize.width > 1 && viewportSize.height > 1
+        ? viewportSize
+        : _viewportSize;
+
+    var currentZoom = math.max(_planCamera.zoom, 1e-6);
+    var currentCenter = _planCamera.center;
+
+    // 1. Pan
+    if (focalDelta.distanceSquared > 0.0) {
+      currentCenter =
+          descriptor.planarPan(currentCenter, focalDelta, currentZoom);
+    }
+
+    // 2. Zoom around focal point
+    if (scaleDelta != 1.0 && targetSize.width > 1 && targetSize.height > 1) {
+      final nextZoom = (currentZoom * scaleDelta).clamp(0.1, 1500.0);
+      if ((nextZoom - currentZoom).abs() >= 1e-9) {
+        final viewportCenter =
+            Offset(targetSize.width * 0.5, targetSize.height * 0.5);
+        final baseCamera = RenderScenePlanCameraState(
+          center: currentCenter,
+          zoom: currentZoom,
+        );
+        final before = _screenToModelWithCamera(
+          localPosition: focalPoint,
+          viewportCenter: viewportCenter,
+          cameraState: baseCamera,
+        );
+        final zoomedCamera = RenderScenePlanCameraState(
+          center: currentCenter,
+          zoom: nextZoom,
+        );
+        final after = _screenToModelWithCamera(
+          localPosition: focalPoint,
+          viewportCenter: viewportCenter,
+          cameraState: zoomedCamera,
+        );
+        currentCenter = addPoint(currentCenter, subtractPoint(before, after));
+        currentZoom = nextZoom;
+      }
+    }
+
+    _planCamera = RenderScenePlanCameraState(
+      center: currentCenter,
+      zoom: currentZoom,
+    );
+    _cameraChanges.value++;
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        _backend == RenderSceneViewportBackend.native) {
+      // In native Android backend, native Filament & NativeSelectionOverlay
+      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
+      // on every sample.
+    } else {
+      _scheduleCameraNotification();
+    }
+    _scheduleNativeCameraSync();
+  }
+
+  @override
+  void navigationGestureEnded() {
+    _scheduleCameraNotification();
   }
 
   @override
@@ -1049,9 +1169,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         math.max(math.min(viewportSize.width, viewportSize.height), 1.0);
     // Horizontal orbit follows the finger. Keep this sign aligned with the
     // native Android gesture path so tablet and fallback input feel identical.
-    _orbitYawRadians += delta.dx / minDimension * math.pi * 1.25;
+    final sensitivity = _settings.orbitSensitivity.clamp(0.2, 5.0);
+    _orbitYawRadians += (delta.dx / minDimension * math.pi * 1.25) * sensitivity;
     _orbitPitchRadians =
-        (_orbitPitchRadians + delta.dy / minDimension * math.pi * 0.95)
+        (_orbitPitchRadians + (delta.dy / minDimension * math.pi * 0.95) * sensitivity)
             .clamp(-math.pi / 2.0 + 0.12, math.pi / 2.0 - 0.12);
     _cameraChanges.value++;
     _scheduleCameraNotification();
@@ -1087,7 +1208,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     // Close inspection is intentional. Keep only a tiny positive lower bound
     // so the camera scale never reaches zero; native camera code applies the
     // matching epsilon to the orbit distance.
-    _orbitZoomScale = math.max(_orbitZoomScale * scaleDelta, 0.005);
+    final effectiveDelta = _settings.invertZoom && scaleDelta != 0.0
+        ? (1.0 / scaleDelta)
+        : scaleDelta;
+    _orbitZoomScale = math.max(_orbitZoomScale * effectiveDelta, 0.005);
     _cameraChanges.value++;
     _scheduleCameraNotification();
     _scheduleNativeCameraSync(forceOrbitCamera: true);

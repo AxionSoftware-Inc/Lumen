@@ -811,6 +811,11 @@ TbeApiStatusCode tbe_move_element(TbeEngineHandle* handle, uint64_t element_id, 
     return apply_result(handle, handle->session->move_element(element_id, delta_x_meters, delta_y_meters));
 }
 
+TbeApiStatusCode tbe_rotate_element(TbeEngineHandle* handle, uint64_t element_id, double angle_radians, double center_x, double center_y) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(handle, handle->session->rotate_element(element_id, angle_radians, center_x, center_y));
+}
+
 TbeApiStatusCode tbe_update_family_instance(
     TbeEngineHandle* handle,
     uint64_t element_id,

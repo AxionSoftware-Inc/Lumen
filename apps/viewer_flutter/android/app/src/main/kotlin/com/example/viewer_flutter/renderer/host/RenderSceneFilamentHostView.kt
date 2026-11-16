@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import android.graphics.DashPathEffect
 import android.opengl.Matrix
 import android.view.MotionEvent
 import android.graphics.Typeface
@@ -1868,6 +1869,7 @@ internal class RenderSceneFilamentHostView(
       // A plan is level-scoped, while 3D/elevation uses the complete cache.
       // Re-evaluate residency at the boundary without rebuilding the cache
       // manifest or sending a compatibility mesh through Flutter.
+      rebuildNativeBimCacheEdgeBatches()
       refreshNativeCacheVisibility()
     }
     if (mode == "isometric" && previousMode != "isometric" && nativeBimCache != null) {
@@ -2161,6 +2163,7 @@ internal class RenderSceneFilamentHostView(
   fun setActiveLevel(levelId: Long?) {
     if (activeLevelId == levelId) return
     activeLevelId = levelId
+    selectionOverlay.setActiveLevel(levelId)
     if (nativeBimCache != null) {
       refreshNativeCacheVisibility()
       syncVisibility()
@@ -4317,7 +4320,7 @@ internal class RenderSceneFilamentHostView(
     // A cache primitive can contain many imported detail triangles. Keep a
     // balanced contour subset per semantic object so all objects receive
     // readable architectural contours without exhausting the global segment budget.
-    val allowed = min(96, nativeCacheEdgeBudgetRemaining)
+    val allowed = min(384, nativeCacheEdgeBudgetRemaining)
     if (allowed <= 0) return emptyList()
     val capped = RenderSceneEdgeTopology.capEdges(edges, allowed)
     nativeCacheEdgeBudgetRemaining -= capped.size
@@ -4408,7 +4411,7 @@ internal class RenderSceneFilamentHostView(
     fun appendPrimitiveRange(range: NativeBimCachePrimitiveRange) {
       if (nativeCacheEdgeBudgetRemaining <= 0) return
       val rangeKind = normalizeKind(range.kind)
-      if ((rangeKind == "wall" || rangeKind == "door" || rangeKind == "window" || rangeKind == "stair") && range.featureEdges.isNotEmpty()) {
+      if ((rangeKind == "wall" || rangeKind == "roof" || rangeKind == "floor" || rangeKind == "slab" || rangeKind == "door" || rangeKind == "window" || rangeKind == "stair") && range.featureEdges.isNotEmpty()) {
         val points = range.featureEdges.flatMap { edge ->
           listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
         }
@@ -4485,7 +4488,7 @@ internal class RenderSceneFilamentHostView(
         points,
         triangles,
         creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
-        includeBoundaryEdges = normalizeKind(range.kind) != "wall",
+        includeBoundaryEdges = true,
       ).filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
         val second = points.getOrNull(edge.second) ?: return@filter false
@@ -4495,9 +4498,12 @@ internal class RenderSceneFilamentHostView(
         val lengthSquared = dx * dx + dy * dy + dz * dz
         if (lengthSquared < minimumLength * minimumLength) return@filter false
         val boundary = edge.triangleIndices.size == 1
-        val minBoundary = if (rangeKind == "window" || rangeKind == "door") 0.03 else 0.45
-        val longBoundary = boundary && lengthSquared >=
-          max(minimumLength * minimumLength * 2.25, minBoundary * minBoundary)
+        val minBoundary = when (rangeKind) {
+          "window", "door" -> 0.03
+          "wall", "roof" -> 0.08
+          else -> 0.12
+        }
+        val longBoundary = boundary && lengthSquared >= (minBoundary * minBoundary)
         val isFeature = (!boundary && edge.sharp) || longBoundary
         isFeature
       }
@@ -6318,8 +6324,12 @@ internal class RenderSceneFilamentHostView(
 
   private fun syncVisibility() {
     val scene = scene ?: return
+    // In 2D top-down floor plan mode, 3D volume meshes (floors, roofs, bulk geometry)
+    // are completely detached from Filament. The 2D floor plan view is a pure 2D
+    // architectural drawing, eliminating 3D GPU overdraw and depth artifacts.
+    val is2dPlan = projectionMode == "topDown"
     for (entry in renderables.values) {
-      val visible = faceVisible(entry.objectData)
+      val visible = !is2dPlan && faceVisible(entry.objectData)
       if (visible && !entry.attached) {
         scene.addEntity(entry.entity)
         entry.attached = true
@@ -6329,11 +6339,11 @@ internal class RenderSceneFilamentHostView(
       }
     }
     for (batch in faceBatches) {
-      val visible = batch.nativeKindMask?.let { mask ->
+      val visible = !is2dPlan && (batch.nativeKindMask?.let { mask ->
         nativeCacheBatchVisible(mask, batch.key.levelId) &&
           openingVisibleInPlan(batch.key.kind)
       }
-        ?: faceVisible(batch.representative)
+        ?: faceVisible(batch.representative))
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)
         batch.attached = true
@@ -6343,7 +6353,7 @@ internal class RenderSceneFilamentHostView(
       }
     }
     for (group in instanceFaceGroups) {
-      val visible = faceVisible(group.representative)
+      val visible = !is2dPlan && faceVisible(group.representative)
       if (visible && !group.attached) {
         for (entity in group.entities) scene.addEntity(entity)
         group.attached = true
@@ -6356,7 +6366,7 @@ internal class RenderSceneFilamentHostView(
     // feedback remains in NativeSelectionOverlay, so one border batch can
     // safely represent many BIM elements without losing per-object picking.
     for (batch in edgeBatches) {
-      val visible = edgeVisible(batch.key)
+      val visible = !is2dPlan && edgeVisible(batch.key)
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)
         batch.attached = true
@@ -6366,7 +6376,7 @@ internal class RenderSceneFilamentHostView(
       }
     }
     gridBatch?.let { batch ->
-      val visible = projectionMode == "isometric" && displayStyle != "solid"
+      val visible = !is2dPlan && projectionMode == "isometric" && displayStyle != "solid"
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)
         batch.attached = true
@@ -6376,7 +6386,7 @@ internal class RenderSceneFilamentHostView(
       }
     }
     staticShadowBatch?.let { batch ->
-      val visible = staticShadowVisible()
+      val visible = !is2dPlan && staticShadowVisible()
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)
         batch.attached = true
@@ -6386,7 +6396,7 @@ internal class RenderSceneFilamentHostView(
       }
     }
     groundReceiver?.let { receiver ->
-      val visible = realShadowVisible()
+      val visible = !is2dPlan && realShadowVisible()
       if (visible && !receiver.attached) {
         scene.addEntity(receiver.entity)
         receiver.attached = true
@@ -7723,7 +7733,7 @@ internal class RenderSceneFilamentHostView(
       sourcePoints,
       sourceTriangles,
       creaseDotThreshold = if (normalizeKind(objectData.kind) == "roof") 0.995 else 0.90,
-      includeBoundaryEdges = normalizeKind(objectData.kind) != "wall",
+      includeBoundaryEdges = true,
     )
     if (isImportedMeshObject(objectData)) {
       featureEdges = RenderSceneEdgeTopology.cleanImportedEdges(sourcePoints, featureEdges)
@@ -7835,12 +7845,50 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   // motion only applies the cheap model-to-screen transform.
   private var joinedPlanWallPath: Path? = null
   private var planWallPathDirty = true
+  private data class CachedStairPlan(
+    val elementId: Long?,
+    val landings: List<List<PlanPoint2D>>,
+    val flights: List<PlanStairFlightGeom>,
+    val cutBreakSegments: List<Pair<PlanPoint2D, PlanPoint2D>>,
+    val fullWalkline: List<PlanPoint2D>,
+  )
+  private var cachedStairPlans: List<CachedStairPlan>? = null
+  private var cachedStairsDirty = true
   private var selectedIds = emptySet<Long>()
   private var activeId: Long? = null
+  private var activeLevelId: Long? = null
+
+  fun setActiveLevel(levelId: Long?) {
+    activeLevelId = levelId
+  }
   private var movePreviewId: Long? = null
   private var movePreviewDx = 0.0
   private var movePreviewDy = 0.0
   private val familySymbolCache = mutableMapOf<String, List<List<NativePlanSymbolCommand>>>()
+  private val familyPathCache = mutableMapOf<String, List<Path>>()
+  private val reusableOpeningCutPath = Path()
+  private val reusableArcRect = RectF()
+  private val reusableGlassPath = Path()
+  private val familyNormalFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    color = Color.argb(18, 71, 85, 105)
+  }
+  private val familyNormalStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = context.resources.displayMetrics.density * 1.15f
+    color = Color.rgb(71, 85, 105)
+    strokeJoin = Paint.Join.ROUND
+  }
+  private val familySelectedFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    color = Color.argb(42, 37, 99, 235)
+  }
+  private val familySelectedStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = context.resources.displayMetrics.density * 2.4f
+    color = Color.rgb(37, 99, 235)
+    strokeJoin = Paint.Join.ROUND
+  }
   private var visibleKinds = emptySet<String>()
   private var levels = emptyList<Pair<String, Double>>()
   private val openingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -7856,6 +7904,28 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     strokeWidth = context.resources.displayMetrics.density * 1.35f
     strokeCap = Paint.Cap.SQUARE
     strokeJoin = Paint.Join.MITER
+  }
+  private val windowGlassFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    color = Color.argb(40, 56, 189, 248)
+  }
+  private val windowSillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    color = Color.rgb(100, 116, 139)
+    strokeWidth = context.resources.displayMetrics.density * 1.0f
+    strokeCap = Paint.Cap.BUTT
+  }
+  private val windowSwingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    color = Color.rgb(59, 130, 246)
+    strokeWidth = context.resources.displayMetrics.density * 1.1f
+    strokeCap = Paint.Cap.ROUND
+  }
+  private val windowSwingArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    color = Color.argb(120, 59, 130, 246)
+    strokeWidth = context.resources.displayMetrics.density * 0.85f
+    pathEffect = DashPathEffect(floatArrayOf(context.resources.displayMetrics.density * 4f, context.resources.displayMetrics.density * 3f), 0f)
   }
   private val openingCutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.FILL
@@ -8082,6 +8152,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     levels = levelValues
     sceneBounds = bounds
     planWallPathDirty = true
+    cachedStairsDirty = true
     invalidate()
   }
 
@@ -8130,13 +8201,49 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     var bestTier = Int.MAX_VALUE
     var bestScore = Double.POSITIVE_INFINITY
     val point = PointF(x, y)
-    val tolerance = resources.displayMetrics.density * 12f
+    val tolerance = resources.displayMetrics.density * 16f
+    val aspect = width.toDouble() / max(height, 1).toDouble()
+    val halfHeight = max(topDownZoom, 0.001)
+    val halfWidth = halfHeight * aspect
+    val pixelsPerMeter = (height.toDouble() / (2.0 * halfHeight)).toFloat()
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
-      if (!projectedBoundsContains(objectData.bounds, x, y, tolerance)) continue
+      if (topDown && activeLevelId != null) {
+        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
+        if (objLevel != null && objLevel != activeLevelId) continue
+      }
       val tier = selectionTierForKind(objectData.kind, objectData.metadata)
       val isFamily = tier <= 1
+      if (topDown && isFamily) {
+        val centerObj = ScenePoint(
+          (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5,
+          0.0,
+          (objectData.bounds.min.z + objectData.bounds.max.z) * 0.5,
+        )
+        val screenX = (((centerObj.x - center.x) / halfWidth * 0.5 + 0.5) * width).toFloat()
+        val screenY = (((centerObj.z - center.z) / halfHeight * 0.5 + 0.5) * height).toFloat()
+        val widthM = objectData.metadata["width_meters"]?.toDoubleOrNull()
+          ?.takeIf { it.isFinite() && it > 1.0e-6 }
+          ?: (objectData.bounds.max.x - objectData.bounds.min.x).coerceAtLeast(0.4)
+        val depthM = objectData.metadata["depth_meters"]?.toDoubleOrNull()
+          ?.takeIf { it.isFinite() && it > 1.0e-6 }
+          ?: (objectData.bounds.max.z - objectData.bounds.min.z).coerceAtLeast(0.4)
+        val boxHalfW = (widthM * 0.5 * pixelsPerMeter).toFloat() + tolerance
+        val boxHalfD = (depthM * 0.5 * pixelsPerMeter).toFloat() + tolerance
+        if (point.x in (screenX - boxHalfW)..(screenX + boxHalfW) &&
+            point.y in (screenY - boxHalfD)..(screenY + boxHalfD)) {
+          val area = (boxHalfW * 2f) * (boxHalfD * 2f)
+          val score = area.toDouble() * 0.00001
+          if (tier < bestTier || (tier == bestTier && score < bestScore)) {
+            bestTier = tier
+            bestScore = score
+            bestId = id
+          }
+        }
+        continue
+      }
+      if (!projectedBoundsContains(objectData.bounds, x, y, tolerance)) continue
       val projected = objectData.points.map(::project)
       val validPoints = projected.filterNotNull()
       if (validPoints.isEmpty()) {
@@ -8256,6 +8363,10 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      if (topDown && activeLevelId != null) {
+        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
+        if (objLevel != null && objLevel != activeLevelId) continue
+      }
       val isOpening = objectData.kind == "door" || objectData.kind == "window"
       val maxDistance = if (isOpening) {
         nearestOpeningDistance
@@ -8347,6 +8458,10 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
       if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      if (topDown && activeLevelId != null) {
+        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
+        if (objLevel != null && objLevel != activeLevelId) continue
+      }
       val isOpening = objectData.kind == "door" || objectData.kind == "window"
       val maxDistance = if (isOpening) {
         nearestOpeningDistance
@@ -8475,6 +8590,8 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     allObjects = emptyList()
     joinedPlanWallPath = null
     planWallPathDirty = true
+    cachedStairPlans = null
+    cachedStairsDirty = true
     hasExternalMeshEdges = false
     visibleKinds = emptySet()
     planOpeningSpecs = emptyList()
@@ -8482,6 +8599,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     movePreviewDx = 0.0
     movePreviewDy = 0.0
     familySymbolCache.clear()
+    familyPathCache.clear()
     levels = emptyList()
     invalidate()
   }
@@ -8526,6 +8644,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   fun setVisibleKinds(kinds: Set<String>) {
     visibleKinds = kinds.map(::normalizeKind).toSet()
     planWallPathDirty = true
+    cachedStairsDirty = true
     invalidate()
   }
 
@@ -8635,7 +8754,12 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
 
   private fun drawAuthoringEdges(canvas: Canvas) {
     if (width <= 1 || height <= 1) return
-    if (topDown) drawPlanWallContours(canvas)
+    if (topDown) {
+      drawPlanWallContours(canvas)
+      // In 2D floor plan mode, architectural walls, openings, stairs and symbols are
+      // rendered via dedicated 2D paths. Bypassing 3D object edge loops stops CPU lag.
+      if (selectedIds.isEmpty()) return
+    }
     for (objectData in objects) {
       if (visibleKinds.isNotEmpty() &&
         !visibleKinds.contains(normalizeKind(objectData.kind))
@@ -8806,8 +8930,47 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     if (hasJoinedPath) joinedPlanWallPath = joinedPath
   }
 
+  private fun familyModelPaths(svg: String?): List<Path> {
+    val rawSvg = svg?.trim().orEmpty()
+    if (rawSvg.isEmpty()) return emptyList()
+    return familyPathCache.getOrPut(rawSvg) {
+      val paths = mutableListOf<Path>()
+      val symbolCommands = familyPlanPaths(rawSvg)
+      for (commands in symbolCommands) {
+        val p = Path()
+        var hasPoint = false
+        for (cmd in commands) {
+          when (cmd.kind) {
+            'M' -> {
+              p.moveTo(cmd.x.toFloat(), -cmd.y.toFloat())
+              hasPoint = true
+            }
+            'L' -> {
+              p.lineTo(cmd.x.toFloat(), -cmd.y.toFloat())
+              hasPoint = true
+            }
+            'Z' -> if (hasPoint) p.close()
+          }
+        }
+        if (hasPoint) paths.add(p)
+      }
+      paths
+    }
+  }
+
   private fun drawPlanFamilySymbols(canvas: Canvas) {
-    if (!topDown) return
+    if (!topDown || width <= 1 || height <= 1) return
+    val aspect = width.toDouble() / max(height, 1).toDouble()
+    val halfHeight = max(topDownZoom, 0.001)
+    val halfWidth = halfHeight * aspect
+    val pixelsPerMeter = (height.toDouble() / (2.0 * halfHeight)).toFloat()
+    if (pixelsPerMeter <= 1e-4f) return
+    val density = resources.displayMetrics.density
+    val strokeWidthScaled = (density * 1.15f) / pixelsPerMeter
+    val selectedStrokeWidthScaled = (density * 2.4f) / pixelsPerMeter
+    val strokeWidthScreen = density * 1.15f
+    val selectedStrokeWidthScreen = density * 2.4f
+
     for (objectData in allObjects) {
       val isFamily = objectData.kind in setOf("column", "proxy", "furniture", "fixture", "casework", "generic") ||
         !objectData.metadata["family_asset_id"].isNullOrBlank() ||
@@ -8815,7 +8978,11 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
         !objectData.metadata["family_plan_svg"].isNullOrBlank()
       if (!isFamily) continue
       if (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind)) continue
-      val center = ScenePoint(
+      if (activeLevelId != null) {
+        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
+        if (objLevel != null && objLevel != activeLevelId) continue
+      }
+      val centerObj = ScenePoint(
         (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5 +
           if (objectData.elementId == movePreviewId ||
               (objectData.elementId != null && NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId) == movePreviewId)) movePreviewDx else 0.0,
@@ -8824,95 +8991,69 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
           if (objectData.elementId == movePreviewId ||
               (objectData.elementId != null && NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId) == movePreviewId)) movePreviewDy else 0.0,
       )
-      val width = objectData.metadata["width_meters"]?.toDoubleOrNull()
-        ?.takeIf { it.isFinite() && it > 1.0e-6 }
-        ?: (objectData.bounds.max.x - objectData.bounds.min.x).coerceAtLeast(0.1)
-      val depth = objectData.metadata["depth_meters"]?.toDoubleOrNull()
-        ?.takeIf { it.isFinite() && it > 1.0e-6 }
-        ?: (objectData.bounds.max.z - objectData.bounds.min.z).coerceAtLeast(0.1)
-      val halfWidth = width * 0.5
-      val halfDepth = depth * 0.5
+
+      val screenX = (((centerObj.x - center.x) / halfWidth * 0.5 + 0.5) * width).toFloat()
+      val screenY = (((centerObj.z - center.z) / halfHeight * 0.5 + 0.5) * height).toFloat()
+
+      if (screenX < -200f || screenX > width + 200f || screenY < -200f || screenY > height + 200f) {
+        continue
+      }
+
       val selected = objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
         NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
-      val color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(71, 85, 105)
-      val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        this.color = Color.argb(if (selected) 42 else 18, Color.red(color), Color.green(color), Color.blue(color))
-      }
-      val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = if (selected) 2.4f else 1.15f
-        this.color = color
-        strokeJoin = Paint.Join.ROUND
-      }
+      val fillPaint = if (selected) familySelectedFill else familyNormalFill
+      val strokePaint = if (selected) familySelectedStroke else familyNormalStroke
 
-      // The project stores one compact plan symbol beside the family
-      // reference. Parse only the generator's M/L/Z subset; never load the
-      // family mesh or a general SVG renderer in a floor plan.
-      val svgPaths = familyPlanPaths(objectData.metadata["family_plan_svg"])
-      var drewSvgPath = false
-      for (commands in svgPaths) {
-        val path = Path()
-        var hasPoint = false
-        for (command in commands) {
-          when (command.kind) {
-            'M' -> {
-              val screen = project(sourcePlanPoint(center.x + command.x, -center.z + command.y))
-                ?: continue
-              path.moveTo(screen.x, screen.y)
-              hasPoint = true
-            }
-            'L' -> {
-              val screen = project(sourcePlanPoint(center.x + command.x, -center.z + command.y))
-                ?: continue
-              path.lineTo(screen.x, screen.y)
-              hasPoint = true
-            }
-            'Z' -> if (hasPoint) path.close()
-          }
+      val rotDeg = objectData.metadata["rotation_degrees"]?.toFloatOrNull()
+        ?: objectData.metadata["rotation_radians"]?.toFloatOrNull()?.let { Math.toDegrees(it.toDouble()).toFloat() }
+        ?: 0f
+
+      val modelPaths = familyModelPaths(objectData.metadata["family_plan_svg"])
+      if (modelPaths.isNotEmpty()) {
+        strokePaint.strokeWidth = if (selected) selectedStrokeWidthScaled else strokeWidthScaled
+        canvas.save()
+        canvas.translate(screenX, screenY)
+        if (rotDeg != 0f) {
+          canvas.rotate(rotDeg)
         }
-        if (!hasPoint) continue
-        canvas.drawPath(path, fill)
-        canvas.drawPath(path, stroke)
-        drewSvgPath = true
+        canvas.scale(pixelsPerMeter, pixelsPerMeter)
+        for (p in modelPaths) {
+          canvas.drawPath(p, fillPaint)
+          canvas.drawPath(p, strokePaint)
+        }
+        canvas.restore()
+        continue
       }
-      if (drewSvgPath) continue
 
-      val corners = listOf(
-        project(sourcePlanPoint(center.x - halfWidth, -center.z + halfDepth)),
-        project(sourcePlanPoint(center.x + halfWidth, -center.z + halfDepth)),
-        project(sourcePlanPoint(center.x + halfWidth, -center.z - halfDepth)),
-        project(sourcePlanPoint(center.x - halfWidth, -center.z - halfDepth)),
-      )
-      if (corners.any { it == null }) continue
-      val points = corners.filterNotNull()
-      val path = Path().apply {
-        moveTo(points.first().x, points.first().y)
-        for (point in points.drop(1)) lineTo(point.x, point.y)
-        close()
+      strokePaint.strokeWidth = if (selected) selectedStrokeWidthScreen else strokeWidthScreen
+      val widthM = objectData.metadata["width_meters"]?.toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it > 1.0e-6 }
+        ?: (objectData.bounds.max.x - objectData.bounds.min.x).coerceAtLeast(0.1)
+      val depthM = objectData.metadata["depth_meters"]?.toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it > 1.0e-6 }
+        ?: (objectData.bounds.max.z - objectData.bounds.min.z).coerceAtLeast(0.1)
+      val boxHalfW = (widthM * 0.5 * pixelsPerMeter).toFloat()
+      val boxHalfD = (depthM * 0.5 * pixelsPerMeter).toFloat()
+
+      canvas.save()
+      canvas.translate(screenX, screenY)
+      if (rotDeg != 0f) {
+        canvas.rotate(rotDeg)
       }
-      canvas.drawPath(path, fill)
-      canvas.drawPath(path, stroke)
+      canvas.drawRect(-boxHalfW, -boxHalfD, boxHalfW, boxHalfD, fillPaint)
+      canvas.drawRect(-boxHalfW, -boxHalfD, boxHalfW, boxHalfD, strokePaint)
+
       if (objectData.kind == "column") {
-        val horizontal = listOf(
-          project(sourcePlanPoint(center.x - halfWidth, -center.z)),
-          project(sourcePlanPoint(center.x + halfWidth, -center.z)),
-        )
-        val vertical = listOf(
-          project(sourcePlanPoint(center.x, -center.z + halfDepth)),
-          project(sourcePlanPoint(center.x, -center.z - halfDepth)),
-        )
-        if (horizontal.all { it != null }) {
-          val first = horizontal[0]!!
-          val second = horizontal[1]!!
-          canvas.drawLine(first.x, first.y, second.x, second.y, stroke)
-        }
-        if (vertical.all { it != null }) {
-          val first = vertical[0]!!
-          val second = vertical[1]!!
-          canvas.drawLine(first.x, first.y, second.x, second.y, stroke)
-        }
+        canvas.drawLine(-boxHalfW, 0f, boxHalfW, 0f, strokePaint)
+        canvas.drawLine(0f, -boxHalfD, 0f, boxHalfD, strokePaint)
+      } else {
+        val armW = (boxHalfW * 0.22f).coerceAtLeast(density * 2f)
+        val backD = (boxHalfD * 0.28f).coerceAtLeast(density * 2f)
+        canvas.drawLine(-boxHalfW, -boxHalfD + backD, boxHalfW, -boxHalfD + backD, strokePaint)
+        canvas.drawLine(-boxHalfW + armW, -boxHalfD + backD, -boxHalfW + armW, boxHalfD, strokePaint)
+        canvas.drawLine(boxHalfW - armW, -boxHalfD + backD, boxHalfW - armW, boxHalfD, strokePaint)
       }
+      canvas.restore()
     }
   }
 
@@ -9005,14 +9146,13 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       // The opening objects are hidden as full prisms in top-down mode. Clear
       // their host wall footprint here before drawing the familiar symbol so
       // the wall itself visibly contains the opening.
-      val cutPath = Path().apply {
-        moveTo(cutStart.x, cutStart.y)
-        lineTo(cutEnd.x, cutEnd.y)
-        lineTo(cutEndBack.x, cutEndBack.y)
-        lineTo(cutStartBack.x, cutStartBack.y)
-        close()
-      }
-      canvas.drawPath(cutPath, openingCutPaint)
+      reusableOpeningCutPath.reset()
+      reusableOpeningCutPath.moveTo(cutStart.x, cutStart.y)
+      reusableOpeningCutPath.lineTo(cutEnd.x, cutEnd.y)
+      reusableOpeningCutPath.lineTo(cutEndBack.x, cutEndBack.y)
+      reusableOpeningCutPath.lineTo(cutStartBack.x, cutStartBack.y)
+      reusableOpeningCutPath.close()
+      canvas.drawPath(reusableOpeningCutPath, openingCutPaint)
       val openEnd = sourcePlanPoint(
         centerX - ux * halfWidth + nx * widthMeters,
         centerY - uy * halfWidth + ny * widthMeters,
@@ -9026,37 +9166,123 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
         Color.rgb(17, 24, 39)
       }
       if (opening.kind == "window") {
-        // Windows use the compact architectural plan symbol: two glazing
-        // lines parallel to the host wall. Swing arcs belong to doors and
-        // make small windows noisy and visually ambiguous.
-        val glassOffset = opening.halfThickness * 0.70
-        val glassFirst = project(
-          sourcePlanPoint(
-            centerX - ux * halfWidth + nx * glassOffset,
-            centerY - uy * halfWidth + ny * glassOffset,
-          ),
-        ) ?: continue
-        val glassSecond = project(
-          sourcePlanPoint(
-            centerX + ux * halfWidth + nx * glassOffset,
-            centerY + uy * halfWidth + ny * glassOffset,
-          ),
-        ) ?: continue
-        val glassFirstBack = project(
-          sourcePlanPoint(
-            centerX - ux * halfWidth - nx * glassOffset,
-            centerY - uy * halfWidth - ny * glassOffset,
-          ),
-        ) ?: continue
-        val glassSecondBack = project(
-          sourcePlanPoint(
-            centerX + ux * halfWidth - nx * glassOffset,
-            centerY + uy * halfWidth - ny * glassOffset,
-          ),
-        ) ?: continue
-        windowPaint.color = openingPaint.color
-        canvas.drawLine(glassFirst.x, glassFirst.y, glassSecond.x, glassSecond.y, windowPaint)
-        canvas.drawLine(glassFirstBack.x, glassFirstBack.y, glassSecondBack.x, glassSecondBack.y, windowPaint)
+        val selected = opening.elementId != null && selectedIds.contains(opening.elementId)
+        val strokeColor = if (selected) Color.rgb(37, 99, 235) else Color.rgb(30, 41, 59)
+        windowPaint.color = strokeColor
+        windowPaint.strokeWidth = context.resources.displayMetrics.density * (if (selected) 2.2f else 1.35f)
+
+        // 1. Wall cut jambs: openings cut through host wall
+        canvas.drawLine(cutStart.x, cutStart.y, cutStartBack.x, cutStartBack.y, windowPaint)
+        canvas.drawLine(cutEnd.x, cutEnd.y, cutEndBack.x, cutEndBack.y, windowPaint)
+
+        // 2. Exterior and interior sill boundary lines
+        windowSillPaint.color = if (selected) Color.rgb(59, 130, 246) else Color.rgb(100, 116, 139)
+        canvas.drawLine(cutStart.x, cutStart.y, cutEnd.x, cutEnd.y, windowSillPaint)
+        canvas.drawLine(cutStartBack.x, cutStartBack.y, cutEndBack.x, cutEndBack.y, windowSillPaint)
+
+        // 3. Window jamb frame boxes on both sides (50-60mm)
+        val frameWidth = kotlin.math.min(widthMeters * 0.08, 0.06)
+        val f1B = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) + nx * halfThickness, centerY - uy * (halfWidth - frameWidth) + ny * halfThickness))
+        val f1C = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) - nx * halfThickness, centerY - uy * (halfWidth - frameWidth) - ny * halfThickness))
+        if (f1B != null && f1C != null) {
+          canvas.drawLine(f1B.x, f1B.y, f1C.x, f1C.y, windowPaint)
+        }
+        val f2A = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) + nx * halfThickness, centerY + uy * (halfWidth - frameWidth) + ny * halfThickness))
+        val f2D = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) - nx * halfThickness, centerY + uy * (halfWidth - frameWidth) - ny * halfThickness))
+        if (f2A != null && f2D != null) {
+          canvas.drawLine(f2A.x, f2A.y, f2D.x, f2D.y, windowPaint)
+        }
+
+        // 4. Double glazing lines with subtle translucent blue glass fill
+        val glassOffset = kotlin.math.min(opening.halfThickness * 0.22, 0.035)
+        val g1Start = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) + nx * glassOffset, centerY - uy * (halfWidth - frameWidth) + ny * glassOffset))
+        val g1End = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) + nx * glassOffset, centerY + uy * (halfWidth - frameWidth) + ny * glassOffset))
+        val g2Start = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) - nx * glassOffset, centerY - uy * (halfWidth - frameWidth) - ny * glassOffset))
+        val g2End = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) - nx * glassOffset, centerY + uy * (halfWidth - frameWidth) - ny * glassOffset))
+        if (g1Start != null && g1End != null && g2Start != null && g2End != null) {
+          reusableGlassPath.reset()
+          reusableGlassPath.moveTo(g1Start.x, g1Start.y)
+          reusableGlassPath.lineTo(g1End.x, g1End.y)
+          reusableGlassPath.lineTo(g2End.x, g2End.y)
+          reusableGlassPath.lineTo(g2Start.x, g2Start.y)
+          reusableGlassPath.close()
+          windowGlassFillPaint.color = if (selected) Color.argb(60, 37, 99, 235) else Color.argb(40, 56, 189, 248)
+          canvas.drawPath(reusableGlassPath, windowGlassFillPaint)
+
+          val glassLinePaint = if (selected) windowPaint else windowSillPaint
+          canvas.drawLine(g1Start.x, g1Start.y, g1End.x, g1End.y, glassLinePaint)
+          canvas.drawLine(g2Start.x, g2Start.y, g2End.x, g2End.y, glassLinePaint)
+        }
+
+        // 5. Transom / mullion divider in middle for wide windows (> 1.2m)
+        if (widthMeters > 1.2) {
+          val mTop = project(sourcePlanPoint(centerX + nx * halfThickness, centerY + ny * halfThickness))
+          val mBot = project(sourcePlanPoint(centerX - nx * halfThickness, centerY - ny * halfThickness))
+          if (mTop != null && mBot != null) {
+            canvas.drawLine(mTop.x, mTop.y, mBot.x, mBot.y, windowPaint)
+          }
+        }
+
+        // 6. Double outward-opening casement window sashes & swing arcs
+        val sashLength = halfWidth * 0.70
+        val swingAngle = 0.62 // ~35.5 degrees
+        val cosA = kotlin.math.cos(swingAngle)
+        val sinA = kotlin.math.sin(swingAngle)
+
+        // Left sash
+        val lHingeX = centerX - ux * (halfWidth - frameWidth)
+        val lHingeY = centerY - uy * (halfWidth - frameWidth)
+        val lTipX = lHingeX + (ux * cosA + nx * sinA) * sashLength
+        val lTipY = lHingeY + (uy * cosA + ny * sinA) * sashLength
+        val lHingeProj = project(sourcePlanPoint(lHingeX, lHingeY))
+        val lTipProj = project(sourcePlanPoint(lTipX, lTipY))
+        if (lHingeProj != null && lTipProj != null) {
+          windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
+          canvas.drawLine(lHingeProj.x, lHingeProj.y, lTipProj.x, lTipProj.y, windowSwingPaint)
+          val sashR = kotlin.math.hypot((lTipProj.x - lHingeProj.x).toDouble(), (lTipProj.y - lHingeProj.y).toDouble()).toFloat()
+          if (sashR > 2.0f) {
+            val closedX = lHingeX + ux * sashLength
+            val closedY = lHingeY + uy * sashLength
+            val closedProj = project(sourcePlanPoint(closedX, closedY))
+            if (closedProj != null) {
+              val aStart = Math.toDegrees(atan2((closedProj.y - lHingeProj.y).toDouble(), (closedProj.x - lHingeProj.x).toDouble())).toFloat()
+              val aEnd = Math.toDegrees(atan2((lTipProj.y - lHingeProj.y).toDouble(), (lTipProj.x - lHingeProj.x).toDouble())).toFloat()
+              var sw = aEnd - aStart
+              while (sw > 180f) sw -= 360f
+              while (sw < -180f) sw += 360f
+              reusableArcRect.set(lHingeProj.x - sashR, lHingeProj.y - sashR, lHingeProj.x + sashR, lHingeProj.y + sashR)
+              canvas.drawArc(reusableArcRect, aStart, sw, false, windowSwingArcPaint)
+            }
+          }
+        }
+
+        // Right sash
+        val rHingeX = centerX + ux * (halfWidth - frameWidth)
+        val rHingeY = centerY + uy * (halfWidth - frameWidth)
+        val rTipX = rHingeX + (-ux * cosA + nx * sinA) * sashLength
+        val rTipY = rHingeY + (-uy * cosA + ny * sinA) * sashLength
+        val rHingeProj = project(sourcePlanPoint(rHingeX, rHingeY))
+        val rTipProj = project(sourcePlanPoint(rTipX, rTipY))
+        if (rHingeProj != null && rTipProj != null) {
+          windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
+          canvas.drawLine(rHingeProj.x, rHingeProj.y, rTipProj.x, rTipProj.y, windowSwingPaint)
+          val sashR = kotlin.math.hypot((rTipProj.x - rHingeProj.x).toDouble(), (rTipProj.y - rHingeProj.y).toDouble()).toFloat()
+          if (sashR > 2.0f) {
+            val closedX = rHingeX - ux * sashLength
+            val closedY = rHingeY - uy * sashLength
+            val closedProj = project(sourcePlanPoint(closedX, closedY))
+            if (closedProj != null) {
+              val aStart = Math.toDegrees(atan2((closedProj.y - rHingeProj.y).toDouble(), (closedProj.x - rHingeProj.x).toDouble())).toFloat()
+              val aEnd = Math.toDegrees(atan2((rTipProj.y - rHingeProj.y).toDouble(), (rTipProj.x - rHingeProj.x).toDouble())).toFloat()
+              var sw = aEnd - aStart
+              while (sw > 180f) sw -= 360f
+              while (sw < -180f) sw += 360f
+              reusableArcRect.set(rHingeProj.x - sashR, rHingeProj.y - sashR, rHingeProj.x + sashR, rHingeProj.y + sashR)
+              canvas.drawArc(reusableArcRect, aStart, sw, false, windowSwingArcPaint)
+            }
+          }
+        }
+
         continue
       }
 
@@ -9071,8 +9297,9 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
       while (sweep > 180f) sweep -= 360f
       while (sweep < -180f) sweep += 360f
       if (kotlin.math.abs(sweep) < 5f) sweep = if (sweep < 0f) -90f else 90f
+      reusableArcRect.set(first.x - radius, first.y - radius, first.x + radius, first.y + radius)
       canvas.drawArc(
-        RectF(first.x - radius, first.y - radius, first.x + radius, first.y + radius),
+        reusableArcRect,
         startAngle,
         sweep,
         false,
@@ -9169,14 +9396,11 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     }
   }
 
-  private fun drawPlanStairs(canvas: Canvas) {
-    if (!topDown) return
+  private fun rebuildPlanStairsCache() {
+    val results = mutableListOf<CachedStairPlan>()
     for (objectData in allObjects) {
       if (normalizeKind(objectData.kind) != "stair") continue
-      if (visibleKinds.isNotEmpty() && !visibleKinds.contains("stair")) continue
 
-      val selected = objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
-        NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
       val width = objectData.metadata["width_meters"]?.toDoubleOrNull()
         ?.takeIf { it.isFinite() && it > 1.0e-6 }
         ?: run {
@@ -9352,7 +9576,6 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
           }
         }
       } else {
-        // Straight run fallback from bounds
         val dx = objectData.bounds.max.x - objectData.bounds.min.x
         val dz = objectData.bounds.max.z - objectData.bounds.min.z
         val s: PlanPoint2D
@@ -9389,6 +9612,33 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
           if (i + 1 < flights.size) fullWalkline.add(flights[i + 1].start)
         }
       }
+
+      results.add(CachedStairPlan(
+        elementId = objectData.elementId,
+        landings = landings,
+        flights = flights,
+        cutBreakSegments = cutBreakSegments,
+        fullWalkline = fullWalkline,
+      ))
+    }
+    cachedStairPlans = results
+    cachedStairsDirty = false
+  }
+
+  private fun drawPlanStairs(canvas: Canvas) {
+    if (!topDown) return
+    if (visibleKinds.isNotEmpty() && !visibleKinds.contains("stair")) return
+    if (cachedStairsDirty || cachedStairPlans == null) {
+      rebuildPlanStairsCache()
+    }
+    val stairs = cachedStairPlans ?: return
+    for (stair in stairs) {
+      val selected = stair.elementId != null && (selectedIds.contains(stair.elementId) ||
+        NativeBimCacheBridge.virtualIfcPartSourceId(stair.elementId)?.let { selectedIds.contains(it) } == true)
+      val flights = stair.flights
+      val landings = stair.landings
+      val cutBreakSegments = stair.cutBreakSegments
+      val fullWalkline = stair.fullWalkline
 
       // 1. Draw Landings
       for (landing in landings) {

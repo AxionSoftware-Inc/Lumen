@@ -356,6 +356,42 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
     _viewportController.clearDraft();
   }
 
+  Future<void> _rotateSelectedObject({double angleDegrees = 90.0}) async {
+    final scene = _scene;
+    if (scene == null) return;
+    final selectedIds = _viewportController.selectedElementIds
+        .map(int.tryParse)
+        .whereType<int>()
+        .toSet();
+    if (selectedIds.isEmpty) {
+      final selected = _selectedObject(scene);
+      if (selected?.elementId != null) selectedIds.add(selected!.elementId!);
+    }
+    if (selectedIds.isEmpty) {
+      _updateViewportState(() {
+        _editStatusMessage = 'Aylantirish uchun elementni tanlang.';
+      });
+      return;
+    }
+    final angleRadians = angleDegrees * math.pi / 180.0;
+    if (_engineBackedMode && _engineRepository != null) {
+      for (final id in selectedIds) {
+        final obj = scene.objects.where((o) => o.elementId == id).firstOrNull;
+        final center = obj?.bounds.center ?? RenderScenePoint.zero();
+        final result = await _authoringCommands.rotateElement(
+          elementId: id,
+          angleRadians: angleRadians,
+          centerX: center.x,
+          centerY: center.y,
+        );
+        await _applyEngineSceneResult(
+          result,
+          message: '${obj != null ? prettySceneKind(obj.kind) : 'Element'} 90° aylantirildi.',
+        );
+      }
+    }
+  }
+
   Future<void> _deleteSelectedObject() async {
     final scene = _scene;
     if (scene == null) {
@@ -393,19 +429,27 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       RenderSceneLoadResult? result;
       for (final object in selectedObjects) {
         if (object.elementId == null) continue;
-        result = await repository.deleteElement(elementId: object.elementId!);
+        try {
+          result = await repository.deleteElement(elementId: object.elementId!);
+        } catch (_) {
+          // Native delete may fail for elements not registered in native document
+        }
       }
-      if (result == null) return;
-      await _applyEngineSceneResult(
-        result,
-        message: '${selectedIds.length} object(s) deleted.',
-      );
-      return;
+      if (result?.scene != null) {
+        await _viewportController.selectElements(const <String>{});
+        await _viewportController.highlightElement(null);
+        await _applyEngineSceneResult(
+          result!,
+          message: '${selectedIds.length} object(s) deleted.',
+        );
+        return;
+      }
     }
 
     var nextScene = scene;
     for (final id in selectedIds) {
-      final target = nextScene.objectByStableId(id.toString());
+      final target = nextScene.objectByStableId(id.toString()) ??
+          nextScene.objectById(id);
       if (target != null) {
         nextScene = RenderSceneEditor.deleteObject(
           scene: nextScene,
@@ -413,9 +457,12 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
         );
       }
     }
+    await _viewportController.selectElements(const <String>{});
+    await _viewportController.highlightElement(null);
     await _applySceneChange(
       nextScene,
       message: '${selectedIds.length} object(s) deleted.',
+      authoritative: true,
     );
   }
 
@@ -517,13 +564,19 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
     // A delete can remove the active renderable. Clear its native selection
     // before rebuilding Filament so a frame never tries to tint/highlight an
     // entity that has just been destroyed, which showed up as a tablet flash.
-    if (previousSelectedId != null && nextSelected == null) {
+    final wasElementDeleted = (previousSelectedId != null && nextSelected == null) ||
+        _viewportController.selectedElementIds.isEmpty;
+    if (wasElementDeleted) {
+      await _viewportController.selectElements(const <String>{});
+      await _viewportController.highlightElement(null);
+    } else if (previousSelectedId != null && nextSelected == null) {
       await _viewportController.selectElement(null);
       await _viewportController.highlightElement(null);
     }
 
-    final preserveNative = _viewportController.hasNativeGeometry ||
-        _viewportController.hasRetainedNativeScene;
+    final preserveNative = !wasElementDeleted &&
+        (_viewportController.hasNativeGeometry ||
+            _viewportController.hasRetainedNativeScene);
     // Scene and its visibility policy are one viewport presentation commit.
     await _viewportController.updateRenderScene(
       nextViewportScene,

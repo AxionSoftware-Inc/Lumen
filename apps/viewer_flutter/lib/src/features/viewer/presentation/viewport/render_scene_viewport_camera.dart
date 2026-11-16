@@ -88,47 +88,27 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
   }
 
   void _scheduleNativeCameraSync({bool forceOrbitCamera = false}) {
-    if (_nativeCameraSyncScheduled) {
-      _nativeCameraSyncForceOrbitCamera =
-          _nativeCameraSyncForceOrbitCamera || forceOrbitCamera;
+    if (forceOrbitCamera) {
+      _nativeCameraSyncForceOrbitCamera = true;
+    }
+    if (_nativeCameraSyncSending || _disposed) {
+      _nativeCameraSyncPending = true;
       return;
     }
-    _nativeCameraSyncForceOrbitCamera =
-        _nativeCameraSyncForceOrbitCamera || forceOrbitCamera;
-    _nativeCameraSyncScheduled = true;
-    // Pointer events can arrive several times before Flutter presents the
-    // next frame. Send only the newest camera state once per frame; otherwise
-    // MethodChannel calls queue up and make planar tablet navigation visibly
-    // lag behind the finger.
-    // [FIX: 2D Plan View 2-finger pan & zoom]
-    // In 2D views on Android tablets, Flutter widgets do not repaint on camera
-    // gestures because rendering is handled exclusively by native Filament.
-    // Explicitly scheduling a frame guarantees that addPostFrameCallback executes
-    // and flushes updated camera coordinates (setCamera) to Filament immediately.
-    SchedulerBinding.instance.scheduleFrame();
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _nativeCameraSyncScheduled = false;
-      _nativeCameraSyncPending = true;
-      if (_nativeCameraSyncSending || _disposed) return;
-      _nativeCameraSyncSending = true;
-      unawaited(_flushNativeCameraSync());
-    });
+    _nativeCameraSyncSending = true;
+    unawaited(_flushNativeCameraSync());
   }
 
   Future<void> _flushNativeCameraSync() async {
-    while (_nativeCameraSyncPending && !_disposed) {
+    while (!_disposed) {
       _nativeCameraSyncPending = false;
       final forceOrbitCamera = _nativeCameraSyncForceOrbitCamera;
       _nativeCameraSyncForceOrbitCamera = false;
-      // Read the payload only after the command reaches the FIFO lane. If a
-      // scene rebuild is ahead of it, the camera command then represents the
-      // latest camera rather than another stale pointer sample.
-      await _runNativeBridgeBatch<void>(
-        () => _invokeNow(
-          'setCamera',
-          _nativeCameraPayload(forceOrbitCamera: forceOrbitCamera),
-        ),
+      await _invokeNow(
+        'setCamera',
+        _nativeCameraPayload(forceOrbitCamera: forceOrbitCamera),
       );
+      if (!_nativeCameraSyncPending || _disposed) break;
     }
     _nativeCameraSyncSending = false;
   }

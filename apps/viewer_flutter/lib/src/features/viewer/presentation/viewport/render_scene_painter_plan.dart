@@ -167,6 +167,110 @@ final Expando<List<FamilyPlanSymbolPath>> _familyPlanSymbolCache =
 final Expando<List<RenderScenePoint>> _authoritativeWallFootprintCache =
     Expando<List<RenderScenePoint>>('authoritativeWallFootprintCache');
 
+class _CachedWallPlanTopology {
+  const _CachedWallPlanTopology({
+    required this.seamSegments,
+  });
+
+  final List<(RenderScenePoint, RenderScenePoint)> seamSegments;
+}
+
+final Expando<Map<int?, _CachedWallPlanTopology>> _wallPlanTopologyCache =
+    Expando<Map<int?, _CachedWallPlanTopology>>('wallPlanTopologyCache');
+
+_CachedWallPlanTopology _resolveWallPlanTopology(
+  RenderScene scene,
+  int? levelId,
+  List<_PlanWallFootprint> footprints,
+) {
+  final perLevel = _wallPlanTopologyCache[scene] ??= <int?, _CachedWallPlanTopology>{};
+  final cached = perLevel[levelId];
+  if (cached != null) return cached;
+
+  final seamSegments = <(RenderScenePoint, RenderScenePoint)>[];
+
+  double pointDistToSegment(RenderScenePoint p, RenderScenePoint a, RenderScenePoint b) {
+    final abX = b.x - a.x;
+    final abY = b.y - a.y;
+    final lenSq = abX * abX + abY * abY;
+    if (lenSq < 1e-6) return p.distanceTo(a);
+    final t = math.max(0.0, math.min(1.0, ((p.x - a.x) * abX + (p.y - a.y) * abY) / lenSq));
+    final projX = a.x + t * abX;
+    final projY = a.y + t * abY;
+    final dx = p.x - projX;
+    final dy = p.y - projY;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  for (var i = 0; i < footprints.length; i++) {
+    final geomI = footprints[i].geometry;
+    if (geomI.corners.length < 4) continue;
+
+    var startJoined = false;
+    var endJoined = false;
+
+    for (var j = 0; j < footprints.length; j++) {
+      if (i == j) continue;
+      final geomJ = footprints[j].geometry;
+      final tolerance = (geomJ.thickness * 0.5) + 0.35;
+
+      if (!startJoined && pointDistToSegment(geomI.start, geomJ.start, geomJ.end) <= tolerance) {
+        startJoined = true;
+      }
+      if (!endJoined && pointDistToSegment(geomI.end, geomJ.start, geomJ.end) <= tolerance) {
+        endJoined = true;
+      }
+
+      // Cross-intersection seam lines
+      if (i < j) {
+        final ab = geomI.end - geomI.start;
+        final cd = geomJ.end - geomJ.start;
+        final cross = ab.x * cd.y - ab.y * cd.x;
+        if (cross.abs() > 1e-5) {
+          final qpx = geomJ.start.x - geomI.start.x;
+          final qpy = geomJ.start.y - geomI.start.y;
+          final t = (qpx * cd.y - qpy * cd.x) / cross;
+          final u = (qpx * ab.y - qpy * ab.x) / cross;
+          if (t > 0.05 && t < 0.95 && u > 0.05 && u < 0.95) {
+            final intPt = RenderScenePoint(
+              x: geomI.start.x + t * ab.x,
+              y: geomI.start.y + t * ab.y,
+              z: geomI.start.z,
+            );
+            final abLen = ab.distanceTo(RenderScenePoint.zero());
+            final cdLen = cd.distanceTo(RenderScenePoint.zero());
+            if (abLen > 1e-4 && cdLen > 1e-4) {
+              final nA = RenderScenePoint(
+                x: -ab.y / abLen * geomI.thickness * 0.5,
+                y: ab.x / abLen * geomI.thickness * 0.5,
+                z: 0,
+              );
+              final nB = RenderScenePoint(
+                x: -cd.y / cdLen * geomJ.thickness * 0.5,
+                y: cd.x / cdLen * geomJ.thickness * 0.5,
+                z: 0,
+              );
+              seamSegments.add((intPt + nA - nB, intPt + nA + nB));
+              seamSegments.add((intPt - nA - nB, intPt - nA + nB));
+            }
+          }
+        }
+      }
+    }
+
+    if (startJoined) {
+      seamSegments.add((geomI.corners[3], geomI.corners[0]));
+    }
+    if (endJoined) {
+      seamSegments.add((geomI.corners[1], geomI.corners[2]));
+    }
+  }
+
+  final result = _CachedWallPlanTopology(seamSegments: seamSegments);
+  perLevel[levelId] = result;
+  return result;
+}
+
 final Map<String, TextPainter> _sectionGuideTextPainters = <String, TextPainter>{};
 TextPainter _getSectionGuideTextPainter(String symbol) {
   return _sectionGuideTextPainters.putIfAbsent(symbol, () {
@@ -803,6 +907,8 @@ mixin _FallbackScenePlanPainterMixin {
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
       if (_isFamilyPlanObject(object)) {
+        final runtimeStore = FamilyRuntimeSceneCache.forScene(scene).store;
+        if (!runtimeStore.isEmpty) continue;
         _drawPlanFamilySymbol(canvas, projection, object);
       } else if (object.kindKey == 'proxy') {
         _drawPlanCadProxy(canvas, projection, object);
@@ -932,11 +1038,19 @@ mixin _FallbackScenePlanPainterMixin {
           }
         }
         if (symbol.isClosed) {
+          final customStyle = effectiveStyleRegistry?.getEffectiveStyle(
+            elementId: id,
+            kindKey: object.kindKey,
+          );
+          final fillColor = customStyle?.fillColor?.withValues(
+                alpha: math.min(1.0, (customStyle.opacity * 0.5) + 0.15),
+              ) ??
+              color.withValues(alpha: 0.12);
           canvas.drawPath(
             path,
             Paint()
               ..style = PaintingStyle.fill
-              ..color = color.withValues(alpha: 0.12),
+              ..color = fillColor,
           );
         }
         canvas.drawPath(
@@ -1118,12 +1232,13 @@ mixin _FallbackScenePlanPainterMixin {
         elementId: floor.elementId?.toString(),
         kindKey: floor.kindKey,
       );
-      if (customStyle != null && customStyle.hasPattern) {
-        const ArchitecturalPatternRasterizer().drawPattern(
+      if (customStyle != null &&
+          (customStyle.fillColor != null || customStyle.hasPattern)) {
+        const ArchitecturalPatternRasterizer().drawStyledSurface(
           canvas: canvas,
-          clipPath: footprintPath,
-          bounds: rect,
+          path: footprintPath,
           style: customStyle,
+          explicitBounds: rect,
         );
         continue;
       }
@@ -1154,6 +1269,7 @@ mixin _FallbackScenePlanPainterMixin {
       canvas.clipPath(footprintPath);
       final maxSpan = math.max(rect.width, rect.height);
       final minDynamicSpacing = maxSpan / 36.0;
+      final patternPath = Path();
       if (isWood) {
         final plankSpacing = math.max(14.0, math.max(minDynamicSpacing, rect.height / 8.0));
         final startY = math.max(rect.top, visibleBounds.top - plankSpacing);
@@ -1163,16 +1279,14 @@ mixin _FallbackScenePlanPainterMixin {
         final maxX = math.min(rect.right, visibleBounds.right);
         for (var y = alignedStartY; y <= endY; y += plankSpacing) {
           if (y < rect.top) continue;
-          canvas.drawLine(Offset(minX, y), Offset(maxX, y), paint);
+          patternPath.moveTo(minX, y);
+          patternPath.lineTo(maxX, y);
           final seamOffset = ((y - rect.top) / plankSpacing).floor().isEven
               ? rect.left + rect.width * 0.36
               : rect.left + rect.width * 0.68;
           if (seamOffset >= minX && seamOffset <= maxX) {
-            canvas.drawLine(
-              Offset(seamOffset, y),
-              Offset(seamOffset, y + plankSpacing),
-              paint,
-            );
+            patternPath.moveTo(seamOffset, y);
+            patternPath.lineTo(seamOffset, y + plankSpacing);
           }
         }
       } else if (isAsphalt) {
@@ -1183,11 +1297,8 @@ mixin _FallbackScenePlanPainterMixin {
         final alignedStartX = base + ((minX - base) / spacing).floor() * spacing;
         for (var x = alignedStartX; x <= maxX; x += spacing) {
           if (x < base) continue;
-          canvas.drawLine(
-            Offset(x, rect.bottom),
-            Offset(x + rect.height, rect.top),
-            paint,
-          );
+          patternPath.moveTo(x, rect.bottom);
+          patternPath.lineTo(x + rect.height, rect.top);
         }
       } else if (isGrass) {
         final spacing = math.max(14.0, math.max(minDynamicSpacing, rect.shortestSide / 7.0));
@@ -1197,11 +1308,8 @@ mixin _FallbackScenePlanPainterMixin {
         final alignedStartX = base + ((minX - base) / spacing).floor() * spacing;
         for (var x = alignedStartX; x <= maxX; x += spacing) {
           if (x < base) continue;
-          canvas.drawLine(
-            Offset(x, rect.bottom),
-            Offset(x + rect.height * 0.28, rect.top),
-            paint,
-          );
+          patternPath.moveTo(x, rect.bottom);
+          patternPath.lineTo(x + rect.height * 0.28, rect.top);
         }
       } else if (isPaving) {
         final spacing = math.max(16.0, math.max(minDynamicSpacing, rect.shortestSide / 5.0));
@@ -1212,7 +1320,8 @@ mixin _FallbackScenePlanPainterMixin {
         final maxY = math.min(rect.bottom, visibleBounds.bottom);
         for (var x = alignedStartX; x <= endX; x += spacing) {
           if (x < rect.left) continue;
-          canvas.drawLine(Offset(x, minY), Offset(x, maxY), paint);
+          patternPath.moveTo(x, minY);
+          patternPath.lineTo(x, maxY);
         }
         final startY = math.max(rect.top, visibleBounds.top - spacing);
         final endY = math.min(rect.bottom, visibleBounds.bottom + spacing);
@@ -1221,7 +1330,8 @@ mixin _FallbackScenePlanPainterMixin {
         final maxX = math.min(rect.right, visibleBounds.right);
         for (var y = alignedStartY; y <= endY; y += spacing) {
           if (y < rect.top) continue;
-          canvas.drawLine(Offset(minX, y), Offset(maxX, y), paint);
+          patternPath.moveTo(minX, y);
+          patternPath.lineTo(maxX, y);
         }
       } else {
         final spacing = math.max(18.0, math.max(minDynamicSpacing, rect.shortestSide / 6.0));
@@ -1232,7 +1342,8 @@ mixin _FallbackScenePlanPainterMixin {
         final maxY = math.min(rect.bottom, visibleBounds.bottom);
         for (var x = alignedStartX; x <= endX; x += spacing) {
           if (x < rect.left) continue;
-          canvas.drawLine(Offset(x, minY), Offset(x, maxY), paint);
+          patternPath.moveTo(x, minY);
+          patternPath.lineTo(x, maxY);
         }
         final startY = math.max(rect.top, visibleBounds.top - spacing);
         final endY = math.min(rect.bottom, visibleBounds.bottom + spacing);
@@ -1241,9 +1352,11 @@ mixin _FallbackScenePlanPainterMixin {
         final maxX = math.min(rect.right, visibleBounds.right);
         for (var y = alignedStartY; y <= endY; y += spacing) {
           if (y < rect.top) continue;
-          canvas.drawLine(Offset(minX, y), Offset(maxX, y), paint);
+          patternPath.moveTo(minX, y);
+          patternPath.lineTo(maxX, y);
         }
       }
+      canvas.drawPath(patternPath, paint);
       canvas.restore();
     }
   }
@@ -1259,7 +1372,9 @@ mixin _FallbackScenePlanPainterMixin {
 
     final visibleBounds = Offset.zero & projection.canvasSize;
     for (final object in objects) {
-      if (object.kindKey == 'floor' || object.kindKey == 'slab') {
+      if (object.kindKey == 'floor' ||
+          object.kindKey == 'slab' ||
+          object.kindKey == 'wall') {
         continue;
       }
       final elementId = object.elementId?.toString();
@@ -1267,18 +1382,20 @@ mixin _FallbackScenePlanPainterMixin {
         elementId: elementId,
         kindKey: object.kindKey,
       );
-      if (style == null || !style.hasPattern) continue;
+      if (style == null || (!style.hasPattern && style.fillColor == null)) {
+        continue;
+      }
 
       final footprintPath = _projectedSurfacePath(object, projection);
       final rect = footprintPath.getBounds();
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
       if (!rect.overlaps(visibleBounds)) continue;
 
-      const ArchitecturalPatternRasterizer().drawPattern(
+      const ArchitecturalPatternRasterizer().drawStyledSurface(
         canvas: canvas,
-        clipPath: footprintPath,
-        bounds: rect,
+        path: footprintPath,
         style: style,
+        explicitBounds: rect,
       );
     }
   }
@@ -1603,6 +1720,7 @@ mixin _FallbackScenePlanPainterMixin {
           geometry: geom,
           selected: selected,
           highlighted: highlighted,
+          elementId: id,
         ),
       );
     }
@@ -1625,6 +1743,21 @@ mixin _FallbackScenePlanPainterMixin {
         ..style = PaintingStyle.fill
         ..color = wallColor.withValues(alpha: wallFillAlpha),
     );
+
+    // Render individual wall custom styles (material color and hatch patterns)
+    for (final footprint in footprints) {
+      final style = effectiveStyleRegistry?.getEffectiveStyle(
+        elementId: footprint.elementId,
+        kindKey: 'wall',
+      );
+      if (style != null && (style.fillColor != null || style.hasPattern)) {
+        const ArchitecturalPatternRasterizer().drawStyledSurface(
+          canvas: canvas,
+          path: footprint.path,
+          style: style,
+        );
+      }
+    }
 
     // Keep assembly geometry semantic and lightweight. Layer strips from
     // touching walls are unioned before paint, so their hatches continue
@@ -1701,6 +1834,7 @@ mixin _FallbackScenePlanPainterMixin {
       ..color = wallColor.withValues(
         alpha: displayStyle == RenderSceneDisplayStyle.solid ? 0.82 : 0.58,
       );
+    final sidesPath = Path();
     for (final footprint in footprints) {
       final geom = footprint.geometry;
       if (geom.curved || geom.sideLines.isEmpty) continue;
@@ -1708,12 +1842,15 @@ mixin _FallbackScenePlanPainterMixin {
         final start = projection.project(line.$1).screen;
         final end = projection.project(line.$2).screen;
         if ((end - start).distance > 0.5) {
-          canvas.drawLine(start, end, wallSidePaint);
+          sidesPath.moveTo(start.dx, start.dy);
+          sidesPath.lineTo(end.dx, end.dy);
         }
       }
     }
+    canvas.drawPath(sidesPath, wallSidePaint);
 
     // Draw join interface / seam lines at L-joins, T-joins, and cross-intersections
+    // using the cached topology solver to eliminate per-frame O(N^2) geometric search.
     final joinSeamPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = displayStyle == RenderSceneDisplayStyle.solid ? 1.0 : 0.85
@@ -1722,87 +1859,17 @@ mixin _FallbackScenePlanPainterMixin {
         alpha: displayStyle == RenderSceneDisplayStyle.solid ? 0.70 : 0.45,
       );
 
-    double pointDistToSegment(RenderScenePoint p, RenderScenePoint a, RenderScenePoint b) {
-      final abX = b.x - a.x;
-      final abY = b.y - a.y;
-      final lenSq = abX * abX + abY * abY;
-      if (lenSq < 1e-6) return p.distanceTo(a);
-      final t = math.max(0.0, math.min(1.0, ((p.x - a.x) * abX + (p.y - a.y) * abY) / lenSq));
-      final projX = a.x + t * abX;
-      final projY = a.y + t * abY;
-      final dx = p.x - projX;
-      final dy = p.y - projY;
-      return math.sqrt(dx * dx + dy * dy);
-    }
-
-    for (var i = 0; i < footprints.length; i++) {
-      final geomI = footprints[i].geometry;
-      if (geomI.corners.length < 4) continue;
-
-      var startJoined = false;
-      var endJoined = false;
-
-      for (var j = 0; j < footprints.length; j++) {
-        if (i == j) continue;
-        final geomJ = footprints[j].geometry;
-        final tolerance = (geomJ.thickness * 0.5) + 0.35;
-
-        if (!startJoined && pointDistToSegment(geomI.start, geomJ.start, geomJ.end) <= tolerance) {
-          startJoined = true;
-        }
-        if (!endJoined && pointDistToSegment(geomI.end, geomJ.start, geomJ.end) <= tolerance) {
-          endJoined = true;
-        }
-
-        // Cross-intersection seam lines
-        if (i < j) {
-          final ab = geomI.end - geomI.start;
-          final cd = geomJ.end - geomJ.start;
-          final cross = ab.x * cd.y - ab.y * cd.x;
-          if (cross.abs() > 1e-5) {
-            final qpx = geomJ.start.x - geomI.start.x;
-            final qpy = geomJ.start.y - geomI.start.y;
-            final t = (qpx * cd.y - qpy * cd.x) / cross;
-            final u = (qpx * ab.y - qpy * ab.x) / cross;
-            if (t > 0.05 && t < 0.95 && u > 0.05 && u < 0.95) {
-              // The two walls cross each other: draw crossing boundary seam lines
-              final intPt = RenderScenePoint(
-                x: geomI.start.x + t * ab.x,
-                y: geomI.start.y + t * ab.y,
-                z: geomI.start.z,
-              );
-              final abLen = ab.distanceTo(RenderScenePoint.zero());
-              final cdLen = cd.distanceTo(RenderScenePoint.zero());
-              if (abLen > 1e-4 && cdLen > 1e-4) {
-                final nA = RenderScenePoint(x: -ab.y / abLen * geomI.thickness * 0.5, y: ab.x / abLen * geomI.thickness * 0.5, z: 0);
-                final nB = RenderScenePoint(x: -cd.y / cdLen * geomJ.thickness * 0.5, y: cd.x / cdLen * geomJ.thickness * 0.5, z: 0);
-                final s1 = projection.project(intPt + nA - nB).screen;
-                final e1 = projection.project(intPt + nA + nB).screen;
-                final s2 = projection.project(intPt - nA - nB).screen;
-                final e2 = projection.project(intPt - nA + nB).screen;
-                if ((e1 - s1).distance > 0.5) canvas.drawLine(s1, e1, joinSeamPaint);
-                if ((e2 - s2).distance > 0.5) canvas.drawLine(s2, e2, joinSeamPaint);
-              }
-            }
-          }
-        }
-      }
-
-      if (startJoined) {
-        final p1 = projection.project(geomI.corners[3]).screen;
-        final p2 = projection.project(geomI.corners[0]).screen;
-        if ((p2 - p1).distance > 0.5) {
-          canvas.drawLine(p1, p2, joinSeamPaint);
-        }
-      }
-      if (endJoined) {
-        final p1 = projection.project(geomI.corners[1]).screen;
-        final p2 = projection.project(geomI.corners[2]).screen;
-        if ((p2 - p1).distance > 0.5) {
-          canvas.drawLine(p1, p2, joinSeamPaint);
-        }
+    final topology = _resolveWallPlanTopology(scene, selectedLevelId, footprints);
+    final seamPath = Path();
+    for (final seg in topology.seamSegments) {
+      final s = projection.project(seg.$1).screen;
+      final e = projection.project(seg.$2).screen;
+      if ((e - s).distance > 0.5) {
+        seamPath.moveTo(s.dx, s.dy);
+        seamPath.lineTo(e.dx, e.dy);
       }
     }
+    canvas.drawPath(seamPath, joinSeamPaint);
 
     // The network gets exactly one architectural cut outline. Selection is a
     // separate transient overlay and never reintroduces per-wall normal
@@ -2029,12 +2096,6 @@ mixin _FallbackScenePlanPainterMixin {
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.05
-      ..strokeCap = StrokeCap.square
-      ..strokeJoin = StrokeJoin.miter
-      ..color = const Color(0xFF111827);
-    final windowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.35
       ..strokeCap = StrokeCap.square
       ..strokeJoin = StrokeJoin.miter
       ..color = const Color(0xFF111827);
@@ -2637,32 +2698,34 @@ mixin _FallbackScenePlanPainterMixin {
     canvas.clipPath(clipPath);
     final span = math.max(bounds.width, bounds.height);
     final spacing = math.max(14.0, span / 50.0);
+    final hatchPath = Path();
     switch (patternIndex % 4) {
       case 0:
         for (var x = bounds.left - bounds.height;
             x <= bounds.right + bounds.height;
             x += spacing) {
-          canvas.drawLine(Offset(x, bounds.bottom),
-              Offset(x + bounds.height, bounds.top), paint);
+          hatchPath.moveTo(x, bounds.bottom);
+          hatchPath.lineTo(x + bounds.height, bounds.top);
         }
       case 1:
         for (var x = bounds.left - bounds.height;
             x <= bounds.right + bounds.height;
             x += spacing) {
-          canvas.drawLine(Offset(x, bounds.top),
-              Offset(x + bounds.height, bounds.bottom), paint);
+          hatchPath.moveTo(x, bounds.top);
+          hatchPath.lineTo(x + bounds.height, bounds.bottom);
         }
       case 2:
         for (var y = bounds.top; y <= bounds.bottom; y += spacing) {
-          canvas.drawLine(
-              Offset(bounds.left, y), Offset(bounds.right, y), paint);
+          hatchPath.moveTo(bounds.left, y);
+          hatchPath.lineTo(bounds.right, y);
         }
       case 3:
         for (var x = bounds.left; x <= bounds.right; x += spacing) {
-          canvas.drawLine(
-              Offset(x, bounds.top), Offset(x, bounds.bottom), paint);
+          hatchPath.moveTo(x, bounds.top);
+          hatchPath.lineTo(x, bounds.bottom);
         }
     }
+    canvas.drawPath(hatchPath, paint);
     canvas.restore();
   }
 

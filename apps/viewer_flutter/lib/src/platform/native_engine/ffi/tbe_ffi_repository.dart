@@ -641,6 +641,22 @@ class ViewerRepository
       );
 
   @override
+  Future<RenderSceneLoadResult> rotateElement({
+    required int elementId,
+    required double angleRadians,
+    required double centerX,
+    required double centerY,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.rotateElement(
+          elementId: elementId,
+          angleRadians: angleRadians,
+          centerX: centerX,
+          centerY: centerY,
+        ),
+      );
+
+  @override
   Future<RenderSceneLoadResult> updateLevel({
     required int levelId,
     String? name,

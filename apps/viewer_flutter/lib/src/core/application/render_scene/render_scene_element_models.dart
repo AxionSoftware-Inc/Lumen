@@ -30,6 +30,45 @@ class RenderSceneObject {
 
   String get kindKey => normalizeSceneKind(kind);
   String? get elementIdRaw => elementId?.toString();
+  bool get isFamilyInstance =>
+      kindKey == 'column' ||
+      kindKey == 'proxy' ||
+      kindKey == 'furniture' ||
+      kindKey == 'fixture' ||
+      kindKey == 'casework' ||
+      kindKey == 'equipment' ||
+      kindKey == 'generic' ||
+      metadata.containsKey('family_asset_id') ||
+      metadata.containsKey('property.family_asset_id') ||
+      metadata.containsKey('family_plan_svg');
+
+  RenderSceneObject copyWith({
+    int? elementId,
+    String? kind,
+    int? levelId,
+    bool? selectable,
+    bool? visibleByDefault,
+    int? revision,
+    RenderSceneBounds? bounds,
+    RenderSceneMesh? mesh,
+    String? materialCategory,
+    Map<String, Object?>? metadata,
+    List<RenderSceneFeatureEdge>? featureEdges,
+  }) {
+    return RenderSceneObject(
+      elementId: elementId ?? this.elementId,
+      kind: kind ?? this.kind,
+      levelId: levelId ?? this.levelId,
+      selectable: selectable ?? this.selectable,
+      visibleByDefault: visibleByDefault ?? this.visibleByDefault,
+      revision: revision ?? this.revision,
+      bounds: bounds ?? this.bounds,
+      mesh: mesh ?? this.mesh,
+      materialCategory: materialCategory ?? this.materialCategory,
+      metadata: metadata ?? this.metadata,
+      featureEdges: featureEdges ?? this.featureEdges,
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
         if (elementId != null) 'element_id': elementId,

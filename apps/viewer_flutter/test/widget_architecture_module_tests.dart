@@ -477,6 +477,20 @@ final class _RecordingCameraTarget implements ViewportCameraTarget {
   }
 
   @override
+  void panAndZoomPlanBy({
+    required Offset focalDelta,
+    required double scaleDelta,
+    required Offset focalPoint,
+    required Size viewportSize,
+  }) {
+    planPan = focalDelta;
+    panCount += 1;
+    planZoom = scaleDelta;
+    planZoomFocalPoint = focalPoint;
+    planZoomViewport = viewportSize;
+  }
+
+  @override
   void orbitBy(Offset delta, Size viewportSize) {}
 
   @override
@@ -484,4 +498,7 @@ final class _RecordingCameraTarget implements ViewportCameraTarget {
 
   @override
   void zoomOrbit(double scaleDelta) {}
+
+  @override
+  void navigationGestureEnded() {}
 }

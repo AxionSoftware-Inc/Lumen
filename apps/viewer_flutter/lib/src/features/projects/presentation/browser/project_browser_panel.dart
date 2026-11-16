@@ -77,15 +77,10 @@ class ProjectBrowserPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              Expanded(
-                child: Text(
-                  'Project Browser',
-                  style: theme.textTheme.titleMedium,
-                ),
-              ),
               IconButton(
                 tooltip: 'Collapse project browser',
                 onPressed: onClose,

@@ -10,6 +10,7 @@ class _ObjectInspectorContext {
     required this.familyCommands,
     required this.familyAssets,
     required this.onApplied,
+    this.styleRegistry,
   });
   final RenderSceneObject object;
   final RenderScene scene;
@@ -19,6 +20,7 @@ class _ObjectInspectorContext {
   final FamilyCommandService? familyCommands;
   final FamilyAssetRepository familyAssets;
   final ApplyInspectorResult onApplied;
+  final ObjectStyleRegistry? styleRegistry;
 }
 
 typedef _ObjectInspectorBuilder = Widget Function(_ObjectInspectorContext);
@@ -33,6 +35,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
     required this.familyCommands,
     required this.familyAssets,
     required this.onApplied,
+    this.styleRegistry,
   });
 
   final RenderSceneObject object;
@@ -43,6 +46,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
   final FamilyCommandService? familyCommands;
   final FamilyAssetRepository familyAssets;
   final ApplyInspectorResult onApplied;
+  final ObjectStyleRegistry? styleRegistry;
 
   static final BimElementInspectorAdapterRegistry _standaloneAdapters =
       BimElementInspectorAdapterRegistry(
@@ -57,14 +61,21 @@ class _ObjectInspectorRouter extends StatelessWidget {
   // BimElementInspectorAdapter lands.
   static final Map<String, _ObjectInspectorBuilder> _legacyAdapters =
       <String, _ObjectInspectorBuilder>{
-    BimElementInspectorKeys.wall: (context) => _WallPropertiesSection(
-          object: context.object,
-          scene: context.scene,
-          levels: context.levels,
-          units: context.units,
-          commands: context.commands,
-          onApplied: context.onApplied,
-        ),
+    BimElementInspectorKeys.wall: (context) {
+      // Architectural guarantee: Wall properties section only inspects true walls.
+      if (context.object.kindKey != 'wall') {
+        return _buildFamilyInspector(context);
+      }
+      return _WallPropertiesSection(
+        object: context.object,
+        scene: context.scene,
+        levels: context.levels,
+        units: context.units,
+        commands: context.commands,
+        styleRegistry: context.styleRegistry,
+        onApplied: context.onApplied,
+      );
+    },
     BimElementInspectorKeys.opening: (context) => _OpeningPropertiesSection(
           object: context.object,
           scene: context.scene,
@@ -97,6 +108,31 @@ class _ObjectInspectorRouter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Architectural Guard: Furniture, fixtures, proxies, and family instances
+    // MUST strictly route to the dedicated Family Inspector and can never route
+    // to wall, floor, or generic sections.
+    final bool isFurnitureOrFamily = object.kindKey == 'proxy' ||
+        object.kindKey == 'furniture' ||
+        object.materialCategory.toLowerCase() == 'furniture' ||
+        object.metadata.containsKey('family_asset_id') ||
+        object.metadata.containsKey('property.family_asset_id');
+
+    if (isFurnitureOrFamily) {
+      return _buildFamilyInspector(
+        _ObjectInspectorContext(
+          object: object,
+          scene: scene,
+          levels: levels,
+          units: units,
+          commands: commands,
+          familyCommands: familyCommands,
+          familyAssets: familyAssets,
+          styleRegistry: styleRegistry,
+          onApplied: onApplied,
+        ),
+      );
+    }
+
     final key = BimElementInspectorRegistry.standard.keyForKind(object.kindKey);
     final standalone = _standaloneAdapters.forKey(key);
     if (standalone != null) {
@@ -123,6 +159,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           commands: commands,
           familyCommands: familyCommands,
           familyAssets: familyAssets,
+          styleRegistry: styleRegistry,
           onApplied: onApplied,
         ),
       );

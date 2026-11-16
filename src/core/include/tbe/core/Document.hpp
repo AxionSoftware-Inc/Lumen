@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tbe/core/Element.hpp"
+#include "tbe/core/Plan2dBinary.hpp"
 
 #include <filesystem>
 #include <set>
@@ -239,6 +240,8 @@ public:
     /// Translates a movable, non-hosted instance in the project plane. Hosted
     /// openings use move_hosted_opening because their position is wall-local.
     void move_element(ElementId element_id, Point2 delta);
+    /// Rotates a movable, non-hosted instance in the project plane around center.
+    void rotate_element(ElementId element_id, double angle_radians, Point2 center);
     /// Replaces the native geometry envelope of a reusable family instance
     /// without changing its stable element id or family reference.
     void update_family_instance(
@@ -349,6 +352,7 @@ public:
     [[nodiscard]] std::vector<FloorFinishScheduleRow> generate_floor_finish_schedule() const;
     [[nodiscard]] std::vector<CeilingScheduleRow> generate_ceiling_schedule() const;
     [[nodiscard]] std::vector<MaterialTakeoffRow> generate_material_takeoff() const;
+    [[nodiscard]] Plan2dSceneView export_plan_2d(std::int64_t level_id = 0) const;
     void export_floorplan_svg(const std::filesystem::path& path) const;
     void export_mesh_obj(const std::filesystem::path& path) const;
     void export_debug_report_json(const std::filesystem::path& path) const;

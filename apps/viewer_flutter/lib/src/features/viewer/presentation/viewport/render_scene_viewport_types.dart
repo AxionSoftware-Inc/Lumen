@@ -140,11 +140,20 @@ abstract interface class ViewportCameraTarget {
     Size? viewportSize,
   });
 
+  void panAndZoomPlanBy({
+    required Offset focalDelta,
+    required double scaleDelta,
+    required Offset focalPoint,
+    required Size viewportSize,
+  });
+
   void orbitBy(Offset delta, Size viewportSize);
 
   void panOrbitBy(Offset delta, Size viewportSize);
 
   void zoomOrbit(double scaleDelta);
+
+  void navigationGestureEnded();
 }
 
 @immutable
@@ -333,6 +342,7 @@ class RenderSceneCameraState {
     required this.yawRadians,
     required this.pitchRadians,
     required this.zoomScale,
+    this.fovDegrees = 45.0,
   });
 
   final RenderScenePoint center;
@@ -340,6 +350,7 @@ class RenderSceneCameraState {
   final double yawRadians;
   final double pitchRadians;
   final double zoomScale;
+  final double fovDegrees;
 
   @override
   bool operator ==(Object other) {
@@ -349,7 +360,8 @@ class RenderSceneCameraState {
         other.distance == distance &&
         other.yawRadians == yawRadians &&
         other.pitchRadians == pitchRadians &&
-        other.zoomScale == zoomScale;
+        other.zoomScale == zoomScale &&
+        other.fovDegrees == fovDegrees;
   }
 
   @override
@@ -359,6 +371,7 @@ class RenderSceneCameraState {
         yawRadians,
         pitchRadians,
         zoomScale,
+        fovDegrees,
       );
 }
 

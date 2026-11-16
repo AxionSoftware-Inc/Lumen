@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../object_pattern_style/object_pattern_style.dart';
 import '../object_pattern_style/pattern_type.dart';
 
 /// Engineering discipline domain for the material.
@@ -149,6 +150,17 @@ class BimMaterialDefinition {
       elasticModulusGpa: elasticModulusGpa ?? this.elasticModulusGpa,
       mepSystemType: mepSystemType ?? this.mepSystemType,
       nominalDiameterMm: nominalDiameterMm ?? this.nominalDiameterMm,
+    );
+  }
+
+  ObjectPatternStyle toPatternStyle() {
+    return ObjectPatternStyle(
+      fillColor: color,
+      patternType: patternType,
+      patternColor: patternColor,
+      scale: patternScale,
+      opacity: opacity,
+      angleDegrees: patternAngle,
     );
   }
 

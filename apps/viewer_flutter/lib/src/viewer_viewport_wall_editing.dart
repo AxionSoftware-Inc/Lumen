@@ -219,13 +219,20 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         snapToGrid: false,
         snapIndex: wallSnapIndex,
       );
-      final delta = WallAuthoringGeometry.projectToWallNormal(
+      final rawDelta = WallAuthoringGeometry.projectToWallNormal(
             snappedPoint,
             anchor: anchor,
             start: originalStart,
             end: originalEnd,
           ) -
           anchor;
+      final delta = WallAuthoringGeometry.clampWallTranslationDelta(
+        scene: scene,
+        wall: wall,
+        originalStart: originalStart,
+        originalEnd: originalEnd,
+        delta: rawDelta,
+      );
       nextStart = RenderScenePoint(
         x: originalStart.x + delta.x,
         y: originalStart.y + delta.y,

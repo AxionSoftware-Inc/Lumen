@@ -6,6 +6,14 @@ target_link_libraries(tbe_core_tests PRIVATE tbe_core)
 
 add_test(NAME tbe_core_tests COMMAND tbe_core_tests)
 
+add_executable(tbe_plan_2d_binary_tests
+    plan_2d_binary_tests.cpp
+)
+
+target_link_libraries(tbe_plan_2d_binary_tests PRIVATE tbe_core)
+
+add_test(NAME tbe_plan_2d_binary_tests COMMAND tbe_plan_2d_binary_tests)
+
 add_executable(tbe_api_tests
     api_tests.cpp
 )

@@ -203,9 +203,11 @@ class _DocumentationWorkspacePageState
                             border: OutlineInputBorder(),
                           ),
                           items: const <DropdownMenuItem<int>>[
+                            DropdownMenuItem(value: 20, child: Text('1:20 (Detail)')),
                             DropdownMenuItem(value: 50, child: Text('1:50')),
                             DropdownMenuItem(value: 100, child: Text('1:100')),
                             DropdownMenuItem(value: 200, child: Text('1:200')),
+                            DropdownMenuItem(value: 500, child: Text('1:500 (Master plan)')),
                           ],
                           onChanged: (value) {
                             if (value != null) setState(() => _scale = value);

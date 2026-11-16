@@ -32,12 +32,23 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             _DeleteSelectionWorkspaceIntent(),
         SingleActivator(LogicalKeyboardKey.backspace):
             _DeleteSelectionWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.space):
+            _RotateSelectionWorkspaceIntent(),
+        SingleActivator(LogicalKeyboardKey.keyR):
+            _RotateSelectionWorkspaceIntent(),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
           DismissIntent: CallbackAction<DismissIntent>(
             onInvoke: (DismissIntent intent) {
               _handleEscapePressed();
+              return null;
+            },
+          ),
+          _RotateSelectionWorkspaceIntent:
+              CallbackAction<_RotateSelectionWorkspaceIntent>(
+            onInvoke: (_RotateSelectionWorkspaceIntent intent) {
+              unawaited(_rotateSelectedObject());
               return null;
             },
           ),
@@ -71,28 +82,56 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             appBar: _buildAppBar(context, fullScene, scene),
             body: Column(
               children: <Widget>[
-                if (_openedViewTabs.isNotEmpty)
-                  OpenedViewTabBar(
-                    tabs: List<OpenedViewTab>.unmodifiable(_openedViewTabs),
-                    activeTabId: _activeViewTabId,
-                    enabled: !_workspaceBusy,
-                    onSelect: (tabId) => unawaited(
-                      _selectOpenedViewTab(tabId),
-                    ),
-                    onClose: (tabId) => unawaited(
-                      _closeOpenedViewTab(tabId),
-                    ),
-                  ),
                 Expanded(
                   child: Row(
                     children: <Widget>[
-                      if (_authoringToolDockSide == AuthoringToolDockSide.left)
-                        _buildAuthoringToolPalette(scene),
                       Expanded(
-                        child: _buildViewportPanel(context),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            _buildViewportPanel(context),
+                            if (_openedViewTabs.isNotEmpty)
+                              Positioned(
+                                top: 8,
+                                left: _authoringToolDockSide ==
+                                        AuthoringToolDockSide.left
+                                    ? 74
+                                    : 10,
+                                right: _authoringToolDockSide ==
+                                        AuthoringToolDockSide.right
+                                    ? 74
+                                    : 10,
+                                child: OpenedViewTabBar(
+                                  tabs: List<OpenedViewTab>.unmodifiable(
+                                    _openedViewTabs,
+                                  ),
+                                  activeTabId: _activeViewTabId,
+                                  enabled: !_workspaceBusy,
+                                  onSelect: (tabId) => unawaited(
+                                    _selectOpenedViewTab(tabId),
+                                  ),
+                                  onClose: (tabId) => unawaited(
+                                    _closeOpenedViewTab(tabId),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              left: _authoringToolDockSide ==
+                                      AuthoringToolDockSide.left
+                                  ? 0
+                                  : null,
+                              right: _authoringToolDockSide ==
+                                      AuthoringToolDockSide.right
+                                  ? 0
+                                  : null,
+                              top: 0,
+                              bottom: 0,
+                              width: 74,
+                              child: _buildAuthoringToolPalette(scene),
+                            ),
+                          ],
+                        ),
                       ),
-                      if (_authoringToolDockSide == AuthoringToolDockSide.right)
-                        _buildAuthoringToolPalette(scene),
                       if (_showSidePanel)
                         _buildWorkspaceSidePanel(
                           context: context,
@@ -139,7 +178,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       busy: _workspaceBusy,
       engineBacked: _engineBackedMode,
       hasScene: fullScene != null,
-      hasSelection: _viewportController.selectedElementId != null,
+      hasSelection: _viewportController.selectedElementIds.isNotEmpty ||
+          _viewportController.selectedElementId != null,
       browserVisible: _showSidePanel &&
           _sidePanelTab == WorkspaceSidePanelTab.projectBrowser,
       inspectorVisible:
@@ -153,6 +193,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       canRedo: _canRedo,
       onUndo: () => unawaited(_undoProject()),
       onRedo: () => unawaited(_redoProject()),
+      onRotate: () => unawaited(_rotateSelectedObject()),
+      onDeleteSelection: () => unawaited(_deleteSelectedObject()),
       onDocumentation: _openDocumentationWorkspace,
       onToggleRender: _toggleRenderMode,
       isRenderActive: _styleController.isEnabled,
@@ -162,13 +204,66 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onLoadFamily: _loadFamilyIntoProject,
       onExportIfc: _exportIfc,
       onProjectUnits: _showProjectUnitsDialog,
+      onOpenMaterials: _openMaterialManager,
       onCreateSection: _showSectionDialog,
       onReload: _reloadCurrentScene,
       onClearSelection: _clearSelection,
       onToggleBrowser: _toggleProjectBrowserPanel,
       onToggleInspector: _toggleInspectorPanel,
+      onSettings: _openSettingsDialog,
       onReturnToStart:
           widget.onReturnToStart == null ? null : _requestReturnToStart,
+    );
+  }
+
+  Future<void> _openSettingsDialog() async {
+    final currentSettings = await ViewerAppSettingsStore.load();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => ViewerSettingsDialog(
+        appTheme: widget.appTheme,
+        viewportTheme: widget.viewportTheme.name == 'amoledBlack'
+            ? AppViewportTheme.amoledBlack
+            : (widget.viewportTheme.name == 'standardDark'
+                ? AppViewportTheme.standardDark
+                : AppViewportTheme.light),
+        largeTouchTargets: widget.largeTouchTargets,
+        highContrast: widget.highContrast,
+        textScale: widget.textScale,
+        settings: currentSettings,
+        onAppThemeChanged: (theme) => widget.onAppThemeChanged?.call(theme),
+        onViewportThemeChanged: (theme) {
+          widget.onViewportThemeChanged?.call(theme);
+          _viewportController.setViewportTheme(theme.renderSceneTheme);
+        },
+        onLargeTouchTargetsChanged: (val) =>
+            widget.onLargeTouchTargetsChanged?.call(val),
+        onHighContrastChanged: (val) => widget.onHighContrastChanged?.call(val),
+        onTextScaleChanged: (val) => widget.onTextScaleChanged?.call(val),
+        onSettingsChanged: (updated) async {
+          widget.onSettingsChanged?.call(updated);
+          if (updated.lengthUnit != _projectUnitSettings.length ||
+              updated.angleUnit != _projectUnitSettings.angle) {
+            final isImperial = updated.lengthUnit == 'foot' || updated.lengthUnit == 'inch';
+            await _projectPersistence.setUnitSettings(
+              system: isImperial ? 'imperial' : 'metric',
+              length: updated.lengthUnit,
+              angle: updated.angleUnit,
+            );
+            _updateViewportState(() {
+              _projectUnitSettings = ProjectUnitSettings(
+                system: isImperial ? 'imperial' : 'metric',
+                length: updated.lengthUnit,
+                angle: updated.angleUnit,
+              );
+            });
+          }
+          _updateViewportState(() {
+            _statusMessage = 'Sozlamalar saqlandi.';
+          });
+        },
+      ),
     );
   }
 
@@ -414,6 +509,16 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                       scene == null || _workspaceBusy ? null : _fitCamera,
                   icon: const Icon(Icons.fit_screen, size: 18),
                   label: const Text('Fit'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: scene == null ||
+                          _workspaceBusy ||
+                          _viewportController.selectedElementIds.isEmpty
+                      ? null
+                      : () => _rotateSelectedObject(),
+                  icon: const Icon(Icons.rotate_90_degrees_cw_outlined, size: 18),
+                  label: const Text('Rotate 90°'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(
@@ -1198,20 +1303,10 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                         if (inspectorTarget.kind == InspectorTargetKind.object &&
                             inspectorTarget.object != null &&
                             inspectorTarget.object!.elementId != null) ...[
-                          ObjectPatternInspectorCard(
-                            key: ValueKey<String>(
-                              'pattern-style-${inspectorTarget.object!.elementId}',
-                            ),
-                            elementId:
-                                inspectorTarget.object!.elementId.toString(),
-                            kindKey: inspectorTarget.object!.kindKey,
-                            registry: _objectStyleRegistry,
-                            elementLabel:
-                                '${inspectorTarget.object!.kind.toUpperCase()} #${inspectorTarget.object!.elementId}',
-                          ),
                           PropertyEditor(
                             scene: scene,
                             target: inspectorTarget,
+                            styleRegistry: _objectStyleRegistry,
                             commands: _authoringCommands,
                             familyCommands: _familyCommands,
                             familyAssets: _dependencies.familyAssets,
@@ -1233,6 +1328,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                           PropertyEditor(
                             scene: scene,
                             target: inspectorTarget,
+                            styleRegistry: _objectStyleRegistry,
                             commands: _authoringCommands,
                             familyCommands: _familyCommands,
                             familyAssets: _dependencies.familyAssets,
@@ -1254,6 +1350,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                           PropertyEditor(
                             scene: scene,
                             target: inspectorTarget,
+                            styleRegistry: _objectStyleRegistry,
                             commands: _authoringCommands,
                             familyCommands: _familyCommands,
                             familyAssets: _dependencies.familyAssets,
@@ -1330,4 +1427,8 @@ class _RedoWorkspaceIntent extends Intent {
 
 class _DeleteSelectionWorkspaceIntent extends Intent {
   const _DeleteSelectionWorkspaceIntent();
+}
+
+class _RotateSelectionWorkspaceIntent extends Intent {
+  const _RotateSelectionWorkspaceIntent();
 }

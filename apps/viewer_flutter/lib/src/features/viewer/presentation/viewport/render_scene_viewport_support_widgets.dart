@@ -153,7 +153,7 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
     _dragged = true;
     // Match the native viewport's yaw convention: dragging right turns the
     // ViewCube and scene naturally in the drag direction.
-    _dragYaw = (_dragYaw ?? _camera.yawRadians) - details.delta.dx * 0.018;
+    _dragYaw = (_dragYaw ?? _camera.yawRadians) + details.delta.dx * 0.018;
     // Match the native viewport's orbit convention: dragging down raises the
     // camera pitch and dragging up lowers it. The old minus sign made the
     // ViewCube feel vertically inverted even though horizontal orbit matched.
@@ -217,7 +217,7 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
           ),
         _ViewCubeFace.right => const ViewportViewCubeView(
             label: 'Right',
-            yawRadians: math.pi / 2.0,
+            yawRadians: -math.pi / 2.0,
             pitchRadians: 0.0,
           ),
         _ViewCubeFace.back => const ViewportViewCubeView(
@@ -227,7 +227,7 @@ class _ViewportViewCubeState extends State<ViewportViewCube>
           ),
         _ViewCubeFace.left => const ViewportViewCubeView(
             label: 'Left',
-            yawRadians: -math.pi / 2.0,
+            yawRadians: math.pi / 2.0,
             pitchRadians: 0.0,
           ),
       };
@@ -298,13 +298,13 @@ _ViewCubeFace? _activeViewCubeFaceForAngles(double yaw, double pitch) {
   if (pitch.abs() > 0.2) return null;
   final normalizedYaw = _normalizeAngle(yaw);
   if (normalizedYaw.abs() < 0.25) return _ViewCubeFace.front;
-  if ((_normalizeAngle(normalizedYaw - math.pi / 2.0)).abs() < 0.25) {
+  if ((_normalizeAngle(normalizedYaw + math.pi / 2.0)).abs() < 0.25) {
     return _ViewCubeFace.right;
   }
   if ((_normalizeAngle(normalizedYaw - math.pi)).abs() < 0.25) {
     return _ViewCubeFace.back;
   }
-  if ((_normalizeAngle(normalizedYaw + math.pi / 2.0)).abs() < 0.25) {
+  if ((_normalizeAngle(normalizedYaw - math.pi / 2.0)).abs() < 0.25) {
     return _ViewCubeFace.left;
   }
   return null;
@@ -344,7 +344,7 @@ class _ViewCubeGeometry {
     final center = Offset(size.width * 0.5, size.height * 0.52);
     final eye = _CubeVector(
       math.cos(pitch) * math.cos(yaw),
-      math.cos(pitch) * math.sin(yaw),
+      -math.cos(pitch) * math.sin(yaw),
       math.sin(pitch),
     );
     final forward = _CubeVector(-eye.x, -eye.y, -eye.z);

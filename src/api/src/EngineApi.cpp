@@ -1379,53 +1379,102 @@ Project make_professional_house_template() {
                 exterior_wall_type, top_level_id));
         }
 
-        // The main hall, kitchen and service core are separated by short
-        // partitions with clearance from facade corners for stable joins.
-        const auto partition_a = add_wall(
-            story_index == 0 ? "Level 1 hall partition" : "Level 2 hall partition",
-            {.x = 7.0, .y = 0.30}, {.x = 7.0, .y = 5.20}, level_id,
+        // Architectural interior division forming fully enclosed, functional rooms
+        // with exact joins to perimeter and spine walls:
+        // West division between living and bedroom/study zones:
+        (void)add_wall(
+            story_index == 0 ? "Level 1 west dividing wall" : "Level 2 west dividing wall",
+            {.x = 0.0, .y = 6.0}, {.x = 4.50, .y = 6.0}, level_id,
             interior_wall_type, top_level_id);
-        const auto partition_b = add_wall(
-            story_index == 0 ? "Level 1 service partition" : "Level 2 service partition",
-            {.x = 7.0, .y = 5.20}, {.x = 11.70, .y = 5.20}, level_id,
+        // East division between kitchen and bathrooms/dressing zones:
+        (void)add_wall(
+            story_index == 0 ? "Level 1 east dividing wall" : "Level 2 east dividing wall",
+            {.x = 7.50, .y = 6.0}, {.x = 12.0, .y = 6.0}, level_id,
             interior_wall_type, top_level_id);
-        const auto partition_c = add_wall(
-            story_index == 0 ? "Level 1 bedroom partition" : "Level 2 bedroom partition",
-            {.x = 4.20, .y = 5.20}, {.x = 4.20, .y = 9.70}, level_id,
+        // Central foyer entrance walls (South zone):
+        const auto wall_foyer_w = add_wall(
+            story_index == 0 ? "Level 1 foyer west wall" : "Level 2 vestibule west wall",
+            {.x = 4.50, .y = 0.0}, {.x = 4.50, .y = 4.0}, level_id,
             interior_wall_type, top_level_id);
-        document.create_door(story_index == 0 ? "Level 1 hall door" : "Level 2 hall door",
-                             partition_a, 2.15, 0.90, 2.10);
-        document.create_door(story_index == 0 ? "Level 1 service door" : "Level 2 service door",
-                             partition_b, 2.00, 0.82, 2.10);
-        document.create_door(story_index == 0 ? "Level 1 bedroom door" : "Level 2 bedroom door",
-                             partition_c, 2.15, 0.82, 2.10);
+        const auto wall_foyer_e = add_wall(
+            story_index == 0 ? "Level 1 foyer east wall" : "Level 2 vestibule east wall",
+            {.x = 7.50, .y = 0.0}, {.x = 7.50, .y = 4.0}, level_id,
+            interior_wall_type, top_level_id);
+        const auto wall_foyer_n = add_wall(
+            story_index == 0 ? "Level 1 foyer north arch" : "Level 2 vestibule north wall",
+            {.x = 4.50, .y = 4.0}, {.x = 7.50, .y = 4.0}, level_id,
+            interior_wall_type, top_level_id);
+        // Central staircase and gallery hall walls (North zone):
+        const auto wall_hall_w = add_wall(
+            story_index == 0 ? "Level 1 hall west wall" : "Level 2 gallery west wall",
+            {.x = 4.50, .y = 4.0}, {.x = 4.50, .y = 10.0}, level_id,
+            interior_wall_type, top_level_id);
+        const auto wall_hall_e = add_wall(
+            story_index == 0 ? "Level 1 hall east wall" : "Level 2 gallery east wall",
+            {.x = 7.50, .y = 4.0}, {.x = 7.50, .y = 10.0}, level_id,
+            interior_wall_type, top_level_id);
+        // Bathrooms / service partition:
+        (void)add_wall(
+            story_index == 0 ? "Level 1 bath divider" : "Level 2 bath divider",
+            {.x = 7.50, .y = 8.0}, {.x = 12.0, .y = 8.0}, level_id,
+            interior_wall_type, top_level_id);
 
-        // Openings stay on long, solid hosts and never on a glass/arc wall.
-        document.create_door(story_index == 0 ? "Level 1 main entry" : "Level 2 balcony door",
-                             perimeter.front(), 5.40, 1.20, 2.20);
-        document.create_window(story_index == 0 ? "Level 1 living window A" : "Level 2 bedroom window A",
-                               perimeter.front(), 1.25, 1.80, 1.45, 0.80);
-        document.create_window(story_index == 0 ? "Level 1 living window B" : "Level 2 bedroom window B",
-                               perimeter.front(), 9.25, 1.80, 1.45, 0.80);
-        document.create_window(story_index == 0 ? "Level 1 garden window" : "Level 2 garden window",
-                               perimeter[2], 3.00, 2.20, 1.50, 0.80);
-        document.create_window(story_index == 0 ? "Level 1 side window" : "Level 2 side window",
-                               perimeter[1], 6.00, 1.20, 1.35, 0.95);
+        // Interior doors connecting rooms seamlessly:
+        document.create_door(story_index == 0 ? "Level 1 living room door" : "Level 2 master bed door",
+                             wall_foyer_w, 2.00, 1.00, 2.10);
+        document.create_door(story_index == 0 ? "Level 1 kitchen door" : "Level 2 bedroom door",
+                             wall_foyer_e, 2.00, 1.00, 2.10);
+        document.create_door(story_index == 0 ? "Level 1 hall portal" : "Level 2 gallery portal",
+                             wall_foyer_n, 1.50, 1.10, 2.10);
+        document.create_door(story_index == 0 ? "Level 1 guest room door" : "Level 2 study door",
+                             wall_hall_w, 3.20, 0.90, 2.10);
+        document.create_door(story_index == 0 ? "Level 1 guest bath door" : "Level 2 dressing door",
+                             wall_hall_e, 2.80, 0.85, 2.10);
+        document.create_door(story_index == 0 ? "Level 1 family bath door" : "Level 2 master bath door",
+                             wall_hall_e, 4.80, 0.85, 2.10);
 
-        // Native structural members remain analytical and separate from the
-        // reusable family instances placed below.
+        // Exterior doors and facade windows:
+        document.create_door(story_index == 0 ? "Level 1 main entrance" : "Level 2 balcony portal",
+                             perimeter.front(), 6.00, 1.20, 2.20);
+        document.create_door(story_index == 0 ? "Level 1 garden terrace door" : "Level 2 rear terrace door",
+                             perimeter[2], 6.00, 1.20, 2.20);
+
+        // Windows for natural illumination in all living areas:
+        document.create_window(story_index == 0 ? "Level 1 living window south" : "Level 2 master window south",
+                               perimeter.front(), 2.25, 2.20, 1.50, 0.80);
+        document.create_window(story_index == 0 ? "Level 1 kitchen window south" : "Level 2 bedroom window south",
+                               perimeter.front(), 9.75, 2.20, 1.50, 0.80);
+        document.create_window(story_index == 0 ? "Level 1 living window west" : "Level 2 master window west",
+                               perimeter[3], 7.50, 1.80, 1.45, 0.80);
+        document.create_window(story_index == 0 ? "Level 1 study window west" : "Level 2 study window west",
+                               perimeter[3], 2.50, 1.60, 1.45, 0.80);
+        document.create_window(story_index == 0 ? "Level 1 dining window east" : "Level 2 bedroom window east",
+                               perimeter[1], 2.50, 1.80, 1.45, 0.80);
+        document.create_window(story_index == 0 ? "Level 1 guest bath window" : "Level 2 dressing window",
+                               perimeter[1], 7.00, 0.90, 0.90, 1.40);
+        document.create_window(story_index == 0 ? "Level 1 guest room window north" : "Level 2 study window north",
+                               perimeter[2], 9.75, 1.80, 1.45, 0.80);
+        document.create_window(story_index == 0 ? "Level 1 family bath window" : "Level 2 master bath window",
+                               perimeter[2], 2.25, 0.90, 0.90, 1.40);
+
+        // Structural columns on 6.0m grid:
         document.create_column(level_id, {.x = 0.70, .y = 0.70}, 0.30, 0.30, 3.2, concrete);
+        document.create_column(level_id, {.x = 6.00, .y = 0.70}, 0.30, 0.30, 3.2, concrete);
         document.create_column(level_id, {.x = 11.30, .y = 0.70}, 0.30, 0.30, 3.2, concrete);
+        document.create_column(level_id, {.x = 0.70, .y = 5.00}, 0.30, 0.30, 3.2, concrete);
+        document.create_column(level_id, {.x = 11.30, .y = 5.00}, 0.30, 0.30, 3.2, concrete);
         document.create_column(level_id, {.x = 0.70, .y = 9.30}, 0.30, 0.30, 3.2, concrete);
+        document.create_column(level_id, {.x = 6.00, .y = 9.30}, 0.30, 0.30, 3.2, concrete);
         document.create_column(level_id, {.x = 11.30, .y = 9.30}, 0.30, 0.30, 3.2, concrete);
-        document.create_beam(level_id, {.x = 0.80, .y = 5.20}, {.x = 11.20, .y = 5.20}, 0.24, 0.42, concrete);
+        document.create_beam(level_id, {.x = 0.80, .y = 5.00}, {.x = 11.20, .y = 5.00}, 0.24, 0.42, concrete);
+        document.create_beam(level_id, {.x = 0.80, .y = 9.30}, {.x = 11.20, .y = 9.30}, 0.24, 0.42, concrete);
 
         document.create_slab(level_id, footprint, 0.20, concrete, floor_assembly, 0.0);
         document.create_ceiling_system_from_profile(level_id, footprint, ceiling_assembly, 2.85);
         if (story_index == 0) {
             document.create_stair_layout(
                 level_1, level_2,
-                {{.x = 4.65, .y = 1.75}, {.x = 4.65, .y = 4.30}, {.x = 6.45, .y = 4.30}},
+                {{.x = 5.00, .y = 5.20}, {.x = 5.00, .y = 8.20}, {.x = 6.80, .y = 8.20}},
                 1.15, 3.2, 18, 17, 0.90, tbe::core::StairLayoutKind::LShape, true,
                 concrete, stair_assembly);
         } else {
@@ -1433,67 +1482,194 @@ Project make_professional_house_template() {
         }
     }
 
-    // Smooth entry feature: one real arc wall, not a polyline of tiny walls.
-    const auto arc_center = Point2{.x = 6.0, .y = 2.50};
-    const auto arc_radius = std::hypot(3.0, 2.50);
-    const auto arc_start = std::atan2(-2.50, -3.0);
-    const auto arc_end = std::atan2(-2.50, 3.0);
+    // Smooth entry garden terrace feature: elegant architectural curved balustrade
+    // wall welcoming guests into the courtyard at the main entry portico.
+    const auto arc_center = Point2{.x = 6.0, .y = -3.50};
+    const auto arc_radius = std::hypot(3.0, 1.70);
+    const auto arc_start = std::atan2(1.70, -3.0);
+    const auto arc_end = std::atan2(1.70, 3.0);
     document.create_curved_wall(
-        "Curved entrance facade", Line2{.start = {.x = 3.0, .y = 0.0}, .end = {.x = 9.0, .y = 0.0}},
+        "Curved entrance facade", Line2{.start = {.x = 3.0, .y = -1.80}, .end = {.x = 9.0, .y = -1.80}},
         tbe::core::WallArcData{
             .center = arc_center,
             .radius_meters = arc_radius,
             .start_angle_radians = arc_start,
             .sweep_radians = arc_end - arc_start,
-        }, 0.20, 3.2, level_1, 0, exterior_wall_type);
+        }, 0.20, 1.20, level_1, 0, exterior_wall_type);
 
     document.create_roof(roof_level, footprint, tbe::core::RoofType::AutoFootprint, 0.20,
                          concrete, roof_assembly, 25.0, 0.60, std::move(top_perimeter));
 
-    // A compact, reusable content set makes the template useful immediately
-    // without turning every decorative object into a bespoke project object.
+    // Comprehensive architectural furnishings:
+    // Level 1:
+    // Mehmonxona (Living Room):
     add_builtin_family("Sofa · Three Seat", "builtin-sofa-three-seat-v1",
                        "Three Seat 2200 × 900 × 850", "furniture", level_1,
-                       {.x = 2.30, .y = 2.15}, 2.20, 0.90, 0.85);
+                       {.x = 2.25, .y = 2.00}, 2.20, 0.90, 0.85);
+    add_builtin_family("Sofa · Two Seat", "builtin-sofa-two-seat-simple-v1",
+                       "Two Seat 1600 × 850 × 820", "furniture", level_1,
+                       {.x = 1.20, .y = 3.60}, 1.60, 0.85, 0.82);
+    add_builtin_family("Armchair · Simple", "builtin-chair-armchair-simple-v1",
+                       "Armchair 850 × 850 × 850", "furniture", level_1,
+                       {.x = 3.40, .y = 3.60}, 0.85, 0.85, 0.85);
+    add_builtin_family("Table · Coffee", "builtin-table-coffee-simple-v1",
+                       "Coffee 1100 × 600 × 450", "furniture", level_1,
+                       {.x = 2.25, .y = 3.20}, 1.10, 0.60, 0.45);
+    add_builtin_family("Cabinet · Media Console", "builtin-storage-cabinet-v1",
+                       "Modern 2560 × 750 × 2620", "casework", level_1,
+                       {.x = 1.50, .y = 0.50}, 2.40, 0.50, 0.65);
+
+    // Oshxona & Dining (Kitchen & Dining):
     add_builtin_family("Table · Dining", "builtin-table-dining-v1",
                        "Dining 1800 × 900 × 750", "furniture", level_1,
-                       {.x = 9.00, .y = 3.10}, 1.80, 0.90, 0.75);
+                       {.x = 9.75, .y = 2.50}, 1.80, 0.90, 0.75);
+    add_builtin_family("Chair · Dining A", "builtin-chair-dining-v1",
+                       "Dining Chair", "furniture", level_1,
+                       {.x = 8.80, .y = 2.50}, 0.52, 0.55, 0.90);
+    add_builtin_family("Chair · Dining B", "builtin-chair-dining-v1",
+                       "Dining Chair", "furniture", level_1,
+                       {.x = 10.70, .y = 2.50}, 0.52, 0.55, 0.90);
+    add_builtin_family("Chair · Dining C", "builtin-chair-dining-v1",
+                       "Dining Chair", "furniture", level_1,
+                       {.x = 9.75, .y = 1.80}, 0.52, 0.55, 0.90);
+    add_builtin_family("Chair · Dining D", "builtin-chair-dining-v1",
+                       "Dining Chair", "furniture", level_1,
+                       {.x = 9.75, .y = 3.20}, 0.52, 0.55, 0.90);
     add_builtin_family("Cabinet · Kitchen Base", "builtin-kitchen-base-cabinet-v1",
                        "Base 2400 × 650 × 900", "casework", level_1,
-                       {.x = 10.20, .y = 0.95}, 2.40, 0.65, 0.90);
+                       {.x = 10.50, .y = 0.65}, 2.40, 0.65, 0.90);
+    add_builtin_family("Table · Kitchen Island", "builtin-table-kitchen-island-v1",
+                       "Island 1800 × 900 × 900", "casework", level_1,
+                       {.x = 9.75, .y = 4.50}, 1.80, 0.90, 0.90);
     add_builtin_family("Appliance · Refrigerator", "builtin-appliance-refrigerator-v1",
                        "Freestanding 900 × 750 × 2050", "casework", level_1,
-                       {.x = 11.15, .y = 4.05}, 0.90, 0.75, 2.05);
-    add_builtin_family("Cabinet · Storage Modern", "builtin-storage-cabinet-v1",
-                       "Modern 2560 × 750 × 2620", "casework", level_1,
-                       {.x = 1.65, .y = 8.75}, 2.56, 0.75, 2.62);
-    add_builtin_family("Fixture · Toilet", "builtin-fixture-toilet-v1",
+                       {.x = 11.20, .y = 5.20}, 0.90, 0.75, 2.05);
+
+    // Dahliz / Foyer:
+    add_builtin_family("Cabinet · Cloakroom Wardrobe", "builtin-wardrobe-two-door-simple-v1",
+                       "Wardrobe 1200 × 600 × 2100", "casework", level_1,
+                       {.x = 5.20, .y = 3.50}, 1.20, 0.60, 2.10);
+
+    // Guest Bedroom:
+    add_builtin_family("Bed · Double Guest", "builtin-bed-double-v1",
+                       "Double 1800 × 2000 × 1050", "furniture", level_1,
+                       {.x = 2.25, .y = 8.20}, 1.80, 2.00, 1.05);
+    add_builtin_family("Nightstand · Guest Left", "builtin-nightstand-bedside-simple-v1",
+                       "Nightstand 500 × 450 × 550", "furniture", level_1,
+                       {.x = 1.00, .y = 8.20}, 0.50, 0.45, 0.55);
+    add_builtin_family("Nightstand · Guest Right", "builtin-nightstand-bedside-simple-v1",
+                       "Nightstand 500 × 450 × 550", "furniture", level_1,
+                       {.x = 3.50, .y = 8.20}, 0.50, 0.45, 0.55);
+    add_builtin_family("Table · Desk Guest", "builtin-table-desk-simple-v1",
+                       "Desk 1400 × 700 × 750", "furniture", level_1,
+                       {.x = 3.60, .y = 6.60}, 1.40, 0.70, 0.75);
+    add_builtin_family("Chair · Office Guest", "builtin-chair-office-v1",
+                       "Office Chair 600 × 600 × 950", "furniture", level_1,
+                       {.x = 3.60, .y = 7.10}, 0.60, 0.60, 0.95);
+    add_builtin_family("Wardrobe · Guest", "builtin-wardrobe-two-door-simple-v1",
+                       "Wardrobe 1200 × 600 × 2100", "casework", level_1,
+                       {.x = 0.60, .y = 6.60}, 1.20, 0.60, 2.10);
+
+    // Bathrooms Level 1:
+    add_builtin_family("Fixture · Toilet Guest", "builtin-fixture-toilet-v1",
                        "Floor Mounted 400 × 700 × 450", "genericModel", level_1,
-                       {.x = 9.45, .y = 6.35}, 0.40, 0.70, 0.45);
-    add_builtin_family("Fixture · Bathroom Vanity", "builtin-fixture-vanity-v1",
+                       {.x = 8.40, .y = 6.80}, 0.40, 0.70, 0.45);
+    add_builtin_family("Fixture · Vanity Guest", "builtin-fixture-vanity-v1",
                        "Single 900 × 550 × 850", "casework", level_1,
-                       {.x = 10.65, .y = 6.35}, 0.90, 0.55, 0.85);
-    add_builtin_family("Fixture · Bathtub", "builtin-fixture-bathtub-v1",
+                       {.x = 10.50, .y = 6.80}, 0.90, 0.55, 0.85);
+    add_builtin_family("Fixture · Bathtub Family", "builtin-fixture-bathtub-v1",
                        "Standard 1700 × 750 × 600", "genericModel", level_1,
-                       {.x = 10.65, .y = 8.25}, 1.70, 0.75, 0.60);
-    add_builtin_family("Column · Exterior Classic", "builtin-exterior-column-v1",
+                       {.x = 10.50, .y = 9.10}, 1.70, 0.75, 0.60);
+    add_builtin_family("Fixture · Toilet Family", "builtin-fixture-toilet-v1",
+                       "Floor Mounted 400 × 700 × 450", "genericModel", level_1,
+                       {.x = 8.40, .y = 9.10}, 0.40, 0.70, 0.45);
+    add_builtin_family("Fixture · Vanity Family", "builtin-fixture-vanity-v1",
+                       "Single 900 × 550 × 850", "casework", level_1,
+                       {.x = 8.40, .y = 8.30}, 0.90, 0.55, 0.85);
+
+    // Columns:
+    add_builtin_family("Column · Exterior Classic West", "builtin-exterior-column-v1",
                        "Classic 620 × 620 × 3120", "column", level_1,
-                       {.x = 3.10, .y = -0.75}, 0.62, 0.62, 3.12);
-    add_builtin_family("Column · Exterior Classic", "builtin-exterior-column-v1",
+                       {.x = 3.20, .y = -0.80}, 0.62, 0.62, 3.12);
+    add_builtin_family("Column · Exterior Classic East", "builtin-exterior-column-v1",
                        "Classic 620 × 620 × 3120", "column", level_1,
-                       {.x = 8.90, .y = -0.75}, 0.62, 0.62, 3.12);
-    add_builtin_family("Bed · Double", "builtin-bed-double-v1",
+                       {.x = 8.80, .y = -0.80}, 0.62, 0.62, 3.12);
+
+    // Level 2 Furnishings:
+    // Master Bedroom Suite:
+    add_builtin_family("Bed · Double Master", "builtin-bed-double-v1",
                        "Double 1800 × 2000 × 1050", "furniture", level_2,
-                       {.x = 2.25, .y = 7.40}, 1.80, 2.00, 1.05);
-    add_builtin_family("Bed · Single", "builtin-bed-single-v1",
+                       {.x = 2.25, .y = 2.80}, 1.80, 2.00, 1.05);
+    add_builtin_family("Nightstand · Master Left", "builtin-nightstand-bedside-simple-v1",
+                       "Nightstand 500 × 450 × 550", "furniture", level_2,
+                       {.x = 1.00, .y = 2.80}, 0.50, 0.45, 0.55);
+    add_builtin_family("Nightstand · Master Right", "builtin-nightstand-bedside-simple-v1",
+                       "Nightstand 500 × 450 × 550", "furniture", level_2,
+                       {.x = 3.50, .y = 2.80}, 0.50, 0.45, 0.55);
+    add_builtin_family("Armchair · Master Lounge", "builtin-chair-armchair-simple-v1",
+                       "Armchair 850 × 850 × 850", "furniture", level_2,
+                       {.x = 1.20, .y = 1.20}, 0.85, 0.85, 0.85);
+    add_builtin_family("Wardrobe · Master", "builtin-wardrobe-two-door-simple-v1",
+                       "Wardrobe 1200 × 600 × 2100", "casework", level_2,
+                       {.x = 3.60, .y = 5.20}, 1.20, 0.60, 2.10);
+
+    // Children Bedroom:
+    add_builtin_family("Bed · Single Children A", "builtin-bed-single-v1",
                        "Single 1000 × 2000 × 950", "furniture", level_2,
-                       {.x = 9.35, .y = 2.95}, 1.00, 2.00, 0.95);
-    add_builtin_family("Fixture · Toilet", "builtin-fixture-toilet-v1",
+                       {.x = 8.50, .y = 2.20}, 1.00, 2.00, 0.95);
+    add_builtin_family("Bed · Single Children B", "builtin-bed-single-v1",
+                       "Single 1000 × 2000 × 950", "furniture", level_2,
+                       {.x = 11.00, .y = 2.20}, 1.00, 2.00, 0.95);
+    add_builtin_family("Nightstand · Children", "builtin-nightstand-bedside-simple-v1",
+                       "Nightstand 500 × 450 × 550", "furniture", level_2,
+                       {.x = 9.75, .y = 2.20}, 0.50, 0.45, 0.55);
+    add_builtin_family("Table · Desk Children", "builtin-table-desk-simple-v1",
+                       "Desk 1400 × 700 × 750", "furniture", level_2,
+                       {.x = 9.75, .y = 5.20}, 1.40, 0.70, 0.75);
+    add_builtin_family("Chair · Office Children", "builtin-chair-office-v1",
+                       "Office Chair 600 × 600 × 950", "furniture", level_2,
+                       {.x = 9.75, .y = 4.60}, 0.60, 0.60, 0.95);
+    add_builtin_family("Bookshelf · Children", "builtin-bookshelf-open-simple-v1",
+                       "Bookshelf 1200 × 350 × 1800", "furniture", level_2,
+                       {.x = 11.30, .y = 4.00}, 1.20, 0.35, 1.80);
+
+    // Home Office / Study:
+    add_builtin_family("Table · Desk Study", "builtin-table-desk-simple-v1",
+                       "Desk 1400 × 700 × 750", "furniture", level_2,
+                       {.x = 2.25, .y = 8.50}, 1.40, 0.70, 0.75);
+    add_builtin_family("Chair · Office Study", "builtin-chair-office-v1",
+                       "Office Chair 600 × 600 × 950", "furniture", level_2,
+                       {.x = 2.25, .y = 7.80}, 0.60, 0.60, 0.95);
+    add_builtin_family("Bookshelf · Study", "builtin-bookshelf-open-simple-v1",
+                       "Bookshelf 1200 × 350 × 1800", "furniture", level_2,
+                       {.x = 0.60, .y = 8.50}, 1.20, 0.35, 1.80);
+    add_builtin_family("Sofa · Study Lounge", "builtin-sofa-two-seat-simple-v1",
+                       "Two Seat 1600 × 850 × 820", "furniture", level_2,
+                       {.x = 3.50, .y = 7.50}, 1.60, 0.85, 0.82);
+
+    // Walk-in Dressing:
+    add_builtin_family("Wardrobe · Dressing A", "builtin-wardrobe-two-door-simple-v1",
+                       "Wardrobe 1200 × 600 × 2100", "casework", level_2,
+                       {.x = 8.50, .y = 6.80}, 1.20, 0.60, 2.10);
+    add_builtin_family("Wardrobe · Dressing B", "builtin-wardrobe-two-door-simple-v1",
+                       "Wardrobe 1200 × 600 × 2100", "casework", level_2,
+                       {.x = 10.50, .y = 6.80}, 1.20, 0.60, 2.10);
+
+    // Bathrooms Level 2:
+    add_builtin_family("Fixture · Bathtub Master", "builtin-fixture-bathtub-v1",
+                       "Standard 1700 × 750 × 600", "genericModel", level_2,
+                       {.x = 10.50, .y = 9.10}, 1.70, 0.75, 0.60);
+    add_builtin_family("Fixture · Toilet Master", "builtin-fixture-toilet-v1",
                        "Floor Mounted 400 × 700 × 450", "genericModel", level_2,
-                       {.x = 9.45, .y = 6.35}, 0.40, 0.70, 0.45);
-    add_builtin_family("Fixture · Bathroom Vanity", "builtin-fixture-vanity-v1",
+                       {.x = 8.40, .y = 9.10}, 0.40, 0.70, 0.45);
+    add_builtin_family("Fixture · Vanity Master", "builtin-fixture-vanity-v1",
                        "Single 900 × 550 × 850", "casework", level_2,
-                       {.x = 10.65, .y = 6.35}, 0.90, 0.55, 0.85);
+                       {.x = 8.40, .y = 8.30}, 0.90, 0.55, 0.85);
+
+    // Railing for upper gallery:
+    add_builtin_family("Railing · Gallery Glass", "builtin-railing-glass-modern-v1",
+                       "Glass Railing 2000 × 100 × 1000", "genericModel", level_2,
+                       {.x = 5.00, .y = 7.00}, 2.00, 0.10, 1.00);
 
     // Courtyard compound site elements: driveway vehicle, gates, fencing and lighting
     add_builtin_family("Sedan Vehicle · Driveway", "builtin-vehicle-car-sedan-v1",
@@ -1536,7 +1712,59 @@ Project make_professional_house_template() {
     document.auto_join_walls();
     document.set_automatic_wall_join_enabled(true);
     document.auto_join_structural_elements();
-    (void)document.detect_rooms();
+    const auto room_ids = document.detect_rooms();
+    for (const auto room_id : room_ids) {
+        const auto* elem = document.find_ptr(room_id);
+        if (elem == nullptr || elem->room() == nullptr) continue;
+        const auto* room = elem->room();
+        const auto& poly = !room->interior_boundary_polygon.empty()
+            ? room->interior_boundary_polygon
+            : room->centerline_boundary_polygon;
+        if (poly.empty()) continue;
+        double cx = 0.0, cy = 0.0;
+        for (const auto& pt : poly) {
+            cx += pt.x;
+            cy += pt.y;
+        }
+        cx /= poly.size();
+        cy /= poly.size();
+
+        if (room->level_id == level_1) {
+            if (cx < 4.5 && cy < 6.0) {
+                document.update_room(room_id, "Mehmonxona (Living Room)", "101");
+            } else if (cx > 7.5 && cy < 6.0) {
+                document.update_room(room_id, "Oshxona va Oshxona zali (Kitchen & Dining)", "102");
+            } else if (cx >= 4.5 && cx <= 7.5 && cy < 4.0) {
+                document.update_room(room_id, "Dahliz / Kirish (Entrance Foyer)", "103");
+            } else if (cx >= 4.5 && cx <= 7.5 && cy >= 4.0) {
+                document.update_room(room_id, "Asosiy Pillapoya zali (Staircase Hall)", "104");
+            } else if (cx < 4.5 && cy >= 6.0) {
+                document.update_room(room_id, "Mehmonlar xonasi (Guest Bedroom)", "105");
+            } else if (cx > 7.5 && cy >= 6.0 && cy < 8.0) {
+                document.update_room(room_id, "Mehmonlar sanuzeli (Guest Powder Room)", "106");
+            } else if (cx > 7.5 && cy >= 8.0) {
+                document.update_room(room_id, "Katta hammom (Family Bathroom)", "107");
+            }
+        } else if (room->level_id == level_2) {
+            if (cx < 4.5 && cy < 6.0) {
+                document.update_room(room_id, "Master yotoqxona (Master Bedroom Suite)", "201");
+            } else if (cx > 7.5 && cy < 6.0) {
+                document.update_room(room_id, "Bolalar yotoqxonasi (Children's Bedroom)", "202");
+            } else if (cx >= 4.5 && cx <= 7.5 && cy < 4.0) {
+                document.update_room(room_id, "Balkon vestibyuli (Balcony Foyer)", "203");
+            } else if (cx >= 4.5 && cx <= 7.5 && cy >= 4.0) {
+                document.update_room(room_id, "2-qavat Galereyasi (Upper Gallery)", "204");
+            } else if (cx < 4.5 && cy >= 6.0) {
+                document.update_room(room_id, "Shaxsiy ish kabineti (Home Office & Study)", "205");
+            } else if (cx > 7.5 && cy >= 6.0 && cy < 8.0) {
+                document.update_room(room_id, "Kiyinish xonasi (Walk-in Dressing)", "206");
+            } else if (cx > 7.5 && cy >= 8.0) {
+                document.update_room(room_id, "2-qavat Master hammomi (Upper Master Bath)", "207");
+            }
+        }
+    }
+    (void)document.generate_floor_systems_for_all_rooms(floor_assembly);
+    (void)document.generate_ceiling_systems_for_all_rooms(ceiling_assembly, 2.85);
     document.clear_dirty_room_requests();
     document.regenerate_dirty_geometry(tbe::core::GeometryDetail::Envelope);
     return project;
@@ -3494,6 +3722,79 @@ std::vector<RenderSceneFeatureEdgeDTO> wall_feature_edges(
     return edges;
 }
 
+std::vector<RenderSceneFeatureEdgeDTO> roof_feature_edges(
+    const tbe::core::RoofData& roof,
+    double base_elevation
+) {
+    std::vector<RenderSceneFeatureEdgeDTO> edges;
+    constexpr double kRoofLiftMeters = 0.008;
+    if (roof.boundary_polygon.size() >= 3) {
+        const double thickness = roof.thickness_meters > 0.0 ? roof.thickness_meters : 0.20;
+        edges.reserve(roof.boundary_polygon.size() * 3);
+        for (std::size_t i = 0; i < roof.boundary_polygon.size(); ++i) {
+            const auto& p1 = roof.boundary_polygon[i];
+            const auto& p2 = roof.boundary_polygon[(i + 1) % roof.boundary_polygon.size()];
+            // Upper perimeter contour
+            edges.push_back(RenderSceneFeatureEdgeDTO{
+                .start = Vec3{.x = p1.x, .y = p1.y, .z = base_elevation + thickness + kRoofLiftMeters},
+                .end = Vec3{.x = p2.x, .y = p2.y, .z = base_elevation + thickness + kRoofLiftMeters},
+                .role = RenderSceneFeatureEdgeRole::Silhouette,
+            });
+            // Lower perimeter contour
+            edges.push_back(RenderSceneFeatureEdgeDTO{
+                .start = Vec3{.x = p1.x, .y = p1.y, .z = base_elevation + kRoofLiftMeters * 0.5},
+                .end = Vec3{.x = p2.x, .y = p2.y, .z = base_elevation + kRoofLiftMeters * 0.5},
+                .role = RenderSceneFeatureEdgeRole::Silhouette,
+            });
+            // Vertical corners
+            edges.push_back(RenderSceneFeatureEdgeDTO{
+                .start = Vec3{.x = p1.x, .y = p1.y, .z = base_elevation},
+                .end = Vec3{.x = p1.x, .y = p1.y, .z = base_elevation + thickness + kRoofLiftMeters},
+                .role = RenderSceneFeatureEdgeRole::Silhouette,
+            });
+        }
+    }
+    // Pitched/Gable roof sharp feature edges from mesh
+    if (roof.roof_type != tbe::core::RoofType::Flat && !roof.mesh.indices.empty() && !roof.mesh.vertices.empty()) {
+        struct MeshEdgeKey {
+            std::size_t v0;
+            std::size_t v1;
+            bool operator==(const MeshEdgeKey& o) const { return v0 == o.v0 && v1 == o.v1; }
+        };
+        struct MeshEdgeHash {
+            std::size_t operator()(const MeshEdgeKey& k) const {
+                return (k.v0 * 73856093) ^ (k.v1 * 19349663);
+            }
+        };
+        std::unordered_map<MeshEdgeKey, std::size_t, MeshEdgeHash> edge_counts;
+        for (std::size_t i = 0; i + 2 < roof.mesh.indices.size(); i += 3) {
+            std::size_t idx[3] = {
+                roof.mesh.indices[i],
+                roof.mesh.indices[i + 1],
+                roof.mesh.indices[i + 2],
+            };
+            for (int e = 0; e < 3; ++e) {
+                auto a = idx[e];
+                auto b = idx[(e + 1) % 3];
+                if (a > b) std::swap(a, b);
+                edge_counts[{a, b}]++;
+            }
+        }
+        for (const auto& [edge, count] : edge_counts) {
+            if (count == 1 && edge.v0 < roof.mesh.vertices.size() && edge.v1 < roof.mesh.vertices.size()) {
+                const auto& v0 = roof.mesh.vertices[edge.v0];
+                const auto& v1 = roof.mesh.vertices[edge.v1];
+                edges.push_back(RenderSceneFeatureEdgeDTO{
+                    .start = Vec3{.x = v0.x, .y = v0.y, .z = base_elevation + v0.z + kRoofLiftMeters},
+                    .end = Vec3{.x = v1.x, .y = v1.y, .z = base_elevation + v1.z + kRoofLiftMeters},
+                    .role = RenderSceneFeatureEdgeRole::Silhouette,
+                });
+            }
+        }
+    }
+    return edges;
+}
+
 std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
     const tbe::core::StairData& stair,
     const tbe::core::LayeredAssemblyData* assembly,
@@ -3511,9 +3812,9 @@ std::vector<RenderSceneFeatureEdgeDTO> stair_feature_edges(
 
     const auto add_edge = [&](Vec3 p0, Vec3 p1) {
         edges.push_back(RenderSceneFeatureEdgeDTO{
-            .role = RenderSceneFeatureEdgeRole::Silhouette,
             .start = p0,
             .end = p1,
+            .role = RenderSceneFeatureEdgeRole::Silhouette,
         });
     };
 
@@ -4796,12 +5097,13 @@ RenderSceneDTO build_render_scene(
         }
         if (const auto* roof = element.roof(); roof != nullptr) {
             if (!render_scene_stage_includes_kind(stage, ApiElementKind::Roof)) continue;
-            append_object(make_object_dto(
+            const auto roof_base_elevation = level_elevation(elevations, roof->level_id, 0.0);
+            auto roof_object = make_object_dto(
                 element.id(),
                 ApiElementKind::Roof,
                 roof->level_id,
                 element.revision(),
-                mesh_for_render(roof->mesh, level_elevation(elevations, roof->level_id, 0.0), element),
+                mesh_for_render(roof->mesh, roof_base_elevation, element),
                 material_category_name(ApiElementKind::Roof),
                 {
                     {"assembly_id", std::to_string(roof->assembly_id)},
@@ -4818,7 +5120,9 @@ RenderSceneDTO build_render_scene(
                     {"overhang_meters", roof->overhang_meters.has_value() ? std::to_string(*roof->overhang_meters) : ""},
                     {"footprint_points", polygon_points_string(roof->boundary_polygon)},
                 }
-            ), &element);
+            );
+            roof_object.feature_edges = roof_feature_edges(*roof, roof_base_elevation);
+            append_object(std::move(roof_object), &element);
             continue;
         }
         if (const auto* column = element.column(); column != nullptr) {
@@ -7447,6 +7751,12 @@ ApiVoidResult EngineSession::set_element_family_reference(
 ApiVoidResult EngineSession::move_element(std::uint64_t element_id, double delta_x, double delta_y) {
     return apply_mutation(*impl_, "move_element", [&](Document& document) {
         document.move_element(element_id, {.x = delta_x, .y = delta_y});
+    });
+}
+
+ApiVoidResult EngineSession::rotate_element(std::uint64_t element_id, double angle_radians, double center_x, double center_y) {
+    return apply_mutation(*impl_, "rotate_element", [&](Document& document) {
+        document.rotate_element(element_id, angle_radians, {.x = center_x, .y = center_y});
     });
 }
 

@@ -124,7 +124,7 @@ void main() {
               camera: const RenderSceneCameraState(
                 center: RenderScenePoint(x: 0, y: 0, z: 0),
                 distance: 10,
-                yawRadians: 0.785,
+                yawRadians: -0.785,
                 pitchRadians: 0.604,
                 zoomScale: 1,
               ),

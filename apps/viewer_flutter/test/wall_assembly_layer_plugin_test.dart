@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/domain/assemblies/wall_type_catalog.dart';
+import 'package:viewer_flutter/src/plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import 'package:viewer_flutter/src/plugins/wall_assembly_layer_editor/wall_assembly_layer_plugin.dart';
 
 void main() {
@@ -68,6 +69,34 @@ void main() {
       expect(controller.name, equals('GKL to\'siq'));
       expect(controller.totalThicknessMm, closeTo(100.0, 0.001));
       expect(controller.layers.length, equals(3));
+
+      // 5-layer composite wall template
+      controller.loadTemplate(
+        StandardWallAssemblyTemplates.fiveLayerCompositeWall(),
+        templateName: '5 qatlamli kompozit devor',
+      );
+      expect(controller.name, equals('5 qatlamli kompozit devor'));
+      expect(controller.layers.length, equals(5));
+      expect(controller.totalThicknessMm, closeTo(385.0, 0.001));
+      expect(controller.layers[0].function, equals(AssemblyLayerFunction.exteriorFinish));
+      expect(controller.layers[1].function, equals(AssemblyLayerFunction.insulation));
+      expect(controller.layers[2].function, equals(AssemblyLayerFunction.core));
+      expect(controller.layers[3].function, equals(AssemblyLayerFunction.interiorFinish));
+      expect(controller.layers[4].function, equals(AssemblyLayerFunction.interiorFinish));
+      expect(controller.totalRValue, greaterThan(2.5));
+    });
+
+    test('assignMaterial updates visual and physical parameters from BimMaterialDefinition', () {
+      final controller = WallLayerController();
+      final brick = BimMaterialRegistry.instance.getMaterial(1)!;
+
+      controller.assignMaterial(0, brick);
+      expect(controller.layers[0].materialId, equals(1));
+      expect(controller.layers[0].materialName, equals(brick.name));
+      expect(controller.layers[0].color, equals(brick.color));
+      expect(controller.layers[0].physicalProperties.thermalConductivityW_mK, equals(brick.thermalConductivityW_mK));
+      expect(controller.layers[0].physicalProperties.densityKgM3, equals(brick.densityKgM3));
+      expect(controller.layers[0].physicalProperties.fireResistanceClass, equals(brick.fireResistanceClass));
     });
 
     testWidgets('WallLayerCrossSectionPainter renders cross-section strips properly', (tester) async {

@@ -140,6 +140,12 @@ abstract final class BimElementKindCatalog {
       'external',
       'externalmesh',
       'foreignmesh',
+      'sofa',
+      'divan',
+      'couch',
+      'family',
+      'familyinstance',
+      'family_instance',
     },
     isArchitectural: false,
   );

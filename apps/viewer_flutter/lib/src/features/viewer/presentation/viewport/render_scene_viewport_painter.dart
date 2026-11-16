@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../families/application/representation/family_plan_symbol.dart';
 import '../../../families/domain/document/family_document.dart';
+import '../../../families/presentation/runtime/family_runtime_scene_cache.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import 'render_scene_level_overlay.dart';
 import 'render_scene_native_overlay_painter.dart';
@@ -741,12 +742,14 @@ class _PlanWallFootprint {
     required this.geometry,
     required this.selected,
     required this.highlighted,
+    this.elementId,
   });
 
   final Path path;
   final _CachedWallPlanGeometry geometry;
   final bool selected;
   final bool highlighted;
+  final String? elementId;
 }
 
 class _PlanLayerBandKey {

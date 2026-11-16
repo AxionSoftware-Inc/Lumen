@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/units/project_unit_settings.dart';
-import '../../viewer/domain/view/view_configuration.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_projection.dart';
+import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../application/annotation_render_batches.dart';
 import '../domain/annotation_store.dart';
 import '../domain/annotative_scale.dart';
@@ -746,6 +746,13 @@ final class _AnnotationPainter extends CustomPainter {
 
   void _paintBuildingGrids(Canvas canvas, RenderSceneProjection projection) {
     if (!kOrthographicProjectionModes.contains(controller.projectionMode)) return;
+    // When Flutter's FallbackRenderScenePainter is active in 2D topDown mode,
+    // it already renders building grids, bubbles, and dimension chains.
+    // Suppress duplicate overlay rendering to prevent doubled strokes and wasted layout.
+    if (controller.projectionMode == RenderSceneProjectionMode.topDown &&
+        controller.backend != RenderSceneViewportBackend.native) {
+      return;
+    }
     final scene = controller.scene;
     if (scene == null) return;
     final grids = scene.effectiveGrids;

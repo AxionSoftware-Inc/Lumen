@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/domain/assemblies/wall_type_catalog.dart';
+import '../bim_material_manager/bim_material_models.dart';
+import '../bim_material_manager/bim_material_registry.dart';
 import 'wall_layer_models.dart';
 
 /// Reactive, decoupled controller for managing compound wall layers and assemblies.
@@ -173,6 +175,28 @@ class WallLayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Assigns a BIM Material from the central registry, instantly syncing
+  /// visual color, name, and physical/thermal properties (λ, density, fire resistance).
+  void assignMaterial(
+    int index,
+    BimMaterialDefinition material, {
+    bool updateName = true,
+  }) {
+    if (index < 0 || index >= _layers.length) return;
+    updateLayer(
+      index,
+      materialId: material.id,
+      materialName: material.name,
+      name: updateName ? material.name : null,
+      color: material.color,
+      physicalProperties: LayerPhysicalProperties(
+        densityKgM3: material.densityKgM3,
+        thermalConductivityW_mK: material.thermalConductivityW_mK,
+        fireResistanceClass: material.fireResistanceClass,
+      ),
+    );
+  }
+
   /// Creates a controller pre-loaded from an existing WallTypeDefinition.
   factory WallLayerController.fromWallTypeDefinition(
     WallTypeDefinition wallType, {
@@ -191,23 +215,36 @@ class WallLayerController extends ChangeNotifier {
     for (int i = 0; i < wallType.layers.length; i++) {
       final l = wallType.layers[i];
       final mat = materialMap[l.materialId];
-      final matName = mat != null ? (mat.name as String) : 'Material ${l.materialId}';
-      
-      // Select layer color based on material or function
-      Color col = const Color(0xFFCFD8DC);
-      if (l.function == AssemblyLayerFunction.core) {
-        col = const Color(0xFFB0BEC5);
-      } else if (l.function == AssemblyLayerFunction.insulation) {
-        col = const Color(0xFFFFD54F);
-      } else if (l.function == AssemblyLayerFunction.exteriorFinish) {
-        col = const Color(0xFFD32F2F);
-      } else if (l.function == AssemblyLayerFunction.interiorFinish) {
-        col = const Color(0xFFFAFAFA);
+      final bimMat = BimMaterialRegistry.instance.getMaterial(l.materialId);
+      final matName = bimMat != null
+          ? bimMat.name
+          : (mat != null ? (mat.name as String) : 'Material ${l.materialId}');
+
+      // Select layer color based on BimMaterial, scene material, or function
+      Color col = bimMat?.color ?? const Color(0xFFCFD8DC);
+      if (bimMat == null) {
+        if (l.function == AssemblyLayerFunction.core) {
+          col = const Color(0xFFB0BEC5);
+        } else if (l.function == AssemblyLayerFunction.insulation) {
+          col = const Color(0xFFFFD54F);
+        } else if (l.function == AssemblyLayerFunction.exteriorFinish) {
+          col = const Color(0xFFD32F2F);
+        } else if (l.function == AssemblyLayerFunction.interiorFinish) {
+          col = const Color(0xFFFAFAFA);
+        }
       }
+
+      final physicalProps = bimMat != null
+          ? LayerPhysicalProperties(
+              densityKgM3: bimMat.densityKgM3,
+              thermalConductivityW_mK: bimMat.thermalConductivityW_mK,
+              fireResistanceClass: bimMat.fireResistanceClass,
+            )
+          : const LayerPhysicalProperties();
 
       items.add(WallLayerItem(
         id: 'layer_${i + 1}',
-        name: 'Qatlam ${i + 1} ($matName)',
+        name: matName,
         materialId: l.materialId,
         materialName: matName,
         thicknessMeters: l.thicknessMeters,
@@ -216,6 +253,7 @@ class WallLayerController extends ChangeNotifier {
         structural: l.structural,
         wrapsOpenings: l.wrapsOpenings,
         wrapsEnds: l.wrapsEnds,
+        physicalProperties: physicalProps,
       ));
     }
 

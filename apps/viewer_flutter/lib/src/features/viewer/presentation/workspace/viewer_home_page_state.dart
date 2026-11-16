@@ -209,6 +209,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         kind == 'casework' ||
         kind == 'generic' ||
         kind == 'stair' ||
+        object.materialCategory.toLowerCase() == 'furniture' ||
         object.metadata.containsKey('family_asset_id') ||
         object.metadata.containsKey('property.family_asset_id')) {
       return 1;
@@ -239,6 +240,20 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         );
         if (opening != null) return opening;
       }
+      // Furniture and family fixtures take strict precedence in 2D plan view
+      // over background slabs, ceilings, and floors!
+      if (allowedKinds.isEmpty ||
+          allowedKinds.contains('proxy') ||
+          allowedKinds.contains('furniture')) {
+        final nearbyFamily = _findFamilyNearPlanPoint(
+          scene,
+          point,
+          toleranceMeters: toleranceMeters.clamp(0.2, 0.9),
+        );
+        if (nearbyFamily != null) {
+          return nearbyFamily;
+        }
+      }
       if (_engineBackedMode && repository != null) {
         final candidates = repository.hitTest(
           point.x,
@@ -265,6 +280,23 @@ class _ViewerHomePageState extends State<ViewerHomePage>
           }
         }
         if (bestCandidate != null) return bestCandidate;
+      }
+      // Furniture and family fixtures take strict precedence over background walls in 2D plan view.
+      if (allowedKinds.isEmpty ||
+          allowedKinds.contains('proxy') ||
+          allowedKinds.contains('furniture')) {
+        final nearbyFamily = _findFamilyNearPlanPoint(
+          scene,
+          point,
+          toleranceMeters: toleranceMeters,
+        );
+        if (nearbyFamily != null &&
+            (_visibleKinds.isEmpty ||
+                _visibleKinds.contains(nearbyFamily.kindKey) ||
+                _visibleKinds.contains('proxy') ||
+                _visibleKinds.contains('furniture'))) {
+          return nearbyFamily;
+        }
       }
       if (allowedKinds.isEmpty || allowedKinds.contains('wall')) {
         final nearbyWall = _findWallNearPlanPoint(
@@ -294,6 +326,66 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       // when a legacy engine does not expose the spatial query.
     }
     return null;
+  }
+
+  RenderSceneObject? _findFamilyNearPlanPoint(
+    RenderScene scene,
+    RenderScenePoint point, {
+    double toleranceMeters = 0.25,
+  }) {
+    RenderSceneObject? best;
+    var bestDistance = double.infinity;
+    for (final object in scene.objects) {
+      if (_activeLevelId != null &&
+          object.levelId != null &&
+          object.levelId != _activeLevelId) {
+        continue;
+      }
+      final isFamily = object.kindKey == 'proxy' ||
+          object.kindKey == 'furniture' ||
+          object.kindKey == 'fixture' ||
+          object.kindKey == 'casework' ||
+          object.kindKey == 'column' ||
+          object.kindKey == 'stair' ||
+          object.materialCategory.toLowerCase() == 'furniture' ||
+          object.metadata.containsKey('family_asset_id') ||
+          object.metadata.containsKey('property.family_asset_id');
+      if (!isFamily) continue;
+
+      final bounds = object.bounds;
+      if (!bounds.isFinite) continue;
+
+      final minX = math.min(bounds.min.x, bounds.max.x) - toleranceMeters;
+      final maxX = math.max(bounds.min.x, bounds.max.x) + toleranceMeters;
+      final minY = math.min(
+            math.min(bounds.min.y, bounds.max.y),
+            math.min(bounds.min.z, bounds.max.z),
+          ) -
+          toleranceMeters;
+      final maxY = math.max(
+            math.max(bounds.min.y, bounds.max.y),
+            math.max(bounds.min.z, bounds.max.z),
+          ) +
+          toleranceMeters;
+
+      if (point.x >= minX &&
+          point.x <= maxX &&
+          point.y >= minY &&
+          point.y <= maxY) {
+        final centerX = (bounds.min.x + bounds.max.x) * 0.5;
+        final centerY = (bounds.min.y.abs() > 1e-4)
+            ? (bounds.min.y + bounds.max.y) * 0.5
+            : (bounds.min.z + bounds.max.z) * 0.5;
+        final dx = point.x - centerX;
+        final dy = point.y - centerY;
+        final dist = dx * dx + dy * dy;
+        if (dist < bestDistance) {
+          bestDistance = dist;
+          best = object;
+        }
+      }
+    }
+    return best;
   }
 
   RenderSceneObject? _findWallNearPlanPoint(

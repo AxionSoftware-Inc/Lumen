@@ -8,6 +8,13 @@ abstract interface class ViewerElementAuthoringGateway {
     required double deltaY,
   });
 
+  Future<RenderSceneLoadResult> rotateElement({
+    required int elementId,
+    required double angleRadians,
+    required double centerX,
+    required double centerY,
+  });
+
   Future<RenderSceneLoadResult> setElementAssembly({
     required int elementId,
     required int assemblyId,

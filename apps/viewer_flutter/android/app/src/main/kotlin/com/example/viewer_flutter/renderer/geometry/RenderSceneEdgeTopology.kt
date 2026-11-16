@@ -97,7 +97,7 @@ internal object RenderSceneEdgeTopology {
       }
       if (!feature) return@mapNotNull null
       val sharp = (includeBoundaryEdges && uses.size == 1) || uses.zipWithNext().any { (first, second) ->
-        kotlin.math.abs(normalDot(first.normal, second.normal)) < 0.35
+        kotlin.math.abs(normalDot(first.normal, second.normal)) < 0.85
       }
       NativeVisualEdge(
         first = uses.first().firstRaw,
@@ -165,17 +165,18 @@ internal object RenderSceneEdgeTopology {
       val verticalLength = abs(deltaY)
       val vertical = verticalLength > 0.05 &&
         verticalLength >= horizontalLength * 3.0
-      val followsWall = horizontalLength > 0.05 &&
-        verticalLength <= horizontalLength * 0.20 &&
-        abs((deltaX * directionX + deltaZ * directionZ) / horizontalLength) >= 0.96
       if (vertical) return@filter true
-      if (!followsWall) return@filter false
 
       // Keep horizontal edges that represent real architectural boundaries:
       // 1) Wall top parapet/roofline and bottom base contours
       val isWallContour = (abs(first.y - wallMaxY) <= 0.08 && abs(second.y - wallMaxY) <= 0.08) ||
         (abs(first.y - wallMinY) <= 0.08 && abs(second.y - wallMinY) <= 0.08)
       if (isWallContour) return@filter true
+
+      val followsWall = horizontalLength > 0.05 &&
+        verticalLength <= horizontalLength * 0.20 &&
+        abs((deltaX * directionX + deltaZ * directionZ) / horizontalLength) >= 0.96
+      if (!followsWall) return@filter false
 
       // 2) Hosted opening boundaries: must connect between two vertical jambs of the opening
       val bothEndpointsOnVerticalCorner =

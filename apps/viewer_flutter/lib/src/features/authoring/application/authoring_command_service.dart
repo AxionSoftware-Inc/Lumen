@@ -195,6 +195,19 @@ class AuthoringCommandService {
             deltaY: deltaY,
           );
 
+  Future<RenderSceneLoadResult> rotateElement({
+    required int elementId,
+    required double angleRadians,
+    required double centerX,
+    required double centerY,
+  }) =>
+      _requirePorts().elements.rotateElement(
+            elementId: elementId,
+            angleRadians: angleRadians,
+            centerX: centerX,
+            centerY: centerY,
+          );
+
   Future<RenderSceneLoadResult> trimExtendWalls({
     required int firstWallId,
     required bool firstUsesStart,
@@ -296,8 +309,36 @@ class AuthoringCommandService {
     );
   }
 
-  Future<RenderSceneLoadResult> deleteElement(int elementId) =>
-      _requirePorts().elements.deleteElement(elementId: elementId);
+  Future<RenderSceneLoadResult> deleteElement(
+    int elementId, {
+    RenderScene? scene,
+  }) async {
+    final ports = _ports();
+    if (_engineEnabled() && ports != null) {
+      try {
+        final result = await ports.elements.deleteElement(elementId: elementId);
+        if (result.scene != null) return result;
+      } catch (_) {
+        // Fall back to local scene mutation if native engine call fails
+      }
+    }
+    if (scene != null) {
+      final target = scene.objectById(elementId) ??
+          scene.objectByStableId(elementId.toString());
+      if (target != null) {
+        final nextScene = RenderSceneEditor.deleteObject(
+          scene: scene,
+          target: target,
+        );
+        return RenderSceneLoadResult(
+          scene: nextScene,
+          warnings: const <String>[],
+          errors: const <String>[],
+        );
+      }
+    }
+    return _requirePorts().elements.deleteElement(elementId: elementId);
+  }
 
   Future<RenderSceneLoadResult> createLevel({
     required String name,

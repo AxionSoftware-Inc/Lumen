@@ -907,6 +907,7 @@ public:
         std::string family_plan_svg = {}
     );
     ApiVoidResult move_element(std::uint64_t element_id, double delta_x, double delta_y);
+    ApiVoidResult rotate_element(std::uint64_t element_id, double angle_radians, double center_x, double center_y);
     ApiVoidResult update_family_instance(
         std::uint64_t element_id,
         Vec2 position,

@@ -106,6 +106,66 @@ void main() {
       // It must not snap back to originalStart
       expect(snapped.distanceTo(originalStart), greaterThan(0.10));
     });
+
+    test('clampWallTranslationDelta prevents collapsing or inverting attached walls when dragged far', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'clamp test',
+      ).scene!;
+
+      final topWall = scene.objects.firstWhere(
+        (o) =>
+            o.kindKey == 'wall' &&
+            o.bounds.width > o.bounds.depth &&
+            o.bounds.min.y > 2.0,
+      );
+      final start = RenderSceneEditor.wallStartPoint(topWall)!;
+      final end = RenderSceneEditor.wallEndPoint(topWall)!;
+
+      // Aggressive drag downward by 10 meters (which would invert attached walls)
+      const hugeNegativeDelta = RenderScenePoint(x: 0.0, y: -10.0, z: 0.0);
+      final clamped = WallAuthoringGeometry.clampWallTranslationDelta(
+        scene: scene,
+        wall: topWall,
+        originalStart: start,
+        originalEnd: end,
+        delta: hugeNegativeDelta,
+        minAttachedLengthMeters: 0.25,
+      );
+
+      // Clamped delta should not be -10.0; it must be clamped to safe distance
+      expect(clamped.y.abs(), lessThan(10.0));
+      expect(clamped.y, lessThan(0.0));
+      expect(clamped.y, greaterThan(-5.0));
+    });
+
+    test('snapMovedWallPoint prioritizes clean corner endpoint over interior wall projection', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'corner priority test',
+      ).scene!;
+
+      final wall = scene.objects.firstWhere((o) => o.kindKey == 'wall');
+      final otherWall = scene.objectById(3)!;
+      final cornerPoint = RenderSceneEditor.wallStartPoint(otherWall)!;
+      final nearCornerPointer = RenderScenePoint(
+        x: cornerPoint.x - 0.05,
+        y: cornerPoint.y + 0.25,
+        z: 0.0,
+      );
+
+      final snapped = WallAuthoringGeometry.snapMovedWallPoint(
+        scene,
+        wall,
+        nearCornerPointer,
+        const RenderScenePoint(x: 0.0, y: 0.0, z: 0.0),
+        toleranceMeters: 0.45,
+        snapToGrid: false,
+      );
+
+      // Must snap to the true corner endpoint, NOT to an interior projection!
+      expect(snapped.distanceTo(cornerPoint), lessThan(0.01));
+    });
   });
 }
 

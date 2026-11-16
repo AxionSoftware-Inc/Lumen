@@ -28,6 +28,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.canRedo,
     required this.onUndo,
     required this.onRedo,
+    this.onRotate,
+    this.onDeleteSelection,
     this.onDocumentation,
     this.onToggleRender,
     this.isRenderActive = false,
@@ -42,9 +44,11 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onClearSelection,
     required this.onToggleBrowser,
     required this.onToggleInspector,
+    this.onOpenMaterials,
     this.activeSectionName,
     this.onExitSection,
     this.onReturnToStart,
+    this.onSettings,
   });
 
   final String? statusMessage;
@@ -59,6 +63,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final bool canRedo;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
+  final VoidCallback? onRotate;
+  final VoidCallback? onDeleteSelection;
   final VoidCallback? onDocumentation;
   final VoidCallback? onToggleRender;
   final bool isRenderActive;
@@ -73,9 +79,11 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onClearSelection;
   final VoidCallback onToggleBrowser;
   final VoidCallback onToggleInspector;
+  final VoidCallback? onOpenMaterials;
   final String? activeSectionName;
   final VoidCallback? onExitSection;
   final Future<void> Function()? onReturnToStart;
+  final VoidCallback? onSettings;
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
@@ -117,6 +125,38 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
             onPressed: busy ? null : onExitSection,
             icon: const Icon(Icons.close_fullscreen_outlined),
           ),
+        IconButton(
+          tooltip: 'Undo',
+          onPressed: !busy && engineBacked && canUndo ? onUndo : null,
+          icon: const Icon(Icons.undo),
+        ),
+        IconButton(
+          tooltip: 'Redo',
+          onPressed: !busy && engineBacked && canRedo ? onRedo : null,
+          icon: const Icon(Icons.redo),
+        ),
+        if (hasSelection && onRotate != null)
+          IconButton(
+            tooltip: 'Aylantirish 90° (Space / R)',
+            onPressed: busy || !engineBacked ? null : onRotate,
+            icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
+          ),
+        if (hasSelection && onDeleteSelection != null)
+          IconButton(
+            tooltip: 'O‘chirish (Delete)',
+            onPressed: busy || !engineBacked ? null : onDeleteSelection,
+            icon: const Icon(Icons.delete_outline),
+          ),
+        IconButton(
+          tooltip: 'Create section',
+          onPressed: busy || !engineBacked || !hasScene ? null : onCreateSection,
+          icon: const Icon(Icons.content_cut_outlined),
+        ),
+        IconButton(
+          tooltip: 'Project units',
+          onPressed: busy || !engineBacked || !hasScene ? null : onProjectUnits,
+          icon: const Icon(Icons.straighten_outlined),
+        ),
         if (onToggleRender != null)
           IconButton(
             tooltip: isRenderActive ? 'Render (Faol)' : 'Render',
@@ -141,7 +181,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
           tooltip: 'Materiallar tizimi va kutubxonasi',
           onPressed: busy || !engineBacked || !hasScene
               ? null
-              : () => BimMaterialManagerDialog.show(context),
+              : (onOpenMaterials ?? () => BimMaterialManagerDialog.show(context)),
           icon: const Icon(Icons.texture_outlined),
         ),
         IconButton(
@@ -150,158 +190,21 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
           icon: const Icon(Icons.file_download_outlined),
         ),
         IconButton(
+          tooltip: 'Export IFC',
+          onPressed: busy || !engineBacked || !hasScene ? null : onExportIfc,
+          icon: const Icon(Icons.ios_share_outlined),
+        ),
+        IconButton(
           tooltip: 'Save project',
           onPressed: busy || !engineBacked ? null : onSave,
           icon: const Icon(Icons.save_outlined),
         ),
-        PopupMenuButton<_WorkspaceMoreAction>(
-          tooltip: 'Workspace actions',
-          icon: const Icon(Icons.more_vert),
-          onSelected: (value) {
-            switch (value) {
-              case _WorkspaceMoreAction.undo:
-                onUndo();
-              case _WorkspaceMoreAction.redo:
-                onRedo();
-              case _WorkspaceMoreAction.documentation:
-                onDocumentation?.call();
-              case _WorkspaceMoreAction.importIfc:
-                (onImport ?? onImportIfc)();
-              case _WorkspaceMoreAction.loadFamily:
-                onLoadFamily();
-              case _WorkspaceMoreAction.materials:
-                BimMaterialManagerDialog.show(context);
-              case _WorkspaceMoreAction.exportIfc:
-                onExportIfc();
-              case _WorkspaceMoreAction.projectUnits:
-                onProjectUnits();
-              case _WorkspaceMoreAction.createSection:
-                onCreateSection();
-              case _WorkspaceMoreAction.toggleInspector:
-                onToggleInspector();
-              case _WorkspaceMoreAction.reload:
-                onReload();
-              case _WorkspaceMoreAction.clearSelection:
-                onClearSelection();
-              case _WorkspaceMoreAction.toggleBrowser:
-                onToggleBrowser();
-            }
-          },
-          itemBuilder: (context) => <PopupMenuEntry<_WorkspaceMoreAction>>[
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.undo,
-              enabled: !busy && engineBacked && canUndo,
-              child: const ListTile(
-                leading: Icon(Icons.undo),
-                title: Text('Undo'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.redo,
-              enabled: !busy && engineBacked && canRedo,
-              child: const ListTile(
-                leading: Icon(Icons.redo),
-                title: Text('Redo'),
-              ),
-            ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.documentation,
-              enabled: !busy && hasScene,
-              child: const ListTile(
-                leading: Icon(Icons.description_outlined),
-                title: Text('Documentation and PDF'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.importIfc,
-              enabled: !busy && engineBacked,
-              child: const ListTile(
-                leading: Icon(Icons.file_download_outlined),
-                title: Text('Import (3D, DWG, Image)...'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.loadFamily,
-              enabled: !busy && engineBacked && hasScene,
-              child: const ListTile(
-                leading: Icon(Icons.widgets_outlined),
-                title: Text('Family library'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.materials,
-              enabled: !busy && engineBacked && hasScene,
-              child: const ListTile(
-                leading: Icon(Icons.texture_outlined),
-                title: Text('Materiallar tizimi (Materials)'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.exportIfc,
-              enabled: !busy && engineBacked && hasScene,
-              child: const ListTile(
-                leading: Icon(Icons.ios_share_outlined),
-                title: Text('Export IFC'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.projectUnits,
-              enabled: !busy && engineBacked && hasScene,
-              child: const ListTile(
-                leading: Icon(Icons.straighten_outlined),
-                title: Text('Project units'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.createSection,
-              enabled: !busy && engineBacked && hasScene,
-              child: const ListTile(
-                leading: Icon(Icons.content_cut_outlined),
-                title: Text('Create section'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.toggleInspector,
-              enabled: !busy,
-              child: ListTile(
-                leading: Icon(
-                  inspectorVisible ? Icons.tune : Icons.tune_outlined,
-                ),
-                title: Text(
-                  inspectorVisible ? 'Hide Inspector' : 'Show Inspector',
-                ),
-              ),
-            ),
-            const PopupMenuDivider(),
-            const PopupMenuItem(
-              value: _WorkspaceMoreAction.reload,
-              child: ListTile(
-                leading: Icon(Icons.refresh),
-                title: Text('Reload scene'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.clearSelection,
-              enabled: hasSelection,
-              child: const ListTile(
-                leading: Icon(Icons.deselect),
-                title: Text('Clear selection'),
-              ),
-            ),
-            PopupMenuItem(
-              value: _WorkspaceMoreAction.toggleBrowser,
-              child: ListTile(
-                leading: Icon(browserVisible
-                    ? Icons.vertical_split_outlined
-                    : Icons.account_tree_outlined),
-                title: Text(browserVisible
-                    ? 'Hide project browser'
-                    : 'Show project browser'),
-              ),
-            ),
-          ],
-        ),
+        if (onSettings != null)
+          IconButton(
+            tooltip: 'Settings (Sozlamalar)',
+            onPressed: busy ? null : onSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
         const SizedBox(width: 8),
       ],
     );
@@ -406,22 +309,6 @@ class WorkspaceSidePanelTabs extends StatelessWidget {
       ),
     );
   }
-}
-
-enum _WorkspaceMoreAction {
-  undo,
-  redo,
-  documentation,
-  importIfc,
-  loadFamily,
-  materials,
-  exportIfc,
-  projectUnits,
-  createSection,
-  toggleInspector,
-  reload,
-  clearSelection,
-  toggleBrowser,
 }
 
 enum WorkspaceToolTab { model, annotate }

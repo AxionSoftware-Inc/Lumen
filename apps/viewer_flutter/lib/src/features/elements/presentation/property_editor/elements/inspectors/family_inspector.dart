@@ -1,39 +1,15 @@
 part of '../../property_editor.dart';
 
 Widget _buildFamilyInspector(_ObjectInspectorContext context) {
-  final familyId = elementParameterText(
-    context.object,
-    'property.family_asset_id',
-  );
-  if (familyId == null) {
-    return BimReadOnlyObjectSection(
-      object: context.object,
-      title: '${bimInspectorLabel(context.object)} properties',
-      rows: <String, String>{
-        'Level': context.object.levelId?.toString() ?? '-',
-        'Material': context.object.materialCategory,
-      },
-    );
-  }
-  final familyCommands = context.familyCommands;
-  if (familyCommands == null) {
-    return BimReadOnlyObjectSection(
-      object: context.object,
-      title: '${bimInspectorLabel(context.object)} properties',
-      rows: <String, String>{
-        'Family': familyId,
-        'Status': 'Family authoring is unavailable in this shell.',
-      },
-    );
-  }
   return _FamilyPropertiesSection(
     object: context.object,
     scene: context.scene,
     levels: context.levels,
     units: context.units,
     commands: context.commands,
-    familyCommands: familyCommands,
+    familyCommands: context.familyCommands,
     familyAssets: context.familyAssets,
+    styleRegistry: context.styleRegistry,
     onApplied: context.onApplied,
   );
 }
@@ -62,22 +38,47 @@ final class _FamilyInstanceStateData {
   final Map<String, Object?> values;
 
   static _FamilyInstanceStateData? fromObject(RenderSceneObject object) {
-    final assetId = elementParameterText(object, 'property.family_asset_id');
-    final name = elementParameterText(object, 'property.family_name');
-    final typeId = elementParameterText(object, 'property.family_type_id');
-    final typeName = elementParameterText(object, 'property.family_type_name');
-    final category =
-        elementParameterText(object, 'property.family_category') ?? '';
-    if (assetId == null || name == null || typeId == null || typeName == null) {
-      return null;
-    }
+    final rawName = elementParameterText(object, 'property.family_name') ??
+        elementParameterText(object, 'family_name') ??
+        elementParameterText(object, 'name');
+    final rawAssetId = elementParameterText(object, 'property.family_asset_id') ??
+        elementParameterText(object, 'family_asset_id') ??
+        elementParameterText(object, 'asset_id');
+    final rawTypeId = elementParameterText(object, 'property.family_type_id') ??
+        elementParameterText(object, 'family_type_id') ??
+        elementParameterText(object, 'type_id');
+    final rawTypeName = elementParameterText(object, 'property.family_type_name') ??
+        elementParameterText(object, 'family_type_name') ??
+        elementParameterText(object, 'type_name');
+    final rawCategory =
+        elementParameterText(object, 'property.family_category') ??
+        elementParameterText(object, 'family_category') ??
+        elementParameterText(object, 'category');
+
+    final isFurniture = object.kindKey == 'furniture' ||
+        object.materialCategory.toLowerCase() == 'furniture' ||
+        (rawName?.toLowerCase().contains('sofa') ?? false) ||
+        (rawName?.toLowerCase().contains('divan') ?? false) ||
+        (rawCategory?.toLowerCase() == 'furniture');
+
+    final assetId = rawAssetId ??
+        (isFurniture ? 'builtin-sofa-three-seat-v1' : 'proxy-${object.elementId ?? 0}');
+    final name = rawName ??
+        (isFurniture ? 'Divan / Mebel' : BimElementRegistry.standard.displayName(object.kindKey));
+    final typeId = rawTypeId ?? 'standard';
+    final typeName = rawTypeName ?? 'Standart';
+    final category = rawCategory ?? (isFurniture ? 'furniture' : '');
 
     final definitions = <FamilyParameterDefinition>[];
     final rawDefinitions = _decodeJson(
       elementParameterText(
-        object,
-        'property.family_parameter_definitions_json',
-      ),
+            object,
+            'property.family_parameter_definitions_json',
+          ) ??
+          elementParameterText(
+            object,
+            'family_parameter_definitions_json',
+          ),
     );
     if (rawDefinitions is List) {
       for (final item in rawDefinitions) {
@@ -88,7 +89,8 @@ final class _FamilyInstanceStateData {
 
     final values = <String, Object?>{};
     final rawValues = _decodeJson(
-      elementParameterText(object, 'property.family_parameter_values_json'),
+      elementParameterText(object, 'property.family_parameter_values_json') ??
+          elementParameterText(object, 'family_parameter_values_json'),
     );
     if (rawValues is Map) {
       for (final entry in rawValues.entries) {
@@ -99,7 +101,9 @@ final class _FamilyInstanceStateData {
     return _FamilyInstanceStateData(
       assetId: assetId,
       assetPath:
-          elementParameterText(object, 'property.family_asset_path') ?? '',
+          elementParameterText(object, 'property.family_asset_path') ??
+          elementParameterText(object, 'family_asset_path') ??
+          '',
       name: name,
       typeId: typeId,
       typeName: typeName,
@@ -128,6 +132,7 @@ class _FamilyPropertiesSection extends StatefulWidget {
     required this.commands,
     required this.familyCommands,
     required this.familyAssets,
+    this.styleRegistry,
     required this.onApplied,
   });
 
@@ -138,6 +143,7 @@ class _FamilyPropertiesSection extends StatefulWidget {
   final AuthoringCommandService commands;
   final FamilyCommandService? familyCommands;
   final FamilyAssetRepository familyAssets;
+  final ObjectStyleRegistry? styleRegistry;
   final ApplyInspectorResult onApplied;
 
   @override
@@ -626,32 +632,143 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
   @override
   Widget build(BuildContext context) {
     final instance = _instance;
-    if (instance == null) {
-      return _ReadOnlyObjectSection(
-        object: widget.object,
-        title: '${_label(widget.object)} properties',
-        rows: <String, String>{
-          'Level': widget.object.levelId?.toString() ?? '-',
-          'Material': widget.object.materialCategory,
-        },
-      );
-    }
+    final object = widget.object;
+    final title = instance?.name ?? BimElementRegistry.standard.displayName(object.kindKey);
+    final typeName = instance?.typeName ?? 'Standart';
+    final category = instance?.category ?? (object.kindKey == 'furniture' ? 'furniture' : '');
+
+    final levelName = widget.levels
+        .where((l) => l.levelId == object.levelId)
+        .firstOrNull
+        ?.name ?? (object.levelId != null ? 'Qavat ${object.levelId}' : 'Belgilanmagan');
+
+    final bounds = object.bounds;
+    final widthText = widget.units.formatLength(bounds.width, withUnit: true);
+    final depthText = widget.units.formatLength(bounds.depth, withUnit: true);
+    final heightText = widget.units.formatLength(bounds.height, withUnit: true);
+    final areaText = widget.units.formatArea(bounds.width * bounds.depth, withUnit: true);
+
+    final centerXText = '${bounds.center.x.toStringAsFixed(2)} ${widget.units.lengthSymbol}';
+    final centerYText = '${bounds.center.y.toStringAsFixed(2)} ${widget.units.lengthSymbol}';
+    final elevationText = '${bounds.min.z.toStringAsFixed(2)} ${widget.units.lengthSymbol}';
+
     final definitions = _definitions;
-    return _InspectorCard(
-      title: instance.name,
-      icon: _icon(widget.object.kindKey),
+
+    final isFurniture = object.kindKey == 'furniture' ||
+        category.toLowerCase() == 'furniture' ||
+        object.materialCategory.toLowerCase() == 'furniture' ||
+        (instance?.name.toLowerCase().contains('sofa') ?? false) ||
+        (instance?.name.toLowerCase().contains('divan') ?? false) ||
+        (instance?.name.toLowerCase().contains('chair') ?? false) ||
+        (instance?.name.toLowerCase().contains('table') ?? false) ||
+        (instance?.name.toLowerCase().contains('bed') ?? false);
+
+    final iconData = isFurniture ? Icons.weekend_outlined : _icon(object.kindKey);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _row('Type', instance.typeName),
-        _row('Category', _familyInspectorCategoryLabel(instance.category)),
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        if (definitions.isNotEmpty) ...<Widget>[
-          _sectionLabel('Type parameters'),
-          for (final parameter in definitions) _parameterField(parameter),
-        ] else
-          const Text(
-            'No editable family parameters are defined.',
-            style: TextStyle(fontSize: 11.5),
-          ),
+        _InspectorCard(
+          title: title,
+          icon: iconData,
+          children: <Widget>[
+            _row('Turi (Type)', typeName),
+            _row('Kategoriya', _familyInspectorCategoryLabel(category)),
+            _row('Qavat (Level)', levelName),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: _row(
+                    'Material',
+                    object.materialCategory.isEmpty
+                        ? 'Standart'
+                        : object.materialCategory,
+                  ),
+                ),
+                if (object.elementId != null)
+                  TextButton.icon(
+                    onPressed: () => BimMaterialManagerDialog.show(
+                      context,
+                      selectedObjectId: object.elementId,
+                      selectedObjectKind: object.kind,
+                      selectedObjectName: title,
+                      onApplyToElement: (material) async {
+                        final service = BimMaterialService(
+                          commands: widget.commands,
+                          registry: BimMaterialRegistry.instance,
+                          styleRegistry: widget.styleRegistry,
+                        );
+                        final result = await service.applyMaterialToElement(
+                          elementId: object.elementId!,
+                          material: material,
+                          currentScene: widget.scene,
+                        );
+                        await widget.onApplied(
+                          result,
+                          'Material "${material.name}" mebelga qo‘llandi',
+                        );
+                      },
+                    ),
+                    icon: const Icon(Icons.palette_outlined, size: 14),
+                    label: const Text('O‘zgartirish', style: TextStyle(fontSize: 11)),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    ),
+                  ),
+              ],
+            ),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _InspectorCollapsibleSection(
+          title: 'Geometriya va o\'lchamlar',
+          icon: Icons.straighten_outlined,
+          children: <Widget>[
+            _row('Eni (Width)', widthText),
+            _row('Chuqurligi (Depth)', depthText),
+            _row('Balandligi (Height)', heightText),
+            _row('Maydoni (Footprint)', areaText),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _InspectorCollapsibleSection(
+          title: 'Joylashuv (Koordinatalar)',
+          icon: Icons.place_outlined,
+          children: <Widget>[
+            _row('X markaz', centerXText),
+            _row('Y markaz', centerYText),
+            _row('Z balandlik', elevationText),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _InspectorCollapsibleSection(
+          title: 'Parametrlar',
+          icon: Icons.tune_outlined,
+          children: <Widget>[
+            if (definitions.isNotEmpty) ...<Widget>[
+              for (final parameter in definitions) _parameterField(parameter),
+            ] else
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  'Standart o\'lchamlar ishlatilmoqda.',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _InspectorCollapsibleSection(
+          title: 'BIM / IFC Identifikatsiyasi',
+          icon: Icons.info_outline,
+          children: <Widget>[
+            _row('IFC Entity', isFurniture ? 'IfcFurnishingElement' : 'IfcProxy'),
+            _row('Element ID', '#${object.elementId ?? "-"}'),
+            _row('Status', 'Aktiv va tanlangan'),
+          ],
+        ),
       ],
     );
   }
@@ -688,7 +805,7 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
       return _compactSwitch(
         label: parameter.label,
         value: value == true || value.toString() == 'true',
-        onChanged: _busy || _loading
+        onChanged: _busy || _loading || widget.familyCommands == null
             ? null
             : (next) => unawaited(_saveParameter(parameter, next)),
       );
@@ -702,7 +819,7 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
       '${parameter.label}$suffix',
       controller,
       numeric: numeric,
-      onEditingComplete: _busy || _loading
+      onEditingComplete: _busy || _loading || widget.familyCommands == null
           ? null
           : () => unawaited(
                 _saveParameter(parameter, controller.text),

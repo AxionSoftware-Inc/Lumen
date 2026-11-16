@@ -917,12 +917,13 @@ extension _ViewerViewportInput on _ViewerHomePageState {
       final midpointDistance = midpoint?.distanceTo(anchor) ?? double.infinity;
       var moveMode = WallMoveMode.translate;
       final wallLength = start.distanceTo(end);
-      // A fixed 45 cm hit radius made the middle of short walls look like an
-      // endpoint. Keep the handles touchable, but make their hit area scale
-      // with the wall so a body drag always translates the whole wall.
+      // Dedicated corner handle hit radius for tablet touch. Keep it compact
+      // (at most 35 cm or 18% of wall length) so touching the wall reliably
+      // triggers rigid wall translation (preserving 90-degree orthogonal corners),
+      // rather than accidentally grabbing an endpoint handle.
       final handleTolerance = math.min(
-        0.95,
-        math.max(0.40, wallLength * 0.35),
+        0.35,
+        math.max(0.20, wallLength * 0.18),
       );
       if (midpoint != null &&
           midpointDistance <= handleTolerance &&

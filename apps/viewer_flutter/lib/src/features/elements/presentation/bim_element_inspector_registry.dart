@@ -18,6 +18,24 @@ final class BimElementInspectorRegistry {
 
   final BimElementRegistry elements;
 
-  String keyForKind(String kind) =>
-      elements.forKind(kind)?.inspectorKey ?? BimElementInspectorKeys.generic;
+  String keyForKind(String kind) {
+    final canonical =
+        kind.trim().toLowerCase().replaceAll('_', '').replaceAll('-', '');
+    if (canonical == 'furniture' ||
+        canonical == 'sofa' ||
+        canonical == 'divan' ||
+        canonical == 'couch' ||
+        canonical == 'table' ||
+        canonical == 'chair' ||
+        canonical == 'bed' ||
+        canonical == 'desk' ||
+        canonical == 'fixture' ||
+        canonical == 'casework' ||
+        canonical == 'equipment' ||
+        canonical == 'family') {
+      return BimElementInspectorKeys.family;
+    }
+    return elements.forKind(kind)?.inspectorKey ??
+        BimElementInspectorKeys.generic;
+  }
 }

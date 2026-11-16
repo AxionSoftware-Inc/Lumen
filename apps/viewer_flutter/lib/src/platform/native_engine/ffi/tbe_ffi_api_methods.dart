@@ -1164,6 +1164,16 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     _check(handle, _moveElement(handle, elementId, deltaXMeters, deltaYMeters));
   }
 
+  void rotateElement(
+    ffi.Pointer<ffi.Void> handle, {
+    required int elementId,
+    required double angleRadians,
+    required double centerX,
+    required double centerY,
+  }) {
+    _check(handle, _rotateElement(handle, elementId, angleRadians, centerX, centerY));
+  }
+
   void updateFamilyInstance(
     ffi.Pointer<ffi.Void> handle, {
     required int elementId,

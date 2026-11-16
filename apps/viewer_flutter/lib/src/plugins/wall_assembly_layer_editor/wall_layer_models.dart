@@ -339,4 +339,82 @@ class StandardWallAssemblyTemplates {
       ),
     ];
   }
+
+  /// 4. 5 qatlamli zamonaviy kompozit devor (385 mm)
+  /// Fasad suvoq va bo'yoq + Mineral paxta + Pishiq g'isht + Gipsokarton + Ichki akril bo'yoq
+  static List<WallLayerItem> fiveLayerCompositeWall() {
+    return [
+      WallLayerItem(
+        id: 'layer_ext_render_paint',
+        name: 'Tashqi fasad suvoq va bo‘yoq',
+        materialId: 21,
+        materialName: 'Tashqi fasad suvoq va bo‘yoq',
+        thicknessMeters: 0.02, // 20 mm
+        function: AssemblyLayerFunction.exteriorFinish,
+        color: const Color(0xFFCFD8DC),
+        physicalProperties: const LayerPhysicalProperties(
+          densityKgM3: 1600.0,
+          thermalConductivityW_mK: 0.70,
+          fireResistanceClass: 'A1 (Yonmaydi)',
+        ),
+      ),
+      WallLayerItem(
+        id: 'layer_minwool',
+        name: 'Mineral paxta (Bazalt Minvata)',
+        materialId: 2,
+        materialName: 'Mineral paxta (Minvata)',
+        thicknessMeters: 0.10, // 100 mm
+        function: AssemblyLayerFunction.insulation,
+        color: const Color(0xFFFFD54F),
+        physicalProperties: const LayerPhysicalProperties(
+          densityKgM3: 120.0,
+          thermalConductivityW_mK: 0.038,
+          fireResistanceClass: 'A1 (Yonmaydi)',
+        ),
+      ),
+      WallLayerItem(
+        id: 'layer_brick_structural',
+        name: 'Qizil pishiq g‘isht M-150',
+        materialId: 1,
+        materialName: 'Qizil pishiq g‘isht M-150',
+        thicknessMeters: 0.25, // 250 mm
+        function: AssemblyLayerFunction.core,
+        color: const Color(0xFFB94A3E),
+        structural: true,
+        physicalProperties: const LayerPhysicalProperties(
+          densityKgM3: 1800.0,
+          thermalConductivityW_mK: 0.70,
+          fireResistanceClass: 'REI 120',
+        ),
+      ),
+      WallLayerItem(
+        id: 'layer_gypsum_board',
+        name: 'Gipsokarton va shpatlyovka',
+        materialId: 4,
+        materialName: 'Gipsokarton va shpatlyovka',
+        thicknessMeters: 0.0125, // 12.5 mm
+        function: AssemblyLayerFunction.interiorFinish,
+        color: const Color(0xFFF8FAFC),
+        physicalProperties: const LayerPhysicalProperties(
+          densityKgM3: 850.0,
+          thermalConductivityW_mK: 0.25,
+          fireResistanceClass: 'EI 30',
+        ),
+      ),
+      WallLayerItem(
+        id: 'layer_acrylic_paint',
+        name: 'Ichki akril bo‘yoq',
+        materialId: 17,
+        materialName: 'Ichki akril bo‘yoq',
+        thicknessMeters: 0.0025, // 2.5 mm
+        function: AssemblyLayerFunction.interiorFinish,
+        color: const Color(0xFFF1F5F9),
+        physicalProperties: const LayerPhysicalProperties(
+          densityKgM3: 1350.0,
+          thermalConductivityW_mK: 0.28,
+          fireResistanceClass: 'B1',
+        ),
+      ),
+    ];
+  }
 }

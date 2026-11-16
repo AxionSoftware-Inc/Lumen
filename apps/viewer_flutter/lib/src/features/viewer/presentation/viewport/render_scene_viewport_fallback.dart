@@ -316,7 +316,10 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
             );
           },
           onScaleEnd: (_) {
-            _gesture.handleScaleEnd(nativeOwned: nativeOwnedInteraction);
+            _gesture.handleScaleEnd(
+              nativeOwned: nativeOwnedInteraction,
+              target: controller,
+            );
           },
           child: Listener(
             behavior: HitTestBehavior.opaque,
@@ -374,11 +377,18 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               if (!_isSecondaryDrag &&
                   widget.interactionMode == RenderSceneInteractionMode.select) {
                 final picked = _pickObject(
-                  scene,
-                  size,
-                  event.localPosition,
-                  touchFriendly: _usesTouchNavigation(event),
-                );
+                      scene,
+                      size,
+                      event.localPosition,
+                      touchFriendly: _usesTouchNavigation(event),
+                    ) ??
+                    (controller.selectedElementId != null
+                        ? scene.objects
+                            .where((o) =>
+                                o.elementId?.toString() ==
+                                controller.selectedElementId)
+                            .firstOrNull
+                        : null);
                 _pointerDownObject = picked;
                 _pointerDownModelPoint =
                     controller.screenToModelPlan(event.localPosition, size);
@@ -766,12 +776,14 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 _clearPointerState();
                 return;
               }
-              // The native 3D renderer owns the exact live Filament camera.
-              // Its ray picker reports the front-most triangle through the
-              // platform channel. A second Flutter projection pick here can
-              // overwrite that result with an object behind the touched face.
+              // In native renderer mode (Android), native Filament / SelectionOverlay
+              // In native 3D mode, Android Filament owns the live camera raycast and
+              // is the single authoritative owner of picking to eliminate double picking.
+              // In 2D plan, Flutter's planPickResolver and hit test accurately resolve
+              // 2D architectural symbols (doors, windows, furniture, wall boundaries).
               if (widget.nativeRenderer &&
                   controller.projectionMode.is3D &&
+                  widget.interactionMode == RenderSceneInteractionMode.select &&
                   !widget.annotationGestureMode) {
                 if (moved < _tapDistanceThreshold(event)) {
                   await controller.pickNativeAt(event.localPosition, size);
