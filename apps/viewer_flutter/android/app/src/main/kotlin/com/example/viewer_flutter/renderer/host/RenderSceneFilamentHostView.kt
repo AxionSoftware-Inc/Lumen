@@ -245,7 +245,9 @@ void material(inout MaterialInputs material) {
     float brickMask = 1.0 - step(0.5, variant);
     float plasterMask = step(0.5, variant) * (1.0 - step(1.5, variant));
     float concreteMask = step(1.5, variant) * (1.0 - step(2.5, variant));
-    float glassMask = step(2.5, variant);
+    float glassMask = step(2.5, variant) * (1.0 - step(3.5, variant));
+    float woodMask = step(3.5, variant) * (1.0 - step(4.5, variant));
+    float tileMask = step(4.5, variant);
 
     // Solid keeps the wall achromatic, so its only semantic cue is the
     // readable brick pattern. Use wider, slightly stronger joints in
@@ -283,7 +285,20 @@ void material(inout MaterialInputs material) {
     float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.55);
     glass *= 1.0 - glassLine * 0.15;
 
-    float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask;
+    float woodCoord = world.y / 0.16;
+    float woodRow = floor(woodCoord);
+    float woodCellY = fract(woodCoord);
+    float woodJointY = 1.0 - smoothstep(0.015, 0.035, min(woodCellY, 1.0 - woodCellY));
+    float woodJointX = 1.0 - smoothstep(0.012, 0.030, min(fract((surfaceU + mod(woodRow, 2.0) * 0.4) / 0.8), 1.0 - fract((surfaceU + mod(woodRow, 2.0) * 0.4) / 0.8)));
+    float3 wood = materialParams.baseColor.rgb * (1.0 - max(woodJointY, woodJointX) * 0.22 * detailFade);
+
+    float tileCellY = fract(world.y / 0.30);
+    float tileCellX = fract(surfaceU / 0.30);
+    float tileJointY = 1.0 - smoothstep(0.015, 0.035, min(tileCellY, 1.0 - tileCellY));
+    float tileJointX = 1.0 - smoothstep(0.015, 0.035, min(tileCellX, 1.0 - tileCellX));
+    float3 tile = materialParams.baseColor.rgb * (1.0 - max(tileJointY, tileJointX) * 0.24 * detailFade);
+
+    float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask + wood * woodMask + tile * tileMask;
     float directionalShade = mix(1.0, 0.88 + 0.12 * step(abs(faceNormal.x), abs(faceNormal.z)), materialParams.displayShade);
     material.baseColor = float4(surface * directionalShade, materialParams.baseColor.a);
 }
@@ -4033,19 +4048,17 @@ internal class RenderSceneFilamentHostView(
           solidWindowMaterial ?: fallback
         }
       } else if (kind == "floor" || kind == "slab") {
-        solidFloorMaterial ?: solidMaterial ?: fallback
+        if (displayStyle == "solid") {
+          solidFloorMaterial ?: floorMaterial ?: solidMaterial ?: fallback
+        } else {
+          floorMaterial ?: solidFloorMaterial ?: fallback
+        }
       } else if (kind == "wall") {
         val variant = wallSurfaceVariant(objectData)
         if (variant == "glass") {
           // Solid glass uses the dedicated translucent flat material.
           solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallback
-        } else if (variant == "brick") {
-          // Brick is still an opaque Solid surface, but its procedural
-          // pattern must be evaluated by the real wall mesh. The old
-          // straight-wall prism overlay detached from curved walls and could
-          // z-fight while zooming. Reusing the opaque wall shader keeps the
-          // neutral Solid palette while binding every course/joint to the
-          // curved surface itself.
+        } else if (variant == "brick" || variant == "wood" || variant == "tile" || variant == "concrete") {
           wallMaterial ?: solidWallMaterial ?: fallback
         } else {
           solidWallMaterial ?: fallback
@@ -4070,9 +4083,14 @@ internal class RenderSceneFilamentHostView(
       "door" -> woodMaterial ?: fallback
       // IFC categories use the same small set of real Filament materials so
       // the view stays consistent across imported and native scene objects.
-      "floor", "slab" -> floorMaterial ?: fallback
+      "floor", "slab" -> floorMaterial ?: solidFloorMaterial ?: fallback
       "roof" -> roofMaterial ?: fallback
-      "column", "beam", "stair", "proxy" -> concreteMaterial ?: fallback
+      "column", "beam", "stair", "proxy" -> {
+        val variant = wallSurfaceVariant(objectData)
+        if (variant == "brick" || variant == "tile") wallMaterial ?: concreteMaterial ?: fallback
+        else if (variant == "wood") woodMaterial ?: concreteMaterial ?: fallback
+        else concreteMaterial ?: fallback
+      }
       "ceiling" -> plasterMaterial ?: fallback
       else -> if (displayStyle == "solid") fallback else fallback
     }
@@ -4084,6 +4102,8 @@ internal class RenderSceneFilamentHostView(
     val typeName = objectData.metadata["wall_type_name"]?.trim()?.lowercase().orEmpty()
     val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
     val layerProfile = objectData.metadata["layer_profile"]?.trim()?.lowercase().orEmpty()
+    val materialName = objectData.metadata["material_name"]?.trim()?.lowercase().orEmpty()
+    val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
     // Native BIM cache chunks carry the compact wall semantic envelope in
     // materialCategory (for example `wall:Exterior|Exterior Brick Wall`).
     // Keep metadata as the authoritative path for live scenes, then use this
@@ -4093,10 +4113,18 @@ internal class RenderSceneFilamentHostView(
       isGlassMeta -> "glass"
       category == "glass" || category.contains("curtain") -> "glass"
       typeName.contains("glass") || typeName.contains("shisha") || typeName.contains("oyna") ||
-        typeName.contains("curtain") || typeName.contains("vitraj") -> "glass"
+        typeName.contains("curtain") || typeName.contains("vitraj") ||
+        materialName.contains("glass") || materialName.contains("shisha") || materialName.contains("oyna") -> "glass"
       layerProfile.contains("glass") || layerProfile.contains("shisha") -> "glass"
-      typeName.contains("concrete") || typeName.contains("beton") -> "concrete"
-      typeName.contains("brick") || typeName.contains("g'isht") || typeName.contains("gisht") -> "brick"
+      patternType == "woodplank" || materialName.contains("wood") || materialName.contains("timber") ||
+        materialName.contains("yog'och") -> "wood"
+      patternType == "tilegrid" || patternType == "herringbone" || materialName.contains("tile") ||
+        materialName.contains("kafel") || materialName.contains("plitka") -> "tile"
+      typeName.contains("concrete") || typeName.contains("beton") ||
+        patternType == "concretestipple" || materialName.contains("concrete") || materialName.contains("beton") -> "concrete"
+      typeName.contains("brick") || typeName.contains("g'isht") || typeName.contains("gisht") ||
+        patternType == "brick" || patternType == "roofribbed" ||
+        materialName.contains("brick") || materialName.contains("g'isht") || materialName.contains("gisht") -> "brick"
       typeName.contains("interior") || category == "interior" || typeName.contains("gips") -> "plaster"
       typeName.contains("exterior") || category == "exterior" -> "brick"
       cacheSurface.contains("glass") || cacheSurface.contains("shisha") || cacheSurface.contains("curtain") -> "glass"
@@ -4113,6 +4141,8 @@ internal class RenderSceneFilamentHostView(
     "plaster" -> 1.0f
     "concrete" -> 2.0f
     "glass" -> 3.0f
+    "wood" -> 4.0f
+    "tile" -> 5.0f
     else -> 1.0f
   }
 
@@ -4121,6 +4151,12 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun floorSurfaceKind(objectData: SceneObject): Float {
+    val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
+    if (patternType == "woodplank") return 2.0f
+    if (patternType == "tilegrid" || patternType == "herringbone") return 4.0f
+    if (patternType == "concretestipple") return 1.0f
+    if (patternType == "brick" || patternType == "roofribbed") return 5.0f
+
     val value = (
       objectData.metadata["material_name"]
         ?: objectData.metadata["floor_type"]
@@ -4128,6 +4164,7 @@ internal class RenderSceneFilamentHostView(
         ?: objectData.materialCategory
       ).trim().lowercase()
     return when {
+      value.contains("brick") || value.contains("g'isht") || value.contains("gisht") -> 5.0f
       value.contains("asphalt") || value.contains("bitumen") -> 0.0f
       value.contains("wood") || value.contains("timber") ||
         value.contains("laminate") || value.contains("parquet") ||

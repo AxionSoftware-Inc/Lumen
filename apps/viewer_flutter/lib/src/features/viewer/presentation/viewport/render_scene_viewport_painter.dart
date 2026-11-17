@@ -756,6 +756,7 @@ class _PlanWallFootprint {
     required this.selected,
     required this.highlighted,
     this.elementId,
+    this.wall,
   });
 
   final Path path;
@@ -763,6 +764,7 @@ class _PlanWallFootprint {
   final bool selected;
   final bool highlighted;
   final String? elementId;
+  final RenderSceneObject? wall;
 }
 
 class _PlanLayerBandKey {

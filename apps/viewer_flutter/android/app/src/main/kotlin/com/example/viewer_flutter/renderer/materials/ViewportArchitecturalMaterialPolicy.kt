@@ -77,12 +77,18 @@ internal object ViewportArchitecturalMaterialPolicy {
   ): Descriptor {
     val typeName = metadata["wall_type_name"]?.trim()?.lowercase().orEmpty()
     val category = metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
+    val materialName = metadata["material_name"]?.trim()?.lowercase().orEmpty()
+    val patternType = metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
     val cacheSurface = materialCategory.trim().lowercase()
 
     val family = when {
-      typeName.contains("glass") || cacheSurface.contains("glass") -> WallFamily.GLASS
-      typeName.contains("concrete") || cacheSurface.contains("concrete") -> WallFamily.CONCRETE
-      typeName.contains("brick") || cacheSurface.contains("brick") -> WallFamily.BRICK
+      typeName.contains("glass") || cacheSurface.contains("glass") ||
+        materialName.contains("glass") || materialName.contains("shisha") || materialName.contains("oyna") -> WallFamily.GLASS
+      typeName.contains("concrete") || cacheSurface.contains("concrete") ||
+        patternType == "concretestipple" || materialName.contains("concrete") || materialName.contains("beton") -> WallFamily.CONCRETE
+      typeName.contains("brick") || cacheSurface.contains("brick") ||
+        patternType == "brick" || patternType == "roofribbed" || patternType == "tilegrid" || patternType == "herringbone" ||
+        materialName.contains("brick") || materialName.contains("g'isht") || materialName.contains("gisht") -> WallFamily.BRICK
       typeName.contains("interior") || category == "interior" ||
         cacheSurface.contains("interior") -> WallFamily.PLASTER
       typeName.contains("exterior") || category == "exterior" ||

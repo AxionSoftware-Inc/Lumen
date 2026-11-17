@@ -1043,16 +1043,26 @@ mixin _FallbackScenePlanPainterMixin {
             elementId: id,
             kindKey: object.kindKey,
           );
-          final fillColor = customStyle?.fillColor?.withValues(
-                alpha: math.min(1.0, (customStyle.opacity * 0.5) + 0.15),
-              ) ??
-              color.withValues(alpha: 0.12);
-          canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.fill
-              ..color = fillColor,
-          );
+          if (customStyle != null && customStyle.hasPattern) {
+            const ArchitecturalPatternRasterizer().drawStyledSurface(
+              canvas: canvas,
+              path: path,
+              style: customStyle,
+              defaultFillColor: color.withValues(alpha: 0.12),
+              zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
+            );
+          } else {
+            final fillColor = customStyle?.fillColor?.withValues(
+                  alpha: math.min(1.0, (customStyle.opacity * 0.5) + 0.15),
+                ) ??
+                color.withValues(alpha: 0.12);
+            canvas.drawPath(
+              path,
+              Paint()
+                ..style = PaintingStyle.fill
+                ..color = fillColor,
+            );
+          }
         }
         canvas.drawPath(
           path,
@@ -1229,10 +1239,31 @@ mixin _FallbackScenePlanPainterMixin {
       final rect = footprintPath.getBounds();
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
       if (!rect.overlaps(visibleBounds)) continue;
-      final customStyle = effectiveStyleRegistry?.getEffectiveStyle(
+      var customStyle = effectiveStyleRegistry?.getEffectiveStyle(
         elementId: floor.elementId?.toString(),
         kindKey: floor.kindKey,
       );
+      if (customStyle == null || (!customStyle.hasPattern && customStyle.fillColor == null)) {
+        final patternName = floor.metadata['pattern_type']?.toString();
+        if (patternName != null && patternName.isNotEmpty) {
+          final patternType = ArchitecturalPatternType.values.where(
+            (p) => p.name.toLowerCase() == patternName.toLowerCase(),
+          ).firstOrNull;
+          if (patternType != null && patternType != ArchitecturalPatternType.none) {
+            final colorHex = floor.metadata['material_color']?.toString();
+            Color? matColor;
+            if (colorHex != null && colorHex.startsWith('#')) {
+              final hex = colorHex.replaceAll('#', '');
+              final val = int.tryParse(hex, radix: 16);
+              if (val != null) matColor = Color(hex.length <= 6 ? (0xFF000000 | val) : val);
+            }
+            customStyle = ObjectPatternStyle(
+              fillColor: matColor,
+              patternType: patternType,
+            );
+          }
+        }
+      }
       if (customStyle != null &&
           (customStyle.fillColor != null || customStyle.hasPattern)) {
         const ArchitecturalPatternRasterizer().drawStyledSurface(
@@ -1240,6 +1271,7 @@ mixin _FallbackScenePlanPainterMixin {
           path: footprintPath,
           style: customStyle,
           explicitBounds: rect,
+          zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
         );
         continue;
       }
@@ -1369,7 +1401,9 @@ mixin _FallbackScenePlanPainterMixin {
   ) {
     if (displayStyle == RenderSceneDisplayStyle.wireframe) return;
     final registry = effectiveStyleRegistry;
-    if (registry == null || registry.overrides.isEmpty) return;
+    final hasOverrides = registry != null && registry.overrides.isNotEmpty;
+    final hasMetaPatterns = objects.any((o) => o.metadata['pattern_type'] != null);
+    if (!hasOverrides && !hasMetaPatterns) return;
 
     final visibleBounds = Offset.zero & projection.canvasSize;
     for (final object in objects) {
@@ -1379,10 +1413,31 @@ mixin _FallbackScenePlanPainterMixin {
         continue;
       }
       final elementId = object.elementId?.toString();
-      final style = registry.getEffectiveStyle(
+      var style = registry?.getEffectiveStyle(
         elementId: elementId,
         kindKey: object.kindKey,
       );
+      if (style == null || (!style.hasPattern && style.fillColor == null)) {
+        final patternName = object.metadata['pattern_type']?.toString();
+        if (patternName != null && patternName.isNotEmpty) {
+          final patternType = ArchitecturalPatternType.values.where(
+            (p) => p.name.toLowerCase() == patternName.toLowerCase(),
+          ).firstOrNull;
+          if (patternType != null && patternType != ArchitecturalPatternType.none) {
+            final colorHex = object.metadata['material_color']?.toString();
+            Color? matColor;
+            if (colorHex != null && colorHex.startsWith('#')) {
+              final hex = colorHex.replaceAll('#', '');
+              final val = int.tryParse(hex, radix: 16);
+              if (val != null) matColor = Color(hex.length <= 6 ? (0xFF000000 | val) : val);
+            }
+            style = ObjectPatternStyle(
+              fillColor: matColor,
+              patternType: patternType,
+            );
+          }
+        }
+      }
       if (style == null || (!style.hasPattern && style.fillColor == null)) {
         continue;
       }
@@ -1397,6 +1452,7 @@ mixin _FallbackScenePlanPainterMixin {
         path: footprintPath,
         style: style,
         explicitBounds: rect,
+        zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
       );
     }
   }
@@ -1722,6 +1778,7 @@ mixin _FallbackScenePlanPainterMixin {
           selected: selected,
           highlighted: highlighted,
           elementId: id,
+          wall: wall,
         ),
       );
     }
@@ -1760,15 +1817,37 @@ mixin _FallbackScenePlanPainterMixin {
 
     // Render individual wall custom styles (material color and hatch patterns)
     for (final footprint in footprints) {
-      final style = effectiveStyleRegistry?.getEffectiveStyle(
+      var style = effectiveStyleRegistry?.getEffectiveStyle(
         elementId: footprint.elementId,
         kindKey: 'wall',
       );
+      if (style == null || (!style.hasPattern && style.fillColor == null)) {
+        final patternName = footprint.wall?.metadata['pattern_type']?.toString();
+        if (patternName != null && patternName.isNotEmpty) {
+          final patternType = ArchitecturalPatternType.values.where(
+            (p) => p.name.toLowerCase() == patternName.toLowerCase(),
+          ).firstOrNull;
+          if (patternType != null && patternType != ArchitecturalPatternType.none) {
+            final colorHex = footprint.wall?.metadata['material_color']?.toString();
+            Color? matColor;
+            if (colorHex != null && colorHex.startsWith('#')) {
+              final hex = colorHex.replaceAll('#', '');
+              final val = int.tryParse(hex, radix: 16);
+              if (val != null) matColor = Color(hex.length <= 6 ? (0xFF000000 | val) : val);
+            }
+            style = ObjectPatternStyle(
+              fillColor: matColor,
+              patternType: patternType,
+            );
+          }
+        }
+      }
       if (style != null && (style.fillColor != null || style.hasPattern)) {
         const ArchitecturalPatternRasterizer().drawStyledSurface(
           canvas: canvas,
           path: footprint.path,
           style: style,
+          zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
         );
       }
     }
@@ -1781,6 +1860,11 @@ mixin _FallbackScenePlanPainterMixin {
     if (footprints.length <= 1500) {
       final layerBands = <_PlanLayerBandKey, List<Path>>{};
       for (final footprint in footprints) {
+        if (footprint.elementId != null &&
+            ((effectiveStyleRegistry?.hasCustomStyle(footprint.elementId!) ?? false) ||
+                footprint.wall?.metadata['pattern_type'] != null)) {
+          continue; // Don't overwrite the custom material pattern with default layer hatch
+        }
         final geom = footprint.geometry;
         if (geom.curved || geom.layerBands.isEmpty) continue;
         if (geom.thickness * zoom < 16.0) continue;

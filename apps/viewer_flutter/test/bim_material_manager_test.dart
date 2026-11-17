@@ -95,29 +95,38 @@ void main() {
 
       // Check header and dialog presence
       expect(find.text('BIM Materiallar Boshqaruvi va Kutubxonasi'), findsOneWidget);
-      expect(find.byType(BimMaterialPreviewWidget), findsOneWidget);
+      expect(find.byType(BimMaterialPreviewWidget), findsWidgets);
 
       // Check search bar and category filters
       expect(find.byType(TextField), findsWidgets);
-      expect(find.text('Barchasi'), findsOneWidget);
+      expect(find.text('Barchasi'), findsWidgets);
 
-      // Check Tabs
+      // Check Main Tabs
+      expect(find.text('Materiallar Kutubxonasi'), findsOneWidget);
+      expect(find.text('Yangi Yaratish & Tahrirlash'), findsOneWidget);
+      expect(find.text('Loyihadagi Materiallar'), findsOneWidget);
+
+      // Switch to Editor Tab
+      await tester.tap(find.text('Yangi Yaratish & Tahrirlash'));
+      await tester.pumpAndSettle();
+
+      // Check Editor Sub-Tabs
       expect(find.text('Grafika & Naqsh (Hatch)'), findsOneWidget);
       expect(find.text('Fizik & Issiqlik'), findsOneWidget);
       expect(find.text('Identifikatsiya & Smeta'), findsOneWidget);
       expect(find.text('Qo‘llanish (Usage)'), findsOneWidget);
 
-      // Switch to Fizik & Issiqlik tab
+      // Switch to Fizik & Issiqlik sub-tab
       await tester.tap(find.text('Fizik & Issiqlik'));
       await tester.pumpAndSettle();
       expect(find.text('Zichligi (Density, kg/m³)'), findsOneWidget);
 
-      // Switch to Identifikatsiya & Smeta tab
+      // Switch to Identifikatsiya & Smeta sub-tab
       await tester.tap(find.text('Identifikatsiya & Smeta'));
       await tester.pumpAndSettle();
       expect(find.text('Ishlab chiqaruvchi (Brand / Manufacturer)'), findsOneWidget);
 
-      // Switch to Qo'llanish tab
+      // Switch to Qo'llanish sub-tab
       await tester.tap(find.text('Qo‘llanish (Usage)'));
       await tester.pumpAndSettle();
       expect(find.text('Devor konstruksiyalari (Wall assemblies):'), findsOneWidget);

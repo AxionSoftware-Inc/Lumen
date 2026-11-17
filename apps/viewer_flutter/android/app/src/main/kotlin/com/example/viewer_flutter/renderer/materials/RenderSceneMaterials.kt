@@ -104,6 +104,19 @@ void material(inout MaterialInputs material) {
     float pavingJointX = 1.0 - smoothstep(0.022 - pavingAaX, 0.022 + pavingAaX, pavingDistanceX);
     float pavingJointZ = 1.0 - smoothstep(0.022 - pavingAaZ, 0.022 + pavingAaZ, pavingDistanceZ);
 
+    float brickRowCoord = world.z / 0.12;
+    float brickRow = floor(brickRowCoord);
+    float brickCellZ = fract(brickRowCoord);
+    float brickDistanceZ = min(brickCellZ, 1.0 - brickCellZ);
+    float brickAaZ = max(fwidth(brickRowCoord) * 1.35, 0.001);
+    float brickJointZ = 1.0 - smoothstep(0.024 - brickAaZ, 0.024 + brickAaZ, brickDistanceZ);
+    float brickCoordX = (world.x + mod(brickRow, 2.0) * 0.125) / 0.25;
+    float brickCellX = fract(brickCoordX);
+    float brickDistanceX = min(brickCellX, 1.0 - brickCellX);
+    float brickAaX = max(fwidth(brickCoordX) * 1.35, 0.001);
+    float brickJointX = 1.0 - smoothstep(0.020 - brickAaX, 0.020 + brickAaX, brickDistanceX);
+    float brickJoint = max(brickJointZ, brickJointX);
+
     float line = floorKind < 0.5
         ? asphaltJoint * 0.08
         : floorKind < 1.5
@@ -112,7 +125,9 @@ void material(inout MaterialInputs material) {
                 ? woodJoint * 0.18
                 : floorKind < 3.5
                     ? grassJoint * 0.06
-                    : max(pavingJointX, pavingJointZ) * 0.13;
+                    : floorKind < 4.5
+                        ? max(pavingJointX, pavingJointZ) * 0.13
+                        : brickJoint * 0.22;
     line *= detailFade;
 
     float broadA = 0.5 * sin(world.x * 1.23 + world.z * 0.71);
@@ -128,11 +143,13 @@ void material(inout MaterialInputs material) {
     float3 wood = materialParams.baseColor.rgb * (1.0 + woodGrain * 0.035 - line);
     float3 grass = materialParams.baseColor.rgb * (0.98 + broad * 0.030 - line);
     float3 paving = materialParams.baseColor.rgb * (1.0 + broad * 0.018 - line);
+    float3 brick = materialParams.baseColor.rgb * (1.0 - line);
     float3 textured = floorKind < 0.5 ? asphalt
         : floorKind < 1.5 ? concrete
         : floorKind < 2.5 ? wood
         : floorKind < 3.5 ? grass
-        : paving;
+        : floorKind < 4.5 ? paving
+        : brick;
     material.baseColor = float4(textured, materialParams.baseColor.a);
 }
 """
@@ -185,6 +202,19 @@ void material(inout MaterialInputs material) {
     float pavingJointX = 1.0 - smoothstep(0.022 - pavingAaX, 0.022 + pavingAaX, pavingDistanceX);
     float pavingJointZ = 1.0 - smoothstep(0.022 - pavingAaZ, 0.022 + pavingAaZ, pavingDistanceZ);
 
+    float brickRowCoord = world.z / 0.14;
+    float brickRow = floor(brickRowCoord);
+    float brickCellZ = fract(brickRowCoord);
+    float brickDistanceZ = min(brickCellZ, 1.0 - brickCellZ);
+    float brickAaZ = max(fwidth(brickRowCoord) * 1.35, 0.001);
+    float brickJointZ = 1.0 - smoothstep(0.028 - brickAaZ, 0.028 + brickAaZ, brickDistanceZ);
+    float brickCoordX = (world.x + mod(brickRow, 2.0) * 0.14) / 0.28;
+    float brickCellX = fract(brickCoordX);
+    float brickDistanceX = min(brickCellX, 1.0 - brickCellX);
+    float brickAaX = max(fwidth(brickCoordX) * 1.35, 0.001);
+    float brickJointX = 1.0 - smoothstep(0.022 - brickAaX, 0.022 + brickAaX, brickDistanceX);
+    float brickJoint = max(brickJointZ, brickJointX);
+
     float line = floorKind < 0.5
         ? asphaltJoint * 0.16
         : floorKind < 1.5
@@ -193,7 +223,9 @@ void material(inout MaterialInputs material) {
                 ? woodJoint * 0.22
                 : floorKind < 3.5
                     ? grassJoint * 0.10
-                    : max(pavingJointX, pavingJointZ) * 0.18;
+                    : floorKind < 4.5
+                        ? max(pavingJointX, pavingJointZ) * 0.18
+                        : brickJoint * 0.26;
     float3 neutral = materialParams.baseColor.rgb * (1.0 - line * detailFade);
     // Solid floor faces are always opaque. Transparency is reserved for the
     // dedicated glass-wall material, otherwise imported alpha can make slabs

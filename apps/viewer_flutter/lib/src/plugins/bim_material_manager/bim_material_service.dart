@@ -53,7 +53,8 @@ class BimMaterialService {
           final updatedMetadata = Map<String, Object?>.from(obj.metadata)
             ..['material_id'] = material.id.toString()
             ..['material_name'] = material.name
-            ..['material_color'] = hexColor;
+            ..['material_color'] = hexColor
+            ..['pattern_type'] = material.patternType.name;
           return obj.copyWith(
             materialCategory: material.name,
             metadata: updatedMetadata,
