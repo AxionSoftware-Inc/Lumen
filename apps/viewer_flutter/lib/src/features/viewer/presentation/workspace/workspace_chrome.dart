@@ -561,6 +561,8 @@ class ViewportControlDeck extends StatelessWidget {
     this.onCamera,
     this.onRender,
     this.isRenderActive = false,
+    this.shadowsEnabled = false,
+    this.onToggleShadows,
   });
 
   final bool hasScene;
@@ -576,6 +578,8 @@ class ViewportControlDeck extends StatelessWidget {
   final VoidCallback? onCamera;
   final VoidCallback? onRender;
   final bool isRenderActive;
+  final bool shadowsEnabled;
+  final VoidCallback? onToggleShadows;
 
   @override
   Widget build(BuildContext context) {
@@ -622,6 +626,21 @@ class ViewportControlDeck extends StatelessWidget {
                   ),
               ],
             ),
+            if (onToggleShadows != null) ...[
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                tooltip: shadowsEnabled ? 'Soyani o‘chirish' : 'Soyani yoqish',
+                isSelected: shadowsEnabled,
+                style: IconButton.styleFrom(
+                  splashFactory: InkRipple.splashFactory,
+                ),
+                onPressed: hasScene ? onToggleShadows : null,
+                icon: Icon(
+                  shadowsEnabled ? Icons.wb_sunny : Icons.wb_sunny_outlined,
+                  size: 20,
+                ),
+              ),
+            ],
             if (onCamera != null) ...[
               const SizedBox(width: 4),
               _DeckIconButton(

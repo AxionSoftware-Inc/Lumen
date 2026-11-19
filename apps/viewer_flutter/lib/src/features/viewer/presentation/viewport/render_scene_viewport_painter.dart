@@ -78,6 +78,10 @@ class FallbackRenderScenePainter extends CustomPainter
   @override
   ObjectStyleRegistry? get effectiveStyleRegistry =>
       styleRegistry ?? controller?.styleRegistry;
+
+  @override
+  bool get shadowsEnabled =>
+      controller?.shadowsEnabled ?? _settings?.dynamicShadows ?? true;
   final RenderSceneCameraState? _camera;
   final RenderScenePlanCameraState? _planCamera;
 

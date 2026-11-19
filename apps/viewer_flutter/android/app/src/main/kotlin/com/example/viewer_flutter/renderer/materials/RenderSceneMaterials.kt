@@ -9,14 +9,18 @@ internal const val BIM_SUN_INTENSITY = 65000.0f
 internal const val BIM_IBL_INTENSITY = 6000.0f
 internal const val BIM_SUN_ANGULAR_RADIUS = 0.018f
 
+// Architectural PBR Material Model:
+// In Revit and professional BIM viewers, building elements (walls, floors, slabs, roofs)
+// are non-metallic dielectrics with matte surfaces (roughness ~0.85, metallic 0.0).
+// In Filament, these parameters ensure surfaces participate in the Standard Lit PBR pipeline,
+// allowing them to receive soft shadows from the sun and bounce ambient sky light without
+// unwanted mirror-like specular glares.
 internal const val FLAT_COLOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    // Solid must be a genuinely flat coordination surface. Deriving a normal
-    // from screen-space derivatives here exposed triangulation as a moving
-    // diagonal band while orbiting. Architectural borders belong to the
-    // separate depth-tested edge pass.
     material.baseColor = materialParams.baseColor;
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 
@@ -151,6 +155,8 @@ void material(inout MaterialInputs material) {
         : floorKind < 4.5 ? paving
         : brick;
     material.baseColor = float4(textured, materialParams.baseColor.a);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 
@@ -231,6 +237,8 @@ void material(inout MaterialInputs material) {
     // dedicated glass-wall material, otherwise imported alpha can make slabs
     // look like ghost geometry.
     material.baseColor = float4(neutral, 1.0);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 
@@ -287,6 +295,8 @@ internal const val ARCHITECTURAL_SHADED_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 

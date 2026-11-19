@@ -968,11 +968,13 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           right: 16,
           bottom: 16,
           child: ListenableBuilder(
-            listenable: _styleController,
+            listenable: Listenable.merge(<Listenable>[_styleController, _viewportController]),
             builder: (context, _) => ViewportControlDeck(
               hasScene: _scene != null && !_workspaceBusy,
               projectionMode: _projectionMode,
               displayStyle: _displayStyle,
+              shadowsEnabled: _viewportController.shadowsEnabled,
+              onToggleShadows: () => _viewportController.setShadowsEnabled(!_viewportController.shadowsEnabled),
               onProjectionChanged: _setProjectionMode,
               onDisplayStyleChanged: _setDisplayStyle,
               onCamera: _showCameraControls,

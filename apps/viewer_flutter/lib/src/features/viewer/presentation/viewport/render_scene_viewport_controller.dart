@@ -137,9 +137,26 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   ViewerAppSettings _settings = const ViewerAppSettings.defaults();
   ViewerAppSettings get settings => _settings;
 
+  bool _shadowsEnabled = true;
+
+  bool get shadowsEnabled => _shadowsEnabled;
+
+  /// Toggles Revit-style directional sun shadows in the 3D viewport.
+  ///
+  /// Synchronizes with the native Android Filament renderer via MethodChannel
+  /// (`setRenderPerformanceSettings`), toggling `View.setShadowingEnabled`
+  /// and sun shadow map generation without rebuilding scene geometry.
+  Future<void> setShadowsEnabled(bool enabled) async {
+    if (_shadowsEnabled == enabled) return;
+    _shadowsEnabled = enabled;
+    _scheduleNativePerformanceSync();
+    notifyListeners();
+  }
+
   void applySettings(ViewerAppSettings settings) {
     if (_settings == settings) return;
     _settings = settings;
+    _shadowsEnabled = settings.dynamicShadows;
     _cachedCameraState = null;
     _scheduleNativePerformanceSync();
     notifyListeners();
@@ -152,7 +169,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       channel.invokeMethod<void>(
         'setRenderPerformanceSettings',
         <String, Object?>{
-          'dynamicShadows': _settings.dynamicShadows,
+          'dynamicShadows': _shadowsEnabled,
           'ambientOcclusion': _settings.ambientOcclusion,
           'antiAliasing': _settings.antiAliasing,
           'targetFps': _settings.targetFps,
@@ -420,6 +437,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     final ready = _nativeBridgeReady;
     if (ready != null && !ready.isCompleted) ready.complete();
     await _syncNativeBridge(includeScene: !_nativeSceneLoaded);
+    _scheduleNativePerformanceSync();
 
     unawaited(
       Future<void>.delayed(const Duration(milliseconds: 250)).then((_) {

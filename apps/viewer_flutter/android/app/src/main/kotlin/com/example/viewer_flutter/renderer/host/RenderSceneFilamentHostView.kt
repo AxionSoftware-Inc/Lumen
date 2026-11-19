@@ -299,8 +299,15 @@ void material(inout MaterialInputs material) {
     float3 tile = materialParams.baseColor.rgb * (1.0 - max(tileJointY, tileJointX) * 0.24 * detailFade);
 
     float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask + wood * woodMask + tile * tileMask;
-    float directionalShade = mix(1.0, 0.88 + 0.12 * step(abs(faceNormal.x), abs(faceNormal.z)), materialParams.displayShade);
+    float3 norm = length(faceNormal) > 0.0001 ? normalize(faceNormal) : float3(0.0, 1.0, 0.0);
+    float3 sunDir = float3(0.577, 0.707, -0.408);
+    float nDotL = dot(norm, sunDir);
+    float sunDiff = clamp(nDotL * 0.5 + 0.5, 0.0, 1.0);
+    float archShade = mix(0.74, 1.06, sunDiff);
+    float directionalShade = mix(1.0, archShade, materialParams.displayShade);
     material.baseColor = float4(surface * directionalShade, materialParams.baseColor.a);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 
@@ -314,6 +321,8 @@ void material(inout MaterialInputs material) {
     // Solid walls are opaque by contract. Glass walls are routed to the
     // separate transparent wall material in materialForObject().
     material.baseColor = float4(materialParams.baseColor.rgb, 1.0);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 
@@ -575,15 +584,15 @@ internal class RenderSceneFilamentHostView(
           Utils.init()
           val engine = Engine.create(Engine.Backend.OPENGL)
           try {
-            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneWindowGlass", ARCHITECTURAL_SHADED_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneWallGlass", WALL_SURFACE_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", FLAT_COLOR_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneEdges", FLAT_COLOR_MAT, lit = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderScenePlanEdges", FLAT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true)
@@ -879,7 +888,7 @@ internal class RenderSceneFilamentHostView(
   // scale; they do not switch to an unoccluded wireframe-like pass.
   private var displayStyle = "solid"
   private var viewportTheme = "light"
-  private var shadowsEnabled = false
+  private var shadowsEnabled = true
   private var hdriVisible = false
   private var clipVolume = ClipVolumeState.none()
   private val sectionBoxEnabled get() = clipVolume.isSectionBox
@@ -1045,6 +1054,10 @@ internal class RenderSceneFilamentHostView(
       skybox = colorSkybox
       scene?.skybox = colorSkybox
       applyViewportTheme()
+      createSunLight(filamentEngine)
+      createFillLight(filamentEngine)
+      loadHdriEnvironment(filamentEngine)
+      filamentView?.setShadowingEnabled(realShadowVisible())
       statusMessage = "Filament renderer created."
       Log.i(TAG, statusMessage)
       updateStatus()
@@ -1057,49 +1070,105 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
+  /**
+   * Revit-level architectural sun light and shadow map configuration.
+   *
+   * Revit Sun Simulation & Shadowing:
+   * 1. Sun Direction: Azimuth 135 deg, Altitude 42 deg (-0.577, -0.707, 0.408 in Filament coords).
+   *    This classic architectural lighting angle ensures that building facades, overhangs,
+   *    and roofs cast natural, readable shadows onto adjacent walls and ground.
+   * 2. Cascaded Shadow Map (CSM): 2 cascades, 2048x2048 map size with constant & normal bias
+   *    tuned to eliminate shadow acne and light leaking around thin slabs and window frames.
+   * 3. Screen-space Contact Shadows: Enhances micro-shadows under window sills, door frames,
+   *    and wall cornices where shadow map resolution alone would soften the contact edge.
+   */
   private fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
-      // A single stable cascade is enough for this BIM viewport and avoids
-      // the cost of a continuously refreshed high-resolution shadow atlas.
-      mapSize = 1024
-      shadowCascades = 1
-      constantBias = 0.001f
-      normalBias = 0.015f
-      shadowNearHint = 0.5f
-      shadowFarHint = 120.0f
-      shadowFar = 120.0f
-      maxShadowDistance = 120.0f
+      mapSize = 2048
+      shadowCascades = 2
+      cascadeSplitPositions = floatArrayOf(0.18f)
+      constantBias = 0.0008f
+      normalBias = 0.003f
+      shadowNearHint = 0.1f
+      shadowFarHint = 150.0f
+      shadowFar = 150.0f
+      maxShadowDistance = 150.0f
       stable = true
-      screenSpaceContactShadows = false
+      screenSpaceContactShadows = true
+      stepCount = 4
     }
     try {
       LightManager.Builder(LightManager.Type.SUN)
-        .color(1.0f, 0.96f, 0.90f)
+        .color(1.0f, 0.97f, 0.92f)
         // A stable sun supplies the directional part and the actual cast
         // shadow. HDRI/IBL supplies the soft ambient part below.
         .intensity(BIM_SUN_INTENSITY)
-        // Filament stores the direction of the incoming light rays. The
-        // Keep the source on the camera-facing/right side, but offset it in Z
-        // so the cast shadow travels into the visible ground plane instead of
-        // disappearing directly behind the building.
-        .direction(-0.68f, -0.92f, 0.36f)
+        // Revit architectural sun angle: Azimuth 135 deg, Altitude 42 deg
+        .direction(-0.577f, -0.707f, 0.408f)
         .sunAngularRadius(BIM_SUN_ANGULAR_RADIUS)
         .castShadows(true)
         .shadowOptions(shadowOptions)
         .build(engine, entity)
       scene?.addEntity(entity)
       sunLightEntity = entity
-      Log.i(TAG, "Fixed sun light enabled with cached 1-cascade shadow map.")
+      updateSunLightDirection(projectionMode)
+      Log.i(TAG, "Fixed sun light enabled with cached CSM shadow map.")
     } catch (error: Throwable) {
       EntityManager.get().destroy(entity)
       Log.e(TAG, "Failed to create fixed sun light", error)
     }
   }
 
+  /**
+   * Checks whether the current or specified projection mode supports 3D directional shadows.
+   * Isometric (3D), all 4 Elevations (North, South, East, West), and Section views
+   * render full Revit-grade architectural shadows.
+   */
+  private fun supportsFilamentShadows(mode: String = projectionMode): Boolean =
+    mode == "isometric" || isElevationProjection(mode) || mode == "section"
+
+  /**
+   * Updates the directional sun angle according to Revit architectural standards:
+   * - Elevation/Section: Sunlight arrives from "Top-Left" relative to the view angle (45 deg azimuth, 42 deg altitude)
+   *   so facade reliefs, window recesses, and section cuts always have clear, legible depth without dark faces.
+   * - 3D Isometric/Perspective: Classic 135 deg Azimuth, 42 deg Altitude sun angle.
+   */
+  private fun updateSunLightDirection(mode: String = projectionMode) {
+    val engine = this.engine ?: return
+    val sunEntity = this.sunLightEntity ?: return
+    val lm = engine.lightManager
+    val instance = lm.getInstance(sunEntity)
+    if (instance == 0) return
+
+    if (isElevationProjection(mode) || mode == "section") {
+      val cosYaw = kotlin.math.cos(orbitYawRadians)
+      val sinYaw = kotlin.math.sin(orbitYawRadians)
+      val forwardX = -cosYaw
+      val forwardZ = -sinYaw
+      val rightX = sinYaw
+      val rightZ = -cosYaw
+
+      // Sunlight coming from Top-Left: points forward (+0.45), down (-0.707), and to the right (+0.55)
+      val sunX = 0.55 * rightX + 0.45 * forwardX
+      val sunY = -0.707
+      val sunZ = 0.55 * rightZ + 0.45 * forwardZ
+      val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
+      lm.setDirection(instance, (sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
+    } else {
+      // 3D Isometric / Perspective: Revit architectural sun angle
+      lm.setDirection(instance, -0.577f, -0.707f, 0.408f)
+    }
+  }
+
+  /**
+   * Determines whether real-time shadows should be rendered by Filament.
+   * Shadows are active when enabled by user in toolbar, in 3D isometric/perspective,
+   * elevation views, and section views in shaded/solid display styles.
+   */
   private fun realShadowVisible(mode: String = projectionMode): Boolean =
     shadowsEnabled && sunLightEntity != null &&
-      mode == "isometric" && (displayStyle == "shaded" || displayStyle == "solid")
+      supportsFilamentShadows(mode) && (displayStyle == "shaded" || displayStyle == "solid")
 
   private fun loadHdriEnvironment(engine: Engine): Boolean {
     return try {
@@ -1201,6 +1270,7 @@ internal class RenderSceneFilamentHostView(
         projectionMode = targetProjectionMode
         nativeOrbitCameraActive = (projectionMode == "isometric")
         filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
+        updateSunLightDirection(projectionMode)
       }
       currentScene = currentScene ?: nativeBimCache?.let(::nativeCacheSceneState)
       compatibilityScene = newScene
@@ -1244,6 +1314,7 @@ internal class RenderSceneFilamentHostView(
       projectionMode = targetProjectionMode!!
       nativeOrbitCameraActive = (projectionMode == "isometric")
       filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
+      updateSunLightDirection(projectionMode)
       if (projectionMode != "isometric" && gridBatch != null) {
         destroyGridBatch(engine, scene)
       }
@@ -1847,7 +1918,7 @@ internal class RenderSceneFilamentHostView(
     projectionMode = mode
     nativeOrbitCameraActive = (mode == "isometric")
     filamentView?.setShadowingEnabled(realShadowVisible(mode))
-    if (mode == "isometric" && shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady) {
+    if (supportsFilamentShadows(mode) && shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady) {
       createGroundReceiver(engine ?: return, scene ?: return, currentScene!!)
     }
     if (familyFaceRepresentationNeedsRefresh && materialBuilderReady) {
@@ -1890,8 +1961,10 @@ internal class RenderSceneFilamentHostView(
     }
     if (mode == "isometric" && previousMode != "isometric" && nativeBimCache != null) {
       fitCamera()
+      updateSunLightDirection(mode)
     } else {
       resetCameraOrientationForProjection()
+      updateSunLightDirection(mode)
       configureCameraProjection()
       updateOrbitCamera()
     }
@@ -1982,11 +2055,20 @@ internal class RenderSceneFilamentHostView(
   ) {
     if (shadows != null && shadowsEnabled != shadows) {
       shadowsEnabled = shadows
+      selectionOverlay.shadowsEnabled = shadows
+      selectionOverlay.invalidate()
       filamentView?.setShadowingEnabled(realShadowVisible())
-      if (shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady && projectionMode == "isometric") {
+      updateSunLightDirection()
+      if (shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady && supportsFilamentShadows(projectionMode)) {
         engine?.let { eng ->
           scene?.let { scn ->
             createGroundReceiver(eng, scn, currentScene!!)
+          }
+        }
+      } else if (!shadowsEnabled && groundReceiver != null) {
+        engine?.let { eng ->
+          scene?.let { scn ->
+            destroyGroundReceiver(eng, scn)
           }
         }
       }
@@ -2013,6 +2095,7 @@ internal class RenderSceneFilamentHostView(
     // and the optional real shadow path.
     applyDisplayLightingPreset()
     filamentView?.setShadowingEnabled(realShadowVisible())
+    updateSunLightDirection()
     selectionOverlay.setDisplayStyle(style)
     if (nativeBimCache != null) {
       rebuildNativeBimCacheEdgeBatches()
@@ -2021,7 +2104,7 @@ internal class RenderSceneFilamentHostView(
     // instances for a pass that is not visible. The desired face material is
     // applied only when Solid or Shaded becomes active again.
     if (style != "wireframe") refreshFaceMaterials()
-    if (style != "wireframe" && shadowsEnabled && projectionMode == "isometric" &&
+    if (style != "wireframe" && shadowsEnabled && supportsFilamentShadows(projectionMode) &&
       groundReceiver == null && currentScene != null && materialBuilderReady
     ) {
       createGroundReceiver(engine ?: return, scene ?: return, currentScene!!)
@@ -2129,11 +2212,11 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun viewportGroundColor(): FloatArray = if (viewportTheme == "light") {
-    floatArrayOf(0.88f, 0.89f, 0.90f, 1.0f)
+    floatArrayOf(0.985f, 0.99f, 0.985f, 1.0f)
   } else if (viewportTheme == "amoledBlack") {
     floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
   } else {
-    floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
+    floatArrayOf(0.125f, 0.141f, 0.153f, 1.0f)
   }
 
   private fun refreshFaceMaterials() {
@@ -2323,6 +2406,11 @@ internal class RenderSceneFilamentHostView(
     orbitYawRadians = kotlin.math.atan2(-inward.z, -inward.x)
     orbitPitchRadians = 0.0
     fitSectionViewOnNextRebuild = false
+    filamentView?.setShadowingEnabled(realShadowVisible("section"))
+    updateSunLightDirection("section")
+    if (supportsFilamentShadows("section") && shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady) {
+      createGroundReceiver(engine ?: return, scene ?: return, currentScene!!)
+    }
     configureCameraProjection()
     updateOrbitCamera()
     syncVisualOverlay()
@@ -2993,8 +3081,8 @@ internal class RenderSceneFilamentHostView(
       // custom LIT inputs are driver-sensitive on the tablet (and can leave
       // only the independent edge pass visible); the shader still applies
       // the BIM material palette and procedural texture cues below.
-      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
-      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
+      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
+      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
       wallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWallGlass",
@@ -3004,7 +3092,7 @@ internal class RenderSceneFilamentHostView(
       )
       // Window frame is an opaque architectural profile. Window glass is a
       // dedicated transparent material with alpha blending.
-      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = false)
+      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true)
       windowGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWindowGlass",
@@ -3012,17 +3100,17 @@ internal class RenderSceneFilamentHostView(
         transparent = true,
         lit = false,
       )
-      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", ARCHITECTURAL_SHADED_MAT, lit = false)
-      woodMaterial = buildMaterial(engine, "RenderSceneWood", ARCHITECTURAL_SHADED_MAT, lit = false)
-      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
-      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ARCHITECTURAL_SHADED_MAT, lit = false)
-      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", ARCHITECTURAL_SHADED_MAT, lit = false)
+      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", ARCHITECTURAL_SHADED_MAT, lit = true)
+      woodMaterial = buildMaterial(engine, "RenderSceneWood", ARCHITECTURAL_SHADED_MAT, lit = true)
+      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
+      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ARCHITECTURAL_SHADED_MAT, lit = true)
+      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", ARCHITECTURAL_SHADED_MAT, lit = true)
       // Solid stays on its separate neutral face family. Shaded uses the
       // deterministic material palette above; keeping the families separate
       // prevents a style change from leaking blend state into opaque faces.
-      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
-      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
-      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
+      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
+      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
+      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = true)
       solidWallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneSolidWallGlass",
@@ -3034,7 +3122,7 @@ internal class RenderSceneFilamentHostView(
         engine,
         "RenderSceneSolidWindow",
         FLAT_COLOR_MAT,
-        lit = false,
+        lit = true,
       )
       solidWindowGlassMaterial = buildMaterial(
         engine,
@@ -3177,6 +3265,9 @@ internal class RenderSceneFilamentHostView(
     // viewport in a different visual state from a normal 3D load.
     if (projectionMode == "isometric") {
       currentScene?.let { createGridBatch(engine, scene, it) }
+      if (shadowsEnabled) {
+        currentScene?.let { createGroundReceiver(engine, scene, it) }
+      }
     }
     updateMetrics()
     renderDirty = true
@@ -3536,13 +3627,15 @@ internal class RenderSceneFilamentHostView(
       // Cache coordinates stay in the engine's X/Y-plan/Z-up convention.
       // One entity transform maps that buffer to Filament X/Z/-Y without
       // ever copying its vertices through Kotlin or Dart.
+      val vertexData = nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
       val vertexBuffer = VertexBuffer.Builder()
         .bufferCount(1)
         .vertexCount(vertexCount)
-        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
+        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
+        .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
         .build(engine)
         .also { buffer ->
-          buffer.setBufferAt(engine, 0, filamentPositions)
+          buffer.setBufferAt(engine, 0, vertexData)
         }
       val indexBuffer = IndexBuffer.Builder()
         .indexCount(indexCount)
@@ -3697,6 +3790,90 @@ internal class RenderSceneFilamentHostView(
     }
     converted.flip()
     return converted
+  }
+
+  /**
+   * Generates interleaved Position (FLOAT3) + Tangent Frame (FLOAT4 quaternion) buffers
+   * for streamed NativeBimCache chunks (28 bytes per vertex stride).
+   *
+   * Why this is needed for Revit-level self-shadowing:
+   * 1. Filament PBR materials (`lit = true`) require `VertexAttribute.TANGENTS` to calculate
+   *    surface orientation relative to the sun vector and to receive/cast shadow maps properly.
+   * 2. Raw BIM cache chunks only store 3D positions (XYZ). Without normals/tangents, lit shaders
+   *    fail to shade facades and cannot evaluate shadow attenuation.
+   * 3. This function computes per-triangle cross products in native memory, accumulates
+   *    smooth vertex normals, and packs them into unit quaternions (Filament standard representation).
+   *    Done once per chunk upload (zero per-frame overhead).
+   */
+  private fun nativeCacheFilamentVertexDataWithTangents(
+    chunk: NativeBimCacheChunk,
+    filamentPositions: ByteBuffer,
+  ): ByteBuffer {
+    val vertexCount = filamentPositions.capacity() / 12
+    val positions = FloatArray(vertexCount * 3)
+    val posBuf = filamentPositions.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
+      .asFloatBuffer()
+    posBuf.get(positions)
+    val normals = DoubleArray(vertexCount * 3)
+    val indices = chunk.indices.duplicate().apply { rewind() }
+    while (indices.remaining() >= 3) {
+      val first = indices.get()
+      val second = indices.get()
+      val third = indices.get()
+      if (first !in 0 until vertexCount ||
+        second !in 0 until vertexCount ||
+        third !in 0 until vertexCount
+      ) continue
+      val ax = positions[second * 3] - positions[first * 3]
+      val ay = positions[second * 3 + 1] - positions[first * 3 + 1]
+      val az = positions[second * 3 + 2] - positions[first * 3 + 2]
+      val bx = positions[third * 3] - positions[first * 3]
+      val by = positions[third * 3 + 1] - positions[first * 3 + 1]
+      val bz = positions[third * 3 + 2] - positions[first * 3 + 2]
+      val nx = ay * bz - az * by
+      val ny = az * bx - ax * bz
+      val nz = ax * by - ay * bx
+      for (index in intArrayOf(first, second, third)) {
+        normals[index * 3] += nx
+        normals[index * 3 + 1] += ny
+        normals[index * 3 + 2] += nz
+      }
+    }
+    val result = ByteBuffer.allocateDirect(vertexCount * 28).order(ByteOrder.nativeOrder())
+    repeat(vertexCount) { index ->
+      result.putFloat(positions[index * 3])
+      result.putFloat(positions[index * 3 + 1])
+      result.putFloat(positions[index * 3 + 2])
+      var nx = normals[index * 3]
+      var ny = normals[index * 3 + 1]
+      var nz = normals[index * 3 + 2]
+      val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+      if (length <= 1.0e-12) {
+        nx = 0.0
+        ny = 1.0
+        nz = 0.0
+      } else {
+        nx /= length
+        ny /= length
+        nz /= length
+      }
+      val dot = nz.coerceIn(-1.0, 1.0)
+      if (dot < -0.9999) {
+        result.putFloat(0.0f)
+        result.putFloat(1.0f)
+        result.putFloat(0.0f)
+        result.putFloat(0.0f)
+      } else {
+        val s = kotlin.math.sqrt((1.0 + dot) * 2.0)
+        val invS = 1.0 / s
+        result.putFloat((-ny * invS).toFloat())
+        result.putFloat((nx * invS).toFloat())
+        result.putFloat(0.0f)
+        result.putFloat((s * 0.5).toFloat())
+      }
+    }
+    result.flip()
+    return result
   }
 
   private fun nativeCacheKindMaskVisible(mask: Long): Boolean {
@@ -3868,7 +4045,7 @@ internal class RenderSceneFilamentHostView(
     if (projectionMode == "isometric") {
       createGridBatch(engine, scene, sceneState)
     }
-    if (projectionMode == "isometric" && shadowsEnabled) {
+    if (supportsFilamentShadows(projectionMode) && shadowsEnabled) {
       createGroundReceiver(engine, scene, sceneState)
     }
     updateMetrics()
@@ -3977,7 +4154,7 @@ internal class RenderSceneFilamentHostView(
     if (hadGrid && projectionMode == "isometric") {
       createGridBatch(engine, filamentScene, newScene)
     }
-    if (hadGroundReceiver && projectionMode == "isometric" && shadowsEnabled) {
+    if (hadGroundReceiver && supportsFilamentShadows(projectionMode) && shadowsEnabled) {
       createGroundReceiver(engine, filamentScene, newScene)
     }
     updateMetrics()
@@ -5191,8 +5368,8 @@ internal class RenderSceneFilamentHostView(
       .map { transformBounds(it.bounds) }
       .reduce(::unionBounds)
     val buildingHeight = allBounds.max.y - allBounds.min.y
-    val horizontalMargin = max(4.0, buildingHeight * 0.70 + 2.0)
-    val y = allBounds.min.y + 0.012
+    val horizontalMargin = max(35.0, buildingHeight * 2.8 + 20.0)
+    val y = allBounds.min.y - 0.005
     val minX = allBounds.min.x - horizontalMargin
     val maxX = allBounds.max.x + horizontalMargin
     val minZ = allBounds.min.z - horizontalMargin
@@ -6861,14 +7038,6 @@ internal class RenderSceneFilamentHostView(
     renderDirty = true
     if (interactiveForMs > 0L) {
       interactiveUntilMs = max(interactiveUntilMs, SystemClock.uptimeMillis() + interactiveForMs)
-      if (realShadowVisible()) {
-        filamentView?.setShadowingEnabled(false)
-        sectionBoxHandler.removeCallbacks(shadowResume)
-        sectionBoxHandler.postDelayed(shadowResume, interactiveForMs + 80L)
-      }
-    } else if (!touching && realShadowVisible()) {
-      sectionBoxHandler.removeCallbacks(shadowResume)
-      sectionBoxHandler.postDelayed(shadowResume, 80L)
     }
     if (!surfaceReady && swapChain == null && renderSurface.isAvailable) {
       recoverSwapChain()
@@ -7424,9 +7593,9 @@ internal class RenderSceneFilamentHostView(
   /// preserve that camera direction instead of restoring the 3D default.
   private fun isPlanarProjection(): Boolean = projectionMode != "isometric"
 
-  private fun isElevationProjection(): Boolean =
-    projectionMode == "northElevation" || projectionMode == "southElevation" ||
-      projectionMode == "eastElevation" || projectionMode == "westElevation"
+  private fun isElevationProjection(mode: String = projectionMode): Boolean =
+    mode == "northElevation" || mode == "southElevation" ||
+      mode == "eastElevation" || mode == "westElevation"
 
   private fun resetCameraOrientationForProjection() {
     when (projectionMode) {
@@ -7948,6 +8117,13 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   }
   private var rectangle: RectF? = null
   private var crossing = false
+  var shadowsEnabled: Boolean = true
+    set(value) {
+      if (field != value) {
+        field = value
+        invalidate()
+      }
+    }
   private var objects = emptyList<NativeVisualObject>()
   private var allObjects = emptyList<NativeVisualObject>()
   // The joined plan contour is scene geometry, not camera geometry. Repeating
@@ -7956,6 +8132,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   // Build it only when the visual scene or category filter changes; camera
   // motion only applies the cheap model-to-screen transform.
   private var joinedPlanWallPath: Path? = null
+  private val cachedWallProfiles = mutableListOf<List<ScenePoint>>()
   private var planWallPathDirty = true
   private data class CachedStairPlan(
     val elementId: Long?,
@@ -8954,6 +9131,40 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     }
     val screenPath = Path()
     joinedPath.transform(modelToScreen, screenPath)
+
+    // Revit-style architectural 2D floor plan directional ambient shadows:
+    // In Revit Floor Plans, cut walls cast a prominent, solid directional shadow volume
+    // towards Azimuth 135 deg (Top-Left to Bottom-Right) across the floor and ground.
+    // Composited via hardware-accelerated saveLayer to form a 100% solid, continuous,
+    // gap-free architectural shadow volume proportional to the building scale.
+    if (shadowsEnabled && !wireframe) {
+      val density = context.resources.displayMetrics.density
+      val pxPerM = kotlin.math.abs(unitX.x - origin.x).coerceAtLeast(10f)
+      val shadowDistance = (1.4f * pxPerM).coerceIn(24f * density, 55f * density)
+      val dx = shadowDistance * 0.7071f
+      val dy = shadowDistance * 0.7071f
+
+      val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(65, 15, 23, 42)
+        maskFilter = android.graphics.BlurMaskFilter(3.5f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
+      }
+      val stepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.BLACK
+      }
+
+      val count = 16
+      canvas.saveLayer(null, layerPaint)
+      for (i in 1..count) {
+        val t = i.toFloat() / count
+        canvas.save()
+        canvas.translate(dx * t, dy * t)
+        canvas.drawPath(screenPath, stepPaint)
+        canvas.restore()
+      }
+      canvas.restore()
+    }
+
     if (!wireframe) {
       canvas.drawPath(screenPath, planWallFill)
     }
@@ -8963,6 +9174,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   private fun rebuildPlanWallPath() {
     planWallPathDirty = false
     joinedPlanWallPath = null
+    cachedWallProfiles.clear()
     if (visibleKinds.isNotEmpty() && !visibleKinds.contains("wall")) return
 
     // Build one model-space cut path for the active wall network. Drawing a
@@ -8976,6 +9188,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
 
     fun addFootprint(profile: List<ScenePoint>): Boolean {
       if (profile.size < 2) return false
+      cachedWallProfiles.add(profile)
       val wallPath = Path().apply {
         // Plan points are stored as ScenePoint(x, elevation, -sourceY). Keep
         // the boolean operation in that bounded model coordinate system;

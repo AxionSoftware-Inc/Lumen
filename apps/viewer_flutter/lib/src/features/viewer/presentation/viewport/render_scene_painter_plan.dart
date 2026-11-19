@@ -382,6 +382,7 @@ mixin _FallbackScenePlanPainterMixin {
   ViewerAppSettings get settings;
   RenderSceneInteractionMode get interactionMode;
   RenderSceneSurfaceDraft? get draftSurface;
+  bool get shadowsEnabled;
 
   _CachedRoomPlanGeometry? _resolveRoomPlanGeometry(RenderSceneObject room) {
     final cached = _roomPlanGeometryCache[room];
@@ -1039,6 +1040,19 @@ mixin _FallbackScenePlanPainterMixin {
           }
         }
         if (symbol.isClosed) {
+          if (shadowsEnabled && displayStyle != RenderSceneDisplayStyle.wireframe) {
+            final fOffset = (projection.planCamera.zoom * 0.08).clamp(2.0, 6.0);
+            canvas.save();
+            canvas.translate(fOffset, fOffset);
+            canvas.drawPath(
+              path,
+              Paint()
+                ..style = PaintingStyle.fill
+                ..color = const Color(0x14000000)
+                ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+            );
+            canvas.restore();
+          }
           final customStyle = effectiveStyleRegistry?.getEffectiveStyle(
             elementId: id,
             kindKey: object.kindKey,
@@ -1792,6 +1806,64 @@ mixin _FallbackScenePlanPainterMixin {
     final joinedWallPath = _unionPaths(
       footprints.map((footprint) => footprint.path),
     );
+
+    // Revit-style 2D floor plan directional ambient shadows:
+    // When shadows are enabled in floor plans, cut walls cast soft directional
+    // shadows (Azimuth 135 deg: Top-Left to Bottom-Right) onto floors and ground.
+    if (shadowsEnabled && displayStyle != RenderSceneDisplayStyle.wireframe) {
+      final zoom = projection.planCamera.zoom;
+      final shadowOffset = (zoom * 0.22).clamp(4.0, 20.0);
+      final dx = shadowOffset;
+      final dy = shadowOffset;
+
+      // 1. Soft penumbra falloff
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.drawPath(
+        joinedWallPath,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = const Color(0x16000000)
+          ..maskFilter = MaskFilter.blur(
+            BlurStyle.normal,
+            (shadowOffset * 0.45).clamp(3.0, 7.0),
+          ),
+      );
+      canvas.restore();
+
+      // 2. Intermediate directional shadow body
+      canvas.save();
+      canvas.translate(dx * 0.60, dy * 0.60);
+      canvas.drawPath(
+        joinedWallPath,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = const Color(0x20000000)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+      );
+      canvas.restore();
+
+      // 3. Contact edge near wall base
+      canvas.save();
+      canvas.translate(dx * 0.25, dy * 0.25);
+      canvas.drawPath(
+        joinedWallPath,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = const Color(0x2A000000)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.0),
+      );
+      canvas.restore();
+
+      // Solid background underlay prevents shadow from darkening wall interior
+      canvas.drawPath(
+        joinedWallPath,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = const Color(0xFFFFFFFF),
+      );
+    }
+
     const wallColor = Color(0xFF334155);
     final wallFillAlpha =
         displayStyle == RenderSceneDisplayStyle.solid ? 1.0 : 0.28;
