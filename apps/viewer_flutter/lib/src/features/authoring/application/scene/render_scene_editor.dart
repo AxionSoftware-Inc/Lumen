@@ -15,6 +15,8 @@ part 'render_scene_editor_authoring_helpers.dart';
 part 'render_scene_editor_authoring_openings.dart';
 part 'render_scene_editor_authoring_walls.dart';
 part 'render_scene_editor_authoring_rooms.dart';
+part 'render_scene_editor_authoring_levels.dart';
+part 'render_scene_editor_authoring_surfaces.dart';
 part 'render_scene_editor_queries.dart';
 
 class RenderSceneEditor {
@@ -134,279 +136,36 @@ class RenderSceneEditor {
     required RenderScene scene,
     required RenderSceneObject object,
     required bool locked,
-  }) {
-    final elementId = object.elementId;
-    if (elementId == null) {
-      return scene;
-    }
-    final map = _sceneMap(scene);
-    final objects = _objectsFromSceneMap(map);
-    for (final entry in objects) {
-      final objectId =
-          _toInt(entry['element_id']) ?? _toInt(entry['elementId']);
-      if (objectId != elementId) {
-        continue;
-      }
-      final metadata = entry['metadata'] is Map
-          ? Map<String, Object?>.from(
-              (entry['metadata'] as Map).cast<String, Object?>())
-          : <String, Object?>{};
-      metadata['level_locked'] = locked;
-      entry['metadata'] = metadata;
-      break;
-    }
-    map['objects'] = objects;
-    return _parseSceneMap(map, source: '${scene.source} ~ level lock');
-  }
+  }) =>
+      _setElementLevelLock(
+        scene: scene,
+        object: object,
+        locked: locked,
+      );
 
   static RenderScene setLevelElevation({
     required RenderScene scene,
     required int levelId,
     required double elevationMeters,
-  }) {
-    final level = scene.levelById(levelId);
-    if (level == null) {
-      return scene;
-    }
-    final delta = elevationMeters - level.elevationMeters;
-    if (!delta.isFinite || delta.abs() <= 1e-9) {
-      return scene;
-    }
-
-    final map = _sceneMap(scene);
-    final levels = _levelsFromSceneMap(map);
-    if (!RenderSceneLevelBinding.canUseElevation(
-      levels: levels,
-      targetLevelId: levelId,
-      elevationMeters: elevationMeters,
-    )) {
-      return scene;
-    }
-    final elevations = <int, double>{
-      for (final entry in levels)
-        if (RenderSceneLevelBinding.levelId(entry) != null)
-          RenderSceneLevelBinding.levelId(entry)!:
-              RenderSceneLevelBinding.levelElevation(entry),
-    };
-    elevations[levelId] = elevationMeters;
-    final initialObjects = _objectsFromSceneMap(map);
-    for (final object in initialObjects) {
-      final metadata = RenderSceneLevelBinding.metadataOf(object);
-      if (RenderSceneLevelBinding.kindKey(object) == 'wall' &&
-          (metadata['height_mode']?.toString().toLowerCase() == 'toplevel' ||
-              RenderSceneLevelBinding.toInt(metadata['top_level_id']) !=
-                  null)) {
-        final baseId =
-            RenderSceneLevelBinding.toInt(metadata['base_level_id']) ??
-                RenderSceneLevelBinding.levelId(object);
-        final topId = RenderSceneLevelBinding.toInt(metadata['top_level_id']);
-        if (baseId != null &&
-            topId != null &&
-            elevations.containsKey(baseId) &&
-            elevations.containsKey(topId)) {
-          final baseOffset = RenderSceneLevelBinding.toDouble(
-                metadata['base_offset_meters'],
-              ) ??
-              0.0;
-          final topOffset = RenderSceneLevelBinding.toDouble(
-                metadata['top_offset_meters'],
-              ) ??
-              0.0;
-          if (elevations[topId]! + topOffset <=
-              elevations[baseId]! + baseOffset + 1e-6) {
-            return scene;
-          }
-        }
-      }
-      if (RenderSceneLevelBinding.kindKey(object) == 'stair') {
-        final baseId =
-            RenderSceneLevelBinding.toInt(metadata['base_level_id']) ??
-                RenderSceneLevelBinding.levelId(object);
-        final topId = RenderSceneLevelBinding.toInt(metadata['top_level_id']);
-        if (baseId != null &&
-            topId != null &&
-            topId != baseId &&
-            elevations.containsKey(baseId) &&
-            elevations.containsKey(topId) &&
-            elevations[topId]! <= elevations[baseId]! + 1e-6) {
-          return scene;
-        }
-      }
-    }
-    for (final entry in levels) {
-      final entryLevelId =
-          _toInt(entry['level_id']) ?? _toInt(entry['levelId']);
-      if (entryLevelId == levelId) {
-        entry['elevation_meters'] = elevationMeters;
-        break;
-      }
-    }
-    map['levels'] = levels;
-
-    final objects = _objectsFromSceneMap(map);
-    RenderSceneLevelBinding.normalizeObjects(objects, levels);
-    final wallBaseLevelById = <int, int>{
-      for (final wall in objects)
-        if (RenderSceneLevelBinding.kindKey(wall) == 'wall')
-          if ((_toInt(wall['element_id']) ?? _toInt(wall['elementId'])) != null)
-            (_toInt(wall['element_id']) ?? _toInt(wall['elementId']))!:
-                _toInt((wall['metadata'] as Map?)?['base_level_id']) ??
-                    _toInt(wall['level_id']) ??
-                    0,
-    };
-    final hostBaseLevelByOpeningId = <int, int>{
-      for (final opening in objects)
-        if (<String>{'door', 'window'}.contains(
-          (opening['kind']?.toString() ?? '').toLowerCase(),
-        ))
-          if ((_toInt(opening['element_id']) ?? _toInt(opening['elementId'])) !=
-              null)
-            (_toInt(opening['element_id']) ??
-                _toInt(opening['elementId']))!: wallBaseLevelById[
-                    _toInt((opening['metadata'] as Map?)?['host_wall_id'])] ??
-                0,
-    };
-    for (var index = 0; index < objects.length; index += 1) {
-      final object = objects[index];
-      final objectLevelId =
-          _toInt(object['level_id']) ?? _toInt(object['levelId']);
-      final parsedObject = RenderSceneObject.fromJson(
-        object,
-        <String>[],
-        <String>[],
+  }) =>
+      _setLevelElevation(
+        scene: scene,
+        levelId: levelId,
+        elevationMeters: elevationMeters,
       );
-
-      final kind = RenderSceneLevelBinding.kindKey(object);
-      if (kind == 'wall') {
-        if (!RenderSceneLevelBinding.isLevelLocked(object)) {
-          continue;
-        }
-        final geometry = _wallGeometryFromMap(object);
-        if (geometry == null) {
-          continue;
-        }
-        final metadataMap =
-            object['metadata'] is Map ? object['metadata'] as Map : null;
-        final baseLevelId =
-            _toInt(metadataMap?['base_level_id']) ?? objectLevelId;
-        final topLevelId = _toInt(metadataMap?['top_level_id']) ?? 0;
-        if (baseLevelId != levelId && topLevelId != levelId) {
-          continue;
-        }
-        var heightMeters =
-            _toDouble(metadataMap?['height_meters']) ?? defaultWallHeightMeters;
-        // Base follows its level. Top-level walls retain an absolute top when
-        // only the base moves, and resize when only the top moves.
-        final baseDelta = baseLevelId == levelId ? delta : 0.0;
-        if (topLevelId == levelId) {
-          heightMeters += delta;
-        }
-        if (baseLevelId == levelId && topLevelId != levelId) {
-          heightMeters -= delta;
-        }
-        heightMeters = math.max(0.01, heightMeters);
-        final thicknessMeters = geometry.thickness.isFinite
-            ? geometry.thickness
-            : defaultWallThicknessMeters;
-        final shiftedStart = RenderScenePoint(
-          x: geometry.start.x,
-          y: geometry.start.y,
-          z: geometry.start.z + baseDelta,
-        );
-        final shiftedEnd = RenderScenePoint(
-          x: geometry.end.x,
-          y: geometry.end.y,
-          z: geometry.end.z + baseDelta,
-        );
-        final rebuilt = _buildWallObject(
-          elementId: parsedObject.elementId ?? 0,
-          start: shiftedStart,
-          end: shiftedEnd,
-          heightMeters: heightMeters,
-          thicknessMeters: thicknessMeters,
-          levelId: baseLevelId,
-          metadata: <String, Object?>{
-            if (metadataMap != null)
-              ...Map<String, Object?>.from(metadataMap.cast<String, Object?>()),
-            'base_level_id': baseLevelId,
-            if (topLevelId != 0) 'top_level_id': topLevelId,
-            if (topLevelId != 0) 'height_mode': 'TopLevel',
-            if (topLevelId == 0) 'height_mode': 'Unconnected',
-          },
-          revision: _toInt(object['revision']) ?? parsedObject.revision,
-          materialCategory: object['material_category']?.toString() ??
-              parsedObject.materialCategory,
-        );
-        objects[index] = rebuilt;
-        continue;
-      }
-
-      if (objectLevelId != levelId ||
-          !RenderSceneLevelBinding.isLevelLocked(object)) {
-        continue;
-      }
-
-      if (kind == 'door' || kind == 'window') {
-        final id = parsedObject.elementId;
-        if (id != null && hostBaseLevelByOpeningId[id] == levelId) {
-          _shiftObjectZInPlace(object, delta);
-        }
-        continue;
-      }
-      if (kind == 'room') {
-        continue;
-      }
-
-      _shiftObjectZInPlace(object, delta);
-    }
-
-    _rebuildAllWallObjects(objects);
-    _rebuildDetectedRooms(objects);
-    map['objects'] = objects;
-    return _parseSceneMap(map, source: '${scene.source} ~ level');
-  }
 
   static RenderScene createLevel({
     required RenderScene scene,
     required String name,
     required double elevationMeters,
     double defaultWallHeightMeters = defaultWallHeightMeters,
-  }) {
-    final trimmedName = name.trim();
-    if (trimmedName.isEmpty) {
-      return scene;
-    }
-    if (!elevationMeters.isFinite ||
-        !defaultWallHeightMeters.isFinite ||
-        defaultWallHeightMeters <= 0.0) {
-      return scene;
-    }
-    final map = _sceneMap(scene);
-    final levels = _levelsFromSceneMap(map);
-    final nextLevelId = _nextLevelId(levels);
-    if (!RenderSceneLevelBinding.canUseElevation(
-      levels: levels,
-      targetLevelId: nextLevelId,
-      elevationMeters: elevationMeters,
-    )) {
-      return scene;
-    }
-    levels.add(
-      <String, Object?>{
-        'level_id': nextLevelId,
-        'name': trimmedName,
-        'elevation_meters': elevationMeters,
-        'default_wall_height_meters': defaultWallHeightMeters,
-      },
-    );
-    levels.sort(
-      (a, b) => (_toDouble(a['elevation_meters']) ?? 0.0)
-          .compareTo(_toDouble(b['elevation_meters']) ?? 0.0),
-    );
-    map['levels'] = levels;
-    return _parseSceneMap(map, source: '${scene.source} + level');
-  }
-
+  }) =>
+      _createLevel(
+        scene: scene,
+        name: name,
+        elevationMeters: elevationMeters,
+        defaultWallHeightMeters: defaultWallHeightMeters,
+      );
   static RenderScene addWall({
     required RenderScene scene,
     required RenderScenePoint start,
@@ -756,17 +515,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.18,
     double topElevationMeters = 0.0,
     int? levelId,
-  }) {
-    return _addHorizontalSystemForRoom(
-      scene: scene,
-      room: room,
-      kind: 'Floor',
-      materialCategory: 'floor',
-      thicknessMeters: thicknessMeters,
-      baseZ: topElevationMeters - thicknessMeters,
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addFloorForRoom(
+        scene: scene,
+        room: room,
+        thicknessMeters: thicknessMeters,
+        topElevationMeters: topElevationMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addCeilingForRoom({
     required RenderScene scene,
@@ -774,18 +530,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.05,
     double heightMeters = 3.0,
     int? levelId,
-  }) {
-    return _addHorizontalSystemForRoom(
-      scene: scene,
-      room: room,
-      kind: 'Ceiling',
-      materialCategory: 'ceiling',
-      thicknessMeters: thicknessMeters,
-      baseZ: _levelElevation(scene, levelId ?? room.levelId) +
-          math.max(heightMeters - thicknessMeters, 0.02),
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addCeilingForRoom(
+        scene: scene,
+        room: room,
+        thicknessMeters: thicknessMeters,
+        heightMeters: heightMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addFloorFromBounds({
     required RenderScene scene,
@@ -793,17 +545,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.18,
     double topElevationMeters = 0.0,
     int? levelId,
-  }) {
-    return _addHorizontalSystemForBounds(
-      scene: scene,
-      bounds: bounds,
-      kind: 'Floor',
-      materialCategory: 'floor',
-      thicknessMeters: thicknessMeters,
-      baseZ: topElevationMeters - thicknessMeters,
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addFloorFromBounds(
+        scene: scene,
+        bounds: bounds,
+        thicknessMeters: thicknessMeters,
+        topElevationMeters: topElevationMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addCeilingFromBounds({
     required RenderScene scene,
@@ -811,18 +560,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.05,
     double heightMeters = 3.0,
     int? levelId,
-  }) {
-    return _addHorizontalSystemForBounds(
-      scene: scene,
-      bounds: bounds,
-      kind: 'Ceiling',
-      materialCategory: 'ceiling',
-      thicknessMeters: thicknessMeters,
-      baseZ: _levelElevation(scene, levelId) +
-          math.max(heightMeters - thicknessMeters, 0.02),
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addCeilingFromBounds(
+        scene: scene,
+        bounds: bounds,
+        thicknessMeters: thicknessMeters,
+        heightMeters: heightMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addFloorFromWalls({
     required RenderScene scene,
@@ -830,19 +575,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.18,
     double topElevationMeters = 0.0,
     int? levelId,
-  }) {
-    final polygon = surfacePolygonForWalls(walls);
-    if (polygon == null) {
-      return scene;
-    }
-    return addFloorFromPolygon(
-      scene: scene,
-      polygon: polygon,
-      thicknessMeters: thicknessMeters,
-      topElevationMeters: topElevationMeters,
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addFloorFromWalls(
+        scene: scene,
+        walls: walls,
+        thicknessMeters: thicknessMeters,
+        topElevationMeters: topElevationMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addCeilingFromWalls({
     required RenderScene scene,
@@ -850,19 +590,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.05,
     double heightMeters = 3.0,
     int? levelId,
-  }) {
-    final polygon = surfacePolygonForWalls(walls);
-    if (polygon == null) {
-      return scene;
-    }
-    return addCeilingFromPolygon(
-      scene: scene,
-      polygon: polygon,
-      thicknessMeters: thicknessMeters,
-      heightMeters: heightMeters,
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addCeilingFromWalls(
+        scene: scene,
+        walls: walls,
+        thicknessMeters: thicknessMeters,
+        heightMeters: heightMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addFloorFromPolygon({
     required RenderScene scene,
@@ -870,17 +605,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.18,
     double topElevationMeters = 0.0,
     int? levelId,
-  }) {
-    return _addHorizontalSystemForPolygon(
-      scene: scene,
-      polygon: polygon,
-      kind: 'Floor',
-      materialCategory: 'floor',
-      thicknessMeters: thicknessMeters,
-      baseZ: topElevationMeters - thicknessMeters,
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addFloorFromPolygon(
+        scene: scene,
+        polygon: polygon,
+        thicknessMeters: thicknessMeters,
+        topElevationMeters: topElevationMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addCeilingFromPolygon({
     required RenderScene scene,
@@ -888,18 +620,14 @@ class RenderSceneEditor {
     double thicknessMeters = 0.05,
     double heightMeters = 3.0,
     int? levelId,
-  }) {
-    return _addHorizontalSystemForPolygon(
-      scene: scene,
-      polygon: polygon,
-      kind: 'Ceiling',
-      materialCategory: 'ceiling',
-      thicknessMeters: thicknessMeters,
-      baseZ: _levelElevation(scene, levelId) +
-          math.max(heightMeters - thicknessMeters, 0.02),
-      levelId: levelId,
-    );
-  }
+  }) =>
+      _addCeilingFromPolygon(
+        scene: scene,
+        polygon: polygon,
+        thicknessMeters: thicknessMeters,
+        heightMeters: heightMeters,
+        levelId: levelId,
+      );
 
   static RenderScene addRoofFromPolygon({
     required RenderScene scene,
@@ -910,20 +638,17 @@ class RenderSceneEditor {
     int roofType = 0,
     double? slopeDegrees,
     double overhangMeters = 0.0,
-  }) {
-    return _addHorizontalSystemForPolygon(
-      scene: scene,
-      polygon: polygon,
-      kind: 'Roof',
-      materialCategory: 'roof',
-      thicknessMeters: thicknessMeters,
-      baseZ: baseElevationMeters,
-      levelId: levelId,
-      roofType: roofType,
-      roofSlopeDegrees: slopeDegrees,
-      roofOverhangMeters: overhangMeters,
-    );
-  }
+  }) =>
+      _addRoofFromPolygon(
+        scene: scene,
+        polygon: polygon,
+        thicknessMeters: thicknessMeters,
+        baseElevationMeters: baseElevationMeters,
+        levelId: levelId,
+        roofType: roofType,
+        slopeDegrees: slopeDegrees,
+        overhangMeters: overhangMeters,
+      );
 
   static RenderScene addRoofFromBounds({
     required RenderScene scene,
@@ -934,27 +659,17 @@ class RenderSceneEditor {
     int roofType = 0,
     double? slopeDegrees,
     double overhangMeters = 0.0,
-  }) {
-    if (!bounds.isFinite || bounds.width <= 1e-6 || bounds.depth <= 1e-6) {
-      return scene;
-    }
-    return addRoofFromPolygon(
-      scene: scene,
-      polygon: <RenderScenePoint>[
-        RenderScenePoint(x: bounds.min.x, y: bounds.min.y, z: 0.0),
-        RenderScenePoint(x: bounds.max.x, y: bounds.min.y, z: 0.0),
-        RenderScenePoint(x: bounds.max.x, y: bounds.max.y, z: 0.0),
-        RenderScenePoint(x: bounds.min.x, y: bounds.max.y, z: 0.0),
-      ],
-      thicknessMeters: thicknessMeters,
-      baseElevationMeters: baseElevationMeters,
-      levelId: levelId,
-      roofType: roofType,
-      slopeDegrees: slopeDegrees,
-      overhangMeters: overhangMeters,
-    );
-  }
-
+  }) =>
+      _addRoofFromBounds(
+        scene: scene,
+        bounds: bounds,
+        thicknessMeters: thicknessMeters,
+        baseElevationMeters: baseElevationMeters,
+        levelId: levelId,
+        roofType: roofType,
+        slopeDegrees: slopeDegrees,
+        overhangMeters: overhangMeters,
+      );
   static RenderScenePoint? projectModelPointToWallOffset(
     RenderSceneObject hostWall,
     RenderScenePoint point,
