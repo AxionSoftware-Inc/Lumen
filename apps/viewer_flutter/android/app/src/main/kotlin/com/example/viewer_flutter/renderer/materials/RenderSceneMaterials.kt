@@ -19,8 +19,6 @@ internal const val FLAT_COLOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.85;
-    material.metallic = 0.0;
 }
 """
 
@@ -155,8 +153,6 @@ void material(inout MaterialInputs material) {
         : floorKind < 4.5 ? paving
         : brick;
     material.baseColor = float4(textured, materialParams.baseColor.a);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
 }
 """
 
@@ -237,8 +233,6 @@ void material(inout MaterialInputs material) {
     // dedicated glass-wall material, otherwise imported alpha can make slabs
     // look like ghost geometry.
     material.baseColor = float4(neutral, 1.0);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
 }
 """
 
@@ -295,8 +289,6 @@ internal const val ARCHITECTURAL_SHADED_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.85;
-    material.metallic = 0.0;
 }
 """
 

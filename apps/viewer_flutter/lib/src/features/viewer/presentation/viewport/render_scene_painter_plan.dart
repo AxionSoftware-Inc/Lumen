@@ -1048,8 +1048,7 @@ mixin _FallbackScenePlanPainterMixin {
               path,
               Paint()
                 ..style = PaintingStyle.fill
-                ..color = const Color(0x14000000)
-                ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+                ..color = const Color(0x14000000),
             );
             canvas.restore();
           }
@@ -1820,50 +1819,20 @@ mixin _FallbackScenePlanPainterMixin {
     );
 
     // Revit-style 2D floor plan directional ambient shadows:
-    // When shadows are enabled in floor plans, cut walls cast soft directional
+    // When shadows are enabled in floor plans, cut walls cast crisp directional
     // shadows (Azimuth 135 deg: Top-Left to Bottom-Right) onto floors and ground.
     if (shadowsEnabled && displayStyle != RenderSceneDisplayStyle.wireframe) {
       final zoom = projection.planCamera.zoom;
-      final shadowOffset = (zoom * 0.22).clamp(4.0, 20.0);
-      final dx = shadowOffset;
-      final dy = shadowOffset;
+      final shadowOffset = (zoom * 0.22).clamp(3.0, 14.0);
 
-      // 1. Soft penumbra falloff
+      // Single hardware-accelerated pass without expensive offscreen Gaussian blur buffers
       canvas.save();
-      canvas.translate(dx, dy);
+      canvas.translate(shadowOffset, shadowOffset);
       canvas.drawPath(
         joinedWallPath,
         Paint()
           ..style = PaintingStyle.fill
-          ..color = const Color(0x16000000)
-          ..maskFilter = MaskFilter.blur(
-            BlurStyle.normal,
-            (shadowOffset * 0.45).clamp(3.0, 7.0),
-          ),
-      );
-      canvas.restore();
-
-      // 2. Intermediate directional shadow body
-      canvas.save();
-      canvas.translate(dx * 0.60, dy * 0.60);
-      canvas.drawPath(
-        joinedWallPath,
-        Paint()
-          ..style = PaintingStyle.fill
-          ..color = const Color(0x20000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
-      );
-      canvas.restore();
-
-      // 3. Contact edge near wall base
-      canvas.save();
-      canvas.translate(dx * 0.25, dy * 0.25);
-      canvas.drawPath(
-        joinedWallPath,
-        Paint()
-          ..style = PaintingStyle.fill
-          ..color = const Color(0x2A000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.0),
+          ..color = const Color(0x22000000),
       );
       canvas.restore();
 

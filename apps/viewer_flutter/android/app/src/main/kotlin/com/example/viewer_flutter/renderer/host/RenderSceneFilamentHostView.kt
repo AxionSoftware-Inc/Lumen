@@ -317,8 +317,6 @@ void material(inout MaterialInputs material) {
     float archShade = mix(0.74, 1.06, sunDiff);
     float directionalShade = mix(1.0, archShade, materialParams.displayShade);
     material.baseColor = float4(surface * directionalShade, materialParams.baseColor.a);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
 }
 """
 
@@ -332,8 +330,6 @@ void material(inout MaterialInputs material) {
     // Solid walls are opaque by contract. Glass walls are routed to the
     // separate transparent wall material in materialForObject().
     material.baseColor = float4(materialParams.baseColor.rgb, 1.0);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
 }
 """
 
@@ -595,15 +591,15 @@ internal class RenderSceneFilamentHostView(
           Utils.init()
           val engine = Engine.create(Engine.Backend.OPENGL)
           try {
-            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneWindowGlass", ARCHITECTURAL_SHADED_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneWallGlass", WALL_SURFACE_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", FLAT_COLOR_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
             compileMaterialPackage(engine, "RenderSceneEdges", FLAT_COLOR_MAT, lit = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderScenePlanEdges", FLAT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true)
@@ -899,7 +895,7 @@ internal class RenderSceneFilamentHostView(
   // scale; they do not switch to an unoccluded wireframe-like pass.
   private var displayStyle = "solid"
   private var viewportTheme = "light"
-  private var shadowsEnabled = true
+  private var shadowsEnabled = false
   private var hdriVisible = false
   private var clipVolume = ClipVolumeState.none()
   private val sectionBoxEnabled get() = clipVolume.isSectionBox
@@ -1017,33 +1013,25 @@ internal class RenderSceneFilamentHostView(
       })
       scene = filamentEngine.createScene()
       filamentView = filamentEngine.createView()
-      filamentView?.isFrustumCullingEnabled = false
+      filamentView?.isFrustumCullingEnabled = true
       // Windows use an opaque shaded material; include them in GPU picks so
       // tapping the panel selects the window rather than the wall behind it.
       // Transparency here caused the window faces to fight the wall/opening
       // depth on the tablet while zooming and orbiting.
       filamentView?.isTransparentPickingEnabled = true
       filamentView?.antiAliasing = View.AntiAliasing.FXAA
-      filamentView?.dithering = View.Dithering.TEMPORAL
+      filamentView?.dithering = View.Dithering.NONE
       val aoOptions = View.AmbientOcclusionOptions().apply {
-        enabled = true
-        radius = 1.0f
-        bias = 0.005f
-        power = 1.2f
-        resolution = 0.5f
-        intensity = 0.85f
-        quality = View.QualityLevel.HIGH
-        lowPassFilter = View.QualityLevel.HIGH
+        enabled = false
       }
       filamentView?.ambientOcclusionOptions = aoOptions
-      filamentView?.ambientOcclusion = View.AmbientOcclusion.SSAO
+      filamentView?.ambientOcclusion = View.AmbientOcclusion.NONE
       val bloomOptions = View.BloomOptions().apply {
-        enabled = true
-        strength = 0.12f
+        enabled = false
       }
       filamentView?.bloomOptions = bloomOptions
       val qualityOptions = View.RenderQuality().apply {
-        hdrColorBuffer = View.QualityLevel.HIGH
+        hdrColorBuffer = View.QualityLevel.LOW
       }
       filamentView?.renderQuality = qualityOptions
       camera = filamentEngine.createCamera(EntityManager.get().create())
@@ -1096,18 +1084,17 @@ internal class RenderSceneFilamentHostView(
   private fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 2048
-      shadowCascades = 2
-      cascadeSplitPositions = floatArrayOf(0.18f)
-      constantBias = 0.0008f
-      normalBias = 0.003f
-      shadowNearHint = 0.1f
-      shadowFarHint = 150.0f
-      shadowFar = 150.0f
-      maxShadowDistance = 150.0f
+      mapSize = 1024
+      shadowCascades = 1
+      constantBias = 0.001f
+      normalBias = 0.010f
+      shadowNearHint = 0.5f
+      shadowFarHint = 100.0f
+      shadowFar = 100.0f
+      maxShadowDistance = 100.0f
       stable = true
-      screenSpaceContactShadows = true
-      stepCount = 4
+      screenSpaceContactShadows = false
+      stepCount = 1
     }
     try {
       LightManager.Builder(LightManager.Type.SUN)
@@ -2787,10 +2774,11 @@ internal class RenderSceneFilamentHostView(
         // TextureView tile while Flutter's overlay continued to move.
         consecutiveBeginFrameFailures += 1
         beginFrameFailureCount += 1L
-        if (consecutiveBeginFrameFailures == 1 || consecutiveBeginFrameFailures % 30 == 0) {
-          Log.w(TAG, "Filament beginFrame failed; retrying (consecutive=$consecutiveBeginFrameFailures)")
+        if (consecutiveBeginFrameFailures == 1 || consecutiveBeginFrameFailures % 60 == 0) {
+          Log.w(TAG, "Filament beginFrame skipped; retrying (consecutive=$consecutiveBeginFrameFailures)")
         }
-        if (consecutiveBeginFrameFailures in 2..6) {
+        val targetSurface = currentSurface
+        if (targetSurface == null || !targetSurface.isValid || consecutiveBeginFrameFailures > 60) {
           recoverSwapChain()
         }
       }
@@ -3092,8 +3080,8 @@ internal class RenderSceneFilamentHostView(
       // custom LIT inputs are driver-sensitive on the tablet (and can leave
       // only the independent edge pass visible); the shader still applies
       // the BIM material palette and procedural texture cues below.
-      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
-      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
+      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
+      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
       wallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWallGlass",
@@ -3103,7 +3091,7 @@ internal class RenderSceneFilamentHostView(
       )
       // Window frame is an opaque architectural profile. Window glass is a
       // dedicated transparent material with alpha blending.
-      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true)
+      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = false)
       windowGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWindowGlass",
@@ -3111,17 +3099,17 @@ internal class RenderSceneFilamentHostView(
         transparent = true,
         lit = false,
       )
-      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", ARCHITECTURAL_SHADED_MAT, lit = true)
-      woodMaterial = buildMaterial(engine, "RenderSceneWood", ARCHITECTURAL_SHADED_MAT, lit = true)
-      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
-      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ARCHITECTURAL_SHADED_MAT, lit = true)
-      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", ARCHITECTURAL_SHADED_MAT, lit = true)
+      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", ARCHITECTURAL_SHADED_MAT, lit = false)
+      woodMaterial = buildMaterial(engine, "RenderSceneWood", ARCHITECTURAL_SHADED_MAT, lit = false)
+      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
+      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ARCHITECTURAL_SHADED_MAT, lit = false)
+      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", ARCHITECTURAL_SHADED_MAT, lit = false)
       // Solid stays on its separate neutral face family. Shaded uses the
       // deterministic material palette above; keeping the families separate
       // prevents a style change from leaking blend state into opaque faces.
-      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
-      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
-      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = true)
+      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
+      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
+      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
       solidWallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneSolidWallGlass",
@@ -3133,7 +3121,7 @@ internal class RenderSceneFilamentHostView(
         engine,
         "RenderSceneSolidWindow",
         FLAT_COLOR_MAT,
-        lit = true,
+        lit = false,
       )
       solidWindowGlassMaterial = buildMaterial(
         engine,
