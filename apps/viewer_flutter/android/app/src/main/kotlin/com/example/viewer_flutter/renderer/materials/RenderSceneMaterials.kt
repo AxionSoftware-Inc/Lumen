@@ -27,40 +27,18 @@ void material(inout MaterialInputs material) {
 internal const val PLASTER_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.baseColor = materialParams.baseColor;
     material.roughness = 0.85;
     material.metallic = 0.0;
-    float3 world = getUserWorldPosition();
-    float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
-    float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
-    // Broad, low-contrast grain reads as plaster without turning into a
-    // sparkling screen-space pattern when the camera rotates.
-    float grain = 0.5 * sin(world.x * 2.1 + world.z * 1.7)
-        + 0.5 * sin(world.y * 2.7 - world.x * 1.1);
-    float variation = grain * 0.014 * detailFade * materialParams.displayShade;
-    material.baseColor = float4(
-        materialParams.baseColor.rgb * (1.0 + variation),
-        materialParams.baseColor.a
-    );
 }
 """
 
 internal const val WOOD_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.roughness = 0.85;
+    material.baseColor = materialParams.baseColor;
+    material.roughness = 0.70;
     material.metallic = 0.0;
-    float3 world = getUserWorldPosition();
-    float footprint = max(fwidth(world.x + world.z), 0.0005);
-    float detailFade = 1.0 - smoothstep(0.012, 0.085, footprint);
-    // Keep the grain deliberately broad. The old 46x sinusoid crawled across
-    // the surface at grazing angles and looked like a specular highlight.
-    float grain = 0.5 * sin((world.x + world.z) * 7.5 + sin(world.y * 1.6))
-        + 0.5 * sin((world.x - world.z) * 3.2);
-    float variation = grain * 0.045 * detailFade * materialParams.displayShade;
-    material.baseColor = float4(
-        materialParams.baseColor.rgb * (1.0 + variation),
-        materialParams.baseColor.a
-    );
 }
 """
 
@@ -172,19 +150,9 @@ void material(inout MaterialInputs material) {
 internal const val CONCRETE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.baseColor = materialParams.baseColor;
     material.roughness = 0.85;
     material.metallic = 0.0;
-    float3 world = getUserWorldPosition();
-    float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
-    float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
-    // No hash speckle: broad deterministic grain stays matte while orbiting.
-    float grain = 0.5 * sin(world.x * 1.55 + world.y * 0.83)
-        + 0.5 * sin(world.z * 2.05 - world.x * 0.74);
-    float variation = grain * 0.020 * detailFade * materialParams.displayShade;
-    material.baseColor = float4(
-        materialParams.baseColor.rgb * (1.0 + variation),
-        materialParams.baseColor.a
-    );
 }
 """
 

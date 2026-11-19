@@ -238,10 +238,8 @@ void material(inout MaterialInputs material) {
     // True unshifted API world coordinates (never changes or shifts during orbit/pan/zoom)
     float3 world = getUserWorldPosition();
 
-    // True geometric face normal from screen derivatives in world space
-    float3 faceNormal = cross(dFdx(world), dFdy(world));
-    float normLen = length(faceNormal);
-    float3 normal = normLen > 0.0001 ? faceNormal / normLen : float3(0.0, 1.0, 0.0);
+    // Geometric face normal from geometry in world space
+    float3 normal = getWorldGeometricNormalVector();
     float3 absNorm = abs(normal);
 
     // True 3D Box UV Projection (Triplanar Box Mapping):
@@ -270,31 +268,30 @@ void material(inout MaterialInputs material) {
     float woodMask = step(3.5, variant) * (1.0 - step(4.5, variant));
     float tileMask = step(4.5, variant);
 
-    // Architectural brick pattern:
-    float brickRowSpacing = mix(0.20, 0.08, materialParams.displayShade);
-    float brickWidth = mix(0.50, 0.25, materialParams.displayShade);
+    // Architectural brick pattern (standard 20x40 cm course):
+    float brickRowSpacing = 0.20;
+    float brickWidth = 0.40;
 
     float rowCoord = surfaceV / brickRowSpacing;
     float row = floor(rowCoord);
     float rowCell = fract(rowCoord);
     float rowDistance = min(rowCell, 1.0 - rowCell);
-    float rowAa = max(fwidth(rowCoord) * 1.25, 0.0005);
-    float jointY = 1.0 - smoothstep(0.022 - rowAa, 0.022 + rowAa, rowDistance);
+    float rowAa = max(fwidth(rowCoord) * 1.5, 0.001);
+    float jointY = 1.0 - smoothstep(0.025 - rowAa, 0.025 + rowAa, rowDistance);
     float brickCoord = (surfaceU + mod(row, 2.0) * brickWidth * 0.5) / brickWidth;
     float brickCell = fract(brickCoord);
     float brickDistance = min(brickCell, 1.0 - brickCell);
-    float brickAa = max(fwidth(brickCoord) * 1.25, 0.0005);
-    float jointX = 1.0 - smoothstep(0.018 - brickAa, 0.018 + brickAa, brickDistance);
-    float mortar = max(jointY, jointX) * mix(0.55, 0.45, materialParams.displayShade);
+    float brickAa = max(fwidth(brickCoord) * 1.5, 0.001);
+    float jointX = 1.0 - smoothstep(0.020 - brickAa, 0.020 + brickAa, brickDistance);
+    float mortar = max(jointY, jointX) * 0.25;
     float3 brick = materialParams.baseColor.rgb * (1.0 - mortar);
 
     float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
     float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
 
+    // Clean architectural plaster and concrete (no wavy sine furrows)
     float3 plaster = materialParams.baseColor.rgb;
-
-    float concreteGrain = 0.5 * sin(world.x * 1.55 + world.y * 0.83) + 0.5 * sin(world.z * 2.05 - world.x * 0.74);
-    float3 concrete = materialParams.baseColor.rgb * (1.0 + concreteGrain * 0.015 * detailFade * materialParams.displayShade);
+    float3 concrete = materialParams.baseColor.rgb;
 
     // Rich architectural sky-blue glass tint in Shaded; soft azure tint in Solid.
     float3 glassTint = mix(float3(0.70, 0.85, 0.96), float3(0.18, 0.58, 0.88), materialParams.displayShade);
@@ -1038,6 +1035,8 @@ internal class RenderSceneFilamentHostView(
       filamentView?.scene = scene
       filamentView?.camera = camera
       filamentView?.setShadowingEnabled(false)
+      filamentView?.setShadowType(View.ShadowType.PCF)
+      filamentView?.setDithering(View.Dithering.NONE)
       colorGrading = ColorGrading.Builder()
         // Keep Solid on the same linear presentation curve as the proven
         // tablet renderer. ACES compresses the near-white unlit BIM faces
@@ -1084,17 +1083,16 @@ internal class RenderSceneFilamentHostView(
   private fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 1024
+      mapSize = 2048
       shadowCascades = 1
-      constantBias = 0.005f
-      normalBias = 0.025f
+      constantBias = 0.02f
+      normalBias = 2.0f
       shadowNearHint = 0.5f
-      shadowFarHint = 100.0f
-      shadowFar = 100.0f
-      maxShadowDistance = 100.0f
-      stable = true
+      shadowFarHint = 50.0f
+      shadowFar = 0.0f
+      stable = false
+      lispsm = false
       screenSpaceContactShadows = false
-      stepCount = 1
     }
     try {
       LightManager.Builder(LightManager.Type.SUN)
@@ -4312,7 +4310,7 @@ internal class RenderSceneFilamentHostView(
       cacheSurface.contains("brick") || cacheSurface.contains("g'isht") || cacheSurface.contains("gisht") -> "brick"
       cacheSurface.contains("interior") || cacheSurface.contains("gips") -> "plaster"
       cacheSurface.contains("exterior") -> "brick"
-      else -> "brick"
+      else -> "plaster"
     }
   }
 
