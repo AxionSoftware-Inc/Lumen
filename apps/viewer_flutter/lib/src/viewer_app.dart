@@ -120,6 +120,8 @@ part 'viewer_viewport_wall_editing.dart';
 part 'viewer_viewport_surface_editing.dart';
 part 'viewer_viewport_room_placement.dart';
 part 'viewer_inspector_draft_widgets.dart';
+part 'viewer_inspector_level_toolbar.dart';
+part 'viewer_inspector_draft_summaries.dart';
 part 'viewer_inspector_estimate_widgets.dart';
 part 'viewer_inspector_info_widgets.dart';
 part 'viewer_workspace_ui_layout.dart';
