@@ -22,6 +22,8 @@ part 'tbe_ffi_structs.dart';
 part 'tbe_ffi_bindings.dart';
 part 'tbe_ffi_authoring_bindings.dart';
 part 'tbe_ffi_api_methods.dart';
+part 'tbe_ffi_api_authoring_methods.dart';
+part 'tbe_ffi_api_element_methods.dart';
 part 'tbe_repository_state.dart';
 part 'tbe_project_persistence_repository.dart';
 part 'tbe_scene_query_repository.dart';
