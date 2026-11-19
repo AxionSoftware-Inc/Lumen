@@ -126,6 +126,8 @@ part 'viewer_workspace_ui_layout.dart';
 part 'viewer_workspace_ui_interactions.dart';
 part 'viewer_start_screen.dart';
 part 'viewer_project_lifecycle.dart';
+part 'viewer_project_storage.dart';
+part 'viewer_project_views.dart';
 part 'viewer_view_state.dart';
 part 'viewer_view_commands.dart';
 part 'viewer_authoring_state.dart';
