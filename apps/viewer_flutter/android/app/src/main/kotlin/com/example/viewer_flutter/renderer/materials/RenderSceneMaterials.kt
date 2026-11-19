@@ -24,6 +24,25 @@ void material(inout MaterialInputs material) {
 }
 """
 
+// Dedicated Unlit Color Material (used for edges, plan contour lines, baked shadows):
+// Filament UNLIT shaders only support baseColor (roughness/metallic do not exist on unlit MaterialInputs).
+internal const val UNLIT_COLOR_MAT = """
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.baseColor = materialParams.baseColor;
+}
+"""
+
+// Dedicated Translucent Architectural Glass:
+// Clean unlit translucent glass with soft architectural tint and alpha blending.
+internal const val GLASS_MAT = """
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.baseColor = materialParams.baseColor;
+}
+"""
+
+
 internal const val PLASTER_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);

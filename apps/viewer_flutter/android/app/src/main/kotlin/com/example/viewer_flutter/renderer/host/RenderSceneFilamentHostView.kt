@@ -589,19 +589,20 @@ internal class RenderSceneFilamentHostView(
           val engine = Engine.create(Engine.Backend.OPENGL)
           try {
             compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneWindowGlass", ARCHITECTURAL_SHADED_MAT, transparent = true, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWindowGlass", GLASS_MAT, transparent = true, lit = false)
             compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneWallGlass", WALL_SURFACE_MAT, transparent = true, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWallGlass", GLASS_MAT, transparent = true, lit = false)
             compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", FLAT_COLOR_MAT, transparent = true, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false)
             compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneEdges", FLAT_COLOR_MAT, lit = false, depthWrite = false)
-            compileMaterialPackage(engine, "RenderScenePlanEdges", FLAT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
+            compileMaterialPackage(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false)
+            compileMaterialPackage(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false)
+            compileMaterialPackage(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true)
             compileMaterialPackage(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneBakedShadow", FLAT_COLOR_MAT, transparent = true, lit = false)
+            compileMaterialPackage(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false)
             Log.i(TAG, "Filament prewarm complete: precompiled ${compiledMaterialPackages.size} material packages in background.")
           } finally {
             engine.destroy()
@@ -3083,7 +3084,7 @@ internal class RenderSceneFilamentHostView(
       wallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWallGlass",
-        ARCHITECTURAL_SHADED_MAT,
+        GLASS_MAT,
         transparent = true,
         lit = false,
       )
@@ -3093,7 +3094,7 @@ internal class RenderSceneFilamentHostView(
       windowGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWindowGlass",
-        ARCHITECTURAL_SHADED_MAT,
+        GLASS_MAT,
         transparent = true,
         lit = false,
       )
@@ -3111,7 +3112,7 @@ internal class RenderSceneFilamentHostView(
       solidWallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneSolidWallGlass",
-        FLAT_COLOR_MAT,
+        GLASS_MAT,
         transparent = true,
         lit = false,
       )
@@ -3124,7 +3125,7 @@ internal class RenderSceneFilamentHostView(
       solidWindowGlassMaterial = buildMaterial(
         engine,
         "RenderSceneSolidWindowGlass",
-        FLAT_COLOR_MAT,
+        GLASS_MAT,
         transparent = true,
         lit = false,
       )
@@ -3135,7 +3136,7 @@ internal class RenderSceneFilamentHostView(
       edgeMaterial = buildMaterial(
         engine,
         "RenderSceneEdges",
-        FLAT_COLOR_MAT,
+        UNLIT_COLOR_MAT,
         lit = false,
         depthWrite = false,
       )
@@ -3146,7 +3147,7 @@ internal class RenderSceneFilamentHostView(
       planEdgeMaterial = buildMaterial(
         engine,
         "RenderScenePlanEdges",
-        FLAT_COLOR_MAT,
+        UNLIT_COLOR_MAT,
         lit = false,
         depthCulling = false,
         depthWrite = false,
@@ -3163,7 +3164,7 @@ internal class RenderSceneFilamentHostView(
       shadowMaterial = buildMaterial(
         engine,
         "RenderSceneBakedShadow",
-        FLAT_COLOR_MAT,
+        UNLIT_COLOR_MAT,
         transparent = true,
         lit = false,
       )
@@ -3673,9 +3674,9 @@ internal class RenderSceneFilamentHostView(
       }
       val baseColor = if (isGlass) {
         if (displayStyle == "solid") {
-          floatArrayOf(0.70f, 0.85f, 0.96f, 0.28f)
+          floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
         } else {
-          floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)
+          floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
         }
       } else if (isWindow) {
         if (displayStyle == "solid") {
@@ -4407,7 +4408,7 @@ internal class RenderSceneFilamentHostView(
       if (kind == "wall") {
         return when (wallSurfaceVariant(objectData)) {
           // Keep Solid glass visibly see-through with a soft azure architectural tint.
-          "glass" -> floatArrayOf(0.70f, 0.85f, 0.96f, 0.28f)
+          "glass" -> floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
           // Exterior and interior wall faces use a light neutral fill in
           // Solid. Keep enough separation from the paper-white viewport so a
           // valid unselected wall (especially a curved wall) never reads as
@@ -4418,7 +4419,7 @@ internal class RenderSceneFilamentHostView(
       } else if (kind == "window") {
         val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
         return if (isGlass) {
-          floatArrayOf(0.70f, 0.85f, 0.96f, 0.28f)
+          floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
         } else {
           floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
         }
@@ -4471,10 +4472,10 @@ internal class RenderSceneFilamentHostView(
       // Shaded owns the semantic palette, with distinct architectural colors for each category.
       kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
       kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)
+      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
       kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
-      kind == "window" && isGlass -> floatArrayOf(0.20f, 0.62f, 0.92f, 0.35f)
+      kind == "window" && isGlass -> floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
       kind == "window" -> floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
