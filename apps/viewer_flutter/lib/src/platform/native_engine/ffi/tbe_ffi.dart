@@ -18,7 +18,9 @@ import '../../../features/elements/application/wall_element_parameters.dart';
 import '../../../features/families/application/family_authoring_gateway.dart';
 import '../native_engine_library_loader.dart';
 
+part 'tbe_ffi_structs.dart';
 part 'tbe_ffi_bindings.dart';
+part 'tbe_ffi_authoring_bindings.dart';
 part 'tbe_ffi_api_methods.dart';
 part 'tbe_repository_state.dart';
 part 'tbe_project_persistence_repository.dart';
