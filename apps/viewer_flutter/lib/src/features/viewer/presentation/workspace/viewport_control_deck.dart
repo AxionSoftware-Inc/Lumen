@@ -1,0 +1,174 @@
+part of 'workspace_chrome.dart';
+
+class ViewportControlDeck extends StatelessWidget {
+  const ViewportControlDeck({
+    super.key,
+    required this.hasScene,
+    required this.projectionMode,
+    required this.displayStyle,
+    this.orbitStyle = RenderSceneOrbitProjectionStyle.perspective,
+    required this.onProjectionChanged,
+    required this.onDisplayStyleChanged,
+    this.onOrbitStyleChanged,
+    this.onFit,
+    this.hasSectionBox = false,
+    this.onSectionBox,
+    this.onCamera,
+    this.onRender,
+    this.isRenderActive = false,
+    this.shadowsEnabled = false,
+    this.onToggleShadows,
+  });
+
+  final bool hasScene;
+  final RenderSceneProjectionMode projectionMode;
+  final RenderSceneDisplayStyle displayStyle;
+  final RenderSceneOrbitProjectionStyle orbitStyle;
+  final ValueChanged<RenderSceneProjectionMode> onProjectionChanged;
+  final ValueChanged<RenderSceneDisplayStyle> onDisplayStyleChanged;
+  final ValueChanged<RenderSceneOrbitProjectionStyle>? onOrbitStyleChanged;
+  final VoidCallback? onFit;
+  final bool hasSectionBox;
+  final VoidCallback? onSectionBox;
+  final VoidCallback? onCamera;
+  final VoidCallback? onRender;
+  final bool isRenderActive;
+  final bool shadowsEnabled;
+  final VoidCallback? onToggleShadows;
+
+  @override
+  Widget build(BuildContext context) {
+    final is3D = projectionMode.is3D;
+    return Material(
+      elevation: 3,
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _DeckViewToggleButton(
+              tooltip: is3D ? 'Open floor plan view' : 'Open 3D view',
+              label: is3D ? '2D' : '3D',
+              enabled: hasScene,
+              glyph: is3D ? _BimGlyphKind.view2d : _BimGlyphKind.view3d,
+              onPressed: () => onProjectionChanged(
+                is3D
+                    ? RenderSceneProjectionMode.topDown
+                    : RenderSceneProjectionMode.isometric,
+              ),
+            ),
+            PopupMenuButton<RenderSceneDisplayStyle>(
+              tooltip: 'Display style',
+              enabled: hasScene,
+              icon: _BimGlyph(_displayGlyph(displayStyle), size: 20),
+              onSelected: onDisplayStyleChanged,
+              itemBuilder: (context) =>
+                  <PopupMenuEntry<RenderSceneDisplayStyle>>[
+                for (final style in RenderSceneDisplayStyle.values)
+                  CheckedPopupMenuItem<RenderSceneDisplayStyle>(
+                    value: style,
+                    checked: style == displayStyle,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _BimGlyph(_displayGlyph(style), size: 18),
+                        const SizedBox(width: 10),
+                        Text(_displayLabel(style)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            if (onToggleShadows != null) ...[
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                tooltip: shadowsEnabled ? 'Soyani o‘chirish' : 'Soyani yoqish',
+                isSelected: shadowsEnabled,
+                style: IconButton.styleFrom(
+                  splashFactory: InkRipple.splashFactory,
+                ),
+                onPressed: hasScene ? onToggleShadows : null,
+                icon: Icon(
+                  shadowsEnabled ? Icons.wb_sunny : Icons.wb_sunny_outlined,
+                  size: 20,
+                ),
+              ),
+            ],
+            if (onCamera != null) ...[
+              const SizedBox(width: 4),
+              _DeckIconButton(
+                tooltip: 'Camera',
+                enabled: hasScene,
+                glyph: _BimGlyphKind.cameraView,
+                onPressed: onCamera!,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _DeckViewToggleButton extends StatelessWidget {
+  const _DeckViewToggleButton({
+    required this.tooltip,
+    required this.label,
+    required this.enabled,
+    required this.glyph,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final String label;
+  final bool enabled;
+  final _BimGlyphKind glyph;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: tooltip,
+        child: FilledButton.tonalIcon(
+          onPressed: enabled ? onPressed : null,
+          icon: _BimGlyph(glyph, size: 19),
+          label: Text(label),
+          style: FilledButton.styleFrom(
+            splashFactory: InkRipple.splashFactory,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            minimumSize: const Size(68, 40),
+          ),
+        ),
+      );
+}
+
+class _DeckIconButton extends StatelessWidget {
+  const _DeckIconButton({
+    required this.tooltip,
+    required this.enabled,
+    required this.glyph,
+    required this.onPressed,
+    this.selected = false,
+  });
+
+  final String tooltip;
+  final bool enabled;
+  final _BimGlyphKind glyph;
+  final VoidCallback onPressed;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filledTonal(
+        tooltip: tooltip,
+        isSelected: selected,
+        style: IconButton.styleFrom(
+          splashFactory: InkRipple.splashFactory,
+        ),
+        onPressed: enabled ? onPressed : null,
+        icon: _BimGlyph(glyph, size: 20),
+      );
+}
+
