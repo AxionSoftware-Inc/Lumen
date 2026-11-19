@@ -18,6 +18,7 @@ part 'render_scene_editor_authoring_rooms.dart';
 part 'render_scene_editor_authoring_levels.dart';
 part 'render_scene_editor_authoring_surfaces.dart';
 part 'render_scene_editor_queries.dart';
+part 'render_scene_editor_modifications.dart';
 
 class RenderSceneEditor {
   const RenderSceneEditor._();
