@@ -15,7 +15,11 @@ import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dar
 import '../../../../app/settings/app_settings_model.dart';
 
 part 'render_scene_viewport_camera.dart';
+part 'render_scene_viewport_display_modes.dart';
+part 'render_scene_viewport_frame_sender.dart';
+part 'render_scene_viewport_gestures.dart';
 part 'render_scene_viewport_native.dart';
+part 'render_scene_viewport_selection.dart';
 
 class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderSceneViewportController({
@@ -726,211 +730,57 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   @override
-  Future<void> setVisibleKinds(Set<String> kinds) async {
-    _visibleKinds = kinds;
-    notifyListeners();
-    await _invokeLatest('setVisibleKinds', kinds.toList());
-  }
+  Future<void> setVisibleKinds(Set<String> kinds) => _setVisibleKinds(kinds);
 
   @override
-  Future<void> setProjectionMode(RenderSceneProjectionMode mode) async {
-    if (_projectionMode == mode) {
-      return;
-    }
-
-    final previousMode = _projectionMode;
-    _projectionMode = mode;
-    if (mode.is3D && previousMode.isElevation) {
-      final sourceSpec = previousMode.spec;
-      if (sourceSpec.orbitYawRadians != null) {
-        _orbitYawRadians = sourceSpec.orbitYawRadians!;
-      }
-      if (sourceSpec.orbitPitchRadians != null) {
-        _orbitPitchRadians = sourceSpec.orbitPitchRadians!;
-      }
-    }
-
-    notifyListeners();
-    await _syncNativeBridge(
-      includeScene: false,
-      includeVisibleKinds: false,
-    );
-  }
+  Future<void> setProjectionMode(RenderSceneProjectionMode mode) =>
+      _setProjectionMode(mode);
 
   @override
   Future<void> setOrbitOrientation({
     required double yawRadians,
     required double pitchRadians,
-  }) async {
-    if (_projectionMode != RenderSceneProjectionMode.isometric) {
-      await setProjectionMode(RenderSceneProjectionMode.isometric);
-    }
+  }) =>
+      _setOrbitOrientation(
+        yawRadians: yawRadians,
+        pitchRadians: pitchRadians,
+      );
 
-    _orbitYawRadians = yawRadians;
-    _orbitPitchRadians = pitchRadians.clamp(
-      -math.pi / 2.0 + 0.12,
-      math.pi / 2.0 - 0.12,
-    );
-    notifyListeners();
-    // ViewCube selections are discrete navigation actions. Send this camera
-    // immediately instead of waiting for the next frame's coalesced gesture
-    // sync, so the native 3D model follows the cube without a stale frame.
-    await _runNativeBridgeBatch<void>(
-      () => _invokeNow(
-        'setCamera',
-        _nativeCameraPayload(forceOrbitCamera: true),
-      ),
-    );
-  }
-
-  /// Applies one live ViewCube drag sample without entering the serialized
-  /// discrete-navigation queue. Android's native viewport receives the
-  /// newest value once per Flutter frame; the fallback renderer gets a
-  /// coalesced notification as well. This is the same camera state used by
-  /// the viewport orbit, so the cube is only a second control surface.
   void previewOrbitOrientation({
     required double yawRadians,
     required double pitchRadians,
-  }) {
-    if (_disposed) return;
-    final projectionChanged =
-        _projectionMode != RenderSceneProjectionMode.isometric;
-    if (projectionChanged) {
-      _projectionMode = RenderSceneProjectionMode.isometric;
-    }
-    _orbitYawRadians = yawRadians;
-    _orbitPitchRadians = pitchRadians.clamp(
-      -math.pi / 2.0 + 0.12,
-      math.pi / 2.0 - 0.12,
-    );
+  }) =>
+      _previewOrbitOrientation(
+        yawRadians: yawRadians,
+        pitchRadians: pitchRadians,
+      );
 
-    if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // Native Filament already owns the live scene. Only the ViewCube needs
-      // a lightweight Flutter invalidation; rebuilding the whole viewport
-      // for every pointer sample would reintroduce orbit hitching.
-      _cameraChanges.value++;
-    } else {
-      _scheduleCameraNotification();
-    }
-    if (projectionChanged) {
-      notifyListeners();
-    }
-    // ViewCube drag is the same orbit camera as the viewport, but it is an
-    // external control surface. If the native viewport was orbited just
-    // before the cube drag, Android keeps its native gesture camera active
-    // and would otherwise ignore this shared camera state.
-    _scheduleNativeCameraSync(forceOrbitCamera: true);
-  }
-
-  /// Resynchronizes viewport state, camera transforms, and triggers an
-  /// immediate native/fallback render pass. Call after returning from dialogs,
-  /// modal sheets, app resume, or tool transitions.
-  Future<void> resyncViewport() async {
-    if (_disposed) return;
-    _cameraChanges.value++;
-    _scheduleCameraNotification();
-    _scheduleNativeCameraSync(forceOrbitCamera: true);
-    if (_backend == RenderSceneViewportBackend.native && _channel != null) {
-      await _invokeNow('requestRender');
-    }
-  }
+  Future<void> resyncViewport() => _resyncViewport();
 
   @override
-  Future<void> setOrbitProjectionStyle(
-    RenderSceneOrbitProjectionStyle style,
-  ) async {
-    if (_orbitProjectionStyle == style) {
-      return;
-    }
-
-    _orbitProjectionStyle = style;
-    notifyListeners();
-    await _syncNativeBridge(
-      includeScene: false,
-      includeVisibleKinds: false,
-    );
-  }
+  Future<void> setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle style) =>
+      _setOrbitProjectionStyle(style);
 
   @override
-  Future<void> setDisplayStyle(RenderSceneDisplayStyle style) async {
-    if (_displayStyle == style) {
-      return;
-    }
-
-    _displayStyle = style;
-    notifyListeners();
-    await _invokeLatest('setDisplayStyle', style.name);
-  }
+  Future<void> setDisplayStyle(RenderSceneDisplayStyle style) =>
+      _setDisplayStyle(style);
 
   @override
-  Future<void> setViewportTheme(RenderSceneViewportTheme theme) async {
-    if (_viewportTheme == theme) return;
-    _viewportTheme = theme;
-    notifyListeners();
-    await _invokeLatest('setViewportTheme', theme.name);
-  }
+  Future<void> setViewportTheme(RenderSceneViewportTheme theme) =>
+      _setViewportTheme(theme);
 
-  /// Native ClipVolume for the live 3D viewport. It clips render triangles
-  /// only; the document and quantity model remain whole and authoritative.
-  Future<void> setSectionBox(RenderSceneBounds? bounds) async {
-    _sectionBox = bounds;
-    if (bounds != null) _sectionView = null;
-    notifyListeners();
-    await _invokeLatest('setSectionBox', <String, Object?>{
-      'enabled': bounds != null,
-      if (bounds != null) 'min': bounds.min.toJson(),
-      if (bounds != null) 'max': bounds.max.toJson(),
-    });
-  }
+  Future<void> setSectionBox(RenderSceneBounds? bounds) => _setSectionBox(bounds);
 
-  /// Activates an architectural section on the authoritative full scene.
-  /// Android uses the same native ClipVolume implementation as Section Box.
-  Future<void> setSectionView(RenderSceneSection? section) async {
-    _sectionView = section;
-    if (section != null) _sectionBox = null;
-    notifyListeners();
-    await _invokeLatest('setSectionView', <String, Object?>{
-      'enabled': section != null,
-      if (section != null) 'start': section.start.toJson(),
-      if (section != null) 'end': section.end.toJson(),
-    });
-  }
+  Future<void> setSectionView(RenderSceneSection? section) =>
+      _setSectionView(section);
 
   @override
-  Future<void> setBackend(RenderSceneViewportBackend backend) async {
-    if (_backend == backend) {
-      return;
-    }
-
-    _backend = backend;
-    if (backend == RenderSceneViewportBackend.native) {
-      _nativeBridgeError = null;
-      _nativeCacheNeedsReplay = _nativeCacheRequest != null;
-    }
-    notifyListeners();
-    await _syncNativeBridge(includeScene: !_nativeSceneLoaded);
-  }
+  Future<void> setBackend(RenderSceneViewportBackend backend) =>
+      _setBackend(backend);
 
   @override
-  Future<void> setInteractionMode(RenderSceneInteractionMode mode) async {
-    if (_interactionMode == mode) {
-      return;
-    }
-
-    _interactionMode = mode;
-    if (mode.requiresPlanProjection &&
-        _projectionMode != kDefaultPlanProjectionMode) {
-      _projectionMode = kDefaultPlanProjectionMode;
-    }
-
-    notifyListeners();
-    await _syncNativeBridge(
-      includeScene: false,
-      includeVisibleKinds: false,
-    );
-  }
-
+  Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
+      _setInteractionMode(mode);
   @override
   void setWallDraft(RenderScenePoint? start, RenderScenePoint? end) {
     _draftWallStart = start;
@@ -1021,88 +871,20 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   @override
-  void panPlanBy(Offset delta) {
-    final descriptor = _projectionMode.planarDescriptor;
-    if (descriptor == null) {
-      return;
-    }
-
-    final zoom = math.max(_planCamera.zoom, 1e-6);
-    _planCamera = _planCamera.copyWith(
-      center: descriptor.planarPan(_planCamera.center, delta, zoom),
-    );
-    _cameraChanges.value++;
-    if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // In native Android backend, native Filament & NativeSelectionOverlay
-      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
-      // on every sample.
-    } else {
-      _scheduleCameraNotification();
-    }
-    _scheduleNativeCameraSync();
-  }
+  @override
+  void panPlanBy(Offset delta) => _panPlanBy(delta);
 
   @override
   void zoomPlanBy(
     double scaleDelta, {
     Offset? focalPoint,
     Size? viewportSize,
-  }) {
-    if (!_projectionMode.isPlanar) {
-      return;
-    }
-
-    final targetSize = viewportSize ?? _viewportSize;
-    if (targetSize.width <= 1 || targetSize.height <= 1) {
-      return;
-    }
-
-    final oldZoom = _planCamera.zoom;
-    final effectiveScale = _settings.invertZoom && scaleDelta != 0.0
-        ? (1.0 / scaleDelta)
-        : scaleDelta;
-    final nextZoom = (oldZoom * effectiveScale).clamp(0.1, 1500.0);
-    if ((nextZoom - oldZoom).abs() < 1e-9) {
-      return;
-    }
-
-    var nextCenter = _planCamera.center;
-    if (focalPoint != null) {
-      final viewportCenter =
-          Offset(targetSize.width * 0.5, targetSize.height * 0.5);
-      final before = _screenToModelWithCamera(
-        localPosition: focalPoint,
-        viewportCenter: viewportCenter,
-        cameraState: _planCamera,
+  }) =>
+      _zoomPlanBy(
+        scaleDelta,
+        focalPoint: focalPoint,
+        viewportSize: viewportSize,
       );
-      final zoomedCamera = _planCamera.copyWith(zoom: nextZoom);
-      final after = _screenToModelWithCamera(
-        localPosition: focalPoint,
-        viewportCenter: viewportCenter,
-        cameraState: zoomedCamera,
-      );
-      nextCenter = addPoint(
-        zoomedCamera.center,
-        subtractPoint(before, after),
-      );
-    }
-
-    _planCamera = RenderScenePlanCameraState(
-      center: nextCenter,
-      zoom: nextZoom,
-    );
-    _cameraChanges.value++;
-    if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // In native Android backend, native Filament & NativeSelectionOverlay
-      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
-      // on every sample.
-    } else {
-      _scheduleCameraNotification();
-    }
-    _scheduleNativeCameraSync();
-  }
 
   @override
   void panAndZoomPlanBy({
@@ -1110,280 +892,54 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     required double scaleDelta,
     required Offset focalPoint,
     required Size viewportSize,
-  }) {
-    final descriptor = _projectionMode.planarDescriptor;
-    if (descriptor == null) return;
-
-    final targetSize = viewportSize.width > 1 && viewportSize.height > 1
-        ? viewportSize
-        : _viewportSize;
-
-    var currentZoom = math.max(_planCamera.zoom, 1e-6);
-    var currentCenter = _planCamera.center;
-
-    // 1. Pan
-    if (focalDelta.distanceSquared > 0.0) {
-      currentCenter =
-          descriptor.planarPan(currentCenter, focalDelta, currentZoom);
-    }
-
-    // 2. Zoom around focal point
-    if (scaleDelta != 1.0 && targetSize.width > 1 && targetSize.height > 1) {
-      final nextZoom = (currentZoom * scaleDelta).clamp(0.1, 1500.0);
-      if ((nextZoom - currentZoom).abs() >= 1e-9) {
-        final viewportCenter =
-            Offset(targetSize.width * 0.5, targetSize.height * 0.5);
-        final baseCamera = RenderScenePlanCameraState(
-          center: currentCenter,
-          zoom: currentZoom,
-        );
-        final before = _screenToModelWithCamera(
-          localPosition: focalPoint,
-          viewportCenter: viewportCenter,
-          cameraState: baseCamera,
-        );
-        final zoomedCamera = RenderScenePlanCameraState(
-          center: currentCenter,
-          zoom: nextZoom,
-        );
-        final after = _screenToModelWithCamera(
-          localPosition: focalPoint,
-          viewportCenter: viewportCenter,
-          cameraState: zoomedCamera,
-        );
-        currentCenter = addPoint(currentCenter, subtractPoint(before, after));
-        currentZoom = nextZoom;
-      }
-    }
-
-    _planCamera = RenderScenePlanCameraState(
-      center: currentCenter,
-      zoom: currentZoom,
-    );
-    _cameraChanges.value++;
-    if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // In native Android backend, native Filament & NativeSelectionOverlay
-      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
-      // on every sample.
-    } else {
-      _scheduleCameraNotification();
-    }
-    _scheduleNativeCameraSync();
-  }
+  }) =>
+      _panAndZoomPlanBy(
+        focalDelta: focalDelta,
+        scaleDelta: scaleDelta,
+        focalPoint: focalPoint,
+        viewportSize: viewportSize,
+      );
 
   @override
-  void navigationGestureEnded() {
-    _scheduleCameraNotification();
-  }
+  void navigationGestureEnded() => _scheduleCameraNotification();
 
   @override
-  void orbitBy(Offset delta, Size viewportSize) {
-    if (!_projectionMode.is3D) {
-      return;
-    }
-
-    final minDimension =
-        math.max(math.min(viewportSize.width, viewportSize.height), 1.0);
-    // Horizontal orbit follows the finger. Keep this sign aligned with the
-    // native Android gesture path so tablet and fallback input feel identical.
-    final sensitivity = _settings.orbitSensitivity.clamp(0.2, 5.0);
-    _orbitYawRadians += (delta.dx / minDimension * math.pi * 1.25) * sensitivity;
-    _orbitPitchRadians =
-        (_orbitPitchRadians + (delta.dy / minDimension * math.pi * 0.95) * sensitivity)
-            .clamp(-math.pi / 2.0 + 0.12, math.pi / 2.0 - 0.12);
-    _cameraChanges.value++;
-    _scheduleCameraNotification();
-    _scheduleNativeCameraSync(forceOrbitCamera: true);
-  }
+  void orbitBy(Offset delta, Size viewportSize) =>
+      _orbitBy(delta, viewportSize);
 
   @override
-  void panOrbitBy(Offset delta, Size viewportSize) {
-    if (!_projectionMode.is3D) {
-      return;
-    }
-
-    final basis = _cameraBasis();
-    final minDimension =
-        math.max(math.min(viewportSize.width, viewportSize.height), 1.0);
-    final worldScale = (_orbitDistance / math.max(_orbitZoomScale, 0.001)) /
-        minDimension *
-        0.95;
-    final moveRight = scalePoint(basis.right, -delta.dx * worldScale);
-    final moveUp = scalePoint(basis.up, delta.dy * worldScale);
-    _orbitCenter = addPoint(_orbitCenter, addPoint(moveRight, moveUp));
-    _cameraChanges.value++;
-    _scheduleCameraNotification();
-    _scheduleNativeCameraSync(forceOrbitCamera: true);
-  }
+  void panOrbitBy(Offset delta, Size viewportSize) =>
+      _panOrbitBy(delta, viewportSize);
 
   @override
-  void zoomOrbit(double scaleDelta) {
-    if (!_projectionMode.is3D) {
-      return;
-    }
-
-    // Close inspection is intentional. Keep only a tiny positive lower bound
-    // so the camera scale never reaches zero; native camera code applies the
-    // matching epsilon to the orbit distance.
-    final effectiveDelta = _settings.invertZoom && scaleDelta != 0.0
-        ? (1.0 / scaleDelta)
-        : scaleDelta;
-    _orbitZoomScale = math.max(_orbitZoomScale * effectiveDelta, 0.005);
-    _cameraChanges.value++;
-    _scheduleCameraNotification();
-    _scheduleNativeCameraSync(forceOrbitCamera: true);
-  }
+  void zoomOrbit(double scaleDelta) => _zoomOrbit(scaleDelta);
 
   @override
-  RenderScenePoint? screenToModelPlan(Offset localPosition, Size viewportSize) {
-    if (!_projectionMode.isPlanar) {
-      return null;
-    }
-
-    final targetSize = viewportSize == Size.zero ? _viewportSize : viewportSize;
-    if (targetSize.width <= 1 || targetSize.height <= 1) {
-      return null;
-    }
-
-    final projection = RenderSceneProjection(
-      sceneBounds: _sceneBounds,
-      canvasSize: targetSize,
-      projectionMode: _projectionMode,
-      orbitProjectionStyle: _orbitProjectionStyle,
-      planCamera: _planCamera,
-      camera: camera,
-      padding: _planPadding,
-    );
-    return projection.unprojectPlan(localPosition);
-  }
+  RenderScenePoint? screenToModelPlan(
+    Offset localPosition,
+    Size viewportSize,
+  ) =>
+      _screenToModelPlan(localPosition, viewportSize);
 
   @override
-  Future<void> selectElement(String? elementId) async {
-    await selectElements(
-      elementId == null ? <String>{} : <String>{elementId},
-      activeElementId: elementId,
-    );
-  }
+  Future<void> selectElement(String? elementId) => _selectElement(elementId);
 
   @override
   Future<void> selectElements(
     Set<String> elementIds, {
     String? activeElementId,
-  }) async {
-    final normalized = Set<String>.from(elementIds);
-    final hadElementSelection = _selectedElementIds.isNotEmpty;
-    final stableFallback = normalized.toList()..sort();
-    final resolvedActive =
-        activeElementId != null && normalized.contains(activeElementId)
-            ? activeElementId
-            : normalized.isEmpty
-                ? null
-                : normalized.contains(_activeElementId)
-                    ? _activeElementId
-                    : stableFallback.last;
-    if (setEquals(_selectedElementIds, normalized) &&
-        _activeElementId == resolvedActive) {
-      return;
-    }
-    _selectedElementIds = normalized;
-    _activeElementId = resolvedActive;
-    _selectedLevelId = null;
-    if (_projectionMode == RenderSceneProjectionMode.isometric) {
-      if (!hadElementSelection && normalized.isNotEmpty) {
-        _orbitCenterBeforeSelection = _orbitCenter;
-      }
-      _updateOrbitCenterForSelection(normalized);
-    }
-    notifyListeners();
-    await _invokeLatest('setSelection', <String, Object?>{
-      'ids': normalized.toList(),
-      'activeId': resolvedActive,
-    });
-    setSelectionRectangle(null);
-  }
+  }) =>
+      _selectElements(elementIds, activeElementId: activeElementId);
 
   @override
-  Future<void> selectLevel(int? levelId) async {
-    if (_selectedLevelId == levelId &&
-        (levelId != null || _selectedElementIds.isEmpty)) {
-      return;
-    }
-    final nativeHighlightMustClear = _highlightedElementId != null;
-    final hadElementSelection = _selectedElementIds.isNotEmpty;
-    _selectedLevelId = levelId;
-    _selectedElementIds = <String>{};
-    _activeElementId = null;
-    _highlightedElementId = null;
-    if (_projectionMode == RenderSceneProjectionMode.isometric &&
-        (levelId == null || hadElementSelection)) {
-      _restoreOrbitCenterAfterSelection();
-    }
-    notifyListeners();
-    await _invokeLatest('setSelection', <String, Object?>{
-      'ids': const <String>[],
-      'activeId': null,
-      'levelId': levelId,
-    });
-    // `setSelection` clears the selection tint but intentionally does not
-    // own hover/preview tint. Clear that native state explicitly before the
-    // local null value makes [highlightElement] a no-op.
-    if (nativeHighlightMustClear) {
-      await _invokeLatest('highlightElement', null);
-    }
-  }
-
-  /// Makes 3D orbit selection-aware without changing the active plan/elevation
-  /// camera. A multi-selection orbits the centre of its combined bounds.
-  void _updateOrbitCenterForSelection(Set<String> elementIds) {
-    if (_projectionMode != RenderSceneProjectionMode.isometric) return;
-    final scene = _scene;
-    if (elementIds.isEmpty) {
-      _restoreOrbitCenterAfterSelection();
-      return;
-    }
-    if (scene == null) return;
-    final selectedBounds = <RenderSceneBounds>[];
-    for (final id in elementIds) {
-      final elementId = int.tryParse(id);
-      final object = scene.objectById(elementId);
-      if (object != null && object.bounds.isFinite) {
-        selectedBounds.add(object.bounds);
-      }
-    }
-    if (selectedBounds.isNotEmpty) {
-      _orbitCenter = RenderSceneBounds.union(selectedBounds).center;
-    }
-  }
-
-  void _restoreOrbitCenterAfterSelection() {
-    _orbitCenter = _orbitCenterBeforeSelection ??
-        (_scene?.bounds.center ?? _sceneBounds.center);
-    _orbitCenterBeforeSelection = null;
-  }
+  Future<void> selectLevel(int? levelId) => _selectLevel(levelId);
 
   @override
-  Future<void> highlightElement(String? elementId) async {
-    if (_highlightedElementId == elementId) {
-      return;
-    }
+  Future<void> highlightElement(String? elementId) =>
+      _highlightElement(elementId);
 
-    _highlightedElementId = elementId;
-    notifyListeners();
-    await _invokeLatest('highlightElement', elementId);
-  }
-
-  /// Delegates a 3D tap to Filament after keeping its coordinates independent
-  /// of Android's physical-pixel and rotation transforms.
-  Future<void> pickNativeAt(Offset localPosition, Size viewportSize) async {
-    if (_projectionMode.is3D == false || viewportSize.isEmpty) {
-      return;
-    }
-    await _invoke('pickNormalized', <String, double>{
-      'x': (localPosition.dx / viewportSize.width).clamp(0.0, 1.0),
-      'y': (localPosition.dy / viewportSize.height).clamp(0.0, 1.0),
-    });
-  }
+  Future<void> pickNativeAt(Offset localPosition, Size viewportSize) =>
+      _pickNativeAt(localPosition, viewportSize);
 
   void _notifyViewportListeners() {
     notifyListeners();
@@ -1427,58 +983,3 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 }
 
-/// Frame-coalesced single-in-flight sender for high-frequency MethodChannel
-/// preview updates (e.g., object-move drag preview and selection marquee).
-class _FrameCoalescedBridgeSender<T> {
-  _FrameCoalescedBridgeSender(this._send);
-
-  final Future<void> Function(T payload) _send;
-  bool _scheduled = false;
-  bool _pending = false;
-  bool _sending = false;
-  bool _disposed = false;
-  late T _latestPayload;
-
-  void schedule(T payload) {
-    if (_disposed) return;
-    _latestPayload = payload;
-    _pending = true;
-    _ensureScheduled();
-  }
-
-  void reset() {
-    _pending = false;
-  }
-
-  void dispose() {
-    _disposed = true;
-    _scheduled = false;
-    _pending = false;
-  }
-
-  void _ensureScheduled() {
-    if (_scheduled || _disposed) return;
-    _scheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _scheduled = false;
-      if (!_disposed && _pending) {
-        _flush();
-      }
-    });
-  }
-
-  void _flush() {
-    if (_disposed || !_pending || _sending) return;
-    _pending = false;
-    final payload = _latestPayload;
-    _sending = true;
-    unawaited(
-      _send(payload).whenComplete(() {
-        _sending = false;
-        if (_pending && !_disposed) {
-          _ensureScheduled();
-        }
-      }),
-    );
-  }
-}
