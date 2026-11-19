@@ -130,6 +130,8 @@ part 'viewer_project_storage.dart';
 part 'viewer_project_views.dart';
 part 'viewer_view_state.dart';
 part 'viewer_view_commands.dart';
+part 'viewer_level_commands.dart';
+part 'viewer_import_family_commands.dart';
 part 'viewer_authoring_state.dart';
 
 part 'features/viewer/presentation/workspace/viewer_home_page_state.dart';
