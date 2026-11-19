@@ -114,6 +114,8 @@ import 'plugins/architectural_style_renderer/architectural_style_plugin.dart';
 import 'plugins/object_pattern_style/object_pattern_style_plugin.dart';
 
 part 'viewer_viewport_input.dart';
+part 'viewer_viewport_wall_drafting.dart';
+part 'viewer_viewport_move_handlers.dart';
 part 'viewer_viewport_stair_editing.dart';
 part 'viewer_form_widgets.dart';
 part 'viewer_viewport_wall_editing.dart';
