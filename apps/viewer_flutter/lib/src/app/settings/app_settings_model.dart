@@ -78,7 +78,7 @@ final class ViewerAppSettings {
     this.targetFps = 60,
     this.batterySaver = false,
     this.antiAliasing = 'msaa4x',
-    this.dynamicShadows = false,
+    this.dynamicShadows = true,
     this.ambientOcclusion = false,
     this.cacheWorkingSetMb = 512,
     // 9. Tablet & Stylus
@@ -138,7 +138,7 @@ final class ViewerAppSettings {
         targetFps = 60,
         batterySaver = false,
         antiAliasing = 'msaa4x',
-        dynamicShadows = false,
+        dynamicShadows = true,
         ambientOcclusion = false,
         cacheWorkingSetMb = 512,
         palmRejection = true,

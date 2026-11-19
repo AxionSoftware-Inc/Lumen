@@ -19,12 +19,16 @@ internal const val FLAT_COLOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 
 internal const val PLASTER_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
     float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
@@ -43,6 +47,8 @@ void material(inout MaterialInputs material) {
 internal const val WOOD_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float footprint = max(fwidth(world.x + world.z), 0.0005);
     float detailFade = 1.0 - smoothstep(0.012, 0.085, footprint);
@@ -61,6 +67,8 @@ void material(inout MaterialInputs material) {
 internal const val FLOOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float floorKind = materialParams.floorKind;
     float footprint = max(fwidth(world.x), fwidth(world.z));
@@ -159,6 +167,8 @@ void material(inout MaterialInputs material) {
 internal const val SOLID_FLOOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float floorKind = materialParams.floorKind;
     float footprint = max(fwidth(world.x), fwidth(world.z));
@@ -239,6 +249,8 @@ void material(inout MaterialInputs material) {
 internal const val ROOF_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float footprint = max(fwidth(world.x), fwidth(world.z));
     float detailFade = 1.0 - smoothstep(0.020, 0.13, footprint);
@@ -266,6 +278,8 @@ void material(inout MaterialInputs material) {
 internal const val CONCRETE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
     float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
@@ -289,6 +303,8 @@ internal const val ARCHITECTURAL_SHADED_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
+    material.roughness = 0.85;
+    material.metallic = 0.0;
 }
 """
 

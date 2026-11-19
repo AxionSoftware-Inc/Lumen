@@ -232,6 +232,8 @@ private data class CachedVisualObject(
 private const val WALL_SURFACE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     float3 world = getWorldPosition();
     float3 geomNormal = getWorldNormalVector();
     float3 absNorm = abs(geomNormal);
@@ -241,7 +243,7 @@ void material(inout MaterialInputs material) {
     // vertical wall surfaces so textures wrap volumetrically without streaking.
     float surfaceU;
     float surfaceV;
-    if (absNorm.y >= absNorm.x && absNorm.y >= absNorm.z) {
+    if (absNorm.y >= absNorm.x && absNorm.y >= absNorm.z && absNorm.y > 0.001) {
         // Horizontal top/bottom face: project along X and Z
         surfaceU = world.x;
         surfaceV = world.z;
@@ -327,6 +329,8 @@ void material(inout MaterialInputs material) {
 private const val SOLID_WALL_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
     // Solid walls are opaque by contract. Glass walls are routed to the
     // separate transparent wall material in materialForObject().
     material.baseColor = float4(materialParams.baseColor.rgb, 1.0);
@@ -591,15 +595,15 @@ internal class RenderSceneFilamentHostView(
           Utils.init()
           val engine = Engine.create(Engine.Backend.OPENGL)
           try {
-            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneWindowGlass", ARCHITECTURAL_SHADED_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneWallGlass", WALL_SURFACE_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", FLAT_COLOR_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
+            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
+            compileMaterialPackage(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true)
             compileMaterialPackage(engine, "RenderSceneEdges", FLAT_COLOR_MAT, lit = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderScenePlanEdges", FLAT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
             compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true)
@@ -895,7 +899,7 @@ internal class RenderSceneFilamentHostView(
   // scale; they do not switch to an unoccluded wireframe-like pass.
   private var displayStyle = "solid"
   private var viewportTheme = "light"
-  private var shadowsEnabled = false
+  private var shadowsEnabled = true
   private var hdriVisible = false
   private var clipVolume = ClipVolumeState.none()
   private val sectionBoxEnabled get() = clipVolume.isSectionBox
@@ -3080,8 +3084,8 @@ internal class RenderSceneFilamentHostView(
       // custom LIT inputs are driver-sensitive on the tablet (and can leave
       // only the independent edge pass visible); the shader still applies
       // the BIM material palette and procedural texture cues below.
-      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = false)
-      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = false)
+      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
+      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
       wallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWallGlass",
@@ -3091,7 +3095,7 @@ internal class RenderSceneFilamentHostView(
       )
       // Window frame is an opaque architectural profile. Window glass is a
       // dedicated transparent material with alpha blending.
-      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = false)
+      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true)
       windowGlassMaterial = buildMaterial(
         engine,
         "RenderSceneWindowGlass",
@@ -3099,17 +3103,17 @@ internal class RenderSceneFilamentHostView(
         transparent = true,
         lit = false,
       )
-      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", ARCHITECTURAL_SHADED_MAT, lit = false)
-      woodMaterial = buildMaterial(engine, "RenderSceneWood", ARCHITECTURAL_SHADED_MAT, lit = false)
-      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = false)
-      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ARCHITECTURAL_SHADED_MAT, lit = false)
-      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", ARCHITECTURAL_SHADED_MAT, lit = false)
+      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", PLASTER_MAT, lit = true)
+      woodMaterial = buildMaterial(engine, "RenderSceneWood", WOOD_MAT, lit = true)
+      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
+      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ROOF_MAT, lit = true)
+      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", CONCRETE_MAT, lit = true)
       // Solid stays on its separate neutral face family. Shaded uses the
       // deterministic material palette above; keeping the families separate
       // prevents a style change from leaking blend state into opaque faces.
-      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = false)
-      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = false)
-      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", SOLID_WALL_MAT, lit = false)
+      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
+      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
+      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true)
       solidWallGlassMaterial = buildMaterial(
         engine,
         "RenderSceneSolidWallGlass",
@@ -3121,7 +3125,7 @@ internal class RenderSceneFilamentHostView(
         engine,
         "RenderSceneSolidWindow",
         FLAT_COLOR_MAT,
-        lit = false,
+        lit = true,
       )
       solidWindowGlassMaterial = buildMaterial(
         engine,
@@ -4234,10 +4238,8 @@ internal class RenderSceneFilamentHostView(
         if (variant == "glass") {
           // Solid glass uses the dedicated translucent flat material.
           solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallback
-        } else if (variant == "brick" || variant == "wood" || variant == "tile" || variant == "concrete") {
-          wallMaterial ?: solidWallMaterial ?: fallback
         } else {
-          solidWallMaterial ?: fallback
+          wallMaterial ?: solidWallMaterial ?: fallback
         }
       } else {
         solidMaterial ?: fallback
@@ -4314,7 +4316,7 @@ internal class RenderSceneFilamentHostView(
       cacheSurface.contains("brick") || cacheSurface.contains("g'isht") || cacheSurface.contains("gisht") -> "brick"
       cacheSurface.contains("interior") || cacheSurface.contains("gips") -> "plaster"
       cacheSurface.contains("exterior") -> "brick"
-      else -> "plaster"
+      else -> "brick"
     }
   }
 
