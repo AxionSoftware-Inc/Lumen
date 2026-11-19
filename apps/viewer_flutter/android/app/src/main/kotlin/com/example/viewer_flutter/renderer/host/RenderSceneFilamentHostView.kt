@@ -234,12 +234,23 @@ void material(inout MaterialInputs material) {
     prepareMaterial(material);
     float3 world = getWorldPosition();
     float3 geomNormal = getWorldNormalVector();
-    float2 normH = length(geomNormal.xz) > 0.05 ? normalize(geomNormal.xz) : float2(0.0, 1.0);
+    float3 absNorm = abs(geomNormal);
 
-    // Anchor pattern directly to the wall surface in geometric coordinates so it
-    // remains firmly attached ("yopishib tursin") without sliding or shifting when
-    // orbiting, panning, or zooming the camera.
-    float surfaceU = -world.x * normH.y + world.z * normH.x;
+    // True 3D Triplanar mapping:
+    // Distinguish horizontal faces (wall tops, column caps, sills, stairs) from
+    // vertical wall surfaces so textures wrap volumetrically without streaking.
+    float surfaceU;
+    float surfaceV;
+    if (absNorm.y >= absNorm.x && absNorm.y >= absNorm.z) {
+        // Horizontal top/bottom face: project along X and Z
+        surfaceU = world.x;
+        surfaceV = world.z;
+    } else {
+        // Vertical or sloped face: project horizontal along wall tangent, vertical along Y
+        float2 normH = length(geomNormal.xz) > 0.05 ? normalize(geomNormal.xz) : float2(0.0, 1.0);
+        surfaceU = -world.x * normH.y + world.z * normH.x;
+        surfaceV = world.y;
+    }
 
     float variant = materialParams.surfaceKind;
     float brickMask = 1.0 - step(0.5, variant);
@@ -255,7 +266,7 @@ void material(inout MaterialInputs material) {
     float brickRowSpacing = mix(0.18, 0.075, materialParams.displayShade);
     float brickWidth = mix(0.48, 0.24, materialParams.displayShade);
 
-    float rowCoord = world.y / brickRowSpacing;
+    float rowCoord = surfaceV / brickRowSpacing;
     float row = floor(rowCoord);
     float rowCell = fract(rowCoord);
     float rowDistance = min(rowCell, 1.0 - rowCell);
@@ -279,27 +290,27 @@ void material(inout MaterialInputs material) {
     float concreteGrain = 0.5 * sin(world.x * 1.55 + world.y * 0.83) + 0.5 * sin(world.z * 2.05 - world.x * 0.74);
     float3 concrete = materialParams.baseColor.rgb * (1.0 + concreteGrain * 0.025 * detailFade * materialParams.displayShade);
 
-    float glassLine = step(0.965, fract((surfaceU + world.y) * 0.42));
+    float glassLine = step(0.965, fract((surfaceU + surfaceV) * 0.42));
     // Rich architectural sky-blue glass tint in Shaded; soft azure tint in Solid.
     float3 glassTint = mix(float3(0.70, 0.85, 0.96), float3(0.18, 0.58, 0.88), materialParams.displayShade);
     float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.55);
     glass *= 1.0 - glassLine * 0.15;
 
-    float woodCoord = world.y / 0.16;
+    float woodCoord = surfaceV / 0.16;
     float woodRow = floor(woodCoord);
     float woodCellY = fract(woodCoord);
     float woodJointY = 1.0 - smoothstep(0.015, 0.035, min(woodCellY, 1.0 - woodCellY));
     float woodJointX = 1.0 - smoothstep(0.012, 0.030, min(fract((surfaceU + mod(woodRow, 2.0) * 0.4) / 0.8), 1.0 - fract((surfaceU + mod(woodRow, 2.0) * 0.4) / 0.8)));
     float3 wood = materialParams.baseColor.rgb * (1.0 - max(woodJointY, woodJointX) * 0.22 * detailFade);
 
-    float tileCellY = fract(world.y / 0.30);
+    float tileCellY = fract(surfaceV / 0.30);
     float tileCellX = fract(surfaceU / 0.30);
     float tileJointY = 1.0 - smoothstep(0.015, 0.035, min(tileCellY, 1.0 - tileCellY));
     float tileJointX = 1.0 - smoothstep(0.015, 0.035, min(tileCellX, 1.0 - tileCellX));
     float3 tile = materialParams.baseColor.rgb * (1.0 - max(tileJointY, tileJointX) * 0.24 * detailFade);
 
     float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask + wood * woodMask + tile * tileMask;
-    float3 norm = length(faceNormal) > 0.0001 ? normalize(faceNormal) : float3(0.0, 1.0, 0.0);
+    float3 norm = length(geomNormal) > 0.0001 ? normalize(geomNormal) : float3(0.0, 1.0, 0.0);
     float3 sunDir = float3(0.577, 0.707, -0.408);
     float nDotL = dot(norm, sunDir);
     float sunDiff = clamp(nDotL * 0.5 + 0.5, 0.0, 1.0);
@@ -4263,10 +4274,16 @@ internal class RenderSceneFilamentHostView(
       "floor", "slab" -> floorMaterial ?: solidFloorMaterial ?: fallback
       "roof" -> roofMaterial ?: fallback
       "column", "beam", "stair", "proxy" -> {
-        val variant = wallSurfaceVariant(objectData)
-        if (variant == "brick" || variant == "tile") wallMaterial ?: concreteMaterial ?: fallback
-        else if (variant == "wood") woodMaterial ?: concreteMaterial ?: fallback
-        else concreteMaterial ?: fallback
+        val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
+          objectData.metadata["material_name"]?.isNotBlank() == true
+        if (hasPattern) {
+          val variant = wallSurfaceVariant(objectData)
+          if (variant == "brick" || variant == "tile") wallMaterial ?: concreteMaterial ?: fallback
+          else if (variant == "wood") woodMaterial ?: concreteMaterial ?: fallback
+          else concreteMaterial ?: fallback
+        } else {
+          concreteMaterial ?: fallback
+        }
       }
       "ceiling" -> plasterMaterial ?: fallback
       else -> if (displayStyle == "solid") fallback else fallback
