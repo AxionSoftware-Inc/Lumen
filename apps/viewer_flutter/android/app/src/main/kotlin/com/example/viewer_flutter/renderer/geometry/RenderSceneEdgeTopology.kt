@@ -90,15 +90,54 @@ internal object RenderSceneEdgeTopology {
     }
 
     return usesByEdge.values.mapNotNull { uses ->
-      val feature = (includeBoundaryEdges && uses.size == 1) || uses.zipWithNext().any { (first, second) ->
-        // Imported/generated faces can have opposite winding while remaining
-        // coplanar. The sign of a normal is not a geometric crease.
-        kotlin.math.abs(normalDot(first.normal, second.normal)) < creaseDotThreshold
+      if (uses.isEmpty()) return@mapNotNull null
+      if (uses.size == 1) {
+        if (!includeBoundaryEdges) return@mapNotNull null
+        return@mapNotNull NativeVisualEdge(
+          first = uses.first().firstRaw,
+          second = uses.first().secondRaw,
+          triangleIndices = intArrayOf(uses.first().triangleIndex),
+          sharp = true,
+        )
       }
-      if (!feature) return@mapNotNull null
-      val sharp = (includeBoundaryEdges && uses.size == 1) || uses.zipWithNext().any { (first, second) ->
-        kotlin.math.abs(normalDot(first.normal, second.normal)) < 0.85
+
+      // Render meshes and boolean-sliced walls often place internal cap faces
+      // between adjacent chunks or quad triangles. If any pair of triangles
+      // sharing this edge is coplanar and spans across the edge, the visible surface
+      // is completely flat and unbroken (e.g. wall slicing seams, quad diagonals).
+      // Real architectural features (wall corners, window reveals, sills, lintels)
+      // have no coplanar face pair across the edge.
+      val hasCoplanarContinuousPair = uses.indices.any { i ->
+        val first = uses[i]
+        val firstStart = canonicalIndices[first.firstRaw]
+        val firstEnd = canonicalIndices[first.secondRaw]
+        ((i + 1) until uses.size).any { j ->
+          val second = uses[j]
+          val oppositeWinding = (firstStart == canonicalIndices[second.secondRaw] &&
+            firstEnd == canonicalIndices[second.firstRaw]) ||
+            (firstStart == canonicalIndices[second.firstRaw] &&
+            firstEnd == canonicalIndices[second.secondRaw])
+          val dot = normalDot(first.normal, second.normal)
+          dot >= creaseDotThreshold && oppositeWinding
+        }
       }
+      if (hasCoplanarContinuousPair) return@mapNotNull null
+
+      val isCrease = uses.indices.any { i ->
+        ((i + 1) until uses.size).any { j ->
+          val dot = normalDot(uses[i].normal, uses[j].normal)
+          dot > -0.90 && dot < creaseDotThreshold
+        }
+      }
+      if (!isCrease) return@mapNotNull null
+
+      val sharp = uses.indices.any { i ->
+        ((i + 1) until uses.size).any { j ->
+          val dot = normalDot(uses[i].normal, uses[j].normal)
+          dot > -0.90 && dot < 0.85
+        }
+      }
+
       NativeVisualEdge(
         first = uses.first().firstRaw,
         second = uses.first().secondRaw,
@@ -138,23 +177,52 @@ internal object RenderSceneEdgeTopology {
       kotlin.math.round(point.y * 10000.0).toLong(),
       kotlin.math.round(point.z * 10000.0).toLong(),
     )
-    val verticalEdgePoints = edges.asSequence()
-      .filter { edge ->
-        val first = points.getOrNull(edge.first) ?: return@filter false
-        val second = points.getOrNull(edge.second) ?: return@filter false
-        val horizontalLength = sqrt(
-          (second.x - first.x) * (second.x - first.x) +
-            (second.z - first.z) * (second.z - first.z),
-        )
-        val verticalLength = abs(second.y - first.y)
-        verticalLength > 0.05 && verticalLength >= horizontalLength * 3.0
+    val wallMaxY = points.maxOfOrNull { it.y } ?: 0.0
+    val wallMinY = points.minOfOrNull { it.y } ?: 0.0
+
+    fun isArchitecturalVerticalEdge(edge: NativeVisualEdge): Boolean {
+      val first = points.getOrNull(edge.first) ?: return false
+      val second = points.getOrNull(edge.second) ?: return false
+      val horizontalLength = sqrt(
+        (second.x - first.x) * (second.x - first.x) +
+          (second.z - first.z) * (second.z - first.z),
+      )
+      val verticalLength = abs(second.y - first.y)
+      if (verticalLength <= 0.05 || verticalLength < horizontalLength * 3.0) return false
+
+      // Along-axis parameter t: 0.0 is axisStart, 1.0 is axisEnd
+      val midX = (first.x + second.x) * 0.5
+      val midZ = (first.z + second.z) * 0.5
+      val t = ((midX - axisStart.x) * directionX + (midZ - axisStart.z) * directionZ) / axisLength
+
+      // Wall outer corners at start or end of wall:
+      if (t <= 0.06 || t >= 0.94) return true
+
+      // In the middle of the wall facade (between outer corners):
+      val minY = min(first.y, second.y)
+      val maxY = max(first.y, second.y)
+      val touchesWallTop = abs(maxY - wallMaxY) <= 0.08
+      // Slicing seams above windows touch the wall top: discard!
+      if (touchesWallTop) return false
+
+      val touchesWallBottom = abs(minY - wallMinY) <= 0.08
+      if (touchesWallBottom) {
+        // Doors start at floor level, but must have realistic door height (>= 1.8m)
+        // and must not touch the wall top.
+        val isDoorJamb = verticalLength >= 1.80 && (wallMaxY - maxY) >= 0.40
+        if (!isDoorJamb) return false
       }
+
+      // Valid opening jamb (window/door height)
+      return verticalLength in 0.35..2.80
+    }
+
+    val verticalEdgePoints = edges.asSequence()
+      .filter(::isArchitecturalVerticalEdge)
       .flatMap { edge -> sequenceOf(edge.first, edge.second) }
       .mapNotNull { points.getOrNull(it)?.let(::pointKey) }
       .toSet()
     val fallbackOpeningEdgeLength = min(2.5, axisLength * 0.45)
-    val wallMaxY = points.maxOfOrNull { it.y } ?: 0.0
-    val wallMinY = points.minOfOrNull { it.y } ?: 0.0
     return edges.filter { edge ->
       val first = points.getOrNull(edge.first) ?: return@filter false
       val second = points.getOrNull(edge.second) ?: return@filter false
@@ -165,7 +233,7 @@ internal object RenderSceneEdgeTopology {
       val verticalLength = abs(deltaY)
       val vertical = verticalLength > 0.05 &&
         verticalLength >= horizontalLength * 3.0
-      if (vertical) return@filter true
+      if (vertical) return@filter isArchitecturalVerticalEdge(edge)
 
       // Keep horizontal edges that represent real architectural boundaries:
       // 1) Wall top parapet/roofline and bottom base contours
