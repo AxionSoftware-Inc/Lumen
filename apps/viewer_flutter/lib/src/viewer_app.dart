@@ -120,6 +120,7 @@ part 'viewer_viewport_stair_editing.dart';
 part 'viewer_form_widgets.dart';
 part 'viewer_viewport_wall_editing.dart';
 part 'viewer_viewport_surface_editing.dart';
+part 'viewer_draft_confirm_actions.dart';
 part 'viewer_viewport_room_placement.dart';
 part 'viewer_inspector_draft_widgets.dart';
 part 'viewer_inspector_level_toolbar.dart';
