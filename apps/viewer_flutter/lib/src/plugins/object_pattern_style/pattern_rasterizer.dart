@@ -19,6 +19,7 @@ class ArchitecturalPatternRasterizer {
     Color? defaultFillColor,
     Rect? explicitBounds,
     double zoomFactor = 1.0,
+    Offset? anchor,
   }) {
     final bounds = explicitBounds ?? path.getBounds();
     if (bounds.width <= 0.5 || bounds.height <= 0.5) return;
@@ -40,6 +41,7 @@ class ArchitecturalPatternRasterizer {
         bounds: bounds,
         style: style,
         zoomFactor: zoomFactor,
+        anchor: anchor,
       );
     }
   }
@@ -51,6 +53,7 @@ class ArchitecturalPatternRasterizer {
     required Rect bounds,
     required ObjectPatternStyle style,
     double zoomFactor = 1.0,
+    Offset? anchor,
   }) {
     if (!style.hasPattern) return;
 
@@ -66,6 +69,7 @@ class ArchitecturalPatternRasterizer {
 
     // Architectural Rotation support: Rotate canvas around element center
     final Rect drawBounds;
+    final Offset effectiveAnchor = anchor ?? bounds.topLeft;
     if (style.angleDegrees != 0.0) {
       final center = bounds.center;
       canvas.translate(center.dx, center.dy);
@@ -91,28 +95,28 @@ class ArchitecturalPatternRasterizer {
         break;
 
       case ArchitecturalPatternType.brick:
-        _drawBrickPattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawBrickPattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.tileGrid:
-        _drawTileGridPattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawTileGridPattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.woodPlank:
-        _drawWoodPlankPattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawWoodPlankPattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.roofRibbed:
-        _drawRibbedRoofPattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawRibbedRoofPattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.diagonalHatch:
-        _drawDiagonalHatchPattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawDiagonalHatchPattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.crossHatch:
-        _drawCrossHatchPattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawCrossHatchPattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.concreteStipple:
-        _drawConcreteStipplePattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawConcreteStipplePattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
 
       case ArchitecturalPatternType.herringbone:
-        _drawHerringbonePattern(canvas, drawBounds, style, strokePaint, effectiveScale);
+        _drawHerringbonePattern(canvas, drawBounds, style, strokePaint, effectiveScale, effectiveAnchor);
     }
 
     canvas.restore();
@@ -124,31 +128,33 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final rowHeight = math.max(4.0, 12.0 * effectiveScale);
     final brickWidth = rowHeight * 2.5;
 
-    var rowIndex = 0;
-    for (var y = bounds.top; y <= bounds.bottom + rowHeight; y += rowHeight) {
-      // Horizontal mortar line
+    final startRow = ((bounds.top - anchor.dy) / rowHeight).floor() - 1;
+    final endRow = ((bounds.bottom - anchor.dy) / rowHeight).ceil() + 1;
+    final startCol = ((bounds.left - anchor.dx) / brickWidth).floor() - 1;
+    final endCol = ((bounds.right - anchor.dx) / brickWidth).ceil() + 1;
+
+    for (var r = startRow; r <= endRow; r++) {
+      final y = anchor.dy + r * rowHeight;
       canvas.drawLine(
         Offset(bounds.left - 2, y),
         Offset(bounds.right + 2, y),
         strokePaint,
       );
 
-      // Alternating vertical joints
-      final rowOffset = (rowIndex % 2 == 0) ? 0.0 : brickWidth * 0.5;
-      for (var x = bounds.left + rowOffset;
-          x <= bounds.right + brickWidth;
-          x += brickWidth) {
+      final rowOffset = (r % 2 == 0) ? 0.0 : brickWidth * 0.5;
+      for (var c = startCol; c <= endCol; c++) {
+        final x = anchor.dx + c * brickWidth + rowOffset;
         canvas.drawLine(
           Offset(x, y),
           Offset(x, y + rowHeight),
           strokePaint,
         );
       }
-      rowIndex++;
     }
   }
 
@@ -158,11 +164,16 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final tileSize = math.max(6.0, 20.0 * effectiveScale);
+    final startRow = ((bounds.top - anchor.dy) / tileSize).floor() - 1;
+    final endRow = ((bounds.bottom - anchor.dy) / tileSize).ceil() + 1;
+    final startCol = ((bounds.left - anchor.dx) / tileSize).floor() - 1;
+    final endCol = ((bounds.right - anchor.dx) / tileSize).ceil() + 1;
 
-    // Horizontal grid lines
-    for (var y = bounds.top; y <= bounds.bottom + tileSize; y += tileSize) {
+    for (var r = startRow; r <= endRow; r++) {
+      final y = anchor.dy + r * tileSize;
       canvas.drawLine(
         Offset(bounds.left - 1, y),
         Offset(bounds.right + 1, y),
@@ -170,8 +181,8 @@ class ArchitecturalPatternRasterizer {
       );
     }
 
-    // Vertical grid lines
-    for (var x = bounds.left; x <= bounds.right + tileSize; x += tileSize) {
+    for (var c = startCol; c <= endCol; c++) {
+      final x = anchor.dx + c * tileSize;
       canvas.drawLine(
         Offset(x, bounds.top - 1),
         Offset(x, bounds.bottom + 1),
@@ -186,31 +197,33 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final plankHeight = math.max(6.0, 16.0 * effectiveScale);
     final plankLength = plankHeight * 5.0;
 
-    var row = 0;
-    for (var y = bounds.top; y <= bounds.bottom + plankHeight; y += plankHeight) {
-      // Plank edge line
+    final startRow = ((bounds.top - anchor.dy) / plankHeight).floor() - 1;
+    final endRow = ((bounds.bottom - anchor.dy) / plankHeight).ceil() + 1;
+    final startCol = ((bounds.left - anchor.dx) / plankLength).floor() - 1;
+    final endCol = ((bounds.right - anchor.dx) / plankLength).ceil() + 1;
+
+    for (var r = startRow; r <= endRow; r++) {
+      final y = anchor.dy + r * plankHeight;
       canvas.drawLine(
         Offset(bounds.left - 2, y),
         Offset(bounds.right + 2, y),
         strokePaint,
       );
 
-      // Staggered butt joints
-      final stagger = (row % 3) * (plankLength / 3.0);
-      for (var x = bounds.left + stagger;
-          x <= bounds.right + plankLength;
-          x += plankLength) {
+      final stagger = (r.abs() % 3) * (plankLength / 3.0);
+      for (var c = startCol; c <= endCol; c++) {
+        final x = anchor.dx + c * plankLength + stagger;
         canvas.drawLine(
           Offset(x, y),
           Offset(x, y + plankHeight),
           strokePaint,
         );
       }
-      row++;
     }
   }
 
@@ -220,6 +233,7 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     // 3D corrugated shifer effect: highlight rib line + shadow rib line
     final ribSpacing = math.max(5.0, 14.0 * effectiveScale);
@@ -229,14 +243,16 @@ class ArchitecturalPatternRasterizer {
       ..strokeWidth = math.max(0.75, strokePaint.strokeWidth * 0.8)
       ..color = Colors.white.withValues(alpha: 0.28);
 
-    for (var x = bounds.left; x <= bounds.right + ribSpacing; x += ribSpacing) {
-      // Shadow groove
+    final startCol = ((bounds.left - anchor.dx) / ribSpacing).floor() - 1;
+    final endCol = ((bounds.right - anchor.dx) / ribSpacing).ceil() + 1;
+
+    for (var c = startCol; c <= endCol; c++) {
+      final x = anchor.dx + c * ribSpacing;
       canvas.drawLine(
         Offset(x, bounds.top - 2),
         Offset(x, bounds.bottom + 2),
         strokePaint,
       );
-      // Adjacent highlight ridge
       canvas.drawLine(
         Offset(x + (ribSpacing * 0.35), bounds.top - 2),
         Offset(x + (ribSpacing * 0.35), bounds.bottom + 2),
@@ -251,14 +267,19 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final spacing = math.max(4.0, 12.0 * effectiveScale);
     final diagonalExtent = bounds.width + bounds.height;
+    final baseOffset = anchor.dx - anchor.dy;
+    final startI = ((bounds.left - bounds.height - baseOffset) / spacing).floor() - 1;
+    final endI = ((bounds.width + bounds.height + bounds.left - baseOffset) / spacing).ceil() + 1;
 
-    for (var d = -bounds.height; d <= bounds.width + bounds.height; d += spacing) {
+    for (var i = startI; i <= endI; i++) {
+      final d = baseOffset + i * spacing;
       canvas.drawLine(
-        Offset(bounds.left + d, bounds.top),
-        Offset(bounds.left + d + diagonalExtent, bounds.top + diagonalExtent),
+        Offset(d, bounds.top),
+        Offset(d + diagonalExtent, bounds.top + diagonalExtent),
         strokePaint,
       );
     }
@@ -270,24 +291,31 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final spacing = math.max(5.0, 14.0 * effectiveScale);
     final diagonalExtent = bounds.width + bounds.height;
+    final baseOffset1 = anchor.dx - anchor.dy;
+    final baseOffset2 = anchor.dx + anchor.dy;
 
-    // +45 degree lines
-    for (var d = -bounds.height; d <= bounds.width + bounds.height; d += spacing) {
+    final startI1 = ((bounds.left - bounds.height - baseOffset1) / spacing).floor() - 1;
+    final endI1 = ((bounds.width + bounds.height + bounds.left - baseOffset1) / spacing).ceil() + 1;
+    for (var i = startI1; i <= endI1; i++) {
+      final d = baseOffset1 + i * spacing;
       canvas.drawLine(
-        Offset(bounds.left + d, bounds.top),
-        Offset(bounds.left + d + diagonalExtent, bounds.top + diagonalExtent),
+        Offset(d, bounds.top),
+        Offset(d + diagonalExtent, bounds.top + diagonalExtent),
         strokePaint,
       );
     }
 
-    // -45 degree lines
-    for (var d = -bounds.height; d <= bounds.width + bounds.height; d += spacing) {
+    final startI2 = ((bounds.left - bounds.height - baseOffset2) / spacing).floor() - 1;
+    final endI2 = ((bounds.width + bounds.height + bounds.left - baseOffset2) / spacing).ceil() + 1;
+    for (var i = startI2; i <= endI2; i++) {
+      final d = baseOffset2 + i * spacing;
       canvas.drawLine(
-        Offset(bounds.left + d + diagonalExtent, bounds.top),
-        Offset(bounds.left + d, bounds.top + diagonalExtent),
+        Offset(d, bounds.top),
+        Offset(d - diagonalExtent, bounds.top + diagonalExtent),
         strokePaint,
       );
     }
@@ -299,6 +327,7 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final gridStep = math.max(6.0, 14.0 * effectiveScale);
     final dotPaint = Paint()
@@ -313,10 +342,16 @@ class ArchitecturalPatternRasterizer {
     }
 
     final radius = math.max(0.6, strokePaint.strokeWidth * 0.7);
+    final startRow = ((bounds.top - anchor.dy) / gridStep).floor();
+    final endRow = ((bounds.bottom - anchor.dy) / gridStep).ceil();
+    final startCol = ((bounds.left - anchor.dx) / gridStep).floor();
+    final endCol = ((bounds.right - anchor.dx) / gridStep).ceil();
 
-    for (var y = bounds.top; y <= bounds.bottom; y += gridStep) {
-      for (var x = bounds.left; x <= bounds.right; x += gridStep) {
-        final h = hash2D(x.toInt(), y.toInt());
+    for (var r = startRow; r <= endRow; r++) {
+      final y = anchor.dy + r * gridStep;
+      for (var c = startCol; c <= endCol; c++) {
+        final x = anchor.dx + c * gridStep;
+        final h = hash2D(c, r);
         final jx = ((h & 0xFF) / 255.0 - 0.5) * (gridStep * 0.7);
         final jy = (((h >> 8) & 0xFF) / 255.0 - 0.5) * (gridStep * 0.7);
         canvas.drawCircle(Offset(x + jx, y + jy), radius, dotPaint);
@@ -330,20 +365,25 @@ class ArchitecturalPatternRasterizer {
     ObjectPatternStyle style,
     Paint strokePaint,
     double effectiveScale,
+    Offset anchor,
   ) {
     final step = math.max(6.0, 16.0 * effectiveScale);
-    var col = 0;
+    final startCol = ((bounds.left - anchor.dx) / step).floor() - 1;
+    final endCol = ((bounds.right - anchor.dx) / step).ceil() + 1;
+    final startRow = ((bounds.top - anchor.dy) / step).floor() - 1;
+    final endRow = ((bounds.bottom - anchor.dy) / step).ceil() + 1;
 
-    for (var x = bounds.left; x <= bounds.right + step; x += step) {
-      final direction = (col % 2 == 0) ? 1.0 : -1.0;
-      for (var y = bounds.top - step; y <= bounds.bottom + step; y += step) {
+    for (var c = startCol; c <= endCol; c++) {
+      final x = anchor.dx + c * step;
+      final direction = (c.abs() % 2 == 0) ? 1.0 : -1.0;
+      for (var r = startRow; r <= endRow; r++) {
+        final y = anchor.dy + r * step;
         canvas.drawLine(
           Offset(x, y),
           Offset(x + step, y + (step * direction)),
           strokePaint,
         );
       }
-      col++;
     }
   }
 }

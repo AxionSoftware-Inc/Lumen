@@ -233,13 +233,13 @@ private const val WALL_SURFACE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     float3 world = getWorldPosition();
-    float3 faceNormal = cross(dFdx(world), dFdy(world));
+    float3 geomNormal = getWorldNormalVector();
+    float2 normH = length(geomNormal.xz) > 0.05 ? normalize(geomNormal.xz) : float2(0.0, 1.0);
 
-    // Anchor brick texture directly to the wall surface in world coordinates so it
+    // Anchor pattern directly to the wall surface in geometric coordinates so it
     // remains firmly attached ("yopishib tursin") without sliding or shifting when
     // orbiting, panning, or zooming the camera.
-    // Faces facing predominantly Z use world.x; faces facing predominantly X use world.z.
-    float surfaceU = abs(faceNormal.z) >= abs(faceNormal.x) ? world.x : world.z;
+    float surfaceU = -world.x * normH.y + world.z * normH.x;
 
     float variant = materialParams.surfaceKind;
     float brickMask = 1.0 - step(0.5, variant);

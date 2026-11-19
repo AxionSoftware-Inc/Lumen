@@ -1058,12 +1058,20 @@ mixin _FallbackScenePlanPainterMixin {
             kindKey: object.kindKey,
           );
           if (customStyle != null && customStyle.hasPattern) {
+            final anchor = projection.project(
+              RenderScenePoint(
+                x: center.x + delta.x,
+                y: center.y + delta.y,
+                z: object.bounds.min.z,
+              ),
+            ).screen;
             const ArchitecturalPatternRasterizer().drawStyledSurface(
               canvas: canvas,
               path: path,
               style: customStyle,
               defaultFillColor: color.withValues(alpha: 0.12),
               zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
+              anchor: anchor,
             );
           } else {
             final fillColor = customStyle?.fillColor?.withValues(
@@ -1278,6 +1286,9 @@ mixin _FallbackScenePlanPainterMixin {
           }
         }
       }
+      final anchor = projection.project(
+        RenderScenePoint(x: floor.bounds.min.x, y: floor.bounds.min.y, z: 0.0),
+      ).screen;
       if (customStyle != null &&
           (customStyle.fillColor != null || customStyle.hasPattern)) {
         const ArchitecturalPatternRasterizer().drawStyledSurface(
@@ -1286,6 +1297,7 @@ mixin _FallbackScenePlanPainterMixin {
           style: customStyle,
           explicitBounds: rect,
           zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
+          anchor: anchor,
         );
         continue;
       }
@@ -1321,16 +1333,16 @@ mixin _FallbackScenePlanPainterMixin {
         final plankSpacing = math.max(14.0, math.max(minDynamicSpacing, rect.height / 8.0));
         final startY = math.max(rect.top, visibleBounds.top - plankSpacing);
         final endY = math.min(rect.bottom, visibleBounds.bottom + plankSpacing);
-        final alignedStartY = rect.top + ((startY - rect.top) / plankSpacing).floor() * plankSpacing;
+        final alignedStartY = anchor.dy + ((startY - anchor.dy) / plankSpacing).floor() * plankSpacing;
         final minX = math.max(rect.left, visibleBounds.left);
         final maxX = math.min(rect.right, visibleBounds.right);
         for (var y = alignedStartY; y <= endY; y += plankSpacing) {
           if (y < rect.top) continue;
           patternPath.moveTo(minX, y);
           patternPath.lineTo(maxX, y);
-          final seamOffset = ((y - rect.top) / plankSpacing).floor().isEven
-              ? rect.left + rect.width * 0.36
-              : rect.left + rect.width * 0.68;
+          final seamOffset = ((y - anchor.dy) / plankSpacing).floor().isEven
+              ? anchor.dx + ((rect.left - anchor.dx) / (plankSpacing * 3)).floor() * (plankSpacing * 3) + plankSpacing * 1.5
+              : anchor.dx + ((rect.left - anchor.dx) / (plankSpacing * 3)).floor() * (plankSpacing * 3) + plankSpacing * 0.75;
           if (seamOffset >= minX && seamOffset <= maxX) {
             patternPath.moveTo(seamOffset, y);
             patternPath.lineTo(seamOffset, y + plankSpacing);
@@ -1340,10 +1352,8 @@ mixin _FallbackScenePlanPainterMixin {
         final spacing = math.max(16.0, math.max(minDynamicSpacing, rect.shortestSide / 7.0));
         final minX = math.max(rect.left - rect.height, visibleBounds.left - math.min(rect.height, visibleBounds.height * 2) - spacing);
         final maxX = math.min(rect.right + rect.height, visibleBounds.right + spacing);
-        final base = rect.left - rect.height;
-        final alignedStartX = base + ((minX - base) / spacing).floor() * spacing;
+        final alignedStartX = anchor.dx + ((minX - anchor.dx) / spacing).floor() * spacing;
         for (var x = alignedStartX; x <= maxX; x += spacing) {
-          if (x < base) continue;
           patternPath.moveTo(x, rect.bottom);
           patternPath.lineTo(x + rect.height, rect.top);
         }
@@ -1351,10 +1361,8 @@ mixin _FallbackScenePlanPainterMixin {
         final spacing = math.max(14.0, math.max(minDynamicSpacing, rect.shortestSide / 7.0));
         final minX = math.max(rect.left - rect.height, visibleBounds.left - math.min(rect.height, visibleBounds.height * 2) - spacing);
         final maxX = math.min(rect.right + rect.height, visibleBounds.right + spacing);
-        final base = rect.left - rect.height;
-        final alignedStartX = base + ((minX - base) / spacing).floor() * spacing;
+        final alignedStartX = anchor.dx + ((minX - anchor.dx) / spacing).floor() * spacing;
         for (var x = alignedStartX; x <= maxX; x += spacing) {
-          if (x < base) continue;
           patternPath.moveTo(x, rect.bottom);
           patternPath.lineTo(x + rect.height * 0.28, rect.top);
         }
@@ -1362,7 +1370,7 @@ mixin _FallbackScenePlanPainterMixin {
         final spacing = math.max(16.0, math.max(minDynamicSpacing, rect.shortestSide / 5.0));
         final startX = math.max(rect.left, visibleBounds.left - spacing);
         final endX = math.min(rect.right, visibleBounds.right + spacing);
-        final alignedStartX = rect.left + ((startX - rect.left) / spacing).floor() * spacing;
+        final alignedStartX = anchor.dx + ((startX - anchor.dx) / spacing).floor() * spacing;
         final minY = math.max(rect.top, visibleBounds.top);
         final maxY = math.min(rect.bottom, visibleBounds.bottom);
         for (var x = alignedStartX; x <= endX; x += spacing) {
@@ -1372,7 +1380,7 @@ mixin _FallbackScenePlanPainterMixin {
         }
         final startY = math.max(rect.top, visibleBounds.top - spacing);
         final endY = math.min(rect.bottom, visibleBounds.bottom + spacing);
-        final alignedStartY = rect.top + ((startY - rect.top) / spacing).floor() * spacing;
+        final alignedStartY = anchor.dy + ((startY - anchor.dy) / spacing).floor() * spacing;
         final minX = math.max(rect.left, visibleBounds.left);
         final maxX = math.min(rect.right, visibleBounds.right);
         for (var y = alignedStartY; y <= endY; y += spacing) {
@@ -1384,7 +1392,7 @@ mixin _FallbackScenePlanPainterMixin {
         final spacing = math.max(18.0, math.max(minDynamicSpacing, rect.shortestSide / 6.0));
         final startX = math.max(rect.left, visibleBounds.left - spacing);
         final endX = math.min(rect.right, visibleBounds.right + spacing);
-        final alignedStartX = rect.left + ((startX - rect.left) / spacing).floor() * spacing;
+        final alignedStartX = anchor.dx + ((startX - anchor.dx) / spacing).floor() * spacing;
         final minY = math.max(rect.top, visibleBounds.top);
         final maxY = math.min(rect.bottom, visibleBounds.bottom);
         for (var x = alignedStartX; x <= endX; x += spacing) {
@@ -1394,7 +1402,7 @@ mixin _FallbackScenePlanPainterMixin {
         }
         final startY = math.max(rect.top, visibleBounds.top - spacing);
         final endY = math.min(rect.bottom, visibleBounds.bottom + spacing);
-        final alignedStartY = rect.top + ((startY - rect.top) / spacing).floor() * spacing;
+        final alignedStartY = anchor.dy + ((startY - anchor.dy) / spacing).floor() * spacing;
         final minX = math.max(rect.left, visibleBounds.left);
         final maxX = math.min(rect.right, visibleBounds.right);
         for (var y = alignedStartY; y <= endY; y += spacing) {
@@ -1461,12 +1469,16 @@ mixin _FallbackScenePlanPainterMixin {
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
       if (!rect.overlaps(visibleBounds)) continue;
 
+      final anchor = projection.project(
+        RenderScenePoint(x: object.bounds.min.x, y: object.bounds.min.y, z: 0.0),
+      ).screen;
       const ArchitecturalPatternRasterizer().drawStyledSurface(
         canvas: canvas,
         path: footprintPath,
         style: style,
         explicitBounds: rect,
         zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
+        anchor: anchor,
       );
     }
   }
@@ -1915,11 +1927,16 @@ mixin _FallbackScenePlanPainterMixin {
         }
       }
       if (style != null && (style.fillColor != null || style.hasPattern)) {
+        final wallMin = footprint.wall?.bounds.min;
+        final anchor = wallMin != null
+            ? projection.project(RenderScenePoint(x: wallMin.x, y: wallMin.y, z: 0.0)).screen
+            : footprint.path.getBounds().topLeft;
         const ArchitecturalPatternRasterizer().drawStyledSurface(
           canvas: canvas,
           path: footprint.path,
           style: style,
           zoomFactor: (projection.planCamera.zoom / 40.0).clamp(0.3, 4.0),
+          anchor: anchor,
         );
       }
     }
