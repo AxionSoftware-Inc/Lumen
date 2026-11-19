@@ -19,6 +19,10 @@ import '../features/families/domain/validation/family_validation.dart';
 import '../features/families/infrastructure/library/family_library_authoring_scene_builder.dart';
 import '../features/families/infrastructure/library/family_library_dependency_resolver.dart';
 
+part 'family_editor_ribbon.dart';
+part 'family_editor_workspace.dart';
+part 'family_editor_inspector.dart';
+
 /// Direct-manipulation Family Editor.
 ///
 /// The production project viewport remains the only 3D viewport. V5 changes
@@ -1194,1022 +1198,102 @@ class _FamilyEditorV5PageState extends State<FamilyEditorV5Page> {
       ),
     );
   }
+}
 
-  PreferredSizeWidget _buildAppBar() {
-    return AppBar(
-      leading: IconButton(
-        tooltip: _tool == _Tool.select ? 'Close family' : 'Cancel tool',
-        onPressed: _requestClose,
-        icon: Icon(_tool == _Tool.select ? Icons.close : Icons.arrow_back),
-      ),
-      titleSpacing: 4,
-      title: SizedBox(
-        width: 300,
-        child: TextField(
-          controller: _nameController,
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            hintText: 'Family name',
-          ),
-          style: Theme.of(context).textTheme.titleMedium,
-          onChanged: (_) {
-            if (!_dirty) setState(() => _dirty = true);
-          },
-        ),
-      ),
-      actions: <Widget>[
-        IconButton(
-          tooltip: 'Undo',
-          onPressed:
-              _undo.isEmpty || _tool != _Tool.select ? null : _undoChange,
-          icon: const Icon(Icons.undo),
-        ),
-        IconButton(
-          tooltip: 'Redo',
-          onPressed:
-              _redo.isEmpty || _tool != _Tool.select ? null : _redoChange,
-          icon: const Icon(Icons.redo),
-        ),
-        IconButton(
-          tooltip: 'Model history',
-          onPressed: () => setState(() => _showHistory = !_showHistory),
-          icon: Icon(_showHistory ? Icons.history_toggle_off : Icons.history),
-        ),
-        const SizedBox(width: 4),
-        FilledButton.icon(
-          onPressed: _tool == _Tool.select ? _save : null,
-          icon: const Icon(Icons.save_outlined),
-          label: const Text('Save'),
-        ),
-        const SizedBox(width: 10),
-      ],
-    );
-  }
+double _parse(String raw, double fallback) =>
+    double.tryParse(raw.trim().replaceAll(',', '.')) ?? fallback;
 
-  Widget _buildRibbon() {
-    return SizedBox(
-      height: 82,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        children: <Widget>[
-          _RibbonGroup(
-            label: 'CREATE',
-            children: <Widget>[
-              _ToolAction(
-                icon: Icons.polyline_outlined,
-                label: 'Sketch',
-                selected: _tool == _Tool.sketch,
-                onTap: () => _beginOperation(_Tool.sketch),
-              ),
-              _ToolAction(
-                icon: Icons.height,
-                label: 'Extrude',
-                selected: _tool == _Tool.extrude,
-                onTap: () => _beginOperation(_Tool.extrude),
-              ),
-              _ToolAction(
-                icon: Icons.rotate_right_outlined,
-                label: 'Revolve',
-                selected: _tool == _Tool.revolve,
-                onTap: () => _beginOperation(_Tool.revolve),
-              ),
-            ],
-          ),
-          _RibbonGroup(
-            label: 'MODIFY',
-            children: <Widget>[
-              _ToolAction(
-                icon: Icons.open_with_outlined,
-                label: 'Move',
-                selected: _tool == _Tool.move,
-                onTap: () => _beginOperation(_Tool.move),
-              ),
-              _ToolAction(
-                icon: Icons.rotate_90_degrees_ccw_outlined,
-                label: 'Rotate',
-                selected: _tool == _Tool.rotate,
-                onTap: () => _beginOperation(_Tool.rotate),
-              ),
-              _ToolAction(
-                icon: Icons.open_in_full,
-                label: 'Scale',
-                selected: _tool == _Tool.scale,
-                onTap: () => _beginOperation(_Tool.scale),
-              ),
-            ],
-          ),
-          _RibbonGroup(
-            label: 'COMBINE',
-            children: <Widget>[
-              _ToolAction(
-                icon: Icons.merge_type_outlined,
-                label: 'Union',
-                selected: _tool == _Tool.union,
-                onTap: () => _beginOperation(_Tool.union),
-              ),
-              _ToolAction(
-                icon: Icons.call_split_outlined,
-                label: 'Subtract',
-                selected: _tool == _Tool.subtract,
-                onTap: () => _beginOperation(_Tool.subtract),
-              ),
-            ],
-          ),
-          _RibbonGroup(
-            label: 'INSERT',
-            children: <Widget>[
-              _ToolAction(
-                icon: Icons.account_tree_outlined,
-                label: 'Nested',
-                onTap: _addNestedFamily,
-              ),
-              _ToolAction(
-                icon: Icons.file_upload_outlined,
-                label: 'Import',
-                onTap: _importGltf,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+String _format(double value) {
+  final fixed = value.toStringAsFixed(4);
+  return fixed
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+}
 
-  Widget _buildWorkspace() {
-    return Column(
-      children: <Widget>[
-        if (_status != null)
-          Material(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              child: Row(
-                children: <Widget>[
-                  const Icon(Icons.info_outline, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(_status!)),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _status = null),
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: _tool == _Tool.sketch && _activeSketch != null
-                ? _buildSketchWorkspace(_activeSketch!)
-                : _buildViewport(),
-          ),
-        ),
-        if (_showHistory) _buildHistory(),
-      ],
-    );
-  }
+bool _isSolid(FamilyFeatureKind kind) =>
+    kind == FamilyFeatureKind.box ||
+    kind == FamilyFeatureKind.extrude ||
+    kind == FamilyFeatureKind.revolve ||
+    kind == FamilyFeatureKind.booleanUnion ||
+    kind == FamilyFeatureKind.booleanSubtract ||
+    kind == FamilyFeatureKind.transform ||
+    kind == FamilyFeatureKind.freeformMesh ||
+    kind == FamilyFeatureKind.nestedFamily;
 
-  Widget _buildViewport() {
-    return FutureBuilder<FamilyEvaluatedMesh>(
-      future: _previewMesh(),
-      builder: (context, snapshot) {
-        final mesh = snapshot.data;
-        if (mesh == null) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Text('Preview error: ${snapshot.error}'),
-                ),
-              ),
-            );
-          }
-          return const Center(child: CircularProgressIndicator());
-        }
-        return FamilyAuthoringViewport(
-          document: _previewDocument,
-          type: _selectedType,
-          mesh: mesh,
-          candidateSceneLoader:
-              FamilyLibraryAuthoringSceneBuilder.buildCandidates,
-          mode: _isCandidatePickMode
-              ? FamilyAuthoringViewportMode.pickFeatures
-              : FamilyAuthoringViewportMode.result,
-          candidateFeatureIds: _candidateFeatureIds,
-          selectedFeatureIds: _pickedFeatureIds,
-          gizmoFeatureId: _draftFeatureId,
-          gizmoMode: _showGizmo ? _gizmoMode : FamilyGizmoMode.none,
-          prompt: _viewportPrompt,
-          onFeatureSelected: _handleViewportFeature,
-          onGizmoBegin: _onGizmoBegin,
-          onGizmoChanged: _onGizmoChanged,
-          onGizmoEnd: _onGizmoEnd,
-        );
-      },
-    );
-  }
-
-  Widget _buildSketchWorkspace(FamilySketch sketch) {
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                const Text('SKETCH',
-                    style: TextStyle(fontWeight: FontWeight.w800)),
-                FilledButton.tonalIcon(
-                  onPressed: _rectangleSketch,
-                  icon: const Icon(Icons.crop_square),
-                  label: const Text('Rectangle'),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: _circleSketch,
-                  icon: const Icon(Icons.circle_outlined),
-                  label: const Text('Circle'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _toggleSketchClosed,
-                  icon: Icon(sketch.closed ? Icons.lock_open : Icons.join_full),
-                  label: Text(sketch.closed ? 'Reopen' : 'Close'),
-                ),
-                TextButton.icon(
-                  onPressed: () => _updateSketch(
-                    sketch.copyWith(
-                      points: const <FamilySketchPoint>[],
-                      closed: false,
-                    ),
-                  ),
-                  icon: const Icon(Icons.delete_sweep_outlined),
-                  label: const Text('Clear'),
-                ),
-                OutlinedButton(
-                  onPressed: () => setState(
-                    () => _showAdvancedSketch = !_showAdvancedSketch,
-                  ),
-                  child: Text(
-                      _showAdvancedSketch ? 'Hide constraints' : 'Constraints'),
-                ),
-                FilledButton.icon(
-                  onPressed: sketch.isValid ? _finishSketch : null,
-                  icon: const Icon(Icons.check),
-                  label: const Text('Finish'),
-                ),
-                TextButton(
-                  onPressed: _cancelTool,
-                  child: const Text('Cancel'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: FamilySketchCanvas(
-                    sketch: sketch,
-                    onAddPoint: _addSketchPoint,
-                    onMovePoint: _moveSketchPoint,
-                  ),
-                ),
-                if (_showAdvancedSketch) ...<Widget>[
-                  const VerticalDivider(width: 1),
-                  SizedBox(
-                    width: 330,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(10),
-                      child: FamilyConstraintsPanel(
-                        document: _document,
-                        type: _selectedType,
-                        selectedSketchId: sketch.id,
-                        onChanged: (next) => _setWorkingDocument(next),
-                        onStatus: (message) =>
-                            setState(() => _status = message),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHistory() {
-    return SizedBox(
-      height: 70,
-      child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLowest,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          itemCount: _document.features.length,
-          separatorBuilder: (_, __) =>
-              const Icon(Icons.chevron_right, size: 17),
-          itemBuilder: (context, index) {
-            final feature = _document.features[index];
-            return ChoiceChip(
-              selected: feature.id == _selectedFeatureId,
-              avatar: Icon(_featureIcon(feature.kind), size: 16),
-              label: Text(_featureName(feature)),
-              onSelected: (_) => setState(() {
-                _selectedFeatureId = feature.id;
-                _tool = _Tool.select;
-              }),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInspector() {
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _buildTypeCard(),
-            const SizedBox(height: 10),
-            switch (_tool) {
-              _Tool.select => _buildSelectionInspector(),
-              _Tool.sketch => _commandCard(
-                  title: 'Sketch',
-                  subtitle: 'Project plan viewport',
-                  body: const Text(
-                      'Use Rectangle/Circle or tap points manually. Pinch/pan works like the project plan, then Finish.'),
-                ),
-              _Tool.extrude => _buildExtrudeInspector(),
-              _Tool.revolve => _buildRevolveInspector(),
-              _Tool.move ||
-              _Tool.rotate ||
-              _Tool.scale =>
-                _buildTransformInspector(),
-              _Tool.union || _Tool.subtract => _buildBooleanInspector(),
-            },
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTypeCard() {
-    return _commandCard(
-      title: 'Family type',
-      subtitle: 'Common dimensions',
-      body: Column(
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey<String>(_selectedType.id),
-                  initialValue: _selectedType.id,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Type',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: <DropdownMenuItem<String>>[
-                    for (final type in _document.types)
-                      DropdownMenuItem<String>(
-                        value: type.id,
-                        child: Text(
-                          type.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: _tool == _Tool.select ? _selectType : null,
-                ),
-              ),
-              const SizedBox(width: 5),
-              IconButton.filledTonal(
-                tooltip: 'Duplicate type',
-                onPressed: _tool == _Tool.select ? _duplicateType : null,
-                icon: const Icon(Icons.content_copy_outlined),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          Row(
-            children: <Widget>[
-              Expanded(child: _dimensionField('width')),
-              const SizedBox(width: 5),
-              Expanded(child: _dimensionField('depth')),
-              const SizedBox(width: 5),
-              Expanded(child: _dimensionField('height')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _dimensionField(String id) {
-    FamilyParameterDefinition? parameter;
-    for (final item in _document.parameters) {
-      if (item.id == id) parameter = item;
+FamilyFeature? _lastSolid(FamilyDocument document) {
+  for (var index = document.features.length - 1; index >= 0; index--) {
+    if (_isSolid(document.features[index].kind)) {
+      return document.features[index];
     }
-    final value = _selectedType.values[id] ?? parameter?.defaultValue ?? 1.0;
-    return TextFormField(
-      key: ValueKey<String>('${_selectedType.id}:$id:$value'),
-      initialValue: '$value',
-      enabled: _tool == _Tool.select && parameter?.hasFormula != true,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: _dimensionLabel(id),
-        suffixText: 'm',
-        border: const OutlineInputBorder(),
-        isDense: true,
-      ),
-      onFieldSubmitted: (raw) => _updateDimension(id, raw),
-    );
   }
-
-  Widget _buildSelectionInspector() {
-    final selected = _selectedFeature;
-    return _commandCard(
-      title: selected == null ? 'Select' : _featureName(selected),
-      subtitle: selected == null
-          ? 'Tap the model or choose a tool'
-          : selected.kind.name,
-      body: selected == null
-          ? const Text(
-              'Create a sketch, or tap the model to edit the latest solid.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(_featureDescription(selected)),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    if (selected.kind == FamilyFeatureKind.profile)
-                      FilledButton.tonal(
-                        onPressed: () => _beginOperation(_Tool.sketch),
-                        child: const Text('Edit sketch'),
-                      ),
-                    if (selected.kind == FamilyFeatureKind.extrude)
-                      FilledButton.tonal(
-                        onPressed: () => _beginOperation(_Tool.extrude),
-                        child: const Text('Edit Extrude'),
-                      ),
-                    if (selected.kind == FamilyFeatureKind.revolve)
-                      FilledButton.tonal(
-                        onPressed: () => _beginOperation(_Tool.revolve),
-                        child: const Text('Edit Revolve'),
-                      ),
-                    if (_isSolid(selected.kind))
-                      OutlinedButton(
-                        onPressed: () => _beginOperation(_Tool.move),
-                        child: const Text('Move'),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: _deleteSelected,
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Delete'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildExtrudeInspector() {
-    final sketches =
-        _document.sketches.where((sketch) => sketch.isValid).toList();
-    return _commandCard(
-      title: 'Extrude',
-      subtitle: 'Drag blue D handle or enter exact Depth',
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (sketches.isEmpty)
-            FilledButton.icon(
-              onPressed: () {
-                _cancelTool();
-                _beginOperation(_Tool.sketch);
-              },
-              icon: const Icon(Icons.polyline_outlined),
-              label: const Text('Draw profile first'),
-            )
-          else ...<Widget>[
-            DropdownButtonFormField<String>(
-              key: ValueKey<String?>(_profileId),
-              initialValue: sketches.any((sketch) => sketch.id == _profileId)
-                  ? _profileId
-                  : sketches.last.id,
-              decoration: const InputDecoration(
-                labelText: 'Profile',
-                border: OutlineInputBorder(),
-              ),
-              items: <DropdownMenuItem<String>>[
-                for (final sketch in sketches)
-                  DropdownMenuItem(value: sketch.id, child: Text(sketch.name)),
-              ],
-              onChanged: (id) => setState(() {
-                _profileId = id;
-                _invalidatePreview();
-              }),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              key: ValueKey<String>('extrude:$_extrudeDepth'),
-              initialValue: _extrudeDepth,
-              decoration: const InputDecoration(
-                labelText: 'Depth',
-                suffixText: 'm or parameter',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (value) => setState(() {
-                _extrudeDepth = value;
-                _invalidatePreview();
-              }),
-            ),
-            if (double.tryParse(_extrudeDepth) != null)
-              Slider(
-                value: double.parse(_extrudeDepth).clamp(0.01, 10.0).toDouble(),
-                min: 0.01,
-                max: 10.0,
-                onChanged: (value) => setState(() {
-                  _extrudeDepth = _format(value);
-                  _invalidatePreview();
-                }),
-              ),
-            _applyCancelRow('Apply Extrude'),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRevolveInspector() {
-    final sketches =
-        _document.sketches.where((sketch) => sketch.isValid).toList();
-    return _commandCard(
-      title: 'Revolve',
-      subtitle: 'Drag orange ring or enter exact Angle',
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (sketches.isEmpty)
-            FilledButton.icon(
-              onPressed: () {
-                _cancelTool();
-                _beginOperation(_Tool.sketch);
-              },
-              icon: const Icon(Icons.polyline_outlined),
-              label: const Text('Draw profile first'),
-            )
-          else ...<Widget>[
-            DropdownButtonFormField<String>(
-              key: ValueKey<String?>(_profileId),
-              initialValue: sketches.any((sketch) => sketch.id == _profileId)
-                  ? _profileId
-                  : sketches.last.id,
-              decoration: const InputDecoration(
-                labelText: 'Profile',
-                border: OutlineInputBorder(),
-              ),
-              items: <DropdownMenuItem<String>>[
-                for (final sketch in sketches)
-                  DropdownMenuItem(value: sketch.id, child: Text(sketch.name)),
-              ],
-              onChanged: (id) => setState(() {
-                _profileId = id;
-                _invalidatePreview();
-              }),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              key: ValueKey<String>('revolve:$_revolveAngle'),
-              initialValue: _revolveAngle,
-              decoration: const InputDecoration(
-                labelText: 'Angle',
-                suffixText: '°',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (value) => setState(() {
-                _revolveAngle = value;
-                _invalidatePreview();
-              }),
-            ),
-            Slider(
-              value: _parse(_revolveAngle, 360).clamp(1.0, 360.0).toDouble(),
-              min: 1,
-              max: 360,
-              onChanged: (value) => setState(() {
-                _revolveAngle = _format(value);
-                _invalidatePreview();
-              }),
-            ),
-            _applyCancelRow('Apply Revolve'),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTransformInspector() {
-    final source = _featureById(_transformSourceId);
-    return _commandCard(
-      title: _toolLabel(_tool),
-      subtitle: source == null
-          ? 'Tap a solid in the viewport'
-          : 'Drag the gizmo directly on the model',
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (source == null)
-            const Text(
-                'The viewport is in pick mode. Tap the solid you want to modify.')
-          else ...<Widget>[
-            Row(
-              children: <Widget>[
-                const Icon(Icons.check_circle_outline, size: 18),
-                const SizedBox(width: 6),
-                Expanded(child: Text('Source: ${_featureName(source)}')),
-                TextButton(
-                  onPressed: () => setState(() {
-                    _transformSourceId = null;
-                    _invalidatePreview();
-                  }),
-                  child: const Text('Change'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            if (_tool == _Tool.move)
-              Row(
-                children: <Widget>[
-                  Expanded(child: _numericDraftField('X', _tx, (v) => _tx = v)),
-                  const SizedBox(width: 5),
-                  Expanded(child: _numericDraftField('Y', _ty, (v) => _ty = v)),
-                  const SizedBox(width: 5),
-                  Expanded(child: _numericDraftField('Z', _tz, (v) => _tz = v)),
-                ],
-              ),
-            if (_tool == _Tool.rotate)
-              _numericDraftField(
-                'Rotation · vertical axis °',
-                _rotation,
-                (v) => _rotation = v,
-              ),
-            if (_tool == _Tool.scale)
-              _numericDraftField('Scale', _scale, (v) => _scale = v),
-            const SizedBox(height: 8),
-            const Text(
-                'Drag the coloured handles in the viewport. Releasing a gizmo commits one undo step.'),
-            const SizedBox(height: 8),
-            TextButton(
-                onPressed: _cancelTool, child: const Text('Done / leave tool')),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _numericDraftField(
-    String label,
-    String value,
-    ValueChanged<String> assign,
-  ) {
-    return TextFormField(
-      key: ValueKey<String>('$label:$value'),
-      initialValue: value,
-      keyboardType:
-          const TextInputType.numberWithOptions(decimal: true, signed: true),
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        isDense: true,
-      ),
-      onChanged: (raw) => setState(() {
-        assign(raw);
-        _invalidatePreview();
-      }),
-      onFieldSubmitted: (_) => _commitTool(stayInTool: true),
-    );
-  }
-
-  Widget _buildBooleanInspector() {
-    final subtract = _tool == _Tool.subtract;
-    final base = _featureById(_booleanBaseId);
-    final tool = _featureById(_booleanToolId);
-    return _commandCard(
-      title: subtract ? 'Subtract' : 'Union',
-      subtitle: subtract ? 'Base − Tool' : 'Base + Tool',
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _pickStep(
-            number: '1',
-            label: 'Base',
-            feature: base,
-            onChange: () => setState(() {
-              _booleanBaseId = null;
-              _booleanToolId = null;
-              _invalidatePreview();
-            }),
-          ),
-          const SizedBox(height: 7),
-          _pickStep(
-            number: '2',
-            label: 'Tool',
-            feature: tool,
-            onChange: () => setState(() {
-              _booleanToolId = null;
-              _invalidatePreview();
-            }),
-          ),
-          const SizedBox(height: 10),
-          if (base != null && tool != null)
-            _applyCancelRow(subtract ? 'Apply Subtract' : 'Apply Union')
-          else
-            OutlinedButton(
-              onPressed: _cancelTool,
-              child: const Text('Cancel'),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _pickStep({
-    required String number,
-    required String label,
-    required FamilyFeature? feature,
-    required VoidCallback onChange,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Row(
-        children: <Widget>[
-          CircleAvatar(radius: 13, child: Text(number)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              feature == null
-                  ? '$label · tap in viewport'
-                  : '$label · ${_featureName(feature)}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-          if (feature != null)
-            TextButton(onPressed: onChange, child: const Text('Change')),
-        ],
-      ),
-    );
-  }
-
-  Widget _applyCancelRow(String applyLabel) {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: OutlinedButton(
-            onPressed: _cancelTool,
-            child: const Text('Cancel'),
-          ),
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          flex: 2,
-          child: FilledButton.icon(
-            onPressed: _commitTool,
-            icon: const Icon(Icons.check),
-            label: Text(applyLabel),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _commandCard({
-    required String title,
-    required String subtitle,
-    required Widget body,
-  }) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 10),
-            body,
-          ],
-        ),
-      ),
-    );
-  }
-
-  double _typeNumber(String id, double fallback) {
-    final raw = _selectedType.values[id];
-    if (raw is num) return raw.toDouble();
-    return double.tryParse('$raw') ?? fallback;
-  }
-
-  static double _parse(String raw, double fallback) =>
-      double.tryParse(raw.trim().replaceAll(',', '.')) ?? fallback;
-
-  static String _format(double value) {
-    final fixed = value.toStringAsFixed(4);
-    return fixed
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
-  }
-
-  static bool _isSolid(FamilyFeatureKind kind) =>
-      kind == FamilyFeatureKind.box ||
-      kind == FamilyFeatureKind.extrude ||
-      kind == FamilyFeatureKind.revolve ||
-      kind == FamilyFeatureKind.booleanUnion ||
-      kind == FamilyFeatureKind.booleanSubtract ||
-      kind == FamilyFeatureKind.transform ||
-      kind == FamilyFeatureKind.freeformMesh ||
-      kind == FamilyFeatureKind.nestedFamily;
-
-  static FamilyFeature? _lastSolid(FamilyDocument document) {
-    for (var index = document.features.length - 1; index >= 0; index--) {
-      if (_isSolid(document.features[index].kind)) {
-        return document.features[index];
-      }
-    }
-    return null;
-  }
-
-  static String _featureName(FamilyFeature feature) =>
-      feature.label.trim().isEmpty
-          ? _kindLabel(feature.kind)
-          : feature.label.trim();
-
-  static String _kindLabel(FamilyFeatureKind kind) => switch (kind) {
-        FamilyFeatureKind.box => 'Box',
-        FamilyFeatureKind.profile => 'Profile',
-        FamilyFeatureKind.extrude => 'Extrude',
-        FamilyFeatureKind.revolve => 'Revolve',
-        FamilyFeatureKind.booleanUnion => 'Union',
-        FamilyFeatureKind.booleanSubtract => 'Subtract',
-        FamilyFeatureKind.transform => 'Transform',
-        FamilyFeatureKind.freeformMesh => 'Imported mesh',
-        FamilyFeatureKind.nestedFamily => 'Nested family',
-      };
-
-  static IconData _featureIcon(FamilyFeatureKind kind) => switch (kind) {
-        FamilyFeatureKind.box => Icons.view_in_ar_outlined,
-        FamilyFeatureKind.profile => Icons.polyline_outlined,
-        FamilyFeatureKind.extrude => Icons.height,
-        FamilyFeatureKind.revolve => Icons.rotate_right_outlined,
-        FamilyFeatureKind.booleanUnion => Icons.merge_type_outlined,
-        FamilyFeatureKind.booleanSubtract => Icons.call_split_outlined,
-        FamilyFeatureKind.transform => Icons.open_with_outlined,
-        FamilyFeatureKind.freeformMesh => Icons.category_outlined,
-        FamilyFeatureKind.nestedFamily => Icons.account_tree_outlined,
-      };
-
-  static String _featureDescription(FamilyFeature feature) =>
-      switch (feature.kind) {
-        FamilyFeatureKind.box => 'Base parametric solid.',
-        FamilyFeatureKind.profile => '2D sketch used by solid features.',
-        FamilyFeatureKind.extrude => 'Closed profile extruded into a solid.',
-        FamilyFeatureKind.revolve => 'Closed profile revolved around its axis.',
-        FamilyFeatureKind.booleanUnion => 'Two solids joined into one result.',
-        FamilyFeatureKind.booleanSubtract =>
-          'Tool solid cut from the Base solid.',
-        FamilyFeatureKind.transform => 'Moved, rotated or scaled result.',
-        FamilyFeatureKind.freeformMesh => 'Imported render-ready mesh.',
-        FamilyFeatureKind.nestedFamily => 'Reusable child family instance.',
-      };
-
-  static String _dimensionLabel(String id) => switch (id) {
-        'width' => 'W',
-        'depth' => 'D',
-        'height' => 'H',
-        _ => id,
-      };
-
-  static String _toolLabel(_Tool tool) => switch (tool) {
-        _Tool.select => 'Select',
-        _Tool.sketch => 'Sketch',
-        _Tool.extrude => 'Extrude',
-        _Tool.revolve => 'Revolve',
-        _Tool.move => 'Move',
-        _Tool.rotate => 'Rotate',
-        _Tool.scale => 'Scale',
-        _Tool.union => 'Union',
-        _Tool.subtract => 'Subtract',
-      };
-
-  static String _toolVerb(_Tool tool) => switch (tool) {
-        _Tool.move => 'move',
-        _Tool.rotate => 'rotate',
-        _Tool.scale => 'scale',
-        _ => 'modify',
-      };
+  return null;
 }
 
-class _RibbonGroup extends StatelessWidget {
-  const _RibbonGroup({required this.label, required this.children});
+String _featureName(FamilyFeature feature) =>
+    feature.label.trim().isEmpty
+        ? _kindLabel(feature.kind)
+        : feature.label.trim();
 
-  final String label;
-  final List<Widget> children;
+String _kindLabel(FamilyFeatureKind kind) => switch (kind) {
+      FamilyFeatureKind.box => 'Box',
+      FamilyFeatureKind.profile => 'Profile',
+      FamilyFeatureKind.extrude => 'Extrude',
+      FamilyFeatureKind.revolve => 'Revolve',
+      FamilyFeatureKind.booleanUnion => 'Union',
+      FamilyFeatureKind.booleanSubtract => 'Subtract',
+      FamilyFeatureKind.transform => 'Transform',
+      FamilyFeatureKind.freeformMesh => 'Imported mesh',
+      FamilyFeatureKind.nestedFamily => 'Nested family',
+    };
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.fromLTRB(5, 3, 5, 2),
-      decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Column(
-        children: <Widget>[
-          Expanded(
-              child: Row(mainAxisSize: MainAxisSize.min, children: children)),
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
-        ],
-      ),
-    );
-  }
-}
+IconData _featureIcon(FamilyFeatureKind kind) => switch (kind) {
+      FamilyFeatureKind.box => Icons.view_in_ar_outlined,
+      FamilyFeatureKind.profile => Icons.polyline_outlined,
+      FamilyFeatureKind.extrude => Icons.height,
+      FamilyFeatureKind.revolve => Icons.rotate_right_outlined,
+      FamilyFeatureKind.booleanUnion => Icons.merge_type_outlined,
+      FamilyFeatureKind.booleanSubtract => Icons.call_split_outlined,
+      FamilyFeatureKind.transform => Icons.open_with_outlined,
+      FamilyFeatureKind.freeformMesh => Icons.category_outlined,
+      FamilyFeatureKind.nestedFamily => Icons.account_tree_outlined,
+    };
 
-class _ToolAction extends StatelessWidget {
-  const _ToolAction({
-    required this.icon,
-    required this.label,
-    this.selected = false,
-    required this.onTap,
-  });
+String _featureDescription(FamilyFeature feature) =>
+    switch (feature.kind) {
+      FamilyFeatureKind.box => 'Base parametric solid.',
+      FamilyFeatureKind.profile => '2D sketch used by solid features.',
+      FamilyFeatureKind.extrude => 'Closed profile extruded into a solid.',
+      FamilyFeatureKind.revolve => 'Closed profile revolved around its axis.',
+      FamilyFeatureKind.booleanUnion => 'Two solids joined into one result.',
+      FamilyFeatureKind.booleanSubtract =>
+        'Tool solid cut from the Base solid.',
+      FamilyFeatureKind.transform => 'Moved, rotated or scaled result.',
+      FamilyFeatureKind.freeformMesh => 'Imported render-ready mesh.',
+      FamilyFeatureKind.nestedFamily => 'Reusable child family instance.',
+    };
 
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
+String _dimensionLabel(String id) => switch (id) {
+      'width' => 'W',
+      'depth' => 'D',
+      'height' => 'H',
+      _ => id,
+    };
 
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Container(
-          width: 67,
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-          decoration: BoxDecoration(
-            color: selected
-                ? Theme.of(context).colorScheme.primaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(icon, size: 20),
-              const SizedBox(height: 1),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+String _toolLabel(_Tool tool) => switch (tool) {
+      _Tool.select => 'Select',
+      _Tool.sketch => 'Sketch',
+      _Tool.extrude => 'Extrude',
+      _Tool.revolve => 'Revolve',
+      _Tool.move => 'Move',
+      _Tool.rotate => 'Rotate',
+      _Tool.scale => 'Scale',
+      _Tool.union => 'Union',
+      _Tool.subtract => 'Subtract',
+    };
+
+String _toolVerb(_Tool tool) => switch (tool) {
+      _Tool.move => 'move',
+      _Tool.rotate => 'rotate',
+      _Tool.scale => 'scale',
+      _ => 'modify',
+    };
