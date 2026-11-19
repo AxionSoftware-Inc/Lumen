@@ -26,6 +26,7 @@ part 'tbe_repository_state.dart';
 part 'tbe_project_persistence_repository.dart';
 part 'tbe_scene_query_repository.dart';
 part 'tbe_authoring_mutation_repository.dart';
+part 'tbe_repository_authoring_forwarders.dart';
 part 'tbe_ffi_repository.dart';
 
 class TbeViewerApi {
