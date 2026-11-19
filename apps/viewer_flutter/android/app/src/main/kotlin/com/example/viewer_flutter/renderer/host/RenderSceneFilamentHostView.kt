@@ -234,23 +234,31 @@ void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.roughness = 0.85;
     material.metallic = 0.0;
-    float3 world = getWorldPosition();
-    float3 geomNormal = getWorldNormalVector();
-    float3 absNorm = abs(geomNormal);
 
-    // True 3D Triplanar mapping:
-    // Distinguish horizontal faces (wall tops, column caps, sills, stairs) from
-    // vertical wall surfaces so textures wrap volumetrically without streaking.
+    // True unshifted API world coordinates (never changes or shifts during orbit/pan/zoom)
+    float3 world = getUserWorldPosition();
+
+    // True geometric face normal from screen derivatives in world space
+    float3 faceNormal = cross(dFdx(world), dFdy(world));
+    float normLen = length(faceNormal);
+    float3 normal = normLen > 0.0001 ? faceNormal / normLen : float3(0.0, 1.0, 0.0);
+    float3 absNorm = abs(normal);
+
+    // True 3D Box UV Projection (Triplanar Box Mapping):
+    // Maps each box face strictly to its orthogonal geometric plane.
     float surfaceU;
     float surfaceV;
-    if (absNorm.y >= absNorm.x && absNorm.y >= absNorm.z && absNorm.y > 0.001) {
+    if (absNorm.y >= absNorm.x && absNorm.y >= absNorm.z) {
         // Horizontal top/bottom face: project along X and Z
         surfaceU = world.x;
         surfaceV = world.z;
+    } else if (absNorm.x >= absNorm.z) {
+        // Wall facing X direction (East/West): horizontal is Z, vertical is Y
+        surfaceU = world.z;
+        surfaceV = world.y;
     } else {
-        // Vertical or sloped face: project horizontal along wall tangent, vertical along Y
-        float2 normH = length(geomNormal.xz) > 0.05 ? normalize(geomNormal.xz) : float2(0.0, 1.0);
-        surfaceU = -world.x * normH.y + world.z * normH.x;
+        // Wall facing Z direction (North/South): horizontal is X, vertical is Y
+        surfaceU = world.x;
         surfaceV = world.y;
     }
 
@@ -262,11 +270,9 @@ void material(inout MaterialInputs material) {
     float woodMask = step(3.5, variant) * (1.0 - step(4.5, variant));
     float tileMask = step(4.5, variant);
 
-    // Solid keeps the wall achromatic, so its only semantic cue is the
-    // readable brick pattern. Use wider, slightly stronger joints in
-    // Solid; Shaded retains the finer light brick pattern used previously.
-    float brickRowSpacing = mix(0.18, 0.075, materialParams.displayShade);
-    float brickWidth = mix(0.48, 0.24, materialParams.displayShade);
+    // Architectural brick pattern:
+    float brickRowSpacing = mix(0.20, 0.08, materialParams.displayShade);
+    float brickWidth = mix(0.50, 0.25, materialParams.displayShade);
 
     float rowCoord = surfaceV / brickRowSpacing;
     float row = floor(rowCoord);
@@ -279,24 +285,20 @@ void material(inout MaterialInputs material) {
     float brickDistance = min(brickCell, 1.0 - brickCell);
     float brickAa = max(fwidth(brickCoord) * 1.25, 0.0005);
     float jointX = 1.0 - smoothstep(0.018 - brickAa, 0.018 + brickAa, brickDistance);
-    float mortar = max(jointY, jointX) * mix(0.66, 0.52, materialParams.displayShade);
+    float mortar = max(jointY, jointX) * mix(0.55, 0.45, materialParams.displayShade);
     float3 brick = materialParams.baseColor.rgb * (1.0 - mortar);
 
     float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
     float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
 
-    float plasterVariation = 0.020 * (0.5 * sin(world.x * 2.1 + world.z * 1.7) + 0.5 * sin(world.y * 2.7 - world.x * 1.1)) * detailFade * materialParams.displayShade;
-    float3 plaster = materialParams.baseColor.rgb * (1.0 + plasterVariation);
+    float3 plaster = materialParams.baseColor.rgb;
 
-    // No hash speckle: broad deterministic grain stays matte while orbiting.
     float concreteGrain = 0.5 * sin(world.x * 1.55 + world.y * 0.83) + 0.5 * sin(world.z * 2.05 - world.x * 0.74);
-    float3 concrete = materialParams.baseColor.rgb * (1.0 + concreteGrain * 0.025 * detailFade * materialParams.displayShade);
+    float3 concrete = materialParams.baseColor.rgb * (1.0 + concreteGrain * 0.015 * detailFade * materialParams.displayShade);
 
-    float glassLine = step(0.965, fract((surfaceU + surfaceV) * 0.42));
     // Rich architectural sky-blue glass tint in Shaded; soft azure tint in Solid.
     float3 glassTint = mix(float3(0.70, 0.85, 0.96), float3(0.18, 0.58, 0.88), materialParams.displayShade);
     float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.55);
-    glass *= 1.0 - glassLine * 0.15;
 
     float woodCoord = surfaceV / 0.16;
     float woodRow = floor(woodCoord);
@@ -312,13 +314,7 @@ void material(inout MaterialInputs material) {
     float3 tile = materialParams.baseColor.rgb * (1.0 - max(tileJointY, tileJointX) * 0.24 * detailFade);
 
     float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask + wood * woodMask + tile * tileMask;
-    float3 norm = length(geomNormal) > 0.0001 ? normalize(geomNormal) : float3(0.0, 1.0, 0.0);
-    float3 sunDir = float3(0.577, 0.707, -0.408);
-    float nDotL = dot(norm, sunDir);
-    float sunDiff = clamp(nDotL * 0.5 + 0.5, 0.0, 1.0);
-    float archShade = mix(0.74, 1.06, sunDiff);
-    float directionalShade = mix(1.0, archShade, materialParams.displayShade);
-    material.baseColor = float4(surface * directionalShade, materialParams.baseColor.a);
+    material.baseColor = float4(surface, materialParams.baseColor.a);
 }
 """
 
@@ -1090,8 +1086,8 @@ internal class RenderSceneFilamentHostView(
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = 1024
       shadowCascades = 1
-      constantBias = 0.001f
-      normalBias = 0.010f
+      constantBias = 0.005f
+      normalBias = 0.025f
       shadowNearHint = 0.5f
       shadowFarHint = 100.0f
       shadowFar = 100.0f
