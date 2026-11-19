@@ -39,6 +39,9 @@ import '../../application/workspace/opened_view_tab.dart';
 part 'render_scene_viewport_support_widgets.dart';
 part 'render_scene_viewport_fallback.dart';
 part 'render_scene_viewport_annotation_host.dart';
+part 'render_scene_viewport_annotation_snapping.dart';
+part 'render_scene_viewport_annotation_gestures.dart';
+part 'render_scene_viewport_annotation_tap_handler.dart';
 
 class RenderSceneViewport extends StatefulWidget {
   const RenderSceneViewport({
