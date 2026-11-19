@@ -21,13 +21,16 @@ import '../../../elements/application/parameters/room_element_parameters.dart';
 import 'underlay_image_cache.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 
+part 'render_scene_painter_plan_cache.dart';
 part 'render_scene_painter_plan.dart';
+part 'render_scene_painter_plan_annotations.dart';
 part 'render_scene_painter_render.dart';
 part 'render_scene_painter_overlay.dart';
 
 class FallbackRenderScenePainter extends CustomPainter
     with
         _FallbackScenePlanPainterMixin,
+        _FallbackScenePlanAnnotationsMixin,
         _FallbackSceneRenderMixin,
         _FallbackSceneOverlayMixin {
   FallbackRenderScenePainter({
