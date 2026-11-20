@@ -136,6 +136,7 @@ part 'viewer_start_screen.dart';
 part 'viewer_project_lifecycle.dart';
 part 'viewer_project_samples.dart';
 part 'viewer_project_staged_loading.dart';
+part 'viewer_project_model_import.dart';
 part 'viewer_project_storage.dart';
 part 'viewer_project_views.dart';
 part 'viewer_view_state.dart';
