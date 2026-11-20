@@ -130,6 +130,7 @@ part 'viewer_inspector_info_widgets.dart';
 part 'viewer_workspace_ui_layout.dart';
 part 'viewer_workspace_toolbar.dart';
 part 'viewer_workspace_side_panels.dart';
+part 'viewer_workspace_section_dialog.dart';
 part 'viewer_workspace_ui_interactions.dart';
 part 'viewer_start_screen.dart';
 part 'viewer_project_lifecycle.dart';
