@@ -7178,6 +7178,7 @@ internal class RenderSceneFilamentHostView(
               if (focusDx != 0f || focusDy != 0f) {
                 if (projectionMode == "isometric") {
                   panOrbitCamera(focusDx, focusDy)
+                  configureCameraProjection()
                   updateOrbitCamera()
                   requestRender(250L)
                   invalidate()
@@ -7228,6 +7229,7 @@ internal class RenderSceneFilamentHostView(
             orbitYawRadians += dx * 0.01
             orbitPitchRadians = (orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
           }
+          configureCameraProjection()
           updateOrbitCamera()
           syncVisualOverlay()
           requestRender(250L)
@@ -7762,7 +7764,8 @@ internal class RenderSceneFilamentHostView(
       return
     }
 
-    camera.setProjection(45.0, aspect, near, far, Camera.Fov.VERTICAL)
+    val perspectiveNear = min(near, 0.12)
+    camera.setProjection(45.0, aspect, perspectiveNear, far, Camera.Fov.VERTICAL)
   }
 
   private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> {

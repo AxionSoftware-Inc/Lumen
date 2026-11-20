@@ -115,7 +115,7 @@ class RenderSceneProjection {
     final d1 = dotPoint(subtractPoint(p1, basis.eye), basis.forward);
     final d2 = dotPoint(subtractPoint(p2, basis.eye), basis.forward);
 
-    final near = math.max(0.15, camera.distance * 0.05);
+    final near = 0.15;
     final in0 = d0 >= near;
     final in1 = d1 >= near;
     final in2 = d2 >= near;
@@ -231,7 +231,7 @@ class RenderSceneProjection {
           );
         }
 
-        final near = math.max(0.15, camera.distance * 0.05);
+        final near = 0.15;
         final safeDepth = math.max(near, depth);
         final perspectiveScale = (camera.zoomScale * fovFactor) / safeDepth;
         return RenderSceneProjectedPoint(
