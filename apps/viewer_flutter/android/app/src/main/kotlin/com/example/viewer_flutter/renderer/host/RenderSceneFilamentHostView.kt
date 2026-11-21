@@ -246,19 +246,19 @@ internal class RenderSceneFilamentHostView(
         override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean =
           this@RenderSceneFilamentHostView.postDelayed(runnable, delayMs)
         override fun levelVisible(levelId: Long?): Boolean =
-          this@RenderSceneFilamentHostView.levelVisible(levelId)
+          this@RenderSceneFilamentHostView.batchController.levelVisible(levelId)
         override fun openingVisibleInPlan(kind: String): Boolean =
-          this@RenderSceneFilamentHostView.openingVisibleInPlan(kind)
+          this@RenderSceneFilamentHostView.batchController.openingVisibleInPlan(kind)
         override fun createNativeBimCacheChunk(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, fallbackMaterial: Material, index: Int): Boolean =
-          this@RenderSceneFilamentHostView.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
+          this@RenderSceneFilamentHostView.batchController.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
         override fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
           this@RenderSceneFilamentHostView.nativeCacheEdgeGeometry(chunk)
         override fun createEdgeBatches(engine: Engine, scene: Scene, edgeChunks: Map<EdgeBatchKey, List<GeometryData>>) =
-          this@RenderSceneFilamentHostView.createEdgeBatches(engine, scene, edgeChunks)
+          this@RenderSceneFilamentHostView.batchController.createEdgeBatches(engine, scene, edgeChunks)
         override fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.createGridBatch(engine, scene, sceneState)
+          this@RenderSceneFilamentHostView.batchController.createGridBatch(engine, scene, sceneState)
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.createGroundReceiver(engine, scene, sceneState)
+          this@RenderSceneFilamentHostView.batchController.createGroundReceiver(engine, scene, sceneState)
         override fun onNativeCacheUploadFinished(residentCount: Int, totalCount: Int) {
           statusMessage = "Resident $residentCount/$totalCount native BIM chunks (camera-bounded working set)."
           Log.i(TAG, statusMessage)
@@ -665,8 +665,8 @@ internal class RenderSceneFilamentHostView(
         override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
         override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
         override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun isFamilyPlanObject(elementId: Long?): Boolean = this@RenderSceneFilamentHostView.isFamilyPlanObject(elementId)
-        override fun toFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.toFilamentPoint(point)
+        override fun isFamilyPlanObject(elementId: Long?): Boolean = this@RenderSceneFilamentHostView.batchController.isFamilyPlanObject(elementId)
+        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
       }
     )
   }
@@ -705,7 +705,7 @@ internal class RenderSceneFilamentHostView(
         override fun updateSunLightDirection(mode: String) = this@RenderSceneFilamentHostView.updateSunLightDirection(mode)
         override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.createGroundReceiver(engine, scene, sceneState)
+          this@RenderSceneFilamentHostView.batchController.createGroundReceiver(engine, scene, sceneState)
         override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
         override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
         override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
@@ -716,8 +716,8 @@ internal class RenderSceneFilamentHostView(
         override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
         override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
         override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun toFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.toFilamentPoint(point)
-        override fun fromFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.fromFilamentPoint(point)
+        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
+        override fun fromFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.fromFilamentPoint(point)
       }
     )
   }
@@ -831,9 +831,9 @@ internal class RenderSceneFilamentHostView(
         override fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache?) =
           this@RenderSceneFilamentHostView.resetNativeCacheEdgeBudget(cache)
         override fun destroyEdgeBatches(engine: Engine, scene: Scene?) =
-          this@RenderSceneFilamentHostView.destroyEdgeBatches(engine, scene)
+          this@RenderSceneFilamentHostView.batchController.destroyEdgeBatches(engine, scene)
         override fun createEdgeBatches(engine: Engine, scene: Scene, edgeChunks: Map<EdgeBatchKey, List<GeometryData>>) =
-          this@RenderSceneFilamentHostView.createEdgeBatches(engine, scene, edgeChunks)
+          this@RenderSceneFilamentHostView.batchController.createEdgeBatches(engine, scene, edgeChunks)
         override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
         override fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
           this@RenderSceneFilamentHostView.nativeCacheEdgeGeometry(chunk)
@@ -842,12 +842,12 @@ internal class RenderSceneFilamentHostView(
         override fun applySectionBoxState(instance: MaterialInstance) =
           this@RenderSceneFilamentHostView.applySectionBoxState(instance)
         override fun applyDisplayStyle(instance: MaterialInstance) =
-          this@RenderSceneFilamentHostView.applyDisplayStyle(instance)
+          RenderSceneStyle.applyDisplayStyle(instance, this@RenderSceneFilamentHostView.displayStyle)
         override fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          this@RenderSceneFilamentHostView.applyWallSurfaceKind(instance, objectData)
+          RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
         override fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          this@RenderSceneFilamentHostView.applyFloorSurfaceKind(instance, objectData)
-        override fun toFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.toFilamentPoint(point)
+          RenderSceneStyle.applyFloorSurfaceKind(instance, objectData)
+        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
       }
     )
   }
@@ -934,17 +934,26 @@ internal class RenderSceneFilamentHostView(
         override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
         override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
         override fun applySectionBoxState(instance: MaterialInstance) = this@RenderSceneFilamentHostView.applySectionBoxState(instance)
-        override fun applyDisplayStyle(instance: MaterialInstance) = this@RenderSceneFilamentHostView.applyDisplayStyle(instance)
+        override fun applyDisplayStyle(instance: MaterialInstance) =
+          RenderSceneStyle.applyDisplayStyle(instance, this@RenderSceneFilamentHostView.displayStyle)
         override fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          this@RenderSceneFilamentHostView.applyWallSurfaceKind(instance, objectData)
+          RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
         override fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          this@RenderSceneFilamentHostView.applyFloorSurfaceKind(instance, objectData)
+          RenderSceneStyle.applyFloorSurfaceKind(instance, objectData)
         override fun viewportEdgeColor(): FloatArray = this@RenderSceneFilamentHostView.viewportEdgeColor()
         override fun viewportGridColor(): FloatArray = this@RenderSceneFilamentHostView.viewportGridColor()
         override fun viewportGroundColor(): FloatArray = this@RenderSceneFilamentHostView.viewportGroundColor()
-        override fun displayBaseColor(objectData: SceneObject): FloatArray = this@RenderSceneFilamentHostView.displayBaseColor(objectData)
+        override fun displayBaseColor(objectData: SceneObject): FloatArray =
+          RenderSceneStyle.displayBaseColor(objectData, this@RenderSceneFilamentHostView.displayStyle, this@RenderSceneFilamentHostView.viewportTheme)
         override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
-        override fun objectGeometry(objectData: SceneObject): GeometryData? = this@RenderSceneFilamentHostView.objectGeometry(objectData)
+        override fun objectGeometry(objectData: SceneObject): GeometryData? =
+          RenderSceneGeometryUtils.objectGeometry(
+            objectData = objectData,
+            clipPlanes = this@RenderSceneFilamentHostView.clipPlanes,
+            onInvalidFacesSkipped = { count ->
+              Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
+            },
+          )
         override fun edgeGeometryFor(objectData: SceneObject, geometry: GeometryData?, wallJunctionElevations: List<Double>): GeometryData? =
           this@RenderSceneFilamentHostView.edgeGeometryFor(objectData, geometry, wallJunctionElevations)
         override fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
@@ -1023,8 +1032,8 @@ internal class RenderSceneFilamentHostView(
           this@RenderSceneFilamentHostView.applyIncrementalSceneUpdate(previousScene, newScene)
         override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
         override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.batchController.syncVisibility()
+        override fun refreshTintState() = this@RenderSceneFilamentHostView.batchController.refreshTintState()
         override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
         override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
         override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
@@ -1033,13 +1042,13 @@ internal class RenderSceneFilamentHostView(
         override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
         override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
         override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun destroyRenderables() = this@RenderSceneFilamentHostView.destroyRenderables()
+        override fun destroyRenderables() = this@RenderSceneFilamentHostView.batchController.destroyRenderables()
         override fun removeCallbacks(runnable: Runnable): Boolean = this@RenderSceneFilamentHostView.removeCallbacks(runnable)
         override fun clearSelectionState() = this@RenderSceneFilamentHostView.authoringPresenter.clearSelectionState()
         override fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
-          this@RenderSceneFilamentHostView.unionBounds(first, second)
+          RenderSceneGeometryUtils.unionBounds(first, second)
         override fun transformBounds(bounds: SceneBounds): SceneBounds =
-          this@RenderSceneFilamentHostView.transformBounds(bounds)
+          RenderSceneGeometryUtils.transformBounds(bounds)
       }
     )
   }
@@ -1608,97 +1617,6 @@ internal class RenderSceneFilamentHostView(
   private fun wallSurfaceVariant(objectData: SceneObject): String =
     RenderSceneStyle.wallSurfaceVariant(objectData)
 
-  private fun wallSurfaceKind(objectData: SceneObject): Float =
-    RenderSceneStyle.wallSurfaceKind(objectData)
-
-  private fun floorSurfaceKind(objectData: SceneObject): Float =
-    RenderSceneStyle.floorSurfaceKind(objectData)
-
-  private fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
-    RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
-  }
-
-  private fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
-    RenderSceneStyle.applyFloorSurfaceKind(instance, objectData)
-  }
-
-  private fun applyDisplayStyle(instance: MaterialInstance) {
-    RenderSceneStyle.applyDisplayStyle(instance, displayStyle)
-  }
-
-  private fun parseHexRgba(hex: String?): FloatArray? =
-    RenderSceneStyle.parseHexRgba(hex)
-
-  private fun displayBaseColor(objectData: SceneObject): FloatArray =
-    RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
-
-  private fun stairSurfaceVariant(objectData: SceneObject): String? =
-    RenderSceneStyle.stairSurfaceVariant(objectData)
-
-  private fun revitShadedColor(
-    kind: String,
-    wallVariant: String?,
-    floorKind: Float?,
-    stairVariant: String? = null,
-    isGlass: Boolean = false,
-  ): FloatArray = RenderSceneStyle.revitShadedColor(
-    kind,
-    wallVariant,
-    floorKind,
-    stairVariant,
-    isGlass,
-    viewportTheme,
-  )
-
-  private fun openingVisibleInPlan(kind: String): Boolean = batchController.openingVisibleInPlan(kind)
-
-  private fun levelVisible(levelId: Long?): Boolean = batchController.levelVisible(levelId)
-
-  private fun faceVisible(objectData: SceneObject): Boolean = batchController.faceVisible(objectData)
-
-  private fun edgeVisible(kind: String): Boolean = batchController.edgeVisible(kind)
-
-  private fun edgeVisible(key: EdgeBatchKey): Boolean = batchController.edgeVisible(key)
-
-  private fun baseColorForObject(objectData: SceneObject): FloatArray =
-    kindColor(normalizeKind(objectData.kind))
-
-  private fun isImportedMeshObject(objectData: SceneObject): Boolean =
-    RenderSceneStyle.isImportedMeshObject(objectData)
-
-  private fun importedMeshTriangleBudget(objectData: SceneObject): Int? =
-    RenderSceneStyle.importedMeshTriangleBudget(objectData)
-
-  private fun capGenericMeshEdges(
-    objectData: SceneObject,
-    edges: List<NativeVisualEdge>,
-  ): List<NativeVisualEdge> = RenderSceneHostEdgeBuilder.capGenericMeshEdges(
-    objectData = objectData,
-    edges = edges,
-    sceneObjectCount = currentScene?.objects?.size ?: 0,
-    importedMeshEdgeBudgetRemaining = importedMeshEdgeBudgetRemaining,
-    onBudgetConsumed = { importedMeshEdgeBudgetRemaining -= it },
-  )
-
-  private fun capNativeCacheEdges(edges: List<NativeVisualEdge>): List<NativeVisualEdge> =
-    RenderSceneHostEdgeBuilder.capNativeCacheEdges(
-      edges = edges,
-      nativeCacheEdgeBudgetRemaining = nativeCacheEdgeBudgetRemaining,
-      onBudgetConsumed = { nativeCacheEdgeBudgetRemaining -= it },
-    )
-
-  private fun keepIsometricColumnEdges(
-    points: List<ScenePoint>,
-    edges: List<NativeVisualEdge>,
-  ): List<NativeVisualEdge> =
-    RenderSceneHostEdgeBuilder.keepIsometricColumnEdges(points, edges, projectionMode)
-
-  private fun keepIsometricFloorEdges(
-    points: List<ScenePoint>,
-    edges: List<NativeVisualEdge>,
-  ): List<NativeVisualEdge> =
-    RenderSceneHostEdgeBuilder.keepIsometricFloorEdges(points, edges, projectionMode)
-
   private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
     RenderSceneHostEdgeBuilder.nativeCacheEdgeGeometry(
       chunk = chunk,
@@ -1727,115 +1645,26 @@ internal class RenderSceneFilamentHostView(
     visualObjectProvider = ::toVisualObject,
   )
 
-  private fun createEdgeBatches(
-    engine: Engine,
-    scene: Scene,
-    chunks: Map<EdgeBatchKey, List<GeometryData>>,
-  ) = batchController.createEdgeBatches(engine, scene, chunks)
-
-  private fun createGroundReceiver(
-    engine: Engine,
-    scene: Scene,
-    sceneState: SceneState,
-  ) = batchController.createGroundReceiver(engine, scene, sceneState)
-
-  private fun createGridBatch(
-    engine: Engine,
-    scene: Scene,
-    sceneState: SceneState,
-  ) = batchController.createGridBatch(engine, scene, sceneState)
-
-  private fun destroyGridBatch(engine: Engine?, scene: Scene?) =
-    batchController.destroyGridBatch(engine, scene)
-
-  private fun createStaticShadowBatch(
-    engine: Engine,
-    scene: Scene,
-    sceneState: SceneState,
-  ) = batchController.createStaticShadowBatch(engine, scene, sceneState)
-
-  private fun staticShadowVisible(): Boolean = batchController.staticShadowVisible()
-
-  private fun combineGeometry(geometries: List<GeometryData>): GeometryData? =
-    RenderSceneGeometryUtils.combineGeometry(geometries)
-
-  private fun combineEdgeGeometry(
-    geometries: List<GeometryData>,
-    emittedSegments: MutableSet<EdgeSegmentKey>,
-  ): GeometryData? = RenderSceneGeometryUtils.combineEdgeGeometry(geometries, emittedSegments)
-
-  private fun vertexDataWithTangents(geometry: GeometryData): ByteBuffer =
-    RenderSceneGeometryUtils.vertexDataWithTangents(geometry)
-
   private fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
     RenderSceneGeometryUtils.unionBounds(first, second)
 
-  private fun kindVisible(kind: String): Boolean = batchController.kindVisible(kind)
-
-  private fun isFamilyPlanObject(objectData: SceneObject): Boolean = batchController.isFamilyPlanObject(objectData)
-
-  private fun isFamilyPlanObject(elementId: Long?): Boolean = batchController.isFamilyPlanObject(elementId)
-
-  private fun createRenderable(
-    engine: Engine,
-    sharedMaterial: Material,
-    objectData: SceneObject,
-    geometry: GeometryData,
-  ): FilamentRenderableEntry? = batchController.createRenderable(engine, sharedMaterial, objectData, geometry)
-
-  private fun objectGeometry(objectData: SceneObject): GeometryData? =
-    RenderSceneGeometryUtils.objectGeometry(
-      objectData = objectData,
-      clipPlanes = clipPlanes,
-      onInvalidFacesSkipped = { count ->
-        Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
-      },
-    )
-
-  /**
-   * Validate imported triangle data before it reaches an Android GPU index
-   * buffer. A single out-of-range index is undefined behaviour on GLES and
-   * can present as intermittent red/black tiles while the camera exposes a
-   * different part of a large IFC mesh. Invalid or zero-area faces are safe
-   * to skip; supported IFC geometry remains exact and unsupported elements
-   * still use the bounds box fallback.
-   */
-  private fun meshGeometryFor(
-    objectData: SceneObject,
-    triangleBudget: Int? = null,
-  ): Pair<List<ScenePoint>, List<IntArray>>? =
-    RenderSceneGeometryUtils.meshGeometryFor(
-      objectData,
-      triangleBudget,
-      onInvalidFacesSkipped = { count ->
-        Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
-      },
-    )
-
   private fun syncVisibility() = batchController.syncVisibility()
-
-  private fun refreshSelectionTintState() = batchController.refreshSelectionTintState()
 
   private fun refreshTintState() = batchController.refreshTintState()
 
-  private fun destroyRenderables() = batchController.destroyRenderables()
+  private fun refreshSelectionTintState() = batchController.refreshSelectionTintState()
 
-  private fun destroyRenderable(elementId: Long) = batchController.destroyRenderable(elementId)
-
-  private fun destroyFaceBatches(engine: Engine, scene: Scene?) =
-    batchController.destroyFaceBatches(engine, scene)
-
-  private fun destroyInstanceFaceGroups(engine: Engine, scene: Scene?) =
-    batchController.destroyInstanceFaceGroups(engine, scene)
-
-  private fun destroyEdgeBatches(engine: Engine, scene: Scene?) =
-    batchController.destroyEdgeBatches(engine, scene)
-
-  private fun destroyStaticShadowBatch(engine: Engine, scene: Scene?) =
-    batchController.destroyStaticShadowBatch(engine, scene)
+  private fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
+    batchController.createGroundReceiver(engine, scene, sceneState)
 
   private fun destroyGroundReceiver(engine: Engine, scene: Scene?) =
     batchController.destroyGroundReceiver(engine, scene)
+
+  private fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
+    batchController.createGridBatch(engine, scene, sceneState)
+
+  private fun destroyGridBatch(engine: Engine?, scene: Scene?) =
+    batchController.destroyGridBatch(engine, scene)
 
   private fun updateMetrics() {
     val entries = renderables.values.toList()
@@ -2043,48 +1872,30 @@ internal class RenderSceneFilamentHostView(
   private fun minimumPlanarOrbitDistance(): Double = cameraController.minimumPlanarOrbitDistance()
 
 
-  private fun boxCorners(bounds: SceneBounds): List<ScenePoint> =
-    RenderSceneGeometryUtils.boxCorners(bounds)
-
   private fun transformBounds(bounds: SceneBounds): SceneBounds =
     RenderSceneGeometryUtils.transformBounds(bounds)
 
-  private fun filamentBox(bounds: SceneBounds): Box =
-    RenderSceneGeometryUtils.filamentBox(bounds)
-
-  private fun toFilamentPoint(point: ScenePoint): ScenePoint =
-    RenderSceneGeometryUtils.toFilamentPoint(point)
-
-  private fun wallAxisEndpoints(objectData: SceneObject): WallAxis? =
-    RenderSceneGeometryUtils.wallAxisEndpoints(objectData)
-
-  private fun wallAxisEndpoints(metadata: Map<String, String>): WallAxis? =
-    RenderSceneGeometryUtils.wallAxisEndpoints(metadata)
-
-  private fun fromFilamentPoint(point: ScenePoint): ScenePoint =
-    RenderSceneGeometryUtils.fromFilamentPoint(point)
-
-  private fun boundsForPoints(points: List<ScenePoint>): SceneBounds =
-    RenderSceneGeometryUtils.boundsForPoints(points)
-
-  private fun kindColor(kind: String): FloatArray =
-    RenderSceneStyle.kindColor(kind)
-
   private fun toVisualObject(objectData: SceneObject): NativeVisualObject {
     val isSection = projectionMode == "section"
-    val isFamilyPlanSymbol = isFamilyPlanObject(objectData)
-    val isImported = isImportedMeshObject(objectData)
+    val isFamilyPlanSymbol = batchController.isFamilyPlanObject(objectData)
+    val isImported = RenderSceneStyle.isImportedMeshObject(objectData)
     val largeIfcProxy = normalizeKind(objectData.kind) == "proxy" &&
       !isImported &&
       (currentScene?.objects?.size ?: 0) >= 256
-    val overlayBudget = importedMeshTriangleBudget(objectData)
+    val overlayBudget = RenderSceneStyle.importedMeshTriangleBudget(objectData)
     val meshGeometry = if (largeIfcProxy || isFamilyPlanSymbol) {
       null
     } else {
-      meshGeometryFor(objectData, overlayBudget)
+      RenderSceneGeometryUtils.meshGeometryFor(
+        objectData,
+        overlayBudget,
+        onInvalidFacesSkipped = { count ->
+          Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
+        },
+      )
     }
     val wallAxis = if (normalizeKind(objectData.kind) == "wall" && !isSection) {
-      wallAxisEndpoints(objectData.metadata)
+      RenderSceneGeometryUtils.wallAxisEndpoints(objectData.metadata)
     } else {
       null
     }
@@ -2100,11 +1911,5 @@ internal class RenderSceneFilamentHostView(
       wallAxis = wallAxis,
     )
   }
-
-  private fun triangleNormal(a: ScenePoint, b: ScenePoint, c: ScenePoint): DoubleArray =
-    RenderSceneGeometryUtils.triangleNormal(a, b, c)
-
-  private fun normalDot(first: DoubleArray, second: DoubleArray): Double =
-    RenderSceneGeometryUtils.normalDot(first, second)
 
 }
