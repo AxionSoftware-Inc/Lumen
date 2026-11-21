@@ -2902,92 +2902,56 @@ internal class RenderSceneFilamentHostView(
     val chunk = cache.chunks.getOrNull(index) ?: return false
     val representative = nativeCacheRepresentative(chunk, sceneState.objects)
       ?: buildFallbackRepresentative(chunk, index)
-    // Keep the cache's native memory ownership, but upload the small axis-remap
-    // staging buffer in Filament coordinates.  Relying on a per-entity matrix
-    // for this conversion made the Adreno/OpenGL driver validate the face AABB
-    // in source coordinates; the result was a completely invisible solid pass
-    // while the Canvas bounds overlay still showed its edges.  The conversion
-    // happens once per streamed chunk (not per frame), so orbiting remains
-    // native/GPU-only and the source `.bimcache` stays untouched.
-    val filamentPositions = nativeCacheFilamentPositions(chunk)
-    val vertexCount = filamentPositions.capacity() / 12
-    val indexCount = chunk.indices.capacity()
-    if (vertexCount <= 0 || indexCount < 3) return false
-    if (index < 8) {
-      Log.i(
-        TAG,
-        "Cache face chunk=$index kind=${chunk.kind} mask=${chunk.kindMask} " +
-          "vertices=$vertexCount indices=$indexCount bounds=${chunk.sourceBounds} " +
-          "representative=${representative.kind}",
-      )
+    val chunkMaterial = chunk.materialCategory.trim().lowercase()
+    val isWindow = normalizeKind(chunk.kind) == "window"
+    val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
+      chunkMaterial.contains("curtain") || (normalizeKind(chunk.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
+    val sharedMaterial = if (isGlass) {
+      if (displayStyle == "solid") {
+        solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallbackMaterial
+      } else {
+        windowGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
+      }
+    } else if (isWindow) {
+      if (displayStyle == "solid") {
+        solidWindowMaterial ?: fallbackMaterial
+      } else {
+        windowMaterial ?: fallbackMaterial
+      }
+    } else {
+      materialForObject(representative, fallbackMaterial)
     }
-    return try {
-      // Cache coordinates stay in the engine's X/Y-plan/Z-up convention.
-      // One entity transform maps that buffer to Filament X/Z/-Y without
-      // ever copying its vertices through Kotlin or Dart.
-      val vertexData = nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
-      val vertexBuffer = VertexBuffer.Builder()
-        .bufferCount(1)
-        .vertexCount(vertexCount)
-        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
-        .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
-        .build(engine)
-        .also { buffer ->
-          buffer.setBufferAt(engine, 0, vertexData)
-        }
-      val indexBuffer = IndexBuffer.Builder()
-        .indexCount(indexCount)
-        .bufferType(IndexBuffer.Builder.IndexType.UINT)
-        .build(engine)
-        .also { buffer ->
-          val directIndices = ByteBuffer.allocateDirect(indexCount * 4)
-            .order(ByteOrder.nativeOrder())
-            .asIntBuffer()
-            .apply {
-              put(chunk.indices.duplicate().apply { rewind() })
-              flip()
-            }
-          buffer.setBuffer(engine, directIndices)
-        }
-      // Cache chunks are already partitioned by element kind, but the same
-      // semantic material contract must apply to cached and live faces. In
-      // particular, Solid floors/walls must stay opaque while glass walls
-      // alone use the transparent pipeline.
-      val chunkMaterial = chunk.materialCategory.trim().lowercase()
-      val isWindow = normalizeKind(chunk.kind) == "window"
-      val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
-        chunkMaterial.contains("curtain") || (normalizeKind(chunk.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
-      val sharedMaterial = if (isGlass) {
-        if (displayStyle == "solid") {
-          solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallbackMaterial
-        } else {
-          windowGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
-        }
-      } else if (isWindow) {
-        if (displayStyle == "solid") {
-          solidWindowMaterial ?: fallbackMaterial
-        } else {
-          windowMaterial ?: fallbackMaterial
-        }
+    val baseColor = if (isGlass) {
+      if (displayStyle == "solid") {
+        floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
       } else {
-        materialForObject(representative, fallbackMaterial)
+        floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
       }
-      val baseColor = if (isGlass) {
-        if (displayStyle == "solid") {
-          floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
-        } else {
-          floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
-        }
-      } else if (isWindow) {
-        if (displayStyle == "solid") {
-          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
-        } else {
-          floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
-        }
+    } else if (isWindow) {
+      if (displayStyle == "solid") {
+        floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
       } else {
-        displayBaseColor(representative)
+        floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
       }
-      val materialInstance = sharedMaterial.createInstance().also { instance ->
+    } else {
+      displayBaseColor(representative)
+    }
+    val entry = RenderSceneBatchBuilder.createNativeBimCacheChunk(
+      engine = engine,
+      scene = scene,
+      chunk = chunk,
+      index = index,
+      representative = representative,
+      displayStyle = displayStyle,
+      shadowsEnabled = shadowsEnabled,
+      visible = nativeCacheChunkVisible(chunk),
+      sharedMaterial = sharedMaterial,
+      baseColor = baseColor,
+      isGlass = isGlass,
+      isShadowCaster = isShadowCasterKind(chunk.kind),
+      isShadowReceiver = isShadowReceiverKind(chunk.kind),
+      transformedBounds = transformBounds(chunk.sourceBounds),
+      setupMaterialInstance = { instance ->
         applySectionBoxState(instance)
         applyDisplayStyle(instance)
         if (isGlass) {
@@ -2996,57 +2960,10 @@ internal class RenderSceneFilamentHostView(
           applyWallSurfaceKind(instance, representative)
         }
         applyFloorSurfaceKind(instance, representative)
-        instance.setParameter(
-          "baseColor",
-          Colors.RgbaType.LINEAR,
-          baseColor[0], baseColor[1], baseColor[2], baseColor[3],
-        )
-      }
-      val entity = EntityManager.get().create()
-      RenderableManager.Builder(1)
-        .boundingBox(filamentBox(transformBounds(chunk.sourceBounds)))
-        // Cache vertex positions and bounding boxes are converted directly to
-        // Filament coordinates, allowing hardware-accelerated SIMD view frustum
-        // culling on mobile GPUs without popping or driver artifacts.
-        .culling(true)
-        .priority(if (isGlass) 2 else 0)
-        .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(chunk.kind))
-        .receiveShadows(shadowsEnabled && isShadowReceiverKind(chunk.kind))
-        .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
-        .material(0, materialInstance)
-        .build(engine, entity)
-      val visible = nativeCacheChunkVisible(chunk)
-      if (visible) scene.addEntity(entity)
-      faceBatches.add(
-        FaceBatchEntry(
-          key = FaceBatchKey(
-            kind = normalizeKind(chunk.kind),
-            materialVariant = chunk.materialCategory,
-            levelId = chunk.levelId,
-            tileX = 0,
-            tileZ = 0,
-          ),
-          representative = representative,
-          entity = entity,
-          vertexBuffer = vertexBuffer,
-          indexBuffer = indexBuffer,
-          material = sharedMaterial,
-          materialInstance = materialInstance,
-          baseColor = baseColor,
-          bounds = transformBounds(chunk.sourceBounds),
-          objectCount = 1,
-          vertexCount = vertexCount,
-          indexCount = indexCount,
-          nativeKindMask = chunk.kindMask,
-          nativeChunkIndex = index,
-          attached = visible,
-        ),
-      )
-      true
-    } catch (error: Throwable) {
-      Log.e(TAG, "Failed to create native BIM cache chunk $index", error)
-      false
-    }
+      },
+    ) ?: return false
+    faceBatches.add(entry)
+    return true
   }
 
   private fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =

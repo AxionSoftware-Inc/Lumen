@@ -1,6 +1,7 @@
 package com.example.viewer_flutter
 
 import android.opengl.Matrix
+import android.util.Log
 import com.google.android.filament.Colors
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -10,6 +11,8 @@ import com.google.android.filament.MaterialInstance
 import com.google.android.filament.RenderableManager
 import com.google.android.filament.Scene
 import com.google.android.filament.VertexBuffer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.ArrayList
 
 /**
@@ -286,5 +289,100 @@ internal object RenderSceneBatchBuilder {
         attached = visible,
       )
     )
+  }
+
+  fun createNativeBimCacheChunk(
+    engine: Engine,
+    scene: Scene,
+    chunk: NativeBimCacheChunk,
+    index: Int,
+    representative: SceneObject,
+    displayStyle: String,
+    shadowsEnabled: Boolean,
+    visible: Boolean,
+    sharedMaterial: Material,
+    baseColor: FloatArray,
+    isGlass: Boolean,
+    isShadowCaster: Boolean,
+    isShadowReceiver: Boolean,
+    transformedBounds: SceneBounds,
+    setupMaterialInstance: (MaterialInstance) -> Unit,
+  ): FaceBatchEntry? {
+    val filamentPositions = RenderSceneGeometryUtils.nativeCacheFilamentPositions(chunk)
+    val vertexCount = filamentPositions.capacity() / 12
+    val indexCount = chunk.indices.capacity()
+    if (vertexCount <= 0 || indexCount < 3) return null
+
+    return try {
+      val vertexData = RenderSceneGeometryUtils.nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
+      val vertexBuffer = VertexBuffer.Builder()
+        .bufferCount(1)
+        .vertexCount(vertexCount)
+        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
+        .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
+        .build(engine)
+        .also { buffer ->
+          buffer.setBufferAt(engine, 0, vertexData)
+        }
+      val indexBuffer = IndexBuffer.Builder()
+        .indexCount(indexCount)
+        .bufferType(IndexBuffer.Builder.IndexType.UINT)
+        .build(engine)
+        .also { buffer ->
+          val directIndices = ByteBuffer.allocateDirect(indexCount * 4)
+            .order(ByteOrder.nativeOrder())
+            .asIntBuffer()
+            .apply {
+              put(chunk.indices.duplicate().apply { rewind() })
+              flip()
+            }
+          buffer.setBuffer(engine, directIndices)
+        }
+      val materialInstance = sharedMaterial.createInstance().also { instance ->
+        setupMaterialInstance(instance)
+        instance.setParameter(
+          "baseColor",
+          Colors.RgbaType.LINEAR,
+          baseColor[0], baseColor[1], baseColor[2], baseColor[3],
+        )
+      }
+      val entity = EntityManager.get().create()
+      RenderableManager.Builder(1)
+        .boundingBox(RenderSceneGeometryUtils.filamentBox(transformedBounds))
+        .culling(true)
+        .priority(if (isGlass) 2 else 0)
+        .castShadows(shadowsEnabled && !isGlass && isShadowCaster)
+        .receiveShadows(shadowsEnabled && isShadowReceiver)
+        .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
+        .material(0, materialInstance)
+        .build(engine, entity)
+      if (visible) scene.addEntity(entity)
+      FaceBatchEntry(
+        key = FaceBatchKey(
+          kind = normalizeKind(chunk.kind),
+          materialVariant = chunk.materialCategory,
+          levelId = chunk.levelId,
+          tileX = 0,
+          tileZ = 0,
+        ),
+        representative = representative,
+        entity = entity,
+        vertexBuffer = vertexBuffer,
+        indexBuffer = indexBuffer,
+        material = sharedMaterial,
+        materialInstance = materialInstance,
+        baseColor = baseColor,
+        bounds = transformedBounds,
+        objectCount = 1,
+        vertexCount = vertexCount,
+        indexCount = indexCount,
+        nativeKindMask = chunk.kindMask,
+        nativeChunkIndex = index,
+        attached = visible,
+      )
+    } catch (error: Throwable) {
+      Log.e("RenderSceneBatchBuilder", "Failed to create native BIM cache chunk $index", error)
+      null
+    }
   }
 }
