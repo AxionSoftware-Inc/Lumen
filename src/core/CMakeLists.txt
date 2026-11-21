@@ -15,6 +15,7 @@ add_library(tbe_core
     src/Document.cpp
     src/DocumentExport.cpp
     src/DocumentRoof.cpp
+    src/DocumentCopy.cpp
     src/DocumentStair.cpp
     src/DocumentWall.cpp
     src/Element.cpp
