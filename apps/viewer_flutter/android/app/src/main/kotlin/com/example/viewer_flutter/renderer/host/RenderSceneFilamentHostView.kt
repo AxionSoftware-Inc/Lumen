@@ -69,11 +69,6 @@ private const val TAG = "RenderSceneFilament"
 // A cache tile can still contain a substantial piece of facade geometry.  Do
 // not turn a cache hit into one giant UI-thread GPU upload: show a useful
 // first image, then submit the remaining immutable tiles in small pulses.
-private const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 128
-private const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 64
-private const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
-private const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
-internal const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 120_000
 // Edge geometry is regenerated only after a meaningful camera-scale change;
 // rebuilding on every pinch sample would trade shimmer for upload churn.
 private const val EDGE_WIDTH_REBUILD_RATIO = 1.35
@@ -267,18 +262,66 @@ internal class RenderSceneFilamentHostView(
   private var compatibilityScene: SceneState? = initialScene
   private var nativeBimCache: NativeBimCacheBridge.NativeBimCache? = null
   private var nativeCacheLoadRevision = 0L
-  private var nativeCacheUploadRevision = 0L
-  private var nativeCacheUploadPosted = false
-  private var nativeCacheReprioritizePosted = false
-  private val nativeCachePendingChunks = ArrayDeque<Int>()
-  private val nativeCacheResidentChunks = linkedSetOf<Int>()
+  private val nativeCacheStreamer by lazy {
+    RenderSceneNativeCacheStreamer(
+      object : RenderSceneNativeCacheStreamer.Host {
+        override val nativeBimCache get() = this@RenderSceneFilamentHostView.nativeBimCache
+        override val currentScene get() = this@RenderSceneFilamentHostView.currentScene
+        override val engine get() = this@RenderSceneFilamentHostView.engine
+        override val scene get() = this@RenderSceneFilamentHostView.scene
+        override val fallbackMaterial get() = this@RenderSceneFilamentHostView.material
+        override val projectionMode get() = this@RenderSceneFilamentHostView.projectionMode
+        override val shadowsEnabled get() = this@RenderSceneFilamentHostView.shadowsEnabled
+        override val visibleKinds get() = this@RenderSceneFilamentHostView.visibleKinds
+        override val orbitCenter get() = this@RenderSceneFilamentHostView.orbitCenter
+        override val orbitDistance get() = this@RenderSceneFilamentHostView.orbitDistance
+        override val topDownZoom get() = this@RenderSceneFilamentHostView.topDownZoom
+        override val orbitPitchRadians get() = this@RenderSceneFilamentHostView.orbitPitchRadians
+        override val orbitYawRadians get() = this@RenderSceneFilamentHostView.orbitYawRadians
+        override val faceBatches get() = this@RenderSceneFilamentHostView.faceBatches
+        override val edgeBatches get() = this@RenderSceneFilamentHostView.edgeBatches
+        override val isInteracting get() = touching || multiTouching || orbitInertiaActive
+        override val isDisposed get() = disposed
+
+        override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean =
+          this@RenderSceneFilamentHostView.postDelayed(runnable, delayMs)
+        override fun levelVisible(levelId: Long?): Boolean =
+          this@RenderSceneFilamentHostView.levelVisible(levelId)
+        override fun openingVisibleInPlan(kind: String): Boolean =
+          this@RenderSceneFilamentHostView.openingVisibleInPlan(kind)
+        override fun createNativeBimCacheChunk(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, fallbackMaterial: Material, index: Int): Boolean =
+          this@RenderSceneFilamentHostView.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
+        override fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
+          this@RenderSceneFilamentHostView.nativeCacheEdgeGeometry(chunk)
+        override fun createEdgeBatches(engine: Engine, scene: Scene, edgeChunks: Map<EdgeBatchKey, List<GeometryData>>) =
+          this@RenderSceneFilamentHostView.createEdgeBatches(engine, scene, edgeChunks)
+        override fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
+          this@RenderSceneFilamentHostView.createGridBatch(engine, scene, sceneState)
+        override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
+          this@RenderSceneFilamentHostView.createGroundReceiver(engine, scene, sceneState)
+        override fun onNativeCacheUploadFinished(residentCount: Int, totalCount: Int) {
+          statusMessage = "Resident $residentCount/$totalCount native BIM chunks (camera-bounded working set)."
+          Log.i(TAG, statusMessage)
+          updateStatus()
+        }
+        override fun onNativeCacheFirstSceneVisible() {
+          rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let(::markBenchmarkFirstSceneVisible)
+        }
+        override fun onNativeCacheFullSceneReady() {
+          rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let(::markBenchmarkFullSceneReady)
+        }
+        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
+        override fun requestRender(durationMs: Long) = this@RenderSceneFilamentHostView.requestRender(durationMs)
+        override fun markRenderDirty() { renderDirty = true }
+      }
+    )
+  }
+  private val nativeCacheResidentChunks: LinkedHashSet<Int> get() = nativeCacheStreamer.nativeCacheResidentChunks
+  private val nativeCachePendingChunks: ArrayDeque<Int> get() = nativeCacheStreamer.nativeCachePendingChunks
+  private val nativeCacheTargetResidentBytes: Long get() = nativeCacheStreamer.nativeCacheTargetResidentBytes
+  private val nativeCacheEvictionCount: Long get() = nativeCacheStreamer.nativeCacheEvictionCount
   private var nativeCacheFullBounds: SceneBounds? = null
-  // NATIVE_STREAMING_WORKING_SET_V2: residency is camera/budget bounded.
-  // Knowing every cache chunk must never imply keeping every GPU resource alive.
-  private val nativeSpatialStreamingPolicy = NativeSpatialStreamingPolicy()
-  private var nativeCacheTargetResidentBytes = 0L
-  private var nativeCacheEvictionCount = 0L
-  private var lastNativeMetricsUpdateMs = 0L
   private var currentSceneFingerprint: Long? = null
   private var selectedElementId: Long? = null
   private var selectedElementIds = emptySet<Long>()
@@ -379,7 +422,12 @@ internal class RenderSceneFilamentHostView(
   private val edgeGeometryCache = linkedMapOf<Long, CachedEdgeGeometry>()
   private val visualObjectCache = linkedMapOf<Long, CachedVisualObject>()
   private var importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
-  private var nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
+  private var nativeCacheEdgeBudgetRemaining: Int
+    get() = nativeCacheStreamer.nativeCacheEdgeBudgetRemaining
+    set(value) {
+      val delta = nativeCacheStreamer.nativeCacheEdgeBudgetRemaining - value
+      if (delta > 0) nativeCacheStreamer.consumeEdgeBudget(delta)
+    }
   private val attachedEntities = linkedSetOf<Int>()
   private var statusMessage = DEFAULT_RENDERER_STATUS
   private var disposed = false
@@ -1098,27 +1146,9 @@ internal class RenderSceneFilamentHostView(
         instanceFaceGroups.isNotEmpty() || edgeBatches.isNotEmpty())
 
   private fun closeNativeBimCache() {
-    nativeCacheUploadRevision += 1L
-    nativeCacheUploadPosted = false
-    nativeCacheReprioritizePosted = false
-    nativeCachePendingChunks.clear()
-
-    val cache = nativeBimCache
-    val currentEngine = engine
-    if (cache != null && currentEngine != null) {
-      // Destroy Filament resources before dropping direct native views. This
-      // order prevents a buffer from being invalidated while the driver still
-      // references it and also prevents double-destroy during global cleanup.
-      nativeCacheResidentChunks.toList().forEach { index ->
-        destroyNativeBimCacheChunk(currentEngine, scene, cache, index)
-      }
-    } else {
-      cache?.chunks?.forEach(NativeBimCacheChunk::releaseGeometryView)
-      nativeCacheResidentChunks.clear()
-    }
-    nativeCacheTargetResidentBytes = 0L
+    nativeCacheStreamer.closeNativeBimCache()
     nativeCacheFullBounds = null
-    cache?.close()
+    nativeBimCache?.close()
     nativeBimCache = null
   }
 
@@ -2591,302 +2621,20 @@ internal class RenderSceneFilamentHostView(
     scene: Scene,
     cache: NativeBimCacheBridge.NativeBimCache,
     fallbackMaterial: Material,
-  ) {
-    // Cache chunks are ordered by distance to the fitted camera target.  The
-    // first few render immediately; the rest are posted in tiny GPU upload
-    // slices so panning and gesture dispatch remain responsive on tablets.
-    nativeCacheUploadRevision += 1L
-    nativeCacheUploadPosted = false
-    nativeCachePendingChunks.clear()
-    nativeCacheResidentChunks.clear()
-    resetNativeCacheEdgeBudget(cache)
-    val revision = nativeCacheUploadRevision
-    val initialDecision = nativeSpatialStreamingPolicy.decide(
-      camera = nativeCacheStreamingCamera(),
-      chunks = nativeCacheStreamingChunks(cache),
-      currentResident = nativeCacheResidentChunks,
-    )
-    nativeCacheTargetResidentBytes = initialDecision.targetResidentBytes
-    initialDecision.loadOrder.forEach(nativeCachePendingChunks::addLast)
-    uploadNativeBimCacheChunks(
-      engine = engine,
-      scene = scene,
-      cache = cache,
-      fallbackMaterial = fallbackMaterial,
-      revision = revision,
-      maxChunks = NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS,
-    )
-    // Native cache rebuilds destroy auxiliary renderables as well. Recreate
-    // the navigation grid here so a section-box toggle cannot leave the
-    // viewport in a different visual state from a normal 3D load.
-    if (projectionMode == "isometric") {
-      currentScene?.let { createGridBatch(engine, scene, it) }
-      if (shadowsEnabled) {
-        currentScene?.let { createGroundReceiver(engine, scene, it) }
-      }
-    }
-    updateMetrics()
-    renderDirty = true
-  }
+  ) = nativeCacheStreamer.rebuildNativeBimCacheScene(engine, scene, cache, fallbackMaterial)
 
-  private fun nativeCacheChunkDistanceSquared(
-    cache: NativeBimCacheBridge.NativeBimCache,
-    index: Int,
-  ): Double = RenderSceneStreamingMath.nativeCacheChunkDistanceSquared(
-    transformBounds(cache.chunks[index].sourceBounds),
-    orbitCenter,
-  )
+  private fun scheduleNativeBimCacheReprioritization() =
+    nativeCacheStreamer.scheduleNativeBimCacheReprioritization()
 
-  private fun nativeCacheRepresentative(
-    chunk: NativeBimCacheChunk,
-    objects: List<SceneObject>,
-  ): SceneObject? = RenderSceneStreamingMath.nativeCacheRepresentative(chunk, objects)
+  private fun refreshNativeCacheVisibility() =
+    nativeCacheStreamer.refreshNativeCacheVisibility()
 
-  private fun uploadNativeBimCacheChunks(
-    engine: Engine,
-    scene: Scene,
-    cache: NativeBimCacheBridge.NativeBimCache,
-    fallbackMaterial: Material,
-    revision: Long,
-    maxChunks: Int,
-  ) {
-    if (disposed || revision != nativeCacheUploadRevision || cache !== nativeBimCache) return
-    val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
-    repeat(maxChunks) {
-      val index = nativeCachePendingChunks.pollFirst() ?: return@repeat
-      if (createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)) {
-        nativeCacheResidentChunks.add(index)
-        val chunk = cache.chunks.getOrNull(index)
-        // Keep the architectural contour batch beside each streamed face
-        // chunk so Solid/Shaded is correct even before the stream completes.
-        if (chunk != null) {
-          nativeCacheEdgeGeometry(chunk)?.let { geometry ->
-            val key = EdgeBatchKey(
-              kind = normalizeKind(chunk.kind),
-              levelId = chunk.levelId,
-              tileX = kotlin.math.floor((geometry.bounds.min.x + geometry.bounds.max.x) * 0.5 / 24.0).toInt(),
-              tileZ = kotlin.math.floor((geometry.bounds.min.z + geometry.bounds.max.z) * 0.5 / 24.0).toInt(),
-              nativeKindMask = chunk.kindMask,
-            nativeChunkIndex = index,
-            )
-            edgeChunks.getOrPut(key) { mutableListOf() }.add(geometry)
-          }
-        }
-      }
-    }
-    createEdgeBatches(engine, scene, edgeChunks)
-    rendererBenchmark?.takeIf {
-      it.mode == "NEW_BIMCACHE" && nativeCacheResidentChunks.isNotEmpty()
-    }?.let(::markBenchmarkFirstSceneVisible)
-    val finished = nativeCachePendingChunks.isEmpty()
-    val nowMs = SystemClock.uptimeMillis()
-    if (finished || nowMs - lastNativeMetricsUpdateMs >= 500L) {
-      lastNativeMetricsUpdateMs = nowMs
-      updateMetrics()
-      syncVisibility()
-    }
-    renderDirty = true
-    requestRender(250L)
-
-    if (finished) {
-      statusMessage = "Resident ${nativeCacheResidentChunks.size}/${cache.chunks.size} native BIM chunks (camera-bounded working set)."
-      Log.i(TAG, statusMessage)
-      rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let(::markBenchmarkFullSceneReady)
-      updateStatus()
-      return
-    }
-    scheduleNativeBimCacheUpload(engine, scene, cache, fallbackMaterial, revision)
-  }
-
-  private fun scheduleNativeBimCacheUpload(
-    engine: Engine,
-    scene: Scene,
-    cache: NativeBimCacheBridge.NativeBimCache,
-    fallbackMaterial: Material,
-    revision: Long,
-  ) {
-    if (nativeCacheUploadPosted) return
-    nativeCacheUploadPosted = true
-    postDelayed({
-      nativeCacheUploadPosted = false
-      if (disposed || revision != nativeCacheUploadRevision || cache !== nativeBimCache) return@postDelayed
-      // Yield to user gesture/orbit interactions so touch orbit stays at 60 FPS
-      if (touching || multiTouching || orbitInertiaActive) {
-        scheduleNativeBimCacheUpload(engine, scene, cache, fallbackMaterial, revision)
-        return@postDelayed
-      }
-      val pendingCount = nativeCachePendingChunks.size
-      val steadyChunks = when {
-        pendingCount > 2000 -> 128
-        pendingCount > 500 -> 96
-        else -> NATIVE_CACHE_STEADY_UPLOAD_CHUNKS
-      }
-      uploadNativeBimCacheChunks(
-        engine = engine,
-        scene = scene,
-        cache = cache,
-        fallbackMaterial = fallbackMaterial,
-        revision = revision,
-        maxChunks = steadyChunks,
-      )
-    }, NATIVE_CACHE_UPLOAD_DELAY_MS)
-  }
-
-  private fun scheduleNativeBimCacheReprioritization() {
-    val cache = nativeBimCache ?: return
-    if (nativeCacheReprioritizePosted) return
-    val revision = nativeCacheUploadRevision
-    nativeCacheReprioritizePosted = true
-    postDelayed({
-      nativeCacheReprioritizePosted = false
-      if (disposed || revision != nativeCacheUploadRevision || cache !== nativeBimCache) return@postDelayed
-      // Chunk eviction/upload is much heavier than a camera transform. Keep
-      // it out of the active gesture path and run it once the camera settles.
-      if (touching || multiTouching || orbitInertiaActive) {
-        scheduleNativeBimCacheReprioritization()
-        return@postDelayed
-      }
-
-      val decision = nativeSpatialStreamingPolicy.decide(
-        camera = nativeCacheStreamingCamera(),
-        chunks = nativeCacheStreamingChunks(cache),
-        currentResident = nativeCacheResidentChunks,
-      )
-      nativeCacheTargetResidentBytes = decision.targetResidentBytes
-
-      // Evict first so a camera jump cannot transiently hold both the old and
-      // new working sets and spike tablet GPU/native memory.
-      val currentEngine = engine ?: return@postDelayed
-      val currentScene = scene
-      decision.evict.forEach { index ->
-        destroyNativeBimCacheChunk(currentEngine, currentScene, cache, index)
-      }
-
-      nativeCachePendingChunks.clear()
-      decision.loadOrder.forEach(nativeCachePendingChunks::addLast)
-      if (nativeCachePendingChunks.isNotEmpty()) {
-        val currentSceneRequired = currentScene ?: return@postDelayed
-        val fallbackMaterial = material ?: return@postDelayed
-        resetNativeCacheEdgeBudget(cache)
-        uploadNativeBimCacheChunks(
-          engine = currentEngine,
-          scene = currentSceneRequired,
-          cache = cache,
-          fallbackMaterial = fallbackMaterial,
-          revision = revision,
-          maxChunks = NATIVE_CACHE_STEADY_UPLOAD_CHUNKS,
-        )
-      } else {
-        updateMetrics()
-        syncVisibility()
-        renderDirty = true
-        requestRender(250L)
-      }
-    }, NATIVE_CACHE_REPRIORITIZE_DELAY_MS)
-  }
-
-  /**
-   * Category visibility is also a native residency boundary. Hidden interior
-   * chunks must not consume GPU memory just because the cache manifest is
-   * already open; making a category visible queues only its camera-relevant
-   * chunks again through the same bounded streaming policy.
-   */
-  private fun refreshNativeCacheVisibility() {
-    val cache = nativeBimCache ?: return
-    val currentEngine = engine ?: return
-    val currentScene = scene ?: return
-    val fallbackMaterial = material ?: return
-    nativeCacheUploadRevision += 1L
-    nativeCacheUploadPosted = false
-    nativeCachePendingChunks.clear()
-
-    val decision = nativeSpatialStreamingPolicy.decide(
-      camera = nativeCacheStreamingCamera(),
-      chunks = nativeCacheStreamingChunks(cache),
-      currentResident = nativeCacheResidentChunks,
-    )
-    decision.evict.forEach { index ->
-      destroyNativeBimCacheChunk(currentEngine, currentScene, cache, index)
-    }
-    decision.loadOrder.forEach(nativeCachePendingChunks::addLast)
-    nativeCacheTargetResidentBytes = decision.targetResidentBytes
-    resetNativeCacheEdgeBudget(cache)
-    val revision = nativeCacheUploadRevision
-    if (nativeCachePendingChunks.isNotEmpty()) {
-      uploadNativeBimCacheChunks(
-        engine = currentEngine,
-        scene = currentScene,
-        cache = cache,
-        fallbackMaterial = fallbackMaterial,
-        revision = revision,
-        maxChunks = NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS,
-      )
-    } else {
-      updateMetrics()
-      renderDirty = true
-      requestRender(250L)
-    }
-  }
-
-  /**
-   * Returns the orbit camera in native cache coordinates (X/Y plan, Z up).
-   * Filament uses X/Y-up/-Z-plan, so both position and direction need the same
-   * axis conversion. Keeping this conversion here prevents policy drift from
-   * the native picking/cache transform contract.
-   */
-  private fun nativeCacheStreamingCamera(): NativeSpatialStreamingPolicy.Camera =
-    RenderSceneStreamingMath.nativeCacheStreamingCamera(
-      orbitCenter = orbitCenter,
-      projectionMode = projectionMode,
-      orbitDistance = orbitDistance,
-      topDownZoom = topDownZoom,
-      orbitPitchRadians = orbitPitchRadians,
-      orbitYawRadians = orbitYawRadians,
-    )
-
-  /**
-   * Frees one streamed chunk completely: scene attachment, Filament entity,
-   * buffers/material instances and finally Kotlin's direct-buffer view.
-   *
-   * Removing entries from the batch lists is essential. Global teardown later
-   * iterates those lists, so leaving an evicted entry there would double-free
-   * Filament resources.
-   */
   private fun destroyNativeBimCacheChunk(
     engine: Engine,
     scene: Scene?,
     cache: NativeBimCacheBridge.NativeBimCache,
     chunkIndex: Int,
-  ) {
-    val faceIterator = faceBatches.iterator()
-    while (faceIterator.hasNext()) {
-      val batch = faceIterator.next()
-      if (batch.nativeChunkIndex != chunkIndex) continue
-      if (batch.attached) scene?.removeEntity(batch.entity)
-      engine.destroyEntity(batch.entity)
-      engine.destroyMaterialInstance(batch.materialInstance)
-      engine.destroyVertexBuffer(batch.vertexBuffer)
-      engine.destroyIndexBuffer(batch.indexBuffer)
-      EntityManager.get().destroy(batch.entity)
-      faceIterator.remove()
-    }
-
-    val edgeIterator = edgeBatches.iterator()
-    while (edgeIterator.hasNext()) {
-      val batch = edgeIterator.next()
-      if (batch.key.nativeChunkIndex != chunkIndex) continue
-      if (batch.attached) scene?.removeEntity(batch.entity)
-      engine.destroyEntity(batch.entity)
-      engine.destroyMaterialInstance(batch.materialInstance)
-      engine.destroyVertexBuffer(batch.vertexBuffer)
-      engine.destroyIndexBuffer(batch.indexBuffer)
-      EntityManager.get().destroy(batch.entity)
-      edgeIterator.remove()
-    }
-
-    cache.chunks.getOrNull(chunkIndex)?.releaseGeometryView()
-    if (nativeCacheResidentChunks.remove(chunkIndex)) nativeCacheEvictionCount += 1L
-  }
+  ) = nativeCacheStreamer.destroyNativeBimCacheChunk(engine, scene, cache, chunkIndex)
 
   private fun buildFallbackRepresentative(chunk: NativeBimCacheChunk, index: Int): SceneObject =
     RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
@@ -2900,8 +2648,8 @@ internal class RenderSceneFilamentHostView(
   ): Boolean {
     val sceneState = currentScene ?: return false
     val chunk = cache.chunks.getOrNull(index) ?: return false
-    val representative = nativeCacheRepresentative(chunk, sceneState.objects)
-      ?: buildFallbackRepresentative(chunk, index)
+    val representative = RenderSceneStreamingMath.nativeCacheRepresentative(chunk, sceneState.objects)
+      ?: RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
     val chunkMaterial = chunk.materialCategory.trim().lowercase()
     val isWindow = normalizeKind(chunk.kind) == "window"
     val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
@@ -2967,51 +2715,20 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
-    nativeCacheKindMaskVisible(chunk.kindMask) &&
-      nativeCacheLevelVisible(chunk.levelId) &&
-      openingVisibleInPlan(normalizeKind(chunk.kind))
+    nativeCacheStreamer.nativeCacheChunkVisible(chunk)
 
   private fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
-    nativeCacheKindMaskVisible(mask) && nativeCacheLevelVisible(levelId ?: 0L)
+    nativeCacheStreamer.nativeCacheBatchVisible(mask, levelId)
 
   private fun nativeCacheLevelVisible(levelId: Long): Boolean =
-    levelVisible(if (levelId == 0L) null else levelId)
-
-  private fun nativeCacheStreamingChunks(
-    cache: NativeBimCacheBridge.NativeBimCache,
-  ): List<NativeSpatialStreamingPolicy.Chunk> =
-    nativeSpatialStreamingPolicy
-      .chunksFromCache(cache.chunks, visibleKinds)
-      .map { chunk ->
-        val levelId = cache.chunks.getOrNull(chunk.index)?.levelId ?: 0L
-        chunk.copy(visible = chunk.visible && nativeCacheLevelVisible(levelId))
-      }
-
-  private fun nativeCacheFilamentPositions(chunk: NativeBimCacheChunk): ByteBuffer =
-    RenderSceneGeometryUtils.nativeCacheFilamentPositions(chunk)
-
-  private fun nativeCacheFilamentVertexDataWithTangents(
-    chunk: NativeBimCacheChunk,
-    filamentPositions: ByteBuffer,
-  ): ByteBuffer =
-    RenderSceneGeometryUtils.nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
-
-
-  private fun nativeCacheKindMaskVisible(mask: Long): Boolean =
-    RenderSceneStreamingMath.nativeCacheKindMaskVisible(mask, visibleKinds)
-
-  private fun applyCacheCoordinateTransform(engine: Engine, entity: Int) {
-    RenderSceneStreamingMath.applyCacheCoordinateTransform(engine, entity)
-  }
+    nativeCacheStreamer.nativeCacheLevelVisible(levelId)
 
   private fun resetImportedMeshEdgeBudget() {
     importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
   }
 
   private fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache? = nativeBimCache) {
-    nativeCacheEdgeBudgetRemaining = RenderSceneStreamingMath.calculateNativeCacheEdgeBudget(
-      cache?.chunks?.size ?: 0,
-    )
+    nativeCacheStreamer.resetNativeCacheEdgeBudget(cache)
   }
 
   private fun rebuildScene() {
