@@ -837,308 +837,58 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
    */
   private fun drawPlanWallContours(canvas: Canvas) {
     if (planWallPathDirty) rebuildPlanWallPath()
-    val joinedPath = joinedPlanWallPath ?: return
-    val origin = project(ScenePoint(0.0, 0.0, 0.0))
-    val unitX = project(ScenePoint(1.0, 0.0, 0.0))
-    val unitZ = project(ScenePoint(0.0, 0.0, 1.0))
-    if (origin == null || unitX == null || unitZ == null) return
-    val modelToScreen = android.graphics.Matrix().apply {
-      setValues(floatArrayOf(
-        unitX.x - origin.x, unitZ.x - origin.x, origin.x,
-        unitX.y - origin.y, unitZ.y - origin.y, origin.y,
-        0f, 0f, 1f,
-      ))
-    }
-    val screenPath = Path()
-    joinedPath.transform(modelToScreen, screenPath)
-
-    // Revit-style architectural 2D floor plan directional ambient shadows:
-    // In Revit Floor Plans, cut walls cast a prominent, solid directional shadow volume
-    // towards Azimuth 135 deg (Top-Left to Bottom-Right) across the floor and ground.
-    // Composited via hardware-accelerated saveLayer to form a 100% solid, continuous,
-    // gap-free architectural shadow volume proportional to the building scale.
-    if (shadowsEnabled && !wireframe) {
-      val density = context.resources.displayMetrics.density
-      val pxPerM = kotlin.math.abs(unitX.x - origin.x).coerceAtLeast(10f)
-      val shadowDistance = (1.4f * pxPerM).coerceIn(24f * density, 55f * density)
-      val dx = shadowDistance * 0.7071f
-      val dy = shadowDistance * 0.7071f
-
-      val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(65, 15, 23, 42)
-        maskFilter = android.graphics.BlurMaskFilter(3.5f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
-      }
-      val stepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.BLACK
-      }
-
-      val count = 16
-      canvas.saveLayer(null, layerPaint)
-      for (i in 1..count) {
-        val t = i.toFloat() / count
-        canvas.save()
-        canvas.translate(dx * t, dy * t)
-        canvas.drawPath(screenPath, stepPaint)
-        canvas.restore()
-      }
-      canvas.restore()
-    }
-
-    if (!wireframe) {
-      canvas.drawPath(screenPath, planWallFill)
-    }
-    canvas.drawPath(screenPath, planWallOutline)
+    NativePlanWallPainter.drawPlanWallContours(
+      canvas = canvas,
+      context = context,
+      joinedPath = joinedPlanWallPath,
+      shadowsEnabled = shadowsEnabled,
+      wireframe = wireframe,
+      planWallFill = planWallFill,
+      planWallOutline = planWallOutline,
+      project = ::project,
+    )
   }
 
   private fun rebuildPlanWallPath() {
     planWallPathDirty = false
-    joinedPlanWallPath = null
-    cachedWallProfiles.clear()
-    if (visibleKinds.isNotEmpty() && !visibleKinds.contains("wall")) return
-
-    // Build one model-space cut path for the active wall network. Drawing a
-    // separate screen-space polygon for every wall makes coincident join
-    // edges get rasterized repeatedly; at thin zoom levels those doubled
-    // pixels shimmer while the plan camera moves. The semantic wall objects
-    // remain separate for picking/editing, but the documentation contour is
-    // painted once after a model-space union.
-    val joinedPath = Path()
-    var hasJoinedPath = false
-
-    fun addFootprint(profile: List<ScenePoint>): Boolean {
-      if (profile.size < 2) return false
-      cachedWallProfiles.add(profile)
-      val wallPath = Path().apply {
-        // Plan points are stored as ScenePoint(x, elevation, -sourceY). Keep
-        // the boolean operation in that bounded model coordinate system;
-        // only transform the already-unioned path to screen pixels below.
-        moveTo(profile.first().x.toFloat(), profile.first().z.toFloat())
-        for (point in profile.drop(1)) lineTo(point.x.toFloat(), point.z.toFloat())
-        if (profile.size >= 3) close()
-      }
-      if (!hasJoinedPath) {
-        joinedPath.set(wallPath)
-        hasJoinedPath = true
-      } else if (!joinedPath.op(wallPath, Path.Op.UNION)) {
-        // Android's path boolean can reject a numerically degenerate polygon
-        // at an extreme zoom. Keep that rare wall visible without allowing a
-        // failed union to erase the already accumulated network.
-        joinedPath.addPath(wallPath)
-      }
-      return true
-    }
-
-    for (objectData in allObjects) {
-      if (normalizeKind(objectData.kind) != "wall") continue
-      val rawProfile = objectData.metadata["profile_corners"]
-      val profile = rawProfile
-        ?.split(';')
-        ?.mapNotNull { pair ->
-          val coordinates = pair.split(',', limit = 2)
-          if (coordinates.size != 2) return@mapNotNull null
-          val x = coordinates[0].trim().toDoubleOrNull()
-          val y = coordinates[1].trim().toDoubleOrNull()
-          if (x == null || y == null || !x.isFinite() || !y.isFinite()) null
-          else sourcePlanPoint(x, y)
-        }
-        ?.filter { it.x.isFinite() && it.z.isFinite() }
-        ?: emptyList()
-      if (profile.size >= 2) {
-        addFootprint(profile)
-        continue
-      }
-
-      // Legacy/cache snapshots may not carry profile_corners. Their scalar
-      // axis metadata is still enough to recover the two wall-face lines.
-      val startX = objectData.metadata["start_x"]?.toDoubleOrNull() ?: continue
-      val startY = objectData.metadata["start_y"]?.toDoubleOrNull() ?: continue
-      val endX = objectData.metadata["end_x"]?.toDoubleOrNull() ?: continue
-      val endY = objectData.metadata["end_y"]?.toDoubleOrNull() ?: continue
-      val thickness = objectData.metadata["thickness_meters"]?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 } ?: continue
-      val dx = endX - startX
-      val dy = endY - startY
-      val length = kotlin.math.hypot(dx, dy)
-      if (!length.isFinite() || length <= 1.0e-8) continue
-      val nx = -dy / length * thickness * 0.5
-      val ny = dx / length * thickness * 0.5
-      addFootprint(
-        listOf(
-          sourcePlanPoint(startX + nx, startY + ny),
-          sourcePlanPoint(endX + nx, endY + ny),
-          sourcePlanPoint(endX - nx, endY - ny),
-          sourcePlanPoint(startX - nx, startY - ny),
-        ),
-      )
-    }
-    if (hasJoinedPath) joinedPlanWallPath = joinedPath
+    joinedPlanWallPath = NativePlanWallPainter.rebuildPlanWallPath(
+      allObjects = allObjects,
+      visibleKinds = visibleKinds,
+      cachedWallProfiles = cachedWallProfiles,
+      sourcePlanPoint = ::sourcePlanPoint,
+    )
   }
 
-  private fun familyModelPaths(svg: String?): List<Path> {
-    val rawSvg = svg?.trim().orEmpty()
-    if (rawSvg.isEmpty()) return emptyList()
-    return familyPathCache.getOrPut(rawSvg) {
-      val paths = mutableListOf<Path>()
-      val symbolCommands = familyPlanPaths(rawSvg)
-      for (commands in symbolCommands) {
-        val p = Path()
-        var hasPoint = false
-        for (cmd in commands) {
-          when (cmd.kind) {
-            'M' -> {
-              p.moveTo(cmd.x.toFloat(), -cmd.y.toFloat())
-              hasPoint = true
-            }
-            'L' -> {
-              p.lineTo(cmd.x.toFloat(), -cmd.y.toFloat())
-              hasPoint = true
-            }
-            'Z' -> if (hasPoint) p.close()
-          }
-        }
-        if (hasPoint) paths.add(p)
-      }
-      paths
-    }
-  }
+  private fun familyModelPaths(svg: String?): List<Path> =
+    NativePlanFamilyPainter.familyModelPaths(svg, familyPathCache, familySymbolCache)
 
   private fun drawPlanFamilySymbols(canvas: Canvas) {
-    if (!topDown || width <= 1 || height <= 1) return
-    val aspect = width.toDouble() / max(height, 1).toDouble()
-    val halfHeight = max(topDownZoom, 0.001)
-    val halfWidth = halfHeight * aspect
-    val pixelsPerMeter = (height.toDouble() / (2.0 * halfHeight)).toFloat()
-    if (pixelsPerMeter <= 1e-4f) return
-    val density = resources.displayMetrics.density
-    val strokeWidthScaled = (density * 1.15f) / pixelsPerMeter
-    val selectedStrokeWidthScaled = (density * 2.4f) / pixelsPerMeter
-    val strokeWidthScreen = density * 1.15f
-    val selectedStrokeWidthScreen = density * 2.4f
-
-    for (objectData in allObjects) {
-      val isFamily = objectData.kind in setOf("column", "proxy", "furniture", "fixture", "casework", "generic") ||
-        !objectData.metadata["family_asset_id"].isNullOrBlank() ||
-        !objectData.metadata["property.family_asset_id"].isNullOrBlank() ||
-        !objectData.metadata["family_plan_svg"].isNullOrBlank()
-      if (!isFamily) continue
-      if (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind)) continue
-      if (activeLevelId != null) {
-        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
-        if (objLevel != null && objLevel != activeLevelId) continue
-      }
-      val centerObj = ScenePoint(
-        (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5 +
-          if (objectData.elementId == movePreviewId ||
-              (objectData.elementId != null && NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId) == movePreviewId)) movePreviewDx else 0.0,
-        0.0,
-        (objectData.bounds.min.z + objectData.bounds.max.z) * 0.5 -
-          if (objectData.elementId == movePreviewId ||
-              (objectData.elementId != null && NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId) == movePreviewId)) movePreviewDy else 0.0,
-      )
-
-      val screenX = (((centerObj.x - center.x) / halfWidth * 0.5 + 0.5) * width).toFloat()
-      val screenY = (((centerObj.z - center.z) / halfHeight * 0.5 + 0.5) * height).toFloat()
-
-      if (screenX < -200f || screenX > width + 200f || screenY < -200f || screenY > height + 200f) {
-        continue
-      }
-
-      val selected = objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
-        NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
-      val fillPaint = if (selected) familySelectedFill else familyNormalFill
-      val strokePaint = if (selected) familySelectedStroke else familyNormalStroke
-
-      val rotDeg = objectData.metadata["rotation_degrees"]?.toFloatOrNull()
-        ?: objectData.metadata["rotation_radians"]?.toFloatOrNull()?.let { Math.toDegrees(it.toDouble()).toFloat() }
-        ?: 0f
-
-      val modelPaths = familyModelPaths(objectData.metadata["family_plan_svg"])
-      if (modelPaths.isNotEmpty()) {
-        strokePaint.strokeWidth = if (selected) selectedStrokeWidthScaled else strokeWidthScaled
-        canvas.save()
-        canvas.translate(screenX, screenY)
-        if (rotDeg != 0f) {
-          canvas.rotate(rotDeg)
-        }
-        canvas.scale(pixelsPerMeter, pixelsPerMeter)
-        for (p in modelPaths) {
-          canvas.drawPath(p, fillPaint)
-          canvas.drawPath(p, strokePaint)
-        }
-        canvas.restore()
-        continue
-      }
-
-      strokePaint.strokeWidth = if (selected) selectedStrokeWidthScreen else strokeWidthScreen
-      val widthM = objectData.metadata["width_meters"]?.toDoubleOrNull()
-        ?.takeIf { it.isFinite() && it > 1.0e-6 }
-        ?: (objectData.bounds.max.x - objectData.bounds.min.x).coerceAtLeast(0.1)
-      val depthM = objectData.metadata["depth_meters"]?.toDoubleOrNull()
-        ?.takeIf { it.isFinite() && it > 1.0e-6 }
-        ?: (objectData.bounds.max.z - objectData.bounds.min.z).coerceAtLeast(0.1)
-      val boxHalfW = (widthM * 0.5 * pixelsPerMeter).toFloat()
-      val boxHalfD = (depthM * 0.5 * pixelsPerMeter).toFloat()
-
-      canvas.save()
-      canvas.translate(screenX, screenY)
-      if (rotDeg != 0f) {
-        canvas.rotate(rotDeg)
-      }
-      canvas.drawRect(-boxHalfW, -boxHalfD, boxHalfW, boxHalfD, fillPaint)
-      canvas.drawRect(-boxHalfW, -boxHalfD, boxHalfW, boxHalfD, strokePaint)
-
-      if (objectData.kind == "column") {
-        canvas.drawLine(-boxHalfW, 0f, boxHalfW, 0f, strokePaint)
-        canvas.drawLine(0f, -boxHalfD, 0f, boxHalfD, strokePaint)
-      } else {
-        val armW = (boxHalfW * 0.22f).coerceAtLeast(density * 2f)
-        val backD = (boxHalfD * 0.28f).coerceAtLeast(density * 2f)
-        canvas.drawLine(-boxHalfW, -boxHalfD + backD, boxHalfW, -boxHalfD + backD, strokePaint)
-        canvas.drawLine(-boxHalfW + armW, -boxHalfD + backD, -boxHalfW + armW, boxHalfD, strokePaint)
-        canvas.drawLine(boxHalfW - armW, -boxHalfD + backD, boxHalfW - armW, boxHalfD, strokePaint)
-      }
-      canvas.restore()
-    }
+    NativePlanFamilyPainter.drawPlanFamilySymbols(
+      canvas = canvas,
+      topDown = topDown,
+      width = width,
+      height = height,
+      topDownZoom = topDownZoom,
+      resources = resources,
+      allObjects = allObjects,
+      visibleKinds = visibleKinds,
+      activeLevelId = activeLevelId,
+      center = center,
+      movePreviewId = movePreviewId,
+      movePreviewDx = movePreviewDx,
+      movePreviewDy = movePreviewDy,
+      selectedIds = selectedIds,
+      familyNormalFill = familyNormalFill,
+      familySelectedFill = familySelectedFill,
+      familyNormalStroke = familyNormalStroke,
+      familySelectedStroke = familySelectedStroke,
+      familyPathCache = familyPathCache,
+      familySymbolCache = familySymbolCache,
+    )
   }
 
-  private fun familyPlanPaths(svg: String?): List<List<NativePlanSymbolCommand>> {
-    val rawSvg = svg?.trim().orEmpty()
-    if (rawSvg.isEmpty()) return emptyList()
-    return familySymbolCache.getOrPut(rawSvg) {
-      val pathPattern = Regex("<path\\b[^>]*\\bd=\"([^\"]+)\"")
-      val numberOrCommand = Regex("[MLZmlz]|[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?")
-      pathPattern.findAll(rawSvg).mapNotNull { match ->
-        val commands = mutableListOf<NativePlanSymbolCommand>()
-        val tokens = numberOrCommand.findAll(match.groupValues[1]).map { it.value }.toList()
-        var index = 0
-        var valid = true
-        while (index < tokens.size) {
-          when (val token = tokens[index++].uppercase()) {
-            "M", "L" -> {
-              if (index + 1 >= tokens.size) {
-                valid = false
-                break
-              }
-              val x = tokens[index++].toDoubleOrNull()
-              val y = tokens[index++].toDoubleOrNull()
-              if (x == null || y == null || !x.isFinite() || !y.isFinite()) {
-                valid = false
-                break
-              }
-              commands += NativePlanSymbolCommand(token[0], x, y)
-            }
-            "Z" -> commands += NativePlanSymbolCommand('Z')
-            else -> {
-              valid = false
-              break
-            }
-          }
-        }
-        commands.takeIf { valid && it.isNotEmpty() }
-      }.toList()
-    }
-  }
+  private fun familyPlanPaths(svg: String?): List<List<NativePlanSymbolCommand>> =
+    NativePlanFamilyPainter.familyPlanPaths(svg, familySymbolCache)
 
   private fun drawPlanOpeningSymbols(canvas: Canvas) {
     if (!topDown) return
