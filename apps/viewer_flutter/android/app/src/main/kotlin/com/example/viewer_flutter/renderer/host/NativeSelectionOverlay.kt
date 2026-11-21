@@ -299,45 +299,30 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     invalidate()
   }
 
-  fun hitSectionHandle(x: Float, y: Float): String? {
-    if (!sectionBoxEnabled || topDown) return null
-    val touch = PointF(x, y)
-    val radius = resources.displayMetrics.density * 48f
-    return sectionFaceCenters().mapNotNull { (name, point) ->
-      val projected = project(point) ?: return@mapNotNull null
-      name to kotlin.math.hypot((projected.x - touch.x).toDouble(), (projected.y - touch.y).toDouble())
-    }.filter { it.second <= radius }.minByOrNull { it.second }?.first
-  }
-
-  fun sectionAxisDelta(handle: String, dx: Float, dy: Float): Double {
-    val centerPoint = sectionFaceCenters()[handle] ?: return 0.0
-    val axis = when (handle.firstOrNull()) {
-      'x' -> ScenePoint(1.0, 0.0, 0.0)
-      'y' -> ScenePoint(0.0, 1.0, 0.0)
-      else -> ScenePoint(0.0, 0.0, 1.0)
-    }
-    val first = project(centerPoint) ?: return 0.0
-    val second = project(ScenePoint(centerPoint.x + axis.x, centerPoint.y + axis.y, centerPoint.z + axis.z)) ?: return 0.0
-    val sx = (second.x - first.x).toDouble()
-    val sy = (second.y - first.y).toDouble()
-    val lengthSquared = sx * sx + sy * sy
-    if (lengthSquared < 1.0e-6) return 0.0
-    return (dx * sx + dy * sy) / lengthSquared
-  }
-
-  private fun sectionFaceCenters(): Map<String, ScenePoint> {
-    val midX = (sectionBoxMin.x + sectionBoxMax.x) * 0.5
-    val midY = (sectionBoxMin.y + sectionBoxMax.y) * 0.5
-    val midZ = (sectionBoxMin.z + sectionBoxMax.z) * 0.5
-    return mapOf(
-      "xMin" to ScenePoint(sectionBoxMin.x, midY, midZ),
-      "xMax" to ScenePoint(sectionBoxMax.x, midY, midZ),
-      "yMin" to ScenePoint(midX, sectionBoxMin.y, midZ),
-      "yMax" to ScenePoint(midX, sectionBoxMax.y, midZ),
-      "zMin" to ScenePoint(midX, midY, sectionBoxMin.z),
-      "zMax" to ScenePoint(midX, midY, sectionBoxMax.z),
+  fun hitSectionHandle(x: Float, y: Float): String? =
+    NativeSectionBoxHelper.hitSectionHandle(
+      x = x,
+      y = y,
+      enabled = sectionBoxEnabled,
+      topDown = topDown,
+      density = resources.displayMetrics.density,
+      minPoint = sectionBoxMin,
+      maxPoint = sectionBoxMax,
+      project = ::project,
     )
-  }
+
+  fun sectionAxisDelta(handle: String, dx: Float, dy: Float): Double =
+    NativeSectionBoxHelper.sectionAxisDelta(
+      handle = handle,
+      dx = dx,
+      dy = dy,
+      minPoint = sectionBoxMin,
+      maxPoint = sectionBoxMax,
+      project = ::project,
+    )
+
+  private fun sectionFaceCenters(): Map<String, ScenePoint> =
+    NativeSectionBoxHelper.sectionFaceCenters(sectionBoxMin, sectionBoxMax)
 
   fun setVisualScene(
     value: List<NativeVisualObject>,
@@ -583,182 +568,33 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
   }
 
   private fun drawDraftSurface(canvas: Canvas) {
-    val surface = draftSurface ?: return
-    if (surface.points.isEmpty()) return
-    val density = context.resources.displayMetrics.density
-    val projected = surface.points.mapNotNull { project(it) }
-    if (projected.isEmpty()) return
-
-    val isBoundarySketch = surface.boundarySketch
-    val strokeColor = if (isBoundarySketch) {
-      Color.rgb(225, 29, 114)
-    } else {
-      when (surface.kind) {
-        "room-valid" -> Color.rgb(2, 132, 199)
-        "room-invalid" -> Color.rgb(220, 38, 38)
-        "ceiling" -> Color.rgb(37, 99, 235)
-        "roof" -> Color.rgb(217, 119, 6)
-        else -> Color.argb(230, 37, 99, 235)
-      }
-    }
-
-    if (projected.size == 1) {
-      if (isBoundarySketch) {
-        val p = projected.first()
-        draftVertexFillPaint.color = strokeColor
-        canvas.drawCircle(p.x, p.y, 6f * density, draftVertexFillPaint)
-        draftVertexStrokePaint.color = Color.WHITE
-        draftVertexStrokePaint.strokeWidth = 2f * density
-        canvas.drawCircle(p.x, p.y, 6f * density, draftVertexStrokePaint)
-      }
-      return
-    }
-
-    val fillColor = if (isBoundarySketch) {
-      Color.argb(71, 255, 209, 228)
-    } else {
-      when (surface.kind) {
-        "room-valid" -> Color.argb(64, 14, 165, 233)
-        "room-invalid" -> Color.argb(56, 239, 68, 68)
-        "ceiling" -> Color.argb(46, 96, 165, 250)
-        "roof" -> Color.argb(46, 245, 158, 11)
-        else -> Color.argb(26, 37, 99, 235)
-      }
-    }
-
-    val committedCount = (surface.committedPointCount ?: projected.size).coerceIn(0, projected.size)
-    val committed = projected.take(committedCount)
-
-    val path = Path().apply {
-      moveTo(projected.first().x, projected.first().y)
-      for (i in 1 until projected.size) {
-        lineTo(projected[i].x, projected[i].y)
-      }
-    }
-
-    if (surface.closed && projected.size >= 3) {
-      path.close()
-      draftFillPaint.color = fillColor
-      canvas.drawPath(path, draftFillPaint)
-
-      if (surface.kind == "room-valid") {
-        draftStrokePaint.color = strokeColor
-        draftStrokePaint.strokeWidth = 2.5f * density
-        draftStrokePaint.strokeJoin = Paint.Join.ROUND
-        draftStrokePaint.strokeCap = Paint.Cap.ROUND
-        canvas.drawPath(path, draftStrokePaint)
-
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        for (p in projected) {
-          minX = minOf(minX, p.x)
-          minY = minOf(minY, p.y)
-          maxX = maxOf(maxX, p.x)
-          maxY = maxOf(maxY, p.y)
-        }
-        if (minX.isFinite() && maxX.isFinite() && minY.isFinite() && maxY.isFinite()) {
-          canvas.save()
-          canvas.clipPath(path)
-          draftCandidatePaint.color = Color.argb(115, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
-          draftCandidatePaint.strokeWidth = 1.5f * density
-          canvas.drawLine(minX, minY, maxX, maxY, draftCandidatePaint)
-          canvas.drawLine(minX, maxY, maxX, minY, draftCandidatePaint)
-          canvas.restore()
-        }
-      }
-    }
-
-    if (isBoundarySketch && !surface.closed && committed.size >= 2) {
-      val committedPath = Path().apply {
-        moveTo(committed.first().x, committed.first().y)
-        for (i in 1 until committed.size) {
-          lineTo(committed[i].x, committed[i].y)
-        }
-      }
-      draftStrokePaint.color = strokeColor
-      draftStrokePaint.strokeWidth = 3f * density
-      draftStrokePaint.strokeCap = Paint.Cap.ROUND
-      draftStrokePaint.strokeJoin = Paint.Join.ROUND
-      canvas.drawPath(committedPath, draftStrokePaint)
-
-      if (projected.size > committed.size) {
-        draftCandidatePaint.color = Color.argb(158, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
-        draftCandidatePaint.strokeWidth = 3f * density
-        draftCandidatePaint.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(committed.last().x, committed.last().y, projected.last().x, projected.last().y, draftCandidatePaint)
-      }
-    } else {
-      draftStrokePaint.color = strokeColor
-      draftStrokePaint.strokeWidth = (if (isBoundarySketch) 3f else 2.2f) * density
-      draftStrokePaint.strokeCap = Paint.Cap.ROUND
-      draftStrokePaint.strokeJoin = Paint.Join.ROUND
-      canvas.drawPath(path, draftStrokePaint)
-    }
-
-    for ((index, point) in projected.withIndex()) {
-      if (isBoundarySketch && index >= committedCount) {
-        draftVertexStrokePaint.color = Color.argb(191, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
-        draftVertexStrokePaint.strokeWidth = 2f * density
-        canvas.drawCircle(point.x, point.y, 8f * density, draftVertexStrokePaint)
-
-        canvas.drawCircle(point.x, point.y, 4.5f * density, draftVertexWhitePaint)
-
-        draftVertexStrokePaint.color = strokeColor
-        draftVertexStrokePaint.strokeWidth = 2f * density
-        canvas.drawCircle(point.x, point.y, 4.5f * density, draftVertexStrokePaint)
-      } else if (surface.kind != "room-valid") {
-        draftVertexFillPaint.color = strokeColor
-        canvas.drawCircle(point.x, point.y, (if (isBoundarySketch) 5.5f else 4.5f) * density, draftVertexFillPaint)
-      }
-    }
-
-    if (isBoundarySketch && !surface.closed && projected.size >= 3) {
-      val firstPt = projected.first()
-      draftVertexStrokePaint.color = Color.argb(166, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
-      draftVertexStrokePaint.strokeWidth = 2f * density
-      canvas.drawCircle(firstPt.x, firstPt.y, 10f * density, draftVertexStrokePaint)
-    }
+    NativeDraftSurfacePainter.drawDraftSurface(
+      canvas = canvas,
+      context = context,
+      surface = draftSurface,
+      draftFillPaint = draftFillPaint,
+      draftStrokePaint = draftStrokePaint,
+      draftCandidatePaint = draftCandidatePaint,
+      draftVertexFillPaint = draftVertexFillPaint,
+      draftVertexStrokePaint = draftVertexStrokePaint,
+      draftVertexWhitePaint = draftVertexWhitePaint,
+      project = ::project,
+    )
   }
 
   private fun drawSectionBox(canvas: Canvas) {
-    if (!sectionBoxEnabled || topDown) return
-    val corners = listOf(
-      ScenePoint(sectionBoxMin.x, sectionBoxMin.y, sectionBoxMin.z),
-      ScenePoint(sectionBoxMax.x, sectionBoxMin.y, sectionBoxMin.z),
-      ScenePoint(sectionBoxMax.x, sectionBoxMax.y, sectionBoxMin.z),
-      ScenePoint(sectionBoxMin.x, sectionBoxMax.y, sectionBoxMin.z),
-      ScenePoint(sectionBoxMin.x, sectionBoxMin.y, sectionBoxMax.z),
-      ScenePoint(sectionBoxMax.x, sectionBoxMin.y, sectionBoxMax.z),
-      ScenePoint(sectionBoxMax.x, sectionBoxMax.y, sectionBoxMax.z),
-      ScenePoint(sectionBoxMin.x, sectionBoxMax.y, sectionBoxMax.z),
-    ).map(::project)
-    if (corners.any { it == null }) return
-    val points = corners.filterNotNull()
-    val faces = listOf(
-      intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7),
-      intArrayOf(0, 1, 5, 4), intArrayOf(1, 2, 6, 5),
-      intArrayOf(2, 3, 7, 6), intArrayOf(3, 0, 4, 7),
+    NativeSectionBoxHelper.drawSectionBox(
+      canvas = canvas,
+      enabled = sectionBoxEnabled,
+      topDown = topDown,
+      resources = resources,
+      minPoint = sectionBoxMin,
+      maxPoint = sectionBoxMax,
+      sectionFill = sectionFill,
+      sectionStroke = sectionStroke,
+      sectionHandle = sectionHandle,
+      project = ::project,
     )
-    for (face in faces) {
-      val path = android.graphics.Path()
-      path.moveTo(points[face[0]].x, points[face[0]].y)
-      for (index in 1 until face.size) path.lineTo(points[face[index]].x, points[face[index]].y)
-      path.close()
-      canvas.drawPath(path, sectionFill)
-    }
-    val edges = listOf(
-      0 to 1, 1 to 2, 2 to 3, 3 to 0, 4 to 5, 5 to 6, 6 to 7, 7 to 4,
-      0 to 4, 1 to 5, 2 to 6, 3 to 7,
-    )
-    for ((first, second) in edges) {
-      canvas.drawLine(points[first].x, points[first].y, points[second].x, points[second].y, sectionStroke)
-    }
-    val radius = resources.displayMetrics.density * 6.5f
-    for (point in sectionFaceCenters().values.mapNotNull(::project)) {
-      canvas.drawCircle(point.x, point.y, radius, sectionHandle)
-    }
   }
 
   private fun drawAuthoringEdges(canvas: Canvas) {
