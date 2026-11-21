@@ -571,4 +571,69 @@ struct EngineSession::Impl {
     }
 };
 
+namespace detail {
+
+constexpr std::size_t kMaxUndoTransactions = 30;
+
+template <typename UndoStack>
+inline void push_capped_undo_transaction(UndoStack& undo_stack, SessionTransaction transaction) {
+    if (undo_stack.size() >= kMaxUndoTransactions) {
+        undo_stack.erase(undo_stack.begin());
+    }
+    undo_stack.push_back(std::move(transaction));
+}
+
+ApiVoidResult recompute_impl(EngineSession::Impl& impl, ComputeMode mode);
+
+template <typename Fn>
+inline ApiVoidResult apply_mutation(EngineSession::Impl& impl, const std::string& name, Fn&& fn) {
+    const auto before = impl.project.to_json();
+    try {
+        fn(impl.document());
+        const auto after = impl.project.to_json();
+        if (after != before) {
+            push_capped_undo_transaction(impl.undo_stack, SessionTransaction{
+                .name = name,
+                .before_json = before,
+                .after_json = after,
+            });
+            impl.redo_stack.clear();
+            impl.mark_all_derived_dirty();
+            if (impl.performance_profile == PerformanceProfile::Performance && impl.compute_mode != ComputeMode::InteractivePreview) {
+                (void)recompute_impl(impl, ComputeMode::Normal);
+            }
+        }
+        return success_void();
+    } catch (const std::exception& error) {
+        return error_void(status_from_exception(error), error.what());
+    }
+}
+
+template <typename T, typename Fn>
+inline ApiResult<T> apply_mutation_with_value(EngineSession::Impl& impl, const std::string& name, T& value, Fn&& fn) {
+    const auto before = impl.project.to_json();
+    try {
+        fn(impl.document(), value);
+        const auto after = impl.project.to_json();
+        if (after != before) {
+            push_capped_undo_transaction(impl.undo_stack, SessionTransaction{
+                .name = name,
+                .before_json = before,
+                .after_json = after,
+            });
+            impl.redo_stack.clear();
+            impl.mark_all_derived_dirty();
+            if (impl.performance_profile == PerformanceProfile::Performance && impl.compute_mode != ComputeMode::InteractivePreview) {
+                (void)recompute_impl(impl, ComputeMode::Normal);
+            }
+        }
+        return success_result(std::move(value));
+    } catch (const std::exception& error) {
+        return error_result<T>(status_from_exception(error), error.what());
+    }
+}
+
+} // namespace detail
+
 } // namespace tbe::api
+

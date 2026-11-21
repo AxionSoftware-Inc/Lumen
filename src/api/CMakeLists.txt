@@ -1,5 +1,6 @@
 add_library(tbe_api
     src/EngineApi.cpp
+    src/EngineApiMutations.cpp
     src/EngineApiQueries.cpp
     src/EngineApiRenderScene.cpp
     src/EngineApiSchedules.cpp
