@@ -617,6 +617,111 @@ internal object RenderSceneGeometryUtils {
     }
     return triangles.takeIf { it.isNotEmpty() }?.let { points to it }
   }
+
+  fun objectGeometry(
+    objectData: SceneObject,
+    clipPlanes: List<ClipPlane>,
+    onInvalidFacesSkipped: ((Int) -> Unit)? = null,
+  ): GeometryData? {
+    val meshGeometry = meshGeometryFor(objectData, onInvalidFacesSkipped = onInvalidFacesSkipped)
+    val sourcePoints = meshGeometry?.first ?: boxCorners(objectData.bounds).map(::toFilamentPoint)
+    if (sourcePoints.isEmpty()) {
+      return null
+    }
+    var fullyInsideClipVolume = clipPlanes.isEmpty()
+    if (clipPlanes.isNotEmpty()) {
+      fullyInsideClipVolume = true
+      for (plane in clipPlanes) {
+        var maximumDistance = Double.NEGATIVE_INFINITY
+        var minimumDistance = Double.POSITIVE_INFINITY
+        for (point in sourcePoints) {
+          val distance = plane.distance(point)
+          maximumDistance = max(maximumDistance, distance)
+          minimumDistance = min(minimumDistance, distance)
+        }
+        if (maximumDistance < -1.0e-6) return null
+        if (minimumDistance < -1.0e-6) fullyInsideClipVolume = false
+      }
+    }
+    val sourceTriangles = meshGeometry?.second ?: run {
+      listOf(
+        intArrayOf(0, 1, 2), intArrayOf(0, 2, 3),
+        intArrayOf(4, 6, 5), intArrayOf(4, 7, 6),
+        intArrayOf(0, 4, 5), intArrayOf(0, 5, 1),
+        intArrayOf(1, 5, 6), intArrayOf(1, 6, 2),
+        intArrayOf(2, 6, 7), intArrayOf(2, 7, 3),
+        intArrayOf(3, 7, 4), intArrayOf(3, 4, 0),
+      )
+    }
+    val meshPoints = mutableListOf<ScenePoint>()
+    val triangles = mutableListOf<IntArray>()
+    if (fullyInsideClipVolume) {
+      meshPoints.addAll(sourcePoints)
+      triangles.addAll(sourceTriangles)
+    } else {
+      for (triangle in sourceTriangles) {
+        if (triangle.any { it !in sourcePoints.indices }) continue
+        var polygon = listOf(sourcePoints[triangle[0]], sourcePoints[triangle[1]], sourcePoints[triangle[2]])
+        for (plane in clipPlanes) {
+          if (polygon.isEmpty()) break
+          val clipped = mutableListOf<ScenePoint>()
+          for (index in polygon.indices) {
+            val first = polygon[index]
+            val second = polygon[(index + 1) % polygon.size]
+            val firstDistance = plane.distance(first)
+            val secondDistance = plane.distance(second)
+            val firstInside = firstDistance >= -1.0e-6
+            val secondInside = secondDistance >= -1.0e-6
+            if (firstInside != secondInside) {
+              val denominator = firstDistance - secondDistance
+              val ratio = if (kotlin.math.abs(denominator) <= 1.0e-12) 0.0 else firstDistance / denominator
+              clipped.add(ScenePoint(
+                first.x + (second.x - first.x) * ratio,
+                first.y + (second.y - first.y) * ratio,
+                first.z + (second.z - first.z) * ratio,
+              ))
+            }
+            if (secondInside) clipped.add(second)
+          }
+          polygon = clipped
+        }
+        if (polygon.size >= 3) {
+          val base = meshPoints.size
+          meshPoints.addAll(polygon)
+          for (index in 1 until polygon.size - 1) {
+            triangles.add(intArrayOf(base, base + index, base + index + 1))
+          }
+        }
+      }
+    }
+    if (meshPoints.isEmpty() || triangles.isEmpty()) return null
+    val vertexData = ByteBuffer.allocateDirect(meshPoints.size * 12).order(ByteOrder.nativeOrder())
+    for (point in meshPoints) {
+      vertexData.putFloat(point.x.toFloat())
+      vertexData.putFloat(point.y.toFloat())
+      vertexData.putFloat(point.z.toFloat())
+    }
+    vertexData.flip()
+    val indexData = ByteBuffer
+      .allocateDirect(triangles.size * 3 * Int.SIZE_BYTES)
+      .order(ByteOrder.nativeOrder())
+      .asIntBuffer()
+    for (triangle in triangles) {
+      indexData.put(triangle[0])
+      indexData.put(triangle[1])
+      indexData.put(triangle[2])
+    }
+    indexData.flip()
+    return GeometryData(
+      vertexCount = meshPoints.size,
+      indexCount = triangles.size * 3,
+      vertexData = vertexData,
+      indexData = indexData,
+      bounds = boundsForPoints(meshPoints),
+      points = meshPoints,
+      triangles = triangles,
+    )
+  }
 }
 
 
