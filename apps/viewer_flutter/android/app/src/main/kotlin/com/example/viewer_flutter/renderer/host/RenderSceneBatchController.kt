@@ -1,0 +1,1000 @@
+package com.example.viewer_flutter
+
+import android.util.Log
+import com.google.android.filament.Colors
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.Scene
+import com.google.android.filament.View
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.floor
+import kotlin.math.round
+
+/**
+ * Encapsulates scene geometry loading, GPU renderable & batch allocation,
+ * visibility synchronization, and incremental mesh updates.
+ */
+internal class RenderSceneBatchController(
+  private val host: Host,
+) {
+  interface Host {
+    val engine: Engine?
+    val scene: Scene?
+    val filamentView: View?
+    val materials: RenderSceneMaterialBundle?
+    val material: Material?
+    val planEdgeMaterial: Material?
+    val edgeMaterial: Material?
+    val groundMaterial: Material?
+    val gridMaterial: Material?
+    val shadowMaterial: Material?
+    val solidWindowGlassMaterial: Material?
+    val solidWallGlassMaterial: Material?
+    val windowGlassMaterial: Material?
+    val wallGlassMaterial: Material?
+    val solidWindowMaterial: Material?
+    val windowMaterial: Material?
+    val materialBuilderReady: Boolean
+    val currentScene: SceneState?
+    val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
+    val selectionOverlay: NativeSelectionOverlay
+    val sceneMetrics: FilamentSceneMetrics
+
+    var projectionMode: String
+    var displayStyle: String
+    val viewportTheme: String
+    val activeLevelId: Long?
+    val visibleKinds: MutableSet<String>
+    val shadowsEnabled: Boolean
+    val clipVolume: ClipVolumeState
+    val clipPlanes: List<ClipPlane>
+    val isometricCurvedWallEdgeVisible: Boolean
+    val renderables: MutableMap<Long, FilamentRenderableEntry>
+    val faceBatches: MutableList<FaceBatchEntry>
+    val instanceFaceGroups: MutableList<InstanceFaceGroupEntry>
+    val edgeBatches: MutableList<EdgeBatchEntry>
+    val attachedEntities: MutableSet<Int>
+    var gridBatch: GridBatchEntry?
+    var groundReceiver: GroundReceiverEntry?
+    var staticShadowBatch: StaticShadowBatchEntry?
+    val selectedElementId: Long?
+    val selectedElementIds: Set<Long>
+    val highlightedElementId: Long?
+    val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry>
+    var importedMeshEdgeBudgetRemaining: Int
+    var edgeGeometryPixelsPerMeter: Double
+    var edgeGeometryScaleRefreshPending: Boolean
+    var instanceGroupingEnabled: Boolean
+    var renderDirty: Boolean
+    var statusMessage: String
+
+    fun buildRuntimeMaterial(): Boolean
+    fun rebuildNativeBimCacheScene(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, material: Material)
+    fun currentIsometricPixelsPerMeter(): Double?
+    fun supportsFilamentShadows(mode: String): Boolean
+    fun realShadowVisible(mode: String): Boolean
+    fun applySectionBoxState(instance: MaterialInstance)
+    fun applyDisplayStyle(instance: MaterialInstance)
+    fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject)
+    fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject)
+    fun viewportEdgeColor(): FloatArray
+    fun viewportGridColor(): FloatArray
+    fun viewportGroundColor(): FloatArray
+    fun displayBaseColor(objectData: SceneObject): FloatArray
+    fun toVisualObject(objectData: SceneObject): NativeVisualObject
+    fun objectGeometry(objectData: SceneObject): GeometryData?
+    fun edgeGeometryFor(objectData: SceneObject, geometry: GeometryData?, wallJunctionElevations: List<Double>): GeometryData?
+    fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean
+    fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean
+    fun transformBounds(bounds: SceneBounds): SceneBounds
+    fun updateMetrics()
+    fun updateStatus(customMessage: String? = null)
+    fun requestRender(keepAliveMs: Long = 0L)
+  }
+
+  companion object {
+    private const val TAG = "RenderSceneFilamentHost"
+  }
+
+  fun resetImportedMeshEdgeBudget() {
+    host.importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
+  }
+
+  fun staticShadowVisible(): Boolean = false
+
+  fun kindVisible(kind: String): Boolean =
+    host.visibleKinds.isEmpty() || host.visibleKinds.contains(normalizeKind(kind))
+
+  fun openingVisibleInPlan(kind: String): Boolean =
+    host.projectionMode != "topDown" || (kind != "door" && kind != "window")
+
+  fun levelVisible(levelId: Long?): Boolean =
+    host.projectionMode != "topDown" || host.activeLevelId == null ||
+      levelId == null || levelId == 0L || levelId == host.activeLevelId
+
+  fun faceVisible(objectData: SceneObject): Boolean =
+    host.displayStyle != "wireframe" && kindVisible(normalizeKind(objectData.kind)) &&
+      levelVisible(objectData.levelId) &&
+      openingVisibleInPlan(normalizeKind(objectData.kind)) &&
+      !isFamilyPlanObject(objectData) &&
+      !(host.projectionMode == "topDown" && (normalizeKind(objectData.kind) == "wall" || normalizeKind(objectData.kind) == "stair"))
+
+  fun edgeVisible(kind: String): Boolean =
+    (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
+      kindVisible(kind) && openingVisibleInPlan(kind) &&
+      !(host.projectionMode == "topDown" && (kind == "wall" || kind == "stair"))
+
+  fun edgeVisible(key: EdgeBatchKey): Boolean =
+    (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
+      (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
+        ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
+      openingVisibleInPlan(key.kind) &&
+      !(host.projectionMode == "topDown" && (key.kind == "wall" || key.kind == "stair")) &&
+      (host.displayStyle == "wireframe" || host.projectionMode != "isometric" ||
+        !key.curvedWall || host.isometricCurvedWallEdgeVisible)
+
+  fun isFamilyPlanObject(objectData: SceneObject): Boolean =
+    host.projectionMode == "topDown" &&
+      (normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "casework", "equipment", "generic") ||
+        !objectData.metadata["family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["property.family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["family_plan_svg"].isNullOrBlank())
+
+  fun isFamilyPlanObject(elementId: Long?): Boolean =
+    elementId != null && host.currentScene?.objects?.any { objectData ->
+      objectData.elementId == elementId && isFamilyPlanObject(objectData)
+    } == true
+
+  fun currentTileSizeMeters(): Double {
+    val count = host.currentScene?.objectCount ?: 0
+    return when {
+      count >= 1500 -> 96.0
+      count >= 500 -> 64.0
+      else -> 24.0
+    }
+  }
+
+  fun edgeBatchKey(objectData: SceneObject, bounds: SceneBounds): EdgeBatchKey {
+    val tileSizeMeters = currentTileSizeMeters()
+    val centerX = (bounds.min.x + bounds.max.x) * 0.5
+    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
+    return EdgeBatchKey(
+      kind = normalizeKind(objectData.kind),
+      levelId = objectData.levelId,
+      tileX = floor(centerX / tileSizeMeters).toInt(),
+      tileZ = floor(centerZ / tileSizeMeters).toInt(),
+      curvedWall = normalizeKind(objectData.kind) == "wall" &&
+        objectData.metadata["curve_kind"] == "arc",
+    )
+  }
+
+  fun faceBatchKey(objectData: SceneObject, bounds: SceneBounds): FaceBatchKey {
+    val kind = normalizeKind(objectData.kind)
+    val tileSizeMeters = currentTileSizeMeters()
+    val centerX = (bounds.min.x + bounds.max.x) * 0.5
+    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
+    val materialVariant = faceMaterialVariant(objectData)
+    return FaceBatchKey(
+      kind = kind,
+      materialVariant = materialVariant,
+      levelId = objectData.levelId,
+      tileX = floor(centerX / tileSizeMeters).toInt(),
+      tileZ = floor(centerZ / tileSizeMeters).toInt(),
+    )
+  }
+
+  fun faceMaterialVariant(objectData: SceneObject): String {
+    val kind = normalizeKind(objectData.kind)
+    val customColor = objectData.metadata["material_color"] ?: ""
+    val customMaterial = objectData.metadata["material_name"] ?: ""
+    val base = if (kind == "wall") {
+      RenderSceneStyle.wallSurfaceVariant(objectData)
+    } else if (kind == "floor" || kind == "slab") {
+      "floor:${RenderSceneStyle.floorSurfaceKind(objectData)}"
+    } else {
+      objectData.materialCategory
+    }
+    return if (customColor.isNotEmpty() || customMaterial.isNotEmpty()) {
+      "$base:$customColor:$customMaterial"
+    } else {
+      base
+    }
+  }
+
+  fun isInstanceCandidate(objectData: SceneObject): Boolean {
+    if (host.clipVolume.active || !host.instanceGroupingEnabled) return false
+    val kind = normalizeKind(objectData.kind)
+    if (kind in setOf("wall", "floor", "slab", "roof", "ceiling", "stair")) {
+      return false
+    }
+    return true
+  }
+
+  fun normalizedInstanceGeometry(
+    objectData: SceneObject,
+    geometry: GeometryData,
+  ): NormalizedInstanceGeometry? {
+    if (geometry.vertexCount <= 0 || geometry.indexCount <= 0) return null
+    val translation = ScenePoint(
+      (geometry.bounds.min.x + geometry.bounds.max.x) * 0.5,
+      (geometry.bounds.min.y + geometry.bounds.max.y) * 0.5,
+      (geometry.bounds.min.z + geometry.bounds.max.z) * 0.5,
+    )
+    val sourceVertices = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
+    val localVertexData = ByteBuffer.allocateDirect(geometry.vertexCount * 12).order(ByteOrder.nativeOrder())
+    var shapeHash = -0x340d631b7bdddcdbL
+    fun mix(value: Long) {
+      shapeHash = (shapeHash xor value) * 0x100000001b3L
+    }
+    repeat(geometry.vertexCount) {
+      val x = sourceVertices.get().toDouble() - translation.x
+      val y = sourceVertices.get().toDouble() - translation.y
+      val z = sourceVertices.get().toDouble() - translation.z
+      localVertexData.putFloat(x.toFloat())
+      localVertexData.putFloat(y.toFloat())
+      localVertexData.putFloat(z.toFloat())
+      mix(round(x * 10000.0).toLong())
+      mix(round(y * 10000.0).toLong())
+      mix(round(z * 10000.0).toLong())
+    }
+    localVertexData.flip()
+    val sourceIndices = geometry.indexData.duplicate().apply { rewind() }
+    val localIndexData = ByteBuffer.allocateDirect(geometry.indexCount * Int.SIZE_BYTES)
+      .order(ByteOrder.nativeOrder()).asIntBuffer()
+    while (sourceIndices.hasRemaining()) {
+      val index = sourceIndices.get()
+      localIndexData.put(index)
+      mix(index.toLong())
+    }
+    localIndexData.flip()
+    val localBounds = SceneBounds(
+      min = ScenePoint(
+        geometry.bounds.min.x - translation.x,
+        geometry.bounds.min.y - translation.y,
+        geometry.bounds.min.z - translation.z,
+      ),
+      max = ScenePoint(
+        geometry.bounds.max.x - translation.x,
+        geometry.bounds.max.y - translation.y,
+        geometry.bounds.max.z - translation.z,
+      ),
+    )
+    val key = InstanceFaceKey(
+      kind = normalizeKind(objectData.kind),
+      materialVariant = faceMaterialVariant(objectData),
+      colorHash = RenderSceneStyle.kindColor(normalizeKind(objectData.kind)).contentHashCode(),
+      vertexCount = geometry.vertexCount,
+      indexCount = geometry.indexCount,
+      shapeHash = shapeHash,
+      levelId = objectData.levelId,
+    )
+    return NormalizedInstanceGeometry(
+      key = key,
+      geometry = GeometryData(
+        vertexCount = geometry.vertexCount,
+        indexCount = geometry.indexCount,
+        vertexData = localVertexData,
+        indexData = localIndexData,
+        bounds = localBounds,
+      ),
+      translation = translation,
+    )
+  }
+
+  fun createInstanceFaceGroup(
+    engine: Engine,
+    scene: Scene,
+    sources: List<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>,
+  ) {
+    val fallback = host.material ?: return
+    RenderSceneBatchBuilder.createInstanceFaceGroup(
+      engine = engine,
+      scene = scene,
+      sources = sources,
+      fallbackMaterial = fallback,
+      shadowsEnabled = host.shadowsEnabled,
+      instanceFaceGroups = host.instanceFaceGroups,
+      resolveMaterial = { objectData, fb ->
+        RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+      },
+      displayBaseColor = host::displayBaseColor,
+      setupMaterialInstance = { instance, representative ->
+        host.applySectionBoxState(instance)
+        host.applyDisplayStyle(instance)
+        host.applyWallSurfaceKind(instance, representative)
+        host.applyFloorSurfaceKind(instance, representative)
+      },
+      faceVisible = ::faceVisible,
+      wallSurfaceVariant = RenderSceneStyle::wallSurfaceVariant,
+    )
+  }
+
+  fun createFaceBatches(
+    engine: Engine,
+    scene: Scene,
+    chunks: Map<FaceBatchKey, List<Pair<SceneObject, GeometryData>>>,
+  ) {
+    val fallback = host.material ?: return
+    RenderSceneBatchBuilder.createFaceBatches(
+      engine = engine,
+      scene = scene,
+      chunks = chunks,
+      fallbackMaterial = fallback,
+      shadowsEnabled = host.shadowsEnabled,
+      faceBatches = host.faceBatches,
+      resolveMaterial = { objectData, fb ->
+        RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+      },
+      displayBaseColor = host::displayBaseColor,
+      setupMaterialInstance = { instance, representative ->
+        host.applySectionBoxState(instance)
+        host.applyDisplayStyle(instance)
+        host.applyWallSurfaceKind(instance, representative)
+        host.applyFloorSurfaceKind(instance, representative)
+      },
+      faceVisible = ::faceVisible,
+    )
+  }
+
+  fun createEdgeBatches(
+    engine: Engine,
+    scene: Scene,
+    chunks: Map<EdgeBatchKey, List<GeometryData>>,
+  ) {
+    val activeEdgeMaterial = if (host.projectionMode == "topDown") {
+      host.planEdgeMaterial ?: host.edgeMaterial ?: host.material
+    } else {
+      host.edgeMaterial ?: host.material
+    } ?: return
+    RenderSceneBatchBuilder.createEdgeBatches(
+      engine = engine,
+      scene = scene,
+      chunks = chunks,
+      activeEdgeMaterial = activeEdgeMaterial,
+      edgeColor = host.viewportEdgeColor(),
+      edgeBatches = host.edgeBatches,
+      setupMaterialInstance = { instance ->
+        host.applyDisplayStyle(instance)
+        host.applySectionBoxState(instance)
+      },
+      edgeVisible = ::edgeVisible,
+    )
+  }
+
+  fun createGroundReceiver(
+    engine: Engine,
+    scene: Scene,
+    sceneState: SceneState,
+  ) {
+    destroyGroundReceiver(engine, scene)
+    host.groundReceiver = RenderSceneEnvironmentBatches.createGroundReceiver(
+      engine = engine,
+      scene = scene,
+      sceneState = sceneState,
+      groundMaterial = host.groundMaterial,
+      realShadowVisible = host.realShadowVisible(host.projectionMode),
+      applySectionBoxState = host::applySectionBoxState,
+      viewportGroundColor = host::viewportGroundColor,
+    )
+  }
+
+  fun createGridBatch(
+    engine: Engine,
+    scene: Scene,
+    sceneState: SceneState,
+  ) {
+    destroyGridBatch(engine, scene)
+    host.gridBatch = RenderSceneEnvironmentBatches.createGridBatch(
+      engine = engine,
+      scene = scene,
+      sceneState = sceneState,
+      gridMaterial = host.gridMaterial,
+      hasNativeBimCache = host.nativeBimCache != null,
+      projectionMode = host.projectionMode,
+      displayStyle = host.displayStyle,
+      applySectionBoxState = host::applySectionBoxState,
+      applyDisplayStyle = host::applyDisplayStyle,
+      viewportGridColor = host::viewportGridColor,
+    )
+  }
+
+  fun destroyGridBatch(engine: Engine?, scene: Scene?) {
+    RenderSceneEnvironmentBatches.destroyGridBatch(host.gridBatch, engine, scene)
+    host.gridBatch = null
+  }
+
+  fun createStaticShadowBatch(
+    engine: Engine,
+    scene: Scene,
+    sceneState: SceneState,
+  ) {
+    destroyStaticShadowBatch(engine, scene)
+    host.staticShadowBatch = RenderSceneEnvironmentBatches.createStaticShadowBatch(
+      engine = engine,
+      scene = scene,
+      sceneState = sceneState,
+      shadowMaterial = host.shadowMaterial,
+      staticShadowVisible = staticShadowVisible(),
+      applySectionBoxState = host::applySectionBoxState,
+    )
+  }
+
+  fun createRenderable(
+    engine: Engine,
+    sharedMaterial: Material,
+    objectData: SceneObject,
+    geometry: GeometryData,
+  ): FilamentRenderableEntry? {
+    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
+      (normalizeKind(objectData.kind) == "wall" && RenderSceneStyle.wallSurfaceVariant(objectData) == "glass")
+    val baseColor = host.displayBaseColor(objectData)
+    return RenderSceneBatchBuilder.createRenderable(
+      engine = engine,
+      sharedMaterial = sharedMaterial,
+      objectData = objectData,
+      geometry = geometry,
+      shadowsEnabled = host.shadowsEnabled,
+      isGlass = isGlass,
+      baseColor = baseColor,
+      setupMaterialInstance = { instance ->
+        host.applySectionBoxState(instance)
+        host.applyDisplayStyle(instance)
+        host.applyWallSurfaceKind(instance, objectData)
+        host.applyFloorSurfaceKind(instance, objectData)
+      },
+    )
+  }
+
+  fun createNativeBimCacheChunk(
+    engine: Engine,
+    scene: Scene,
+    cache: NativeBimCacheBridge.NativeBimCache,
+    fallbackMaterial: Material,
+    index: Int,
+  ): Boolean {
+    val sceneState = host.currentScene ?: return false
+    val chunk = cache.chunks.getOrNull(index) ?: return false
+    val representative = RenderSceneStreamingMath.nativeCacheRepresentative(chunk, sceneState.objects)
+      ?: RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
+    val chunkMaterial = chunk.materialCategory.trim().lowercase()
+    val isWindow = normalizeKind(chunk.kind) == "window"
+    val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
+      chunkMaterial.contains("curtain") || (normalizeKind(chunk.kind) == "wall" && RenderSceneStyle.wallSurfaceVariant(representative) == "glass")
+    val sharedMaterial = if (isGlass) {
+      if (host.displayStyle == "solid") {
+        host.solidWindowGlassMaterial ?: host.solidWallGlassMaterial ?: fallbackMaterial
+      } else {
+        host.windowGlassMaterial ?: host.wallGlassMaterial ?: fallbackMaterial
+      }
+    } else if (isWindow) {
+      if (host.displayStyle == "solid") {
+        host.solidWindowMaterial ?: fallbackMaterial
+      } else {
+        host.windowMaterial ?: fallbackMaterial
+      }
+    } else {
+      RenderSceneMaterialFactory.materialForObject(host.materials, representative, host.displayStyle, fallbackMaterial)
+    }
+    val baseColor = if (isGlass) {
+      if (host.displayStyle == "solid") {
+        floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
+      } else {
+        floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
+      }
+    } else if (isWindow) {
+      if (host.displayStyle == "solid") {
+        floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
+      } else {
+        floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
+      }
+    } else {
+      host.displayBaseColor(representative)
+    }
+    val entry = RenderSceneBatchBuilder.createNativeBimCacheChunk(
+      engine = engine,
+      scene = scene,
+      chunk = chunk,
+      index = index,
+      representative = representative,
+      displayStyle = host.displayStyle,
+      shadowsEnabled = host.shadowsEnabled,
+      visible = host.nativeCacheChunkVisible(chunk),
+      sharedMaterial = sharedMaterial,
+      baseColor = baseColor,
+      isGlass = isGlass,
+      isShadowCaster = RenderSceneLightingMath.isShadowCasterKind(chunk.kind),
+      isShadowReceiver = RenderSceneLightingMath.isShadowReceiverKind(chunk.kind),
+      transformedBounds = host.transformBounds(chunk.sourceBounds),
+      setupMaterialInstance = { instance ->
+        host.applySectionBoxState(instance)
+        host.applyDisplayStyle(instance)
+        if (isGlass) {
+          instance.setParameter("surfaceKind", 3.0f)
+        } else {
+          host.applyWallSurfaceKind(instance, representative)
+        }
+        host.applyFloorSurfaceKind(instance, representative)
+      },
+    ) ?: return false
+    host.faceBatches.add(entry)
+    return true
+  }
+
+  fun syncVisibility() {
+    val scene = host.scene ?: return
+    val is2dPlan = host.projectionMode == "topDown"
+    for (entry in host.renderables.values) {
+      val visible = !is2dPlan && faceVisible(entry.objectData)
+      if (visible && !entry.attached) {
+        scene.addEntity(entry.entity)
+        entry.attached = true
+      } else if (!visible && entry.attached) {
+        scene.removeEntity(entry.entity)
+        entry.attached = false
+      }
+    }
+    for (batch in host.faceBatches) {
+      val visible = !is2dPlan && (batch.nativeKindMask?.let { mask ->
+        host.nativeCacheBatchVisible(mask, batch.key.levelId) &&
+          openingVisibleInPlan(batch.key.kind)
+      }
+        ?: faceVisible(batch.representative))
+      if (visible && !batch.attached) {
+        scene.addEntity(batch.entity)
+        batch.attached = true
+      } else if (!visible && batch.attached) {
+        scene.removeEntity(batch.entity)
+        batch.attached = false
+      }
+    }
+    for (group in host.instanceFaceGroups) {
+      val visible = !is2dPlan && faceVisible(group.representative)
+      if (visible && !group.attached) {
+        for (entity in group.entities) scene.addEntity(entity)
+        group.attached = true
+      } else if (!visible && group.attached) {
+        for (entity in group.entities) scene.removeEntity(entity)
+        group.attached = false
+      }
+    }
+    for (batch in host.edgeBatches) {
+      val visible = !is2dPlan && edgeVisible(batch.key)
+      if (visible && !batch.attached) {
+        scene.addEntity(batch.entity)
+        batch.attached = true
+      } else if (!visible && batch.attached) {
+        scene.removeEntity(batch.entity)
+        batch.attached = false
+      }
+    }
+    host.gridBatch?.let { batch ->
+      val visible = !is2dPlan && host.projectionMode == "isometric" && host.displayStyle != "solid"
+      if (visible && !batch.attached) {
+        scene.addEntity(batch.entity)
+        batch.attached = true
+      } else if (!visible && batch.attached) {
+        scene.removeEntity(batch.entity)
+        batch.attached = false
+      }
+    }
+    host.staticShadowBatch?.let { batch ->
+      val visible = !is2dPlan && staticShadowVisible()
+      if (visible && !batch.attached) {
+        scene.addEntity(batch.entity)
+        batch.attached = true
+      } else if (!visible && batch.attached) {
+        scene.removeEntity(batch.entity)
+        batch.attached = false
+      }
+    }
+    host.groundReceiver?.let { receiver ->
+      val visible = !is2dPlan && host.realShadowVisible(host.projectionMode)
+      if (visible && !receiver.attached) {
+        scene.addEntity(receiver.entity)
+        receiver.attached = true
+      } else if (!visible && receiver.attached) {
+        scene.removeEntity(receiver.entity)
+        receiver.attached = false
+      }
+    }
+    host.requestRender()
+  }
+
+  fun refreshSelectionTintState() {
+    for (entry in host.renderables.values) {
+      val selected = entry.objectData.elementId != null && host.selectedElementIds.contains(entry.objectData.elementId)
+      val active = entry.objectData.elementId != null && entry.objectData.elementId == host.selectedElementId
+      val highlighted = entry.objectData.elementId != null && entry.objectData.elementId == host.highlightedElementId
+      val solidColor = host.displayBaseColor(entry.objectData)
+      val customColor = RenderSceneStyle.parseHexRgba(entry.objectData.metadata["material_color"])
+      val color = when {
+        active -> customColor ?: floatArrayOf(0.08f, 0.28f, 0.82f, 1f)
+        selected -> customColor ?: floatArrayOf(0.18f, 0.45f, 0.95f, 1f)
+        highlighted -> floatArrayOf(0.92f, 0.34f, 0.16f, 1f)
+        else -> solidColor
+      }
+      host.applyDisplayStyle(entry.materialInstance)
+      entry.materialInstance.setParameter(
+        "baseColor",
+        Colors.RgbaType.LINEAR,
+        color[0],
+        color[1],
+        color[2],
+        color[3],
+      )
+    }
+    host.requestRender()
+  }
+
+  fun refreshTintState() {
+    refreshSelectionTintState()
+    for (group in host.instanceFaceGroups) {
+      val color = host.displayBaseColor(group.representative)
+      host.applyDisplayStyle(group.materialInstance)
+      group.materialInstance.setParameter(
+        "baseColor", Colors.RgbaType.LINEAR,
+        color[0], color[1], color[2], color[3],
+      )
+    }
+    for (batch in host.faceBatches) {
+      val color = host.displayBaseColor(batch.representative)
+      host.applyDisplayStyle(batch.materialInstance)
+      batch.materialInstance.setParameter(
+        "baseColor", Colors.RgbaType.LINEAR,
+        color[0], color[1], color[2], color[3],
+      )
+    }
+    for (batch in host.edgeBatches) {
+      host.applyDisplayStyle(batch.materialInstance)
+      val edgeColor = host.viewportEdgeColor()
+      batch.materialInstance.setParameter(
+        "baseColor",
+        Colors.RgbaType.LINEAR,
+        edgeColor[0], edgeColor[1], edgeColor[2], edgeColor[3],
+      )
+    }
+    host.gridBatch?.materialInstance?.let { instance ->
+      val gridColor = host.viewportGridColor()
+      instance.setParameter(
+        "baseColor",
+        Colors.RgbaType.LINEAR,
+        gridColor[0], gridColor[1], gridColor[2], gridColor[3],
+      )
+    }
+    host.groundReceiver?.materialInstance?.let { instance ->
+      val groundColor = host.viewportGroundColor()
+      instance.setParameter(
+        "baseColor",
+        Colors.RgbaType.LINEAR,
+        groundColor[0], groundColor[1], groundColor[2], groundColor[3],
+      )
+    }
+    host.requestRender()
+  }
+
+  fun destroyRenderables() {
+    val engine = host.engine ?: run {
+      host.renderables.clear()
+      host.faceBatches.clear()
+      host.instanceFaceGroups.clear()
+      host.edgeBatches.clear()
+      host.gridBatch = null
+      host.attachedEntities.clear()
+      return
+    }
+    val scene = host.scene
+    destroyFaceBatches(engine, scene)
+    destroyInstanceFaceGroups(engine, scene)
+    destroyEdgeBatches(engine, scene)
+    destroyGridBatch(engine, scene)
+    destroyGroundReceiver(engine, scene)
+    destroyStaticShadowBatch(engine, scene)
+    for (entry in host.renderables.values) {
+      if (entry.attached) {
+        scene?.removeEntity(entry.entity)
+      }
+      engine.destroyEntity(entry.entity)
+      engine.destroyMaterialInstance(entry.materialInstance)
+      engine.destroyVertexBuffer(entry.vertexBuffer)
+      engine.destroyIndexBuffer(entry.indexBuffer)
+      EntityManager.get().destroy(entry.entity)
+    }
+    host.renderables.clear()
+    host.attachedEntities.clear()
+  }
+
+  fun destroyRenderable(elementId: Long) {
+    val entry = host.renderables.remove(elementId) ?: return
+    val engine = host.engine ?: return
+    if (entry.attached) host.scene?.removeEntity(entry.entity)
+    engine.destroyEntity(entry.entity)
+    engine.destroyMaterialInstance(entry.materialInstance)
+    engine.destroyVertexBuffer(entry.vertexBuffer)
+    engine.destroyIndexBuffer(entry.indexBuffer)
+    EntityManager.get().destroy(entry.entity)
+    host.attachedEntities.remove(entry.entity)
+  }
+
+  fun destroyFaceBatches(engine: Engine, scene: Scene?) {
+    for (batch in host.faceBatches) {
+      if (batch.attached) scene?.removeEntity(batch.entity)
+      engine.destroyEntity(batch.entity)
+      engine.destroyMaterialInstance(batch.materialInstance)
+      engine.destroyVertexBuffer(batch.vertexBuffer)
+      engine.destroyIndexBuffer(batch.indexBuffer)
+      EntityManager.get().destroy(batch.entity)
+    }
+    host.faceBatches.clear()
+  }
+
+  fun destroyInstanceFaceGroups(engine: Engine, scene: Scene?) {
+    for (group in host.instanceFaceGroups) {
+      for (entity in group.entities) {
+        if (group.attached) scene?.removeEntity(entity)
+        engine.destroyEntity(entity)
+        EntityManager.get().destroy(entity)
+      }
+      engine.destroyMaterialInstance(group.materialInstance)
+      engine.destroyVertexBuffer(group.vertexBuffer)
+      engine.destroyIndexBuffer(group.indexBuffer)
+    }
+    host.instanceFaceGroups.clear()
+  }
+
+  fun destroyEdgeBatches(engine: Engine, scene: Scene?) {
+    for (batch in host.edgeBatches) {
+      if (batch.attached) scene?.removeEntity(batch.entity)
+      engine.destroyEntity(batch.entity)
+      engine.destroyMaterialInstance(batch.materialInstance)
+      engine.destroyVertexBuffer(batch.vertexBuffer)
+      engine.destroyIndexBuffer(batch.indexBuffer)
+      EntityManager.get().destroy(batch.entity)
+    }
+    host.edgeBatches.clear()
+  }
+
+  fun destroyStaticShadowBatch(engine: Engine, scene: Scene?) {
+    RenderSceneEnvironmentBatches.destroyStaticShadowBatch(host.staticShadowBatch, engine, scene)
+    host.staticShadowBatch = null
+  }
+
+  fun destroyGroundReceiver(engine: Engine, scene: Scene?) {
+    val receiver = host.groundReceiver ?: return
+    Log.i(TAG, "Destroying real shadow receiver entity=${receiver.entity}")
+    RenderSceneEnvironmentBatches.destroyGroundReceiver(receiver, engine, scene)
+    host.groundReceiver = null
+  }
+
+  fun rebuildScene() {
+    destroyRenderables()
+    val scene = host.scene ?: return
+    val sceneState = host.currentScene ?: return
+    if (host.materials == null && host.materialBuilderReady) {
+      host.buildRuntimeMaterial()
+    }
+    val engine = host.engine ?: return
+    val material = host.material ?: run {
+      host.statusMessage = "Filament material unavailable."
+      Log.w(TAG, host.statusMessage)
+      host.updateStatus()
+      return
+    }
+    host.edgeGeometryPixelsPerMeter = host.currentIsometricPixelsPerMeter() ?: 0.0
+    host.nativeBimCache?.let { cache ->
+      host.rebuildNativeBimCacheScene(engine, scene, cache, material)
+      return
+    }
+    val objects = sceneState.objects
+    val wallJunctionElevations = if (host.projectionMode == "topDown" || host.projectionMode == "isometric") {
+      emptyList()
+    } else {
+      objects
+        .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
+        .flatMap { system ->
+          system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
+        }
+        .distinct()
+    }
+
+    var failedObjects = 0
+    val batchFaces = objects.size >= 64
+    host.instanceGroupingEnabled = true
+    val faceChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
+    val instanceChunks = linkedMapOf<InstanceFaceKey, MutableList<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>>()
+    val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
+    resetImportedMeshEdgeBudget()
+    for (objectData in objects) {
+      if (isFamilyPlanObject(objectData)) continue
+      try {
+        val geometry = host.objectGeometry(objectData) ?: continue
+        val normalizedInstance = if (isInstanceCandidate(objectData)) {
+          normalizedInstanceGeometry(objectData, geometry)
+        } else {
+          null
+        }
+        if (normalizedInstance != null) {
+          instanceChunks.getOrPut(normalizedInstance.key) { mutableListOf() }
+            .add(Triple(objectData, geometry, normalizedInstance))
+        } else if (batchFaces) {
+          faceChunks.getOrPut(faceBatchKey(objectData, geometry.bounds)) { mutableListOf() }
+            .add(objectData to geometry)
+        } else {
+          val objectMaterial = RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, material)
+          val entry = createRenderable(
+            engine,
+            objectMaterial,
+            objectData,
+            geometry,
+          ) ?: continue
+          host.renderables[objectData.elementId ?: host.renderables.size.toLong() + 1L] = entry
+          scene.addEntity(entry.entity)
+          entry.attached = true
+          host.attachedEntities.add(entry.entity)
+        }
+        host.edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
+          edgeChunks.getOrPut(edgeBatchKey(objectData, geometry.bounds)) { mutableListOf() }.add(edge)
+        }
+      } catch (error: Throwable) {
+        failedObjects += 1
+        Log.e(TAG, "Failed to create Filament renderable for ${objectData.kind}", error)
+      }
+    }
+    for ((_, sources) in instanceChunks) {
+      if (sources.size >= 2) {
+        createInstanceFaceGroup(engine, scene, sources)
+      } else {
+        val (objectData, geometry, _) = sources.first()
+        if (batchFaces) {
+          faceChunks.getOrPut(faceBatchKey(objectData, geometry.bounds)) { mutableListOf() }
+            .add(objectData to geometry)
+        } else {
+          val objectMaterial = RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, material)
+          val entry = createRenderable(engine, objectMaterial, objectData, geometry) ?: continue
+          host.renderables[objectData.elementId ?: host.renderables.size.toLong() + 1L] = entry
+          scene.addEntity(entry.entity)
+          entry.attached = true
+          host.attachedEntities.add(entry.entity)
+        }
+      }
+    }
+    if (batchFaces) createFaceBatches(engine, scene, faceChunks)
+    createEdgeBatches(engine, scene, edgeChunks)
+    if (host.projectionMode == "isometric") {
+      createGridBatch(engine, scene, sceneState)
+    }
+    if (host.supportsFilamentShadows(host.projectionMode) && host.shadowsEnabled) {
+      createGroundReceiver(engine, scene, sceneState)
+    }
+    host.updateMetrics()
+    host.renderDirty = true
+    Log.i(
+      TAG,
+      "GPU layout: objects=${host.sceneMetrics.objectCount}, faceDraws=${host.renderables.size + host.faceBatches.size + host.instanceFaceGroups.size}, " +
+        "instanceGroups=${host.instanceFaceGroups.size}, instancedObjects=${host.sceneMetrics.instancedObjectCount}, " +
+        "edgeBatches=${host.edgeBatches.size}, draws=${host.renderables.size + host.faceBatches.size + host.instanceFaceGroups.size + host.edgeBatches.size}, " +
+        "edgeTriangles=${host.sceneMetrics.edgeIndexCount / 3}, cache=${host.edgeGeometryCache.size}",
+    )
+    if (failedObjects > 0) {
+      host.statusMessage = "Filament skipped $failedObjects invalid renderables; loaded ${host.renderables.size}."
+      Log.w(TAG, host.statusMessage)
+    }
+  }
+
+  fun applyIncrementalSceneUpdate(
+    previousScene: SceneState?,
+    newScene: SceneState,
+  ): Int? {
+    val engine = host.engine ?: return null
+    val filamentScene = host.scene ?: return null
+    if (previousScene == null || host.nativeBimCache != null || host.clipVolume.active) return null
+    if (host.faceBatches.isNotEmpty() || host.staticShadowBatch != null) return null
+    if (previousScene.objects.size >= 64 || newScene.objects.size >= 64) return null
+
+    val previousObjects = previousScene.objects.mapNotNull { objectData ->
+      objectData.elementId?.let { it to objectData }
+    }
+    val nextObjects = newScene.objects.mapNotNull { objectData ->
+      objectData.elementId?.let { it to objectData }
+    }
+    if (previousObjects.size != previousScene.objects.size ||
+      nextObjects.size != newScene.objects.size
+    ) return null
+    val previousById = previousObjects.toMap()
+    val nextById = nextObjects.toMap()
+    if (previousById.size != previousObjects.size || nextById.size != nextObjects.size) return null
+
+    val changedIds = linkedSetOf<Long>()
+    changedIds.addAll(previousById.keys)
+    changedIds.addAll(nextById.keys)
+    changedIds.removeAll { id -> previousById[id] == nextById[id] }
+    if (changedIds.isEmpty()) return 0
+
+    val changedInstance = changedIds.any { id ->
+      (previousById[id] ?: nextById[id])?.let(::isInstanceCandidate) == true
+    }
+    if (host.instanceFaceGroups.isNotEmpty() && changedInstance) return null
+
+    val nextInstanceCounts = newScene.objects
+      .filter { isInstanceCandidate(it) }
+      .groupingBy { normalizeKind(it.kind) }
+      .eachCount()
+    if (host.instanceFaceGroups.isEmpty() && nextInstanceCounts.values.any { it > 1 }) return null
+
+    val hadGrid = host.gridBatch != null
+    val hadGroundReceiver = host.groundReceiver != null
+    if (hadGrid) destroyGridBatch(engine, filamentScene)
+    if (hadGroundReceiver) destroyGroundReceiver(engine, filamentScene)
+
+    var appliedChanges = 0
+    for (elementId in changedIds) {
+      if (host.renderables.containsKey(elementId)) {
+        destroyRenderable(elementId)
+        appliedChanges += 1
+      }
+      val objectData = nextById[elementId] ?: continue
+      val geometry = host.objectGeometry(objectData) ?: continue
+      val fallbackMaterial = host.material ?: return null
+      val objectMaterial = RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fallbackMaterial)
+      val entry = createRenderable(engine, objectMaterial, objectData, geometry) ?: continue
+      host.renderables[elementId] = entry
+      filamentScene.addEntity(entry.entity)
+      entry.attached = true
+      host.attachedEntities.add(entry.entity)
+      appliedChanges += 1
+    }
+
+    rebuildEdgeBatchesForProjection()
+    if (hadGrid && host.projectionMode == "isometric") {
+      createGridBatch(engine, filamentScene, newScene)
+    }
+    if (hadGroundReceiver && host.supportsFilamentShadows(host.projectionMode) && host.shadowsEnabled) {
+      createGroundReceiver(engine, filamentScene, newScene)
+    }
+    host.updateMetrics()
+    host.renderDirty = true
+    return appliedChanges
+  }
+
+  fun rebuildEdgeBatchesForProjection() {
+    val engine = host.engine ?: return
+    val scene = host.scene ?: return
+    val sceneState = host.currentScene ?: return
+    host.edgeGeometryPixelsPerMeter = host.currentIsometricPixelsPerMeter() ?: 0.0
+    host.edgeGeometryScaleRefreshPending = false
+    destroyEdgeBatches(engine, scene)
+    host.edgeGeometryCache.clear()
+    resetImportedMeshEdgeBudget()
+
+    val wallJunctionElevations = if (host.projectionMode == "topDown" || host.projectionMode == "isometric") {
+      emptyList()
+    } else {
+      sceneState.objects
+        .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
+        .flatMap { system ->
+          system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
+        }
+        .distinct()
+    }
+    val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
+    for (objectData in sceneState.objects) {
+      if (isFamilyPlanObject(objectData)) continue
+      try {
+        val geometry = if (host.clipVolume.active) host.objectGeometry(objectData) else null
+        if (host.clipVolume.active && geometry == null) continue
+        val bounds = geometry?.bounds ?: host.toVisualObject(objectData).bounds
+        host.edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
+          edgeChunks.getOrPut(edgeBatchKey(objectData, bounds)) { mutableListOf() }
+            .add(edge)
+        }
+      } catch (error: Throwable) {
+        Log.w(TAG, "Failed to refresh edge geometry for ${objectData.kind}", error)
+      }
+    }
+    createEdgeBatches(engine, scene, edgeChunks)
+    host.updateMetrics()
+    host.renderDirty = true
+  }
+}

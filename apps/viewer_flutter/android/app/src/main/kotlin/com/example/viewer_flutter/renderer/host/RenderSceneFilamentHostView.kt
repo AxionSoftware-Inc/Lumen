@@ -873,6 +873,113 @@ internal class RenderSceneFilamentHostView(
     )
   }
 
+  private val batchController: RenderSceneBatchController by lazy {
+    RenderSceneBatchController(
+      object : RenderSceneBatchController.Host {
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
+        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
+        override val materials: RenderSceneMaterialBundle? get() = this@RenderSceneFilamentHostView.materials
+        override val material: Material? get() = this@RenderSceneFilamentHostView.material
+        override val planEdgeMaterial: Material? get() = this@RenderSceneFilamentHostView.planEdgeMaterial
+        override val edgeMaterial: Material? get() = this@RenderSceneFilamentHostView.edgeMaterial
+        override val groundMaterial: Material? get() = this@RenderSceneFilamentHostView.groundMaterial
+        override val gridMaterial: Material? get() = this@RenderSceneFilamentHostView.gridMaterial
+        override val shadowMaterial: Material? get() = this@RenderSceneFilamentHostView.shadowMaterial
+        override val solidWindowGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.solidWindowGlassMaterial
+        override val solidWallGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.solidWallGlassMaterial
+        override val windowGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.windowGlassMaterial
+        override val wallGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.wallGlassMaterial
+        override val solidWindowMaterial: Material? get() = this@RenderSceneFilamentHostView.solidWindowMaterial
+        override val windowMaterial: Material? get() = this@RenderSceneFilamentHostView.windowMaterial
+        override val materialBuilderReady: Boolean get() = this@RenderSceneFilamentHostView.materialBuilderReady
+        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
+        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
+
+        override var projectionMode: String
+          get() = this@RenderSceneFilamentHostView.projectionMode
+          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
+        override var displayStyle: String
+          get() = this@RenderSceneFilamentHostView.displayStyle
+          set(value) { this@RenderSceneFilamentHostView.displayStyle = value }
+        override val viewportTheme: String get() = this@RenderSceneFilamentHostView.viewportTheme
+        override val activeLevelId: Long? get() = this@RenderSceneFilamentHostView.activeLevelId
+        override val visibleKinds: MutableSet<String> get() = this@RenderSceneFilamentHostView.visibleKinds
+        override val shadowsEnabled: Boolean get() = this@RenderSceneFilamentHostView.shadowsEnabled
+        override val clipVolume: ClipVolumeState get() = this@RenderSceneFilamentHostView.clipVolume
+        override val clipPlanes: List<ClipPlane> get() = this@RenderSceneFilamentHostView.clipPlanes
+        override val isometricCurvedWallEdgeVisible: Boolean get() = this@RenderSceneFilamentHostView.isometricCurvedWallEdgeVisible
+        override val renderables: MutableMap<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
+        override val faceBatches: MutableList<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
+        override val instanceFaceGroups: MutableList<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
+        override val edgeBatches: MutableList<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
+        override val attachedEntities: MutableSet<Int> get() = this@RenderSceneFilamentHostView.attachedEntities
+        override var gridBatch: GridBatchEntry?
+          get() = this@RenderSceneFilamentHostView.gridBatch
+          set(value) { this@RenderSceneFilamentHostView.gridBatch = value }
+        override var groundReceiver: GroundReceiverEntry?
+          get() = this@RenderSceneFilamentHostView.groundReceiver
+          set(value) { this@RenderSceneFilamentHostView.groundReceiver = value }
+        override var staticShadowBatch: StaticShadowBatchEntry?
+          get() = this@RenderSceneFilamentHostView.staticShadowBatch
+          set(value) { this@RenderSceneFilamentHostView.staticShadowBatch = value }
+        override val selectedElementId: Long? get() = this@RenderSceneFilamentHostView.selectedElementId
+        override val selectedElementIds: Set<Long> get() = this@RenderSceneFilamentHostView.selectedElementIds
+        override val highlightedElementId: Long? get() = this@RenderSceneFilamentHostView.highlightedElementId
+        override val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry> get() = this@RenderSceneFilamentHostView.edgeGeometryCache
+        override var importedMeshEdgeBudgetRemaining: Int
+          get() = this@RenderSceneFilamentHostView.importedMeshEdgeBudgetRemaining
+          set(value) { this@RenderSceneFilamentHostView.importedMeshEdgeBudgetRemaining = value }
+        override var edgeGeometryPixelsPerMeter: Double
+          get() = this@RenderSceneFilamentHostView.edgeGeometryPixelsPerMeter
+          set(value) { this@RenderSceneFilamentHostView.edgeGeometryPixelsPerMeter = value }
+        override var edgeGeometryScaleRefreshPending: Boolean
+          get() = this@RenderSceneFilamentHostView.edgeGeometryScaleRefreshPending
+          set(value) { this@RenderSceneFilamentHostView.edgeGeometryScaleRefreshPending = value }
+        override var instanceGroupingEnabled: Boolean
+          get() = this@RenderSceneFilamentHostView.instanceGroupingEnabled
+          set(value) { this@RenderSceneFilamentHostView.instanceGroupingEnabled = value }
+        override var renderDirty: Boolean
+          get() = this@RenderSceneFilamentHostView.renderDirty
+          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
+        override var statusMessage: String
+          get() = this@RenderSceneFilamentHostView.statusMessage
+          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
+
+        override fun buildRuntimeMaterial(): Boolean = this@RenderSceneFilamentHostView.buildRuntimeMaterial()
+        override fun rebuildNativeBimCacheScene(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, material: Material) =
+          this@RenderSceneFilamentHostView.rebuildNativeBimCacheScene(engine, scene, cache, material)
+        override fun currentIsometricPixelsPerMeter(): Double? = this@RenderSceneFilamentHostView.currentIsometricPixelsPerMeter()
+        override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
+        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
+        override fun applySectionBoxState(instance: MaterialInstance) = this@RenderSceneFilamentHostView.applySectionBoxState(instance)
+        override fun applyDisplayStyle(instance: MaterialInstance) = this@RenderSceneFilamentHostView.applyDisplayStyle(instance)
+        override fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
+          this@RenderSceneFilamentHostView.applyWallSurfaceKind(instance, objectData)
+        override fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
+          this@RenderSceneFilamentHostView.applyFloorSurfaceKind(instance, objectData)
+        override fun viewportEdgeColor(): FloatArray = this@RenderSceneFilamentHostView.viewportEdgeColor()
+        override fun viewportGridColor(): FloatArray = this@RenderSceneFilamentHostView.viewportGridColor()
+        override fun viewportGroundColor(): FloatArray = this@RenderSceneFilamentHostView.viewportGroundColor()
+        override fun displayBaseColor(objectData: SceneObject): FloatArray = this@RenderSceneFilamentHostView.displayBaseColor(objectData)
+        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
+        override fun objectGeometry(objectData: SceneObject): GeometryData? = this@RenderSceneFilamentHostView.objectGeometry(objectData)
+        override fun edgeGeometryFor(objectData: SceneObject, geometry: GeometryData?, wallJunctionElevations: List<Double>): GeometryData? =
+          this@RenderSceneFilamentHostView.edgeGeometryFor(objectData, geometry, wallJunctionElevations)
+        override fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
+          this@RenderSceneFilamentHostView.nativeCacheBatchVisible(mask, levelId)
+        override fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
+          this@RenderSceneFilamentHostView.nativeCacheChunkVisible(chunk)
+        override fun transformBounds(bounds: SceneBounds): SceneBounds = this@RenderSceneFilamentHostView.transformBounds(bounds)
+        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
+        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
+        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
+      }
+    )
+  }
+
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
     addView(
@@ -1707,74 +1814,7 @@ internal class RenderSceneFilamentHostView(
     cache: NativeBimCacheBridge.NativeBimCache,
     fallbackMaterial: Material,
     index: Int,
-  ): Boolean {
-    val sceneState = currentScene ?: return false
-    val chunk = cache.chunks.getOrNull(index) ?: return false
-    val representative = RenderSceneStreamingMath.nativeCacheRepresentative(chunk, sceneState.objects)
-      ?: RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
-    val chunkMaterial = chunk.materialCategory.trim().lowercase()
-    val isWindow = normalizeKind(chunk.kind) == "window"
-    val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
-      chunkMaterial.contains("curtain") || (normalizeKind(chunk.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
-    val sharedMaterial = if (isGlass) {
-      if (displayStyle == "solid") {
-        solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallbackMaterial
-      } else {
-        windowGlassMaterial ?: wallGlassMaterial ?: fallbackMaterial
-      }
-    } else if (isWindow) {
-      if (displayStyle == "solid") {
-        solidWindowMaterial ?: fallbackMaterial
-      } else {
-        windowMaterial ?: fallbackMaterial
-      }
-    } else {
-      materialForObject(representative, fallbackMaterial)
-    }
-    val baseColor = if (isGlass) {
-      if (displayStyle == "solid") {
-        floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
-      } else {
-        floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
-      }
-    } else if (isWindow) {
-      if (displayStyle == "solid") {
-        floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
-      } else {
-        floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
-      }
-    } else {
-      displayBaseColor(representative)
-    }
-    val entry = RenderSceneBatchBuilder.createNativeBimCacheChunk(
-      engine = engine,
-      scene = scene,
-      chunk = chunk,
-      index = index,
-      representative = representative,
-      displayStyle = displayStyle,
-      shadowsEnabled = shadowsEnabled,
-      visible = nativeCacheChunkVisible(chunk),
-      sharedMaterial = sharedMaterial,
-      baseColor = baseColor,
-      isGlass = isGlass,
-      isShadowCaster = isShadowCasterKind(chunk.kind),
-      isShadowReceiver = isShadowReceiverKind(chunk.kind),
-      transformedBounds = transformBounds(chunk.sourceBounds),
-      setupMaterialInstance = { instance ->
-        applySectionBoxState(instance)
-        applyDisplayStyle(instance)
-        if (isGlass) {
-          instance.setParameter("surfaceKind", 3.0f)
-        } else {
-          applyWallSurfaceKind(instance, representative)
-        }
-        applyFloorSurfaceKind(instance, representative)
-      },
-    ) ?: return false
-    faceBatches.add(entry)
-    return true
-  }
+  ): Boolean = batchController.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
 
   private fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
     nativeCacheStreamer.nativeCacheChunkVisible(chunk)
@@ -1785,288 +1825,20 @@ internal class RenderSceneFilamentHostView(
   private fun nativeCacheLevelVisible(levelId: Long): Boolean =
     nativeCacheStreamer.nativeCacheLevelVisible(levelId)
 
-  private fun resetImportedMeshEdgeBudget() {
-    importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
-  }
+  private fun resetImportedMeshEdgeBudget() = batchController.resetImportedMeshEdgeBudget()
 
   private fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache? = nativeBimCache) {
     nativeCacheStreamer.resetNativeCacheEdgeBudget(cache)
   }
 
-  private fun rebuildScene() {
-    destroyRenderables()
-    val scene = scene ?: return
-    val sceneState = currentScene ?: return
-    if (materials == null && materialBuilderReady) {
-      buildRuntimeMaterial()
-    }
-    val engine = engine ?: return
-    val material = material ?: run {
-      statusMessage = "Filament material unavailable."
-      Log.w(TAG, statusMessage)
-      updateStatus()
-      return
-    }
-    edgeGeometryPixelsPerMeter = currentIsometricPixelsPerMeter() ?: 0.0
-    nativeBimCache?.let { cache ->
-      rebuildNativeBimCacheScene(engine, scene, cache, material)
-      return
-    }
-    val objects = sceneState.objects
-    // A ceiling normally sits below the wall's top constraint (for example
-    // 2.85 m below a 3.20 m level). Keep its actual elevation so walls can
-    // render the physical wall/ceiling junction, not merely their own top.
-    // Do not key these elevations by level ID. Imported/joined walls may have
-    // a missing or differently-normalized level reference even though their
-    // mesh is correctly positioned. The wall's own vertical bounds below
-    // select the relevant elevation, so the scene-wide set is both safer and
-    // just as precise.
-    val wallJunctionElevations = if (projectionMode == "topDown" || projectionMode == "isometric") {
-      emptyList()
-    } else {
-      objects
-        .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
-        .flatMap { system ->
-          // Some valid surface systems are transported as bounds-only fallback
-          // geometry. Their faces still render, but relying on mesh positions
-          // alone loses their elevation and makes nearby wall borders random.
-          system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
-        }
-        .distinct()
-    }
+  private fun rebuildScene() = batchController.rebuildScene()
 
-    var failedObjects = 0
-    val batchFaces = objects.size >= 64
-    instanceGroupingEnabled = true
-    val faceChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
-    val instanceChunks = linkedMapOf<InstanceFaceKey, MutableList<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>>()
-    val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
-    resetImportedMeshEdgeBudget()
-    for (objectData in objects) {
-      if (isFamilyPlanObject(objectData)) continue
-      try {
-        val geometry = objectGeometry(objectData) ?: continue
-        val normalizedInstance = if (isInstanceCandidate(objectData)) {
-          normalizedInstanceGeometry(objectData, geometry)
-        } else {
-          null
-        }
-        if (normalizedInstance != null) {
-          instanceChunks.getOrPut(normalizedInstance.key) { mutableListOf() }
-            .add(Triple(objectData, geometry, normalizedInstance))
-        } else if (batchFaces) {
-          faceChunks.getOrPut(faceBatchKey(objectData, geometry.bounds)) { mutableListOf() }
-            .add(objectData to geometry)
-        } else {
-          val objectMaterial = materialForObject(objectData, material)
-          val entry = createRenderable(
-            engine,
-            objectMaterial,
-            objectData,
-            geometry,
-          ) ?: continue
-          renderables[objectData.elementId ?: renderables.size.toLong() + 1L] = entry
-          scene.addEntity(entry.entity)
-          entry.attached = true
-          attachedEntities.add(entry.entity)
-        }
-        // Large compatibility campuses intentionally use bounds-only proxy
-        // faces. Keep their edge pass too: edgeGeometryFor sees the empty
-        // mesh, derives a twelve-segment bounds outline and applies the same
-        // global budget, so the user keeps architectural linework without a
-        // second full imported mesh in the tablet heap.
-        edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
-          edgeChunks.getOrPut(edgeBatchKey(objectData, geometry.bounds)) { mutableListOf() }.add(edge)
-        }
-      } catch (error: Throwable) {
-        failedObjects += 1
-        Log.e(TAG, "Failed to create Filament renderable for ${objectData.kind}", error)
-      }
-    }
-    for ((_, sources) in instanceChunks) {
-      if (sources.size >= 2) {
-        createInstanceFaceGroup(engine, scene, sources)
-      } else {
-        val (objectData, geometry, _) = sources.first()
-        if (batchFaces) {
-          faceChunks.getOrPut(faceBatchKey(objectData, geometry.bounds)) { mutableListOf() }
-            .add(objectData to geometry)
-        } else {
-          val objectMaterial = materialForObject(objectData, material)
-          val entry = createRenderable(engine, objectMaterial, objectData, geometry) ?: continue
-          renderables[objectData.elementId ?: renderables.size.toLong() + 1L] = entry
-          scene.addEntity(entry.entity)
-          entry.attached = true
-          attachedEntities.add(entry.entity)
-        }
-      }
-    }
-    if (batchFaces) createFaceBatches(engine, scene, faceChunks)
-    createEdgeBatches(engine, scene, edgeChunks)
-    if (projectionMode == "isometric") {
-      createGridBatch(engine, scene, sceneState)
-    }
-    if (supportsFilamentShadows(projectionMode) && shadowsEnabled) {
-      createGroundReceiver(engine, scene, sceneState)
-    }
-    updateMetrics()
-    renderDirty = true
-    Log.i(
-      TAG,
-      "GPU layout: objects=${sceneMetrics.objectCount}, faceDraws=${renderables.size + faceBatches.size + instanceFaceGroups.size}, " +
-        "instanceGroups=${instanceFaceGroups.size}, instancedObjects=${sceneMetrics.instancedObjectCount}, " +
-        "edgeBatches=${edgeBatches.size}, draws=${renderables.size + faceBatches.size + instanceFaceGroups.size + edgeBatches.size}, " +
-        "edgeTriangles=${sceneMetrics.edgeIndexCount / 3}, cache=${edgeGeometryCache.size}",
-    )
-    if (failedObjects > 0) {
-      statusMessage = "Filament skipped $failedObjects invalid renderables; loaded ${renderables.size}."
-      Log.w(TAG, statusMessage)
-    }
-  }
-
-  /**
-   * Applies a small authoritative edit without tearing down the whole face
-   * pass.  Authoring scenes deliberately use one renderable per semantic
-   * element; large/imported scenes use face batches, instance groups or the
-   * native cache and continue through rebuildScene() so their batching
-   * invariants remain untouched.
-   *
-   * The return value is null when the scene is not safe for this path.  A
-   * non-null value is the number of element renderables replaced/added/removed.
-   */
   private fun applyIncrementalSceneUpdate(
     previousScene: SceneState?,
     newScene: SceneState,
-  ): Int? {
-    val engine = engine ?: return null
-    val filamentScene = scene ?: return null
-    if (previousScene == null || nativeBimCache != null || clipVolume.active) return null
-    if (faceBatches.isNotEmpty() || staticShadowBatch != null) return null
-    // Crossing the batching threshold would change the representation of all
-    // faces. Let the existing full rebuild choose the correct layout instead.
-    if (previousScene.objects.size >= 64 || newScene.objects.size >= 64) return null
+  ): Int? = batchController.applyIncrementalSceneUpdate(previousScene, newScene)
 
-    val previousObjects = previousScene.objects.mapNotNull { objectData ->
-      objectData.elementId?.let { it to objectData }
-    }
-    val nextObjects = newScene.objects.mapNotNull { objectData ->
-      objectData.elementId?.let { it to objectData }
-    }
-    if (previousObjects.size != previousScene.objects.size ||
-      nextObjects.size != newScene.objects.size
-    ) return null
-    val previousById = previousObjects.toMap()
-    val nextById = nextObjects.toMap()
-    if (previousById.size != previousObjects.size || nextById.size != nextObjects.size) return null
-
-    val changedIds = linkedSetOf<Long>()
-    changedIds.addAll(previousById.keys)
-    changedIds.addAll(nextById.keys)
-    changedIds.removeAll { id -> previousById[id] == nextById[id] }
-    if (changedIds.isEmpty()) return 0
-
-    // An unchanged instance group can stay alive while a wall/floor/roof is
-    // edited around it. Only edits that touch one of the grouped semantic
-    // elements need the representation transition handled by rebuildScene().
-    val changedInstance = changedIds.any { id ->
-      (previousById[id] ?: nextById[id])?.let(::isInstanceCandidate) == true
-    }
-    if (instanceFaceGroups.isNotEmpty() && changedInstance) return null
-
-    // Adding a second door/window/column of the same semantic kind may change
-    // the renderer from individual renderables to an instance group. Defer
-    // that representation transition to rebuildScene(); a first instance and
-    // mixed-kind edits (for example a column plus a door) stay incremental.
-    // This check is only needed when no group is currently resident; an
-    // existing, untouched group can coexist with an incremental wall edit.
-    val nextInstanceCounts = newScene.objects
-      .filter { isInstanceCandidate(it) }
-      .groupingBy { normalizeKind(it.kind) }
-      .eachCount()
-    if (instanceFaceGroups.isEmpty() && nextInstanceCounts.values.any { it > 1 }) return null
-
-    val hadGrid = gridBatch != null
-    val hadGroundReceiver = groundReceiver != null
-    if (hadGrid) destroyGridBatch(engine, filamentScene)
-    if (hadGroundReceiver) destroyGroundReceiver(engine, filamentScene)
-
-    var appliedChanges = 0
-    for (elementId in changedIds) {
-      if (renderables.containsKey(elementId)) {
-        destroyRenderable(elementId)
-        appliedChanges += 1
-      }
-      val objectData = nextById[elementId] ?: continue
-      val geometry = objectGeometry(objectData) ?: continue
-      val fallbackMaterial = material ?: return null
-      val objectMaterial = materialForObject(objectData, fallbackMaterial)
-      val entry = createRenderable(engine, objectMaterial, objectData, geometry) ?: continue
-      renderables[elementId] = entry
-      filamentScene.addEntity(entry.entity)
-      entry.attached = true
-      attachedEntities.add(entry.entity)
-      appliedChanges += 1
-    }
-
-    // Edge batches are a separate, much smaller pass. Rebuilding only this
-    // pass keeps wall joins/opening contours correct while leaving unchanged
-    // face vertex/index buffers alive on the GPU.
-    rebuildEdgeBatchesForProjection()
-    if (hadGrid && projectionMode == "isometric") {
-      createGridBatch(engine, filamentScene, newScene)
-    }
-    if (hadGroundReceiver && supportsFilamentShadows(projectionMode) && shadowsEnabled) {
-      createGroundReceiver(engine, filamentScene, newScene)
-    }
-    updateMetrics()
-    renderDirty = true
-    return appliedChanges
-  }
-
-  private fun rebuildEdgeBatchesForProjection() {
-    val engine = engine ?: return
-    val scene = scene ?: return
-    val sceneState = currentScene ?: return
-    edgeGeometryPixelsPerMeter = currentIsometricPixelsPerMeter() ?: 0.0
-    edgeGeometryScaleRefreshPending = false
-    // Bounds-only proxy scenes still receive a cheap twelve-segment outline;
-    // only their source mesh is omitted by the Dart/native hand-off.
-    destroyEdgeBatches(engine, scene)
-    // The cache key includes revisions, but not projection mode. Clear it
-    // when switching between plan and 3D so the lighter top-down geometry is
-    // actually regenerated.
-    edgeGeometryCache.clear()
-    resetImportedMeshEdgeBudget()
-
-    val wallJunctionElevations = if (projectionMode == "topDown" || projectionMode == "isometric") {
-      emptyList()
-    } else {
-      sceneState.objects
-        .filter { normalizeKind(it.kind) == "ceiling" || normalizeKind(it.kind) == "floor" }
-        .flatMap { system ->
-          system.mesh.positions.map { it.z } + listOf(system.bounds.min.z, system.bounds.max.z)
-        }
-        .distinct()
-    }
-    val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
-    for (objectData in sceneState.objects) {
-      if (isFamilyPlanObject(objectData)) continue
-      try {
-        val geometry = if (clipVolume.active) objectGeometry(objectData) else null
-        if (clipVolume.active && geometry == null) continue
-        val bounds = geometry?.bounds ?: toVisualObject(objectData).bounds
-        edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
-          edgeChunks.getOrPut(edgeBatchKey(objectData, bounds)) { mutableListOf() }
-            .add(edge)
-        }
-      } catch (error: Throwable) {
-        Log.w(TAG, "Failed to refresh edge geometry for ${objectData.kind}", error)
-      }
-    }
-    createEdgeBatches(engine, scene, edgeChunks)
-    updateMetrics()
-    renderDirty = true
-  }
+  private fun rebuildEdgeBatchesForProjection() = batchController.rebuildEdgeBatchesForProjection()
 
   private fun materialForObject(objectData: SceneObject, fallback: Material): Material =
     RenderSceneMaterialFactory.materialForObject(materials, objectData, displayStyle, fallback)
@@ -2116,38 +1888,15 @@ internal class RenderSceneFilamentHostView(
     viewportTheme,
   )
 
-  private fun openingVisibleInPlan(kind: String): Boolean =
-    projectionMode != "topDown" || (kind != "door" && kind != "window")
+  private fun openingVisibleInPlan(kind: String): Boolean = batchController.openingVisibleInPlan(kind)
 
-  private fun levelVisible(levelId: Long?): Boolean =
-    projectionMode != "topDown" || activeLevelId == null ||
-      levelId == null || levelId == 0L || levelId == activeLevelId
+  private fun levelVisible(levelId: Long?): Boolean = batchController.levelVisible(levelId)
 
-  private fun faceVisible(objectData: SceneObject): Boolean =
-    displayStyle != "wireframe" && kindVisible(normalizeKind(objectData.kind)) &&
-      levelVisible(objectData.levelId) &&
-      openingVisibleInPlan(normalizeKind(objectData.kind)) &&
-      !isFamilyPlanObject(objectData) &&
-      // Floorplan walls and stairs are drawn cleanly by NativeSelectionOverlay as
-      // 2D architectural documentation symbols in top-down mode.
-      !(projectionMode == "topDown" && (normalizeKind(objectData.kind) == "wall" || normalizeKind(objectData.kind) == "stair"))
+  private fun faceVisible(objectData: SceneObject): Boolean = batchController.faceVisible(objectData)
 
-  private fun edgeVisible(kind: String): Boolean =
-    (displayStyle == "wireframe" || displayStyle == "solid" || displayStyle == "shaded") &&
-      kindVisible(kind) && openingVisibleInPlan(kind) &&
-      !(projectionMode == "topDown" && (kind == "wall" || kind == "stair"))
+  private fun edgeVisible(kind: String): Boolean = batchController.edgeVisible(kind)
 
-  // VIEWPORT FREEZE: this is the production Solid border gate. Keep native
-  // Filament edge batches enabled for Solid/Shaded; NativeSelectionOverlay is
-  // only for selection/feedback and must not become the Solid renderer.
-  private fun edgeVisible(key: EdgeBatchKey): Boolean =
-    (displayStyle == "wireframe" || displayStyle == "solid" || displayStyle == "shaded") &&
-      (key.nativeKindMask?.let { mask -> nativeCacheBatchVisible(mask, key.levelId) }
-        ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
-      openingVisibleInPlan(key.kind) &&
-      !(projectionMode == "topDown" && (key.kind == "wall" || key.kind == "stair")) &&
-      (displayStyle == "wireframe" || projectionMode != "isometric" ||
-        !key.curvedWall || isometricCurvedWallEdgeVisible)
+  private fun edgeVisible(key: EdgeBatchKey): Boolean = batchController.edgeVisible(key)
 
   private fun baseColorForObject(objectData: SceneObject): FloatArray =
     kindColor(normalizeKind(objectData.kind))
@@ -2216,288 +1965,34 @@ internal class RenderSceneFilamentHostView(
     visualObjectProvider = ::toVisualObject,
   )
 
-  private fun currentTileSizeMeters(): Double {
-    val count = currentScene?.objectCount ?: 0
-    return when {
-      count >= 1500 -> 96.0
-      count >= 500 -> 64.0
-      else -> 24.0
-    }
-  }
-
-  private fun edgeBatchKey(
-    objectData: SceneObject,
-    bounds: SceneBounds,
-  ): EdgeBatchKey {
-    val tileSizeMeters = currentTileSizeMeters()
-    val centerX = (bounds.min.x + bounds.max.x) * 0.5
-    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-    return EdgeBatchKey(
-      kind = normalizeKind(objectData.kind),
-      levelId = objectData.levelId,
-      tileX = kotlin.math.floor(centerX / tileSizeMeters).toInt(),
-      tileZ = kotlin.math.floor(centerZ / tileSizeMeters).toInt(),
-      curvedWall = normalizeKind(objectData.kind) == "wall" &&
-        objectData.metadata["curve_kind"] == "arc",
-    )
-  }
-
-  private fun faceBatchKey(objectData: SceneObject, bounds: SceneBounds): FaceBatchKey {
-    val kind = normalizeKind(objectData.kind)
-    val tileSizeMeters = currentTileSizeMeters()
-    val centerX = (bounds.min.x + bounds.max.x) * 0.5
-    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-    val materialVariant = faceMaterialVariant(objectData)
-    return FaceBatchKey(
-      kind = kind,
-      materialVariant = materialVariant,
-      levelId = objectData.levelId,
-      tileX = kotlin.math.floor(centerX / tileSizeMeters).toInt(),
-      tileZ = kotlin.math.floor(centerZ / tileSizeMeters).toInt(),
-    )
-  }
-
-  private fun faceMaterialVariant(objectData: SceneObject): String {
-    val kind = normalizeKind(objectData.kind)
-    val customColor = objectData.metadata["material_color"] ?: ""
-    val customMaterial = objectData.metadata["material_name"] ?: ""
-    val base = if (kind == "wall") {
-      wallSurfaceVariant(objectData)
-    } else if (kind == "floor" || kind == "slab") {
-      "floor:${floorSurfaceKind(objectData)}"
-    } else {
-      objectData.materialCategory
-    }
-    return if (customColor.isNotEmpty() || customMaterial.isNotEmpty()) {
-      "$base:$customColor:$customMaterial"
-    } else {
-      base
-    }
-  }
-
-  private fun isInstanceCandidate(objectData: SceneObject): Boolean {
-    if (clipVolume.active || !instanceGroupingEnabled) return false
-    val kind = normalizeKind(objectData.kind)
-    if (kind in setOf("wall", "floor", "slab", "roof", "ceiling", "stair")) {
-      return false
-    }
-    return true
-  }
-
-  /**
-   * Removes translation but preserves the exact transported mesh topology and
-   * orientation. Equal family geometry therefore shares GPU buffers safely;
-   * resized or unique instances naturally receive a different signature.
-   */
-  private fun normalizedInstanceGeometry(
-    objectData: SceneObject,
-    geometry: GeometryData,
-  ): NormalizedInstanceGeometry? {
-    if (geometry.vertexCount <= 0 || geometry.indexCount <= 0) return null
-    val translation = ScenePoint(
-      (geometry.bounds.min.x + geometry.bounds.max.x) * 0.5,
-      (geometry.bounds.min.y + geometry.bounds.max.y) * 0.5,
-      (geometry.bounds.min.z + geometry.bounds.max.z) * 0.5,
-    )
-    val sourceVertices = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
-    val localVertexData = ByteBuffer.allocateDirect(geometry.vertexCount * 12).order(ByteOrder.nativeOrder())
-    var shapeHash = -0x340d631b7bdddcdbL
-    fun mix(value: Long) {
-      shapeHash = (shapeHash xor value) * 0x100000001b3L
-    }
-    repeat(geometry.vertexCount) {
-      val x = sourceVertices.get().toDouble() - translation.x
-      val y = sourceVertices.get().toDouble() - translation.y
-      val z = sourceVertices.get().toDouble() - translation.z
-      localVertexData.putFloat(x.toFloat())
-      localVertexData.putFloat(y.toFloat())
-      localVertexData.putFloat(z.toFloat())
-      mix(kotlin.math.round(x * 10000.0).toLong())
-      mix(kotlin.math.round(y * 10000.0).toLong())
-      mix(kotlin.math.round(z * 10000.0).toLong())
-    }
-    localVertexData.flip()
-    val sourceIndices = geometry.indexData.duplicate().apply { rewind() }
-    val localIndexData = ByteBuffer.allocateDirect(geometry.indexCount * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer()
-    while (sourceIndices.hasRemaining()) {
-      val index = sourceIndices.get()
-      localIndexData.put(index)
-      mix(index.toLong())
-    }
-    localIndexData.flip()
-    val localBounds = SceneBounds(
-      min = ScenePoint(
-        geometry.bounds.min.x - translation.x,
-        geometry.bounds.min.y - translation.y,
-        geometry.bounds.min.z - translation.z,
-      ),
-      max = ScenePoint(
-        geometry.bounds.max.x - translation.x,
-        geometry.bounds.max.y - translation.y,
-        geometry.bounds.max.z - translation.z,
-      ),
-    )
-    val key = InstanceFaceKey(
-      kind = normalizeKind(objectData.kind),
-      materialVariant = faceMaterialVariant(objectData),
-      colorHash = baseColorForObject(objectData).contentHashCode(),
-      vertexCount = geometry.vertexCount,
-      indexCount = geometry.indexCount,
-      shapeHash = shapeHash,
-      levelId = objectData.levelId,
-    )
-    return NormalizedInstanceGeometry(
-      key = key,
-      geometry = GeometryData(
-        vertexCount = geometry.vertexCount,
-        indexCount = geometry.indexCount,
-        vertexData = localVertexData,
-        indexData = localIndexData,
-        bounds = localBounds,
-      ),
-      translation = translation,
-    )
-  }
-
-  private fun createInstanceFaceGroup(
-    engine: Engine,
-    scene: Scene,
-    sources: List<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>,
-  ) {
-    val fallback = material ?: return
-    RenderSceneBatchBuilder.createInstanceFaceGroup(
-      engine = engine,
-      scene = scene,
-      sources = sources,
-      fallbackMaterial = fallback,
-      shadowsEnabled = shadowsEnabled,
-      instanceFaceGroups = instanceFaceGroups,
-      resolveMaterial = ::materialForObject,
-      displayBaseColor = ::displayBaseColor,
-      setupMaterialInstance = { instance, representative ->
-        applySectionBoxState(instance)
-        applyDisplayStyle(instance)
-        applyWallSurfaceKind(instance, representative)
-        applyFloorSurfaceKind(instance, representative)
-      },
-      faceVisible = ::faceVisible,
-      wallSurfaceVariant = ::wallSurfaceVariant,
-    )
-  }
-
-  private fun createFaceBatches(
-    engine: Engine,
-    scene: Scene,
-    chunks: Map<FaceBatchKey, List<Pair<SceneObject, GeometryData>>>,
-  ) {
-    val fallback = material ?: return
-    RenderSceneBatchBuilder.createFaceBatches(
-      engine = engine,
-      scene = scene,
-      chunks = chunks,
-      fallbackMaterial = fallback,
-      shadowsEnabled = shadowsEnabled,
-      faceBatches = faceBatches,
-      resolveMaterial = ::materialForObject,
-      displayBaseColor = ::displayBaseColor,
-      setupMaterialInstance = { instance, representative ->
-        applySectionBoxState(instance)
-        applyDisplayStyle(instance)
-        applyWallSurfaceKind(instance, representative)
-        applyFloorSurfaceKind(instance, representative)
-      },
-      faceVisible = ::faceVisible,
-    )
-  }
-
   private fun createEdgeBatches(
     engine: Engine,
     scene: Scene,
     chunks: Map<EdgeBatchKey, List<GeometryData>>,
-  ) {
-    val activeEdgeMaterial = if (projectionMode == "topDown") {
-      planEdgeMaterial ?: edgeMaterial ?: material
-    } else {
-      edgeMaterial ?: material
-    } ?: return
-    RenderSceneBatchBuilder.createEdgeBatches(
-      engine = engine,
-      scene = scene,
-      chunks = chunks,
-      activeEdgeMaterial = activeEdgeMaterial,
-      edgeColor = viewportEdgeColor(),
-      edgeBatches = edgeBatches,
-      setupMaterialInstance = { instance ->
-        applyDisplayStyle(instance)
-        applySectionBoxState(instance)
-      },
-      edgeVisible = ::edgeVisible,
-    )
-  }
+  ) = batchController.createEdgeBatches(engine, scene, chunks)
 
   private fun createGroundReceiver(
     engine: Engine,
     scene: Scene,
     sceneState: SceneState,
-  ) {
-    destroyGroundReceiver(engine, scene)
-    groundReceiver = RenderSceneEnvironmentBatches.createGroundReceiver(
-      engine = engine,
-      scene = scene,
-      sceneState = sceneState,
-      groundMaterial = this.groundMaterial,
-      realShadowVisible = realShadowVisible(),
-      applySectionBoxState = ::applySectionBoxState,
-      viewportGroundColor = ::viewportGroundColor,
-    )
-  }
+  ) = batchController.createGroundReceiver(engine, scene, sceneState)
 
   private fun createGridBatch(
     engine: Engine,
     scene: Scene,
     sceneState: SceneState,
-  ) {
-    destroyGridBatch(engine, scene)
-    gridBatch = RenderSceneEnvironmentBatches.createGridBatch(
-      engine = engine,
-      scene = scene,
-      sceneState = sceneState,
-      gridMaterial = this.gridMaterial,
-      hasNativeBimCache = nativeBimCache != null,
-      projectionMode = projectionMode,
-      displayStyle = displayStyle,
-      applySectionBoxState = ::applySectionBoxState,
-      applyDisplayStyle = ::applyDisplayStyle,
-      viewportGridColor = ::viewportGridColor,
-    )
-  }
+  ) = batchController.createGridBatch(engine, scene, sceneState)
 
-  private fun destroyGridBatch(engine: Engine?, scene: Scene?) {
-    RenderSceneEnvironmentBatches.destroyGridBatch(gridBatch, engine, scene)
-    gridBatch = null
-  }
+  private fun destroyGridBatch(engine: Engine?, scene: Scene?) =
+    batchController.destroyGridBatch(engine, scene)
 
   private fun createStaticShadowBatch(
     engine: Engine,
     scene: Scene,
     sceneState: SceneState,
-  ) {
-    destroyStaticShadowBatch(engine, scene)
-    staticShadowBatch = RenderSceneEnvironmentBatches.createStaticShadowBatch(
-      engine = engine,
-      scene = scene,
-      sceneState = sceneState,
-      shadowMaterial = this.shadowMaterial,
-      staticShadowVisible = staticShadowVisible(),
-      applySectionBoxState = ::applySectionBoxState,
-    )
-  }
+  ) = batchController.createStaticShadowBatch(engine, scene, sceneState)
 
-  // Never show the old baked silhouette. It was a visual approximation and
-  // looked like a shadow sticker when the camera moved. Real shadows come
-  // only from the Filament sun and the receiving ground plane now.
-  private fun staticShadowVisible(): Boolean = false
+  private fun staticShadowVisible(): Boolean = batchController.staticShadowVisible()
 
   private fun combineGeometry(geometries: List<GeometryData>): GeometryData? =
     RenderSceneGeometryUtils.combineGeometry(geometries)
@@ -2513,46 +2008,18 @@ internal class RenderSceneFilamentHostView(
   private fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
     RenderSceneGeometryUtils.unionBounds(first, second)
 
-  private fun kindVisible(kind: String): Boolean =
-    visibleKinds.isEmpty() || visibleKinds.contains(normalizeKind(kind))
+  private fun kindVisible(kind: String): Boolean = batchController.kindVisible(kind)
 
-  private fun isFamilyPlanObject(objectData: SceneObject): Boolean =
-    projectionMode == "topDown" &&
-      (normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "casework", "equipment", "generic") ||
-        !objectData.metadata["family_asset_id"].isNullOrBlank() ||
-        !objectData.metadata["property.family_asset_id"].isNullOrBlank() ||
-        !objectData.metadata["family_plan_svg"].isNullOrBlank())
+  private fun isFamilyPlanObject(objectData: SceneObject): Boolean = batchController.isFamilyPlanObject(objectData)
 
-  private fun isFamilyPlanObject(elementId: Long?): Boolean =
-    elementId != null && currentScene?.objects?.any { objectData ->
-      objectData.elementId == elementId && isFamilyPlanObject(objectData)
-    } == true
+  private fun isFamilyPlanObject(elementId: Long?): Boolean = batchController.isFamilyPlanObject(elementId)
 
   private fun createRenderable(
     engine: Engine,
     sharedMaterial: Material,
     objectData: SceneObject,
     geometry: GeometryData,
-  ): FilamentRenderableEntry? {
-    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
-      (normalizeKind(objectData.kind) == "wall" && wallSurfaceVariant(objectData) == "glass")
-    val baseColor = displayBaseColor(objectData)
-    return RenderSceneBatchBuilder.createRenderable(
-      engine = engine,
-      sharedMaterial = sharedMaterial,
-      objectData = objectData,
-      geometry = geometry,
-      shadowsEnabled = shadowsEnabled,
-      isGlass = isGlass,
-      baseColor = baseColor,
-      setupMaterialInstance = { instance ->
-        applySectionBoxState(instance)
-        applyDisplayStyle(instance)
-        applyWallSurfaceKind(instance, objectData)
-        applyFloorSurfaceKind(instance, objectData)
-      },
-    )
-  }
+  ): FilamentRenderableEntry? = batchController.createRenderable(engine, sharedMaterial, objectData, geometry)
 
   private fun objectGeometry(objectData: SceneObject): GeometryData? =
     RenderSceneGeometryUtils.objectGeometry(
@@ -2583,256 +2050,30 @@ internal class RenderSceneFilamentHostView(
       },
     )
 
-  private fun syncVisibility() {
-    val scene = scene ?: return
-    // In 2D top-down floor plan mode, 3D volume meshes (floors, roofs, bulk geometry)
-    // are completely detached from Filament. The 2D floor plan view is a pure 2D
-    // architectural drawing, eliminating 3D GPU overdraw and depth artifacts.
-    val is2dPlan = projectionMode == "topDown"
-    for (entry in renderables.values) {
-      val visible = !is2dPlan && faceVisible(entry.objectData)
-      if (visible && !entry.attached) {
-        scene.addEntity(entry.entity)
-        entry.attached = true
-      } else if (!visible && entry.attached) {
-        scene.removeEntity(entry.entity)
-        entry.attached = false
-      }
-    }
-    for (batch in faceBatches) {
-      val visible = !is2dPlan && (batch.nativeKindMask?.let { mask ->
-        nativeCacheBatchVisible(mask, batch.key.levelId) &&
-          openingVisibleInPlan(batch.key.kind)
-      }
-        ?: faceVisible(batch.representative))
-      if (visible && !batch.attached) {
-        scene.addEntity(batch.entity)
-        batch.attached = true
-      } else if (!visible && batch.attached) {
-        scene.removeEntity(batch.entity)
-        batch.attached = false
-      }
-    }
-    for (group in instanceFaceGroups) {
-      val visible = !is2dPlan && faceVisible(group.representative)
-      if (visible && !group.attached) {
-        for (entity in group.entities) scene.addEntity(entity)
-        group.attached = true
-      } else if (!visible && group.attached) {
-        for (entity in group.entities) scene.removeEntity(entity)
-        group.attached = false
-      }
-    }
-    // Normal borders are chunked by category/level/spatial tile. Selection
-    // feedback remains in NativeSelectionOverlay, so one border batch can
-    // safely represent many BIM elements without losing per-object picking.
-    for (batch in edgeBatches) {
-      val visible = !is2dPlan && edgeVisible(batch.key)
-      if (visible && !batch.attached) {
-        scene.addEntity(batch.entity)
-        batch.attached = true
-      } else if (!visible && batch.attached) {
-        scene.removeEntity(batch.entity)
-        batch.attached = false
-      }
-    }
-    gridBatch?.let { batch ->
-      val visible = !is2dPlan && projectionMode == "isometric" && displayStyle != "solid"
-      if (visible && !batch.attached) {
-        scene.addEntity(batch.entity)
-        batch.attached = true
-      } else if (!visible && batch.attached) {
-        scene.removeEntity(batch.entity)
-        batch.attached = false
-      }
-    }
-    staticShadowBatch?.let { batch ->
-      val visible = !is2dPlan && staticShadowVisible()
-      if (visible && !batch.attached) {
-        scene.addEntity(batch.entity)
-        batch.attached = true
-      } else if (!visible && batch.attached) {
-        scene.removeEntity(batch.entity)
-        batch.attached = false
-      }
-    }
-    groundReceiver?.let { receiver ->
-      val visible = !is2dPlan && realShadowVisible()
-      if (visible && !receiver.attached) {
-        scene.addEntity(receiver.entity)
-        receiver.attached = true
-      } else if (!visible && receiver.attached) {
-        scene.removeEntity(receiver.entity)
-        receiver.attached = false
-      }
-    }
-    requestRender()
-  }
+  private fun syncVisibility() = batchController.syncVisibility()
 
-  private fun refreshSelectionTintState() {
-    for (entry in renderables.values) {
-      val selected = entry.objectData.elementId != null && selectedElementIds.contains(entry.objectData.elementId)
-      val active = entry.objectData.elementId != null && entry.objectData.elementId == selectedElementId
-      val highlighted = entry.objectData.elementId != null && entry.objectData.elementId == highlightedElementId
-      val solidColor = displayBaseColor(entry.objectData)
-      val customColor = parseHexRgba(entry.objectData.metadata["material_color"])
-      val color = when {
-        active -> customColor ?: floatArrayOf(0.08f, 0.28f, 0.82f, 1f)
-        selected -> customColor ?: floatArrayOf(0.18f, 0.45f, 0.95f, 1f)
-        highlighted -> floatArrayOf(0.92f, 0.34f, 0.16f, 1f)
-        else -> solidColor
-      }
-      applyDisplayStyle(entry.materialInstance)
-      entry.materialInstance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        color[0],
-        color[1],
-        color[2],
-        color[3],
-      )
-    }
-    requestRender()
-  }
+  private fun refreshSelectionTintState() = batchController.refreshSelectionTintState()
 
-  private fun refreshTintState() {
-    refreshSelectionTintState()
-    for (group in instanceFaceGroups) {
-      val color = displayBaseColor(group.representative)
-      applyDisplayStyle(group.materialInstance)
-      group.materialInstance.setParameter(
-        "baseColor", Colors.RgbaType.LINEAR,
-        color[0], color[1], color[2], color[3],
-      )
-    }
-    for (batch in faceBatches) {
-      val color = displayBaseColor(batch.representative)
-      applyDisplayStyle(batch.materialInstance)
-      batch.materialInstance.setParameter(
-        "baseColor", Colors.RgbaType.LINEAR,
-        color[0], color[1], color[2], color[3],
-      )
-    }
-    for (batch in edgeBatches) {
-      applyDisplayStyle(batch.materialInstance)
-      val edgeColor = viewportEdgeColor()
-      batch.materialInstance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        edgeColor[0], edgeColor[1], edgeColor[2], edgeColor[3],
-      )
-    }
-    gridBatch?.materialInstance?.let { instance ->
-      val gridColor = viewportGridColor()
-      instance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        gridColor[0], gridColor[1], gridColor[2], gridColor[3],
-      )
-    }
-    groundReceiver?.materialInstance?.let { instance ->
-      val groundColor = viewportGroundColor()
-      instance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        groundColor[0], groundColor[1], groundColor[2], groundColor[3],
-      )
-    }
-    requestRender()
-  }
+  private fun refreshTintState() = batchController.refreshTintState()
 
-  private fun destroyRenderables() {
-    val engine = engine ?: run {
-      renderables.clear()
-      faceBatches.clear()
-      instanceFaceGroups.clear()
-      edgeBatches.clear()
-      gridBatch = null
-      attachedEntities.clear()
-      return
-    }
-    val scene = scene
-    destroyFaceBatches(engine, scene)
-    destroyInstanceFaceGroups(engine, scene)
-    destroyEdgeBatches(engine, scene)
-    destroyGridBatch(engine, scene)
-    destroyGroundReceiver(engine, scene)
-    destroyStaticShadowBatch(engine, scene)
-    for (entry in renderables.values) {
-      if (entry.attached) {
-        scene?.removeEntity(entry.entity)
-      }
-      engine.destroyEntity(entry.entity)
-      engine.destroyMaterialInstance(entry.materialInstance)
-      engine.destroyVertexBuffer(entry.vertexBuffer)
-      engine.destroyIndexBuffer(entry.indexBuffer)
-      EntityManager.get().destroy(entry.entity)
-    }
-    renderables.clear()
-    attachedEntities.clear()
-  }
+  private fun destroyRenderables() = batchController.destroyRenderables()
 
-  private fun destroyRenderable(elementId: Long) {
-    val entry = renderables.remove(elementId) ?: return
-    val engine = engine ?: return
-    if (entry.attached) scene?.removeEntity(entry.entity)
-    engine.destroyEntity(entry.entity)
-    engine.destroyMaterialInstance(entry.materialInstance)
-    engine.destroyVertexBuffer(entry.vertexBuffer)
-    engine.destroyIndexBuffer(entry.indexBuffer)
-    EntityManager.get().destroy(entry.entity)
-    attachedEntities.remove(entry.entity)
-  }
+  private fun destroyRenderable(elementId: Long) = batchController.destroyRenderable(elementId)
 
-  private fun destroyFaceBatches(engine: Engine, scene: Scene?) {
-    for (batch in faceBatches) {
-      if (batch.attached) scene?.removeEntity(batch.entity)
-      engine.destroyEntity(batch.entity)
-      engine.destroyMaterialInstance(batch.materialInstance)
-      engine.destroyVertexBuffer(batch.vertexBuffer)
-      engine.destroyIndexBuffer(batch.indexBuffer)
-      EntityManager.get().destroy(batch.entity)
-    }
-    faceBatches.clear()
-  }
+  private fun destroyFaceBatches(engine: Engine, scene: Scene?) =
+    batchController.destroyFaceBatches(engine, scene)
 
-  private fun destroyInstanceFaceGroups(engine: Engine, scene: Scene?) {
-    for (group in instanceFaceGroups) {
-      for (entity in group.entities) {
-        if (group.attached) scene?.removeEntity(entity)
-        engine.destroyEntity(entity)
-        EntityManager.get().destroy(entity)
-      }
-      engine.destroyMaterialInstance(group.materialInstance)
-      engine.destroyVertexBuffer(group.vertexBuffer)
-      engine.destroyIndexBuffer(group.indexBuffer)
-    }
-    instanceFaceGroups.clear()
-  }
+  private fun destroyInstanceFaceGroups(engine: Engine, scene: Scene?) =
+    batchController.destroyInstanceFaceGroups(engine, scene)
 
-  private fun destroyEdgeBatches(engine: Engine, scene: Scene?) {
-    for (batch in edgeBatches) {
-      if (batch.attached) scene?.removeEntity(batch.entity)
-      engine.destroyEntity(batch.entity)
-      engine.destroyMaterialInstance(batch.materialInstance)
-      engine.destroyVertexBuffer(batch.vertexBuffer)
-      engine.destroyIndexBuffer(batch.indexBuffer)
-      EntityManager.get().destroy(batch.entity)
-    }
-    edgeBatches.clear()
-  }
+  private fun destroyEdgeBatches(engine: Engine, scene: Scene?) =
+    batchController.destroyEdgeBatches(engine, scene)
 
-  private fun destroyStaticShadowBatch(engine: Engine, scene: Scene?) {
-    RenderSceneEnvironmentBatches.destroyStaticShadowBatch(staticShadowBatch, engine, scene)
-    staticShadowBatch = null
-  }
+  private fun destroyStaticShadowBatch(engine: Engine, scene: Scene?) =
+    batchController.destroyStaticShadowBatch(engine, scene)
 
-  private fun destroyGroundReceiver(engine: Engine, scene: Scene?) {
-    val receiver = groundReceiver ?: return
-    Log.i(TAG, "Destroying real shadow receiver entity=${receiver.entity}")
-    RenderSceneEnvironmentBatches.destroyGroundReceiver(receiver, engine, scene)
-    groundReceiver = null
-  }
+  private fun destroyGroundReceiver(engine: Engine, scene: Scene?) =
+    batchController.destroyGroundReceiver(engine, scene)
 
   private fun updateMetrics() {
     val entries = renderables.values.toList()
