@@ -69,17 +69,6 @@ private const val TAG = "RenderSceneFilament"
 // A cache tile can still contain a substantial piece of facade geometry.  Do
 // not turn a cache hit into one giant UI-thread GPU upload: show a useful
 // first image, then submit the remaining immutable tiles in small pulses.
-// Edge geometry is regenerated only after a meaningful camera-scale change;
-// rebuilding on every pinch sample would trade shimmer for upload churn.
-private const val EDGE_WIDTH_REBUILD_RATIO = 1.35
-// A curved wall's end-cap ribbon is useful at model scale, but it has no
-// architectural value once the orbit camera is inside the wall envelope. At
-// that distance a mobile depth buffer can alternate the ribbon with the wall
-// face even when the ribbon is offset correctly. Keep the LOD boundary
-// hysteretic so a pinch cannot make it attach/detach on adjacent frames.
-private const val CURVED_WALL_EDGE_HIDE_DISTANCE_RATIO = 0.12
-private const val CURVED_WALL_EDGE_MIN_HIDE_DISTANCE = 1.5
-private const val CURVED_WALL_EDGE_MAX_HIDE_DISTANCE = 4.0
 
 // External mesh formats (FBX and equivalent payloads) do not carry BIM
 // semantics that can be used to select a small architectural edge subset.
@@ -395,16 +384,27 @@ internal class RenderSceneFilamentHostView(
   private val attachedEntities = linkedSetOf<Int>()
   private var statusMessage = DEFAULT_RENDERER_STATUS
   private var disposed = false
-  private var orbitCenter = ScenePoint(0.0, 0.0, 0.0)
-  private var orbitYawRadians = Math.toRadians(45.0)
-  private var orbitPitchRadians = Math.toRadians(22.0)
-  private var orbitDistance = 12.0
-  // Pixels-per-metre used by the currently uploaded edge ribbons. Keeping
-  // this separate from the live camera lets pinch gestures use hysteresis
-  // instead of rebuilding the complete edge pass every frame.
-  private var edgeGeometryPixelsPerMeter = 0.0
-  private var isometricCurvedWallEdgeVisible = true
-  private var topDownZoom = 1.0
+  private var orbitCenter: ScenePoint
+    get() = cameraController.orbitCenter
+    set(value) { cameraController.orbitCenter = value }
+  private var orbitYawRadians: Double
+    get() = cameraController.orbitYawRadians
+    set(value) { cameraController.orbitYawRadians = value }
+  private var orbitPitchRadians: Double
+    get() = cameraController.orbitPitchRadians
+    set(value) { cameraController.orbitPitchRadians = value }
+  private var orbitDistance: Double
+    get() = cameraController.orbitDistance
+    set(value) { cameraController.orbitDistance = value }
+  private var topDownZoom: Double
+    get() = cameraController.topDownZoom
+    set(value) { cameraController.topDownZoom = value }
+  private var edgeGeometryPixelsPerMeter: Double
+    get() = cameraController.edgeGeometryPixelsPerMeter
+    set(value) { cameraController.edgeGeometryPixelsPerMeter = value }
+  private var isometricCurvedWallEdgeVisible: Boolean
+    get() = cameraController.isometricCurvedWallEdgeVisible
+    set(value) { cameraController.isometricCurvedWallEdgeVisible = value }
   private var projectionMode = "topDown"
   // Plan filtering is a renderer presentation concern. The semantic scene
   // remains the source of truth, while cache chunks can be attached/detached
@@ -426,7 +426,7 @@ internal class RenderSceneFilamentHostView(
   private val clipPlanes get() = clipVolume.planes
   private var sectionSceneMin = ScenePoint(-100000.0, -100000.0, -100000.0)
   private var sectionSceneMax = ScenePoint(100000.0, 100000.0, 100000.0)
-  private val touchHandler by lazy {
+  private val touchHandler: RenderSceneTouchHandler by lazy {
     RenderSceneTouchHandler(
       object : RenderSceneTouchHandler.Host {
         override val context: Context get() = this@RenderSceneFilamentHostView.context
@@ -477,34 +477,53 @@ internal class RenderSceneFilamentHostView(
   private val touching: Boolean get() = touchHandler.touching
   private val multiTouching: Boolean get() = touchHandler.multiTouching
   private val orbitInertiaActive: Boolean get() = touchHandler.orbitInertiaActive
-  // In 3D the native host owns the live orbit camera. Flutter still sends
-  // semantic/state synchronisation messages (selection, filters, Inspector
-  // rebuilds), and those messages carry the last Flutter camera snapshot.
-  // Once a native gesture has started, that stale snapshot must not reset the
-  // model behind the Inspector or make the viewport appear frozen.
-  private var nativeOrbitCameraActive = false
-  private var liveCameraStateDirty = false
-  private var edgeGeometryScaleRefreshPending = false
-  private var edgeGeometryRefreshPosted = false
-  private val edgeGeometryRefresh = Runnable {
-    edgeGeometryRefreshPosted = false
-    if (disposed || !edgeGeometryScaleRefreshPending) return@Runnable
-    if (projectionMode != "isometric") {
-      edgeGeometryScaleRefreshPending = false
-      return@Runnable
-    }
-    if (touching || multiTouching || orbitInertiaActive) {
-      scheduleEdgeGeometryRefresh()
-      return@Runnable
-    }
-    edgeGeometryScaleRefreshPending = false
-    if (nativeBimCache != null) {
-      rebuildNativeBimCacheEdgeBatches()
-    } else {
-      rebuildEdgeBatchesForProjection()
-    }
-    requestRender(120L)
+  private val cameraController: RenderSceneCameraController by lazy {
+    RenderSceneCameraController(
+      object : RenderSceneCameraController.Host {
+        override val camera: Camera? get() = this@RenderSceneFilamentHostView.camera
+        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
+        override val orbitProjectionStyle: String get() = this@RenderSceneFilamentHostView.orbitProjectionStyle
+        override val surfaceWidth: Int get() = renderSurface.width
+        override val surfaceHeight: Int get() = renderSurface.height
+        override val aspectRatio: Double get() = this@RenderSceneFilamentHostView.aspectRatio()
+        override val sceneBounds: SceneBounds get() = sceneMetrics.bounds
+        override val sceneObjectCount: Int get() = currentScene?.objects?.size ?: 0
+        override val clipVolume: ClipVolumeState get() = this@RenderSceneFilamentHostView.clipVolume
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val isDisposed: Boolean get() = disposed
+        override val isInteracting: Boolean get() = touchHandler.isInteracting
+        override val hasNativeBimCache: Boolean get() = nativeBimCache != null
+
+        override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean =
+          this@RenderSceneFilamentHostView.postDelayed(runnable, delayMs)
+        override fun onCameraChanged(cameraMap: Map<String, Any?>) =
+          this@RenderSceneFilamentHostView.onCameraChanged(cameraMap)
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
+        override fun scheduleNativeBimCacheReprioritization() =
+          this@RenderSceneFilamentHostView.scheduleNativeBimCacheReprioritization()
+        override fun rebuildNativeBimCacheEdgeBatches() =
+          this@RenderSceneFilamentHostView.rebuildNativeBimCacheEdgeBatches()
+        override fun rebuildEdgeBatchesForProjection() =
+          this@RenderSceneFilamentHostView.rebuildEdgeBatchesForProjection()
+        override fun requestRender(durationMs: Long) =
+          this@RenderSceneFilamentHostView.requestRender(durationMs)
+      }
+    )
   }
+  private var nativeOrbitCameraActive: Boolean
+    get() = cameraController.nativeOrbitCameraActive
+    set(value) { cameraController.nativeOrbitCameraActive = value }
+  private var liveCameraStateDirty: Boolean
+    get() = cameraController.liveCameraStateDirty
+    set(value) { cameraController.liveCameraStateDirty = value }
+  private var edgeGeometryScaleRefreshPending: Boolean
+    get() = cameraController.edgeGeometryScaleRefreshPending
+    set(value) { cameraController.edgeGeometryScaleRefreshPending = value }
+  private var edgeGeometryRefreshPosted: Boolean
+    get() = cameraController.edgeGeometryRefreshPosted
+    set(value) { cameraController.edgeGeometryRefreshPosted = value }
+  private val edgeGeometryRefresh: Runnable
+    get() = cameraController.edgeGeometryRefresh
 
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
@@ -1396,39 +1415,8 @@ internal class RenderSceneFilamentHostView(
     selectionOverlay.setSectionBox(false, clipVolume.boxMin, clipVolume.boxMax)
   }
 
-  private fun applyFittedCameraParameters(bounds: SceneBounds) {
-    nativeOrbitCameraActive = (projectionMode == "isometric")
-    val width = max(bounds.max.x - bounds.min.x, 0.001)
-    // Filament uses Y as vertical.  Section scenes are intentionally very
-    // shallow in Z, so treating Z as elevation here fitted a 9-storey cut to
-    // its 6 cm section depth and clipped its first/last storeys.
-    val height = max(bounds.max.y - bounds.min.y, 0.001)
-    val depth = max(bounds.max.z - bounds.min.z, 0.001)
-    val centerX = (bounds.min.x + bounds.max.x) * 0.5
-    val centerY = (bounds.min.y + bounds.max.y) * 0.5
-    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-    val radius = max(width, max(depth, height)) * 0.75 + 1.0
-    orbitCenter = ScenePoint(centerX, centerY, centerZ)
-    orbitDistance = if (isElevationProjection()) {
-      val horizontalExtent = when (projectionMode) {
-        "northElevation", "southElevation" -> width
-        "eastElevation", "westElevation" -> depth
-        else -> width
-      }
-      // `configureCameraProjection` derives orthographic half-height from
-      // orbitDistance. Size that value from the actual elevation axes, not
-      // the largest 3D extent, so a whole building fills the view naturally.
-      val halfHeight = max(
-        height * 0.5,
-        horizontalExtent / (2.0 * max(aspectRatio(), 0.1)),
-      ) * 1.12
-      max(halfHeight / 0.6, 3.0)
-    } else {
-      max(radius * 2.0, 3.0)
-    }
-    resetCameraOrientationForProjection()
-    topDownZoom = max(radius * 1.2, 2.0)
-  }
+  private fun applyFittedCameraParameters(bounds: SceneBounds) = cameraController.applyFittedCameraParameters(bounds)
+
 
   fun fitCamera() {
     if (camera == null) return
@@ -1983,41 +1971,10 @@ internal class RenderSceneFilamentHostView(
   private fun boxClipPlanes(minPoint: ScenePoint, maxPoint: ScenePoint): List<ClipPlane> =
     RenderSceneGeometryUtils.boxClipPlanes(minPoint, maxPoint)
 
-  private fun fitCameraToSectionBox() {
-    if (!sectionBoxEnabled || projectionMode != "isometric") return
-    val width = sectionBoxMax.x - sectionBoxMin.x
-    val height = sectionBoxMax.y - sectionBoxMin.y
-    val depth = sectionBoxMax.z - sectionBoxMin.z
-    val span = max(width, max(height, depth))
-    orbitCenter = ScenePoint(
-      (sectionBoxMin.x + sectionBoxMax.x) * 0.5,
-      (sectionBoxMin.y + sectionBoxMax.y) * 0.5,
-      (sectionBoxMin.z + sectionBoxMax.z) * 0.5,
-    )
-    orbitDistance = max(span * 2.00, 8.0)
-    configureCameraProjection()
-    updateOrbitCamera()
-    syncVisualOverlay()
-  }
+  private fun fitCameraToSectionBox() = cameraController.fitCameraToSectionBox(sectionBoxMin, sectionBoxMax)
 
-  private fun fitCameraToSectionView() {
-    val inward = clipVolume.sectionDirection ?: return
-    val bounds = sceneMetrics.bounds
-    val height = max(bounds.max.y - bounds.min.y, 0.001)
-    val halfHeight = max(
-      height * 0.5,
-      clipVolume.sectionLength / (2.0 * max(aspectRatio(), 0.1)),
-    ) * 1.10
-    orbitCenter = clipVolume.sectionCenter.copy(
-      y = (bounds.min.y + bounds.max.y) * 0.5,
-    )
-    orbitDistance = max(halfHeight / 0.6, 3.0)
-    orbitYawRadians = kotlin.math.atan2(-inward.z, -inward.x)
-    orbitPitchRadians = 0.0
-    configureCameraProjection()
-    updateOrbitCamera()
-    syncVisualOverlay()
-  }
+  private fun fitCameraToSectionView() = cameraController.fitCameraToSectionView()
+
 
   private fun applySectionBoxState() {
     for (entry in renderables.values) {
@@ -3985,309 +3942,44 @@ internal class RenderSceneFilamentHostView(
   fun pickNormalized(normalizedX: Double, normalizedY: Double) = touchHandler.pickNormalized(normalizedX, normalizedY)
 
 
-  private fun updateOrbitCamera() {
-    val camera = camera ?: return
-    val center = orbitCenter
-    if (projectionMode == "topDown") {
-      val eyeY = center.y + max(orbitDistance, topDownZoom * 2.5)
-      camera.lookAt(
-        center.x,
-        eyeY,
-        center.z,
-        center.x,
-        center.y,
-        center.z,
-        0.0,
-        0.0,
-        -1.0,
-      )
-      if (updateIsometricEdgeDetailVisibility()) syncVisibility()
-      syncVisualOverlay()
-      scheduleNativeBimCacheReprioritization()
-      markLiveCameraStateDirty()
-      return
-    }
-    val cosPitch = cos(orbitPitchRadians)
-    val eyeX = center.x + orbitDistance * cosPitch * cos(orbitYawRadians)
-    val eyeZ = center.z + orbitDistance * cosPitch * sin(orbitYawRadians)
-    val eyeY = center.y + orbitDistance * sin(orbitPitchRadians)
-    camera.lookAt(
-      eyeX,
-      eyeY,
-      eyeZ,
-      center.x,
-      center.y,
-      center.z,
-      0.0,
-      1.0,
-      0.0,
-    )
-    if (updateIsometricEdgeWidthScale()) {
-      scheduleEdgeGeometryRefresh()
-    }
-    if (updateIsometricEdgeDetailVisibility()) syncVisibility()
-    syncVisualOverlay()
-    scheduleNativeBimCacheReprioritization()
-    markLiveCameraStateDirty()
-  }
+  private fun updateOrbitCamera(): Unit = cameraController.updateOrbitCamera()
 
-  fun getLiveCameraMap(): Map<String, Any?> {
-    val sourceCenter = fromFilamentPoint(orbitCenter)
-    return mapOf(
-      "orbitCenter" to mapOf(
-        "x" to sourceCenter.x,
-        "y" to sourceCenter.y,
-        "z" to sourceCenter.z,
-      ),
-      "orbitYawRadians" to orbitYawRadians,
-      "orbitPitchRadians" to orbitPitchRadians,
-      "orbitDistance" to orbitDistance,
-      "orbitZoomScale" to 1.0,
-      "fovDegrees" to 45.0,
-    )
-  }
+  fun getLiveCameraMap(): Map<String, Any?> = cameraController.getLiveCameraMap()
 
-  private fun markLiveCameraStateDirty() {
-    if (projectionMode == "isometric") liveCameraStateDirty = true
-  }
+  private fun markLiveCameraStateDirty(): Unit = cameraController.markLiveCameraStateDirty()
 
-  private fun emitLiveCameraStateIfNeeded() {
-    if (!liveCameraStateDirty || projectionMode != "isometric") return
-    liveCameraStateDirty = false
-    val sourceCenter = fromFilamentPoint(orbitCenter)
-    onCameraChanged(
-      mapOf(
-        "orbitCenter" to mapOf(
-          "x" to sourceCenter.x,
-          "y" to sourceCenter.y,
-          "z" to sourceCenter.z,
-        ),
-        "orbitYawRadians" to orbitYawRadians,
-        "orbitPitchRadians" to orbitPitchRadians,
-        "orbitDistance" to orbitDistance,
-        "orbitZoomScale" to 1.0,
-        "fovDegrees" to 45.0,
-      ),
-    )
-  }
+  private fun emitLiveCameraStateIfNeeded(): Unit = cameraController.emitLiveCameraStateIfNeeded()
 
-  private fun scheduleEdgeGeometryRefresh() {
-    edgeGeometryScaleRefreshPending = true
-    if (edgeGeometryRefreshPosted || disposed) return
-    edgeGeometryRefreshPosted = true
-    postDelayed(edgeGeometryRefresh, 120L)
-  }
+  private fun scheduleEdgeGeometryRefresh(): Unit = cameraController.scheduleEdgeGeometryRefresh()
 
-  /**
-   * Updates the world-space edge width only after a meaningful camera-scale
-   * change. A fixed-width ribbon becomes sub-pixel when a model is fitted far
-   * away, which is the source of the thin/dotted edge shimmer on tablets.
-   * Adaptive ribbons keep the depth-tested architectural pass visible without
-   * adding a screen-space overlay that would draw through occluding faces.
-   */
-  private fun updateIsometricEdgeWidthScale(): Boolean {
-    if (projectionMode != "isometric" || renderSurface.height <= 1) return false
-    val current = currentIsometricPixelsPerMeter() ?: return false
-    val previous = edgeGeometryPixelsPerMeter
-    if (!previous.isFinite() || previous <= 0.0) {
-      edgeGeometryPixelsPerMeter = current
-      return true
-    }
-    if ((currentScene?.objects?.size ?: 0) > 600) {
-      // Large 3D scenes (such as multi-building campuses) already use compact
-      // proxy geometry; rebuilding thousands of edge batches on the UI thread
-      // after every pinch-zoom causes multi-second frame drops.
-      edgeGeometryPixelsPerMeter = current
-      return false
-    }
-    val ratio = max(current / previous, previous / current)
-    if (!ratio.isFinite() || ratio < EDGE_WIDTH_REBUILD_RATIO) return false
-    val previousRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale("wall", 1.0, previous)
-    val currentRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale("wall", 1.0, current)
-    val scaleRatio = max(
-      currentRadiusScale / max(previousRadiusScale, 1e-6),
-      previousRadiusScale / max(currentRadiusScale, 1e-6),
-    )
-    if (!scaleRatio.isFinite() || scaleRatio < 1.15) {
-      edgeGeometryPixelsPerMeter = current
-      return false
-    }
-    // Keep existing ribbons during a live gesture. Rebuilding hundreds of
-    // native edge batches on the UI thread is correct but makes pinch/orbit
-    // feel frozen. The deferred refresh uses the final camera scale.
-    edgeGeometryScaleRefreshPending = true
-    return true
-  }
+  private fun updateIsometricEdgeWidthScale(): Boolean = cameraController.updateIsometricEdgeWidthScale()
 
-  private fun currentIsometricPixelsPerMeter(): Double? {
-    if (projectionMode != "isometric" || renderSurface.height <= 1) return null
-    val visibleHalfHeight = if (orbitProjectionStyle == "perspective") {
-      orbitDistance * tan(Math.toRadians(45.0) * 0.5)
-    } else {
-      max(orbitDistance * 0.6, 2.0)
-    }
-    if (!visibleHalfHeight.isFinite() || visibleHalfHeight <= 0.0) return null
-    return renderSurface.height.toDouble() / (2.0 * visibleHalfHeight)
-  }
+  private fun currentIsometricPixelsPerMeter(): Double? = cameraController.currentIsometricPixelsPerMeter()
 
-  /**
-   * Keeps the curved-wall close-range LOD boundary hysteretic. Ordinary
-   * architectural edges stay attached at every zoom because their ribbons
-   * are now adapted to the current projected scale.
-   */
-  private fun updateIsometricEdgeDetailVisibility(): Boolean {
-    var changed = false
-    if (projectionMode != "isometric" || renderSurface.height <= 1) {
-      if (!isometricCurvedWallEdgeVisible) {
-        isometricCurvedWallEdgeVisible = true
-        changed = true
-      }
-      return changed
-    }
+  private fun updateIsometricEdgeDetailVisibility(): Boolean = cameraController.updateIsometricEdgeDetailVisibility()
 
-    val sceneBounds = sceneMetrics.bounds
-    val sceneSpan = max(
-      sceneBounds.max.x - sceneBounds.min.x,
-      max(sceneBounds.max.y - sceneBounds.min.y, sceneBounds.max.z - sceneBounds.min.z),
-    ).coerceAtLeast(0.1)
-    val hideDistance = (
-      sceneSpan * CURVED_WALL_EDGE_HIDE_DISTANCE_RATIO
-    ).coerceIn(CURVED_WALL_EDGE_MIN_HIDE_DISTANCE, CURVED_WALL_EDGE_MAX_HIDE_DISTANCE)
-    val showDistance = hideDistance * 1.18
-    val nextCurvedVisible = if (isometricCurvedWallEdgeVisible) {
-      orbitDistance >= hideDistance
-    } else {
-      orbitDistance >= showDistance
-    }
-    if (nextCurvedVisible != isometricCurvedWallEdgeVisible) {
-      isometricCurvedWallEdgeVisible = nextCurvedVisible
-      changed = true
-    }
-    return changed
-  }
+  private fun isPlanarProjection(mode: String = projectionMode): Boolean = cameraController.isPlanarProjection(mode)
 
-  /// Every non-isometric view is an architectural planar view. A Fit must
-  /// preserve that camera direction instead of restoring the 3D default.
-  private fun isPlanarProjection(): Boolean =
-    RenderSceneCameraMath.isPlanarProjection(projectionMode)
+  private fun isElevationProjection(mode: String = projectionMode): Boolean = cameraController.isElevationProjection(mode)
 
-  private fun isElevationProjection(mode: String = projectionMode): Boolean =
-    RenderSceneCameraMath.isElevationProjection(mode)
+  private fun resetCameraOrientationForProjection(): Unit = cameraController.resetCameraOrientationForProjection()
 
-  private fun resetCameraOrientationForProjection() {
-    val (yaw, pitch) = RenderSceneCameraMath.resetCameraOrientationForProjection(
-      projectionMode,
-      clipVolume.sectionDirection,
-    )
-    orbitYawRadians = yaw
-    orbitPitchRadians = pitch
-  }
+  private fun panPlanarCamera(dx: Float, dy: Float): Unit = cameraController.panPlanarCamera(dx, dy)
 
-  private fun panPlanarCamera(dx: Float, dy: Float) {
-    orbitCenter = RenderSceneCameraMath.panPlanarCamera(
-      dx = dx,
-      dy = dy,
-      projectionMode = projectionMode,
-      topDownZoom = topDownZoom,
-      orbitDistance = orbitDistance,
-      surfaceHeight = renderSurface.height,
-      currentCenter = orbitCenter,
-    )
-  }
+  private fun panOrbitCamera(dx: Float, dy: Float): Unit = cameraController.panOrbitCamera(dx, dy)
 
-  private fun panOrbitCamera(dx: Float, dy: Float) {
-    orbitCenter = RenderSceneCameraMath.panOrbitCamera(
-      dx = dx,
-      dy = dy,
-      surfaceWidth = renderSurface.width,
-      surfaceHeight = renderSurface.height,
-      orbitPitchRadians = orbitPitchRadians,
-      orbitYawRadians = orbitYawRadians,
-      orbitProjectionStyle = orbitProjectionStyle,
-      orbitDistance = orbitDistance,
-      currentCenter = orbitCenter,
-    )
-  }
+  private fun syncVisualOverlay(): Unit = cameraController.syncVisualOverlay()
 
-  private fun syncVisualOverlay() {
-    selectionOverlay.setVisualCamera(
-      center = orbitCenter,
-      yawRadians = orbitYawRadians,
-      pitchRadians = orbitPitchRadians,
-      distance = orbitDistance,
-      topDownZoom = topDownZoom,
-      topDown = projectionMode == "topDown",
-      perspective = orbitProjectionStyle == "perspective",
-      showNativeLevels = !isElevationProjection() && projectionMode != "section",
-      viewProjection = visualViewProjectionMatrix(),
-    )
-  }
+  private fun visualViewProjectionMatrix(): FloatArray? = cameraController.visualViewProjectionMatrix()
 
-  /** Reads the exact camera state Filament is using for the current frame. */
-  private fun visualViewProjectionMatrix(): FloatArray? =
-    RenderSceneCameraMath.visualViewProjectionMatrix(
-      camera = camera,
-      surfaceWidth = renderSurface.width,
-      surfaceHeight = renderSurface.height,
-    )
+  private fun configureCameraProjection(): Unit = cameraController.configureCameraProjection()
 
-  private fun configureCameraProjection() {
-    val camera = camera ?: return
-    val aspect = aspectRatio()
-    val bounds = sceneMetrics.bounds
-    val sceneSpan = max(
-      bounds.max.x - bounds.min.x,
-      max(bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z),
-    )
-    val (near, sceneFar) = cameraDepthRange(bounds, sceneSpan)
-    val far = sceneFar
-    if (projectionMode != "isometric" || orbitProjectionStyle == "orthographic") {
-      val halfHeight = if (projectionMode == "topDown") topDownZoom else max(orbitDistance * 0.6, 2.0)
-      val halfWidth = halfHeight * aspect
-      camera.setProjection(
-        Camera.Projection.ORTHO,
-        -halfWidth,
-        halfWidth,
-        -halfHeight,
-        halfHeight,
-        near,
-        far,
-      )
-      return
-    }
+  private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> = cameraController.cameraDepthRange(bounds, sceneSpan)
 
-    // [FIX: 3D Viewport Orbit Depth Precision & Z-Fighting Noise]
-    // Avvalgi xato: 'val perspectiveNear = min(near, 0.12)' kodida near planeni 12 santimetrga
-    // majburlab qisib qo'yilgan edi. Natijada kamera binodan 20-50 metr uzoqda turganda ham,
-    // near=0.12 va far=100+ nisbati 24-bitlik depth buffer aniqligining 90% dan ko'pini bo'sh havoga
-    // sarflab, bino yuzalaridagi pollar, devorlar, ribbonlar va shtrixlar bir-biri bilan to'qnashib
-    // (z-fighting), kamera harakatlanganda butun viewportda qattiq shovqin ("bijirlash") yuzaga kelardi.
-    // Endi 'near' cameraDepthRange tomonidan barqaror, burchak o'zgarishiga bog'liq bo'lmagan holda
-    // optimal qiymatda hisoblanadi.
-    camera.setProjection(45.0, aspect, near, far, Camera.Fov.VERTICAL)
-  }
+  private fun minimumOrbitDistance(): Double = cameraController.minimumOrbitDistance()
 
-  private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> =
-    RenderSceneCameraMath.cameraDepthRange(
-      projectionMode = projectionMode,
-      bounds = bounds,
-      sceneSpan = sceneSpan,
-      orbitCenter = orbitCenter,
-      orbitDistance = orbitDistance,
-      orbitPitchRadians = orbitPitchRadians,
-      orbitYawRadians = orbitYawRadians,
-      topDownZoom = topDownZoom,
-    )
+  private fun minimumPlanarOrbitDistance(): Double = cameraController.minimumPlanarOrbitDistance()
 
-  private fun dotScenePoints(first: ScenePoint, second: ScenePoint): Double =
-    RenderSceneGeometryUtils.dotScenePoints(first, second)
-
-  private fun normalizeScenePoint(value: ScenePoint): ScenePoint =
-    RenderSceneGeometryUtils.normalizeScenePoint(value)
-
-  private fun minimumOrbitDistance(): Double = 0.12
-
-  private fun minimumPlanarOrbitDistance(): Double = 0.5
 
   private fun boxCorners(bounds: SceneBounds): List<ScenePoint> =
     RenderSceneGeometryUtils.boxCorners(bounds)
