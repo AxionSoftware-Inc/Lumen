@@ -1,0 +1,442 @@
+package com.example.viewer_flutter
+
+import com.google.android.filament.Box
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.sqrt
+
+/**
+ * Geometric, bounding, and buffer-assembly utility functions for the Filament renderer.
+ *
+ * Keeps pure geometric math and buffer manipulations separate from host view lifecycle.
+ */
+internal object RenderSceneGeometryUtils {
+
+  fun boxCorners(bounds: SceneBounds): List<ScenePoint> = listOf(
+    ScenePoint(bounds.min.x, bounds.min.y, bounds.min.z),
+    ScenePoint(bounds.max.x, bounds.min.y, bounds.min.z),
+    ScenePoint(bounds.max.x, bounds.max.y, bounds.min.z),
+    ScenePoint(bounds.min.x, bounds.max.y, bounds.min.z),
+    ScenePoint(bounds.min.x, bounds.min.y, bounds.max.z),
+    ScenePoint(bounds.max.x, bounds.min.y, bounds.max.z),
+    ScenePoint(bounds.max.x, bounds.max.y, bounds.max.z),
+    ScenePoint(bounds.min.x, bounds.max.y, bounds.max.z),
+  )
+
+  fun toFilamentPoint(point: ScenePoint): ScenePoint =
+    ScenePoint(point.x, point.z, -point.y)
+
+  fun fromFilamentPoint(point: ScenePoint): ScenePoint =
+    ScenePoint(point.x, -point.z, point.y)
+
+  fun boundsForPoints(points: List<ScenePoint>): SceneBounds {
+    if (points.isEmpty()) {
+      return SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
+    }
+    val first = points[0]
+    var minX = first.x
+    var minY = first.y
+    var minZ = first.z
+    var maxX = first.x
+    var maxY = first.y
+    var maxZ = first.z
+    for (i in 1 until points.size) {
+      val point = points[i]
+      minX = min(minX, point.x)
+      minY = min(minY, point.y)
+      minZ = min(minZ, point.z)
+      maxX = max(maxX, point.x)
+      maxY = max(maxY, point.y)
+      maxZ = max(maxZ, point.z)
+    }
+    return SceneBounds(
+      min = ScenePoint(minX, minY, minZ),
+      max = ScenePoint(maxX, maxY, maxZ),
+    )
+  }
+
+  fun transformBounds(bounds: SceneBounds): SceneBounds =
+    boundsForPoints(boxCorners(bounds).map(::toFilamentPoint))
+
+  fun filamentBox(bounds: SceneBounds): Box {
+    val centerX = (bounds.min.x + bounds.max.x) * 0.5
+    val centerY = (bounds.min.y + bounds.max.y) * 0.5
+    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
+    val halfX = max((bounds.max.x - bounds.min.x) * 0.5, 0.001)
+    val halfY = max((bounds.max.y - bounds.min.y) * 0.5, 0.001)
+    val halfZ = max((bounds.max.z - bounds.min.z) * 0.5, 0.001)
+    return Box(
+      centerX.toFloat(), centerY.toFloat(), centerZ.toFloat(),
+      halfX.toFloat(), halfY.toFloat(), halfZ.toFloat(),
+    )
+  }
+
+  fun dotScenePoints(first: ScenePoint, second: ScenePoint): Double =
+    first.x * second.x + first.y * second.y + first.z * second.z
+
+  fun normalizeScenePoint(value: ScenePoint): ScenePoint {
+    val length = sqrt(dotScenePoints(value, value))
+    return if (length <= 1.0e-9) ScenePoint(0.0, 0.0, 0.0) else {
+      ScenePoint(value.x / length, value.y / length, value.z / length)
+    }
+  }
+
+  fun triangleNormal(a: ScenePoint, b: ScenePoint, c: ScenePoint): DoubleArray {
+    val abX = b.x - a.x; val abY = b.y - a.y; val abZ = b.z - a.z
+    val acX = c.x - a.x; val acY = c.y - a.y; val acZ = c.z - a.z
+    val x = abY * acZ - abZ * acY
+    val y = abZ * acX - abX * acZ
+    val z = abX * acY - abY * acX
+    val length = sqrt(x * x + y * y + z * z)
+    return if (length <= 1e-9) doubleArrayOf(0.0, 0.0, 0.0) else doubleArrayOf(x / length, y / length, z / length)
+  }
+
+  fun normalDot(first: DoubleArray, second: DoubleArray): Double =
+    first[0] * second[0] + first[1] * second[1] + first[2] * second[2]
+
+  fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds = SceneBounds(
+    min = ScenePoint(
+      min(first.min.x, second.min.x),
+      min(first.min.y, second.min.y),
+      min(first.min.z, second.min.z),
+    ),
+    max = ScenePoint(
+      max(first.max.x, second.max.x),
+      max(first.max.y, second.max.y),
+      max(first.max.z, second.max.z),
+    ),
+  )
+
+  fun combineGeometry(geometries: List<GeometryData>): GeometryData? {
+    if (geometries.isEmpty()) return null
+    val vertexCount = geometries.sumOf { it.vertexCount }
+    val indexCount = geometries.sumOf { it.indexCount }
+    if (vertexCount == 0 || indexCount == 0) return null
+    val vertexData = ByteBuffer.allocateDirect(vertexCount * 12).order(ByteOrder.nativeOrder())
+    val indexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
+      .order(ByteOrder.nativeOrder()).asIntBuffer()
+    var vertexOffset = 0
+    for (geometry in geometries) {
+      val vertices = geometry.vertexData.duplicate().apply { rewind() }
+      vertexData.put(vertices)
+      val indices = geometry.indexData.duplicate().apply { rewind() }
+      while (indices.hasRemaining()) indexData.put(indices.get() + vertexOffset)
+      vertexOffset += geometry.vertexCount
+    }
+    vertexData.flip()
+    indexData.flip()
+    val bounds = geometries.map { it.bounds }.reduce(::unionBounds)
+    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds)
+  }
+
+  fun combineEdgeGeometry(
+    geometries: List<GeometryData>,
+    emittedSegments: MutableSet<EdgeSegmentKey>,
+  ): GeometryData? {
+    if (geometries.isEmpty()) return null
+    if (geometries.any { it.vertexCount % 4 != 0 || it.indexCount != (it.vertexCount / 4) * 6 }) {
+      return combineGeometry(geometries)
+    }
+
+    fun pointKey(x: Double, y: Double, z: Double) = EdgePointKey(
+      round(x * 10000.0).toLong(),
+      round(y * 10000.0).toLong(),
+      round(z * 10000.0).toLong(),
+    )
+
+    fun comesBefore(first: EdgePointKey, second: EdgePointKey): Boolean = when {
+      first.x != second.x -> first.x < second.x
+      first.y != second.y -> first.y < second.y
+      else -> first.z < second.z
+    }
+
+    val ribbons = linkedMapOf<EdgeSegmentKey, FloatArray>()
+    for (geometry in geometries) {
+      val source = geometry.vertexData.duplicate()
+        .order(ByteOrder.nativeOrder())
+        .apply { rewind() }
+        .asFloatBuffer()
+      repeat(geometry.vertexCount / 4) {
+        val ribbon = FloatArray(12)
+        source.get(ribbon)
+        val first = pointKey(
+          (ribbon[0] + ribbon[3]) * 0.5,
+          (ribbon[1] + ribbon[4]) * 0.5,
+          (ribbon[2] + ribbon[5]) * 0.5,
+        )
+        val second = pointKey(
+          (ribbon[6] + ribbon[9]) * 0.5,
+          (ribbon[7] + ribbon[10]) * 0.5,
+          (ribbon[8] + ribbon[11]) * 0.5,
+        )
+        if (first == second) return@repeat
+        val key = if (comesBefore(first, second)) {
+          EdgeSegmentKey(first, second)
+        } else {
+          EdgeSegmentKey(second, first)
+        }
+        if (key !in emittedSegments) {
+          ribbons.putIfAbsent(key, ribbon)
+        }
+      }
+    }
+    if (ribbons.isEmpty()) return null
+    emittedSegments += ribbons.keys
+
+    val vertexCount = ribbons.size * 4
+    val indexCount = ribbons.size * 6
+    val vertexData = ByteBuffer.allocateDirect(vertexCount * 12)
+      .order(ByteOrder.nativeOrder())
+    val indexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
+      .order(ByteOrder.nativeOrder())
+      .asIntBuffer()
+    var vertexOffset = 0
+    for (ribbon in ribbons.values) {
+      for (value in ribbon) vertexData.putFloat(value)
+      indexData.put(vertexOffset)
+      indexData.put(vertexOffset + 1)
+      indexData.put(vertexOffset + 2)
+      indexData.put(vertexOffset + 2)
+      indexData.put(vertexOffset + 1)
+      indexData.put(vertexOffset + 3)
+      vertexOffset += 4
+    }
+    vertexData.flip()
+    indexData.flip()
+    val bounds = geometries.map { it.bounds }.reduce(::unionBounds)
+    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds)
+  }
+
+  fun vertexDataWithTangents(geometry: GeometryData): ByteBuffer {
+    val positions = FloatArray(geometry.vertexCount * 3)
+    val source = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
+      .asFloatBuffer()
+    source.get(positions)
+    val normals = DoubleArray(geometry.vertexCount * 3)
+    val indices = geometry.indexData.duplicate().apply { rewind() }
+    while (indices.remaining() >= 3) {
+      val first = indices.get()
+      val second = indices.get()
+      val third = indices.get()
+      if (first !in 0 until geometry.vertexCount ||
+        second !in 0 until geometry.vertexCount ||
+        third !in 0 until geometry.vertexCount
+      ) continue
+      val ax = positions[second * 3] - positions[first * 3]
+      val ay = positions[second * 3 + 1] - positions[first * 3 + 1]
+      val az = positions[second * 3 + 2] - positions[first * 3 + 2]
+      val bx = positions[third * 3] - positions[first * 3]
+      val by = positions[third * 3 + 1] - positions[first * 3 + 1]
+      val bz = positions[third * 3 + 2] - positions[first * 3 + 2]
+      val nx = ay * bz - az * by
+      val ny = az * bx - ax * bz
+      val nz = ax * by - ay * bx
+      for (index in intArrayOf(first, second, third)) {
+        normals[index * 3] += nx
+        normals[index * 3 + 1] += ny
+        normals[index * 3 + 2] += nz
+      }
+    }
+    val result = ByteBuffer.allocateDirect(geometry.vertexCount * 28).order(ByteOrder.nativeOrder())
+    repeat(geometry.vertexCount) { index ->
+      result.putFloat(positions[index * 3])
+      result.putFloat(positions[index * 3 + 1])
+      result.putFloat(positions[index * 3 + 2])
+      var nx = normals[index * 3]
+      var ny = normals[index * 3 + 1]
+      var nz = normals[index * 3 + 2]
+      val length = sqrt(nx * nx + ny * ny + nz * nz)
+      if (length <= 1.0e-12) {
+        nx = 0.0
+        ny = 1.0
+        nz = 0.0
+      } else {
+        nx /= length
+        ny /= length
+        nz /= length
+      }
+      val dot = nz.coerceIn(-1.0, 1.0)
+      if (dot < -0.9999) {
+        result.putFloat(0.0f)
+        result.putFloat(1.0f)
+        result.putFloat(0.0f)
+        result.putFloat(0.0f)
+      } else {
+        val denominator = sqrt(2.0 * (1.0 + dot)).coerceAtLeast(1.0e-8)
+        result.putFloat((-ny / denominator).toFloat())
+        result.putFloat((nx / denominator).toFloat())
+        result.putFloat(0.0f)
+        result.putFloat(sqrt((1.0 + dot) * 0.5).toFloat())
+      }
+    }
+    result.flip()
+    return result
+  }
+
+  fun wallAxisEndpoints(metadata: Map<String, String>): WallAxis? {
+    fun coordinate(key: String): Double? = metadata[key]
+      ?.toDoubleOrNull()
+      ?.takeIf { it.isFinite() }
+    val startX = coordinate("start_x") ?: return null
+    val startZ = coordinate("start_y") ?: return null
+    val endX = coordinate("end_x") ?: return null
+    val endZ = coordinate("end_y") ?: return null
+    return WallAxis(
+      ScenePoint(startX, 0.0, -startZ),
+      ScenePoint(endX, 0.0, -endZ),
+    )
+  }
+
+  fun wallAxisEndpoints(objectData: SceneObject): WallAxis? =
+    wallAxisEndpoints(objectData.metadata)
+
+  fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {
+    val offset = 0.006
+    val candidates = listOf(
+      abs(point.x - bounds.min.x) to ScenePoint(-offset, 0.0, 0.0),
+      abs(point.x - bounds.max.x) to ScenePoint(offset, 0.0, 0.0),
+      abs(point.z - bounds.min.z) to ScenePoint(0.0, 0.0, -offset),
+      abs(point.z - bounds.max.z) to ScenePoint(0.0, 0.0, offset),
+    )
+    return candidates.minByOrNull { it.first }?.second ?: ScenePoint(0.0, 0.0, 0.0)
+  }
+
+  fun wallVerticalEnvelopeSegments(
+    points: List<ScenePoint>,
+    bounds: SceneBounds,
+  ): List<Pair<ScenePoint, ScenePoint>> {
+    val epsilon = 1e-5
+    data class HorizontalKey(val x: Long, val z: Long)
+    fun key(point: ScenePoint) = HorizontalKey(
+      round(point.x * 100000.0).toLong(),
+      round(point.z * 100000.0).toLong(),
+    )
+    val lower = linkedMapOf<HorizontalKey, ScenePoint>()
+    val upper = linkedMapOf<HorizontalKey, ScenePoint>()
+    for (point in points) {
+      if (abs(point.y - bounds.min.y) <= epsilon) lower.putIfAbsent(key(point), point)
+      if (abs(point.y - bounds.max.y) <= epsilon) upper.putIfAbsent(key(point), point)
+    }
+    return lower.mapNotNull { (horizontal, first) ->
+      upper[horizontal]?.let { second -> first to second }
+    }
+  }
+
+  fun wallIntersectionSegments(
+    points: List<ScenePoint>,
+    triangles: List<IntArray>,
+    elevations: List<Double>,
+    bounds: SceneBounds,
+  ): List<Pair<ScenePoint, ScenePoint>> {
+    val result = linkedMapOf<String, Pair<ScenePoint, ScenePoint>>()
+    val epsilon = 1e-5
+    for (elevation in elevations.distinct()) {
+      if (elevation < bounds.min.y - epsilon || elevation > bounds.max.y + epsilon) continue
+      for (triangle in triangles) {
+        if (triangle.size != 3 || triangle.any { it !in points.indices }) continue
+        val trianglePoints = triangle.map { points[it] }
+        val hits = mutableListOf<ScenePoint>()
+        for ((first, second) in arrayOf(
+          trianglePoints[0] to trianglePoints[1],
+          trianglePoints[1] to trianglePoints[2],
+          trianglePoints[2] to trianglePoints[0],
+        )) {
+          val firstDelta = first.y - elevation
+          val secondDelta = second.y - elevation
+          if (abs(firstDelta) <= epsilon && abs(secondDelta) <= epsilon) continue
+          if ((firstDelta < -epsilon && secondDelta < -epsilon) ||
+            (firstDelta > epsilon && secondDelta > epsilon)) continue
+          val denominator = second.y - first.y
+          if (abs(denominator) <= epsilon) continue
+          val t = ((elevation - first.y) / denominator).coerceIn(0.0, 1.0)
+          val hit = ScenePoint(
+            first.x + (second.x - first.x) * t,
+            elevation,
+            first.z + (second.z - first.z) * t,
+          )
+          if (hits.none { abs(it.x - hit.x) <= epsilon && abs(it.z - hit.z) <= epsilon }) {
+            hits.add(hit)
+          }
+        }
+        if (hits.size >= 2 && abs(hits[0].x - hits[1].x) + abs(hits[0].z - hits[1].z) > epsilon) {
+          val first = hits[0]
+          val second = hits[1]
+          fun key(point: ScenePoint) = "${round(point.x * 100000.0)}:${round(point.y * 100000.0)}:${round(point.z * 100000.0)}"
+          val firstKey = key(first)
+          val secondKey = key(second)
+          val segmentKey = if (firstKey <= secondKey) "$firstKey|$secondKey" else "$secondKey|$firstKey"
+          result.putIfAbsent(segmentKey, first to second)
+        }
+      }
+    }
+    return result.values.toList()
+  }
+
+  fun clippedFeatureEdges(
+    points: List<ScenePoint>,
+    triangles: List<IntArray>,
+    clipPlanes: List<ClipPlane>,
+  ): List<NativeVisualEdge> {
+    data class PointKey(val x: Long, val y: Long, val z: Long)
+    data class EdgeUse(
+      val first: Int,
+      val second: Int,
+      val triangleIndices: MutableList<Int> = mutableListOf(),
+      val normals: MutableList<DoubleArray> = mutableListOf(),
+    )
+    fun pointKey(point: ScenePoint) = PointKey(
+      round(point.x * 100000.0).toLong(),
+      round(point.y * 100000.0).toLong(),
+      round(point.z * 100000.0).toLong(),
+    )
+    fun orderedKey(first: PointKey, second: PointKey): String {
+      val a = "${first.x}:${first.y}:${first.z}"
+      val b = "${second.x}:${second.y}:${second.z}"
+      return if (a <= b) "$a|$b" else "$b|$a"
+    }
+    val uses = linkedMapOf<String, EdgeUse>()
+    for ((triangleIndex, triangle) in triangles.withIndex()) {
+      if (triangle.size != 3 || triangle.any { it !in points.indices }) continue
+      val normal = triangleNormal(
+        points[triangle[0]], points[triangle[1]], points[triangle[2]],
+      )
+      for ((first, second) in arrayOf(
+        triangle[0] to triangle[1],
+        triangle[1] to triangle[2],
+        triangle[2] to triangle[0],
+      )) {
+        val key = orderedKey(pointKey(points[first]), pointKey(points[second]))
+        val use = uses.getOrPut(key) { EdgeUse(first, second) }
+        use.triangleIndices.add(triangleIndex)
+        use.normals.add(normal)
+      }
+    }
+    return uses.values.mapNotNull { use ->
+      val first = points[use.first]
+      val second = points[use.second]
+      val onCutPlane = clipPlanes.any { plane ->
+        abs(plane.distance(first)) <= 1.0e-5 &&
+          abs(plane.distance(second)) <= 1.0e-5
+      }
+      val sharp = use.normals.indices.any { left ->
+        (left + 1 until use.normals.size).any { right ->
+          abs(normalDot(use.normals[left], use.normals[right])) < 0.82
+        }
+      }
+      if (onCutPlane || sharp) {
+        NativeVisualEdge(
+          first = use.first,
+          second = use.second,
+          triangleIndices = use.triangleIndices.toIntArray(),
+          sharp = sharp || onCutPlane,
+        )
+      } else {
+        null
+      }
+    }
+  }
+}

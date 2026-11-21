@@ -93,42 +93,7 @@ private const val CURVED_WALL_EDGE_MAX_HIDE_DISTANCE = 4.0
 private const val IMPORTED_MESH_EDGE_SEGMENT_BUDGET = 48_000
 private const val IMPORTED_MESH_EDGE_SEGMENT_LIMIT_SMALL_SCENE = 384
 private const val IMPORTED_MESH_EDGE_SEGMENT_LIMIT_LARGE_SCENE = 128
-private val EXTERNAL_MESH_KIND_ALIASES = setOf(
-  "fbx",
-  "fbxmesh",
-  "fbxmodel",
-  "fbximport",
-  "fbx_import",
-  "mesh",
-  "meshmodel",
-  "imported",
-  "importedmesh",
-  "importedmodel",
-  "model3d",
-  "external",
-  "externalmesh",
-  "foreignmesh",
-)
 
-private val IMPORT_FORMAT_METADATA_KEYS = setOf(
-  "format",
-  "file_format",
-  "fileformat",
-  "source_format",
-  "sourceformat",
-  "import_format",
-  "importformat",
-  "source_type",
-  "sourcetype",
-)
-
-private val IMPORT_FORMAT_METADATA_VALUES = setOf(
-  "obj",
-  "gltf",
-  "glb",
-  "mesh",
-  "external",
-)
 
 
 internal class RenderSceneFilamentHostView(
@@ -216,27 +181,8 @@ internal class RenderSceneFilamentHostView(
       }, "filament-prewarm").start()
     }
 
-    private val STATIC_SURFACE_TRIANGLES = listOf(
-      intArrayOf(0, 1, 2), intArrayOf(0, 2, 3),
-      intArrayOf(4, 6, 5), intArrayOf(4, 7, 6),
-      intArrayOf(0, 4, 5), intArrayOf(0, 5, 1),
-      intArrayOf(1, 5, 6), intArrayOf(1, 6, 2),
-      intArrayOf(2, 6, 7), intArrayOf(2, 7, 4),
-      intArrayOf(3, 7, 4), intArrayOf(3, 4, 0),
-    )
-
-    private val STATIC_SELECTION_BOUNDS_EDGES = listOf(
-      0 to 1, 1 to 2, 2 to 3, 3 to 0,
-      4 to 5, 5 to 6, 6 to 7, 7 to 4,
-      0 to 4, 1 to 5, 2 to 6, 3 to 7,
-    ).map { (first, second) ->
-      NativeVisualEdge(
-        first = first,
-        second = second,
-        triangleIndices = intArrayOf(),
-        sharp = true,
-      )
-    }
+    private val STATIC_SURFACE_TRIANGLES = RenderSceneStyle.STATIC_SURFACE_TRIANGLES
+    private val STATIC_SELECTION_BOUNDS_EDGES = RenderSceneStyle.STATIC_SELECTION_BOUNDS_EDGES
   }
 
   private val renderSurface = TextureView(context)
@@ -3994,87 +3940,18 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  /** Stable renderer-only material family derived from the semantic wall type. */
-  private fun wallSurfaceVariant(objectData: SceneObject): String {
-    val isGlassMeta = objectData.metadata["is_glass"]?.trim()?.lowercase() == "true"
-    val typeName = objectData.metadata["wall_type_name"]?.trim()?.lowercase().orEmpty()
-    val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
-    val layerProfile = objectData.metadata["layer_profile"]?.trim()?.lowercase().orEmpty()
-    val materialName = objectData.metadata["material_name"]?.trim()?.lowercase().orEmpty()
-    val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
-    // Native BIM cache chunks carry the compact wall semantic envelope in
-    // materialCategory (for example `wall:Exterior|Exterior Brick Wall`).
-    // Keep metadata as the authoritative path for live scenes, then use this
-    // cache hint so Solid preserves the same neutral brick-joint language.
-    val cacheSurface = objectData.materialCategory.trim().lowercase()
-    return when {
-      isGlassMeta -> "glass"
-      category == "glass" || category.contains("curtain") -> "glass"
-      typeName.contains("glass") || typeName.contains("shisha") || typeName.contains("oyna") ||
-        typeName.contains("curtain") || typeName.contains("vitraj") ||
-        materialName.contains("glass") || materialName.contains("shisha") || materialName.contains("oyna") -> "glass"
-      layerProfile.contains("glass") || layerProfile.contains("shisha") -> "glass"
-      patternType == "woodplank" || materialName.contains("wood") || materialName.contains("timber") ||
-        materialName.contains("yog'och") -> "wood"
-      patternType == "tilegrid" || patternType == "herringbone" || materialName.contains("tile") ||
-        materialName.contains("kafel") || materialName.contains("plitka") -> "tile"
-      typeName.contains("concrete") || typeName.contains("beton") ||
-        patternType == "concretestipple" || materialName.contains("concrete") || materialName.contains("beton") -> "concrete"
-      typeName.contains("brick") || typeName.contains("g'isht") || typeName.contains("gisht") ||
-        patternType == "brick" || patternType == "roofribbed" ||
-        materialName.contains("brick") || materialName.contains("g'isht") || materialName.contains("gisht") -> "brick"
-      typeName.contains("interior") || category == "interior" || typeName.contains("gips") -> "plaster"
-      typeName.contains("exterior") || category == "exterior" -> "brick"
-      cacheSurface.contains("glass") || cacheSurface.contains("shisha") || cacheSurface.contains("curtain") -> "glass"
-      cacheSurface.contains("concrete") || cacheSurface.contains("beton") -> "concrete"
-      cacheSurface.contains("brick") || cacheSurface.contains("g'isht") || cacheSurface.contains("gisht") -> "brick"
-      cacheSurface.contains("interior") || cacheSurface.contains("gips") -> "plaster"
-      cacheSurface.contains("exterior") -> "brick"
-      else -> "plaster"
-    }
-  }
+  private fun wallSurfaceVariant(objectData: SceneObject): String =
+    RenderSceneStyle.wallSurfaceVariant(objectData)
 
-  private fun wallSurfaceKind(objectData: SceneObject): Float = when (wallSurfaceVariant(objectData)) {
-    "brick" -> 0.0f
-    "plaster" -> 1.0f
-    "concrete" -> 2.0f
-    "glass" -> 3.0f
-    "wood" -> 4.0f
-    "tile" -> 5.0f
-    else -> 1.0f
-  }
+  private fun wallSurfaceKind(objectData: SceneObject): Float =
+    RenderSceneStyle.wallSurfaceKind(objectData)
 
   private fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
     instance.setParameter("surfaceKind", wallSurfaceKind(objectData))
   }
 
-  private fun floorSurfaceKind(objectData: SceneObject): Float {
-    val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
-    if (patternType == "woodplank") return 2.0f
-    if (patternType == "tilegrid" || patternType == "herringbone") return 4.0f
-    if (patternType == "concretestipple") return 1.0f
-    if (patternType == "brick" || patternType == "roofribbed") return 5.0f
-
-    val value = (
-      objectData.metadata["material_name"]
-        ?: objectData.metadata["floor_type"]
-        ?: objectData.metadata["floor_type_name"]
-        ?: objectData.materialCategory
-      ).trim().lowercase()
-    return when {
-      value.contains("brick") || value.contains("g'isht") || value.contains("gisht") -> 5.0f
-      value.contains("asphalt") || value.contains("bitumen") -> 0.0f
-      value.contains("wood") || value.contains("timber") ||
-        value.contains("laminate") || value.contains("parquet") ||
-        value.contains("eman") || value.contains("yog'och") -> 2.0f
-      value.contains("grass") || value.contains("lawn") ||
-        value.contains("landscape") || value.contains("maysazor") -> 3.0f
-      value.contains("paving") || value.contains("walkway") ||
-        value.contains("sidewalk") || value.contains("paver") ||
-        value.contains("bruschatka") || value.contains("yo'lka") -> 4.0f
-      else -> 1.0f
-    }
-  }
+  private fun floorSurfaceKind(objectData: SceneObject): Float =
+    RenderSceneStyle.floorSurfaceKind(objectData)
 
   private fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
     if (normalizeKind(objectData.kind) == "floor" || normalizeKind(objectData.kind) == "slab") {
@@ -4086,30 +3963,8 @@ internal class RenderSceneFilamentHostView(
     instance.setParameter("displayShade", if (displayStyle == "shaded") 1.0f else 0.0f)
   }
 
-  private fun parseHexRgba(hex: String?): FloatArray? {
-    if (hex.isNullOrBlank()) return null
-    val clean = hex.trim().removePrefix("#")
-    return try {
-      when (clean.length) {
-        6 -> {
-          val r = clean.substring(0, 2).toInt(16) / 255.0f
-          val g = clean.substring(2, 4).toInt(16) / 255.0f
-          val b = clean.substring(4, 6).toInt(16) / 255.0f
-          floatArrayOf(r, g, b, 1.0f)
-        }
-        8 -> {
-          val a = clean.substring(0, 2).toInt(16) / 255.0f
-          val r = clean.substring(2, 4).toInt(16) / 255.0f
-          val g = clean.substring(4, 6).toInt(16) / 255.0f
-          val b = clean.substring(6, 8).toInt(16) / 255.0f
-          floatArrayOf(r, g, b, a)
-        }
-        else -> null
-      }
-    } catch (_: Throwable) {
-      null
-    }
-  }
+  private fun parseHexRgba(hex: String?): FloatArray? =
+    RenderSceneStyle.parseHexRgba(hex)
 
   private fun displayBaseColor(objectData: SceneObject): FloatArray {
     val kind = normalizeKind(objectData.kind)
@@ -4171,14 +4026,8 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  private fun stairSurfaceVariant(objectData: SceneObject): String? {
-    val typeName = objectData.metadata["stair_type_name"]?.trim()?.lowercase().orEmpty()
-    return if (typeName.contains("assembled") || typeName.contains("timber") || typeName.contains("yig'ma")) {
-      "assembled"
-    } else {
-      null
-    }
-  }
+  private fun stairSurfaceVariant(objectData: SceneObject): String? =
+    RenderSceneStyle.stairSurfaceVariant(objectData)
 
   private fun revitShadedColor(
     kind: String,
@@ -4186,43 +4035,14 @@ internal class RenderSceneFilamentHostView(
     floorKind: Float?,
     stairVariant: String? = null,
     isGlass: Boolean = false,
-  ): FloatArray {
-    val base = when {
-      // Shaded owns the semantic palette, with distinct architectural colors for each category.
-      kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
-      kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
-      kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
-      kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
-      kind == "window" && isGlass -> floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
-      kind == "window" -> floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.42f, 0.68f, 0.36f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 4.0f -> floatArrayOf(0.68f, 0.65f, 0.60f, 1.0f)
-      kind == "slab" || kind == "floor" -> floatArrayOf(0.74f, 0.76f, 0.78f, 1.0f)
-      kind == "ceiling" -> floatArrayOf(0.92f, 0.92f, 0.92f, 1.0f)
-      kind == "roof" -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)
-      kind == "column" -> floatArrayOf(0.58f, 0.62f, 0.66f, 1.0f)
-      kind == "beam" -> floatArrayOf(0.56f, 0.60f, 0.64f, 1.0f)
-      kind == "stair" && stairVariant == "assembled" -> floatArrayOf(0.74f, 0.52f, 0.32f, 1.0f)
-      kind == "stair" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "site" || kind == "ground" -> floatArrayOf(0.86f, 0.88f, 0.89f, 1.0f)
-      kind == "proxy" -> floatArrayOf(0.64f, 0.60f, 0.55f, 1.0f)
-      else -> floatArrayOf(0.75f, 0.76f, 0.78f, 1.0f)
-    }
-    val themeScale = when (viewportTheme) {
-      "standardDark" -> 0.62f
-      "amoledBlack" -> 0.52f
-      else -> 1.0f
-    }
-    return floatArrayOf(
-      base[0] * themeScale,
-      base[1] * themeScale,
-      base[2] * themeScale,
-      base[3],
-    )
-  }
+  ): FloatArray = RenderSceneStyle.revitShadedColor(
+    kind,
+    wallVariant,
+    floorKind,
+    stairVariant,
+    isGlass,
+    viewportTheme,
+  )
 
   private fun openingVisibleInPlan(kind: String): Boolean =
     projectionMode != "topDown" || (kind != "door" && kind != "window")
@@ -4260,46 +4080,11 @@ internal class RenderSceneFilamentHostView(
   private fun baseColorForObject(objectData: SceneObject): FloatArray =
     kindColor(normalizeKind(objectData.kind))
 
-  private fun isImportedMeshObject(objectData: SceneObject): Boolean {
-    val rawKind = objectData.kind.trim().lowercase()
-    if (rawKind in EXTERNAL_MESH_KIND_ALIASES ||
-      rawKind.contains("fbx") ||
-      rawKind.contains("external") ||
-      rawKind.contains("mesh")
-    ) return true
-    if (objectData.metadata.isEmpty()) return false
-    for ((key, value) in objectData.metadata) {
-      if (key in IMPORT_FORMAT_METADATA_KEYS || key.trim().lowercase() in IMPORT_FORMAT_METADATA_KEYS) {
-        val normalizedValue = value.trim().lowercase()
-        if (normalizedValue.contains("fbx") || normalizedValue in IMPORT_FORMAT_METADATA_VALUES) {
-          return true
-        }
-      }
-      if (value.contains(".fbx", ignoreCase = true) ||
-        value.contains("/fbx/", ignoreCase = true) ||
-        value.contains("\\fbx\\", ignoreCase = true)
-      ) {
-        return true
-      }
-    }
-    return false
-  }
+  private fun isImportedMeshObject(objectData: SceneObject): Boolean =
+    RenderSceneStyle.isImportedMeshObject(objectData)
 
-  private fun importedMeshTriangleBudget(objectData: SceneObject): Int? {
-    val sourceTriangleCount = objectData.mesh.indices.size / 3
-    if (!isImportedMeshObject(objectData) || sourceTriangleCount <= 0) {
-      return null
-    }
-    // Preserve all topology for ordinary-sized meshes. Only large external
-    // meshes use deterministic sampling for the edge overlay; the Filament
-    // face render still receives the original geometry unchanged.
-    return when {
-      sourceTriangleCount <= 4_096 -> null
-      sourceTriangleCount > 200_000 -> 256
-      sourceTriangleCount > 50_000 -> 512
-      else -> 1_024
-    }
-  }
+  private fun importedMeshTriangleBudget(objectData: SceneObject): Int? =
+    RenderSceneStyle.importedMeshTriangleBudget(objectData)
 
   private fun capGenericMeshEdges(
     objectData: SceneObject,
@@ -5455,200 +5240,19 @@ internal class RenderSceneFilamentHostView(
   // only from the Filament sun and the receiving ground plane now.
   private fun staticShadowVisible(): Boolean = false
 
-  private fun combineGeometry(geometries: List<GeometryData>): GeometryData? {
-    if (geometries.isEmpty()) return null
-    val vertexCount = geometries.sumOf { it.vertexCount }
-    val indexCount = geometries.sumOf { it.indexCount }
-    if (vertexCount == 0 || indexCount == 0) return null
-    val vertexData = ByteBuffer.allocateDirect(vertexCount * 12).order(ByteOrder.nativeOrder())
-    val indexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer()
-    var vertexOffset = 0
-    for (geometry in geometries) {
-      val vertices = geometry.vertexData.duplicate().apply { rewind() }
-      vertexData.put(vertices)
-      val indices = geometry.indexData.duplicate().apply { rewind() }
-      while (indices.hasRemaining()) indexData.put(indices.get() + vertexOffset)
-      vertexOffset += geometry.vertexCount
-    }
-    vertexData.flip()
-    indexData.flip()
-    val bounds = geometries.map { it.bounds }.reduce(::unionBounds)
-    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds)
-  }
+  private fun combineGeometry(geometries: List<GeometryData>): GeometryData? =
+    RenderSceneGeometryUtils.combineGeometry(geometries)
 
-  /**
-   * Combines ribbon edge meshes while suppressing repeated physical segments.
-   * Edge geometry is emitted as four position vertices and two triangles per
-   * source edge, so the centerline can be recovered without retaining source
-   * object identity. A 0.1 mm key tolerance absorbs importer rounding while
-   * preserving genuinely parallel wall faces.
-   */
   private fun combineEdgeGeometry(
     geometries: List<GeometryData>,
     emittedSegments: MutableSet<EdgeSegmentKey>,
-  ): GeometryData? {
-    if (geometries.isEmpty()) return null
-    if (geometries.any { it.vertexCount % 4 != 0 || it.indexCount != (it.vertexCount / 4) * 6 }) {
-      return combineGeometry(geometries)
-    }
+  ): GeometryData? = RenderSceneGeometryUtils.combineEdgeGeometry(geometries, emittedSegments)
 
-    fun pointKey(x: Double, y: Double, z: Double) = EdgePointKey(
-      kotlin.math.round(x * 10000.0).toLong(),
-      kotlin.math.round(y * 10000.0).toLong(),
-      kotlin.math.round(z * 10000.0).toLong(),
-    )
+  private fun vertexDataWithTangents(geometry: GeometryData): ByteBuffer =
+    RenderSceneGeometryUtils.vertexDataWithTangents(geometry)
 
-    fun comesBefore(first: EdgePointKey, second: EdgePointKey): Boolean = when {
-      first.x != second.x -> first.x < second.x
-      first.y != second.y -> first.y < second.y
-      else -> first.z < second.z
-    }
-
-    val ribbons = linkedMapOf<EdgeSegmentKey, FloatArray>()
-    for (geometry in geometries) {
-      val source = geometry.vertexData.duplicate()
-        .order(ByteOrder.nativeOrder())
-        .apply { rewind() }
-        .asFloatBuffer()
-      repeat(geometry.vertexCount / 4) {
-        val ribbon = FloatArray(12)
-        source.get(ribbon)
-        val first = pointKey(
-          (ribbon[0] + ribbon[3]) * 0.5,
-          (ribbon[1] + ribbon[4]) * 0.5,
-          (ribbon[2] + ribbon[5]) * 0.5,
-        )
-        val second = pointKey(
-          (ribbon[6] + ribbon[9]) * 0.5,
-          (ribbon[7] + ribbon[10]) * 0.5,
-          (ribbon[8] + ribbon[11]) * 0.5,
-        )
-        if (first == second) return@repeat
-        val key = if (comesBefore(first, second)) {
-          EdgeSegmentKey(first, second)
-        } else {
-          EdgeSegmentKey(second, first)
-        }
-        if (key !in emittedSegments) {
-          ribbons.putIfAbsent(key, ribbon)
-        }
-      }
-    }
-    if (ribbons.isEmpty()) return null
-    emittedSegments += ribbons.keys
-
-    val vertexCount = ribbons.size * 4
-    val indexCount = ribbons.size * 6
-    val vertexData = ByteBuffer.allocateDirect(vertexCount * 12)
-      .order(ByteOrder.nativeOrder())
-    val indexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder())
-      .asIntBuffer()
-    var vertexOffset = 0
-    for (ribbon in ribbons.values) {
-      for (value in ribbon) vertexData.putFloat(value)
-      indexData.put(vertexOffset)
-      indexData.put(vertexOffset + 1)
-      indexData.put(vertexOffset + 2)
-      indexData.put(vertexOffset + 2)
-      indexData.put(vertexOffset + 1)
-      indexData.put(vertexOffset + 3)
-      vertexOffset += 4
-    }
-    vertexData.flip()
-    indexData.flip()
-    val bounds = geometries.map { it.bounds }.reduce(::unionBounds)
-    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds)
-  }
-
-  /**
-   * Filament's lit materials consume a tangent-frame quaternion rather than a
-   * standalone normal attribute. The imported BIM meshes carry positions and
-   * indices, so derive an area-weighted normal per vertex once while building
-   * the GPU batch. This gives the fixed sun real facade orientation without
-   * adding a CPU update to every rendered frame.
-   */
-  private fun vertexDataWithTangents(geometry: GeometryData): ByteBuffer {
-    val positions = FloatArray(geometry.vertexCount * 3)
-    val source = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
-      .asFloatBuffer()
-    source.get(positions)
-    val normals = DoubleArray(geometry.vertexCount * 3)
-    val indices = geometry.indexData.duplicate().apply { rewind() }
-    while (indices.remaining() >= 3) {
-      val first = indices.get()
-      val second = indices.get()
-      val third = indices.get()
-      if (first !in 0 until geometry.vertexCount ||
-        second !in 0 until geometry.vertexCount ||
-        third !in 0 until geometry.vertexCount
-      ) continue
-      val ax = positions[second * 3] - positions[first * 3]
-      val ay = positions[second * 3 + 1] - positions[first * 3 + 1]
-      val az = positions[second * 3 + 2] - positions[first * 3 + 2]
-      val bx = positions[third * 3] - positions[first * 3]
-      val by = positions[third * 3 + 1] - positions[first * 3 + 1]
-      val bz = positions[third * 3 + 2] - positions[first * 3 + 2]
-      val nx = ay * bz - az * by
-      val ny = az * bx - ax * bz
-      val nz = ax * by - ay * bx
-      for (index in intArrayOf(first, second, third)) {
-        normals[index * 3] += nx
-        normals[index * 3 + 1] += ny
-        normals[index * 3 + 2] += nz
-      }
-    }
-    val result = ByteBuffer.allocateDirect(geometry.vertexCount * 28).order(ByteOrder.nativeOrder())
-    repeat(geometry.vertexCount) { index ->
-      result.putFloat(positions[index * 3])
-      result.putFloat(positions[index * 3 + 1])
-      result.putFloat(positions[index * 3 + 2])
-      var nx = normals[index * 3]
-      var ny = normals[index * 3 + 1]
-      var nz = normals[index * 3 + 2]
-      val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
-      if (length <= 1.0e-12) {
-        nx = 0.0
-        ny = 1.0
-        nz = 0.0
-      } else {
-        nx /= length
-        ny /= length
-        nz /= length
-      }
-      // Quaternion rotating Filament's canonical +Z normal into this normal.
-      // This is the compact format expected by VertexAttribute.TANGENTS.
-      val dot = nz.coerceIn(-1.0, 1.0)
-      if (dot < -0.9999) {
-        result.putFloat(0.0f)
-        result.putFloat(1.0f)
-        result.putFloat(0.0f)
-        result.putFloat(0.0f)
-      } else {
-        val denominator = kotlin.math.sqrt(2.0 * (1.0 + dot)).coerceAtLeast(1.0e-8)
-        result.putFloat((-ny / denominator).toFloat())
-        result.putFloat((nx / denominator).toFloat())
-        result.putFloat(0.0f)
-        result.putFloat(kotlin.math.sqrt((1.0 + dot) * 0.5).toFloat())
-      }
-    }
-    result.flip()
-    return result
-  }
-
-  private fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds = SceneBounds(
-    min = ScenePoint(
-      min(first.min.x, second.min.x),
-      min(first.min.y, second.min.y),
-      min(first.min.z, second.min.z),
-    ),
-    max = ScenePoint(
-      max(first.max.x, second.max.x),
-      max(first.max.y, second.max.y),
-      max(first.max.z, second.max.z),
-    ),
-  )
+  private fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
+    RenderSceneGeometryUtils.unionBounds(first, second)
 
   private fun kindVisible(kind: String): Boolean =
     visibleKinds.isEmpty() || visibleKinds.contains(normalizeKind(kind))
@@ -5901,73 +5505,11 @@ internal class RenderSceneFilamentHostView(
     return triangles.takeIf { it.isNotEmpty() }?.let { points to it }
   }
 
-  /**
-   * Reconstructs only physical outlines from the already-clipped triangle
-   * soup. Cut-plane contours are included, while coplanar triangulation seams
-   * remain hidden.
-   */
   private fun clippedFeatureEdges(
     points: List<ScenePoint>,
     triangles: List<IntArray>,
-  ): List<NativeVisualEdge> {
-    data class PointKey(val x: Long, val y: Long, val z: Long)
-    data class EdgeUse(
-      val first: Int,
-      val second: Int,
-      val triangleIndices: MutableList<Int> = mutableListOf(),
-      val normals: MutableList<DoubleArray> = mutableListOf(),
-    )
-    fun pointKey(point: ScenePoint) = PointKey(
-      kotlin.math.round(point.x * 100000.0).toLong(),
-      kotlin.math.round(point.y * 100000.0).toLong(),
-      kotlin.math.round(point.z * 100000.0).toLong(),
-    )
-    fun orderedKey(first: PointKey, second: PointKey): String {
-      val a = "${first.x}:${first.y}:${first.z}"
-      val b = "${second.x}:${second.y}:${second.z}"
-      return if (a <= b) "$a|$b" else "$b|$a"
-    }
-    val uses = linkedMapOf<String, EdgeUse>()
-    for ((triangleIndex, triangle) in triangles.withIndex()) {
-      if (triangle.size != 3 || triangle.any { it !in points.indices }) continue
-      val normal = triangleNormal(
-        points[triangle[0]], points[triangle[1]], points[triangle[2]],
-      )
-      for ((first, second) in arrayOf(
-        triangle[0] to triangle[1],
-        triangle[1] to triangle[2],
-        triangle[2] to triangle[0],
-      )) {
-        val key = orderedKey(pointKey(points[first]), pointKey(points[second]))
-        val use = uses.getOrPut(key) { EdgeUse(first, second) }
-        use.triangleIndices.add(triangleIndex)
-        use.normals.add(normal)
-      }
-    }
-    return uses.values.mapNotNull { use ->
-      val first = points[use.first]
-      val second = points[use.second]
-      val onCutPlane = clipPlanes.any { plane ->
-        kotlin.math.abs(plane.distance(first)) <= 1.0e-5 &&
-          kotlin.math.abs(plane.distance(second)) <= 1.0e-5
-      }
-      val sharp = use.normals.indices.any { left ->
-        (left + 1 until use.normals.size).any { right ->
-          kotlin.math.abs(normalDot(use.normals[left], use.normals[right])) < 0.82
-        }
-      }
-      if (onCutPlane || sharp) {
-        NativeVisualEdge(
-          first = use.first,
-          second = use.second,
-          triangleIndices = use.triangleIndices.toIntArray(),
-          sharp = sharp || onCutPlane,
-        )
-      } else {
-        null
-      }
-    }
-  }
+  ): List<NativeVisualEdge> =
+    RenderSceneGeometryUtils.clippedFeatureEdges(points, triangles, clipPlanes)
 
   // VIEWPORT FREEZE: edgeGeometry is the stable depth-tested triangle-prism
   // implementation selected for the tablet. Preserve its topology, offset,
@@ -6253,87 +5795,22 @@ internal class RenderSceneFilamentHostView(
     return GeometryData(vertexOffset, (vertexOffset / 8) * indicesPerPrism, vertexData, indexData, bounds)
   }
 
-  private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {
-    val offset = 0.006
-    val candidates = listOf(
-      kotlin.math.abs(point.x - bounds.min.x) to ScenePoint(-offset, 0.0, 0.0),
-      kotlin.math.abs(point.x - bounds.max.x) to ScenePoint(offset, 0.0, 0.0),
-      kotlin.math.abs(point.z - bounds.min.z) to ScenePoint(0.0, 0.0, -offset),
-      kotlin.math.abs(point.z - bounds.max.z) to ScenePoint(0.0, 0.0, offset),
-    )
-    return candidates.minByOrNull { it.first }?.second ?: ScenePoint(0.0, 0.0, 0.0)
-  }
+  private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint =
+    RenderSceneGeometryUtils.wallFaceOffset(point, bounds)
 
   private fun wallVerticalEnvelopeSegments(
     points: List<ScenePoint>,
     bounds: SceneBounds,
-  ): List<Pair<ScenePoint, ScenePoint>> {
-    val epsilon = 1e-5
-    data class HorizontalKey(val x: Long, val z: Long)
-    fun key(point: ScenePoint) = HorizontalKey(
-      kotlin.math.round(point.x * 100000.0).toLong(),
-      kotlin.math.round(point.z * 100000.0).toLong(),
-    )
-    val lower = linkedMapOf<HorizontalKey, ScenePoint>()
-    val upper = linkedMapOf<HorizontalKey, ScenePoint>()
-    for (point in points) {
-      if (kotlin.math.abs(point.y - bounds.min.y) <= epsilon) lower.putIfAbsent(key(point), point)
-      if (kotlin.math.abs(point.y - bounds.max.y) <= epsilon) upper.putIfAbsent(key(point), point)
-    }
-    return lower.mapNotNull { (horizontal, first) ->
-      upper[horizontal]?.let { second -> first to second }
-    }
-  }
+  ): List<Pair<ScenePoint, ScenePoint>> =
+    RenderSceneGeometryUtils.wallVerticalEnvelopeSegments(points, bounds)
 
   private fun wallIntersectionSegments(
     points: List<ScenePoint>,
     triangles: List<IntArray>,
     elevations: List<Double>,
     bounds: SceneBounds,
-  ): List<Pair<ScenePoint, ScenePoint>> {
-    val result = linkedMapOf<String, Pair<ScenePoint, ScenePoint>>()
-    val epsilon = 1e-5
-    for (elevation in elevations.distinct()) {
-      if (elevation < bounds.min.y - epsilon || elevation > bounds.max.y + epsilon) continue
-      for (triangle in triangles) {
-        if (triangle.size != 3 || triangle.any { it !in points.indices }) continue
-        val trianglePoints = triangle.map { points[it] }
-        val hits = mutableListOf<ScenePoint>()
-        for ((first, second) in arrayOf(
-          trianglePoints[0] to trianglePoints[1],
-          trianglePoints[1] to trianglePoints[2],
-          trianglePoints[2] to trianglePoints[0],
-        )) {
-          val firstDelta = first.y - elevation
-          val secondDelta = second.y - elevation
-          if (kotlin.math.abs(firstDelta) <= epsilon && kotlin.math.abs(secondDelta) <= epsilon) continue
-          if ((firstDelta < -epsilon && secondDelta < -epsilon) ||
-            (firstDelta > epsilon && secondDelta > epsilon)) continue
-          val denominator = second.y - first.y
-          if (kotlin.math.abs(denominator) <= epsilon) continue
-          val t = ((elevation - first.y) / denominator).coerceIn(0.0, 1.0)
-          val hit = ScenePoint(
-            first.x + (second.x - first.x) * t,
-            elevation,
-            first.z + (second.z - first.z) * t,
-          )
-          if (hits.none { kotlin.math.abs(it.x - hit.x) <= epsilon && kotlin.math.abs(it.z - hit.z) <= epsilon }) {
-            hits.add(hit)
-          }
-        }
-        if (hits.size >= 2 && kotlin.math.abs(hits[0].x - hits[1].x) + kotlin.math.abs(hits[0].z - hits[1].z) > epsilon) {
-          val first = hits[0]
-          val second = hits[1]
-          fun key(point: ScenePoint) = "${kotlin.math.round(point.x * 100000.0)}:${kotlin.math.round(point.y * 100000.0)}:${kotlin.math.round(point.z * 100000.0)}"
-          val firstKey = key(first)
-          val secondKey = key(second)
-          val segmentKey = if (firstKey <= secondKey) "$firstKey|$secondKey" else "$secondKey|$firstKey"
-          result.putIfAbsent(segmentKey, first to second)
-        }
-      }
-    }
-    return result.values.toList()
-  }
+  ): List<Pair<ScenePoint, ScenePoint>> =
+    RenderSceneGeometryUtils.wallIntersectionSegments(points, triangles, elevations, bounds)
 
   private fun syncVisibility() {
     val scene = scene ?: return
@@ -7542,126 +7019,41 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun dotScenePoints(first: ScenePoint, second: ScenePoint): Double =
-    first.x * second.x + first.y * second.y + first.z * second.z
+    RenderSceneGeometryUtils.dotScenePoints(first, second)
 
-  private fun normalizeScenePoint(value: ScenePoint): ScenePoint {
-    val length = kotlin.math.sqrt(dotScenePoints(value, value))
-    return if (length <= 1.0e-9) ScenePoint(0.0, 0.0, 0.0) else {
-      ScenePoint(value.x / length, value.y / length, value.z / length)
-    }
-  }
+  private fun normalizeScenePoint(value: ScenePoint): ScenePoint =
+    RenderSceneGeometryUtils.normalizeScenePoint(value)
 
-  private fun minimumOrbitDistance(): Double {
-    // Close inspection is allowed, but a camera inside the first 12 cm has no
-    // useful architectural view and magnifies mobile depth-buffer noise.
-    return 0.12
-  }
+  private fun minimumOrbitDistance(): Double = 0.12
 
   private fun minimumPlanarOrbitDistance(): Double = 0.5
 
-  private fun boxCorners(bounds: SceneBounds): List<ScenePoint> {
-    return listOf(
-      ScenePoint(bounds.min.x, bounds.min.y, bounds.min.z),
-      ScenePoint(bounds.max.x, bounds.min.y, bounds.min.z),
-      ScenePoint(bounds.max.x, bounds.max.y, bounds.min.z),
-      ScenePoint(bounds.min.x, bounds.max.y, bounds.min.z),
-      ScenePoint(bounds.min.x, bounds.min.y, bounds.max.z),
-      ScenePoint(bounds.max.x, bounds.min.y, bounds.max.z),
-      ScenePoint(bounds.max.x, bounds.max.y, bounds.max.z),
-      ScenePoint(bounds.min.x, bounds.max.y, bounds.max.z),
-    )
-  }
+  private fun boxCorners(bounds: SceneBounds): List<ScenePoint> =
+    RenderSceneGeometryUtils.boxCorners(bounds)
 
-  private fun transformBounds(bounds: SceneBounds): SceneBounds {
-    return boundsForPoints(boxCorners(bounds).map(::toFilamentPoint))
-  }
+  private fun transformBounds(bounds: SceneBounds): SceneBounds =
+    RenderSceneGeometryUtils.transformBounds(bounds)
 
-  private fun filamentBox(bounds: SceneBounds): Box {
-    val centerX = (bounds.min.x + bounds.max.x) * 0.5
-    val centerY = (bounds.min.y + bounds.max.y) * 0.5
-    val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-    val halfX = max((bounds.max.x - bounds.min.x) * 0.5, 0.001)
-    val halfY = max((bounds.max.y - bounds.min.y) * 0.5, 0.001)
-    val halfZ = max((bounds.max.z - bounds.min.z) * 0.5, 0.001)
-    return Box(
-      centerX.toFloat(), centerY.toFloat(), centerZ.toFloat(),
-      halfX.toFloat(), halfY.toFloat(), halfZ.toFloat(),
-    )
-  }
+  private fun filamentBox(bounds: SceneBounds): Box =
+    RenderSceneGeometryUtils.filamentBox(bounds)
 
-  private fun toFilamentPoint(point: ScenePoint): ScenePoint {
-    return ScenePoint(point.x, point.z, -point.y)
-  }
+  private fun toFilamentPoint(point: ScenePoint): ScenePoint =
+    RenderSceneGeometryUtils.toFilamentPoint(point)
 
-  private fun wallAxisEndpoints(objectData: SceneObject): WallAxis? {
-    return wallAxisEndpoints(objectData.metadata)
-  }
+  private fun wallAxisEndpoints(objectData: SceneObject): WallAxis? =
+    RenderSceneGeometryUtils.wallAxisEndpoints(objectData)
 
-  private fun wallAxisEndpoints(metadata: Map<String, String>): WallAxis? {
-    fun coordinate(key: String): Double? = metadata[key]
-      ?.toDoubleOrNull()
-      ?.takeIf { it.isFinite() }
-    val startX = coordinate("start_x") ?: return null
-    val startZ = coordinate("start_y") ?: return null
-    val endX = coordinate("end_x") ?: return null
-    val endZ = coordinate("end_y") ?: return null
-    // ScenePoint is already in Filament coordinates here: source X/Y plan is
-    // represented as Filament X/-Z, while the source elevation is Filament Y.
-    return WallAxis(
-      ScenePoint(startX, 0.0, -startZ),
-      ScenePoint(endX, 0.0, -endZ),
-    )
-  }
+  private fun wallAxisEndpoints(metadata: Map<String, String>): WallAxis? =
+    RenderSceneGeometryUtils.wallAxisEndpoints(metadata)
 
-  private fun fromFilamentPoint(point: ScenePoint): ScenePoint {
-    return ScenePoint(point.x, -point.z, point.y)
-  }
+  private fun fromFilamentPoint(point: ScenePoint): ScenePoint =
+    RenderSceneGeometryUtils.fromFilamentPoint(point)
 
-  private fun boundsForPoints(points: List<ScenePoint>): SceneBounds {
-    if (points.isEmpty()) {
-      return SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
-    }
-    val first = points[0]
-    var minX = first.x
-    var minY = first.y
-    var minZ = first.z
-    var maxX = first.x
-    var maxY = first.y
-    var maxZ = first.z
-    for (i in 1 until points.size) {
-      val point = points[i]
-      minX = min(minX, point.x)
-      minY = min(minY, point.y)
-      minZ = min(minZ, point.z)
-      maxX = max(maxX, point.x)
-      maxY = max(maxY, point.y)
-      maxZ = max(maxZ, point.z)
-    }
-    return SceneBounds(
-      min = ScenePoint(minX, minY, minZ),
-      max = ScenePoint(maxX, maxY, maxZ),
-    )
-  }
+  private fun boundsForPoints(points: List<ScenePoint>): SceneBounds =
+    RenderSceneGeometryUtils.boundsForPoints(points)
 
-  private fun kindColor(kind: String): FloatArray {
-    return when (kind) {
-      // Muted architectural palette: the categories remain distinguishable
-      // without saturated blue/purple/green faces overwhelming the model.
-      "wall" -> floatArrayOf(0.50f, 0.53f, 0.57f, 1f)
-      "door" -> floatArrayOf(0.30f, 0.18f, 0.10f, 1f)
-      "window" -> floatArrayOf(0.16f, 0.40f, 0.54f, 0.38f)
-      "slab" -> floatArrayOf(0.44f, 0.48f, 0.53f, 1f)
-      "floor" -> floatArrayOf(0.46f, 0.32f, 0.20f, 1f)
-      "ceiling" -> floatArrayOf(0.68f, 0.68f, 0.64f, 1f)
-      "roof" -> floatArrayOf(0.28f, 0.14f, 0.11f, 1f)
-      "column" -> floatArrayOf(0.40f, 0.44f, 0.49f, 1f)
-      "beam" -> floatArrayOf(0.32f, 0.37f, 0.42f, 1f)
-      "stair" -> floatArrayOf(0.46f, 0.48f, 0.53f, 1f)
-      "room" -> floatArrayOf(0.26f, 0.43f, 0.35f, 0.18f)
-      "proxy" -> floatArrayOf(0.42f, 0.32f, 0.20f, 1f)
-      else -> floatArrayOf(0.40f, 0.45f, 0.50f, 1f)
-    }
-  }
+  private fun kindColor(kind: String): FloatArray =
+    RenderSceneStyle.kindColor(kind)
 
   private fun toVisualObject(objectData: SceneObject): NativeVisualObject {
     val elementId = objectData.elementId
@@ -7839,17 +7231,10 @@ internal class RenderSceneFilamentHostView(
     return visual
   }
 
-  private fun triangleNormal(a: ScenePoint, b: ScenePoint, c: ScenePoint): DoubleArray {
-    val abX = b.x - a.x; val abY = b.y - a.y; val abZ = b.z - a.z
-    val acX = c.x - a.x; val acY = c.y - a.y; val acZ = c.z - a.z
-    val x = abY * acZ - abZ * acY
-    val y = abZ * acX - abX * acZ
-    val z = abX * acY - abY * acX
-    val length = kotlin.math.sqrt(x * x + y * y + z * z)
-    return if (length <= 1e-9) doubleArrayOf(0.0, 0.0, 0.0) else doubleArrayOf(x / length, y / length, z / length)
-  }
+  private fun triangleNormal(a: ScenePoint, b: ScenePoint, c: ScenePoint): DoubleArray =
+    RenderSceneGeometryUtils.triangleNormal(a, b, c)
 
   private fun normalDot(first: DoubleArray, second: DoubleArray): Double =
-    first[0] * second[0] + first[1] * second[1] + first[2] * second[2]
+    RenderSceneGeometryUtils.normalDot(first, second)
 
 }
