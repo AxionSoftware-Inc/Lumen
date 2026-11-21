@@ -972,4 +972,374 @@ ElementId Document::upsert_wall_type_for_wall(
     return created;
 }
 
+void Document::auto_join_walls() {
+    constexpr double endpoint_join_tolerance_meters = 0.35;
+
+    std::unordered_map<ElementId, std::vector<Element*>> walls_by_level;
+    for (auto& element : elements_) {
+        if (auto* wall = element.wall()) {
+            if (!wall->joins.empty()) {
+                wall->joins.clear();
+                mark_wall_dirty(element);
+            }
+            walls_by_level[wall->level_id].push_back(&element);
+        }
+    }
+
+    for (auto& [level_id, walls] : walls_by_level) {
+        const auto count = walls.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            auto* first = walls[i];
+            auto* first_wall = first->wall();
+            if (first_wall == nullptr) {
+                continue;
+            }
+
+            const auto first_min_x = std::min(first_wall->axis.start.x, first_wall->axis.end.x) - endpoint_join_tolerance_meters;
+            const auto first_max_x = std::max(first_wall->axis.start.x, first_wall->axis.end.x) + endpoint_join_tolerance_meters;
+            const auto first_min_y = std::min(first_wall->axis.start.y, first_wall->axis.end.y) - endpoint_join_tolerance_meters;
+            const auto first_max_y = std::max(first_wall->axis.start.y, first_wall->axis.end.y) + endpoint_join_tolerance_meters;
+
+            for (std::size_t j = i + 1; j < count; ++j) {
+                auto* second = walls[j];
+                auto* second_wall = second->wall();
+                if (second_wall == nullptr) {
+                    continue;
+                }
+
+                const auto second_min_x = std::min(second_wall->axis.start.x, second_wall->axis.end.x) - endpoint_join_tolerance_meters;
+                const auto second_max_x = std::max(second_wall->axis.start.x, second_wall->axis.end.x) + endpoint_join_tolerance_meters;
+                if (first_max_x < second_min_x || second_max_x < first_min_x) continue;
+
+                const auto second_min_y = std::min(second_wall->axis.start.y, second_wall->axis.end.y) - endpoint_join_tolerance_meters;
+                const auto second_max_y = std::max(second_wall->axis.start.y, second_wall->axis.end.y) + endpoint_join_tolerance_meters;
+                if (first_max_y < second_min_y || second_max_y < first_min_y) continue;
+
+            // A curved wall's axis is an endpoint chord, not its visible
+            // centerline. Never run the straight-line intersection/mitre
+            // solver against that chord: it can pull the curve endpoint to a
+            // false crossing and corrupt the authored arc. Curved walls only
+            // participate in safe end-to-end joins for now.
+            if (first_wall->arc.has_value() || second_wall->arc.has_value()) {
+                auto closest_distance = endpoint_join_tolerance_meters;
+                std::optional<Point2> first_contact;
+                std::optional<Point2> second_contact;
+                for (const auto first_point : {first_wall->axis.start, first_wall->axis.end}) {
+                    if (first_point.x == first_wall->axis.start.x && first_point.y == first_wall->axis.start.y && first_wall->disallow_join_start) continue;
+                    if (first_point.x == first_wall->axis.end.x && first_point.y == first_wall->axis.end.y && first_wall->disallow_join_end) continue;
+                    for (const auto second_point : {second_wall->axis.start, second_wall->axis.end}) {
+                        if (second_point.x == second_wall->axis.start.x && second_point.y == second_wall->axis.start.y && second_wall->disallow_join_start) continue;
+                        if (second_point.x == second_wall->axis.end.x && second_point.y == second_wall->axis.end.y && second_wall->disallow_join_end) continue;
+                        const auto distance = length(Line2{.start = first_point, .end = second_point});
+                        if (distance <= closest_distance) {
+                            closest_distance = distance;
+                            first_contact = first_point;
+                            second_contact = second_point;
+                        }
+                    }
+                }
+                if (!first_contact.has_value() || !second_contact.has_value()) {
+                    continue;
+                }
+                const auto first_is_arc = first_wall->arc.has_value();
+                const auto second_is_arc = second_wall->arc.has_value();
+                // A small touch gap is repaired on the straight wall only.
+                // Moving an arc endpoint would invalidate its circle, while
+                // snapping the line endpoint preserves both authored curves
+                // and a single exact cap plane at the join.
+                auto straight_snapped = false;
+                if (first_is_arc != second_is_arc) {
+                    auto& straight_wall = first_is_arc ? *second_wall : *first_wall;
+                    const auto straight_contact = first_is_arc ? *second_contact : *first_contact;
+                    const auto arc_contact = first_is_arc ? *first_contact : *second_contact;
+                    auto snapped_axis = straight_wall.axis;
+                    const auto start_distance = length(Line2{
+                        .start = snapped_axis.start,
+                        .end = straight_contact});
+                    const auto end_distance = length(Line2{
+                        .start = snapped_axis.end,
+                        .end = straight_contact});
+                    if (start_distance <= end_distance) {
+                        snapped_axis.start = arc_contact;
+                    } else {
+                        snapped_axis.end = arc_contact;
+                    }
+                    auto candidate = straight_wall;
+                    candidate.axis = snapped_axis;
+                    try {
+                        validate_wall_axis(
+                            candidate.axis,
+                            candidate.thickness_meters,
+                            resolved_wall_height(candidate));
+                        validate_wall_openings(candidate);
+                        straight_wall.axis = snapped_axis;
+                        straight_snapped = true;
+                    } catch (const std::invalid_argument&) {
+                        // Keep the user's original line if snapping would
+                        // invalidate an opening or collapse a short wall.
+                    }
+                    if (straight_snapped) {
+                        if (first_is_arc) {
+                            second_contact = arc_contact;
+                        } else {
+                            first_contact = arc_contact;
+                        }
+                    }
+                }
+                const auto join_point = straight_snapped
+                    ? (first_is_arc ? *first_contact : *second_contact)
+                    : Point2{
+                        .x = (first_contact->x + second_contact->x) * 0.5,
+                        .y = (first_contact->y + second_contact->y) * 0.5,
+                    };
+                const auto first_other_axis = second_wall->arc.has_value()
+                    ? wall_join_reference_axis(*second_wall, *second_contact)
+                    : second_wall->axis;
+                const auto second_other_axis = first_wall->arc.has_value()
+                    ? wall_join_reference_axis(*first_wall, *first_contact)
+                    : first_wall->axis;
+                first_wall->joins.push_back(WallJoin{
+                    .other_wall_id = second->id(),
+                    .point = join_point,
+                    .other_axis = first_other_axis,
+                    .kind = WallJoinKind::End,
+                    .other_thickness_meters = second_wall->thickness_meters,
+                });
+                second_wall->joins.push_back(WallJoin{
+                    .other_wall_id = first->id(),
+                    .point = join_point,
+                    .other_axis = second_other_axis,
+                    .kind = WallJoinKind::End,
+                    .other_thickness_meters = first_wall->thickness_meters,
+                });
+                mark_wall_dirty(*first);
+                mark_wall_dirty(*second);
+                continue;
+            }
+
+            auto line_intersection_point = line_intersection(first_wall->axis, second_wall->axis);
+            auto parallel_endpoint_join = false;
+            if (!line_intersection_point.has_value()) {
+                // Parallel axes are normally not a join. The one safe
+                // exception is a single, almost-collinear end-to-end contact
+                // caused by hand-drawn noise. Reject overlapping parallel
+                // segments so nearby walls never become accidental joins.
+                constexpr double collinear_tolerance_meters = 0.15;
+                const auto first_length = length(first_wall->axis);
+                const auto second_length = length(second_wall->axis);
+                if (first_length > epsilon && second_length > epsilon) {
+                    const auto first_direction = unit_direction(first_wall->axis);
+                    const auto second_offset = Point2{
+                        .x = second_wall->axis.start.x - first_wall->axis.start.x,
+                        .y = second_wall->axis.start.y - first_wall->axis.start.y,
+                    };
+                    const auto parallel_error = std::abs(
+                        first_direction.x * second_offset.y - first_direction.y * second_offset.x);
+                    if (parallel_error <= collinear_tolerance_meters) {
+                        const auto project = [&](Point2 point) {
+                            return (point.x - first_wall->axis.start.x) * first_direction.x +
+                                (point.y - first_wall->axis.start.y) * first_direction.y;
+                        };
+                        const auto first_min = 0.0;
+                        const auto first_max = first_length;
+                        const auto second_a = project(second_wall->axis.start);
+                        const auto second_b = project(second_wall->axis.end);
+                        const auto second_min = std::min(second_a, second_b);
+                        const auto second_max = std::max(second_a, second_b);
+                        const auto overlap = std::min(first_max, second_max) -
+                            std::max(first_min, second_min);
+                        std::optional<Point2> first_contact;
+                        std::optional<Point2> second_contact;
+                        int contact_count = 0;
+                        for (const auto first_point : {first_wall->axis.start, first_wall->axis.end}) {
+                            for (const auto second_point : {second_wall->axis.start, second_wall->axis.end}) {
+                                if (length(Line2{.start = first_point, .end = second_point}) <=
+                                    endpoint_join_tolerance_meters) {
+                                    ++contact_count;
+                                    first_contact = first_point;
+                                    second_contact = second_point;
+                                }
+                            }
+                        }
+                        if (contact_count == 1 && overlap <= collinear_tolerance_meters &&
+                            first_contact.has_value() && second_contact.has_value()) {
+                            line_intersection_point = Point2{
+                                .x = (first_contact->x + second_contact->x) * 0.5,
+                                .y = (first_contact->y + second_contact->y) * 0.5,
+                            };
+                            parallel_endpoint_join = true;
+                        }
+                    }
+                }
+            }
+            if (!line_intersection_point.has_value()) {
+                continue;
+            }
+
+            const auto endpoint_distance = [](Point2 point, Line2 line) {
+                return std::min(length(Line2{.start = point, .end = line.start}),
+                                length(Line2{.start = point, .end = line.end}));
+            };
+            const auto first_on_segment =
+                between(line_intersection_point->x, first_wall->axis.start.x, first_wall->axis.end.x) &&
+                between(line_intersection_point->y, first_wall->axis.start.y, first_wall->axis.end.y);
+            const auto second_on_segment =
+                between(line_intersection_point->x, second_wall->axis.start.x, second_wall->axis.end.x) &&
+                between(line_intersection_point->y, second_wall->axis.start.y, second_wall->axis.end.y);
+            const auto first_near_endpoint = endpoint_distance(*line_intersection_point, first_wall->axis) <= endpoint_join_tolerance_meters;
+            const auto second_near_endpoint = endpoint_distance(*line_intersection_point, second_wall->axis) <= endpoint_join_tolerance_meters;
+            if ((!first_on_segment && !first_near_endpoint) ||
+                (!second_on_segment && !second_near_endpoint)) {
+                continue;
+            }
+
+            if (first_near_endpoint) {
+                const auto dist_start = length(Line2{.start = first_wall->axis.start, .end = *line_intersection_point});
+                const auto dist_end = length(Line2{.start = first_wall->axis.end, .end = *line_intersection_point});
+                if (dist_start <= dist_end && first_wall->disallow_join_start) continue;
+                if (dist_end < dist_start && first_wall->disallow_join_end) continue;
+            }
+            if (second_near_endpoint) {
+                const auto dist_start = length(Line2{.start = second_wall->axis.start, .end = *line_intersection_point});
+                const auto dist_end = length(Line2{.start = second_wall->axis.end, .end = *line_intersection_point});
+                if (dist_start <= dist_end && second_wall->disallow_join_start) continue;
+                if (dist_end < dist_start && second_wall->disallow_join_end) continue;
+            }
+
+            // A short authoring chord is especially sensitive to the
+            // infinite-line repair above: a later arc chord can cross a long
+            // straight wall just beyond its own endpoint and get pulled onto
+            // that unrelated intersection. Short segments may therefore join
+            // only when one of their actual endpoints is close to an endpoint
+            // of the other wall. Longer hand-drawn walls retain the tolerant
+            // endpoint repair and true T-junction behavior.
+            const auto first_length = length(first_wall->axis);
+            const auto second_length = length(second_wall->axis);
+            if (first_length <= endpoint_join_tolerance_meters * 2.0 ||
+                second_length <= endpoint_join_tolerance_meters * 2.0) {
+                const auto short_segment_length = std::min(first_length, second_length);
+                const auto short_join_tolerance = std::min(
+                    endpoint_join_tolerance_meters,
+                    short_segment_length * 0.5);
+                const auto endpoints_are_close = [&](Line2 first_axis, Line2 second_axis) {
+                    for (const auto first_point : {first_axis.start, first_axis.end}) {
+                        for (const auto second_point : {second_axis.start, second_axis.end}) {
+                            if (length(Line2{.start = first_point, .end = second_point}) <=
+                                short_join_tolerance) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                };
+                if (!endpoints_are_close(first_wall->axis, second_wall->axis)) {
+                    continue;
+                }
+            }
+
+            // Two short, gently turning wall chords can still have an
+            // ambiguous intersection just beyond both endpoints. The
+            // endpoint-pair rule above normally filters this already; retain
+            // this explicit guard for the case where both axes are short and
+            // their endpoints happen to be within tolerance on opposite
+            // sides of the same crossing.
+            if (!first_on_segment && !second_on_segment &&
+                first_length <= endpoint_join_tolerance_meters * 2.0 &&
+                second_length <= endpoint_join_tolerance_meters * 2.0) {
+                continue;
+            }
+
+            // Extend only the endpoint that is close to the true line
+            // intersection. This is the small automatic trim that makes a
+            // hand-drawn 10–15 degree corner join without changing the rest
+            // of either wall.
+            const auto move_nearest_endpoint = [&](Line2& axis, bool disallow_start, bool disallow_end) {
+                if (first_on_segment && second_on_segment) return;
+                const auto start_distance = length(Line2{.start = axis.start, .end = *line_intersection_point});
+                const auto end_distance = length(Line2{.start = axis.end, .end = *line_intersection_point});
+                if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters && !disallow_start) {
+                    axis.start = *line_intersection_point;
+                } else if (end_distance <= endpoint_join_tolerance_meters && !disallow_end) {
+                    axis.end = *line_intersection_point;
+                }
+            };
+            auto first_axis = first_wall->axis;
+            auto second_axis = second_wall->axis;
+            if (parallel_endpoint_join) {
+                const auto snap_nearest_endpoint = [&](Line2& axis, bool disallow_start, bool disallow_end) {
+                    const auto start_distance = length(Line2{.start = axis.start, .end = *line_intersection_point});
+                    const auto end_distance = length(Line2{.start = axis.end, .end = *line_intersection_point});
+                    if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters && !disallow_start) {
+                        axis.start = *line_intersection_point;
+                    } else if (end_distance <= endpoint_join_tolerance_meters && !disallow_end) {
+                        axis.end = *line_intersection_point;
+                    }
+                };
+                snap_nearest_endpoint(first_axis, first_wall->disallow_join_start, first_wall->disallow_join_end);
+                snap_nearest_endpoint(second_axis, second_wall->disallow_join_start, second_wall->disallow_join_end);
+            } else {
+                move_nearest_endpoint(first_axis, first_wall->disallow_join_start, first_wall->disallow_join_end);
+                move_nearest_endpoint(second_axis, second_wall->disallow_join_start, second_wall->disallow_join_end);
+            }
+            if (!(first_axis.start.x == first_wall->axis.start.x &&
+                  first_axis.start.y == first_wall->axis.start.y &&
+                  first_axis.end.x == first_wall->axis.end.x &&
+                  first_axis.end.y == first_wall->axis.end.y)) {
+                first_wall->axis = first_axis;
+                mark_wall_dirty(*first);
+            }
+            if (!(second_axis.start.x == second_wall->axis.start.x &&
+                  second_axis.start.y == second_wall->axis.start.y &&
+                  second_axis.end.x == second_wall->axis.end.x &&
+                  second_axis.end.y == second_wall->axis.end.y)) {
+                second_wall->axis = second_axis;
+                mark_wall_dirty(*second);
+            }
+
+            auto intersection = segment_intersection(first_wall->axis, second_wall->axis);
+            if (!intersection.has_value() && parallel_endpoint_join) {
+                intersection = line_intersection_point;
+            }
+            if (!intersection.has_value()) {
+                continue;
+            }
+
+            const auto kind = join_kind(*intersection, first_wall->axis, second_wall->axis);
+            const auto duplicate_join = [&](const std::vector<WallJoin>& joins, ElementId other_wall_id) {
+                return std::any_of(joins.begin(), joins.end(), [&](const WallJoin& join) {
+                    return join.other_wall_id == other_wall_id && same_point(join.point, *intersection);
+                });
+            };
+            if (!duplicate_join(first_wall->joins, second->id())) {
+                first_wall->joins.push_back(WallJoin{
+                    .other_wall_id = second->id(),
+                    .point = *intersection,
+                    .other_axis = second_wall->axis,
+                    .kind = kind,
+                    .other_thickness_meters = second_wall->thickness_meters,
+                });
+            }
+            if (!duplicate_join(second_wall->joins, first->id())) {
+                second_wall->joins.push_back(WallJoin{
+                    .other_wall_id = first->id(),
+                    .point = *intersection,
+                    .other_axis = first_wall->axis,
+                    .kind = kind,
+                    .other_thickness_meters = first_wall->thickness_meters,
+                });
+            }
+            mark_wall_dirty(*first);
+            mark_wall_dirty(*second);
+        }
+    }
+}
+
+    auto_join_structural_elements();
+    invalidate_dependency_graph_cache();
+}
+
+void Document::set_automatic_wall_join_enabled(bool enabled) noexcept {
+    automatic_wall_join_enabled_ = enabled;
+}
+
 } // namespace tbe::core

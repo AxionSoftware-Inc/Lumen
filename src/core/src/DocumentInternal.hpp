@@ -570,6 +570,53 @@ MeshBuffer build_layered_roof_mesh(const RoofData& roof, const LayeredAssemblyDa
 MeshBuffer build_gable_roof_mesh(const RoofData& roof, double thickness);
 MeshBuffer build_auto_footprint_roof_mesh(const RoofData& roof, double thickness);
 
+inline Line2 wall_join_reference_axis(const WallData& wall, Point2 contact) {
+    if (!wall.arc.has_value()) {
+        return wall.axis;
+    }
+
+    const auto& arc = *wall.arc;
+    const auto start_distance = std::hypot(
+        contact.x - wall.axis.start.x,
+        contact.y - wall.axis.start.y);
+    const auto end_distance = std::hypot(
+        contact.x - wall.axis.end.x,
+        contact.y - wall.axis.end.y);
+    const auto endpoint = start_distance <= end_distance ? wall.axis.start : wall.axis.end;
+    const auto radial_length = std::hypot(
+        endpoint.x - arc.center.x,
+        endpoint.y - arc.center.y);
+    if (radial_length <= epsilon) {
+        return wall.axis;
+    }
+
+    const auto radial = Point2{
+        .x = (endpoint.x - arc.center.x) / radial_length,
+        .y = (endpoint.y - arc.center.y) / radial_length,
+    };
+    const auto tangent_forward = arc.sweep_radians >= 0.0
+        ? Point2{.x = -radial.y, .y = radial.x}
+        : Point2{.x = radial.y, .y = -radial.x};
+    const auto away = tangent_forward;
+    return Line2{
+        .start = contact,
+        .end = Point2{.x = contact.x + away.x, .y = contact.y + away.y},
+    };
+}
+
+inline WallJoinKind join_kind(Point2 point, Line2 first, Line2 second) {
+    const auto first_endpoint = is_endpoint(point, first);
+    const auto second_endpoint = is_endpoint(point, second);
+
+    if (first_endpoint && second_endpoint) {
+        return WallJoinKind::End;
+    }
+    if (first_endpoint || second_endpoint) {
+        return WallJoinKind::Tee;
+    }
+    return WallJoinKind::Cross;
+}
+
 } // namespace tbe::core::detail
 
 
