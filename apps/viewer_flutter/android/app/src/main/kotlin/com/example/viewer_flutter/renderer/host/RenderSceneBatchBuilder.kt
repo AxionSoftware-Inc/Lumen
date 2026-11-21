@@ -1,0 +1,290 @@
+package com.example.viewer_flutter
+
+import android.opengl.Matrix
+import com.google.android.filament.Colors
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.IndexBuffer
+import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.RenderableManager
+import com.google.android.filament.Scene
+import com.google.android.filament.VertexBuffer
+import java.util.ArrayList
+
+/**
+ * Filament renderable and batch construction for faces, edges, instances, and direct renderables.
+ */
+internal object RenderSceneBatchBuilder {
+
+  fun createRenderable(
+    engine: Engine,
+    sharedMaterial: Material,
+    objectData: SceneObject,
+    geometry: GeometryData,
+    shadowsEnabled: Boolean,
+    isGlass: Boolean,
+    baseColor: FloatArray,
+    setupMaterialInstance: (MaterialInstance) -> Unit,
+  ): FilamentRenderableEntry {
+    val vertexData = RenderSceneGeometryUtils.vertexDataWithTangents(geometry)
+    val vertexBuffer = VertexBuffer.Builder()
+      .bufferCount(1)
+      .vertexCount(geometry.vertexCount)
+      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
+      .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
+      .build(engine)
+    vertexBuffer.setBufferAt(engine, 0, vertexData)
+
+    val indexBuffer = IndexBuffer.Builder()
+      .indexCount(geometry.indexCount)
+      .bufferType(IndexBuffer.Builder.IndexType.UINT)
+      .build(engine)
+    indexBuffer.setBuffer(engine, geometry.indexData)
+
+    val entity = EntityManager.get().create()
+    val materialInstance = sharedMaterial.createInstance()
+    setupMaterialInstance(materialInstance)
+    materialInstance.setParameter(
+      "baseColor",
+      Colors.RgbaType.LINEAR,
+      baseColor[0],
+      baseColor[1],
+      baseColor[2],
+      baseColor[3],
+    )
+    val bounds = geometry.bounds
+    RenderableManager.Builder(1)
+      .boundingBox(RenderSceneGeometryUtils.filamentBox(bounds))
+      .culling(true)
+      .priority(if (isGlass) 2 else 0)
+      .castShadows(shadowsEnabled && !isGlass && RenderSceneLightingMath.isShadowCasterKind(objectData.kind))
+      .receiveShadows(shadowsEnabled && RenderSceneLightingMath.isShadowReceiverKind(objectData.kind))
+      .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
+      .material(0, materialInstance)
+      .build(engine, entity)
+
+    return FilamentRenderableEntry(
+      objectData = objectData,
+      entity = entity,
+      vertexBuffer = vertexBuffer,
+      indexBuffer = indexBuffer,
+      material = sharedMaterial,
+      materialInstance = materialInstance,
+      baseColor = baseColor,
+      bounds = bounds,
+    )
+  }
+
+  fun createFaceBatches(
+    engine: Engine,
+    scene: Scene,
+    chunks: Map<FaceBatchKey, List<Pair<SceneObject, GeometryData>>>,
+    fallbackMaterial: Material,
+    shadowsEnabled: Boolean,
+    faceBatches: MutableList<FaceBatchEntry>,
+    resolveMaterial: (SceneObject, Material) -> Material,
+    displayBaseColor: (SceneObject) -> FloatArray,
+    setupMaterialInstance: (MaterialInstance, SceneObject) -> Unit,
+    faceVisible: (SceneObject) -> Boolean,
+  ) {
+    for ((key, sources) in chunks) {
+      val representative = sources.firstOrNull()?.first ?: continue
+      val geometry = RenderSceneGeometryUtils.combineGeometry(sources.map { it.second }) ?: continue
+      val sharedMaterial = resolveMaterial(representative, fallbackMaterial)
+      val baseColor = displayBaseColor(representative)
+      val vertexData = RenderSceneGeometryUtils.vertexDataWithTangents(geometry)
+      val vertexBuffer = VertexBuffer.Builder()
+        .bufferCount(1)
+        .vertexCount(geometry.vertexCount)
+        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
+        .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
+        .build(engine).also { it.setBufferAt(engine, 0, vertexData) }
+      val indexBuffer = IndexBuffer.Builder()
+        .indexCount(geometry.indexCount)
+        .bufferType(IndexBuffer.Builder.IndexType.UINT)
+        .build(engine).also { it.setBuffer(engine, geometry.indexData) }
+      val entity = EntityManager.get().create()
+      val materialInstance = sharedMaterial.createInstance().also { instance ->
+        setupMaterialInstance(instance, representative)
+        instance.setParameter(
+          "baseColor", Colors.RgbaType.LINEAR,
+          baseColor[0], baseColor[1], baseColor[2], baseColor[3],
+        )
+      }
+      val isGlass = key.materialVariant.contains("glass", ignoreCase = true) ||
+        (normalizeKind(key.kind) == "wall" && key.materialVariant == "glass")
+      RenderableManager.Builder(1)
+        .boundingBox(RenderSceneGeometryUtils.filamentBox(geometry.bounds))
+        .culling(true)
+        .priority(if (isGlass) 2 else 0)
+        .castShadows(shadowsEnabled && !isGlass && RenderSceneLightingMath.isShadowCasterKind(key.kind))
+        .receiveShadows(shadowsEnabled && RenderSceneLightingMath.isShadowReceiverKind(key.kind))
+        .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
+        .material(0, materialInstance)
+        .build(engine, entity)
+      val visible = faceVisible(representative)
+      if (visible) scene.addEntity(entity)
+      faceBatches.add(
+        FaceBatchEntry(
+          key = key,
+          representative = representative,
+          entity = entity,
+          vertexBuffer = vertexBuffer,
+          indexBuffer = indexBuffer,
+          material = sharedMaterial,
+          materialInstance = materialInstance,
+          baseColor = baseColor,
+          bounds = geometry.bounds,
+          objectCount = sources.size,
+          vertexCount = geometry.vertexCount,
+          indexCount = geometry.indexCount,
+          attached = visible,
+        )
+      )
+    }
+  }
+
+  fun createEdgeBatches(
+    engine: Engine,
+    scene: Scene,
+    chunks: Map<EdgeBatchKey, List<GeometryData>>,
+    activeEdgeMaterial: Material,
+    edgeColor: FloatArray,
+    edgeBatches: MutableList<EdgeBatchEntry>,
+    setupMaterialInstance: (MaterialInstance) -> Unit,
+    edgeVisible: (EdgeBatchKey) -> Boolean,
+  ) {
+    val emittedSegmentsByKind = linkedMapOf<String, MutableSet<EdgeSegmentKey>>()
+    for ((key, geometries) in chunks) {
+      val emittedSegments = emittedSegmentsByKind.getOrPut(key.kind) { linkedSetOf() }
+      val geometry = RenderSceneGeometryUtils.combineEdgeGeometry(geometries, emittedSegments) ?: continue
+      val vertexBuffer = VertexBuffer.Builder()
+        .bufferCount(1)
+        .vertexCount(geometry.vertexCount)
+        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
+        .build(engine).also { it.setBufferAt(engine, 0, geometry.vertexData) }
+      val indexBuffer = IndexBuffer.Builder()
+        .indexCount(geometry.indexCount)
+        .bufferType(IndexBuffer.Builder.IndexType.UINT)
+        .build(engine).also { it.setBuffer(engine, geometry.indexData) }
+      val entity = EntityManager.get().create()
+      val materialInstance = activeEdgeMaterial.createInstance().also { instance ->
+        setupMaterialInstance(instance)
+        instance.setParameter(
+          "baseColor",
+          Colors.RgbaType.LINEAR,
+          edgeColor[0], edgeColor[1], edgeColor[2], edgeColor[3],
+        )
+      }
+      RenderableManager.Builder(1)
+        .boundingBox(RenderSceneGeometryUtils.filamentBox(geometry.bounds))
+        .culling(false)
+        .priority(7)
+        .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
+        .material(0, materialInstance)
+        .build(engine, entity)
+      val visible = edgeVisible(key)
+      if (visible) scene.addEntity(entity)
+      edgeBatches.add(
+        EdgeBatchEntry(
+          key = key,
+          entity = entity,
+          vertexBuffer = vertexBuffer,
+          indexBuffer = indexBuffer,
+          materialInstance = materialInstance,
+          vertexCount = geometry.vertexCount,
+          indexCount = geometry.indexCount,
+          attached = visible,
+        )
+      )
+    }
+  }
+
+  fun createInstanceFaceGroup(
+    engine: Engine,
+    scene: Scene,
+    sources: List<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>,
+    fallbackMaterial: Material,
+    shadowsEnabled: Boolean,
+    instanceFaceGroups: MutableList<InstanceFaceGroupEntry>,
+    resolveMaterial: (SceneObject, Material) -> Material,
+    displayBaseColor: (SceneObject) -> FloatArray,
+    setupMaterialInstance: (MaterialInstance, SceneObject) -> Unit,
+    faceVisible: (SceneObject) -> Boolean,
+    wallSurfaceVariant: (SceneObject) -> String,
+  ) {
+    val first = sources.firstOrNull() ?: return
+    val representative = first.first
+    val local = first.third.geometry
+    val sharedMaterial = resolveMaterial(representative, fallbackMaterial)
+    val baseColor = displayBaseColor(representative)
+    val vertexData = RenderSceneGeometryUtils.vertexDataWithTangents(local)
+    val vertexBuffer = VertexBuffer.Builder()
+      .bufferCount(1)
+      .vertexCount(local.vertexCount)
+      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
+      .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
+      .build(engine).also { it.setBufferAt(engine, 0, vertexData) }
+    val indexBuffer = IndexBuffer.Builder()
+      .indexCount(local.indexCount)
+      .bufferType(IndexBuffer.Builder.IndexType.UINT)
+      .build(engine).also { it.setBuffer(engine, local.indexData) }
+    val materialInstance = sharedMaterial.createInstance().also { instance ->
+      setupMaterialInstance(instance, representative)
+      instance.setParameter(
+        "baseColor", Colors.RgbaType.LINEAR,
+        baseColor[0], baseColor[1], baseColor[2], baseColor[3],
+      )
+    }
+    val visible = faceVisible(representative)
+    val isGlass = representative.materialCategory.contains("glass", ignoreCase = true) ||
+      (normalizeKind(representative.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
+    val transformManager = engine.transformManager
+    val entities = ArrayList<Int>(sources.size)
+    for ((_, _, normalized) in sources) {
+      val entity = EntityManager.get().create()
+      RenderableManager.Builder(1)
+        .boundingBox(RenderSceneGeometryUtils.filamentBox(local.bounds))
+        .culling(true)
+        .priority(if (isGlass) 2 else 0)
+        .castShadows(shadowsEnabled && !isGlass && RenderSceneLightingMath.isShadowCasterKind(representative.kind))
+        .receiveShadows(shadowsEnabled && RenderSceneLightingMath.isShadowReceiverKind(representative.kind))
+        .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, local.indexCount)
+        .material(0, materialInstance)
+        .build(engine, entity)
+      var transformInstance = transformManager.getInstance(entity)
+      if (transformInstance == 0) transformInstance = transformManager.create(entity)
+      val transform = FloatArray(16)
+      Matrix.setIdentityM(transform, 0)
+      Matrix.translateM(
+        transform,
+        0,
+        normalized.translation.x.toFloat(),
+        normalized.translation.y.toFloat(),
+        normalized.translation.z.toFloat(),
+      )
+      transformManager.setTransform(transformInstance, transform)
+      if (visible) scene.addEntity(entity)
+      entities.add(entity)
+    }
+    val worldBounds = sources.map { it.second.bounds }.reduce(RenderSceneGeometryUtils::unionBounds)
+    instanceFaceGroups.add(
+      InstanceFaceGroupEntry(
+        kind = normalizeKind(representative.kind),
+        representative = representative,
+        entities = entities,
+        vertexBuffer = vertexBuffer,
+        indexBuffer = indexBuffer,
+        material = sharedMaterial,
+        materialInstance = materialInstance,
+        baseColor = baseColor,
+        bounds = worldBounds,
+        objectCount = sources.size,
+        vertexCount = local.vertexCount,
+        indexCount = local.indexCount,
+        attached = visible,
+      )
+    )
+  }
+}

@@ -110,11 +110,6 @@ internal class RenderSceneFilamentHostView(
     val geometry: GeometryData,
   )
 
-  private data class NormalizedInstanceGeometry(
-    val key: InstanceFaceKey,
-    val geometry: GeometryData,
-    val translation: ScenePoint,
-  )
 
   companion object {
     init {
@@ -4047,80 +4042,23 @@ internal class RenderSceneFilamentHostView(
     sources: List<Triple<SceneObject, GeometryData, NormalizedInstanceGeometry>>,
   ) {
     val fallback = material ?: return
-    val first = sources.firstOrNull() ?: return
-    val representative = first.first
-    val local = first.third.geometry
-    val sharedMaterial = materialForObject(representative, fallback)
-    val baseColor = displayBaseColor(representative)
-    val vertexData = vertexDataWithTangents(local)
-    val vertexBuffer = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(local.vertexCount)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
-      .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
-      .build(engine).also { it.setBufferAt(engine, 0, vertexData) }
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(local.indexCount)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine).also { it.setBuffer(engine, local.indexData) }
-    val materialInstance = sharedMaterial.createInstance().also { instance ->
-      applySectionBoxState(instance)
-      applyDisplayStyle(instance)
-      applyWallSurfaceKind(instance, representative)
-      applyFloorSurfaceKind(instance, representative)
-      instance.setParameter(
-        "baseColor", Colors.RgbaType.LINEAR,
-        baseColor[0], baseColor[1], baseColor[2], baseColor[3],
-      )
-    }
-    val visible = faceVisible(representative)
-    val isGlass = representative.materialCategory.contains("glass", ignoreCase = true) ||
-      (normalizeKind(representative.kind) == "wall" && wallSurfaceVariant(representative) == "glass")
-    val transformManager = engine.transformManager
-    val entities = ArrayList<Int>(sources.size)
-    for ((_, _, normalized) in sources) {
-      val entity = EntityManager.get().create()
-      RenderableManager.Builder(1)
-        .boundingBox(filamentBox(local.bounds))
-        .culling(true)
-        .priority(if (isGlass) 2 else 0)
-        .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(representative.kind))
-        .receiveShadows(shadowsEnabled && isShadowReceiverKind(representative.kind))
-        .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, local.indexCount)
-        .material(0, materialInstance)
-        .build(engine, entity)
-      var transformInstance = transformManager.getInstance(entity)
-      if (transformInstance == 0) transformInstance = transformManager.create(entity)
-      val transform = FloatArray(16)
-      Matrix.setIdentityM(transform, 0)
-      Matrix.translateM(
-        transform,
-        0,
-        normalized.translation.x.toFloat(),
-        normalized.translation.y.toFloat(),
-        normalized.translation.z.toFloat(),
-      )
-      transformManager.setTransform(transformInstance, transform)
-      if (visible) scene.addEntity(entity)
-      entities.add(entity)
-    }
-    val worldBounds = sources.map { it.second.bounds }.reduce(::unionBounds)
-    instanceFaceGroups.add(
-      InstanceFaceGroupEntry(
-        kind = normalizeKind(representative.kind),
-        representative = representative,
-        entities = entities,
-        vertexBuffer = vertexBuffer,
-        indexBuffer = indexBuffer,
-        material = sharedMaterial,
-        materialInstance = materialInstance,
-        baseColor = baseColor,
-        bounds = worldBounds,
-        objectCount = sources.size,
-        vertexCount = local.vertexCount,
-        indexCount = local.indexCount,
-        attached = visible,
-      )
+    RenderSceneBatchBuilder.createInstanceFaceGroup(
+      engine = engine,
+      scene = scene,
+      sources = sources,
+      fallbackMaterial = fallback,
+      shadowsEnabled = shadowsEnabled,
+      instanceFaceGroups = instanceFaceGroups,
+      resolveMaterial = ::materialForObject,
+      displayBaseColor = ::displayBaseColor,
+      setupMaterialInstance = { instance, representative ->
+        applySectionBoxState(instance)
+        applyDisplayStyle(instance)
+        applyWallSurfaceKind(instance, representative)
+        applyFloorSurfaceKind(instance, representative)
+      },
+      faceVisible = ::faceVisible,
+      wallSurfaceVariant = ::wallSurfaceVariant,
     )
   }
 
@@ -4130,64 +4068,23 @@ internal class RenderSceneFilamentHostView(
     chunks: Map<FaceBatchKey, List<Pair<SceneObject, GeometryData>>>,
   ) {
     val fallback = material ?: return
-    for ((key, sources) in chunks) {
-      val representative = sources.firstOrNull()?.first ?: continue
-      val geometry = combineGeometry(sources.map { it.second }) ?: continue
-      val sharedMaterial = materialForObject(representative, fallback)
-      val baseColor = displayBaseColor(representative)
-      val vertexData = vertexDataWithTangents(geometry)
-      val vertexBuffer = VertexBuffer.Builder()
-        .bufferCount(1)
-        .vertexCount(geometry.vertexCount)
-        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
-        .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
-        .build(engine).also { it.setBufferAt(engine, 0, vertexData) }
-      val indexBuffer = IndexBuffer.Builder()
-        .indexCount(geometry.indexCount)
-        .bufferType(IndexBuffer.Builder.IndexType.UINT)
-        .build(engine).also { it.setBuffer(engine, geometry.indexData) }
-      val entity = EntityManager.get().create()
-      val materialInstance = sharedMaterial.createInstance().also { instance ->
+    RenderSceneBatchBuilder.createFaceBatches(
+      engine = engine,
+      scene = scene,
+      chunks = chunks,
+      fallbackMaterial = fallback,
+      shadowsEnabled = shadowsEnabled,
+      faceBatches = faceBatches,
+      resolveMaterial = ::materialForObject,
+      displayBaseColor = ::displayBaseColor,
+      setupMaterialInstance = { instance, representative ->
         applySectionBoxState(instance)
         applyDisplayStyle(instance)
         applyWallSurfaceKind(instance, representative)
         applyFloorSurfaceKind(instance, representative)
-        instance.setParameter(
-          "baseColor", Colors.RgbaType.LINEAR,
-          baseColor[0], baseColor[1], baseColor[2], baseColor[3],
-        )
-      }
-      val isGlass = key.materialVariant.contains("glass", ignoreCase = true) ||
-        (normalizeKind(key.kind) == "wall" && key.materialVariant == "glass")
-      RenderableManager.Builder(1)
-        .boundingBox(filamentBox(geometry.bounds))
-        .culling(true)
-        .priority(if (isGlass) 2 else 0)
-        .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(key.kind))
-        .receiveShadows(shadowsEnabled && isShadowReceiverKind(key.kind))
-        .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
-        .material(0, materialInstance)
-        .build(engine, entity)
-      val visible = faceVisible(representative)
-      if (visible) scene.addEntity(entity)
-      faceBatches.add(
-        FaceBatchEntry(
-          key = key,
-          representative = representative,
-          entity = entity,
-          vertexBuffer = vertexBuffer,
-          indexBuffer = indexBuffer,
-          material = sharedMaterial,
-          materialInstance = materialInstance,
-          baseColor = baseColor,
-          bounds = geometry.bounds,
-          objectCount = sources.size,
-          vertexCount = geometry.vertexCount,
-          indexCount = geometry.indexCount,
-          attached = visible,
-        )
-      )
-    }
+      },
+      faceVisible = ::faceVisible,
+    )
   }
 
   private fun createEdgeBatches(
@@ -4200,61 +4097,19 @@ internal class RenderSceneFilamentHostView(
     } else {
       edgeMaterial ?: material
     } ?: return
-    // Wall objects are often split at joins, levels, or spatial tiles. Keep a
-    // single physical contour even when the same segment arrives in separate
-    // edge batches. Dedup within each category so a door frame cannot suppress
-    // a coincident wall contour (or vice versa).
-    val emittedSegmentsByKind = linkedMapOf<String, MutableSet<EdgeSegmentKey>>()
-    for ((key, geometries) in chunks) {
-      val emittedSegments = emittedSegmentsByKind.getOrPut(key.kind) { linkedSetOf() }
-      val geometry = combineEdgeGeometry(geometries, emittedSegments) ?: continue
-      val vertexBuffer = VertexBuffer.Builder()
-        .bufferCount(1)
-        .vertexCount(geometry.vertexCount)
-        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
-        .build(engine).also { it.setBufferAt(engine, 0, geometry.vertexData) }
-      val indexBuffer = IndexBuffer.Builder()
-        .indexCount(geometry.indexCount)
-        .bufferType(IndexBuffer.Builder.IndexType.UINT)
-        .build(engine).also { it.setBuffer(engine, geometry.indexData) }
-      val entity = EntityManager.get().create()
-      val materialInstance = activeEdgeMaterial.createInstance().also { instance ->
+    RenderSceneBatchBuilder.createEdgeBatches(
+      engine = engine,
+      scene = scene,
+      chunks = chunks,
+      activeEdgeMaterial = activeEdgeMaterial,
+      edgeColor = viewportEdgeColor(),
+      edgeBatches = edgeBatches,
+      setupMaterialInstance = { instance ->
         applyDisplayStyle(instance)
-        val edgeColor = viewportEdgeColor()
-        instance.setParameter(
-          "baseColor",
-          Colors.RgbaType.LINEAR,
-          edgeColor[0], edgeColor[1], edgeColor[2], edgeColor[3],
-        )
         applySectionBoxState(instance)
-      }
-      RenderableManager.Builder(1)
-        .boundingBox(filamentBox(geometry.bounds))
-        // Edge prisms are generated from the source topology and can extend
-        // slightly beyond the combined source AABB after their surface
-        // offset. Frustum-culling this auxiliary pass caused imported
-        // contours to disappear while orbiting on the tablet. Faces remain
-        // fully culled; the edge pass is small and safe to keep resident.
-        .culling(false)
-        .priority(7)
-        .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
-        .material(0, materialInstance)
-        .build(engine, entity)
-      val visible = edgeVisible(key)
-      if (visible) scene.addEntity(entity)
-      edgeBatches.add(
-        EdgeBatchEntry(
-          key = key,
-          entity = entity,
-          vertexBuffer = vertexBuffer,
-          indexBuffer = indexBuffer,
-          materialInstance = materialInstance,
-          vertexCount = geometry.vertexCount,
-          indexCount = geometry.indexCount,
-          attached = visible,
-        )
-      )
-    }
+      },
+      edgeVisible = ::edgeVisible,
+    )
   }
 
   private fun createGroundReceiver(
@@ -4355,64 +4210,23 @@ internal class RenderSceneFilamentHostView(
     objectData: SceneObject,
     geometry: GeometryData,
   ): FilamentRenderableEntry? {
-    val vertexData = vertexDataWithTangents(geometry)
-    val vertexBuffer = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(geometry.vertexCount)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
-      .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
-      .build(engine)
-    vertexBuffer.setBufferAt(engine, 0, vertexData)
-
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(geometry.indexCount)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine)
-    indexBuffer.setBuffer(engine, geometry.indexData)
-
-    val entity = EntityManager.get().create()
-    val materialInstance = sharedMaterial.createInstance()
-    applySectionBoxState(materialInstance)
-    applyDisplayStyle(materialInstance)
-    applyWallSurfaceKind(materialInstance, objectData)
-    applyFloorSurfaceKind(materialInstance, objectData)
-    val baseColor = displayBaseColor(objectData)
-    materialInstance.setParameter(
-      "baseColor",
-      Colors.RgbaType.LINEAR,
-      baseColor[0],
-      baseColor[1],
-      baseColor[2],
-      baseColor[3],
-    )
-    // objectGeometry already converts RenderScene coordinates to Filament.
-    // A second conversion corrupts the culling box and makes geometry pop
-    // in/out while orbiting.
-    val bounds = geometry.bounds
     val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
       (normalizeKind(objectData.kind) == "wall" && wallSurfaceVariant(objectData) == "glass")
-    RenderableManager.Builder(1)
-      // Filament Box is center + half extent, not min + max. Passing raw
-      // min/max makes transformed BIM meshes appear to have zero depth and
-      // lets frustum culling discard the entire scene.
-      .boundingBox(filamentBox(bounds))
-      .culling(true)
-      .priority(if (isGlass) 2 else 0)
-      .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(objectData.kind))
-      .receiveShadows(shadowsEnabled && isShadowReceiverKind(objectData.kind))
-      .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
-      .material(0, materialInstance)
-      .build(engine, entity)
-
-    return FilamentRenderableEntry(
+    val baseColor = displayBaseColor(objectData)
+    return RenderSceneBatchBuilder.createRenderable(
+      engine = engine,
+      sharedMaterial = sharedMaterial,
       objectData = objectData,
-      entity = entity,
-      vertexBuffer = vertexBuffer,
-      indexBuffer = indexBuffer,
-      material = sharedMaterial,
-      materialInstance = materialInstance,
+      geometry = geometry,
+      shadowsEnabled = shadowsEnabled,
+      isGlass = isGlass,
       baseColor = baseColor,
-      bounds = bounds,
+      setupMaterialInstance = { instance ->
+        applySectionBoxState(instance)
+        applyDisplayStyle(instance)
+        applyWallSurfaceKind(instance, objectData)
+        applyFloorSurfaceKind(instance, objectData)
+      },
     )
   }
 

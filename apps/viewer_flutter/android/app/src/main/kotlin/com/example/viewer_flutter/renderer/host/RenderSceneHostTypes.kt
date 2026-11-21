@@ -106,6 +106,13 @@ internal data class InstanceFaceKey(
   val levelId: Long?,
 )
 
+internal data class NormalizedInstanceGeometry(
+  val key: InstanceFaceKey,
+  val geometry: GeometryData,
+  val translation: ScenePoint,
+)
+
+
 internal data class EdgeBatchEntry(
   val key: EdgeBatchKey,
   val entity: Int,
