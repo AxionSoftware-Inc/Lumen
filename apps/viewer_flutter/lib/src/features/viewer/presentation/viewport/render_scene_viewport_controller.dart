@@ -407,79 +407,6 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   bool get nativeOwnsClipGestures =>
       _sectionBox != null && _projectionMode.is3D;
 
-  Future<Map<Object?, Object?>?> nativeDiagnostics() async {
-    final channel = _channel;
-    if (channel == null) return null;
-    try {
-      return await channel.invokeMapMethod<Object?, Object?>('getDiagnostics');
-    } on MissingPluginException {
-      return null;
-    } on PlatformException {
-      return null;
-    }
-  }
-
-  /// Replaces the Android renderer's JSON mesh payload with a validated
-  /// engine-owned IFC cache. Flutter keeps the semantic/2D scene authority;
-  /// only the large 3D vertex and index buffers bypass Dart.
-  Future<void> loadNativeBimCache({
-    required String sourceIfcPath,
-    required String cachePath,
-  }) async {
-    _nativeCacheRequest = <String, Object?>{
-      'sourceIfcPath': sourceIfcPath,
-      'cachePath': cachePath,
-    };
-    _nativeCacheNeedsReplay = true;
-    _nativeGeometryActive = false;
-    _nativeSceneRetained = false;
-    _nativeSceneLoaded = false;
-    _nativeSceneProjectionMode = null;
-    await _loadRememberedNativeBimCache();
-  }
-
-  /// Validates/reopens a cache, or compiles it natively on a background
-  /// Android thread. The returned scene contains element metadata and bounds
-  /// only; all mesh buffers remain native DirectByteBuffers for Filament.
-  Future<Map<Object?, Object?>?> prepareNativeBimCache({
-    required String sourceIfcPath,
-    required String cachePath,
-  }) async {
-    _nativeCacheRequest = <String, Object?>{
-      'sourceIfcPath': sourceIfcPath,
-      'cachePath': cachePath,
-    };
-    _nativeCacheNeedsReplay = true;
-    _nativeGeometryActive = false;
-    _nativeSceneRetained = false;
-    _nativeSceneLoaded = false;
-    _nativeSceneProjectionMode = null;
-    return _runNativeBridgeBatch<Map<Object?, Object?>?>(() async {
-      final channel = _channel;
-      if (channel == null) return null;
-      try {
-        final result = await channel.invokeMapMethod<Object?, Object?>(
-          'prepareNativeBimCache',
-          <String, Object?>{
-            'sourceIfcPath': sourceIfcPath,
-            'cachePath': cachePath,
-          },
-        );
-        if (result != null) {
-          _nativeGeometryActive = true;
-          _nativeCacheNeedsReplay = false;
-        } else {
-          _nativeCacheNeedsReplay = false;
-        }
-        return result;
-      } on MissingPluginException {
-        return null;
-      } on PlatformException {
-        return null;
-      }
-    });
-  }
-
   Future<void> attachNativeBridge(int viewId) async {
     _channel = MethodChannel('tbe/render_scene_view_$viewId');
     _channel!.setMethodCallHandler(_handleNativeCallback);
@@ -636,37 +563,6 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         preserveNativeGeometry: true,
         visibleKinds: visibleKinds,
       );
-
-  /// Keeps the active floor available to the Android cache residency policy.
-  /// Plans can then reuse the native cache without rebuilding the whole
-  /// building when a neighboring tab is opened or closed.
-  Future<void> setActiveLevelId(int? levelId) async {
-    if (_activeLevelId == levelId) return;
-    _activeLevelId = levelId;
-    await _invokeLatest('setActiveLevelId', levelId);
-  }
-
-  /// Restores the cache-backed semantic overlay after a compatibility plan
-  /// snapshot was used. No geometry or JSON mesh payload crosses the bridge.
-  Future<void> restoreNativeBimCachePresentation() async {
-    if (!_nativeGeometryActive) return;
-    await _runNativeBridgeBatch<void>(() async {
-      if (_nativeGeometryActive) {
-        await _invokeNow('restoreNativeBimCachePresentation', null);
-      }
-    });
-  }
-
-  /// Restores the full-scene overlay after a retained JSON scene was used to
-  /// display a nearby plan. No mesh payload crosses the bridge.
-  Future<void> restoreRetainedNativeScenePresentation() async {
-    if (!_nativeSceneRetained) return;
-    await _runNativeBridgeBatch<void>(() async {
-      if (_nativeSceneRetained) {
-        await _invokeNow('restoreRetainedNativeScenePresentation', null);
-      }
-    });
-  }
 
   @override
   Future<void> clearScene() async {
