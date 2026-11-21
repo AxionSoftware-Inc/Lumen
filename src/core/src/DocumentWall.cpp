@@ -1342,4 +1342,149 @@ void Document::set_automatic_wall_join_enabled(bool enabled) noexcept {
     automatic_wall_join_enabled_ = enabled;
 }
 
+namespace detail {
+
+PickWallLoopResult build_pick_wall_loop(
+    const Document& document,
+    const std::vector<ElementId>& picked_wall_ids
+) {
+    if (picked_wall_ids.size() < 3) {
+        throw std::invalid_argument("pick-walls profile needs at least 3 walls");
+    }
+
+    struct LoopWallRef {
+        ElementId wall_id{};
+        Point2 start{};
+        Point2 end{};
+        std::vector<Point2> path{};
+        std::size_t start_node{};
+        std::size_t end_node{};
+    };
+
+    std::vector<Point2> nodes;
+    auto find_or_add_node = [&](Point2 point, std::optional<std::size_t> exclude_node = std::nullopt) {
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            if (exclude_node.has_value() && *exclude_node == index) {
+                continue;
+            }
+            if (same_point(nodes[index], point) || std::hypot(nodes[index].x - point.x, nodes[index].y - point.y) <= 0.15) {
+                return index;
+            }
+        }
+        nodes.push_back(point);
+        return nodes.size() - 1;
+    };
+
+    std::vector<LoopWallRef> walls;
+    walls.reserve(picked_wall_ids.size());
+    for (const auto wall_id : picked_wall_ids) {
+        if (std::find_if(
+                walls.begin(),
+                walls.end(),
+                [wall_id](const LoopWallRef& wall) { return wall.wall_id == wall_id; }) != walls.end()) {
+            throw std::invalid_argument("pick-walls profile contains duplicate walls");
+        }
+        const auto* wall_element = document.find_ptr(wall_id);
+        const auto* wall = wall_element == nullptr ? nullptr : wall_element->wall();
+        if (wall == nullptr) {
+            throw std::invalid_argument("pick-walls profile references a non-wall element");
+        }
+        const auto start_node = find_or_add_node(wall->axis.start);
+        const auto end_node = find_or_add_node(wall->axis.end, start_node);
+        if (start_node == end_node) {
+            throw std::invalid_argument("pick-walls profile contains a zero-length wall");
+        }
+        walls.push_back(LoopWallRef{
+            .wall_id = wall_id,
+            .start = wall->axis.start,
+            .end = wall->axis.end,
+            .path = wall_path_points(*wall),
+            .start_node = start_node,
+            .end_node = end_node,
+        });
+    }
+
+    std::vector<std::vector<std::size_t>> adjacency(nodes.size());
+    for (std::size_t index = 0; index < walls.size(); ++index) {
+        adjacency[walls[index].start_node].push_back(index);
+        adjacency[walls[index].end_node].push_back(index);
+    }
+    for (const auto& connected : adjacency) {
+        if (connected.size() != 2) {
+            throw std::invalid_argument("pick-walls profile must form one connected closed loop");
+        }
+    }
+
+    std::vector<bool> visited(walls.size(), false);
+    std::vector<ElementId> ordered_wall_ids;
+    std::vector<Point2> polygon;
+    ordered_wall_ids.reserve(walls.size());
+    polygon.reserve(walls.size());
+
+    std::size_t current_wall_index = 0;
+    std::size_t current_node = walls[current_wall_index].start_node;
+    const auto start_node = current_node;
+    for (std::size_t step = 0; step < walls.size(); ++step) {
+        if (visited[current_wall_index]) {
+            throw std::invalid_argument("pick-walls profile contains an ambiguous or repeated loop");
+        }
+        visited[current_wall_index] = true;
+        const auto& wall = walls[current_wall_index];
+        const auto append_path_point = [&](Point2 point) {
+            if (polygon.empty() || !same_point(polygon.back(), point)) {
+                polygon.push_back(point);
+            }
+        };
+        if (wall.start_node == current_node) {
+            for (const auto point : wall.path) append_path_point(point);
+        } else {
+            for (auto point = wall.path.rbegin(); point != wall.path.rend(); ++point) {
+                append_path_point(*point);
+            }
+        }
+        ordered_wall_ids.push_back(wall.wall_id);
+
+        const auto next_node = wall.start_node == current_node ? wall.end_node : wall.start_node;
+        const auto& connected = adjacency[next_node];
+        const auto next_wall_it = std::find_if(
+            connected.begin(),
+            connected.end(),
+            [&](std::size_t candidate) { return candidate != current_wall_index; });
+        current_node = next_node;
+        if (step + 1 == walls.size()) {
+            if (current_node != start_node) {
+                throw std::invalid_argument("pick-walls profile does not close back to its start");
+            }
+            continue;
+        }
+        if (next_wall_it == connected.end()) {
+            throw std::invalid_argument("pick-walls profile became disconnected while ordering walls");
+        }
+        current_wall_index = *next_wall_it;
+    }
+
+    if (polygon.size() > 1 && same_point(polygon.front(), polygon.back())) {
+        polygon.pop_back();
+    }
+
+    if (std::find(visited.begin(), visited.end(), false) != visited.end()) {
+        throw std::invalid_argument("pick-walls profile must be a single simple loop");
+    }
+
+    polygon = detail::simplify_polygon(std::move(polygon));
+    if (polygon.size() < 3 || has_duplicate_points(polygon) || polygon_has_self_intersection(polygon)) {
+        throw std::invalid_argument("pick-walls profile produced an invalid closed boundary");
+    }
+    if (detail::polygon_signed_area(polygon) < 0.0) {
+        std::reverse(polygon.begin(), polygon.end());
+        std::reverse(ordered_wall_ids.begin(), ordered_wall_ids.end());
+    }
+    return PickWallLoopResult{
+        .polygon = std::move(polygon),
+        .ordered_wall_ids = std::move(ordered_wall_ids),
+    };
+}
+
+} // namespace detail
+
 } // namespace tbe::core

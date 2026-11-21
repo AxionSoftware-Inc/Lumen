@@ -269,6 +269,25 @@ inline void normalize_wall_layer_semantics(
     core_end_layer = last_core;
 }
 
+inline void normalize_layered_assembly_semantics(LayeredAssemblyData& assembly) {
+    normalize_wall_layer_semantics(
+        assembly.layers,
+        assembly.core_start_layer,
+        assembly.core_end_layer
+    );
+}
+
+inline bool has_duplicate_points(const std::vector<Point2>& points) {
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        for (std::size_t other = index + 1; other < points.size(); ++other) {
+            if (same_point(points[index], points[other])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 inline bool polygon_has_self_intersection(const std::vector<Point2>& polygon) {
     if (polygon.size() < 4) {
         return false;
@@ -440,6 +459,30 @@ inline double layered_assembly_total_thickness(const LayeredAssemblyData& assemb
 
 inline Revision cache_assembly_revision(const LayeredAssemblyData* assembly) {
     return assembly == nullptr ? 0 : assembly->revision;
+}
+
+inline MeshBuffer build_layered_slab_mesh(
+    const std::vector<Point2>& polygon,
+    const LayeredAssemblyData& assembly,
+    double elevation_offset
+) {
+    MeshBuffer mesh;
+    auto layer_elevation = elevation_offset;
+    for (const auto& layer : assembly.layers) {
+        const auto layer_mesh = extrude_polygon_mesh(polygon, layer.thickness_meters, layer_elevation);
+        const auto vertex_offset = static_cast<std::uint32_t>(mesh.vertices.size());
+        mesh.vertices.insert(mesh.vertices.end(), layer_mesh.vertices.begin(), layer_mesh.vertices.end());
+        for (const auto index : layer_mesh.indices) {
+            mesh.indices.push_back(vertex_offset + index);
+        }
+        mesh.triangle_material_ids.insert(
+            mesh.triangle_material_ids.end(),
+            layer_mesh.indices.size() / 3,
+            layer.material_id
+        );
+        layer_elevation += layer.thickness_meters;
+    }
+    return mesh;
 }
 
 inline void append_mesh_with_material(
@@ -616,6 +659,46 @@ inline WallJoinKind join_kind(Point2 point, Line2 first, Line2 second) {
     }
     return WallJoinKind::Cross;
 }
+
+
+
+inline void assign_cache_material(MeshBuffer& mesh, ElementId material_id) {
+    if (mesh.indices.empty()) {
+        mesh.triangle_material_ids.clear();
+        return;
+    }
+    mesh.triangle_material_ids.assign(mesh.indices.size() / 3, material_id);
+}
+
+inline bool rebind_envelope_material(
+    GeneratedMeshCache& cache,
+    MeshBuffer& active_mesh,
+    bool active_is_layered,
+    const LayeredAssemblyData* assembly
+) {
+    if (assembly == nullptr || cache.dirty || assembly->layers.empty()) {
+        return false;
+    }
+    auto* mesh = !cache.mesh.indices.empty()
+        ? &cache.mesh
+        : (!active_is_layered && !active_mesh.indices.empty() ? &active_mesh : nullptr);
+    if (mesh == nullptr) {
+        return false;
+    }
+    assign_cache_material(*mesh, assembly->layers.front().material_id);
+    cache.assembly_revision = assembly->revision;
+    return true;
+}
+
+struct PickWallLoopResult {
+    std::vector<Point2> polygon{};
+    std::vector<ElementId> ordered_wall_ids{};
+};
+
+PickWallLoopResult build_pick_wall_loop(
+    const Document& document,
+    const std::vector<ElementId>& picked_wall_ids
+);
 
 } // namespace tbe::core::detail
 
