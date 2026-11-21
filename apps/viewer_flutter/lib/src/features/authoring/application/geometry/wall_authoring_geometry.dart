@@ -491,14 +491,32 @@ final class WallAuthoringGeometry {
       final currentVx = attachedPoint.x - fixedPoint.x;
       final currentVy = attachedPoint.y - fixedPoint.y;
       final currentLength = math.sqrt(currentVx * currentVx + currentVy * currentVy);
-      if (currentLength <= minAttachedLengthMeters) continue;
+      
+      // Ensure the wall is not shrunk past any hosted doors/windows
+      var effectiveMinLength = minAttachedLengthMeters;
+      final otherIdStr = '${other.elementId}';
+      for (final obj in scene.objects) {
+        if (obj.kindKey != 'door' && obj.kindKey != 'window') continue;
+        final hostId = '${obj.metadata['host_wall_id'] ?? obj.metadata['hostWallId'] ?? ''}';
+        if (hostId != otherIdStr) continue;
+        final offset = double.tryParse('${obj.metadata['offset_meters'] ?? ''}') ?? 0.0;
+        final width = double.tryParse('${obj.metadata['width_meters'] ?? ''}') ?? 0.9;
+        final halfWidth = width * 0.5;
+        if (fixedPoint == otherStart) {
+          effectiveMinLength = math.max(effectiveMinLength, offset + halfWidth + 0.05);
+        } else {
+          effectiveMinLength = math.max(effectiveMinLength, (currentLength - offset) + halfWidth + 0.05);
+        }
+      }
+
+      if (currentLength <= effectiveMinLength) continue;
 
       final dot = delta.x * currentVx + delta.y * currentVy;
       if (dot < -1e-6) {
         final unitVx = currentVx / currentLength;
         final unitVy = currentVy / currentLength;
         final shrinkWithFullDelta = -(delta.x * unitVx + delta.y * unitVy);
-        final maxAllowedShrink = currentLength - minAttachedLengthMeters;
+        final maxAllowedShrink = currentLength - effectiveMinLength;
         if (shrinkWithFullDelta > maxAllowedShrink && shrinkWithFullDelta > 1e-6) {
           final scaleForWall = maxAllowedShrink / shrinkWithFullDelta;
           if (scaleForWall < allowedScale) {

@@ -1,9 +1,11 @@
 import '../../core/application/engine/viewer_project_session.dart';
 import '../../features/projects/application/start_screen/project_open_document_picker.dart';
+import '../../features/projects/application/start_screen/saved_projects_repository.dart';
 import '../../features/projects/application/start_screen/start_screen_recovery_repository.dart';
 import '../../features/projects/application/start_screen/start_screen_project_preview_repository.dart';
 import '../../features/projects/application/templates/start_screen_template_preferences_repository.dart';
 import '../../features/projects/infrastructure/import/file_project_open_document_picker.dart';
+import '../../features/projects/infrastructure/persistence/file_saved_projects_repository.dart';
 import '../../features/projects/infrastructure/recovery/file_start_screen_recovery_repository.dart';
 import '../../features/projects/infrastructure/templates/file_start_screen_project_preview_repository.dart';
 import '../../features/projects/infrastructure/templates/start_screen_template_store.dart';
@@ -19,6 +21,7 @@ final class ViewerStartDependencies {
     required this.recovery,
     required this.projectPreviews,
     required this.templatePreferences,
+    this.savedProjects = const FileSavedProjectsRepository(),
     this.sessionFactory,
   });
 
@@ -29,6 +32,7 @@ final class ViewerStartDependencies {
         projectPreviews: const FileStartScreenProjectPreviewRepository(),
         templatePreferences:
             const FileStartScreenTemplatePreferencesRepository(),
+        savedProjects: const FileSavedProjectsRepository(),
         sessionFactory: NativeViewerSessionFactory(),
       );
 
@@ -36,5 +40,7 @@ final class ViewerStartDependencies {
   final StartScreenRecoveryRepository recovery;
   final StartScreenProjectPreviewRepository projectPreviews;
   final StartScreenTemplatePreferencesRepository templatePreferences;
+  final SavedProjectsRepository savedProjects;
   final ViewerSessionFactory<ViewerEngineSession>? sessionFactory;
 }
+

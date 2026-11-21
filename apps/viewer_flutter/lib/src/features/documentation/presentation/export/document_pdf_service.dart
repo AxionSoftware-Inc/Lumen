@@ -115,7 +115,7 @@ class DocumentPdfService {
       subject: 'Composed architectural sheet',
     );
     const pageMargin = 20.0;
-    final pageFormat = PdfPageFormat.a3.landscape;
+    final pageFormat = _pageFormatForSheet(sheet);
     final paperWidth = pageFormat.width - pageMargin * 2;
     final paperHeight = pageFormat.height - pageMargin * 2;
     document.addPage(
@@ -132,6 +132,17 @@ class DocumentPdfService {
       ),
     );
     return document.save();
+  }
+
+  PdfPageFormat _pageFormatForSheet(ProjectSheet sheet) {
+    final base = switch (sheet.paperSize) {
+      SheetPaperSize.a4 => PdfPageFormat.a4,
+      SheetPaperSize.a3 => PdfPageFormat.a3,
+      SheetPaperSize.a2 => const PdfPageFormat(420 * PdfPageFormat.mm, 594 * PdfPageFormat.mm),
+      SheetPaperSize.a1 => const PdfPageFormat(594 * PdfPageFormat.mm, 841 * PdfPageFormat.mm),
+      SheetPaperSize.a0 => const PdfPageFormat(841 * PdfPageFormat.mm, 1189 * PdfPageFormat.mm),
+    };
+    return sheet.orientation.isLandscape ? base.landscape : base.portrait;
   }
 
   Future<File> saveToProjectDocuments({
@@ -456,16 +467,83 @@ class DocumentPdfService {
                       ),
                     ),
                     pw.Container(
-                      height: 16,
-                      alignment: pw.Alignment.center,
+                      height: 18,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4),
+                      alignment: pw.Alignment.centerLeft,
                       decoration: const pw.BoxDecoration(
                         border: pw.Border(
-                          top: pw.BorderSide(color: ink, width: 0.7),
+                          top: pw.BorderSide(color: ink, width: 0.8),
                         ),
                       ),
-                      child: pw.Text(
-                        _pdfSafe(placement.view.label),
-                        style: const pw.TextStyle(fontSize: 7),
+                      child: pw.Row(
+                        children: <pw.Widget>[
+                          pw.Container(
+                            width: 12,
+                            height: 12,
+                            decoration: pw.BoxDecoration(
+                              shape: pw.BoxShape.circle,
+                              border: pw.Border.all(color: ink, width: 0.8),
+                            ),
+                            alignment: pw.Alignment.center,
+                            child: pw.Text(
+                              '${placement.viewNumber}',
+                              style: const pw.TextStyle(
+                                fontSize: 6,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          pw.SizedBox(width: 4),
+                          pw.Expanded(
+                            child: pw.Text(
+                              _pdfSafe(placement.view.label).toUpperCase(),
+                              style: pw.TextStyle(
+                                fontSize: 7,
+                                fontWeight: pw.FontWeight.bold,
+                                color: ink,
+                              ),
+                            ),
+                          ),
+                          pw.Text(
+                            'SCALE: ${placement.scale}',
+                            style: const pw.TextStyle(fontSize: 6, color: ink),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (sheet.generalNotes.isNotEmpty)
+            pw.Positioned(
+              left: 10,
+              bottom: 64,
+              child: pw.Container(
+                width: 200,
+                padding: const pw.EdgeInsets.all(5),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: ink, width: 0.8),
+                  color: PdfColors.white,
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  mainAxisSize: pw.MainAxisSize.min,
+                  children: <pw.Widget>[
+                    pw.Text(
+                      'UMUMIY QAYDLAR / GENERAL NOTES',
+                      style: pw.TextStyle(
+                        fontSize: 6,
+                        fontWeight: pw.FontWeight.bold,
+                        color: ink,
+                      ),
+                    ),
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      _pdfSafe(sheet.generalNotes),
+                      style: const pw.TextStyle(
+                        fontSize: 5.5,
+                        color: ink,
                       ),
                     ),
                   ],
@@ -477,7 +555,7 @@ class DocumentPdfService {
             bottom: 0,
             child: pw.SizedBox(
               width: paperWidth,
-              height: 68,
+              height: 56,
               child: pw.Container(
                 decoration: const pw.BoxDecoration(
                   border: pw.Border(
@@ -489,24 +567,30 @@ class DocumentPdfService {
                   children: <pw.Widget>[
                     pw.Expanded(
                       child: pw.Padding(
-                        padding: const pw.EdgeInsets.all(9),
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           mainAxisAlignment: pw.MainAxisAlignment.center,
                           children: <pw.Widget>[
                             pw.Text(
-                              _pdfSafe(settings.projectName).toUpperCase(),
+                              _pdfSafe(sheet.projectName.isNotEmpty
+                                      ? sheet.projectName
+                                      : settings.projectName)
+                                  .toUpperCase(),
+                              maxLines: 1,
                               style: const pw.TextStyle(
-                                fontSize: 14,
+                                fontSize: 11,
                                 fontWeight: pw.FontWeight.bold,
                                 color: ink,
                               ),
                             ),
-                            pw.SizedBox(height: 3),
+                            pw.SizedBox(height: 2),
                             pw.Text(
                               _pdfSafe(sheet.title),
+                              maxLines: 1,
                               style: const pw.TextStyle(
-                                fontSize: 9,
+                                fontSize: 8.5,
                                 color: accent,
                               ),
                             ),
@@ -514,15 +598,42 @@ class DocumentPdfService {
                         ),
                       ),
                     ),
-                    _titleCell('DRAWN BY', _pdfSafe(settings.author),
-                        width: 92),
+                    _titleCell(
+                      'CHIZDI',
+                      _pdfSafe(sheet.designer.isNotEmpty
+                          ? sheet.designer
+                          : settings.author),
+                      width: 75,
+                    ),
+                    _titleCell(
+                      'TEKSHIRDI',
+                      _pdfSafe(sheet.checker.isNotEmpty
+                          ? sheet.checker
+                          : 'Bosh muhandis'),
+                      width: 75,
+                    ),
+                    _titleCell(
+                      'FORMAT',
+                      _pdfSafe(sheet.formatLabel),
+                      width: 70,
+                    ),
                     _titleCell(
                       'DATE',
-                      settings.generatedAt.toIso8601String().split('T').first,
-                      width: 72,
+                      _pdfSafe(sheet.date.isNotEmpty
+                          ? sheet.date
+                          : settings.generatedAt
+                              .toIso8601String()
+                              .split('T')
+                              .first),
+                      width: 65,
+                    ),
+                    _titleCell(
+                      'REV',
+                      _pdfSafe(sheet.revision),
+                      width: 40,
                     ),
                     pw.Container(
-                      width: 90,
+                      width: 80,
                       decoration: const pw.BoxDecoration(
                         border: pw.Border(
                           left: pw.BorderSide(color: ink, width: 0.8),
@@ -532,7 +643,7 @@ class DocumentPdfService {
                       child: pw.Text(
                         sheet.number,
                         style: const pw.TextStyle(
-                          fontSize: 22,
+                          fontSize: 18,
                           fontWeight: pw.FontWeight.bold,
                           color: accent,
                         ),

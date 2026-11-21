@@ -2653,15 +2653,15 @@ export default function Home() {
   const editStatusLabel = editStatus.tone === "bad" ? "Failed" : "Succeeded";
 
   return (
-    <main className="min-h-screen bg-[linear-gradient(180deg,#f5f7f6_0%,#edf1ee_100%)] text-slate-900">
-      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-4 px-6 py-4">
+    <main className="min-h-screen bg-canvas text-slate-900 font-sans">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface/90 backdrop-blur">
+        <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-4 px-6 py-3.5">
           <div>
-            <p className="text-xs uppercase tracking-[0.3em] text-emerald-700">Temporary read-only viewer</p>
-            <h1 className="text-2xl font-semibold tracking-tight">BIM artifact explorer</h1>
-            <p className="mt-1 text-sm text-slate-500">Static artifact mode only, no live engine bridge yet.</p>
+            <p className="text-xs font-bold uppercase tracking-[0.24em] text-arvela-primary">Arvela BIM Studio</p>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">BIM Artifact Explorer</h1>
+            <p className="text-xs text-slate-500">Read-only architectural artifact inspector & CAD model viewer</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge label="Project" value={data?.project.projectName ?? "Loading sample..."} />
             <Badge label="Schema" value={data?.project.schemaVersion?.toString() ?? "-"} />
             <StatusBadge errors={countValidationIssues(validationErrors)} warnings={countValidationIssues(validationWarnings)} />
@@ -2676,13 +2676,13 @@ export default function Home() {
       </header>
 
       {!bridgeStatus.configured ? (
-        <div className="border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-900">
+        <div className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-sm text-amber-900">
           <div className="mx-auto flex max-w-[1800px] flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="font-medium">Bridge not configured</p>
-              <p className="mt-1 text-xs">{bridgeStatus.message}</p>
+              <p className="font-semibold text-xs uppercase tracking-wider">Bridge not configured</p>
+              <p className="mt-0.5 text-xs">{bridgeStatus.message}</p>
               {bridgeStatus.instructions.length > 0 ? (
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
                   {bridgeStatus.instructions.map((instruction) => (
                     <li key={instruction}>{instruction}</li>
                   ))}
@@ -2691,7 +2691,7 @@ export default function Home() {
             </div>
             <button
               type="button"
-              className="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100"
+              className="rounded-md border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition-colors"
               onClick={() => {
                 void reloadSample();
               }}
@@ -2703,19 +2703,19 @@ export default function Home() {
       ) : null}
 
       <section className="mx-auto grid max-w-[1800px] grid-cols-[320px_minmax(0,1fr)_400px] gap-4 px-4 py-4">
-        <aside className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <aside className="rounded-lg border border-border bg-surface p-4 shadow-xs">
           <PanelTitle title="Data source" subtitle="Reload or import exported artifacts" />
           <div className="mt-4 flex flex-col gap-2">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              Mode: <span className="font-medium text-slate-900">{importModeLabel(sourceMode)}</span>
+            <div className="rounded-md border border-border bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600">
+              Mode: <span className="font-semibold text-slate-900">{importModeLabel(sourceMode)}</span>
             </div>
-            <button className="rounded-2xl bg-emerald-600 px-4 py-2.5 text-left font-medium text-white hover:bg-emerald-700" onClick={reloadSample}>
+            <button className="rounded-md bg-arvela-primary px-3.5 py-2 text-left text-sm font-semibold text-white hover:bg-arvela-primary-hover transition-colors" onClick={reloadSample}>
               Reload sample
             </button>
-            <button className="rounded-2xl border border-slate-200 px-4 py-2.5 text-left font-medium hover:bg-slate-50" onClick={importProjectJsonClick}>
+            <button className="rounded-md border border-border px-3.5 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={importProjectJsonClick}>
               Load local project.json
             </button>
-            <button className="rounded-2xl border border-slate-200 px-4 py-2.5 text-left font-medium hover:bg-slate-50" onClick={importArtifactsClick}>
+            <button className="rounded-md border border-border px-3.5 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={importArtifactsClick}>
               Load debug_report.json + floorplan.svg
             </button>
             <input
@@ -3850,9 +3850,9 @@ export default function Home() {
 
 function Badge({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-700">
-      <span className="mr-2 text-xs uppercase tracking-[0.2em] opacity-70">{label}</span>
-      <span className="font-medium">{value}</span>
+    <div className="rounded-md border border-border bg-surface px-2.5 py-1 text-slate-700 shadow-2xs">
+      <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] opacity-70">{label}</span>
+      <span className="font-semibold text-xs text-slate-900">{value}</span>
     </div>
   );
 }
@@ -3864,11 +3864,11 @@ function StatusBadge({ errors, warnings }: { errors: number; warnings: number })
       ? "border-rose-200 bg-rose-50 text-rose-800"
       : warnings > 0
         ? "border-amber-200 bg-amber-50 text-amber-800"
-        : "border-emerald-200 bg-emerald-50 text-emerald-800";
+        : "border-arvela-primary/30 bg-arvela-primary/10 text-arvela-primary font-semibold";
   return (
-    <div className={`rounded-full border px-3 py-1.5 ${tone}`}>
-      <span className="mr-2 text-xs uppercase tracking-[0.2em] opacity-70">Validation</span>
-      <span className="font-medium">{label}</span>
+    <div className={`rounded-md border px-2.5 py-1 text-xs ${tone}`}>
+      <span className="mr-1.5 text-[11px] uppercase tracking-[0.18em] opacity-70">Validation</span>
+      <span className="font-semibold">{label}</span>
     </div>
   );
 }
@@ -3884,29 +3884,29 @@ function Pill({
 }) {
   const toneClasses =
     tone === "good"
-      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+      ? "bg-arvela-primary/10 text-arvela-primary border-arvela-primary/25"
       : tone === "bad"
         ? "bg-rose-50 text-rose-800 border-rose-200"
         : tone === "warn"
           ? "bg-amber-50 text-amber-800 border-amber-200"
-          : "bg-slate-50 text-slate-700 border-slate-200";
-  return <span className={`rounded-full border px-2 py-1 ${toneClasses}`}>{label}: {value}</span>;
+          : "bg-slate-50 text-slate-700 border-border";
+  return <span className={`rounded-md border px-2 py-0.5 text-xs ${toneClasses}`}>{label}: {value}</span>;
 }
 
 function PanelTitle({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div>
-      <p className="text-xs uppercase tracking-[0.28em] text-emerald-700">{title}</p>
-      <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
+      <p className="text-xs font-bold uppercase tracking-[0.24em] text-arvela-primary">{title}</p>
+      <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
     </div>
   );
 }
 
 function SectionBlock({ title, count, onSelect }: { title: string; count: number; onSelect: () => void }) {
   return (
-    <button className="flex w-full items-center justify-between rounded-2xl border border-slate-200 px-3 py-2 text-left hover:bg-slate-50" onClick={onSelect}>
-      <span className="font-medium">{title}</span>
-      <span className="text-sm text-slate-500">{count}</span>
+    <button className="flex w-full items-center justify-between rounded-md border border-border px-3 py-2 text-left hover:bg-slate-50 transition-colors" onClick={onSelect}>
+      <span className="font-medium text-sm text-slate-800">{title}</span>
+      <span className="text-xs font-semibold text-slate-500">{count}</span>
     </button>
   );
 }
@@ -3918,8 +3918,8 @@ function IssueList({ issues, emptyLabel }: { issues: ValidationIssue[]; emptyLab
   return (
     <div className="mt-3 space-y-2 text-sm">
       {issues.slice(0, 10).map((issue, index) => (
-        <div key={`${issue.message ?? "issue"}-${index}`} className="rounded-xl border border-slate-200 bg-white p-3">
-          <p className="font-medium text-slate-900">{issue.severity ?? "info"}</p>
+        <div key={`${issue.message ?? "issue"}-${index}`} className="rounded-md border border-border bg-white p-3">
+          <p className="font-semibold text-slate-900">{issue.severity ?? "info"}</p>
           <p className="text-slate-600">{issue.message ?? "Unnamed issue"}</p>
         </div>
       ))}
@@ -3928,7 +3928,7 @@ function IssueList({ issues, emptyLabel }: { issues: ValidationIssue[]; emptyLab
 }
 
 function EmptyState({ text }: { text: string }) {
-  return <div className="rounded-2xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">{text}</div>;
+  return <div className="rounded-md border border-dashed border-slate-300 p-4 text-sm text-slate-500">{text}</div>;
 }
 
 function importModeLabel(sourceMode: "sample" | "project" | "artifacts") {

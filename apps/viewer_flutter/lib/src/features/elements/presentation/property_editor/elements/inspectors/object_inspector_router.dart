@@ -133,6 +133,17 @@ class _ObjectInspectorRouter extends StatelessWidget {
       );
     }
 
+    if (object.kindKey == 'site' || object.metadata['is_ground_plane'] == true) {
+      return _SitePropertiesSection(
+        object: object,
+        scene: scene,
+        levels: levels,
+        units: units,
+        commands: commands,
+        onApplied: onApplied,
+      );
+    }
+
     final key = BimElementInspectorRegistry.standard.keyForKind(object.kindKey);
     final standalone = _standaloneAdapters.forKey(key);
     if (standalone != null) {

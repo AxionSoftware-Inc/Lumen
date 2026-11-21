@@ -18,6 +18,8 @@ class ViewportControlDeck extends StatelessWidget {
     this.isRenderActive = false,
     this.shadowsEnabled = false,
     this.onToggleShadows,
+    this.scaleDenominator = 100,
+    this.onScaleChanged,
   });
 
   final bool hasScene;
@@ -35,6 +37,8 @@ class ViewportControlDeck extends StatelessWidget {
   final bool isRenderActive;
   final bool shadowsEnabled;
   final VoidCallback? onToggleShadows;
+  final int scaleDenominator;
+  final ValueChanged<int>? onScaleChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +46,7 @@ class ViewportControlDeck extends StatelessWidget {
     return Material(
       elevation: 3,
       color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.96),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: ArvelaRadius.borderLg,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
@@ -59,6 +63,55 @@ class ViewportControlDeck extends StatelessWidget {
                     : RenderSceneProjectionMode.isometric,
               ),
             ),
+            if (!is3D && onScaleChanged != null) ...[
+              const SizedBox(width: 4),
+              PopupMenuButton<int>(
+                tooltip: 'Masshtab (Chizmadagi)',
+                enabled: hasScene,
+                initialValue: scaleDenominator,
+                onSelected: onScaleChanged,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: 0.6),
+                    borderRadius: ArvelaRadius.borderSm,
+                    border: Border.all(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .outlineVariant
+                          .withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(Icons.straighten, size: 16),
+                      const SizedBox(width: 4),
+                      Text(
+                        '1:$scaleDenominator',
+                        style:
+                            Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
+                itemBuilder: (context) => <PopupMenuEntry<int>>[
+                  for (final s in const [20, 50, 100, 200, 500])
+                    CheckedPopupMenuItem<int>(
+                      value: s,
+                      checked: s == scaleDenominator,
+                      child: Text('1:$s'),
+                    ),
+                ],
+              ),
+            ],
             PopupMenuButton<RenderSceneDisplayStyle>(
               tooltip: 'Display style',
               enabled: hasScene,

@@ -5,6 +5,7 @@ import java.io.OutputStreamWriter
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
@@ -34,6 +35,7 @@ class MainActivity : FlutterActivity() {
     // while this activity is visible so long IFC loads and inspections do
     // not get interrupted by the system's screen timeout.
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    enableHighRefreshRate()
     super.onCreate(savedInstanceState)
     // The native library can be expensive to initialize on a tablet. Never
     // block Flutter's first frame on System.loadLibrary: the start screen
@@ -41,6 +43,35 @@ class MainActivity : FlutterActivity() {
     startNativeEngineLoad()
     RenderSceneFilamentHostView.prewarm()
     NativeRendererBenchmarkHarness.handleIntent(this, intent)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    enableHighRefreshRate()
+  }
+
+  private fun enableHighRefreshRate() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      try {
+        val window = this.window ?: return
+        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          this.display
+        } else {
+          @Suppress("DEPRECATION")
+          window.windowManager?.defaultDisplay
+        }
+        val modes = display?.supportedModes
+        val highestMode = modes?.maxByOrNull { it.refreshRate }
+        if (highestMode != null && highestMode.refreshRate >= 90.0f) {
+          val layoutParams = window.attributes
+          layoutParams.preferredDisplayModeId = highestMode.modeId
+          layoutParams.preferredRefreshRate = highestMode.refreshRate
+          window.attributes = layoutParams
+        }
+      } catch (_: Throwable) {
+        // Fallback silently if vendor ROM denies display mode updates
+      }
+    }
   }
 
   private fun startNativeEngineLoad() {

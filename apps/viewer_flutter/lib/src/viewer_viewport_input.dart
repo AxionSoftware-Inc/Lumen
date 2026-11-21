@@ -113,6 +113,9 @@ extension _ViewerViewportInput on _ViewerHomePageState {
       case RenderSceneInteractionMode.addStair:
         await _handleAddStairTap(modelPoint);
         return;
+      case RenderSceneInteractionMode.addSection:
+        await _handleAddSectionTap(modelPoint);
+        return;
     }
   }
 
@@ -327,6 +330,14 @@ extension _ViewerViewportInput on _ViewerHomePageState {
           _editStatusMessage =
               'Stair run: ${_projectUnitSettings.formatLength(referencePoint.distanceTo(snapped))}';
         });
+        return;
+      case RenderSceneInteractionMode.addSection:
+        final start = _draftSectionStart;
+        if (start == null) return;
+        final snapped =
+            _snapDraftToGrid ? _snapPoint(modelPoint) : modelPoint;
+        if (_draftSectionEnd == snapped) return;
+        _updateSectionDraftPreview(start, snapped);
         return;
     }
   }

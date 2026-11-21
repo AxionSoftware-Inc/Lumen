@@ -255,21 +255,64 @@ List<RenderScenePoint> _curvePointsFromMetadata(Object? rawMetadata) {
     return const <RenderScenePoint>[];
   }
   final raw = rawMetadata['curve_points'] ?? rawMetadata['curvePoints'];
-  if (raw is! String || raw.isEmpty) {
-    return const <RenderScenePoint>[];
+  if (raw is String && raw.isNotEmpty) {
+    final points = <RenderScenePoint>[];
+    for (final token in raw.split(';')) {
+      final values = token.split(',');
+      if (values.length != 2) continue;
+      final x = double.tryParse(values[0]);
+      final y = double.tryParse(values[1]);
+      if (x == null || y == null || !x.isFinite || !y.isFinite) continue;
+      points.add(RenderScenePoint(x: x, y: y, z: 0.0));
+    }
+    if (points.length >= 2) {
+      return List<RenderScenePoint>.unmodifiable(points);
+    }
   }
-  final points = <RenderScenePoint>[];
-  for (final token in raw.split(';')) {
-    final values = token.split(',');
-    if (values.length != 2) continue;
-    final x = double.tryParse(values[0]);
-    final y = double.tryParse(values[1]);
-    if (x == null || y == null || !x.isFinite || !y.isFinite) continue;
-    points.add(RenderScenePoint(x: x, y: y, z: 0.0));
+
+  // Circular arc metadata fallback
+  if (rawMetadata['curve_kind']?.toString().toLowerCase() == 'arc' ||
+      rawMetadata['curve_radius_meters'] != null ||
+      rawMetadata['curveRadiusMeters'] != null) {
+    final centerX = _toDouble(rawMetadata['curve_center_x'] ?? rawMetadata['curveCenterX']);
+    final centerY = _toDouble(rawMetadata['curve_center_y'] ?? rawMetadata['curveCenterY']);
+    final radius = _toDouble(rawMetadata['curve_radius_meters'] ?? rawMetadata['curveRadiusMeters']);
+    final sweep = _toDouble(rawMetadata['curve_sweep_radians'] ?? rawMetadata['curveSweepRadians']);
+    final startX = _toDouble(rawMetadata['start_x'] ?? rawMetadata['startX']);
+    final startY = _toDouble(rawMetadata['start_y'] ?? rawMetadata['startY']);
+    final endX = _toDouble(rawMetadata['end_x'] ?? rawMetadata['endX']);
+    final endY = _toDouble(rawMetadata['end_y'] ?? rawMetadata['endY']);
+    if (centerX != null &&
+        centerY != null &&
+        radius != null &&
+        sweep != null &&
+        radius > 1e-6 &&
+        sweep.abs() > 1e-6) {
+      final start = (startX != null && startY != null)
+          ? RenderScenePoint(x: startX, y: startY, z: 0)
+          : null;
+      final end = (endX != null && endY != null)
+          ? RenderScenePoint(x: endX, y: endY, z: 0)
+          : null;
+      final startAngle = start != null
+          ? math.atan2(start.y - centerY, start.x - centerX)
+          : (_toDouble(rawMetadata['curve_start_angle_radians'] ?? rawMetadata['curveStartAngleRadians']) ?? 0.0);
+      final count = math.max(8, math.min(48, (radius * sweep.abs() / 0.18).ceil()));
+      final arcPoints = <RenderScenePoint>[
+        for (var i = 0; i <= count; i++)
+          RenderScenePoint(
+            x: centerX + radius * math.cos(startAngle + sweep * i / count),
+            y: centerY + radius * math.sin(startAngle + sweep * i / count),
+            z: start?.z ?? 0.0,
+          ),
+      ];
+      if (start != null) arcPoints[0] = start;
+      if (end != null) arcPoints[arcPoints.length - 1] = end;
+      return List<RenderScenePoint>.unmodifiable(arcPoints);
+    }
   }
-  return points.length >= 2
-      ? List<RenderScenePoint>.unmodifiable(points)
-      : const <RenderScenePoint>[];
+
+  return const <RenderScenePoint>[];
 }
 
 RenderScenePoint _projectPointToSegment(

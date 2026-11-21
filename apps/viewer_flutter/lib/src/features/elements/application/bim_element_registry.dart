@@ -9,6 +9,7 @@ import '../domain/modules/proxy_element_module.dart';
 import '../domain/modules/roof_element_module.dart';
 import '../domain/modules/room_element_module.dart';
 import '../domain/modules/slab_element_module.dart';
+import '../domain/modules/site_element_module.dart';
 import '../domain/modules/stair_element_module.dart';
 import '../domain/modules/wall_element_module.dart';
 import '../domain/modules/window_element_module.dart';
@@ -34,6 +35,7 @@ final class BimElementRegistry {
     ColumnElementModule(),
     BeamElementModule(),
     StairElementModule(),
+    SiteElementModule(),
     ProxyElementModule(),
   ];
 

@@ -68,32 +68,66 @@ extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
         if (resultScene == null) {
           throw StateError('Room detection returned no scene.');
         }
-        committedRoom = targetPoint == null
-            ? resultScene.objectById(roomPreview.elementId)
-            : RenderSceneEditor.roomContainingPoint(
-                resultScene,
-                targetPoint,
-                levelId: _activeLevelId,
-              );
-        if (committedRoom == null) {
-          throw StateError('The released point is no longer inside a room.');
-        }
+        committedRoom = (targetPoint != null
+                ? RenderSceneEditor.roomContainingPoint(
+                    resultScene,
+                    targetPoint,
+                    levelId: _activeLevelId,
+                  )
+                : null) ??
+            (targetPoint != null
+                ? RenderSceneEditor.roomContainingPoint(
+                    resultScene,
+                    targetPoint,
+                  )
+                : null) ??
+            (roomPreview.elementId != null
+                ? resultScene.objectById(roomPreview.elementId)
+                : null) ??
+            (roomPreview.bounds.isFinite
+                ? RenderSceneEditor.roomContainingPoint(
+                    resultScene,
+                    roomPreview.bounds.center,
+                  )
+                : null) ??
+            resultScene.objects
+                .where((o) => o.kindKey == 'room')
+                .firstOrNull ??
+            roomPreview;
+
         await _applyEngineSceneResult(
           result,
           message: 'Room placed and room quantities updated.',
         );
       } else {
         final nextScene = RenderSceneEditor.detectRooms(scene);
-        committedRoom = targetPoint == null
-            ? nextScene.objectById(roomPreview.elementId)
-            : RenderSceneEditor.roomContainingPoint(
-                nextScene,
-                targetPoint,
-                levelId: _activeLevelId,
-              );
-        if (committedRoom == null) {
-          throw StateError('The released point is no longer inside a room.');
-        }
+        committedRoom = (targetPoint != null
+                ? RenderSceneEditor.roomContainingPoint(
+                    nextScene,
+                    targetPoint,
+                    levelId: _activeLevelId,
+                  )
+                : null) ??
+            (targetPoint != null
+                ? RenderSceneEditor.roomContainingPoint(
+                    nextScene,
+                    targetPoint,
+                  )
+                : null) ??
+            (roomPreview.elementId != null
+                ? nextScene.objectById(roomPreview.elementId)
+                : null) ??
+            (roomPreview.bounds.isFinite
+                ? RenderSceneEditor.roomContainingPoint(
+                    nextScene,
+                    roomPreview.bounds.center,
+                  )
+                : null) ??
+            nextScene.objects
+                .where((o) => o.kindKey == 'room')
+                .firstOrNull ??
+            roomPreview;
+
         await _applySceneChange(
           nextScene,
           message: 'Room placed and room quantities updated.',

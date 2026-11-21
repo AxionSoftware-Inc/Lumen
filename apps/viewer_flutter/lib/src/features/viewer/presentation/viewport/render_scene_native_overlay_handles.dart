@@ -313,12 +313,12 @@ void _paintDraftSurface(
     RenderSceneSurfaceDraft surface, {
     required bool nativePalette,
   }) {
-    if (surface.points.length < 2) return;
+    if (surface.points.isEmpty) return;
     final projected = surface.points
         .map((point) => projection.project(point).screen)
         .where((offset) => offset.dx.isFinite && offset.dy.isFinite)
         .toList(growable: false);
-    if (projected.length < 2) return;
+    if (projected.isEmpty) return;
     final isBoundarySketch = surface.boundarySketch;
     final strokeColor = isBoundarySketch
         ? const Color(0xFFE11D72)
@@ -331,6 +331,27 @@ void _paintDraftSurface(
                 ? const Color(0xFF2563EB).withValues(alpha: 0.9)
                 : const Color(0xFF059669),
           };
+
+    if (projected.length == 1) {
+      if (isBoundarySketch) {
+        canvas.drawCircle(
+          projected.first,
+          6.0,
+          Paint()
+            ..style = PaintingStyle.fill
+            ..color = strokeColor,
+        );
+        canvas.drawCircle(
+          projected.first,
+          6.0,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..color = const Color(0xFFFFFFFF),
+        );
+      }
+      return;
+    }
     final fillColor = isBoundarySketch
         ? const Color(0xFFFFD1E4).withValues(alpha: 0.28)
         : switch (surface.kind) {

@@ -1,12 +1,11 @@
 package com.example.viewer_flutter
 
-// BIM sun preset: a strong directional source with restrained environment
-// fill. This keeps the sun-facing facade bright while preserving a readable
-// light/shadow boundary on the opposite facade and on the receiver plane.
-internal const val BIM_SUN_INTENSITY = 65000.0f
-// Keep the environment restrained for the lit Shaded view. Solid is unlit and
-// therefore independent of scene lighting, matching a clean coordination view.
-internal const val BIM_IBL_INTENSITY = 6000.0f
+// BIM sun preset: balanced directional source (26,000 lx) with soft ambient sky
+// fill (14,000 lx). This prevents the sunlit facade from blowing out into blinding
+// white while ensuring crisp architectural cast shadows and readable shaded sides.
+internal const val BIM_SUN_INTENSITY = 26000.0f
+// Balanced ambient sky illumination for legible, natural architectural shadows.
+internal const val BIM_IBL_INTENSITY = 14000.0f
 internal const val BIM_SUN_ANGULAR_RADIUS = 0.0f
 
 // Architectural PBR Material Model:

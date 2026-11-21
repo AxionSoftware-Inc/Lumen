@@ -1182,9 +1182,12 @@ Project make_structural_building_template(bool with_infill_walls) {
 
             MeshBuffer footing_mesh{};
             const double h = 0.9;
+            // Level -1 elevation is -2.00m. In level-local coordinates, the 0.60m thick isolated
+            // footing spans from z = -0.60m up to z = 0.00m so its top surface sits flush at world z = -2.00m,
+            // directly supporting the column bottom and tie beams with zero gap.
             footing_mesh.vertices = {
-                {x - h, y - h, -2.00}, {x + h, y - h, -2.00}, {x + h, y + h, -2.00}, {x - h, y + h, -2.00},
-                {x - h, y - h, -1.40}, {x + h, y - h, -1.40}, {x + h, y + h, -1.40}, {x - h, y + h, -1.40}
+                {x - h, y - h, -0.60}, {x + h, y - h, -0.60}, {x + h, y + h, -0.60}, {x - h, y + h, -0.60},
+                {x - h, y - h,  0.00}, {x + h, y - h,  0.00}, {x + h, y + h,  0.00}, {x - h, y + h,  0.00}
             };
             footing_mesh.indices = {
                 0,1,2, 0,2,3, 4,6,5, 4,7,6,
@@ -1203,14 +1206,15 @@ Project make_structural_building_template(bool with_infill_walls) {
         }
     }
 
-    // Tie Beams at Foundation level (Z = -2.00m top, hanging down 0.60m)
+    // Tie Beams at Foundation level: frame into the stub columns from Z = -2.00m up to Z = -1.40m
+    // (resting on the foundation datum, intersecting the 0.50x0.50m column base directly).
     for (double y : grid_y) {
-        doc.create_beam(lvl_found, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25);
-        doc.create_beam(lvl_found, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25);
+        doc.create_beam(lvl_found, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
+        doc.create_beam(lvl_found, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
     }
     for (double x : grid_x) {
-        doc.create_beam(lvl_found, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25);
-        doc.create_beam(lvl_found, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25);
+        doc.create_beam(lvl_found, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
+        doc.create_beam(lvl_found, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
     }
 
     // 1st Floor Frame (Ground Floor 0.00m)

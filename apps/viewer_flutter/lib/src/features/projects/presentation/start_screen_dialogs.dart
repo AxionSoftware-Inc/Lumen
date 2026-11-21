@@ -11,7 +11,7 @@ class _HelpDocumentationDialog extends StatelessWidget {
       title: Row(
         children: <Widget>[
           Icon(Icons.menu_book_rounded, color: colors.primary),
-          const SizedBox(width: 10),
+          ArvelaSpacing.hGapSm,
           const Expanded(child: Text('Arvela BIM Documentation')),
         ],
       ),
@@ -33,7 +33,7 @@ class _HelpDocumentationDialog extends StatelessWidget {
                 colors: colors,
                 theme: theme,
               ),
-              const SizedBox(height: 14),
+              ArvelaSpacing.vGapMd,
               _helpSection(
                 title: 'BIM Authoring Tools',
                 icon: Icons.architecture_outlined,
@@ -45,7 +45,7 @@ class _HelpDocumentationDialog extends StatelessWidget {
                 colors: colors,
                 theme: theme,
               ),
-              const SizedBox(height: 14),
+              ArvelaSpacing.vGapMd,
               _helpSection(
                 title: 'Projects & Auto-Recovery',
                 icon: Icons.save_outlined,
@@ -76,13 +76,14 @@ class _HelpDocumentationDialog extends StatelessWidget {
     required ColorScheme colors,
     required ThemeData theme,
   }) {
+    final isDark = theme.brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: ArvelaSpacing.paddingMd,
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.6),
+        borderRadius: ArvelaRadius.borderMd,
+        border: Border.fromBorderSide(
+          isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
         ),
       ),
       child: Column(
@@ -91,7 +92,7 @@ class _HelpDocumentationDialog extends StatelessWidget {
           Row(
             children: <Widget>[
               Icon(icon, size: 18, color: colors.primary),
-              const SizedBox(width: 8),
+              ArvelaSpacing.hGapSm,
               Text(
                 title,
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -100,7 +101,7 @@ class _HelpDocumentationDialog extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          ArvelaSpacing.vGapXs,
           Text(
             body,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -125,7 +126,7 @@ class _LicenseStatusDialog extends StatelessWidget {
       title: Row(
         children: <Widget>[
           Icon(Icons.verified_outlined, color: colors.primary),
-          const SizedBox(width: 10),
+          ArvelaSpacing.hGapSm,
           const Text('License & Workspace'),
         ],
       ),
@@ -138,10 +139,10 @@ class _LicenseStatusDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF2E7D32).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                color: ArvelaColors.successContainer.withValues(alpha: 0.35),
+                borderRadius: ArvelaRadius.borderMd,
                 border: Border.all(
-                  color: const Color(0xFF2E7D32).withValues(alpha: 0.4),
+                  color: ArvelaColors.success.withValues(alpha: 0.35),
                 ),
               ),
               child: Row(
@@ -149,20 +150,20 @@ class _LicenseStatusDialog extends StatelessWidget {
                   const Icon(
                     Icons.check_circle_rounded,
                     size: 18,
-                    color: Color(0xFF2E7D32),
+                    color: ArvelaColors.success,
                   ),
-                  const SizedBox(width: 8),
+                  ArvelaSpacing.hGapSm,
                   Text(
                     'Active License — Commercial Professional',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF2E7D32),
+                      color: ArvelaColors.onSuccessContainer,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            ArvelaSpacing.vGapBase,
             _infoRow(theme, 'Edition', 'Arvela Native BIM Client'),
             _infoRow(theme, 'Version', '${ArvelaBrand.releaseVersion} (Release)'),
             _infoRow(theme, 'Core Engine', 'Native C++ High-Performance CSG'),
@@ -194,7 +195,8 @@ class _LicenseStatusDialog extends StatelessWidget {
           ),
           Text(
             value,
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: ArvelaTypography.mono.copyWith(
+              fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -211,6 +213,8 @@ class _UserProfileDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     return AlertDialog(
       title: Row(
         children: <Widget>[
@@ -225,7 +229,7 @@ class _UserProfileDialog extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          ArvelaSpacing.hGapMd,
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -247,16 +251,19 @@ class _UserProfileDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             const Divider(height: 1),
-            const SizedBox(height: 10),
+            ArvelaSpacing.vGapSm,
             _LicenseStatusDialog._infoRow(theme, 'Role', 'Lead Modeler / Admin'),
             _LicenseStatusDialog._infoRow(theme, 'Organization', 'Arvela Studio'),
             _LicenseStatusDialog._infoRow(theme, 'Access', 'Full Read & Write'),
-            const SizedBox(height: 10),
+            ArvelaSpacing.vGapSm,
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: ArvelaSpacing.paddingSm,
               decoration: BoxDecoration(
                 color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: ArvelaRadius.borderMd,
+                border: Border.fromBorderSide(
+                  isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
+                ),
               ),
               child: Row(
                 children: <Widget>[
@@ -265,7 +272,7 @@ class _UserProfileDialog extends StatelessWidget {
                     size: 16,
                     color: colors.primary,
                   ),
-                  const SizedBox(width: 8),
+                  ArvelaSpacing.hGapSm,
                   Expanded(
                     child: Text(
                       'All local projects backed up to disk',

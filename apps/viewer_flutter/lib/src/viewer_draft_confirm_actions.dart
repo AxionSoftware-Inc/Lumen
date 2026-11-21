@@ -62,6 +62,10 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
         return SurfaceAuthoringGeometry.isUsableRectangle(start, end);
       case RenderSceneInteractionMode.addStair:
         return _stairTool.hasCompleteLayout || _stairTool.canAutoGenerateLayout;
+      case RenderSceneInteractionMode.addSection:
+        final start = _draftSectionStart;
+        final end = _draftSectionEnd;
+        return start != null && end != null && start.distanceTo(end) >= 0.3;
     }
   }
 
@@ -511,6 +515,13 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
               .highlightElement(created.elementId?.toString());
         }
         await _clearDraft();
+        return;
+      case RenderSceneInteractionMode.addSection:
+        final start = _draftSectionStart;
+        final end = _draftSectionEnd;
+        if (start != null && end != null && start.distanceTo(end) >= 0.3) {
+          await _commitSectionDraft(start, end);
+        }
         return;
     }
   }

@@ -31,6 +31,7 @@ import 'render_scene_viewport_painter.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
+import 'render_scene_touch_predictor.dart';
 import 'viewport_interaction.dart';
 import 'viewport_gesture_controller.dart';
 import '../workspace/workspace_chrome.dart';
@@ -58,6 +59,7 @@ class RenderSceneViewport extends StatefulWidget {
     this.onSceneDragUpdate,
     this.onSceneDragEnd,
     this.onSceneMultiTouchStart,
+    this.onSceneMultiTouchEnd,
     this.onSceneSecondaryTap,
     this.onSceneHover,
     this.authoringPickKinds = const <String>{},
@@ -89,6 +91,7 @@ class RenderSceneViewport extends StatefulWidget {
   final ValueChanged<RenderSceneTapDetails>? onSceneDragUpdate;
   final ValueChanged<RenderSceneTapDetails>? onSceneDragEnd;
   final VoidCallback? onSceneMultiTouchStart;
+  final VoidCallback? onSceneMultiTouchEnd;
   final ValueChanged<RenderSceneTapDetails>? onSceneSecondaryTap;
   final ValueChanged<RenderSceneTapDetails>? onSceneHover;
   final Set<String> authoringPickKinds;
@@ -144,6 +147,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
   RenderSceneOpeningDraft? _structuralDraftOpening;
   RenderSceneSurfaceDraft? _structuralDraftSurface;
   RenderSceneObjectMoveDraft? _structuralDraftObjectMove;
+  RenderSceneSection? _structuralDraftSection;
   RenderSceneViewportBackend? _structuralBackend;
   bool? _structuralNativeClipOwnsInteraction;
 
@@ -166,6 +170,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     _structuralDraftOpening = c.draftOpening;
     _structuralDraftSurface = c.draftSurface;
     _structuralDraftObjectMove = c.draftObjectMove;
+    _structuralDraftSection = c.draftSection;
     _structuralBackend = c.backend;
     _structuralNativeClipOwnsInteraction = c.nativeOwnsClipGestures;
   }
@@ -189,6 +194,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     if (_structuralDraftOpening != c.draftOpening) return true;
     if (_structuralDraftSurface != c.draftSurface) return true;
     if (_structuralDraftObjectMove != c.draftObjectMove) return true;
+    if (_structuralDraftSection != c.draftSection) return true;
     if (!setEquals(_structuralVisibleKinds, c.visibleKinds)) return true;
     if (!setEquals(_structuralSelectedElementIds, c.selectedElementIds)) return true;
     return false;
@@ -402,6 +408,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
       onSceneDragEnd: _routeSceneDragEnd,
       onSceneHover: _routeSceneHover,
       onSceneMultiTouchStart: widget.onSceneMultiTouchStart,
+      onSceneMultiTouchEnd: widget.onSceneMultiTouchEnd,
       onSceneSecondaryTap: widget.onSceneSecondaryTap,
       authoringPickKinds: widget.authoringPickKinds,
       directSurfaceDrag: widget.directSurfaceDrag,

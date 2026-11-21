@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import 'render_scene_spatial_index_2d.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_types.dart';
 
@@ -262,8 +263,35 @@ RenderSceneObject? pickObjectAt({
   Set<String> allowedKinds = const <String>{},
   double additionalHitSlop = 0.0,
 }) {
-  final objects = scene.objectsForKinds(visibleKinds).where((object) =>
-      allowedKinds.isEmpty || allowedKinds.contains(object.kindKey));
+  final Iterable<RenderSceneObject> objects;
+  if (projectionMode == RenderSceneProjectionMode.topDown &&
+      scene.objects.length > 16) {
+    final vpCenter = Offset(size.width * 0.5, size.height * 0.5);
+    final modelPoint = const RenderScenePlanarDescriptor(
+      horizontalAxis: RenderSceneAxis.x,
+      verticalAxis: RenderSceneAxis.y,
+      depthAxis: RenderSceneAxis.z,
+    ).screenToModel(
+      localPosition: localPosition,
+      viewportCenter: vpCenter,
+      cameraState: planCamera,
+    );
+    final hitRadius =
+        (32.0 + additionalHitSlop) / math.max(planCamera.zoom, 0.001);
+    final spatialIndex = BimSpatialIndex2D.forScene(scene);
+    final queried = spatialIndex.queryPoint(
+      x: modelPoint.x,
+      y: modelPoint.y,
+      radius: hitRadius,
+      visibleKinds: visibleKinds,
+    );
+    objects = allowedKinds.isEmpty
+        ? queried
+        : queried.where((o) => allowedKinds.contains(o.kindKey));
+  } else {
+    objects = scene.objectsForKinds(visibleKinds).where((object) =>
+        allowedKinds.isEmpty || allowedKinds.contains(object.kindKey));
+  }
   if (objects.isEmpty) {
     return null;
   }

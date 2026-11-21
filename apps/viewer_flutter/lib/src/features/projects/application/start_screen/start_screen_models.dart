@@ -24,3 +24,21 @@ final class ProjectRecoverySummary {
 
   final String projectName;
 }
+
+/// Presentation metadata for a saved user project document on local storage.
+final class SavedProjectSummary {
+  const SavedProjectSummary({
+    required this.id,
+    required this.name,
+    required this.path,
+    required this.modifiedAt,
+    this.fileSizeBytes = 0,
+  });
+
+  final String id;
+  final String name;
+  final String path;
+  final DateTime modifiedAt;
+  final int fileSizeBytes;
+}
+

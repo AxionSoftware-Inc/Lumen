@@ -249,34 +249,93 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         referenceStart: originalEnd,
         excludeWallId: wall.elementId,
       );
-      nextStart = WallAuthoringGeometry.snapMovedWallPoint(
+      final snapped = WallAuthoringGeometry.snapMovedWallPoint(
         scene,
         wall,
         nextStart,
         originalStart,
         snapIndex: wallSnapIndex,
       );
+      // Snapping to an adjoining wall endpoint takes top priority for clean corner joins.
+      // If not joined to another wall corner, enforce strict 90-degree orthogonal angle
+      // so walls do not get crooked at 89 or 91 degrees from accidental projections.
+      final snappedToEndpoint = wallSnapIndex?.segments.any((s) =>
+          s.start.distanceTo(snapped) <= 1e-4 || s.end.distanceTo(snapped) <= 1e-4) ?? false;
+      if (snappedToEndpoint) {
+        nextStart = snapped;
+      } else {
+        final dx = (nextStart.x - originalEnd.x).abs();
+        final dy = (nextStart.y - originalEnd.y).abs();
+        if (dy <= 0.28 && dx > 0.3) {
+          nextStart = RenderScenePoint(
+            x: nextStart.x,
+            y: originalEnd.y,
+            z: originalEnd.z,
+          );
+        } else if (dx <= 0.28 && dy > 0.3) {
+          nextStart = RenderScenePoint(
+            x: originalEnd.x,
+            y: nextStart.y,
+            z: originalEnd.z,
+          );
+        }
+      }
       nextEnd = originalEnd;
     } else {
-      nextStart = originalStart;
       nextEnd = _draftLinePoint(
         rawPoint: constrainedPoint,
         referenceStart: originalStart,
         excludeWallId: wall.elementId,
       );
-      nextEnd = WallAuthoringGeometry.snapMovedWallPoint(
+      final snapped = WallAuthoringGeometry.snapMovedWallPoint(
         scene,
         wall,
         nextEnd,
         originalEnd,
         snapIndex: wallSnapIndex,
       );
+      final snappedToEndpoint = wallSnapIndex?.segments.any((s) =>
+          s.start.distanceTo(snapped) <= 1e-4 || s.end.distanceTo(snapped) <= 1e-4) ?? false;
+      if (snappedToEndpoint) {
+        nextEnd = snapped;
+      } else {
+        final dx = (nextEnd.x - originalStart.x).abs();
+        final dy = (nextEnd.y - originalStart.y).abs();
+        if (dy <= 0.28 && dx > 0.3) {
+          nextEnd = RenderScenePoint(
+            x: nextEnd.x,
+            y: originalStart.y,
+            z: originalStart.z,
+          );
+        } else if (dx <= 0.28 && dy > 0.3) {
+          nextEnd = RenderScenePoint(
+            x: originalStart.x,
+            y: nextEnd.y,
+            z: originalStart.z,
+          );
+        }
+      }
+      nextStart = originalStart;
     }
     // The viewport controller owns this transient draft. Avoid rebuilding the
     // whole editor for every pointer sample on a tablet.
     _draftWallStart = nextStart;
     _draftWallEnd = nextEnd;
-    _viewportController.setWallDraft(nextStart, nextEnd);
+    final updates = RenderSceneEditor.wallAxisUpdatesForJoin(
+      scene: scene,
+      wall: wall,
+      start: nextStart,
+      end: nextEnd,
+    );
+    final joinedList = updates.entries
+        .where((entry) => entry.key != wall.elementId)
+        .map((entry) => (start: entry.value.start, end: entry.value.end))
+        .toList(growable: false);
+    _viewportController.setWallDraft(
+      nextStart,
+      nextEnd,
+      joinedWalls: joinedList.isEmpty ? null : joinedList,
+    );
   }
 
   Future<RenderSceneLoadResult> _setWallAxisKeepingJoins({

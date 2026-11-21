@@ -14,7 +14,10 @@ class _StartSectionHeader extends StatelessWidget {
         Text(
           title,
           style: theme.textTheme.titleMedium?.copyWith(
+            fontFamily: ArvelaBrand.displayFontFamily,
+            fontFamilyFallback: ArvelaBrand.fontFallback,
             fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
           ),
         ),
       ],
@@ -43,7 +46,7 @@ class _StartCardGrid extends StatelessWidget {
         crossAxisCount: columnCount,
         crossAxisSpacing: gap,
         mainAxisSpacing: gap,
-        mainAxisExtent: columnCount == 5 ? 198 : 224,
+        mainAxisExtent: columnCount == 5 ? 204 : 228,
       ),
       itemBuilder: (context, index) => children[index],
     );
@@ -53,6 +56,7 @@ class _StartCardGrid extends StatelessWidget {
 class _StartProjectCard extends StatefulWidget {
   const _StartProjectCard({
     required this.title,
+    this.subtitle,
     required this.icon,
     required this.onPressed,
     this.onLongPress,
@@ -61,6 +65,7 @@ class _StartProjectCard extends StatefulWidget {
   });
 
   final String title;
+  final String? subtitle;
   final IconData icon;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
@@ -78,6 +83,11 @@ class _StartProjectCardState extends State<_StartProjectCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final defaultBorderSide =
+        isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight;
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
@@ -86,16 +96,8 @@ class _StartProjectCardState extends State<_StartProjectCard> {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: _isHovered
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: colors.shadow.withValues(alpha: 0.10),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
+          borderRadius: ArvelaRadius.borderLg,
+          boxShadow: _isHovered ? ArvelaShadows.elevated : ArvelaShadows.subtle,
         ),
         child: Card(
           clipBehavior: Clip.antiAlias,
@@ -103,17 +105,13 @@ class _StartProjectCardState extends State<_StartProjectCard> {
           elevation: 0,
           color: colors.surface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(
-              color: _isHovered
-                  ? colors.primary.withValues(alpha: 0.75)
-                  : colors.outlineVariant.withValues(alpha: 0.9),
-              width: _isHovered ? 1.4 : 1.0,
-            ),
+            borderRadius: ArvelaRadius.borderLg,
+            side: _isHovered ? ArvelaBorders.sideSelect : defaultBorderSide,
           ),
           child: InkWell(
             onTap: widget.onPressed,
             onLongPress: widget.onLongPress,
+            borderRadius: ArvelaRadius.borderLg,
             child: Column(
               children: <Widget>[
                 Expanded(
@@ -123,24 +121,52 @@ class _StartProjectCardState extends State<_StartProjectCard> {
                   ),
                 ),
                 Divider(
-                  height: 1,
-                  color: colors.outlineVariant.withValues(alpha: 0.68),
+                  height: 1.0,
+                  thickness: 1.0,
+                  color: isDark
+                      ? ArvelaColors.borderDark
+                      : ArvelaColors.borderLight,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
                   child: Row(
                     children: <Widget>[
-                      Icon(widget.icon, size: 16, color: colors.primary),
-                      const SizedBox(width: 6),
+                      Icon(
+                        widget.icon,
+                        size: 16,
+                        color: _isHovered
+                            ? ArvelaColors.bimSelect
+                            : colors.primary,
+                      ),
+                      ArvelaSpacing.hGapSm,
                       Expanded(
-                        child: Text(
-                          widget.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            height: 1.15,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              widget.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                height: 1.15,
+                              ),
+                            ),
+                            if (widget.subtitle != null) ...<Widget>[
+                              ArvelaSpacing.vGapXxs,
+                              Text(
+                                widget.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: ArvelaTypography.dimensionBadge.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                       if (widget.onAction != null)
@@ -171,6 +197,126 @@ class _StartProjectCardState extends State<_StartProjectCard> {
   }
 }
 
+class _SavedProjectCard extends StatelessWidget {
+  const _SavedProjectCard({
+    required this.entry,
+    this.projectPreview,
+    required this.onPressed,
+    this.onDelete,
+  });
+
+  final SavedProjectSummary entry;
+  final StartScreenProjectPreview? projectPreview;
+  final VoidCallback? onPressed;
+  final VoidCallback? onDelete;
+
+  String _formatTime(DateTime date) {
+    final now = DateTime.now();
+    final diff = now.difference(date);
+    if (diff.inMinutes < 1) return 'Hozirgina';
+    if (diff.inHours < 1) return '${diff.inMinutes} daq oldin';
+    if (diff.inDays < 1) return '${diff.inHours} soat oldin';
+    if (diff.inDays < 7) return '${diff.inDays} kun oldin';
+    return '${date.day}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final savedPreview = projectPreview;
+    final hasSavedImage =
+        savedPreview != null && savedPreview.imageBytes.isNotEmpty;
+
+    return _StartProjectCard(
+      title: entry.name,
+      subtitle:
+          '${_formatTime(entry.modifiedAt)} · ${_formatSize(entry.fileSizeBytes)}',
+      icon: Icons.business_center_outlined,
+      onPressed: onPressed,
+      onAction: onDelete == null
+          ? null
+          : () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  shape: ArvelaRadius.shapeXl,
+                  title: const Text('Loyihani o‘chirish?'),
+                  content: Text(
+                    '“${entry.name}” loyihasi xotiradan butunlay o‘chiriladi.',
+                  ),
+                  actions: <Widget>[
+                    TextButton(
+                      style: TextButton.styleFrom(shape: ArvelaRadius.shapeMd),
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: const Text('Bekor qilish'),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ArvelaColors.danger,
+                        foregroundColor: ArvelaColors.white,
+                        shape: ArvelaRadius.shapeMd,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: const Text('O‘chirish'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirm == true) {
+                onDelete?.call();
+              }
+            },
+      preview: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          if (hasSavedImage)
+            Image.memory(
+              Uint8List.fromList(savedPreview.imageBytes),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.low,
+              cacheWidth: 640,
+              cacheHeight: 360,
+              errorBuilder: (_, __, ___) => _fallbackSavedPreview(theme, colors),
+            )
+          else
+            _fallbackSavedPreview(theme, colors),
+          Positioned(
+            bottom: 6,
+            left: 6,
+            child: _ViewportCameraBadge(
+              label: savedPreview?.viewLabel ?? 'Saqlangan model',
+              isSaved: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fallbackSavedPreview(ThemeData theme, ColorScheme colors) {
+    final isDark = theme.brightness == Brightness.dark;
+    return CustomPaint(
+      painter: _TemplatePreviewPainter(
+        template: ProjectTemplate.professionalHouse,
+        primary: colors.primary,
+        secondary: colors.tertiary,
+        surface: isDark
+            ? ArvelaColors.surfaceDarkContainer
+            : ArvelaColors.slate100,
+      ),
+      child: const SizedBox.expand(),
+    );
+  }
+}
+
 class _RecoveryBanner extends StatelessWidget {
   const _RecoveryBanner({
     required this.entry,
@@ -188,24 +334,33 @@ class _RecoveryBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
+      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
       decoration: BoxDecoration(
-        color: colors.tertiaryContainer.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.9)),
+        color: isDark
+            ? ArvelaColors.surfaceDarkContainer
+            : colors.primaryContainer.withValues(alpha: 0.25),
+        borderRadius: ArvelaRadius.borderLg,
+        border: Border.fromBorderSide(
+          isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
+        ),
+        boxShadow: ArvelaShadows.subtle,
       ),
       child: Row(
         children: <Widget>[
-          Icon(Icons.restore_outlined, size: 20, color: colors.tertiary),
-          const SizedBox(width: 10),
+          Icon(Icons.restore_outlined, size: 20, color: colors.primary),
+          ArvelaSpacing.hGapMd,
           Expanded(
             child: Text(
               'Unsaved recovery available · ${entry.projectName}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge,
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           TextButton(
@@ -214,18 +369,18 @@ class _RecoveryBanner extends StatelessWidget {
               minimumSize: const Size(0, 34),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: ArvelaRadius.shapeMd,
             ),
             child: const Text('Dismiss'),
           ),
+          ArvelaSpacing.hGapXs,
           FilledButton.tonal(
             onPressed: busy ? null : onRecover,
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 34),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
+              shape: ArvelaRadius.shapeMd,
             ),
             child: const Text('Recover'),
           ),
@@ -242,17 +397,22 @@ class _StartError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: ArvelaSpacing.paddingBase,
       decoration: BoxDecoration(
-        color: colors.errorContainer,
-        borderRadius: BorderRadius.circular(14),
+        color: ArvelaColors.dangerContainer,
+        borderRadius: ArvelaRadius.borderLg,
+        border: Border.all(
+          color: ArvelaColors.danger.withValues(alpha: 0.3),
+        ),
       ),
       child: Text(
         message,
-        style: TextStyle(color: colors.onErrorContainer),
+        style: const TextStyle(
+          color: ArvelaColors.onDangerContainer,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }
@@ -269,18 +429,22 @@ class _ViewportCameraBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final isOrthographic = isSaved &&
         (label.contains('Level') ||
             label.contains('Floor') ||
             label.contains('Plan'));
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(4),
+        color: (isDark ? ArvelaColors.slate950 : ArvelaColors.slate900)
+            .withValues(alpha: 0.78),
+        borderRadius: ArvelaRadius.borderXs,
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-          width: 0.6,
+          color: Colors.white.withValues(alpha: 0.18),
+          width: 0.8,
         ),
       ),
       child: Row(
@@ -290,13 +454,13 @@ class _ViewportCameraBadge extends StatelessWidget {
             isOrthographic ? Icons.grid_on_outlined : Icons.videocam_outlined,
             size: 11,
             color: isSaved
-                ? const Color(0xFF81C784)
-                : Colors.white.withValues(alpha: 0.9),
+                ? ArvelaColors.accentDark
+                : Colors.white.withValues(alpha: 0.95),
           ),
-          const SizedBox(width: 4),
+          ArvelaSpacing.hGapXs,
           Text(
             label,
-            style: const TextStyle(
+            style: ArvelaTypography.dimensionBadge.copyWith(
               fontSize: 9.5,
               fontWeight: FontWeight.w600,
               color: Colors.white,
@@ -307,97 +471,4 @@ class _ViewportCameraBadge extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MiniViewCubeIndicator extends StatelessWidget {
-  const _MiniViewCubeIndicator();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.48),
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-          width: 0.8,
-        ),
-      ),
-      child: const Center(
-        child: CustomPaint(
-          size: Size(20, 20),
-          painter: _MiniViewCubePainter(),
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniViewCubePainter extends CustomPainter {
-  const _MiniViewCubePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.5);
-    final r = size.width * 0.42;
-    const cos30 = 0.86602540378;
-
-    final topPt = Offset(center.dx, center.dy - r);
-    final centerPt = center;
-    final btmPt = Offset(center.dx, center.dy + r);
-
-    final trPt = Offset(center.dx + r * cos30, center.dy - r * 0.5);
-    final brPt = Offset(center.dx + r * cos30, center.dy + r * 0.5);
-    final tlPt = Offset(center.dx - r * cos30, center.dy - r * 0.5);
-    final blPt = Offset(center.dx - r * cos30, center.dy + r * 0.5);
-
-    final edgePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.8)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-
-    // Top face
-    final topPath = Path()
-      ..moveTo(topPt.dx, topPt.dy)
-      ..lineTo(trPt.dx, trPt.dy)
-      ..lineTo(centerPt.dx, centerPt.dy)
-      ..lineTo(tlPt.dx, tlPt.dy)
-      ..close();
-    canvas.drawPath(
-      topPath,
-      Paint()..color = const Color(0xFF64B5F6).withValues(alpha: 0.85),
-    );
-    canvas.drawPath(topPath, edgePaint);
-
-    // Front (left) face
-    final frontPath = Path()
-      ..moveTo(tlPt.dx, tlPt.dy)
-      ..lineTo(centerPt.dx, centerPt.dy)
-      ..lineTo(btmPt.dx, btmPt.dy)
-      ..lineTo(blPt.dx, blPt.dy)
-      ..close();
-    canvas.drawPath(
-      frontPath,
-      Paint()..color = Colors.white.withValues(alpha: 0.90),
-    );
-    canvas.drawPath(frontPath, edgePaint);
-
-    // Right face
-    final rightPath = Path()
-      ..moveTo(centerPt.dx, centerPt.dy)
-      ..lineTo(trPt.dx, trPt.dy)
-      ..lineTo(brPt.dx, brPt.dy)
-      ..lineTo(btmPt.dx, btmPt.dy)
-      ..close();
-    canvas.drawPath(
-      rightPath,
-      Paint()..color = const Color(0xFFB0BEC5).withValues(alpha: 0.90),
-    );
-    canvas.drawPath(rightPath, edgePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniViewCubePainter oldDelegate) => false;
 }

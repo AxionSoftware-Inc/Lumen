@@ -24,6 +24,8 @@ class ArchitecturalRenderDialog extends StatefulWidget {
     this.exportService = const RenderImageExportService(),
     this.drawingRenderer = const ArchitecturalDrawingRenderer(),
     this.orbitProjectionStyle = RenderSceneOrbitProjectionStyle.perspective,
+    this.viewportSize,
+    this.displayStyle,
   });
 
   final RenderScene scene;
@@ -34,6 +36,8 @@ class ArchitecturalRenderDialog extends StatefulWidget {
   final RenderImageExportService exportService;
   final ArchitecturalDrawingRenderer drawingRenderer;
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
+  final Size? viewportSize;
+  final RenderSceneDisplayStyle? displayStyle;
 
   static Future<void> show({
     required BuildContext context,
@@ -44,6 +48,8 @@ class ArchitecturalRenderDialog extends StatefulWidget {
     String cameraLabel = 'Kamera 1',
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
+    Size? viewportSize,
+    RenderSceneDisplayStyle? displayStyle,
   }) {
     return showDialog<void>(
       context: context,
@@ -62,6 +68,8 @@ class ArchitecturalRenderDialog extends StatefulWidget {
             projectName: projectName,
             cameraLabel: cameraLabel,
             orbitProjectionStyle: orbitProjectionStyle,
+            viewportSize: viewportSize,
+            displayStyle: displayStyle,
           ),
         ),
       ),
@@ -85,15 +93,26 @@ enum _RenderPreset {
   final IconData icon;
 }
 
-enum RenderResolution {
-  fhd('Full HD (1080p)', Size(1920, 1080)),
-  twoK('2K QHD (1440p)', Size(2560, 1440)),
-  fourK('4K UHD (2160p)', Size(3840, 2160)),
-  eightK('8K UHD (4320p)', Size(7680, 4320));
+class RenderResolutionOption {
+  const RenderResolutionOption({
+    required this.id,
+    required this.label,
+    required this.size,
+  });
 
-  const RenderResolution(this.label, this.size);
+  final String id;
   final String label;
   final Size size;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RenderResolutionOption &&
+          other.id == id &&
+          other.size == size;
+
+  @override
+  int get hashCode => Object.hash(id, size);
 }
 
 class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
@@ -102,8 +121,9 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
   String? _errorMessage;
   late ArchitecturalStyleOptions _options;
   late RenderSceneOrbitProjectionStyle _projectionStyle;
-  _RenderPreset _activePreset = _RenderPreset.hiddenLine;
-  RenderResolution _activeResolution = RenderResolution.twoK;
+  late List<RenderResolutionOption> _resolutions;
+  late RenderResolutionOption _activeResolution;
+  _RenderPreset _activePreset = _RenderPreset.shaded;
   bool _isSaving = false;
   Timer? _debounceTimer;
 
@@ -113,8 +133,69 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     _options = widget.controller.options;
     _projectionStyle = widget.orbitProjectionStyle;
 
-    // Detect initial preset
-    if (_options.clayTone == ClayTone.blueprintCyan) {
+    final vp = widget.viewportSize;
+    if (vp != null && vp.width > 50 && vp.height > 50) {
+      final aspect = vp.width / vp.height;
+      _resolutions = [
+        RenderResolutionOption(
+          id: 'viewport',
+          label: 'Viewport (100%)',
+          size: Size(vp.width.roundToDouble(), vp.height.roundToDouble()),
+        ),
+        RenderResolutionOption(
+          id: 'viewport_2x',
+          label: 'Viewport Retina (2x)',
+          size: Size((vp.width * 2).roundToDouble(), (vp.height * 2).roundToDouble()),
+        ),
+        RenderResolutionOption(
+          id: 'fhd',
+          label: 'Standart (1080p)',
+          size: Size((1080.0 * aspect).roundToDouble(), 1080.0),
+        ),
+        RenderResolutionOption(
+          id: 'twoK',
+          label: '2K QHD (1440p)',
+          size: Size((1440.0 * aspect).roundToDouble(), 1440.0),
+        ),
+        RenderResolutionOption(
+          id: 'fourK',
+          label: '4K UHD (2160p)',
+          size: Size((2160.0 * aspect).roundToDouble(), 2160.0),
+        ),
+      ];
+      _activeResolution = _resolutions[0];
+    } else {
+      _resolutions = const [
+        RenderResolutionOption(
+          id: 'fhd',
+          label: 'Full HD (1080p)',
+          size: Size(1920, 1080),
+        ),
+        RenderResolutionOption(
+          id: 'twoK',
+          label: '2K QHD (1440p)',
+          size: Size(2560, 1440),
+        ),
+        RenderResolutionOption(
+          id: 'fourK',
+          label: '4K UHD (2160p)',
+          size: Size(3840, 2160),
+        ),
+      ];
+      _activeResolution = _resolutions[1];
+    }
+
+    final style = widget.displayStyle;
+    if (style == RenderSceneDisplayStyle.shaded ||
+        style == RenderSceneDisplayStyle.solid) {
+      _activePreset = _RenderPreset.shaded;
+      _options = _options.copyWith(
+        mode: ArchitecturalRenderMode.shadedWithEdges,
+        showEdges: true,
+        edgeWidth: 1.15,
+        ambientOcclusionIntensity: 0.25,
+      );
+    } else if (_options.clayTone == ClayTone.blueprintCyan) {
       _activePreset = _RenderPreset.blueprint;
     } else if (_options.mode == ArchitecturalRenderMode.clay) {
       if (_options.clayTone == ClayTone.graphite) {
@@ -125,7 +206,13 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     } else if (_options.mode == ArchitecturalRenderMode.shadedWithEdges) {
       _activePreset = _RenderPreset.shaded;
     } else {
-      _activePreset = _RenderPreset.hiddenLine;
+      _activePreset = _RenderPreset.shaded;
+      _options = _options.copyWith(
+        mode: ArchitecturalRenderMode.shadedWithEdges,
+        showEdges: true,
+        edgeWidth: 1.15,
+        ambientOcclusionIntensity: 0.25,
+      );
     }
 
     _renderCurrent();
@@ -200,7 +287,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     _scheduleRender();
   }
 
-  void _setResolution(RenderResolution resolution) {
+  void _setResolution(RenderResolutionOption resolution) {
     if (_activeResolution == resolution) return;
     setState(() {
       _activeResolution = resolution;
@@ -299,6 +386,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: colorScheme.surface,
       appBar: AppBar(
         title: Column(
@@ -515,7 +603,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        DropdownButtonFormField<RenderResolution>(
+                        DropdownButtonFormField<RenderResolutionOption>(
                           value: _activeResolution,
                           isDense: true,
                           isExpanded: true,
@@ -528,8 +616,8 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
-                          items: RenderResolution.values.map((res) {
-                            return DropdownMenuItem<RenderResolution>(
+                          items: _resolutions.map((res) {
+                            return DropdownMenuItem<RenderResolutionOption>(
                               value: res,
                               child: Row(
                                 children: [

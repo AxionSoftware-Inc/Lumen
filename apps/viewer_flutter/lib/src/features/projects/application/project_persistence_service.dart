@@ -11,7 +11,10 @@ final class SavedProjectLocation {
 
 /// Infrastructure boundary that translates a native save artifact to a path.
 abstract interface class ProjectSavePathResolver {
-  Future<String> savePath(ViewerProjectGateway repository);
+  Future<String> savePath(
+    ViewerProjectGateway repository, {
+    String? customProjectName,
+  });
 }
 
 /// Application use-cases for durable project checkpoints and replacement.
@@ -36,9 +39,14 @@ final class ProjectPersistenceService {
 
   Future<String> exportJson() => _requireRepository().saveProjectJson();
 
-  Future<SavedProjectLocation> saveToDefaultLocation() async {
+  Future<SavedProjectLocation> saveToDefaultLocation({
+    String? customProjectName,
+  }) async {
     final repository = _requireRepository();
-    final path = await _savePathResolver.savePath(repository);
+    final path = await _savePathResolver.savePath(
+      repository,
+      customProjectName: customProjectName,
+    );
     await _companions.saveForProjectPath(path);
     return SavedProjectLocation(path);
   }

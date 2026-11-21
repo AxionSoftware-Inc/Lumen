@@ -278,123 +278,146 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
           ),
           child: Column(
             children: [
-              // 1. Top Header Bar
+              // 1. Compact Unified Header & Segmented TabBar
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+                  color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
                   borderRadius:
                       const BorderRadius.vertical(top: Radius.circular(16)),
-                  border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: 0.5),
+                    ),
+                  ),
                 ),
                 child: Row(
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 28,
+                      height: 28,
                       decoration: BoxDecoration(
                         color: colors.primary,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(7),
                       ),
                       alignment: Alignment.center,
                       child: const Icon(
                         Icons.texture,
-                        size: 20,
+                        size: 16,
                         color: Colors.white,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'BIM Materiallar Boshqaruvi va Kutubxonasi',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                            overflow: TextOverflow.ellipsis,
+                    const SizedBox(width: 8),
+                    Text(
+                      'Materiallar',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    if (widget.selectedObjectId != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: colors.primary.withValues(alpha: 0.3),
                           ),
-                          Text(
-                            '2D va 3D sirt ranglari, arxitektura naqshlari (Hatch) va fizik parametrlar',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: colors.onSurfaceVariant,
+                        ),
+                        child: Text(
+                          'Obyekt: ${widget.selectedObjectKind ?? "Tanlangan"} #${widget.selectedObjectId}',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            color: colors.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+
+                    // Compact Pill-style Tabs
+                    Container(
+                      height: 32,
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: colors.outlineVariant.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: TabBar(
+                        controller: _mainTabController,
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.center,
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        dividerColor: Colors.transparent,
+                        indicator: BoxDecoration(
+                          color: colors.primary,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        labelColor: Colors.white,
+                        unselectedLabelColor: colors.onSurfaceVariant,
+                        labelPadding:
+                            const EdgeInsets.symmetric(horizontal: 10),
+                        labelStyle: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        unselectedLabelStyle: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        tabs: const [
+                          Tab(
+                            height: 28,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.grid_view_rounded, size: 14),
+                                SizedBox(width: 5),
+                                Text('Kutubxona'),
+                              ],
+                            ),
+                          ),
+                          Tab(
+                            height: 28,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.edit_note_rounded, size: 16),
+                                SizedBox(width: 5),
+                                Text('Tahrirlash'),
+                              ],
+                            ),
+                          ),
+                          Tab(
+                            height: 28,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.layers_outlined, size: 14),
+                                SizedBox(width: 5),
+                                Text('Loyihada'),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if (widget.selectedObjectId != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        margin: const EdgeInsets.only(right: 8),
-                        decoration: BoxDecoration(
-                          color: colors.primaryContainer.withValues(alpha: 0.8),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: colors.primary.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.touch_app,
-                                size: 14, color: colors.onPrimaryContainer),
-                            const SizedBox(width: 5),
-                            Text(
-                              'Obyekt: ${widget.selectedObjectKind ?? "Tanlangan"} #${widget.selectedObjectId}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: colors.onPrimaryContainer,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+
+                    const SizedBox(width: 8),
                     IconButton(
                       tooltip: 'Yopish',
-                      icon: const Icon(Icons.close),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(4),
+                      constraints: const BoxConstraints(),
+                      icon: const Icon(Icons.close, size: 18),
                       onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-
-              // 2. Main TabBar (3 distinct, clear tabs)
-              Container(
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-                ),
-                child: TabBar(
-                  controller: _mainTabController,
-                  labelColor: colors.primary,
-                  unselectedLabelColor: colors.onSurfaceVariant,
-                  indicatorColor: colors.primary,
-                  indicatorWeight: 3,
-                  labelStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  unselectedLabelStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  tabs: const [
-                    Tab(
-                      icon: Icon(Icons.grid_view_rounded, size: 17),
-                      text: 'Materiallar Kutubxonasi',
-                    ),
-                    Tab(
-                      icon: Icon(Icons.edit_note_rounded, size: 19),
-                      text: 'Yangi Yaratish & Tahrirlash',
-                    ),
-                    Tab(
-                      icon: Icon(Icons.layers_outlined, size: 18),
-                      text: 'Loyihadagi Materiallar',
                     ),
                   ],
                 ),

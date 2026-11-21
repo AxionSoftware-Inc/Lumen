@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
@@ -14,49 +15,83 @@ part 'render_scene_native_overlay_handles.dart';
 
 class NativeDraftOverlayPainter extends CustomPainter {
   NativeDraftOverlayPainter({
+    this.controller,
+    super.repaint,
     required this.scene,
     required this.projectionMode,
     required this.interactionMode,
     this.units = const ProjectUnitSettings.defaults(),
     required this.orbitProjectionStyle,
-    required this.camera,
-    required this.planCamera,
-    required this.draftWallStart,
-    required this.draftWallEnd,
-    required this.draftWallArc,
-    required this.draftOpening,
-    required this.draftSurface,
+    RenderSceneCameraState? camera,
+    RenderScenePlanCameraState? planCamera,
+    RenderScenePoint? draftWallStart,
+    RenderScenePoint? draftWallEnd,
+    RenderSceneWallArcDraft? draftWallArc,
+    RenderSceneOpeningDraft? draftOpening,
+    RenderSceneSurfaceDraft? draftSurface,
     required this.pickedWallIds,
     required this.visibleKinds,
     required this.wallThicknessMeters,
-    required this.activeElementId,
-    required this.selectedLevelId,
+    String? activeElementId,
+    int? selectedLevelId,
     this.draftWallEditElementId,
-  });
+  })  : _camera = camera,
+        _planCamera = planCamera,
+        _draftWallStart = draftWallStart,
+        _draftWallEnd = draftWallEnd,
+        _draftWallArc = draftWallArc,
+        _draftOpening = draftOpening,
+        _draftSurface = draftSurface,
+        _activeElementId = activeElementId,
+        _selectedLevelId = selectedLevelId;
 
+  final RenderSceneViewportController? controller;
   final RenderScene scene;
   final RenderSceneProjectionMode projectionMode;
   final RenderSceneInteractionMode interactionMode;
   final ProjectUnitSettings units;
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
-  final RenderSceneCameraState camera;
-  final RenderScenePlanCameraState planCamera;
-  final RenderScenePoint? draftWallStart;
-  final RenderScenePoint? draftWallEnd;
-  final RenderSceneWallArcDraft? draftWallArc;
-  final RenderSceneOpeningDraft? draftOpening;
-  final RenderSceneSurfaceDraft? draftSurface;
+  final RenderSceneCameraState? _camera;
+  final RenderScenePlanCameraState? _planCamera;
+  final RenderScenePoint? _draftWallStart;
+  final RenderScenePoint? _draftWallEnd;
+  final RenderSceneWallArcDraft? _draftWallArc;
+  final RenderSceneOpeningDraft? _draftOpening;
+  final RenderSceneSurfaceDraft? _draftSurface;
   final Set<int> pickedWallIds;
   final Set<String> visibleKinds;
   final double wallThicknessMeters;
-  final String? activeElementId;
-  final int? selectedLevelId;
+  final String? _activeElementId;
+  final int? _selectedLevelId;
   final int? draftWallEditElementId;
+
+  RenderScenePlanCameraState get planCamera =>
+      controller?.planCamera ?? _planCamera!;
+  RenderSceneCameraState get camera =>
+      controller?.camera ?? _camera!;
+  RenderScenePoint? get draftWallStart =>
+      controller?.draftWallStart ?? _draftWallStart;
+  RenderScenePoint? get draftWallEnd =>
+      controller?.draftWallEnd ?? _draftWallEnd;
+  List<({RenderScenePoint start, RenderScenePoint end})>? get draftJoinedWalls =>
+      controller?.draftJoinedWalls;
+  RenderSceneWallArcDraft? get draftWallArc =>
+      controller?.draftWallArc ?? _draftWallArc;
+  RenderSceneOpeningDraft? get draftOpening =>
+      controller?.draftOpening ?? _draftOpening;
+  RenderSceneSurfaceDraft? get draftSurface =>
+      controller?.draftSurface ?? _draftSurface;
+  String? get activeElementId =>
+      controller?.activeElementId ?? _activeElementId;
+  int? get selectedLevelId =>
+      controller?.selectedLevelId ?? _selectedLevelId;
 
   bool get _hasActiveOverlayContent =>
       (projectionMode.supportsPlanFootprintEditing &&
           activeElementId != null) ||
-      (draftSurface != null && draftSurface!.points.length >= 2) ||
+      (draftSurface != null &&
+          draftSurface!.points.isNotEmpty &&
+          controller?.backend != RenderSceneViewportBackend.native) ||
       pickedWallIds.isNotEmpty ||
       (draftOpening != null && draftOpening!.hostWallId != null) ||
       (draftWallArc != null && projectionMode.supportsPlanFootprintEditing) ||
@@ -92,7 +127,8 @@ class NativeDraftOverlayPainter extends CustomPainter {
     );
 
     final surface = draftSurface;
-    if (surface != null) {
+    if (surface != null &&
+        controller?.backend != RenderSceneViewportBackend.native) {
       paintDraftSurface(
         canvas,
         projection,
@@ -132,21 +168,42 @@ class NativeDraftOverlayPainter extends CustomPainter {
       final end = host == null ? null : RenderSceneEditor.wallEndPoint(host);
       final thickness =
           host == null ? null : RenderSceneEditor.wallThickness(host);
-      if (start != null && end != null && thickness != null) {
-        final axis = end - start;
-        final length = axis.distanceTo(RenderScenePoint.zero());
-        if (length > 1e-8) {
-          final axisUnit = axis.scale(1.0 / length);
-          final normal = RenderScenePoint(
-            x: -axisUnit.y,
-            y: axisUnit.x,
-            z: 0,
-          );
-          final center = start + axisUnit.scale(opening.offsetMeters);
-          final halfWidth = opening.widthMeters * 0.5;
-          final first = center - axisUnit.scale(halfWidth);
-          final second = center + axisUnit.scale(halfWidth);
-          final halfThickness = thickness * 0.5;
+      if (host != null && start != null && end != null && thickness != null) {
+        final curved = host.metadata['curve_kind'] == 'arc' ||
+            RenderSceneEditor.wallCenterlinePoints(host).length > 2;
+        final RenderScenePoint center;
+        final RenderScenePoint axisUnit;
+        if (curved) {
+          final curvePt =
+              RenderSceneEditor.wallPointAtOffset(host, opening.offsetMeters);
+          final curveTan =
+              RenderSceneEditor.wallTangentAtOffset(host, opening.offsetMeters);
+          center = curvePt ?? (start + (end - start).scale(0.5));
+          final axisLength = (end - start).distanceTo(RenderScenePoint.zero());
+          axisUnit = curveTan ??
+              (axisLength > 1e-8
+                  ? (end - start).scale(1.0 / axisLength)
+                  : const RenderScenePoint(x: 1, y: 0, z: 0));
+        } else {
+          final axis = end - start;
+          final length = axis.distanceTo(RenderScenePoint.zero());
+          if (length > 1e-8) {
+            axisUnit = axis.scale(1.0 / length);
+            center = start + axisUnit.scale(opening.offsetMeters);
+          } else {
+            axisUnit = const RenderScenePoint(x: 1, y: 0, z: 0);
+            center = start;
+          }
+        }
+        final normal = RenderScenePoint(
+          x: -axisUnit.y,
+          y: axisUnit.x,
+          z: 0,
+        );
+        final halfWidth = opening.widthMeters * 0.5;
+        final first = center - axisUnit.scale(halfWidth);
+        final second = center + axisUnit.scale(halfWidth);
+        final halfThickness = thickness * 0.5;
           final corners = <RenderScenePoint>[
             first + normal.scale(halfThickness),
             second + normal.scale(halfThickness),
@@ -212,7 +269,6 @@ class NativeDraftOverlayPainter extends CustomPainter {
           canvas.drawCircle(pc, 3.0, Paint()..color = paint.color);
         }
       }
-    }
 
     final start = draftWallStart;
     final end = draftWallEnd;
@@ -224,6 +280,27 @@ class NativeDraftOverlayPainter extends CustomPainter {
     );
     if (start == null || end == null || start.distanceTo(end) <= 1e-6) {
       return;
+    }
+    final joinedWalls = draftJoinedWalls;
+    if (joinedWalls != null && joinedWalls.isNotEmpty) {
+      for (final joined in joinedWalls) {
+        if (joined.start.distanceTo(joined.end) <= 1e-6) continue;
+        _drawWallBand(
+          canvas,
+          projection,
+          joined.start,
+          joined.end,
+          wallThicknessMeters,
+          fillColor: const Color(0xFF0EA5E9).withValues(alpha: 0.22),
+          strokeColor: const Color(0xFF0284C7).withValues(alpha: 0.70),
+          strokeWidth: 2.0,
+        );
+        final ja = projection.project(joined.start).screen;
+        final jb = projection.project(joined.end).screen;
+        final jPaint = Paint()..color = const Color(0xFF0369A1);
+        canvas.drawCircle(ja, 4.0, jPaint);
+        canvas.drawCircle(jb, 4.0, jPaint);
+      }
     }
     _drawWallBand(
       canvas,

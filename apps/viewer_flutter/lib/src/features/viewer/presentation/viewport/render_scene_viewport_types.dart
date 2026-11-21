@@ -80,6 +80,7 @@ enum RenderSceneInteractionMode {
   addCeiling,
   addRoof,
   addStair,
+  addSection,
 }
 
 extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
@@ -98,6 +99,7 @@ extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
         RenderSceneInteractionMode.addCeiling => 'Ceiling',
         RenderSceneInteractionMode.addRoof => 'Roof',
         RenderSceneInteractionMode.addStair => 'Stair',
+        RenderSceneInteractionMode.addSection => 'Section',
       };
 
   bool get requiresPlanProjection => switch (this) {
@@ -112,6 +114,7 @@ extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
         RenderSceneInteractionMode.addCeiling => true,
         RenderSceneInteractionMode.addRoof => true,
         RenderSceneInteractionMode.addStair => true,
+        RenderSceneInteractionMode.addSection => true,
         RenderSceneInteractionMode.select => false,
         RenderSceneInteractionMode.addLevel => false,
         RenderSceneInteractionMode.moveLevel => false,
@@ -352,6 +355,24 @@ class RenderSceneCameraState {
   final double zoomScale;
   final double fovDegrees;
 
+  RenderSceneCameraState copyWith({
+    RenderScenePoint? center,
+    double? distance,
+    double? yawRadians,
+    double? pitchRadians,
+    double? zoomScale,
+    double? fovDegrees,
+  }) {
+    return RenderSceneCameraState(
+      center: center ?? this.center,
+      distance: distance ?? this.distance,
+      yawRadians: yawRadians ?? this.yawRadians,
+      pitchRadians: pitchRadians ?? this.pitchRadians,
+      zoomScale: zoomScale ?? this.zoomScale,
+      fovDegrees: fovDegrees ?? this.fovDegrees,
+    );
+  }
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
@@ -429,10 +450,13 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
   RenderSceneCameraState get camera;
   RenderScenePoint? get draftWallStart;
   RenderScenePoint? get draftWallEnd;
+  List<({RenderScenePoint start, RenderScenePoint end})>? get draftJoinedWalls;
   RenderSceneWallArcDraft? get draftWallArc;
   RenderSceneOpeningDraft? get draftOpening;
   RenderSceneSurfaceDraft? get draftSurface;
   RenderSceneObjectMoveDraft? get draftObjectMove;
+  RenderSceneSection? get draftSection;
+  Size get viewportSize;
 
   Future<void> loadRenderScene(
     RenderScene scene, {
@@ -454,11 +478,16 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
   Future<void> setViewportTheme(RenderSceneViewportTheme theme);
   Future<void> setBackend(RenderSceneViewportBackend backend);
   Future<void> setInteractionMode(RenderSceneInteractionMode mode);
-  void setWallDraft(RenderScenePoint? start, RenderScenePoint? end);
+  void setWallDraft(
+    RenderScenePoint? start,
+    RenderScenePoint? end, {
+    List<({RenderScenePoint start, RenderScenePoint end})>? joinedWalls,
+  });
   void setWallArcDraft(RenderSceneWallArcDraft? draft);
   void setOpeningDraft(RenderSceneOpeningDraft? draft);
   void setSurfaceDraft(RenderSceneSurfaceDraft? draft);
   void setObjectMoveDraft(RenderSceneObjectMoveDraft? draft);
+  void setSectionDraft(RenderSceneSection? draft);
   void clearDraft();
   void setViewportSize(Size size);
   @override

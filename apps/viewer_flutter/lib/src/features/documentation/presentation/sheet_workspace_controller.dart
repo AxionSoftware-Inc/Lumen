@@ -13,9 +13,23 @@ class SheetWorkspaceController extends ChangeNotifier {
   String? _activeSheetId;
   int _nextSheetNumber = 101;
   int _nextPlacementId = 1;
+  bool _showGrid = false;
+  bool _snapToGrid = false;
 
   List<ProjectSheet> get sheets => List<ProjectSheet>.unmodifiable(_sheets);
   String? get activeSheetId => _activeSheetId;
+  bool get showGrid => _showGrid;
+  bool get snapToGrid => _snapToGrid;
+
+  void toggleGrid() {
+    _showGrid = !_showGrid;
+    notifyListeners();
+  }
+
+  void toggleSnap() {
+    _snapToGrid = !_snapToGrid;
+    notifyListeners();
+  }
 
   ProjectSheet? get activeSheet {
     final id = _activeSheetId;
@@ -26,18 +40,77 @@ class SheetWorkspaceController extends ChangeNotifier {
     return null;
   }
 
-  ProjectSheet createSheet({String title = 'Unnamed Sheet'}) {
+  ProjectSheet createSheet({
+    String title = 'Unnamed Sheet',
+    SheetPaperSize paperSize = SheetPaperSize.a3,
+    SheetOrientation orientation = SheetOrientation.landscape,
+    String projectName = 'BIM Architecture Project',
+    String designer = 'Architect',
+    String checker = 'Lead Engineer',
+  }) {
     final number = 'A${_nextSheetNumber.toString().padLeft(3, '0')}';
     _nextSheetNumber += 1;
     final sheet = ProjectSheet(
       id: 'sheet-$number',
       number: number,
       title: title,
+      paperSize: paperSize,
+      orientation: orientation,
+      projectName: projectName,
+      designer: designer,
+      checker: checker,
     );
     _sheets.add(sheet);
     _activeSheetId = sheet.id;
     notifyListeners();
     return sheet;
+  }
+
+  bool deleteSheet(String sheetId) {
+    final index = _sheets.indexWhere((s) => s.id == sheetId);
+    if (index < 0) return false;
+    _sheets.removeAt(index);
+    if (_activeSheetId == sheetId) {
+      _activeSheetId = _sheets.isNotEmpty ? _sheets.last.id : null;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  ProjectSheet? duplicateSheet(String sheetId) {
+    final index = _sheets.indexWhere((s) => s.id == sheetId);
+    if (index < 0) return null;
+    final source = _sheets[index];
+    final number = 'A${_nextSheetNumber.toString().padLeft(3, '0')}';
+    _nextSheetNumber += 1;
+    final duplicate = source.copyWith(
+      id: 'sheet-$number',
+      number: number,
+      title: '${source.title} (Nusxa)',
+      placements: <SheetViewportPlacement>[
+        for (final p in source.placements)
+          p.copyWith(id: 'viewport-${_nextPlacementId++}'),
+      ],
+    );
+    _sheets.add(duplicate);
+    _activeSheetId = duplicate.id;
+    notifyListeners();
+    return duplicate;
+  }
+
+  void updatePaperFormat(
+    String sheetId, {
+    SheetPaperSize? paperSize,
+    SheetOrientation? orientation,
+  }) {
+    final index = _sheets.indexWhere((s) => s.id == sheetId);
+    if (index < 0) return;
+    final current = _sheets[index];
+    _sheets[index] = current.copyWith(
+      paperSize: paperSize ?? current.paperSize,
+      orientation: orientation ?? current.orientation,
+    );
+    notifyListeners();
   }
 
   void openSheet(String sheetId) {
@@ -72,13 +145,29 @@ class SheetWorkspaceController extends ChangeNotifier {
       SheetViewKind.elevation || SheetViewKind.section => (0.43, 0.30),
       SheetViewKind.schedule => (0.45, 0.35),
     };
+    final defaultScale = switch (view.kind) {
+      SheetViewKind.floorPlan ||
+      SheetViewKind.elevation ||
+      SheetViewKind.section =>
+        '1:${view.scaleDenominator}',
+      SheetViewKind.threeD => 'NTS',
+      SheetViewKind.schedule => 'Jadval',
+    };
+    var left = (centerX - defaultWidth * 0.5).clamp(0.015, 0.985 - defaultWidth);
+    var top = (centerY - defaultHeight * 0.5).clamp(0.015, 0.88 - defaultHeight);
+    if (_snapToGrid) {
+      left = ((left / 0.02).round() * 0.02).clamp(0.01, 0.985 - defaultWidth);
+      top = ((top / 0.02).round() * 0.02).clamp(0.01, 0.88 - defaultHeight);
+    }
     final placement = SheetViewportPlacement(
       id: 'viewport-${_nextPlacementId++}',
       view: view,
-      left: (centerX - defaultWidth * 0.5).clamp(0.015, 0.985 - defaultWidth),
-      top: (centerY - defaultHeight * 0.5).clamp(0.015, 0.88 - defaultHeight),
+      left: left,
+      top: top,
       width: defaultWidth,
       height: defaultHeight,
+      scale: defaultScale,
+      viewNumber: sheet.placements.length + 1,
     );
     _replaceSheet(
       sheet.copyWith(
@@ -97,12 +186,18 @@ class SheetWorkspaceController extends ChangeNotifier {
     final next = <SheetViewportPlacement>[
       for (final placement in sheet.placements)
         if (placement.id == placementId)
-          placement.copyWith(
-            left:
-                (placement.left + deltaX).clamp(0.005, 0.995 - placement.width),
-            top:
-                (placement.top + deltaY).clamp(0.005, 0.895 - placement.height),
-          )
+          () {
+            var rawLeft = placement.left + deltaX;
+            var rawTop = placement.top + deltaY;
+            if (_snapToGrid) {
+              rawLeft = (rawLeft / 0.02).round() * 0.02;
+              rawTop = (rawTop / 0.02).round() * 0.02;
+            }
+            return placement.copyWith(
+              left: rawLeft.clamp(0.005, 0.995 - placement.width),
+              top: rawTop.clamp(0.005, 0.895 - placement.height),
+            );
+          }()
         else
           placement,
     ];
@@ -175,10 +270,33 @@ class SheetWorkspaceController extends ChangeNotifier {
     );
   }
 
+  void panPlacementModel(String placementId, double deltaX, double deltaY) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final next = <SheetViewportPlacement>[
+      for (final p in sheet.placements)
+        if (p.id == placementId)
+          p.copyWith(
+            panX: p.panX + deltaX,
+            panY: p.panY + deltaY,
+          )
+        else
+          p,
+    ];
+    _replaceSheet(sheet.copyWith(placements: next));
+  }
+
   void updateSheetMetadata(
     String sheetId, {
     String? title,
     String? number,
+    String? projectName,
+    String? designer,
+    String? checker,
+    String? date,
+    String? revision,
+    String? status,
+    String? generalNotes,
   }) {
     final index = _sheets.indexWhere((sheet) => sheet.id == sheetId);
     if (index < 0) return;
@@ -186,9 +304,97 @@ class SheetWorkspaceController extends ChangeNotifier {
     final updated = current.copyWith(
       title: title?.trim().isEmpty == true ? current.title : title?.trim(),
       number: number?.trim().isEmpty == true ? current.number : number?.trim(),
+      projectName: projectName?.trim().isEmpty == true
+          ? current.projectName
+          : projectName?.trim(),
+      designer: designer?.trim().isEmpty == true
+          ? current.designer
+          : designer?.trim(),
+      checker: checker?.trim().isEmpty == true
+          ? current.checker
+          : checker?.trim(),
+      date: date?.trim().isEmpty == true ? current.date : date?.trim(),
+      revision: revision?.trim().isEmpty == true
+          ? current.revision
+          : revision?.trim(),
+      status: status?.trim().isEmpty == true
+          ? current.status
+          : status?.trim(),
+      generalNotes: generalNotes ?? current.generalNotes,
     );
     _sheets[index] = updated;
     notifyListeners();
+  }
+
+  void updateGeneralNotes(String sheetId, String notes) {
+    final index = _sheets.indexWhere((sheet) => sheet.id == sheetId);
+    if (index < 0) return;
+    _sheets[index] = _sheets[index].copyWith(generalNotes: notes.trim());
+    notifyListeners();
+  }
+
+  void updatePlacementScale(String placementId, String scale) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final next = <SheetViewportPlacement>[
+      for (final p in sheet.placements)
+        if (p.id == placementId) p.copyWith(scale: scale) else p,
+    ];
+    _replaceSheet(sheet.copyWith(placements: next));
+  }
+
+  void togglePlacementTitle(String placementId, [bool? showTitle]) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final next = <SheetViewportPlacement>[
+      for (final p in sheet.placements)
+        if (p.id == placementId)
+          p.copyWith(showTitle: showTitle ?? !p.showTitle)
+        else
+          p,
+    ];
+    _replaceSheet(sheet.copyWith(placements: next));
+  }
+
+  void reorderPlacement(String placementId, {required bool bringToFront}) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final target =
+        sheet.placements.where((p) => p.id == placementId).firstOrNull;
+    if (target == null) return;
+    final remaining =
+        sheet.placements.where((p) => p.id != placementId).toList();
+    final next =
+        bringToFront ? [...remaining, target] : [target, ...remaining];
+    _replaceSheet(sheet.copyWith(placements: next));
+  }
+
+  void alignPlacement(String placementId, SheetAlignment alignment) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final next = <SheetViewportPlacement>[
+      for (final p in sheet.placements)
+        if (p.id == placementId)
+          switch (alignment) {
+            SheetAlignment.alignLeft => p.copyWith(left: 0.02),
+            SheetAlignment.centerHorizontal => p.copyWith(
+                left: ((1.0 - p.width) * 0.5).clamp(0.01, 0.99 - p.width),
+              ),
+            SheetAlignment.alignRight => p.copyWith(
+                left: (0.98 - p.width).clamp(0.01, 0.98),
+              ),
+            SheetAlignment.alignTop => p.copyWith(top: 0.02),
+            SheetAlignment.centerVertical => p.copyWith(
+                top: ((0.90 - p.height) * 0.5).clamp(0.01, 0.90 - p.height),
+              ),
+            SheetAlignment.alignBottom => p.copyWith(
+                top: (0.88 - p.height).clamp(0.01, 0.88),
+              ),
+          }
+        else
+          p,
+    ];
+    _replaceSheet(sheet.copyWith(placements: next));
   }
 
   (double, double) calculateOptimalPlacementSlot() {

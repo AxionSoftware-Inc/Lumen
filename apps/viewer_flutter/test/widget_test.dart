@@ -171,7 +171,7 @@ class _RecordingProjectGateway implements ViewerProjectGateway {
   Future<String> snapshotImportedProjectJson() async => '{"schema_version": 1}';
 
   @override
-  Future<File> saveProjectToDefaultLocation() async =>
+  Future<File> saveProjectToDefaultLocation({String? customProjectName}) async =>
       File('/tmp/example.tbe.json');
 
   @override
@@ -230,7 +230,10 @@ class _RecordingProjectGateway implements ViewerProjectGateway {
 
 final class _FixedProjectSavePathResolver implements ProjectSavePathResolver {
   @override
-  Future<String> savePath(ViewerProjectGateway repository) async =>
+  Future<String> savePath(
+    ViewerProjectGateway repository, {
+    String? customProjectName,
+  }) async =>
       '/tmp/example.tbe.json';
 }
 

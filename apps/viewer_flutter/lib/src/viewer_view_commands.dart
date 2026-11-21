@@ -306,8 +306,15 @@ extension _ViewerViewCommands on _ViewerHomePageState {
         if (scene != null && !_viewportController.hasRetainedNativeScene) {
           final retainNativeScene = _viewportController.hasRetainableNativeScene;
           if (mode == RenderSceneProjectionMode.topDown && retainNativeScene) {
-            // 2D ga o'tganda katta JSON sahnani qayta jo'natish to'xtatildi.
-            // Mavjud native geometriya/kesh va faol qavat orqali ishlaydi.
+            // 2D ga o'tganda native geometriya/kesh saqlanadi, lekin controller'dagi
+            // sahna 2D qavat filtriga mos yangilanadi.
+            await _viewportController.updateRenderScene(
+              _sceneForViewport(scene),
+              preserveNativeGeometry: true,
+              syncCompatibilitySceneWithNativeGeometry: true,
+              visibleKinds: _visibleKinds,
+              payloadProjectionMode: mode,
+            );
             await _viewportController.setProjectionMode(mode);
             if (_activeLevelId != null) {
               await _viewportController.setActiveLevelId(_activeLevelId);

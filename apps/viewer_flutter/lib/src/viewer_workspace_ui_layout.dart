@@ -79,6 +79,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
         child: Focus(
           autofocus: true,
           child: Scaffold(
+            resizeToAvoidBottomInset: false,
             appBar: _buildAppBar(context, fullScene, scene),
             body: Column(
               children: <Widget>[
@@ -129,6 +130,15 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                               width: 74,
                               child: _buildAuthoringToolPalette(scene),
                             ),
+                            if (!_showSidePanel)
+                              Positioned(
+                                right: _authoringToolDockSide ==
+                                        AuthoringToolDockSide.right
+                                    ? 78
+                                    : 0,
+                                top: 68,
+                                child: _buildShowSidePanelButton(context),
+                              ),
                           ],
                         ),
                       ),
@@ -142,6 +152,72 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                   ),
                 ),
                 if (_loadError != null) _buildErrorBanner(context, _loadError!),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShowSidePanelButton(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Semantics(
+      button: true,
+      label: 'Show Project Browser',
+      child: Material(
+        color: colors.surface,
+        elevation: 3,
+        shadowColor: Colors.black.withValues(alpha: 0.2),
+        borderRadius: const BorderRadius.horizontal(
+          left: Radius.circular(8),
+        ),
+        child: InkWell(
+          borderRadius: const BorderRadius.horizontal(
+            left: Radius.circular(8),
+          ),
+          onTap: () {
+            _updateViewportState(() {
+              _showSidePanel = true;
+              _sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(8),
+              ),
+              border: Border(
+                left: isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
+                top: isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
+                bottom: isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  Icons.chevron_left_rounded,
+                  size: 20,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.account_tree_outlined,
+                  size: 16,
+                  color: colors.onSurface,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  'Project Browser',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ],
             ),
           ),
@@ -195,7 +271,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onRedo: () => unawaited(_redoProject()),
       onRotate: () => unawaited(_rotateSelectedObject()),
       onDeleteSelection: () => unawaited(_deleteSelectedObject()),
-      onDocumentation: _openDocumentationWorkspace,
       onToggleRender: _toggleRenderMode,
       isRenderActive: _styleController.isEnabled,
       is3D: _projectionMode.is3D,
@@ -205,7 +280,6 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       onExportIfc: _exportIfc,
       onProjectUnits: _showProjectUnitsDialog,
       onOpenMaterials: _openMaterialManager,
-      onCreateSection: _showSectionDialog,
       onReload: _reloadCurrentScene,
       onClearSelection: _clearSelection,
       onToggleBrowser: _toggleProjectBrowserPanel,
@@ -300,7 +374,9 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
     if (scene == null) return;
 
     final currentCamera = await _viewportController.getLiveCamera();
-    RenderSceneCameraState renderCamera = currentCamera;
+    RenderSceneCameraState renderCamera = currentCamera.copyWith(
+      fovDegrees: 45.0,
+    );
 
     if (_viewportController.projectionMode.isPlanar) {
       final planCenter = _viewportController.planCamera.center;
@@ -314,6 +390,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
         yawRadians: currentCamera.yawRadians,
         pitchRadians: currentCamera.pitchRadians,
         zoomScale: currentCamera.zoomScale,
+        fovDegrees: 45.0,
       );
     }
 
@@ -342,6 +419,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
 
     if (!mounted) return;
 
+    final viewportSize = _viewportController.viewportSize;
     await ArchitecturalRenderDialog.show(
       context: context,
       scene: scene,
@@ -350,6 +428,10 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
       projectName: _currentProjectName,
       cameraLabel: cameraLabel,
       orbitProjectionStyle: _orbitProjectionStyle,
+      viewportSize: viewportSize.width > 50 && viewportSize.height > 50
+          ? viewportSize
+          : null,
+      displayStyle: _displayStyle,
     );
   }
 
@@ -419,7 +501,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           resolvedScenes: _sheetViewScenes,
           onPlaceView: _placeSheetView,
           onClose: _closeActiveSheet,
-          onOpenPdf: _openDocumentationWorkspace,
+          onOpenPdf: _exportActiveSheetPdf,
+          onOpenView: _openViewFromReference,
         ),
       );
     }
@@ -442,6 +525,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               onSceneDragUpdate: _handleSceneDragUpdate,
               onSceneDragEnd: _handleSceneDragEnd,
               onSceneMultiTouchStart: _handleSceneMultiTouchStart,
+              onSceneMultiTouchEnd: _handleSceneMultiTouchEnd,
               onSceneSecondaryTap: _handleSceneSecondaryTap,
               onSceneHover: _handleSceneHover,
               authoringPickKinds: _authoringPickKinds,
@@ -479,6 +563,8 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               onProjectionChanged: _setProjectionMode,
               onDisplayStyleChanged: _setDisplayStyle,
               onCamera: _showCameraControls,
+              scaleDenominator: _viewWorkspace.activeTab?.scaleDenominator ?? 100,
+              onScaleChanged: _updateActiveViewScale,
             ),
           ),
         ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+export 'arvela_tokens.dart';
+
 /// Single source of truth for the product name and display typography.
 ///
 /// PRESENTATION: branding belongs to the design system, not project/domain

@@ -349,6 +349,16 @@ extension _ViewerWorkspaceToolbar on _ViewerHomePageState {
                 ),
                 const SizedBox(width: 6),
                 _toolbarChoiceButton(
+                  label: 'Section',
+                  selected:
+                      _interactionMode == RenderSceneInteractionMode.addSection,
+                  onPressed: scene == null
+                      ? null
+                      : () => _setInteractionMode(
+                          RenderSceneInteractionMode.addSection),
+                ),
+                const SizedBox(width: 6),
+                _toolbarChoiceButton(
                   label: 'Camera',
                   selected: (_activeViewTabId != null &&
                       (_openedViewTabById(_activeViewTabId!)?.isCameraView ??

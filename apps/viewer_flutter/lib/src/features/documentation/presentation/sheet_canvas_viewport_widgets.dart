@@ -50,7 +50,7 @@ class _EmptySheetHint extends StatelessWidget {
   }
 }
 
-class _PlacedSheetViewport extends StatelessWidget {
+class _PlacedSheetViewport extends StatefulWidget {
   const _PlacedSheetViewport({
     required this.placement,
     required this.scene,
@@ -58,6 +58,12 @@ class _PlacedSheetViewport extends StatelessWidget {
     required this.onResize,
     required this.onRemove,
     required this.onPreset,
+    this.onScaleChanged,
+    this.onAlign,
+    this.onBringToFront,
+    this.onOpenView,
+    this.onPanModel,
+    this.paperPixelsPerMm,
   });
 
   final SheetViewportPlacement placement;
@@ -66,17 +72,62 @@ class _PlacedSheetViewport extends StatelessWidget {
   final ValueChanged<Offset> onResize;
   final VoidCallback onRemove;
   final ValueChanged<SheetViewportLayoutPreset> onPreset;
+  final ValueChanged<String>? onScaleChanged;
+  final ValueChanged<SheetAlignment>? onAlign;
+  final VoidCallback? onBringToFront;
+  final VoidCallback? onOpenView;
+  final void Function(double deltaX, double deltaY)? onPanModel;
+  final double? paperPixelsPerMm;
+
+  static const List<String> _scaleOptions = <String>[
+    '1:20',
+    '1:50',
+    '1:100',
+    '1:200',
+    '1:500',
+    'Fit',
+    'NTS',
+  ];
+
+  @override
+  State<_PlacedSheetViewport> createState() => _PlacedSheetViewportState();
+}
+
+class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
+  bool _panModelMode = false;
+
+  void _handlePan(DragUpdateDetails details) {
+    if (_panModelMode && widget.onPanModel != null) {
+      final scale = widget.placement.scale;
+      double zoom = 50.0;
+      if (scale.startsWith('1:') &&
+          widget.paperPixelsPerMm != null &&
+          widget.paperPixelsPerMm! > 0) {
+        final denom = int.tryParse(scale.substring(2).trim());
+        if (denom != null && denom > 0) {
+          zoom = (1000.0 / denom) * widget.paperPixelsPerMm!;
+        }
+      }
+      final deltaMetersX = -details.delta.dx / zoom;
+      final deltaMetersY = details.delta.dy / zoom;
+      widget.onPanModel!(deltaMetersX, deltaMetersY);
+    } else {
+      widget.onMove(details.delta);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    const bottomBarHeight = 32.0;
+    final placement = widget.placement;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: const Color(0xFF94A3B8), width: 1.2),
+        border: Border.all(color: const Color(0xFF64748B), width: 1.2),
         boxShadow: const <BoxShadow>[
           BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 4,
+            color: Color(0x18000000),
+            blurRadius: 5,
             offset: Offset(0, 2),
           ),
         ],
@@ -87,120 +138,378 @@ class _PlacedSheetViewport extends StatelessWidget {
         children: <Widget>[
           // Preview area
           Positioned.fill(
-            bottom: 26,
+            bottom: bottomBarHeight,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanUpdate: (details) => onMove(details.delta),
+              onPanUpdate: _handlePan,
               child: ClipRect(
                 child: placement.view.kind == SheetViewKind.schedule
                     ? _SheetSchedulePreview(
-                        scene: scene,
+                        scene: widget.scene,
                         scheduleKind: placement.view.scheduleKind ??
                             ProjectScheduleKind.doors,
                       )
                     : _SheetViewPreview(
-                        scene: scene,
+                        scene: widget.scene,
                         reference: placement.view,
+                        scale: placement.scale,
+                        paperPixelsPerMm: widget.paperPixelsPerMm,
+                        panX: placement.panX,
+                        panY: placement.panY,
                       ),
               ),
             ),
           ),
-          // Title / drag bar at bottom
+          // Pan mode active indicator banner
+          if (_panModelMode)
+            Positioned(
+              top: 4,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F766E).withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'Pan Mode: Modelni siljiting',
+                    style: TextStyle(
+                      fontSize: 8.5,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Architectural View Title Block at bottom
           Positioned(
             left: 0,
             right: 36,
             bottom: 0,
-            height: 26,
+            height: bottomBarHeight,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanUpdate: (details) => onMove(details.delta),
-              child: DecoratedBox(
+              onPanUpdate: (details) => widget.onMove(details.delta),
+              child: Container(
                 decoration: const BoxDecoration(
                   color: Color(0xFFF8FAFC),
-                  border: Border(top: BorderSide(color: Color(0xFF94A3B8), width: 1)),
+                  border: Border(
+                    top: BorderSide(color: Color(0xFF64748B), width: 1),
+                  ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Row(
-                    children: <Widget>[
-                      const Icon(Icons.drag_indicator, size: 14, color: Color(0xFF64748B)),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          placement.view.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  children: <Widget>[
+                    // View number badge circle
+                    Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFF0F172A), width: 1.2),
+                        color: Colors.white,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${placement.viewNumber}',
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            placement.view.label.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          Container(
+                            margin: const EdgeInsets.only(top: 1),
+                            height: 1,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Scale selector chip
+                    PopupMenuButton<String>(
+                      tooltip: 'Masshtabni o\'zgartirish',
+                      padding: EdgeInsets.zero,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              placement.scale,
+                              style: const TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0284C7),
+                              ),
+                            ),
+                            const Icon(Icons.arrow_drop_down, size: 12, color: Color(0xFF0284C7)),
+                          ],
+                        ),
+                      ),
+                      onSelected: (scale) => widget.onScaleChanged?.call(scale),
+                      itemBuilder: (context) => _PlacedSheetViewport._scaleOptions.map((scale) {
+                        final isCurrent = placement.scale == scale;
+                        return PopupMenuItem<String>(
+                          value: scale,
+                          height: 32,
+                          child: Text(
+                            scale,
+                            style: TextStyle(
+                              fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                              color: isCurrent ? const Color(0xFF0284C7) : null,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Top action buttons bar
+          Positioned(
+            left: 2,
+            top: 2,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                // Open View button
+                if (widget.onOpenView != null) ...[
+                  Tooltip(
+                    message: 'Viewni ochish va tahrirlash (Open View)',
+                    child: InkResponse(
+                      radius: 14,
+                      onTap: widget.onOpenView,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0284C7),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF0369A1)),
+                          boxShadow: const <BoxShadow>[
+                            BoxShadow(color: Color(0x22000000), blurRadius: 3, offset: Offset(0, 1)),
+                          ],
+                        ),
+                        child: const Icon(Icons.open_in_new, size: 12, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                ],
+                // Pan model toggle
+                if (placement.view.kind != SheetViewKind.schedule && widget.onPanModel != null) ...[
+                  Tooltip(
+                    message: _panModelMode
+                        ? 'Model siljitish faol (Pan Mode yoqilgan)'
+                        : 'Modelni crop-box ichida siljitish (Pan Model)',
+                    child: InkResponse(
+                      radius: 14,
+                      onTap: () => setState(() => _panModelMode = !_panModelMode),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: _panModelMode ? const Color(0xFF0F766E) : Colors.white.withValues(alpha: 0.92),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: _panModelMode ? const Color(0xFF0D9488) : const Color(0xFFCBD5E1)),
+                          boxShadow: const <BoxShadow>[
+                            BoxShadow(color: Color(0x18000000), blurRadius: 3, offset: Offset(0, 1)),
+                          ],
+                        ),
+                        child: Icon(
+                          _panModelMode ? Icons.pan_tool : Icons.pan_tool_outlined,
+                          size: 12,
+                          color: _panModelMode ? Colors.white : const Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                ],
+                // Preset layout button
+                PopupMenuButton<SheetViewportLayoutPreset>(
+                  tooltip: 'Format va joylashuv (Preset)',
+                  padding: EdgeInsets.zero,
+                  icon: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    child: const Icon(Icons.dashboard_customize_outlined, size: 13, color: Color(0xFF475569)),
+                  ),
+                  onSelected: widget.onPreset,
+                  itemBuilder: (context) => const <PopupMenuEntry<SheetViewportLayoutPreset>>[
+                    PopupMenuItem(
+                      value: SheetViewportLayoutPreset.center,
+                      child: Row(
+                        children: <Widget>[
+                          Icon(Icons.crop_square_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('Markaz (Standard)'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: SheetViewportLayoutPreset.leftHalf,
+                      child: Row(
+                        children: <Widget>[
+                          Icon(Icons.splitscreen_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('Chap yarim'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: SheetViewportLayoutPreset.rightHalf,
+                      child: Row(
+                        children: <Widget>[
+                          Icon(Icons.splitscreen_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('O\'ng yarim'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: SheetViewportLayoutPreset.fullSheet,
+                      child: Row(
+                        children: <Widget>[
+                          Icon(Icons.fullscreen_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('Butun varaq'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 2),
+                // Alignment tools popup
+                if (widget.onAlign != null)
+                  PopupMenuButton<SheetAlignment>(
+                    tooltip: 'Tekislash (Align)',
+                    padding: EdgeInsets.zero,
+                    icon: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: const Icon(Icons.align_horizontal_left_outlined, size: 13, color: Color(0xFF475569)),
+                    ),
+                    onSelected: widget.onAlign,
+                    itemBuilder: (context) => const <PopupMenuEntry<SheetAlignment>>[
+                      PopupMenuItem(
+                        value: SheetAlignment.alignLeft,
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.align_horizontal_left, size: 18),
+                            SizedBox(width: 8),
+                            Text('Chap tomonga'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: SheetAlignment.centerHorizontal,
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.align_horizontal_center, size: 18),
+                            SizedBox(width: 8),
+                            Text('Gorizontal markazga'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: SheetAlignment.alignRight,
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.align_horizontal_right, size: 18),
+                            SizedBox(width: 8),
+                            Text('O\'ng tomonga'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: SheetAlignment.alignTop,
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.align_vertical_top, size: 18),
+                            SizedBox(width: 8),
+                            Text('Tepaga'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: SheetAlignment.centerVertical,
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.align_vertical_center, size: 18),
+                            SizedBox(width: 8),
+                            Text('Vertikal markazga'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: SheetAlignment.alignBottom,
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.align_vertical_bottom, size: 18),
+                            SizedBox(width: 8),
+                            Text('Pastga'),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ),
-          ),
-          // Preset layout button at top-left
-          Positioned(
-            left: 2,
-            top: 2,
-            child: PopupMenuButton<SheetViewportLayoutPreset>(
-              tooltip: 'Format va joylashuv (Preset)',
-              padding: EdgeInsets.zero,
-              icon: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.9),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: const Icon(Icons.dashboard_customize_outlined, size: 14, color: Color(0xFF475569)),
-              ),
-              onSelected: onPreset,
-              itemBuilder: (context) => const <PopupMenuEntry<SheetViewportLayoutPreset>>[
-                PopupMenuItem(
-                  value: SheetViewportLayoutPreset.center,
-                  child: Row(
-                    children: <Widget>[
-                      Icon(Icons.crop_square_outlined, size: 18),
-                      SizedBox(width: 8),
-                      Text('Markaz (Standard)'),
-                    ],
+                const SizedBox(width: 2),
+                // Bring to front
+                if (widget.onBringToFront != null)
+                  InkResponse(
+                    radius: 14,
+                    onTap: widget.onBringToFront,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: const Icon(Icons.flip_to_front_outlined, size: 13, color: Color(0xFF475569)),
+                    ),
                   ),
-                ),
-                PopupMenuItem(
-                  value: SheetViewportLayoutPreset.leftHalf,
-                  child: Row(
-                    children: <Widget>[
-                      Icon(Icons.splitscreen_outlined, size: 18),
-                      SizedBox(width: 8),
-                      Text('Chap yarim'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: SheetViewportLayoutPreset.rightHalf,
-                  child: Row(
-                    children: <Widget>[
-                      Icon(Icons.splitscreen_outlined, size: 18),
-                      SizedBox(width: 8),
-                      Text('O\'ng yarim'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: SheetViewportLayoutPreset.fullSheet,
-                  child: Row(
-                    children: <Widget>[
-                      Icon(Icons.fullscreen_outlined, size: 18),
-                      SizedBox(width: 8),
-                      Text('Butun varaq'),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
-          // Close / Remove button at top-right (enlarged touch target >= 40dp)
+          // Close / Remove button at top-right
           Positioned(
             right: -6,
             top: -6,
@@ -209,7 +518,7 @@ class _PlacedSheetViewport extends StatelessWidget {
             child: Center(
               child: InkResponse(
                 radius: 18,
-                onTap: onRemove,
+                onTap: widget.onRemove,
                 child: Container(
                   width: 28,
                   height: 28,
@@ -226,7 +535,7 @@ class _PlacedSheetViewport extends StatelessWidget {
               ),
             ),
           ),
-          // Resize corner handle at bottom-right (generous 36x36 dp touch target)
+          // Resize corner handle at bottom-right
           Positioned(
             right: 0,
             bottom: 0,
@@ -234,7 +543,7 @@ class _PlacedSheetViewport extends StatelessWidget {
             height: 36,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanUpdate: (details) => onResize(details.delta),
+              onPanUpdate: (details) => widget.onResize(details.delta),
               child: Container(
                 decoration: const BoxDecoration(
                   color: Color(0xFFF1F5F9),
@@ -259,10 +568,18 @@ class _SheetViewPreview extends StatelessWidget {
   const _SheetViewPreview({
     required this.scene,
     required this.reference,
+    this.scale = 'Fit',
+    this.paperPixelsPerMm,
+    this.panX = 0.0,
+    this.panY = 0.0,
   });
 
   final RenderScene scene;
   final SheetViewReference reference;
+  final String scale;
+  final double? paperPixelsPerMm;
+  final double panX;
+  final double panY;
 
   @override
   Widget build(BuildContext context) {
@@ -273,13 +590,21 @@ class _SheetViewPreview extends StatelessWidget {
           scene.bounds,
           reference.projectionMode,
           size,
+          scale: scale,
+          paperPixelsPerMm: paperPixelsPerMm,
+          panX: panX,
+          panY: panY,
         );
         final maxExtent = math.max(
           math.max(scene.bounds.width, scene.bounds.depth),
           scene.bounds.height,
         );
         final camera = RenderSceneCameraState(
-          center: scene.bounds.center,
+          center: RenderScenePoint(
+            x: scene.bounds.center.x + panX,
+            y: scene.bounds.center.y + panY,
+            z: scene.bounds.center.z,
+          ),
           distance: math.max(maxExtent * 2.6, 10),
           yawRadians: math.pi / 4,
           pitchRadians: math.pi / 5.2,

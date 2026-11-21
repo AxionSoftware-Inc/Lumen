@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../../core/presentation/design_system/arvela_brand.dart';
+import '../application/start_screen/saved_projects_repository.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
 import '../application/templates/start_screen_template_preferences.dart';
@@ -25,7 +26,11 @@ class StartScreen extends StatefulWidget {
     required this.onSettings,
     required this.templatePreferencesRepository,
     required this.projectPreviewRepository,
+    this.savedProjectsRepository,
+    this.onOpenSavedProject,
+    this.onDeleteSavedProject,
     this.onRenderDefaultPreview,
+    this.onRenderSavedProjectPreview,
     this.recoveryEntry,
     this.onRecover,
     this.onDismissRecovery,
@@ -40,8 +45,13 @@ class StartScreen extends StatefulWidget {
   final VoidCallback onSettings;
   final StartScreenTemplatePreferencesRepository templatePreferencesRepository;
   final StartScreenProjectPreviewRepository projectPreviewRepository;
+  final SavedProjectsRepository? savedProjectsRepository;
+  final ValueChanged<SavedProjectSummary>? onOpenSavedProject;
+  final Future<void> Function(SavedProjectSummary entry)? onDeleteSavedProject;
   final Future<StartScreenProjectPreview?> Function(ProjectTemplate template)?
       onRenderDefaultPreview;
+  final Future<StartScreenProjectPreview?> Function(SavedProjectSummary entry)?
+      onRenderSavedProjectPreview;
   final ProjectRecoverySummary? recoveryEntry;
   final VoidCallback? onRecover;
   final VoidCallback? onDismissRecovery;
@@ -57,14 +67,28 @@ class _StartScreenState extends State<StartScreen> {
       const StartScreenTemplatePreferences();
   Map<String, StartScreenProjectPreview> _projectPreviews =
       <String, StartScreenProjectPreview>{};
+  List<SavedProjectSummary> _savedProjects = <SavedProjectSummary>[];
   bool _warmingDefaultPreviews = false;
+  bool _warmingSavedProjectPreviews = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(_loadTemplatePreferences());
     unawaited(_loadProjectPreviews());
+    unawaited(_loadSavedProjects());
   }
+
+  Future<void> _loadSavedProjects() async {
+    final repo = widget.savedProjectsRepository;
+    if (repo == null) return;
+    try {
+      final list = await repo.list();
+      if (mounted) setState(() => _savedProjects = list);
+      unawaited(_warmMissingSavedProjectPreviews());
+    } catch (_) {}
+  }
+
 
   @override
   void didUpdateWidget(covariant StartScreen oldWidget) {
@@ -72,6 +96,10 @@ class _StartScreenState extends State<StartScreen> {
     if (oldWidget.onRenderDefaultPreview == null &&
         widget.onRenderDefaultPreview != null) {
       unawaited(_warmMissingTemplatePreviews());
+    }
+    if (oldWidget.onRenderSavedProjectPreview == null &&
+        widget.onRenderSavedProjectPreview != null) {
+      unawaited(_warmMissingSavedProjectPreviews());
     }
   }
 
@@ -85,6 +113,7 @@ class _StartScreenState extends State<StartScreen> {
     if (!mounted) return;
     setState(() => _projectPreviews = previews);
     unawaited(_warmMissingTemplatePreviews());
+    unawaited(_warmMissingSavedProjectPreviews());
   }
 
   Future<void> _warmMissingTemplatePreviews() async {
@@ -98,10 +127,7 @@ class _StartScreenState extends State<StartScreen> {
         if (!mounted) return;
         final key = definition.template.name;
         final existing = _projectPreviews[key];
-        if (existing != null &&
-            existing.imageBytes.isNotEmpty &&
-            (existing.viewKind != null ||
-                existing.viewLabel == '3D Camera View')) {
+        if (existing != null && existing.imageBytes.isNotEmpty) {
           continue;
         }
         try {
@@ -122,6 +148,48 @@ class _StartScreenState extends State<StartScreen> {
       }
     } finally {
       _warmingDefaultPreviews = false;
+    }
+  }
+
+  Future<void> _warmMissingSavedProjectPreviews() async {
+    final renderSaved = widget.onRenderSavedProjectPreview;
+    if (renderSaved == null ||
+        _warmingSavedProjectPreviews ||
+        _savedProjects.isEmpty) {
+      return;
+    }
+    _warmingSavedProjectPreviews = true;
+    try {
+      for (final entry in _savedProjects) {
+        if (!mounted) return;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        if (!mounted) return;
+        final key = 'project-path:${entry.path}';
+        final existing = _projectPreviews[key] ??
+            _projectPreviews['project-name:${entry.name}'] ??
+            _projectPreviews[entry.name];
+        if (existing != null && existing.imageBytes.isNotEmpty) {
+          continue;
+        }
+        try {
+          final preview = await renderSaved(entry);
+          if (!mounted || preview == null || preview.imageBytes.isEmpty) {
+            continue;
+          }
+          setState(() {
+            _projectPreviews = <String, StartScreenProjectPreview>{
+              ..._projectPreviews,
+              key: preview,
+              'project-name:${entry.name}': preview,
+            };
+          });
+          await widget.projectPreviewRepository.save(key, preview);
+        } catch (_) {
+          // Best-effort 3D camera preview generation for unopened saved projects.
+        }
+      }
+    } finally {
+      _warmingSavedProjectPreviews = false;
     }
   }
 
@@ -149,6 +217,11 @@ class _StartScreenState extends State<StartScreen> {
         ? await showModalBottomSheet<_TemplateCardAction>(
             context: context,
             showDragHandle: true,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(ArvelaRadius.xl),
+              ),
+            ),
             builder: (context) => SafeArea(
               child: _TemplateActionList(
                 definition: definition,
@@ -160,6 +233,7 @@ class _StartScreenState extends State<StartScreen> {
         : await showDialog<_TemplateCardAction>(
             context: context,
             builder: (context) => AlertDialog(
+              shape: ArvelaRadius.shapeXl,
               contentPadding: const EdgeInsets.symmetric(vertical: 8),
               content: SizedBox(
                 width: 320,
@@ -196,6 +270,7 @@ class _StartScreenState extends State<StartScreen> {
     final title = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        shape: ArvelaRadius.shapeXl,
         title: const Text('Rename project card'),
         content: TextField(
           controller: controller,
@@ -206,10 +281,12 @@ class _StartScreenState extends State<StartScreen> {
         ),
         actions: <Widget>[
           TextButton(
+            style: TextButton.styleFrom(shape: ArvelaRadius.shapeMd),
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(shape: ArvelaRadius.shapeMd),
             onPressed: () => Navigator.of(context).pop(controller.text),
             child: const Text('Save'),
           ),
@@ -233,6 +310,7 @@ class _StartScreenState extends State<StartScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        shape: ArvelaRadius.shapeXl,
         title: const Text('Remove project card?'),
         content: Text(
           '“${_titleFor(definition)}” will be hidden from the start screen. '
@@ -240,10 +318,16 @@ class _StartScreenState extends State<StartScreen> {
         ),
         actions: <Widget>[
           TextButton(
+            style: TextButton.styleFrom(shape: ArvelaRadius.shapeMd),
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: ArvelaColors.danger,
+              foregroundColor: ArvelaColors.white,
+              shape: ArvelaRadius.shapeMd,
+            ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Remove card'),
           ),
@@ -271,13 +355,15 @@ class _StartScreenState extends State<StartScreen> {
     final colors = theme.colorScheme;
 
     return Scaffold(
-      backgroundColor: colors.surfaceContainerLowest,
+      resizeToAvoidBottomInset: false,
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final availableWidth =
                 constraints.maxWidth.isFinite ? constraints.maxWidth : 1600.0;
-            final horizontalPadding = availableWidth >= 1200 ? 32.0 : 18.0;
+            final horizontalPadding =
+                availableWidth >= 1200 ? ArvelaSpacing.xxl : ArvelaSpacing.lg;
             final contentWidth = (availableWidth - horizontalPadding * 2)
                 .clamp(0.0, 1480.0)
                 .toDouble();
@@ -288,14 +374,14 @@ class _StartScreenState extends State<StartScreen> {
                     : contentWidth >= 420
                         ? 2
                         : 1;
-            const cardGap = 14.0;
+            const cardGap = ArvelaSpacing.md;
 
             return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
-                18,
+                ArvelaSpacing.lg,
                 horizontalPadding,
-                36,
+                ArvelaSpacing.section,
               ),
               child: Center(
                 child: SizedBox(
@@ -307,7 +393,7 @@ class _StartScreenState extends State<StartScreen> {
                         busy: widget.busy,
                         onSettings: widget.onSettings,
                       ),
-                      const SizedBox(height: 20),
+                      ArvelaSpacing.vGapLg,
                       _StartHero(
                         busy: widget.busy,
                         onOpen: widget.onOpen,
@@ -315,7 +401,7 @@ class _StartScreenState extends State<StartScreen> {
                         onCreateFamily: widget.onCreateFamily,
                       ),
                       if (widget.recoveryEntry != null) ...<Widget>[
-                        const SizedBox(height: 14),
+                        ArvelaSpacing.vGapMd,
                         _RecoveryBanner(
                           entry: widget.recoveryEntry!,
                           busy: widget.busy,
@@ -324,12 +410,59 @@ class _StartScreenState extends State<StartScreen> {
                         ),
                       ],
                       if (widget.errorMessage != null) ...<Widget>[
-                        const SizedBox(height: 18),
+                        ArvelaSpacing.vGapBase,
                         _StartError(message: widget.errorMessage!),
                       ],
-                      const SizedBox(height: 26),
-                      const _StartSectionHeader(title: 'Project templates'),
-                      const SizedBox(height: 12),
+                      if (_savedProjects.isNotEmpty) ...<Widget>[
+                        ArvelaSpacing.vGapXl,
+                        Row(
+                          children: <Widget>[
+                            const _StartSectionHeader(
+                              title: 'Saved projects (Saqlangan loyihalar)',
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${_savedProjects.length} ta loyiha',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        ArvelaSpacing.vGapMd,
+                        _StartCardGrid(
+                          columnCount: columnCount,
+                          gap: cardGap,
+                          children: _savedProjects
+                              .map(
+                                (entry) => _SavedProjectCard(
+                                  entry: entry,
+                                  projectPreview: _projectPreviews[
+                                          'project-path:${entry.path}'] ??
+                                      _projectPreviews[
+                                          'project-name:${entry.name}'] ??
+                                      _projectPreviews[entry.name],
+                                  onPressed: widget.busy
+                                      ? null
+                                      : () => widget.onOpenSavedProject?.call(entry),
+                                  onDelete: widget.busy
+                                      ? null
+                                      : () async {
+                                          await widget.onDeleteSavedProject?.call(entry);
+                                          await _loadSavedProjects();
+                                        },
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
+                      ArvelaSpacing.vGapXl,
+                      const _StartSectionHeader(
+                        title: 'Project templates (Yangi loyiha andozalari)',
+                      ),
+                      ArvelaSpacing.vGapMd,
+
                       if (_templateDefinitions.isNotEmpty) ...<Widget>[
                         _StartCardGrid(
                           columnCount: columnCount,
@@ -359,9 +492,12 @@ class _StartScreenState extends State<StartScreen> {
                         ),
                         if (_templateDefinitions.length <
                             _allTemplateDefinitions.length) ...<Widget>[
-                          const SizedBox(height: 14),
+                          ArvelaSpacing.vGapMd,
                           OutlinedButton.icon(
                             onPressed: widget.busy ? null : _restoreTemplates,
+                            style: OutlinedButton.styleFrom(
+                              shape: ArvelaRadius.shapeMd,
+                            ),
                             icon: const Icon(Icons.restore_outlined),
                             label: Text(
                               'Restore hidden cards (${_allTemplateDefinitions.length - _templateDefinitions.length} hidden)',

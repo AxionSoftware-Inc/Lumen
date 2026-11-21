@@ -16,9 +16,10 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
     }
     final active = _activeLevel(scene);
     final top = active == null ? null : _nextHigherLevel(scene, active.levelId);
-    if (active == null || top == null) {
+    final isShortStair = _stairTool.heightMode == StairHeightMode.shortSteps;
+    if (active == null || (!isShortStair && top == null && _stairTool.topLevelId == null)) {
       _updateViewportState(() => _editStatusMessage =
-          'A stair needs a Base Level and a higher Top Level.');
+          'A stair needs an active Base Level.');
       return;
     }
     final referencePoint = _stairTool.pathPoints.lastOrNull ?? _stairTool.start;
@@ -28,7 +29,7 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
       _stairTool.begin(point);
       _viewportController.setWallDraft(point, point);
       _updateViewportState(() => _editStatusMessage =
-          'Stair start set. Next tap defines the first flight.');
+          'Stair start set. Next tap defines the flight direction and length.');
       return;
     }
     _stairTool.addPoint(point);
@@ -62,6 +63,7 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
     final end = _stairTool.end;
     final pathPoints = _stairTool.pathPoints;
     final repository = _engineRepository;
+    final isShortStair = _stairTool.heightMode == StairHeightMode.shortSteps;
     final activeBase = scene == null ? null : _activeLevel(scene);
     final base = scene == null
         ? null
@@ -73,12 +75,12 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
     final top = scene == null
         ? null
         : scene.levelById(_stairTool.topLevelId ?? activeTop?.levelId) ??
-            activeTop;
+            activeTop ??
+            base;
     if (scene == null ||
         start == null ||
         end == null ||
-        base == null ||
-        top == null) {
+        base == null) {
       return;
     }
     if (!_engineBackedMode || repository == null) {
@@ -91,16 +93,19 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
         pathPoints: pathPoints,
         requiredPointCount: _stairTool.requiredPointCount,
         baseLevel: base,
-        topLevel: top,
+        topLevel: isShortStair ? null : top,
+        explicitTreadCount: isShortStair ? _stairTool.stepCount : null,
+        explicitTotalRiseMeters:
+            isShortStair ? _stairTool.customRiseHeightMeters : null,
       );
       if (metrics == null) {
         _updateViewportState(() => _editStatusMessage =
-            'Stair path must contain complete flights and be at least 0.8 m long.');
+            'Stair path must contain complete flights and be at least 0.5 m long.');
         return;
       }
       final result = await _authoringCommands.createStairLayout(
         baseLevelId: base.levelId,
-        topLevelId: top.levelId,
+        topLevelId: isShortStair ? base.levelId : (top?.levelId ?? base.levelId),
         pathPoints: pathPoints,
         widthMeters: _stairTool.widthMeters,
         totalRiseMeters: metrics.totalRiseMeters,
@@ -110,8 +115,11 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
         layoutKind: _stairTool.layoutKind,
         railingEnabled: _stairTool.railingEnabled,
       );
+      final levelLabel = isShortStair
+          ? '${base.name} (${metrics.treadCount} pog\'ona, ${_projectUnitSettings.formatLength(metrics.totalRiseMeters)})'
+          : '${base.name} → ${top?.name ?? base.name}';
       await _applyEngineSceneResult(result,
-          message: 'Stair created: ${base.name} → ${top.name}.');
+          message: 'Stair created: $levelLabel.');
       final id = _authoringCommands.lastCreatedElementId;
       await _clearDraft();
       if (id != null) {
@@ -123,18 +131,21 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
       start: start,
       end: end,
       baseLevel: base,
-      topLevel: top,
+      topLevel: isShortStair ? null : top,
+      explicitTreadCount: isShortStair ? _stairTool.stepCount : null,
+      explicitTotalRiseMeters:
+          isShortStair ? _stairTool.customRiseHeightMeters : null,
     );
     if (preview == null) {
       final run = start.distanceTo(end);
-      _updateViewportState(() => _editStatusMessage = run < 0.8
-          ? 'A stair run must be at least ${_projectUnitSettings.formatLength(0.8)}.'
+      _updateViewportState(() => _editStatusMessage = run < 0.5
+          ? 'A stair run must be at least ${_projectUnitSettings.formatLength(0.5)}.'
           : 'Top Level must be above Base Level.');
       return;
     }
     final result = await _authoringCommands.createStair(
       baseLevelId: base.levelId,
-      topLevelId: top.levelId,
+      topLevelId: isShortStair ? base.levelId : (top?.levelId ?? base.levelId),
       start: preview.start,
       direction: preview.direction,
       widthMeters: _stairTool.widthMeters,
@@ -143,8 +154,11 @@ extension _ViewerViewportStairEditing on _ViewerHomePageState {
       riserCount: preview.riserCount,
       treadCount: preview.treadCount,
     );
+    final levelLabel = isShortStair
+        ? '${base.name} (${preview.treadCount} pog\'ona, ${_projectUnitSettings.formatLength(preview.riseMeters)})'
+        : '${base.name} → ${top?.name ?? base.name}';
     await _applyEngineSceneResult(result,
-        message: 'Stair created: ${base.name} → ${top.name}.');
+        message: 'Stair created: $levelLabel.');
     final id = _authoringCommands.lastCreatedElementId;
     await _clearDraft();
     if (id != null) {

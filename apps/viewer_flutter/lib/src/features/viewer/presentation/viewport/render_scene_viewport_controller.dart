@@ -91,6 +91,33 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       _FrameCoalescedBridgeSender<Map<String, Object?>?>(
     (payload) => _invoke('setSelectionRectangle', payload),
   );
+  late final _FrameCoalescedBridgeSender<RenderSceneSurfaceDraft?>
+      _surfaceDraftBridge =
+      _FrameCoalescedBridgeSender<RenderSceneSurfaceDraft?>(
+    (draft) => _invoke('setDraftSurface', _surfaceDraftToPayload(draft)),
+  );
+
+  static Map<String, Object?>? _surfaceDraftToPayload(
+      RenderSceneSurfaceDraft? draft) {
+    if (draft == null) return null;
+    return <String, Object?>{
+      'kind': draft.kind,
+      'closed': draft.closed,
+      'boundarySketch': draft.boundarySketch,
+      'committedPointCount': draft.committedPointCount,
+      'label': draft.label,
+      'areaSquareMeters': draft.areaSquareMeters,
+      'points': draft.points
+          .map((pt) => <String, Object?>{'x': pt.x, 'y': pt.y, 'z': pt.z})
+          .toList(growable: false),
+    };
+  }
+
+  @visibleForTesting
+  static Map<String, Object?>? surfaceDraftToPayload(
+          RenderSceneSurfaceDraft? draft) =>
+      _surfaceDraftToPayload(draft);
+
   bool _disposed = false;
   // When true, Filament owns all large geometry through a validated
   // `.bimcache`; Flutter retains only the compact semantic envelope.
@@ -182,10 +209,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     );
   }
   RenderScenePoint? _draftWallEnd;
+  List<({RenderScenePoint start, RenderScenePoint end})>? _draftJoinedWalls;
   RenderSceneWallArcDraft? _draftWallArc;
   RenderSceneOpeningDraft? _draftOpening;
   RenderSceneSurfaceDraft? _draftSurface;
   RenderSceneObjectMoveDraft? _draftObjectMove;
+  RenderSceneSection? _draftSection;
   Rect? _selectionRectangle;
   bool _selectionRectangleCrossing = false;
 
@@ -250,6 +279,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderScenePlanCameraState get planCamera => _planCamera;
 
   @override
+  Size get viewportSize => _viewportSize;
+
+  @override
   RenderSceneCameraState get camera {
     final cached = _cachedCameraState;
     if (cached != null &&
@@ -282,6 +314,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderScenePoint? get draftWallEnd => _draftWallEnd;
 
   @override
+  List<({RenderScenePoint start, RenderScenePoint end})>? get draftJoinedWalls =>
+      _draftJoinedWalls;
+
+  @override
   RenderSceneWallArcDraft? get draftWallArc => _draftWallArc;
 
   @override
@@ -292,6 +328,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   RenderSceneObjectMoveDraft? get draftObjectMove => _draftObjectMove;
+
+  @override
+  RenderSceneSection? get draftSection => _draftSection;
 
   Rect? get selectionRectangle => _selectionRectangle;
   bool get selectionRectangleCrossing => _selectionRectangleCrossing;
@@ -326,6 +365,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   /// True when the native renderer still owns a previously loaded full scene
   /// while Flutter is showing a lightweight compatibility/plan snapshot.
   bool get hasRetainedNativeScene => _nativeSceneRetained;
+
+  /// Invalidates any cached native 3D scene so that a subsequent switch from
+  /// 2D to 3D does not restore a stale retained scene after authoring mutations.
+  void invalidateRetainedNativeScene() {
+    _nativeSceneRetained = false;
+  }
 
   /// True when the last ordinary native load was a full 3D scene that can be
   /// kept resident while a plan compatibility snapshot is presented.
@@ -656,6 +701,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _draftOpening = null;
     _draftSurface = null;
     _draftObjectMove = null;
+    _draftSection = null;
     _objectMoveBridge.reset();
     _selectionRectangle = null;
     _selectionRectangleCrossing = false;
@@ -782,9 +828,14 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
       _setInteractionMode(mode);
   @override
-  void setWallDraft(RenderScenePoint? start, RenderScenePoint? end) {
+  void setWallDraft(
+    RenderScenePoint? start,
+    RenderScenePoint? end, {
+    List<({RenderScenePoint start, RenderScenePoint end})>? joinedWalls,
+  }) {
     _draftWallStart = start;
     _draftWallEnd = end;
+    _draftJoinedWalls = joinedWalls;
     _draftWallArc = null;
     _scheduleDraftNotification();
   }
@@ -795,6 +846,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     if (draft != null) {
       _draftWallStart = null;
       _draftWallEnd = null;
+      _draftJoinedWalls = null;
     }
     _scheduleDraftNotification();
   }
@@ -807,8 +859,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   void setSurfaceDraft(RenderSceneSurfaceDraft? draft) {
+    if (_draftSurface == draft) return;
     _draftSurface = draft;
     _scheduleDraftNotification();
+    _surfaceDraftBridge.schedule(draft);
   }
 
   @override
@@ -820,12 +874,23 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   }
 
   @override
+  void setSectionDraft(RenderSceneSection? draft) {
+    if (_draftSection == draft) return;
+    _draftSection = draft;
+    _scheduleDraftNotification();
+  }
+
+  @override
   void clearDraft() {
     _draftWallStart = null;
     _draftWallEnd = null;
+    _draftJoinedWalls = null;
     _draftWallArc = null;
     _draftOpening = null;
     _draftSurface = null;
+    _surfaceDraftBridge.reset();
+    _surfaceDraftBridge.schedule(null);
+    _draftSection = null;
     setObjectMoveDraft(null);
     notifyListeners();
   }
@@ -967,6 +1032,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _draftNotificationScheduled = false;
     _objectMoveBridge.dispose();
     _selectionRectangleBridge.dispose();
+    _surfaceDraftBridge.dispose();
     _nativeCameraSyncPending = false;
     _nativeCameraSyncForceOrbitCamera = false;
     _cameraChanges.dispose();

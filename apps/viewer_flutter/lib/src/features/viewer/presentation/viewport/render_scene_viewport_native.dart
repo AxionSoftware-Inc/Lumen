@@ -159,6 +159,11 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
       'bottom': rectangle?.bottom,
       'crossing': _selectionRectangleCrossing,
     });
+    final draftSurface = _draftSurface;
+    if (draftSurface != null) {
+      await _invokeNow('setDraftSurface',
+          RenderSceneViewportController._surfaceDraftToPayload(draftSurface));
+    }
   }
 
   /// Keep the Android plan representation semantic and cheap. Family

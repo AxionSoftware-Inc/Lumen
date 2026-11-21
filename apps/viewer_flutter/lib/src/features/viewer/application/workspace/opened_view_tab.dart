@@ -27,6 +27,7 @@ class OpenedViewTab {
     this.sheetId,
     this.scheduleKind,
     this.cameraState,
+    this.scaleDenominator = 100,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
@@ -44,6 +45,7 @@ class OpenedViewTab {
   final String? sheetId;
   final ProjectScheduleKind? scheduleKind;
   final RenderSceneCameraState? cameraState;
+  final int scaleDenominator;
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
@@ -58,6 +60,7 @@ class OpenedViewTab {
     RenderSceneDisplayStyle? displayStyle,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
     RenderSceneCameraState? cameraState,
+    int? scaleDenominator,
   }) {
     return OpenedViewTab(
       id: id,
@@ -69,6 +72,7 @@ class OpenedViewTab {
       sheetId: sheetId,
       scheduleKind: scheduleKind,
       cameraState: cameraState ?? this.cameraState,
+      scaleDenominator: scaleDenominator ?? this.scaleDenominator,
       displayStyle: displayStyle ?? this.displayStyle,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );

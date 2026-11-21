@@ -115,9 +115,43 @@ extension _ViewerViewportMoveHandlers on _ViewerHomePageState {
     RenderScenePoint? modelPoint,
   ) async {
     final selected = _selectedObject(scene);
-    final wall = tappedObject?.kindKey == 'wall'
+    RenderSceneObject? wall;
+
+    // Screen-space touch tolerance calculation for tablet touch friendliness:
+    final p0 = _viewportController.screenToModelPlan(
+      Offset.zero,
+      _viewportController.viewportSize,
+    );
+    final p1 = _viewportController.screenToModelPlan(
+      const Offset(44.0, 0.0),
+      _viewportController.viewportSize,
+    );
+    final screenTouchToleranceMeters =
+        (p0 != null && p1 != null) ? p0.distanceTo(p1) : 0.65;
+
+    // Prioritize selected wall's endpoints if the touch lands near its corners.
+    // In L/T joins, tapping the corner previously picked the other unselected
+    // adjoining wall, hijacking the user's intent to move the selected wall's endpoint.
+    if (selected?.kindKey == 'wall' && modelPoint != null) {
+      final selStart = RenderSceneEditor.wallStartPoint(selected!);
+      final selEnd = RenderSceneEditor.wallEndPoint(selected);
+      if (selStart != null && selEnd != null) {
+        final selLen = selStart.distanceTo(selEnd);
+        final selTolerance = math.min(
+          selLen * 0.25,
+          math.max(0.40, screenTouchToleranceMeters),
+        );
+        if (modelPoint.distanceTo(selStart) <= selTolerance ||
+            modelPoint.distanceTo(selEnd) <= selTolerance) {
+          wall = selected;
+        }
+      }
+    }
+
+    wall ??= tappedObject?.kindKey == 'wall'
         ? tappedObject
         : (selected?.kindKey == 'wall' ? selected : null);
+
     if (wall == null) {
       _updateViewportState(() {
         _editStatusMessage = 'Select a wall before moving it.';
@@ -146,16 +180,15 @@ extension _ViewerViewportMoveHandlers on _ViewerHomePageState {
       final midpointDistance = midpoint?.distanceTo(anchor) ?? double.infinity;
       var moveMode = WallMoveMode.translate;
       final wallLength = start.distanceTo(end);
-      // Dedicated corner handle hit radius for tablet touch. Keep it compact
-      // (at most 35 cm or 18% of wall length) so touching the wall reliably
-      // triggers rigid wall translation (preserving 90-degree orthogonal corners),
-      // rather than accidentally grabbing an endpoint handle.
+
+      // Touch-friendly endpoint handle radius: accounts for tablet finger size (44px)
+      // and bounded by wall length so the wall body remains easily draggable.
       final handleTolerance = math.min(
-        0.35,
-        math.max(0.20, wallLength * 0.18),
+        wallLength * 0.25,
+        math.max(0.40, screenTouchToleranceMeters),
       );
       if (midpoint != null &&
-          midpointDistance <= handleTolerance &&
+          midpointDistance <= handleTolerance * 0.8 &&
           midpointDistance <= startDistance &&
           midpointDistance <= endDistance) {
         moveMode = WallMoveMode.arcControl;

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +6,8 @@ import 'package:viewer_flutter/src/features/annotations/application/room_area_ca
 import 'package:viewer_flutter/src/features/authoring/application/geometry/wall_authoring_geometry.dart';
 import 'package:viewer_flutter/src/features/authoring/application/room/room_placement_preview_planner.dart';
 import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 
 void main() {
   group('RoomAreaCalculator', () {
@@ -75,6 +76,32 @@ void main() {
       expect(plan.previewPoints.length, greaterThanOrEqualTo(4));
       expect(plan.areaSquareMeters, isNotNull);
       expect(plan.areaSquareMeters!, greaterThan(15.0));
+    });
+
+    test('detectRooms adds Room elements and roomContainingPoint resolves accurately', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'test room commit',
+      ).scene!;
+
+      final nextScene = RenderSceneEditor.detectRooms(scene);
+      final room = RenderSceneEditor.roomContainingPoint(
+        nextScene,
+        const RenderScenePoint(x: 3.0, y: 2.0, z: 0.0),
+        levelId: 1,
+      );
+
+      expect(room, isNotNull);
+      expect(room!.kindKey, equals('room'));
+      expect(room.metadata['area_m2'], isNotNull);
+
+      // Verify that even without levelId filter, it resolves the room
+      final roomWithoutLevel = RenderSceneEditor.roomContainingPoint(
+        nextScene,
+        const RenderScenePoint(x: 3.0, y: 2.0, z: 0.0),
+      );
+      expect(roomWithoutLevel, isNotNull);
+      expect(roomWithoutLevel!.elementId, equals(room.elementId));
     });
   });
 
@@ -165,6 +192,198 @@ void main() {
 
       // Must snap to the true corner endpoint, NOT to an interior projection!
       expect(snapped.distanceTo(cornerPoint), lessThan(0.01));
+    });
+
+    test('clampWallTranslationDelta allows attached walls to shrink on push and extend on pull', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'bidirectional test',
+      ).scene!;
+
+      final topWall = scene.objects.firstWhere(
+        (o) =>
+            o.kindKey == 'wall' &&
+            o.bounds.width > o.bounds.depth &&
+            o.bounds.min.y > 2.0,
+      );
+      final start = RenderSceneEditor.wallStartPoint(topWall)!;
+      final end = RenderSceneEditor.wallEndPoint(topWall)!;
+
+      // 1. Pulling outward (extending attached walls) by 1.0m
+      const pullDelta = RenderScenePoint(x: 0.0, y: 1.0, z: 0.0);
+      final pulled = WallAuthoringGeometry.clampWallTranslationDelta(
+        scene: scene,
+        wall: topWall,
+        originalStart: start,
+        originalEnd: end,
+        delta: pullDelta,
+      );
+      expect(pulled.y, closeTo(1.0, 1e-4)); // Full extension allowed
+
+      // 2. Pushing inward by 0.5m (shrinking attached walls safely)
+      const moderatePushDelta = RenderScenePoint(x: 0.0, y: -0.5, z: 0.0);
+      final pushed = WallAuthoringGeometry.clampWallTranslationDelta(
+        scene: scene,
+        wall: topWall,
+        originalStart: start,
+        originalEnd: end,
+        delta: moderatePushDelta,
+      );
+      expect(pushed.y, closeTo(-0.5, 1e-4)); // Safe shrinking allowed
+    });
+
+    test('curved wall accurately resolves centerline, offset and hit-test on the arc rather than the chord', () {
+      // Create a semicircular arc wall from (0, 0) to (10, 0) bending upwards
+      // Center at (5, 0), radius 5.0, startAngle pi, sweep -pi (counter-clockwise arc from left to right)
+      // Top apex of the curve is at (5, 5).
+      final arcWall = RenderSceneObject(
+        elementId: 201,
+        kind: 'Wall',
+        levelId: 1,
+        selectable: true,
+        visibleByDefault: true,
+        revision: 1,
+        bounds: const RenderSceneBounds(
+          min: RenderScenePoint(x: 0.0, y: 0.0, z: 0.0),
+          max: RenderScenePoint(x: 10.0, y: 5.0, z: 3.0),
+        ),
+        mesh: RenderSceneMesh.empty(),
+        materialCategory: 'wall',
+        metadata: const {
+          'curve_kind': 'arc',
+          'curve_center_x': '5.0',
+          'curve_center_y': '0.0',
+          'curve_radius_meters': '5.0',
+          'curve_sweep_radians': '-3.141592653589793',
+          'start_x': '0.0',
+          'start_y': '0.0',
+          'end_x': '10.0',
+          'end_y': '0.0',
+          'thickness_meters': '0.20',
+          'height_meters': '3.0',
+        },
+      );
+
+      // 1. Centerline points must be sampled along the curve (>= 8 points, not just [start, end])
+      final centerline = RenderSceneEditor.wallCenterlinePoints(arcWall);
+      expect(centerline.length, greaterThanOrEqualTo(8));
+      // Apex point near y=5.0 must exist in the centerline
+      expect(centerline.any((p) => p.y > 4.5), isTrue);
+
+      // 2. Querying point near apex (5.0, 5.0) which is 5 meters away from chord (y=0)
+      const apexPoint = RenderScenePoint(x: 5.0, y: 5.0, z: 0.0);
+      final offset = RenderSceneEditor.wallOffsetMeters(arcWall, apexPoint);
+      expect(offset, isNotNull);
+      // Halfway along the arc of length pi * 5 = 15.707m -> offset should be ~7.85m
+      final halfArcLength = 5.0 * 3.141592653589793 * 0.5;
+      expect(offset!, closeTo(halfArcLength, 0.4));
+
+      // 3. hostWallForOpening must find the arc wall when tapping near apex (5.0, 5.0)
+      final dummyScene = RenderScene(
+        sceneVersion: 1,
+        source: 'test curved wall',
+        units: 'meters',
+        coordinateSystem: 'X/Y plan, Z up',
+        objectCount: 1,
+        vertexCount: 0,
+        indexCount: 0,
+        bounds: arcWall.bounds,
+        levels: const [],
+        materials: const [],
+        diagnostics: const RenderSceneDiagnostics(
+          source: 'test',
+          objectCount: 1,
+          selectableObjectCount: 1,
+          visibleObjectCount: 1,
+          vertexCount: 0,
+          indexCount: 0,
+          triangleCount: 0,
+          levelCount: 1,
+          missingGeometryCount: 0,
+          invalidBoundsCount: 0,
+          invalidIndexCount: 0,
+          kindCounts: <String, int>{},
+          warnings: <String>[],
+          errors: <String>[],
+        ),
+        sections: const [],
+        objects: [arcWall],
+      );
+      final hitWall = RenderSceneEditor.hostWallForOpening(
+        dummyScene,
+        const RenderScenePoint(x: 5.0, y: 5.1, z: 0.0),
+        toleranceMeters: 0.4,
+      );
+      expect(hitWall, equals(arcWall));
+
+      // 4. wallPointAtOffset and wallTangentAtOffset at midpoint
+      final ptAtMid = RenderSceneEditor.wallPointAtOffset(arcWall, halfArcLength);
+      expect(ptAtMid, isNotNull);
+      expect(ptAtMid!.y, closeTo(5.0, 0.3));
+
+      final tanAtMid = RenderSceneEditor.wallTangentAtOffset(arcWall, halfArcLength);
+      expect(tanAtMid, isNotNull);
+      // At apex, tangent is horizontal (x direction)
+      expect(tanAtMid!.x.abs(), greaterThan(0.9));
+    });
+
+    test('wall move stretches joined walls like Revit on both body move and endpoint drag', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'revit join test',
+      ).scene!;
+      final walls = scene.objects.where((o) => o.kindKey == 'wall').toList();
+      final bottom = walls.firstWhere((w) => w.elementId == 2);
+      final right = walls.firstWhere((w) => w.elementId == 3);
+      final bottomStart = RenderSceneEditor.wallStartPoint(bottom)!;
+      final bottomEnd = RenderSceneEditor.wallEndPoint(bottom)!;
+      final rightStart = RenderSceneEditor.wallStartPoint(right)!;
+      final rightEnd = RenderSceneEditor.wallEndPoint(right)!;
+
+      // 1. Endpoint drag of corner: bottom's end moves from (6.1, 0) to (5.5, 0.5)
+      final draggedEnd = const RenderScenePoint(x: 5.5, y: 0.5, z: 0.0);
+      final endpointUpdates = RenderSceneEditor.wallAxisUpdatesForJoin(
+        scene: scene,
+        wall: bottom,
+        start: bottomStart,
+        end: draggedEnd,
+      );
+      expect(endpointUpdates.containsKey(bottom.elementId), isTrue);
+      expect(endpointUpdates.containsKey(right.elementId), isTrue);
+      expect(endpointUpdates[right.elementId]!.start.x, closeTo(5.5, 1e-6));
+      expect(endpointUpdates[right.elementId]!.start.y, closeTo(0.5, 1e-6));
+      // Opposite endpoint of right wall must stay pinned
+      expect(endpointUpdates[right.elementId]!.end.x, closeTo(rightEnd.x, 1e-6));
+      expect(endpointUpdates[right.elementId]!.end.y, closeTo(rightEnd.y, 1e-6));
+
+      // 2. Rigid translation of bottom wall along Y by +1.0m
+      const delta = RenderScenePoint(x: 0.0, y: 1.0, z: 0.0);
+      final bodyUpdates = RenderSceneEditor.wallAxisUpdatesForJoin(
+        scene: scene,
+        wall: bottom,
+        start: bottomStart + delta,
+        end: bottomEnd + delta,
+      );
+      expect(bodyUpdates.containsKey(bottom.elementId), isTrue);
+      expect(bodyUpdates.containsKey(right.elementId), isTrue);
+      expect(bodyUpdates[right.elementId]!.start.y, closeTo(1.0, 1e-6));
+      // Right wall's opposite end stays pinned
+      expect(bodyUpdates[right.elementId]!.end.y, closeTo(rightEnd.y, 1e-6));
+
+      // 3. Viewport controller holds joined drafts during preview
+      final controller = RenderSceneViewportController(backend: RenderSceneViewportBackend.fallback);
+      addTearDown(controller.dispose);
+      controller.setWallDraft(
+        bottomStart + delta,
+        bottomEnd + delta,
+        joinedWalls: [
+          (start: bodyUpdates[right.elementId]!.start, end: bodyUpdates[right.elementId]!.end),
+        ],
+      );
+      expect(controller.draftWallStart, equals(bottomStart + delta));
+      expect(controller.draftJoinedWalls, isNotNull);
+      expect(controller.draftJoinedWalls!.length, 1);
+      expect(controller.draftJoinedWalls!.first.start.y, closeTo(1.0, 1e-6));
     });
   });
 }

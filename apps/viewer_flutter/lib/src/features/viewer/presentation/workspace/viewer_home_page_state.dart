@@ -56,6 +56,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool _isViewNavigationBusy = false;
   bool _tabCloseInFlight = false;
   bool _projectHasChanges = false;
+  bool _groundPlaneDeleted = false;
   // The project-card preview captures the composed viewport. Keep the
   // navigation cube out of that image; it remains visible in the live
   // viewport and continues to control the same camera.
@@ -67,6 +68,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool _canUndo = false;
   bool _canRedo = false;
   String _currentProjectName = ArvelaBrand.projectName;
+  bool _hasUserNamedProject = false;
   final ProjectRecoveryStore _recoveryStore = ProjectRecoveryStore();
   Timer? _recoveryAutosaveTimer;
   bool _recoveryWriteInFlight = false;
@@ -110,6 +112,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       RenderSceneInteractionMode.select;
   RenderScenePoint? _draftWallStart;
   RenderScenePoint? _draftWallEnd;
+  RenderScenePoint? _draftSectionStart;
+  RenderScenePoint? _draftSectionEnd;
   RenderSceneObject? _draftMoveTarget;
   RenderSceneObject? _draftRoom;
   RenderScenePoint? _draftRoomPoint;
@@ -453,6 +457,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentProjectName = widget.initialProjectName ?? _currentProjectName;
+    _hasUserNamedProject = widget.initialProjectPath != null &&
+        widget.initialProjectPath!.trim().isNotEmpty;
     _settings = widget.settings ?? const ViewerAppSettings.defaults();
     if (widget.settings != null) {
       _applySettingsToWorkspace(_settings);

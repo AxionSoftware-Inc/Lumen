@@ -34,6 +34,7 @@ class SheetCanvas extends StatelessWidget {
     required this.onPlaceView,
     required this.onClose,
     required this.onOpenPdf,
+    this.onOpenView,
   });
 
   final SheetWorkspaceController controller;
@@ -42,6 +43,7 @@ class SheetCanvas extends StatelessWidget {
   final SheetViewDropCallback onPlaceView;
   final VoidCallback onClose;
   final VoidCallback onOpenPdf;
+  final ValueChanged<SheetViewReference>? onOpenView;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +77,7 @@ class SheetCanvas extends StatelessWidget {
             children: <Widget>[
               _SheetContextBar(
                 sheet: sheet,
+                controller: controller,
                 onClose: onClose,
                 onOpenPdf: onOpenPdf,
                 onAddView: showAddView,
@@ -83,14 +86,14 @@ class SheetCanvas extends StatelessWidget {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    const outerPadding = 28.0;
+                    const outerPadding = 24.0;
                     final availableWidth =
                         math.max(1.0, constraints.maxWidth - outerPadding * 2);
                     final availableHeight = math.max(
                       1.0,
                       constraints.maxHeight - outerPadding * 2,
                     );
-                    const aspect = 420 / 297;
+                    final aspect = sheet.aspectRatio;
                     final width = math.min(
                       availableWidth,
                       availableHeight * aspect,
@@ -108,6 +111,8 @@ class SheetCanvas extends StatelessWidget {
                           onPlaceView: onPlaceView,
                           onAddView: showAddView,
                           onEditSheet: showEditSheet,
+                          onClose: onClose,
+                          onOpenView: onOpenView,
                         ),
                       ),
                     );
@@ -125,6 +130,7 @@ class SheetCanvas extends StatelessWidget {
 class _SheetContextBar extends StatelessWidget {
   const _SheetContextBar({
     required this.sheet,
+    required this.controller,
     required this.onClose,
     required this.onOpenPdf,
     required this.onAddView,
@@ -132,6 +138,7 @@ class _SheetContextBar extends StatelessWidget {
   });
 
   final ProjectSheet sheet;
+  final SheetWorkspaceController controller;
   final VoidCallback onClose;
   final VoidCallback onOpenPdf;
   final VoidCallback onAddView;
@@ -147,15 +154,15 @@ class _SheetContextBar extends StatelessWidget {
         height: 54,
         child: Row(
           children: <Widget>[
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             IconButton(
-              tooltip: 'Close sheet',
+              tooltip: 'Varaqni yopish (Close)',
               onPressed: onClose,
               icon: const Icon(Icons.arrow_back),
             ),
             const SizedBox(width: 4),
             Icon(Icons.description_outlined, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: InkWell(
                 onTap: onEditSheet,
@@ -165,16 +172,22 @@ class _SheetContextBar extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Text(
-                            '${sheet.number} · ${sheet.title}',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
+                          Flexible(
+                            child: Text(
+                              '${sheet.number} · ${sheet.title}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           Icon(
                             Icons.edit_outlined,
                             size: 14,
@@ -183,26 +196,124 @@ class _SheetContextBar extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        'Teginib tahrirlang yoki View qo\'shing (A3 landscape)',
-                        style: theme.textTheme.labelSmall,
+                        '${sheet.formatLabel} · ${sheet.placements.length} view',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: const Color(0xFF64748B),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
             ),
+            // Paper format quick button
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.aspect_ratio_outlined, size: 14),
+              label: Text(
+                sheet.formatLabel,
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+              ),
+              onPressed: () => _showPaperFormatPicker(
+                context: context,
+                sheet: sheet,
+                controller: controller,
+              ),
+            ),
+            const SizedBox(width: 4),
+            // Grid toggle
+            IconButton(
+              tooltip: 'Chizma setkasi (Grid)',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                controller.showGrid ? Icons.grid_on : Icons.grid_off_outlined,
+                size: 19,
+                color: controller.showGrid ? theme.colorScheme.primary : null,
+              ),
+              onPressed: controller.toggleGrid,
+            ),
+            // Snap toggle
+            IconButton(
+              tooltip: 'Setkaga bog\'lash (Snap)',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                controller.snapToGrid ? Icons.grain : Icons.grain_outlined,
+                size: 19,
+                color: controller.snapToGrid ? theme.colorScheme.primary : null,
+              ),
+              onPressed: controller.toggleSnap,
+            ),
+            const SizedBox(width: 4),
             FilledButton.tonalIcon(
               onPressed: onAddView,
               icon: const Icon(Icons.add_to_photos_outlined, size: 18),
               label: const Text('View qo\'shish'),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
             TextButton.icon(
               onPressed: onOpenPdf,
               icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
               label: const Text('PDF'),
             ),
-            const SizedBox(width: 12),
+            // More actions popup
+            PopupMenuButton<String>(
+              tooltip: 'Varaq amallari',
+              icon: const Icon(Icons.more_vert),
+              onSelected: (action) {
+                switch (action) {
+                  case 'edit':
+                    onEditSheet();
+                    break;
+                  case 'duplicate':
+                    controller.duplicateSheet(sheet.id);
+                    break;
+                  case 'delete':
+                    _showDeleteSheetDialog(
+                      context: context,
+                      sheet: sheet,
+                      controller: controller,
+                      onClose: onClose,
+                    );
+                    break;
+                }
+              },
+              itemBuilder: (context) => const <PopupMenuEntry<String>>[
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.edit_note_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('Shtamp va parametrlarni tahrirlash'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'duplicate',
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.copy_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('Varaqdan nusxa olish (Duplicate)'),
+                    ],
+                  ),
+                ),
+                PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
+                      SizedBox(width: 8),
+                      Text('Varaqni o\'chirish', style: TextStyle(color: Color(0xFFDC2626))),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 8),
           ],
         ),
       ),
@@ -290,6 +401,8 @@ class _SheetPaper extends StatefulWidget {
     required this.onPlaceView,
     required this.onAddView,
     required this.onEditSheet,
+    required this.onClose,
+    this.onOpenView,
   });
 
   final ProjectSheet sheet;
@@ -299,6 +412,8 @@ class _SheetPaper extends StatefulWidget {
   final SheetViewDropCallback onPlaceView;
   final VoidCallback onAddView;
   final VoidCallback onEditSheet;
+  final VoidCallback onClose;
+  final ValueChanged<SheetViewReference>? onOpenView;
 
   @override
   State<_SheetPaper> createState() => _SheetPaperState();
@@ -351,6 +466,16 @@ class _SheetPaperState extends State<_SheetPaper> {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
+                  // Grid overlay
+                  if (widget.controller.showGrid)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: const _SheetGridPainter(),
+                        ),
+                      ),
+                    ),
+                  // Paper boundary
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -358,7 +483,7 @@ class _SheetPaperState extends State<_SheetPaper> {
                           color: _dragHover
                               ? Theme.of(context).colorScheme.primary
                               : const Color(0xFF111827),
-                          width: _dragHover ? 3 : 1,
+                          width: _dragHover ? 3 : 1.2,
                         ),
                       ),
                     ),
@@ -372,6 +497,49 @@ class _SheetPaperState extends State<_SheetPaper> {
                     ),
                   for (final placement in widget.sheet.placements)
                     _buildPlacement(placement, paperSize),
+                  // General Notes card on sheet
+                  if (widget.sheet.generalNotes.isNotEmpty)
+                    Positioned(
+                      left: 14,
+                      bottom: 70,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 240, maxHeight: 110),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: const Color(0xFF1E293B), width: 1.0),
+                          boxShadow: const <BoxShadow>[
+                            BoxShadow(color: Color(0x12000000), blurRadius: 4, offset: Offset(0, 1)),
+                          ],
+                        ),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const Text(
+                                'UMUMIY QAYDLAR',
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF0F172A),
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.sheet.generalNotes,
+                                style: const TextStyle(
+                                  fontSize: 8,
+                                  color: Color(0xFF334155),
+                                  height: 1.25,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   _SheetTitleBlock(
                     sheet: widget.sheet,
                     onTap: widget.onEditSheet,
@@ -391,6 +559,7 @@ class _SheetPaperState extends State<_SheetPaper> {
   ) {
     final scene = widget.resolvedScenes[placement.view.id] ??
         _sceneForReference(widget.fallbackScene, placement.view);
+    final paperPixelsPerMm = paperSize.width / widget.sheet.widthMm;
     return Positioned(
       left: placement.left * paperSize.width,
       top: placement.top * paperSize.height,
@@ -399,6 +568,7 @@ class _SheetPaperState extends State<_SheetPaper> {
       child: _PlacedSheetViewport(
         placement: placement,
         scene: scene,
+        paperPixelsPerMm: paperPixelsPerMm,
         onMove: (delta) => widget.controller.movePlacement(
           placement.id,
           delta.dx / paperSize.width,
@@ -412,8 +582,43 @@ class _SheetPaperState extends State<_SheetPaper> {
         onRemove: () => widget.controller.removePlacement(placement.id),
         onPreset: (preset) =>
             widget.controller.applyPlacementPreset(placement.id, preset),
+        onScaleChanged: (scale) =>
+            widget.controller.updatePlacementScale(placement.id, scale),
+        onAlign: (alignment) =>
+            widget.controller.alignPlacement(placement.id, alignment),
+        onBringToFront: () =>
+            widget.controller.reorderPlacement(placement.id, bringToFront: true),
+        onOpenView: widget.onOpenView != null
+            ? () => widget.onOpenView!(placement.view)
+            : null,
+        onPanModel: (deltaX, deltaY) => widget.controller.panPlacementModel(
+          placement.id,
+          deltaX,
+          deltaY,
+        ),
       ),
     );
   }
+}
+
+class _SheetGridPainter extends CustomPainter {
+  const _SheetGridPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final linePaint = Paint()
+      ..color = const Color(0x1F0284C7)
+      ..strokeWidth = 0.8;
+    const stepFraction = 0.04;
+    for (double x = size.width * stepFraction; x < size.width; x += size.width * stepFraction) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    }
+    for (double y = size.height * stepFraction; y < size.height; y += size.height * stepFraction) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 

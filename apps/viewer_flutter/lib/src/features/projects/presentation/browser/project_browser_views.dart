@@ -27,6 +27,8 @@ class ProjectBrowserViews extends StatelessWidget {
     this.onPlaceViewOnActiveSheet,
     required this.onCreateSheet,
     required this.onOpenSheet,
+    this.onDeleteSheet,
+    this.onDuplicateSheet,
     this.onCreateSection,
     this.onDeleteSection,
     this.cameraViews = const <OpenedViewTab>[],
@@ -34,6 +36,7 @@ class ProjectBrowserViews extends StatelessWidget {
     this.onOpenCamera,
     this.onRenderCamera,
     this.onDeleteCamera,
+    this.onClose,
   });
 
   final RenderScene scene;
@@ -48,6 +51,8 @@ class ProjectBrowserViews extends StatelessWidget {
   final ValueChanged<SheetViewReference>? onPlaceViewOnActiveSheet;
   final VoidCallback onCreateSheet;
   final ValueChanged<String> onOpenSheet;
+  final ValueChanged<String>? onDeleteSheet;
+  final ValueChanged<String>? onDuplicateSheet;
   final VoidCallback? onCreateSection;
   final ValueChanged<RenderSceneSection>? onDeleteSection;
   final List<OpenedViewTab> cameraViews;
@@ -55,6 +60,7 @@ class ProjectBrowserViews extends StatelessWidget {
   final ValueChanged<OpenedViewTab>? onOpenCamera;
   final ValueChanged<OpenedViewTab>? onRenderCamera;
   final ValueChanged<OpenedViewTab>? onDeleteCamera;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -89,10 +95,13 @@ class ProjectBrowserViews extends StatelessWidget {
       required bool selected,
       required IconData icon,
       required Future<void> Function() onTap,
+      String? subtitle,
       SheetViewReference? dragView,
       VoidCallback? onDelete,
       VoidCallback? onRender,
+      VoidCallback? onDuplicate,
       String? deleteTooltip,
+      String? duplicateTooltip,
     }) {
       final actions = <Widget>[
         if (onRender != null)
@@ -104,10 +113,19 @@ class ProjectBrowserViews extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             onPressed: onRender,
           ),
+        if (onDuplicate != null)
+          IconButton(
+            icon: const Icon(Icons.copy_outlined, size: 16),
+            tooltip: duplicateTooltip ?? 'Nusxa olish',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: onDuplicate,
+          ),
         if (onDelete != null)
           IconButton(
             icon: const Icon(Icons.delete_outline, size: 16),
-            tooltip: deleteTooltip ?? 'Kesimni o\'chirish',
+            tooltip: deleteTooltip ?? 'O\'chirish',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -134,6 +152,14 @@ class ProjectBrowserViews extends StatelessWidget {
           leading: Icon(icon, size: 18),
           selected: selected,
           title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: subtitle != null
+              ? Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                )
+              : null,
           trailing: actions.isNotEmpty
               ? Row(
                   mainAxisSize: MainAxisSize.min,
@@ -172,8 +198,26 @@ class ProjectBrowserViews extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('Views', style: theme.textTheme.labelLarge),
+            padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+            child: Row(
+              children: <Widget>[
+                Text(
+                  'Views',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                if (onClose != null)
+                  IconButton(
+                    iconSize: 20,
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Collapse project browser',
+                    onPressed: onClose,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+              ],
+            ),
           ),
           viewRow(
             label: '3D View',
@@ -335,7 +379,7 @@ class ProjectBrowserViews extends StatelessWidget {
             title: Text('Sheets (${sheets.length})'),
             trailing: IconButton(
               icon: const Icon(Icons.add_circle_outline, size: 20),
-              tooltip: 'Yangi varaq (A3)',
+              tooltip: 'Yangi varaq qo\'shish',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -349,15 +393,24 @@ class ProjectBrowserViews extends StatelessWidget {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                 leading: const Icon(Icons.add_box_outlined, size: 18),
                 title: const Text('New Sheet'),
-                subtitle: const Text('A3 landscape'),
+                subtitle: const Text('A4 / A3 / A2 / A1 / A0 formatlar'),
                 onTap: onCreateSheet,
               ),
               for (final sheet in sheets)
                 viewRow(
-                  label: '${sheet.number} - ${sheet.title}',
+                  label: '${sheet.number} · ${sheet.title}',
+                  subtitle: '${sheet.formatLabel} · ${sheet.placements.length} view',
                   icon: Icons.insert_drive_file_outlined,
                   selected: activeViewTabId == 'sheet-${sheet.id}',
                   onTap: () async => onOpenSheet(sheet.id),
+                  onDuplicate: onDuplicateSheet != null
+                      ? () => onDuplicateSheet!(sheet.id)
+                      : null,
+                  duplicateTooltip: 'Varaqdan nusxa olish',
+                  onDelete: onDeleteSheet != null
+                      ? () => onDeleteSheet!(sheet.id)
+                      : null,
+                  deleteTooltip: 'Varaqni o\'chirish',
                 ),
             ],
           ),

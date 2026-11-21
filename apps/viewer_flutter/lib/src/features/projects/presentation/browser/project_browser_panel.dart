@@ -32,6 +32,8 @@ class ProjectBrowserPanel extends StatelessWidget {
     this.onPlaceViewOnActiveSheet,
     required this.onCreateSheet,
     required this.onOpenSheet,
+    this.onDeleteSheet,
+    this.onDuplicateSheet,
     required this.onOpenSchedule,
     this.showDeferredInteriorAction = false,
     this.onLoadInterior,
@@ -60,6 +62,8 @@ class ProjectBrowserPanel extends StatelessWidget {
   final ValueChanged<SheetViewReference>? onPlaceViewOnActiveSheet;
   final VoidCallback onCreateSheet;
   final ValueChanged<String> onOpenSheet;
+  final ValueChanged<String>? onDeleteSheet;
+  final ValueChanged<String>? onDuplicateSheet;
   final ValueChanged<ProjectScheduleKind> onOpenSchedule;
   final bool showDeferredInteriorAction;
   final VoidCallback? onLoadInterior;
@@ -76,19 +80,6 @@ class ProjectBrowserPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[
-              IconButton(
-                tooltip: 'Collapse project browser',
-                onPressed: onClose,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
-          ),
-        ),
         Expanded(
           child: CustomScrollView(
             slivers: <Widget>[
@@ -112,11 +103,14 @@ class ProjectBrowserPanel extends StatelessWidget {
                         onPlaceViewOnActiveSheet: onPlaceViewOnActiveSheet,
                         onCreateSheet: onCreateSheet,
                         onOpenSheet: onOpenSheet,
+                        onDeleteSheet: onDeleteSheet,
+                        onDuplicateSheet: onDuplicateSheet,
                         cameraViews: cameraViews,
                         onCreateCamera: onCreateCamera,
                         onOpenCamera: onOpenCamera,
                         onRenderCamera: onRenderCamera,
                         onDeleteCamera: onDeleteCamera,
+                        onClose: onClose,
                       ),
                       const Divider(height: 20),
                       Material(

@@ -8,8 +8,13 @@ final class NativeProjectSavePathResolver implements ProjectSavePathResolver {
   const NativeProjectSavePathResolver();
 
   @override
-  Future<String> savePath(ViewerProjectGateway repository) async {
-    final artifact = await repository.saveProjectToDefaultLocation();
+  Future<String> savePath(
+    ViewerProjectGateway repository, {
+    String? customProjectName,
+  }) async {
+    final artifact = await repository.saveProjectToDefaultLocation(
+      customProjectName: customProjectName,
+    );
     if (artifact is File) return artifact.path;
     if (artifact is String && artifact.trim().isNotEmpty) return artifact;
     throw StateError(

@@ -197,10 +197,12 @@ class RenderSceneModifications {
   }
 
   /// Returns the selected wall axis and, for a rigid body translation, only
-  /// the immediately connected wall endpoints that must follow it.
+  /// Returns the selected wall axis and, for rigid moves or endpoint drags,
+  /// the immediately connected wall endpoints that stretch/shorten with it.
   ///
-  /// Endpoint-handle edits deliberately remain local. Walking the complete
-  /// endpoint graph here used to let one drag move an entire storey of walls.
+  /// Only immediate direct neighbours are adjusted. The graph is never
+  /// recursively walked, preventing runaway whole-storey shifts while keeping
+  /// Revit-style responsive corner joins.
   static Map<int, ({RenderScenePoint start, RenderScenePoint end})>
       wallAxisUpdatesForJoin({
     required RenderScene scene,
@@ -212,7 +214,8 @@ class RenderSceneModifications {
     // while still limiting propagation to immediate neighbours.
     double toleranceMeters = 0.35,
   }) {
-    if (wall.kindKey != 'wall' || wall.elementId == null) {
+    final wallId = wall.elementId;
+    if (wall.kindKey != 'wall' || wallId == null) {
       return const <int, ({RenderScenePoint start, RenderScenePoint end})>{};
     }
     final originalStart = RenderSceneQueries.wallStartPoint(wall);
@@ -221,21 +224,24 @@ class RenderSceneModifications {
       return const <int, ({RenderScenePoint start, RenderScenePoint end})>{};
     }
     final updates = <int, ({RenderScenePoint start, RenderScenePoint end})>{
-      wall.elementId!: (start: start, end: end),
+      wallId: (start: start, end: end),
     };
     final startDelta = start - originalStart;
     final endDelta = end - originalEnd;
-    final isRigidTranslation = (startDelta.x - endDelta.x).abs() <= 1e-6 &&
-        (startDelta.y - endDelta.y).abs() <= 1e-6;
-    if (!isRigidTranslation) {
+    final startMoved = startDelta.x.abs() > 1e-6 || startDelta.y.abs() > 1e-6;
+    final endMoved = endDelta.x.abs() > 1e-6 || endDelta.y.abs() > 1e-6;
+    if (!startMoved && !endMoved) {
       return updates;
     }
+
+    final isRigidTranslation = (startDelta.x - endDelta.x).abs() <= 1e-6 &&
+        (startDelta.y - endDelta.y).abs() <= 1e-6;
 
     for (final other in scene.objects) {
       final otherId = other.elementId;
       if (other.kindKey != 'wall' ||
           otherId == null ||
-          otherId == wall.elementId) {
+          otherId == wallId) {
         continue;
       }
       final otherStart = RenderSceneQueries.wallStartPoint(other);
@@ -244,49 +250,161 @@ class RenderSceneModifications {
       var nextStart = otherStart;
       var nextEnd = otherEnd;
       var changed = false;
-      if (_samePoint2(otherStart, originalStart, toleranceMeters) ||
-          _samePoint2(otherStart, originalEnd, toleranceMeters)) {
-        nextStart = otherStart + startDelta;
-        changed = true;
-      }
-      if (_samePoint2(otherEnd, originalStart, toleranceMeters) ||
-          _samePoint2(otherEnd, originalEnd, toleranceMeters)) {
-        nextEnd = otherEnd + startDelta;
-        changed = true;
-      }
-      // An immediately attached T branch has its endpoint on the selected
-      // wall's *middle*, not on either selected endpoint. Carry only that
-      // endpoint during a rigid body move. The host wall stays straight and
-      // no unrelated branch is traversed beyond this direct attachment.
-      final intersection = _planLineIntersection(
-        originalStart,
-        originalEnd,
-        otherStart,
-        otherEnd,
-      );
-      if (intersection != null &&
-          _pointOnPlanSegment(intersection, originalStart, originalEnd,
-              toleranceMeters: toleranceMeters) &&
-          _pointOnPlanSegment(intersection, otherStart, otherEnd,
-              toleranceMeters: toleranceMeters)) {
-        final startAtJoin = _samePoint2(
-          otherStart,
-          intersection,
-          toleranceMeters,
-        );
-        final endAtJoin = _samePoint2(
-          otherEnd,
-          intersection,
-          toleranceMeters,
-        );
-        if (startAtJoin && !endAtJoin) {
-          nextStart = otherStart + startDelta;
+
+      if (isRigidTranslation) {
+        // 1. Check corner attachments at start or end of original wall
+        final startAtCorner =
+            _samePoint2(otherStart, originalStart, toleranceMeters) ||
+            _samePoint2(otherStart, originalEnd, toleranceMeters);
+        final endAtCorner =
+            _samePoint2(otherEnd, originalStart, toleranceMeters) ||
+            _samePoint2(otherEnd, originalEnd, toleranceMeters);
+
+        if (startAtCorner && !endAtCorner) {
+          // Project along other's axis to intersect the moved wall line
+          final intersection =
+              _planLineIntersection(otherEnd, otherStart, start, end);
+          if (intersection != null) {
+            final origVx = otherStart.x - otherEnd.x;
+            final origVy = otherStart.y - otherEnd.y;
+            final newVx = intersection.x - otherEnd.x;
+            final newVy = intersection.y - otherEnd.y;
+            final dot = origVx * newVx + origVy * newVy;
+            final newLen = math.sqrt(newVx * newVx + newVy * newVy);
+            if (dot > 1e-6 && newLen >= 0.15) {
+              nextStart = intersection;
+            } else {
+              nextStart = otherStart + startDelta;
+            }
+          } else {
+            nextStart = otherStart + startDelta;
+          }
           changed = true;
-        } else if (endAtJoin && !startAtJoin) {
-          nextEnd = otherEnd + startDelta;
+        } else if (endAtCorner && !startAtCorner) {
+          final intersection =
+              _planLineIntersection(otherStart, otherEnd, start, end);
+          if (intersection != null) {
+            final origVx = otherEnd.x - otherStart.x;
+            final origVy = otherEnd.y - otherStart.y;
+            final newVx = intersection.x - otherStart.x;
+            final newVy = intersection.y - otherStart.y;
+            final dot = origVx * newVx + origVy * newVy;
+            final newLen = math.sqrt(newVx * newVx + newVy * newVy);
+            if (dot > 1e-6 && newLen >= 0.15) {
+              nextEnd = intersection;
+            } else {
+              nextEnd = otherEnd + startDelta;
+            }
+          } else {
+            nextEnd = otherEnd + startDelta;
+          }
           changed = true;
         }
+
+        // 2. An immediately attached T branch has its endpoint on the selected
+        // wall's middle, not on either selected endpoint.
+        if (!changed) {
+          final intersection = _planLineIntersection(
+            originalStart,
+            originalEnd,
+            otherStart,
+            otherEnd,
+          );
+          if (intersection != null &&
+              _pointOnPlanSegment(intersection, originalStart, originalEnd,
+                  toleranceMeters: toleranceMeters) &&
+              _pointOnPlanSegment(intersection, otherStart, otherEnd,
+                  toleranceMeters: toleranceMeters)) {
+            final startAtJoin = _samePoint2(
+              otherStart,
+              intersection,
+              toleranceMeters,
+            );
+            final endAtJoin = _samePoint2(
+              otherEnd,
+              intersection,
+              toleranceMeters,
+            );
+            final newIntersection =
+                _planLineIntersection(otherStart, otherEnd, start, end);
+            if (startAtJoin && !endAtJoin) {
+              nextStart = newIntersection ?? (otherStart + startDelta);
+              changed = true;
+            } else if (endAtJoin && !startAtJoin) {
+              nextEnd = newIntersection ?? (otherEnd + startDelta);
+              changed = true;
+            }
+          }
+        }
+      } else {
+        // Endpoint-handle edit: directly attached corners move with the dragged endpoint.
+        if (startMoved) {
+          if (_samePoint2(otherStart, originalStart, toleranceMeters)) {
+            nextStart = start;
+            changed = true;
+          }
+          if (_samePoint2(otherEnd, originalStart, toleranceMeters)) {
+            nextEnd = start;
+            changed = true;
+          }
+        }
+        if (endMoved) {
+          if (_samePoint2(otherStart, originalEnd, toleranceMeters)) {
+            nextStart = end;
+            changed = true;
+          }
+          if (_samePoint2(otherEnd, originalEnd, toleranceMeters)) {
+            nextEnd = end;
+            changed = true;
+          }
+        }
+
+        // T branch attached along the body of the moved wall:
+        if (!changed) {
+          final origDx = originalEnd.x - originalStart.x;
+          final origDy = originalEnd.y - originalStart.y;
+          final origLenSq = origDx * origDx + origDy * origDy;
+          if (origLenSq > 1e-6) {
+            final intersection = _planLineIntersection(
+              originalStart,
+              originalEnd,
+              otherStart,
+              otherEnd,
+            );
+            if (intersection != null &&
+                _pointOnPlanSegment(intersection, originalStart, originalEnd,
+                    toleranceMeters: toleranceMeters)) {
+              final startAtJoin = _samePoint2(
+                otherStart,
+                intersection,
+                toleranceMeters,
+              );
+              final endAtJoin = _samePoint2(
+                otherEnd,
+                intersection,
+                toleranceMeters,
+              );
+              final u = (((intersection.x - originalStart.x) * origDx +
+                          (intersection.y - originalStart.y) * origDy) /
+                      origLenSq)
+                  .clamp(0.0, 1.0);
+              final projected = RenderScenePoint(
+                x: start.x + u * (end.x - start.x),
+                y: start.y + u * (end.y - start.y),
+                z: intersection.z,
+              );
+              if (startAtJoin && !endAtJoin) {
+                nextStart = projected;
+                changed = true;
+              } else if (endAtJoin && !startAtJoin) {
+                nextEnd = projected;
+                changed = true;
+              }
+            }
+          }
+        }
       }
+
       if (changed) {
         updates[otherId] = (start: nextStart, end: nextEnd);
       }

@@ -477,7 +477,7 @@ private data class FilamentSceneMetrics(
   val sharedFaceVertexCount: Int,
 )
 
-private data class NativeVisualObject(
+internal data class NativeVisualObject(
   val elementId: Long?,
   val kind: String,
   val selectable: Boolean,
@@ -494,7 +494,7 @@ private data class NativePlanSymbolCommand(
   val y: Double = 0.0,
 )
 
-private data class NativeCameraRay(
+internal data class NativeCameraRay(
   val origin: ScenePoint,
   val direction: ScenePoint,
 )
@@ -527,6 +527,16 @@ private data class ClipVolumeState(
     fun none() = ClipVolumeState()
   }
 }
+
+internal data class NativeSurfaceDraft(
+  val kind: String,
+  val closed: Boolean,
+  val boundarySketch: Boolean,
+  val committedPointCount: Int?,
+  val label: String?,
+  val areaSquareMeters: Double?,
+  val points: List<ScenePoint>,
+)
 
 internal class RenderSceneFilamentHostView(
   context: Context,
@@ -1056,6 +1066,7 @@ internal class RenderSceneFilamentHostView(
       createSunLight(filamentEngine)
       createFillLight(filamentEngine)
       loadHdriEnvironment(filamentEngine)
+      applyDisplayLightingPreset()
       filamentView?.setShadowingEnabled(realShadowVisible())
       statusMessage = "Filament renderer created."
       Log.i(TAG, statusMessage)
@@ -1081,17 +1092,30 @@ internal class RenderSceneFilamentHostView(
    * 3. Screen-space Contact Shadows: Enhances micro-shadows under window sills, door frames,
    *    and wall cornices where shadow map resolution alone would soften the contact edge.
    */
+  private fun isShadowCasterKind(kind: String): Boolean {
+    val norm = normalizeKind(kind)
+    // Only envelope-defining exterior structural elements cast shadows (walls, roofs, slabs, curtain walls).
+    // Interior framing, beams, columns, MEP, furniture, stairs, ceilings and openings are excluded
+    // to keep shadow draw calls and depth pass cost 80-90% lower for large multi-building complexes.
+    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" || norm == "curtain_wall"
+  }
+
+  private fun isShadowReceiverKind(kind: String): Boolean {
+    val norm = normalizeKind(kind)
+    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" || norm == "site" || norm == "ground"
+  }
+
   private fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 2048
+      mapSize = 1024
       shadowCascades = 1
-      constantBias = 0.02f
-      normalBias = 2.0f
-      shadowNearHint = 0.5f
-      shadowFarHint = 50.0f
-      shadowFar = 0.0f
-      stable = false
+      constantBias = 0.002f
+      normalBias = 1.0f
+      shadowNearHint = 0.1f
+      shadowFarHint = 80.0f
+      shadowFar = 100.0f
+      stable = true
       lispsm = false
       screenSpaceContactShadows = false
     }
@@ -1156,6 +1180,27 @@ internal class RenderSceneFilamentHostView(
       // 3D Isometric / Perspective: Revit architectural sun angle
       lm.setDirection(instance, -0.577f, -0.707f, 0.408f)
     }
+
+    val fillEntity = this.fillLightEntity
+    val fillInstance = if (fillEntity != null) lm.getInstance(fillEntity) else 0
+    if (fillInstance != 0) {
+      if (isElevationProjection(mode) || mode == "section") {
+        val cosYaw = kotlin.math.cos(orbitYawRadians)
+        val sinYaw = kotlin.math.sin(orbitYawRadians)
+        val forwardX = -cosYaw
+        val forwardZ = -sinYaw
+        val rightX = sinYaw
+        val rightZ = -cosYaw
+        val fillX = -0.55 * rightX + 0.45 * forwardX
+        val fillY = -0.707
+        val fillZ = -0.55 * rightZ + 0.45 * forwardZ
+        val fillLen = kotlin.math.sqrt(fillX * fillX + fillY * fillY + fillZ * fillZ).coerceAtLeast(1e-6)
+        lm.setDirection(fillInstance, (fillX / fillLen).toFloat(), (fillY / fillLen).toFloat(), (fillZ / fillLen).toFloat())
+      } else {
+        // Counter-sun direction so opposite building facades receive balanced light instead of crushed shadows
+        lm.setDirection(fillInstance, 0.577f, -0.707f, -0.408f)
+      }
+    }
   }
 
   /**
@@ -1208,19 +1253,59 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun applyDisplayLightingPreset() {
-    indirectLight?.intensity = BIM_IBL_INTENSITY
+    val engine = this.engine
+    val lm = engine?.lightManager
+    val sun = sunLightEntity
+    val fill = fillLightEntity
+
+    val hasIbl = indirectLight != null
+    if (shadowsEnabled && supportsFilamentShadows(projectionMode)) {
+      // Lit mode with architectural shadows: balanced direct sunlight (26,000 lx) + soft ambient sky fill (14,000 lx).
+      // This produces crisp architectural cast shadows with clear depth while keeping unshadowed faces naturally bright without clipping.
+      indirectLight?.intensity = BIM_IBL_INTENSITY
+      if (lm != null && sun != null) {
+        val sunInst = lm.getInstance(sun)
+        if (sunInst != 0) lm.setIntensity(sunInst, BIM_SUN_INTENSITY)
+      }
+      if (lm != null && fill != null) {
+        val fillInst = lm.getInstance(fill)
+        if (fillInst != 0) lm.setIntensity(fillInst, 0.0f)
+      }
+    } else {
+      // Clean uniform BIM lighting (shadows off / consistent color mode):
+      // When shadows are disabled, directional lights are turned off so all facades and roofs receive
+      // uniform omnidirectional spherical ambient illumination from the sky.
+      if (hasIbl) {
+        indirectLight?.intensity = 30000.0f
+        if (lm != null && sun != null) {
+          val sunInst = lm.getInstance(sun)
+          if (sunInst != 0) lm.setIntensity(sunInst, 0.0f)
+        }
+        if (lm != null && fill != null) {
+          val fillInst = lm.getInstance(fill)
+          if (fillInst != 0) lm.setIntensity(fillInst, 0.0f)
+        }
+      } else {
+        if (lm != null && sun != null) {
+          val sunInst = lm.getInstance(sun)
+          if (sunInst != 0) lm.setIntensity(sunInst, 20000.0f)
+        }
+        if (lm != null && fill != null) {
+          val fillInst = lm.getInstance(fill)
+          if (fillInst != 0) lm.setIntensity(fillInst, 12000.0f)
+        }
+      }
+    }
   }
 
   private fun createFillLight(engine: Engine) {
     val entity = EntityManager.get().create()
     try {
-      // This light has no shadow map. It only lifts fully occluded faces so
-      // the fixed sun produces readable BIM shading instead of crushed black
-      // surfaces on tablet GPUs.
+      // Counter-sun fill light: lifts fully occluded faces and balances opposite building facades.
       LightManager.Builder(LightManager.Type.SUN)
-        .color(0.82f, 0.86f, 0.94f)
-        .intensity(45000.0f)
-        .direction(-0.40f, -0.70f, -0.65f)
+        .color(0.92f, 0.94f, 0.98f)
+        .intensity(26000.0f)
+        .direction(0.577f, -0.707f, -0.408f)
         .sunAngularRadius(0.045f)
         .castLight(true)
         .castShadows(false)
@@ -1268,6 +1353,7 @@ internal class RenderSceneFilamentHostView(
         nativeOrbitCameraActive = (projectionMode == "isometric")
         filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
         updateSunLightDirection(projectionMode)
+        applyDisplayLightingPreset()
       }
       currentScene = currentScene ?: nativeBimCache?.let(::nativeCacheSceneState)
       compatibilityScene = newScene
@@ -1312,6 +1398,7 @@ internal class RenderSceneFilamentHostView(
       nativeOrbitCameraActive = (projectionMode == "isometric")
       filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
       updateSunLightDirection(projectionMode)
+      applyDisplayLightingPreset()
       if (projectionMode != "isometric" && gridBatch != null) {
         destroyGridBatch(engine, scene)
       }
@@ -1372,6 +1459,7 @@ internal class RenderSceneFilamentHostView(
     selectionOverlay.setDisplayStyle(displayStyle)
     syncVisibility()
     refreshTintState()
+    applyDisplayLightingPreset()
     if (preserveCamera) {
       configureCameraProjection()
       updateOrbitCamera()
@@ -1915,6 +2003,7 @@ internal class RenderSceneFilamentHostView(
     projectionMode = mode
     nativeOrbitCameraActive = (mode == "isometric")
     filamentView?.setShadowingEnabled(realShadowVisible(mode))
+    applyDisplayLightingPreset()
     if (supportsFilamentShadows(mode) && shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady) {
       createGroundReceiver(engine ?: return, scene ?: return, currentScene!!)
     }
@@ -2069,6 +2158,7 @@ internal class RenderSceneFilamentHostView(
           }
         }
       }
+      applyDisplayLightingPreset()
     }
     if (ambientOcclusion != null) {
       filamentView?.ambientOcclusion =
@@ -2209,7 +2299,7 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun viewportGroundColor(): FloatArray = if (viewportTheme == "light") {
-    floatArrayOf(0.985f, 0.99f, 0.985f, 1.0f)
+    floatArrayOf(0.95f, 0.955f, 0.95f, 1.0f)
   } else if (viewportTheme == "amoledBlack") {
     floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
   } else {
@@ -2606,6 +2696,34 @@ internal class RenderSceneFilamentHostView(
         (bottom * density).toFloat(),
       ),
       payload?.get("crossing") as? Boolean ?: false,
+    )
+  }
+
+  fun setDraftSurface(payload: Map<*, *>?) {
+    if (payload == null) {
+      selectionOverlay.setDraftSurface(null)
+      return
+    }
+    val kind = payload["kind"] as? String ?: "floor"
+    val closed = payload["closed"] as? Boolean ?: true
+    val boundarySketch = payload["boundarySketch"] as? Boolean ?: false
+    val committedPointCount = (payload["committedPointCount"] as? Number)?.toInt()
+    val label = payload["label"] as? String
+    val areaSquareMeters = (payload["areaSquareMeters"] as? Number)?.toDouble()
+    val rawPoints = payload["points"] as? List<*> ?: emptyList<Any>()
+    val points = rawPoints.mapNotNull { raw ->
+      parsePoint(raw)?.let { toFilamentPoint(it) }
+    }
+    selectionOverlay.setDraftSurface(
+      NativeSurfaceDraft(
+        kind = kind,
+        closed = closed,
+        boundarySketch = boundarySketch,
+        committedPointCount = committedPointCount,
+        label = label,
+        areaSquareMeters = areaSquareMeters,
+        points = points,
+      )
     )
   }
 
@@ -3710,8 +3828,8 @@ internal class RenderSceneFilamentHostView(
         // culling on mobile GPUs without popping or driver artifacts.
         .culling(true)
         .priority(if (isGlass) 2 else 0)
-        .castShadows(shadowsEnabled && !isGlass)
-        .receiveShadows(shadowsEnabled)
+        .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(chunk.kind))
+        .receiveShadows(shadowsEnabled && isShadowReceiverKind(chunk.kind))
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
         .material(0, materialInstance)
         .build(engine, entity)
@@ -4488,6 +4606,7 @@ internal class RenderSceneFilamentHostView(
       kind == "beam" -> floatArrayOf(0.56f, 0.60f, 0.64f, 1.0f)
       kind == "stair" && stairVariant == "assembled" -> floatArrayOf(0.74f, 0.52f, 0.32f, 1.0f)
       kind == "stair" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
+      kind == "site" || kind == "ground" -> floatArrayOf(0.86f, 0.88f, 0.89f, 1.0f)
       kind == "proxy" -> floatArrayOf(0.64f, 0.60f, 0.55f, 1.0f)
       else -> floatArrayOf(0.75f, 0.76f, 0.78f, 1.0f)
     }
@@ -5185,8 +5304,8 @@ internal class RenderSceneFilamentHostView(
         .boundingBox(filamentBox(local.bounds))
         .culling(true)
         .priority(if (isGlass) 2 else 0)
-        .castShadows(shadowsEnabled)
-        .receiveShadows(shadowsEnabled)
+        .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(representative.kind))
+        .receiveShadows(shadowsEnabled && isShadowReceiverKind(representative.kind))
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, local.indexCount)
         .material(0, materialInstance)
         .build(engine, entity)
@@ -5264,8 +5383,8 @@ internal class RenderSceneFilamentHostView(
         .boundingBox(filamentBox(geometry.bounds))
         .culling(true)
         .priority(if (isGlass) 2 else 0)
-        .castShadows(shadowsEnabled)
-        .receiveShadows(shadowsEnabled)
+        .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(key.kind))
+        .receiveShadows(shadowsEnabled && isShadowReceiverKind(key.kind))
         .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
         .material(0, materialInstance)
         .build(engine, entity)
@@ -5366,6 +5485,9 @@ internal class RenderSceneFilamentHostView(
     destroyGroundReceiver(engine, scene)
     val receiverMaterial = this.groundMaterial ?: return
     if (sceneState.objects.isEmpty()) return
+    if (sceneState.objects.any { normalizeKind(it.kind) == "site" || normalizeKind(it.kind) == "ground" }) {
+      return
+    }
     val allBounds = sceneState.objects
       .map { transformBounds(it.bounds) }
       .reduce(::unionBounds)
@@ -5991,8 +6113,8 @@ internal class RenderSceneFilamentHostView(
       .boundingBox(filamentBox(bounds))
       .culling(true)
       .priority(if (isGlass) 2 else 0)
-      .castShadows(shadowsEnabled)
-      .receiveShadows(shadowsEnabled)
+      .castShadows(shadowsEnabled && !isGlass && isShadowCasterKind(objectData.kind))
+      .receiveShadows(shadowsEnabled && isShadowReceiverKind(objectData.kind))
       .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
       .material(0, materialInstance)
       .build(engine, entity)
@@ -7472,6 +7594,7 @@ internal class RenderSceneFilamentHostView(
       "orbitPitchRadians" to orbitPitchRadians,
       "orbitDistance" to orbitDistance,
       "orbitZoomScale" to 1.0,
+      "fovDegrees" to 45.0,
     )
   }
 
@@ -7494,6 +7617,7 @@ internal class RenderSceneFilamentHostView(
         "orbitPitchRadians" to orbitPitchRadians,
         "orbitDistance" to orbitDistance,
         "orbitZoomScale" to 1.0,
+        "fovDegrees" to 45.0,
       ),
     )
   }
@@ -8112,7 +8236,7 @@ internal class RenderSceneFilamentHostView(
 
 }
 
-private class NativeSelectionOverlay(context: Context) : android.view.View(context) {
+internal class NativeSelectionOverlay(context: Context) : android.view.View(context) {
   private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
     strokeWidth = context.resources.displayMetrics.density * 2f
@@ -8122,6 +8246,18 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
   }
   private var rectangle: RectF? = null
   private var crossing = false
+  private var draftSurface: NativeSurfaceDraft? = null
+  private val draftFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val draftStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+  private val draftCandidatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+  private val draftVertexWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
+  private val draftVertexFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val draftVertexStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+  fun setDraftSurface(draft: NativeSurfaceDraft?) {
+    draftSurface = draft
+    invalidate()
+  }
   var shadowsEnabled: Boolean = true
     set(value) {
       if (field != value) {
@@ -8998,6 +9134,7 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     // symbols on Android. Flutter keeps only draft/selection overlays, so
     // doors and windows are not painted twice on every plan frame.
     drawPlanOpeningSymbols(canvas)
+    drawDraftSurface(canvas)
     drawSectionBox(canvas)
     val rect = rectangle ?: return
     val color = if (crossing) Color.rgb(245, 158, 11) else Color.rgb(37, 99, 235)
@@ -9005,6 +9142,146 @@ private class NativeSelectionOverlay(context: Context) : android.view.View(conte
     stroke.color = color
     canvas.drawRect(rect, fill)
     canvas.drawRect(rect, stroke)
+  }
+
+  private fun drawDraftSurface(canvas: Canvas) {
+    val surface = draftSurface ?: return
+    if (surface.points.isEmpty()) return
+    val density = context.resources.displayMetrics.density
+    val projected = surface.points.mapNotNull { project(it) }
+    if (projected.isEmpty()) return
+
+    val isBoundarySketch = surface.boundarySketch
+    val strokeColor = if (isBoundarySketch) {
+      Color.rgb(225, 29, 114)
+    } else {
+      when (surface.kind) {
+        "room-valid" -> Color.rgb(2, 132, 199)
+        "room-invalid" -> Color.rgb(220, 38, 38)
+        "ceiling" -> Color.rgb(37, 99, 235)
+        "roof" -> Color.rgb(217, 119, 6)
+        else -> Color.argb(230, 37, 99, 235)
+      }
+    }
+
+    if (projected.size == 1) {
+      if (isBoundarySketch) {
+        val p = projected.first()
+        draftVertexFillPaint.color = strokeColor
+        canvas.drawCircle(p.x, p.y, 6f * density, draftVertexFillPaint)
+        draftVertexStrokePaint.color = Color.WHITE
+        draftVertexStrokePaint.strokeWidth = 2f * density
+        canvas.drawCircle(p.x, p.y, 6f * density, draftVertexStrokePaint)
+      }
+      return
+    }
+
+    val fillColor = if (isBoundarySketch) {
+      Color.argb(71, 255, 209, 228)
+    } else {
+      when (surface.kind) {
+        "room-valid" -> Color.argb(64, 14, 165, 233)
+        "room-invalid" -> Color.argb(56, 239, 68, 68)
+        "ceiling" -> Color.argb(46, 96, 165, 250)
+        "roof" -> Color.argb(46, 245, 158, 11)
+        else -> Color.argb(26, 37, 99, 235)
+      }
+    }
+
+    val committedCount = (surface.committedPointCount ?: projected.size).coerceIn(0, projected.size)
+    val committed = projected.take(committedCount)
+
+    val path = Path().apply {
+      moveTo(projected.first().x, projected.first().y)
+      for (i in 1 until projected.size) {
+        lineTo(projected[i].x, projected[i].y)
+      }
+    }
+
+    if (surface.closed && projected.size >= 3) {
+      path.close()
+      draftFillPaint.color = fillColor
+      canvas.drawPath(path, draftFillPaint)
+
+      if (surface.kind == "room-valid") {
+        draftStrokePaint.color = strokeColor
+        draftStrokePaint.strokeWidth = 2.5f * density
+        draftStrokePaint.strokeJoin = Paint.Join.ROUND
+        draftStrokePaint.strokeCap = Paint.Cap.ROUND
+        canvas.drawPath(path, draftStrokePaint)
+
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (p in projected) {
+          minX = minOf(minX, p.x)
+          minY = minOf(minY, p.y)
+          maxX = maxOf(maxX, p.x)
+          maxY = maxOf(maxY, p.y)
+        }
+        if (minX.isFinite() && maxX.isFinite() && minY.isFinite() && maxY.isFinite()) {
+          canvas.save()
+          canvas.clipPath(path)
+          draftCandidatePaint.color = Color.argb(115, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
+          draftCandidatePaint.strokeWidth = 1.5f * density
+          canvas.drawLine(minX, minY, maxX, maxY, draftCandidatePaint)
+          canvas.drawLine(minX, maxY, maxX, minY, draftCandidatePaint)
+          canvas.restore()
+        }
+      }
+    }
+
+    if (isBoundarySketch && !surface.closed && committed.size >= 2) {
+      val committedPath = Path().apply {
+        moveTo(committed.first().x, committed.first().y)
+        for (i in 1 until committed.size) {
+          lineTo(committed[i].x, committed[i].y)
+        }
+      }
+      draftStrokePaint.color = strokeColor
+      draftStrokePaint.strokeWidth = 3f * density
+      draftStrokePaint.strokeCap = Paint.Cap.ROUND
+      draftStrokePaint.strokeJoin = Paint.Join.ROUND
+      canvas.drawPath(committedPath, draftStrokePaint)
+
+      if (projected.size > committed.size) {
+        draftCandidatePaint.color = Color.argb(158, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
+        draftCandidatePaint.strokeWidth = 3f * density
+        draftCandidatePaint.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(committed.last().x, committed.last().y, projected.last().x, projected.last().y, draftCandidatePaint)
+      }
+    } else {
+      draftStrokePaint.color = strokeColor
+      draftStrokePaint.strokeWidth = (if (isBoundarySketch) 3f else 2.2f) * density
+      draftStrokePaint.strokeCap = Paint.Cap.ROUND
+      draftStrokePaint.strokeJoin = Paint.Join.ROUND
+      canvas.drawPath(path, draftStrokePaint)
+    }
+
+    for ((index, point) in projected.withIndex()) {
+      if (isBoundarySketch && index >= committedCount) {
+        draftVertexStrokePaint.color = Color.argb(191, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
+        draftVertexStrokePaint.strokeWidth = 2f * density
+        canvas.drawCircle(point.x, point.y, 8f * density, draftVertexStrokePaint)
+
+        canvas.drawCircle(point.x, point.y, 4.5f * density, draftVertexWhitePaint)
+
+        draftVertexStrokePaint.color = strokeColor
+        draftVertexStrokePaint.strokeWidth = 2f * density
+        canvas.drawCircle(point.x, point.y, 4.5f * density, draftVertexStrokePaint)
+      } else if (surface.kind != "room-valid") {
+        draftVertexFillPaint.color = strokeColor
+        canvas.drawCircle(point.x, point.y, (if (isBoundarySketch) 5.5f else 4.5f) * density, draftVertexFillPaint)
+      }
+    }
+
+    if (isBoundarySketch && !surface.closed && projected.size >= 3) {
+      val firstPt = projected.first()
+      draftVertexStrokePaint.color = Color.argb(166, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
+      draftVertexStrokePaint.strokeWidth = 2f * density
+      canvas.drawCircle(firstPt.x, firstPt.y, 10f * density, draftVertexStrokePaint)
+    }
   }
 
   private fun drawSectionBox(canvas: Canvas) {

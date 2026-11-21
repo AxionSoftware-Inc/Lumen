@@ -309,7 +309,32 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     }
   }
 
+  Future<void> _openSavedProject(SavedProjectSummary entry) async {
+    if (_launch.state.busy) return;
+    AppTelemetry.track('saved_project_open_started');
+    try {
+      final json = await widget.dependencies.savedProjects.readJson(entry);
+      if (!mounted) return;
+      _launch.openProject(
+        json: json,
+        projectName: entry.name,
+        projectPath: entry.path,
+      );
+      AppTelemetry.track('saved_project_opened');
+    } catch (error) {
+      if (!mounted) return;
+      _launch.fail('Loyihani ochib bo‘lmadi: $error');
+    }
+  }
+
+  Future<void> _deleteSavedProject(SavedProjectSummary entry) async {
+    try {
+      await widget.dependencies.savedProjects.delete(entry);
+    } catch (_) {}
+  }
+
   Future<void> _createProject() async {
+
     if (_launch.state.busy) return;
     AppTelemetry.track('blank_project_started');
     _launch.createBlankProject();
@@ -357,14 +382,19 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         ProjectTemplate.town9 => 4,
         ProjectTemplate.structuralFrame => 5,
         ProjectTemplate.structuralPlusWalls => 6,
-        ProjectTemplate.megatown100x9 => 7,
-        ProjectTemplate.megacity100x90 => 8,
+        ProjectTemplate.megatown100x9 => null,
+        ProjectTemplate.megacity100x90 => null,
         _ => null,
       };
 
       var result = showcaseKind == null
           ? await session.createResidentialTemplate(
-              buildingCount: template == ProjectTemplate.campus6x9 ? 10 : 1,
+              buildingCount: template == ProjectTemplate.campus6x9
+                  ? 4
+                  : (template == ProjectTemplate.megatown100x9 ||
+                          template == ProjectTemplate.megacity100x90
+                      ? 3
+                      : 1),
               storyCount: template == ProjectTemplate.default3 ? 3 : 9,
             )
           : await session.createShowcaseTemplate(
@@ -393,6 +423,66 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     });
   }
 
+  Future<StartScreenProjectPreview?> _renderSavedProjectPreview(
+    SavedProjectSummary entry,
+  ) {
+    final sessionFactory = widget.dependencies.sessionFactory;
+    final savedRepo = widget.dependencies.savedProjects;
+    if (sessionFactory == null) {
+      return Future<StartScreenProjectPreview?>.value();
+    }
+    return _previewRenderQueue.run<StartScreenProjectPreview?>(() async {
+      if (!mounted || _launch.state.hasLaunchTarget) return null;
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted || _launch.state.hasLaunchTarget) return null;
+
+      String json;
+      try {
+        json = await savedRepo.readJson(entry);
+      } catch (_) {
+        return null;
+      }
+      if (json.isEmpty || !mounted || _launch.state.hasLaunchTarget) return null;
+
+      final session = _previewSession ??= await sessionFactory.create();
+      if (!mounted || _launch.state.hasLaunchTarget) {
+        _disposePreviewSession();
+        return null;
+      }
+
+      try {
+        await session.loadFromJson(
+          projectName: entry.name,
+          json: json,
+          sourcePath: entry.path,
+        );
+        if (!_previewSessionFullScopeEnabled) {
+          await session.setFullSceneRenderScope(true);
+          _previewSessionFullScopeEnabled = true;
+        }
+
+        final sceneResult = await session.currentRenderScene();
+        final rawScene = sceneResult.scene;
+        if (rawScene == null || !mounted || _launch.state.hasLaunchTarget) {
+          return null;
+        }
+        _schedulePreviewSessionIdleDisposal();
+        final bytes = await _renderTemplateScenePreviewBytes(
+          rawScene,
+          template: ProjectTemplate.default3,
+        );
+        if (bytes == null || bytes.isEmpty) return null;
+        return StartScreenProjectPreview(
+          imageBytes: bytes,
+          viewLabel: '3D Camera View',
+          capturedAt: DateTime.now().toUtc(),
+        );
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
   Future<List<int>?> _renderTemplateScenePreviewBytes(
     RenderScene rawScene, {
     required ProjectTemplate template,
@@ -415,9 +505,9 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       ..remove('level')
       ..remove('room');
 
-    const width = 640;
-    const height = 360;
-    const canvasSize = Size(640.0, 360.0);
+    const width = 480;
+    const height = 270;
+    const canvasSize = Size(480.0, 270.0);
     final bounds = viewportScene.bounds;
     final boundWidth = math.max(bounds.width, 0.001);
     final boundDepth = math.max(bounds.depth, 0.001);
@@ -578,11 +668,15 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       onSettings: () => _showSettings(context),
       templatePreferencesRepository: widget.dependencies.templatePreferences,
       projectPreviewRepository: widget.dependencies.projectPreviews,
-      onRenderDefaultPreview:
-          (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) ||
-                  widget.dependencies.sessionFactory == null
-              ? null
-              : _renderDefaultTemplatePreview,
+      savedProjectsRepository: widget.dependencies.savedProjects,
+      onOpenSavedProject: _openSavedProject,
+      onDeleteSavedProject: _deleteSavedProject,
+      onRenderDefaultPreview: widget.dependencies.sessionFactory == null
+          ? null
+          : _renderDefaultTemplatePreview,
+      onRenderSavedProjectPreview: widget.dependencies.sessionFactory == null
+          ? null
+          : _renderSavedProjectPreview,
       recoveryEntry: recoveryEntry == null
           ? null
           : ProjectRecoverySummary(projectName: recoveryEntry.projectName),

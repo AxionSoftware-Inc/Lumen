@@ -39,7 +39,7 @@ abstract interface class ViewerProjectGateway {
   /// Legacy native adapters may still return a platform save artifact (for
   /// example dart:io File). Application code must not inspect that artifact;
   /// projects infrastructure translates it to a neutral saved path.
-  Future<Object> saveProjectToDefaultLocation();
+  Future<Object> saveProjectToDefaultLocation({String? customProjectName});
 
   Future<RenderSceneLoadResult> undo();
 

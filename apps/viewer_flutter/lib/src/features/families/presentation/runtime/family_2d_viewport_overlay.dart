@@ -57,7 +57,10 @@ class Family2dViewportOverlay extends StatelessWidget {
 
     return IgnorePointer(
       child: AnimatedBuilder(
-        animation: controller,
+        animation: Listenable.merge(<Listenable>[
+          controller,
+          controller.cameraChanges,
+        ]),
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final size = Size(
@@ -104,6 +107,7 @@ class Family2dViewportOverlay extends StatelessWidget {
             return CustomPaint(
               size: size,
               painter: _Family2dPainter(
+                repaint: controller.cameraChanges,
                 controller: controller,
                 store: runtime.store,
                 assets: runtime.twoDimensionalAssets,
@@ -135,6 +139,7 @@ class Family2dViewportOverlay extends StatelessWidget {
 
 final class _Family2dPainter extends CustomPainter {
   _Family2dPainter({
+    super.repaint,
     required this.controller,
     required this.store,
     required this.assets,

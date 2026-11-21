@@ -72,6 +72,10 @@ class _DraftEditorCard extends StatefulWidget {
     required this.onStairRailingChanged,
     required this.onStairBaseLevelChanged,
     required this.onStairTopLevelChanged,
+    this.stairHeightMode = StairHeightMode.story,
+    this.stairStepCount = 3,
+    this.onStairHeightModeChanged,
+    this.onStairStepCountChanged,
     this.stairFlipTurnDirection = false,
     this.onStairFlipTurnDirectionChanged,
     required this.onConfirm,
@@ -95,6 +99,10 @@ class _DraftEditorCard extends StatefulWidget {
   final double draftStairWidthMeters;
   final double draftStairLandingDepthMeters;
   final int stairLayoutKind;
+  final StairHeightMode stairHeightMode;
+  final int stairStepCount;
+  final ValueChanged<StairHeightMode>? onStairHeightModeChanged;
+  final ValueChanged<int>? onStairStepCountChanged;
   final bool stairRailingEnabled;
   final bool stairFlipTurnDirection;
   final ValueChanged<bool>? onStairFlipTurnDirectionChanged;
@@ -318,13 +326,15 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               const Text(
-                  'Choose a layout, then tap each flight turn. Rise comes from Base/Top Level.'),
+                'Zina shaklini tanlang va qavat/pog\'onalarni moslang:',
+                style: TextStyle(fontSize: 12),
+              ),
               const SizedBox(height: 8),
               SegmentedButton<int>(
                 segments: const <ButtonSegment<int>>[
-                  ButtonSegment<int>(value: 0, label: Text('Straight')),
-                  ButtonSegment<int>(value: 1, label: Text('L')),
-                  ButtonSegment<int>(value: 2, label: Text('U')),
+                  ButtonSegment<int>(value: 0, label: Text('To\'g\'ri')),
+                  ButtonSegment<int>(value: 1, label: Text('L-shakl')),
+                  ButtonSegment<int>(value: 2, label: Text('U-shakl')),
                 ],
                 selected: <int>{widget.stairLayoutKind},
                 onSelectionChanged: (values) {
@@ -333,17 +343,70 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                   }
                 },
               ),
+              const SizedBox(height: 10),
+              SegmentedButton<StairHeightMode>(
+                segments: const <ButtonSegment<StairHeightMode>>[
+                  ButtonSegment<StairHeightMode>(
+                    value: StairHeightMode.story,
+                    label: Text('To\'liq qavat'),
+                  ),
+                  ButtonSegment<StairHeightMode>(
+                    value: StairHeightMode.shortSteps,
+                    label: Text('Qisqa zina'),
+                  ),
+                ],
+                selected: <StairHeightMode>{widget.stairHeightMode},
+                onSelectionChanged: (values) {
+                  if (values.isNotEmpty) {
+                    widget.onStairHeightModeChanged?.call(values.first);
+                  }
+                },
+              ),
               const SizedBox(height: 8),
-              _stairLevelDrop(
-                label: 'Base level',
-                value: widget.stairBaseLevelId,
-                onChanged: widget.onStairBaseLevelChanged,
-              ),
-              _stairLevelDrop(
-                label: 'Top level',
-                value: widget.stairTopLevelId,
-                onChanged: widget.onStairTopLevelChanged,
-              ),
+              if (widget.stairHeightMode == StairHeightMode.shortSteps) ...<Widget>[
+                const Text(
+                  'Pog\'onalar soni:',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  children: <int>[2, 3, 4, 5, 6, 8].map((steps) {
+                    final isSel = widget.stairStepCount == steps;
+                    return ChoiceChip(
+                      label: Text('$steps pog\'ona'),
+                      selected: isSel,
+                      onSelected: (selected) {
+                        if (selected) {
+                          widget.onStairStepCountChanged?.call(steps);
+                        }
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Balandlik: ~${(widget.stairStepCount * 0.175).toStringAsFixed(2)} m (har biri 17.5 sm)',
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                ),
+                const SizedBox(height: 6),
+                _stairLevelDrop(
+                  label: 'Base level (Joylashgan qavat)',
+                  value: widget.stairBaseLevelId,
+                  onChanged: widget.onStairBaseLevelChanged,
+                ),
+              ] else ...<Widget>[
+                _stairLevelDrop(
+                  label: 'Base level',
+                  value: widget.stairBaseLevelId,
+                  onChanged: widget.onStairBaseLevelChanged,
+                ),
+                _stairLevelDrop(
+                  label: 'Top level',
+                  value: widget.stairTopLevelId,
+                  onChanged: widget.onStairTopLevelChanged,
+                ),
+              ],
               _WallDraftSummary(
                 start: widget.draftWallStart,
                 end: widget.draftWallEnd,
@@ -511,6 +574,25 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
               ],
             ],
           )
+        else if (mode == RenderSceneInteractionMode.addSection)
+          const Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'Revit kabi 2D rejada 2 nuqtani bosish yoki sichqoncha/barmoq bilan sudrab qirqim chizig\'ini chizing.',
+              ),
+              SizedBox(height: 12),
+              _InfoRow(
+                label: 'Rejim',
+                value: '2D reja qirqimi (Section)',
+              ),
+              SizedBox(height: 8),
+              _InfoRow(
+                label: 'Qo\'llanma',
+                value: 'Rejada 2 nuqtani bosing yoki torting',
+              ),
+            ],
+          )
         else
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -553,7 +635,9 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                               mode == RenderSceneInteractionMode.addCeiling ||
                               mode == RenderSceneInteractionMode.addRoof
                           ? 'Finish'
-                          : 'Confirm',
+                          : mode == RenderSceneInteractionMode.addSection
+                              ? 'Qirqimni saqlash'
+                              : 'Confirm',
                 ),
               ),
             ),
@@ -587,6 +671,7 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
         RenderSceneInteractionMode.moveOpening =>
           Icons.open_in_new_outlined,
         RenderSceneInteractionMode.addStair => Icons.stairs_outlined,
+        RenderSceneInteractionMode.addSection => Icons.content_cut_outlined,
         RenderSceneInteractionMode.addLevel ||
         RenderSceneInteractionMode.moveLevel =>
           Icons.straighten_outlined,

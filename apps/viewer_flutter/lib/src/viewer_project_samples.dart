@@ -97,6 +97,7 @@ extension _ViewerProjectSamples on _ViewerHomePageState {
         'Structural Frame + Infill Walls',
     };
     _currentProjectName = label;
+    _hasUserNamedProject = false;
     _updateViewportState(() {
       _isBusy = true;
       _loadError = null;

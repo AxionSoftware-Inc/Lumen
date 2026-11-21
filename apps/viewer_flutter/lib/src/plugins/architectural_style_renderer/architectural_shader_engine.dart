@@ -1,7 +1,9 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'architectural_edge_extractor.dart';
 import 'architectural_render_mode.dart';
+
 
 /// Shading and lighting calculation engine for architectural modes.
 ///
@@ -15,6 +17,7 @@ class ArchitecturalShaderEngine {
     required Color originalColor,
     required ArchitecturalStyleOptions options,
     double cavityOcclusion = 0.0,
+    bool inShadow = false,
   }) {
     final lightVecRaw = options.normalizedLightVector;
     final lightDir = StyleVector3D(lightVecRaw[0], lightVecRaw[1], lightVecRaw[2]);
@@ -22,8 +25,12 @@ class ArchitecturalShaderEngine {
     final norm = normal.normalized();
     final dotVal = norm.dot(lightDir);
 
-    // Half-Lambert wrap diffuse for soft architectural studio lighting
-    final diffuseWrap = ((dotVal + 1.0) * 0.5).clamp(0.0, 1.0);
+    // Direct sun diffuse: 0 when in shadow or facing away from the sun
+    final isBackfacingLight = dotVal <= 0.001;
+    final isShaded = inShadow || isBackfacingLight;
+
+    // Diffuse falloff for sunlit surfaces
+    final diffuse = isShaded ? 0.0 : math.max(0.0, dotVal);
 
     // Sky / ground hemisphere gradient (architectural skylight)
     final skyFactor = ((norm.z + 1.0) * 0.5).clamp(0.0, 1.0);
@@ -35,25 +42,28 @@ class ArchitecturalShaderEngine {
     return switch (options.mode) {
       ArchitecturalRenderMode.clay => _shadeClay(
           baseColor: options.clayTone.baseSurfaceColor,
-          diffuse: diffuseWrap,
+          diffuse: diffuse,
           skyFactor: skyFactor,
           aoFactor: aoFactor,
           alpha: options.surfaceAlpha,
           options: options,
+          inShadow: isShaded,
         ),
       ArchitecturalRenderMode.hiddenLine => _shadeHiddenLine(
           paperColor: options.paperColor,
-          diffuse: diffuseWrap,
+          diffuse: diffuse,
           alpha: options.surfaceAlpha,
           isCyan: options.clayTone == ClayTone.blueprintCyan,
+          inShadow: isShaded,
         ),
       ArchitecturalRenderMode.shadedWithEdges => _shadeShaded(
           originalColor: originalColor,
-          diffuse: diffuseWrap,
+          diffuse: diffuse,
           skyFactor: skyFactor,
           aoFactor: aoFactor,
           alpha: options.surfaceAlpha,
           options: options,
+          inShadow: isShaded,
         ),
     };
   }
@@ -66,13 +76,18 @@ class ArchitecturalShaderEngine {
     required double aoFactor,
     required double alpha,
     required ArchitecturalStyleOptions options,
+    bool inShadow = false,
   }) {
     final amb = options.ambientLightIntensity;
     final dir = options.directionalLightIntensity;
 
-    // Combined lighting coefficient
-    final light = (amb * (0.8 + 0.2 * skyFactor) + dir * diffuse) * aoFactor;
-    final clampedLight = light.clamp(0.40, 1.08);
+    final sunLight = inShadow ? 0.0 : (dir * diffuse);
+    final ambientLight = amb * (0.75 + 0.25 * skyFactor);
+
+    final light = (ambientLight + sunLight) * aoFactor;
+    final clampedLight = inShadow
+        ? (light * 0.95).clamp(0.32, 0.55)
+        : light.clamp(0.50, 1.10);
 
     final r = (baseColor.r * clampedLight * 255.0).round().clamp(0, 255);
     final g = (baseColor.g * clampedLight * 255.0).round().clamp(0, 255);
@@ -92,10 +107,10 @@ class ArchitecturalShaderEngine {
     required double diffuse,
     required double alpha,
     required bool isCyan,
+    bool inShadow = false,
   }) {
     if (isCyan) {
-      // Blueprint cyan tint
-      final shade = 0.85 + (diffuse * 0.15);
+      final shade = inShadow ? 0.72 : (0.85 + (diffuse * 0.15));
       return Color.fromARGB(
         (alpha * 255.0).round().clamp(0, 255),
         (0x1E * shade).round().clamp(0, 255),
@@ -104,8 +119,8 @@ class ArchitecturalShaderEngine {
       );
     }
 
-    // Clean drafting paper with subtle depth (0.97 - 1.0) to prevent total flatness
-    final subtleTonalLift = 0.96 + (diffuse * 0.04);
+    // Clean drafting paper: shadowed faces receive a subtle architectural tint
+    final subtleTonalLift = inShadow ? 0.96 : (0.98 + (diffuse * 0.02));
     final r = (paperColor.r * subtleTonalLift * 255.0).round().clamp(0, 255);
     final g = (paperColor.g * subtleTonalLift * 255.0).round().clamp(0, 255);
     final b = (paperColor.b * subtleTonalLift * 255.0).round().clamp(0, 255);
@@ -126,12 +141,18 @@ class ArchitecturalShaderEngine {
     required double aoFactor,
     required double alpha,
     required ArchitecturalStyleOptions options,
+    bool inShadow = false,
   }) {
     final amb = options.ambientLightIntensity;
     final dir = options.directionalLightIntensity;
 
-    final light = (amb * (0.85 + 0.15 * skyFactor) + dir * diffuse) * aoFactor;
-    final clampedLight = light.clamp(0.45, 1.05);
+    final sunLight = inShadow ? 0.0 : (dir * diffuse);
+    final ambientLight = amb * (0.72 + 0.28 * skyFactor);
+
+    final light = (ambientLight + sunLight) * aoFactor;
+    final clampedLight = inShadow
+        ? (light * 0.95).clamp(0.32, 0.52)
+        : light.clamp(0.48, 1.08);
 
     final origR = originalColor.r;
     final origG = originalColor.g;

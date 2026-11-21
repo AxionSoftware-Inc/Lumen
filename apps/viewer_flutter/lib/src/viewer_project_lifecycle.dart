@@ -132,6 +132,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     _stagedProjectLoading = false;
     _interiorDetailsLoaded = false;
     _currentProjectName = 'New Project';
+    _hasUserNamedProject = false;
     _updateViewportState(() {
       _isBusy = true;
       _loadError = null;
@@ -291,6 +292,7 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
     );
     _interiorDetailsLoaded = false;
     _currentProjectName = projectName;
+    _hasUserNamedProject = sourcePath != null && sourcePath.trim().isNotEmpty;
     _updateViewportState(() {
       _isBusy = true;
       _loadError = null;
@@ -409,17 +411,24 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       ++_sceneDataRevision;
     }
     final rawScene = result.scene;
-    final scene = rawScene == null
+    final baseScene = rawScene == null
         ? null
         : nativeGeometryAlreadyLoaded || _engineBackedMode
             ? rawScene
             : RenderSceneEditor.normalizeSceneGeometry(rawScene);
+    if (resetProjectChanges) {
+      _groundPlaneDeleted = false;
+    }
+    final scene = baseScene == null
+        ? null
+        : RenderSceneEditor.ensureDefaultGround(
+            baseScene,
+            userDeletedGround: _groundPlaneDeleted,
+          );
     _viewWorkspace.clearSheetCache();
     final resetViewWorkspace = resetProjectChanges && !preserveViewport;
 
     _updateViewportState(() {
-      // A deferred detail query is best-effort. If it fails, keep the
-      // already interactive primary scene instead of blanking the viewport.
       if (scene != null || !preserveViewport) {
         _scene = scene;
       }

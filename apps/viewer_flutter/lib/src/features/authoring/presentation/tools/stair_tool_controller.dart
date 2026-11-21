@@ -4,11 +4,19 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
 
+enum StairHeightMode {
+  /// Connects Base Level to Top Level (full story height).
+  story,
+
+  /// Independent short/entry stairs with specific step count (e.g. 3 steps) or custom height.
+  shortSteps,
+}
+
 /// Draft owned by the stair tool.
 ///
 /// A stair is authored as one path: two points for a straight run, three for
 /// an L, and four for a U. The engine derives the rise from the selected base
-/// and top levels, so a moved level updates the whole semantic stair.
+/// and top levels, or from explicit step counts for short/porch stairs.
 class StairToolController extends ChangeNotifier {
   final List<RenderScenePoint> _points = <RenderScenePoint>[];
   RenderScenePoint? _previewEnd;
@@ -20,6 +28,9 @@ class StairToolController extends ChangeNotifier {
   double _secondFlightLengthMeters = 2.4;
   int? _baseLevelId;
   int? _topLevelId;
+  StairHeightMode _heightMode = StairHeightMode.story;
+  int _stepCount = 3;
+  double _customRiseHeightMeters = 0.525;
 
   RenderScenePoint? get start => _points.isEmpty ? null : _points.first;
   RenderScenePoint? get end => _points.length < 2 ? _previewEnd : _points.last;
@@ -34,9 +45,12 @@ class StairToolController extends ChangeNotifier {
   double get secondFlightLengthMeters => _secondFlightLengthMeters;
   int? get baseLevelId => _baseLevelId;
   int? get topLevelId => _topLevelId;
+  StairHeightMode get heightMode => _heightMode;
+  int get stepCount => _stepCount;
+  double get customRiseHeightMeters => _customRiseHeightMeters;
   bool get hasStart => _points.isNotEmpty;
   bool get hasRun =>
-      start != null && end != null && start!.distanceTo(end!) >= 0.8;
+      start != null && end != null && start!.distanceTo(end!) >= 0.5;
   int get requiredPointCount => _layoutKind == 0
       ? 2
       : _layoutKind == 1
@@ -44,6 +58,29 @@ class StairToolController extends ChangeNotifier {
           : 4;
   bool get hasCompleteLayout => _points.length >= requiredPointCount;
   bool get canAutoGenerateLayout => _layoutKind != 0 && _points.length >= 2;
+
+  void setHeightMode(StairHeightMode mode) {
+    if (_heightMode == mode) return;
+    _heightMode = mode;
+    notifyListeners();
+  }
+
+  void setStepCount(int value) {
+    final clamped = value.clamp(1, 36);
+    if (_stepCount == clamped) return;
+    _stepCount = clamped;
+    _customRiseHeightMeters = clamped * 0.175;
+    notifyListeners();
+  }
+
+  void setCustomRiseHeight(double value) {
+    if (!value.isFinite || value <= 0.05 || (value - _customRiseHeightMeters).abs() < 1e-4) {
+      return;
+    }
+    _customRiseHeightMeters = value;
+    _stepCount = math.max(1, (value / 0.175).round());
+    notifyListeners();
+  }
 
   void begin(RenderScenePoint point) {
     _points

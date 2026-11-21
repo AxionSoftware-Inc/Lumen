@@ -200,6 +200,16 @@ class ArchitecturalDrawingRenderer {
     );
     final eye = basis.eye;
 
+    final lightVecRaw = options.normalizedLightVector;
+    final lightDir = StyleVector3D(lightVecRaw[0], lightVecRaw[1], lightVecRaw[2]);
+
+    final shadowCasters = options.castShadows
+        ? filteredObjects.where((obj) {
+            final kind = obj.kindKey;
+            return kind == 'roof' || kind == 'slab' || kind == 'wall' || kind == 'floor';
+          }).toList(growable: false)
+        : const <RenderSceneObject>[];
+
     // --- Pass 1: Solid Faces (Surface Shading & Scene Geometry) ---
     final solidFaces = <_FaceItem>[];
 
@@ -211,6 +221,9 @@ class ArchitecturalDrawingRenderer {
 
     for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
       final object = filteredObjects[objIdx];
+      if (object.kindKey == 'site' || object.metadata['is_ground_plane'] == true) {
+        continue;
+      }
       final objId = objIdx;
       objectKind[objId] = object.kindKey;
 
@@ -272,11 +285,23 @@ class ArchitecturalDrawingRenderer {
               ? mesh.triangleMaterialIds[i ~/ 3]
               : null;
           final color = materialColors[materialId] ?? baseMaterialColor;
+          final dotLight = normal.dot(lightDir);
+          final inCastShadow = options.castShadows &&
+              dotLight > 0.001 &&
+              _isPointInCastShadow(
+                RenderScenePoint(x: mx, y: my, z: mz),
+                lightDir,
+                shadowCasters,
+                selfObjectId: objId,
+                filteredObjects: filteredObjects,
+              );
+
           final shadedColor = shaderEngine.shadeFace(
             normal: normal,
             originalColor: color,
             options: options,
             cavityOcclusion: normal.z < -0.1 ? 0.6 : 0.0,
+            inShadow: inCastShadow,
           );
 
           solidFaces.add(
@@ -411,11 +436,23 @@ class ArchitecturalDrawingRenderer {
             if (minY == null || fMinY < minY) minY = fMinY;
             if (maxY == null || fMaxY > maxY) maxY = fMaxY;
 
+            final dotLight = face.normal.dot(lightDir);
+            final inCastShadow = options.castShadows &&
+                dotLight > 0.001 &&
+                _isPointInCastShadow(
+                  face.center,
+                  lightDir,
+                  shadowCasters,
+                  selfObjectId: objId,
+                  filteredObjects: filteredObjects,
+                );
+
             final shadedColor = shaderEngine.shadeFace(
               normal: face.normal,
               originalColor: baseMaterialColor,
               options: options,
               cavityOcclusion: face.normal.z < -0.1 ? 0.6 : 0.0,
+              inShadow: inCastShadow,
             );
 
             solidFaces.add(
@@ -469,6 +506,20 @@ class ArchitecturalDrawingRenderer {
       }
     }
 
+    // --- Pass 0.8: Ground Plane & Directional Cast Shadows ---
+    if (options.groundShadows && options.shadowIntensity > 0.01) {
+      _drawGroundPlaneAndShadows(
+        canvas: canvas,
+        targetSize: targetSize,
+        scene: scene,
+        projection: projection,
+        lightDir: lightDir,
+        filteredObjects: filteredObjects,
+        options: options,
+        isBlueprint: isBlueprint,
+      );
+    }
+
     // Sort solid faces back-to-front and draw opaque building surfaces (Pass 1)
     solidFaces.sort((a, b) => b.depth.compareTo(a.depth));
 
@@ -511,6 +562,9 @@ class ArchitecturalDrawingRenderer {
 
       for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
         final object = filteredObjects[objIdx];
+        if (object.kindKey == 'site' || object.metadata['is_ground_plane'] == true) {
+          continue;
+        }
         final objId = objIdx;
         final mesh = object.mesh;
 
@@ -546,6 +600,21 @@ class ArchitecturalDrawingRenderer {
           );
 
           for (final edge in edges) {
+            if (edge.normalA != null && edge.normalB != null) {
+              final midX = (edge.start.x + edge.end.x) * 0.5;
+              final midY = (edge.start.y + edge.end.y) * 0.5;
+              final midZ = (edge.start.z + edge.end.z) * 0.5;
+              final vx = midX - eye.x;
+              final vy = midY - eye.y;
+              final vz = midZ - eye.z;
+              final dotA = edge.normalA!.x * vx + edge.normalA!.y * vy + edge.normalA!.z * vz;
+              final dotB = edge.normalB!.x * vx + edge.normalB!.y * vy + edge.normalB!.z * vz;
+              if (dotA >= 0.0001 && dotB >= 0.0001) {
+                // Both adjacent faces point away from the camera
+                continue;
+              }
+            }
+
             final p1 = projection.project(RenderScenePoint(x: edge.start.x, y: edge.start.y, z: edge.start.z));
             final p2 = projection.project(RenderScenePoint(x: edge.end.x, y: edge.end.y, z: edge.end.z));
 
@@ -760,8 +829,289 @@ class ArchitecturalDrawingRenderer {
       'genericmodel' => const Color(0xFF475569),
       'plumbingfixture' => const Color(0xFFF1F5F9),
       'lightingfixture' => const Color(0xFFFDE047),
+      'site' || 'ground' => const Color(0xFFDCE1E3),
       _ => const Color(0xFFCBD5E1),
     };
+  }
+
+  void _drawGroundPlaneAndShadows({
+    required Canvas canvas,
+    required Size targetSize,
+    required RenderScene scene,
+    required RenderSceneProjection projection,
+    required StyleVector3D lightDir,
+    required List<RenderSceneObject> filteredObjects,
+    required ArchitecturalStyleOptions options,
+    required bool isBlueprint,
+  }) {
+    if (scene.objects.isEmpty) return;
+
+    // Locate the scene's ground plane object (if present)
+    final groundObj = filteredObjects.where((o) =>
+        o.kindKey == 'site' ||
+        o.elementId == 999999 ||
+        o.metadata['is_ground_plane'] == true).firstOrNull;
+
+    final zGround = (groundObj?.metadata['elevation'] as num?)?.toDouble() ??
+        groundObj?.bounds.max.z ??
+        (scene.bounds.min.z - 0.005);
+
+    final lz = lightDir.z.abs().clamp(0.15, 1.0);
+    final lx = lightDir.x;
+    final ly = lightDir.y;
+
+    final scaleMultiplier = (targetSize.width / 1280.0).clamp(0.5, 4.0);
+
+    // 1. Draw the physical ground surface polygon (if ground object is present in scene)
+    if (groundObj != null) {
+      final gMinX = groundObj.bounds.min.x;
+      final gMaxX = groundObj.bounds.max.x;
+      final gMinY = groundObj.bounds.min.y;
+      final gMaxY = groundObj.bounds.max.y;
+
+      final gp0 = projection.project(RenderScenePoint(x: gMinX, y: gMinY, z: zGround));
+      final gp1 = projection.project(RenderScenePoint(x: gMaxX, y: gMinY, z: zGround));
+      final gp2 = projection.project(RenderScenePoint(x: gMaxX, y: gMaxY, z: zGround));
+      final gp3 = projection.project(RenderScenePoint(x: gMinX, y: gMaxY, z: zGround));
+
+      if (gp0.depth > 0.05 && gp1.depth > 0.05 && gp2.depth > 0.05 && gp3.depth > 0.05) {
+        final groundPath = Path()
+          ..moveTo(gp0.screen.dx, gp0.screen.dy)
+          ..lineTo(gp1.screen.dx, gp1.screen.dy)
+          ..lineTo(gp2.screen.dx, gp2.screen.dy)
+          ..lineTo(gp3.screen.dx, gp3.screen.dy)
+          ..close();
+
+        final customColorHex = groundObj.metadata['material_color']?.toString();
+        final customColor = customColorHex != null ? _parseMaterialColor(customColorHex) : null;
+        final groundSurfaceColor = customColor ??
+            (isBlueprint
+                ? const Color(0xFF0F264A)
+                : options.mode == ArchitecturalRenderMode.hiddenLine
+                    ? const Color(0xFFF8FAFC)
+                    : const Color(0xFFE2E8F0));
+
+        final groundSurfacePaint = Paint()
+          ..style = PaintingStyle.fill
+          ..isAntiAlias = true
+          ..color = groundSurfaceColor;
+        canvas.drawPath(groundPath, groundSurfacePaint);
+
+        final perimeterPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 * scaleMultiplier
+          ..isAntiAlias = true
+          ..color = (isBlueprint ? const Color(0x557DD3FC) : const Color(0x33475569));
+        canvas.drawPath(groundPath, perimeterPaint);
+      }
+    }
+
+    if (!options.groundShadows || options.shadowIntensity <= 0.01) return;
+
+    // 2. Soft Ambient Contact Shadow under building base footprint
+    final contactPath = Path();
+    for (final object in filteredObjects) {
+      if (object.elementId == groundObj?.elementId || object.metadata['is_ground_plane'] == true) continue;
+      final kind = object.kindKey;
+      if (kind != 'wall' && kind != 'slab' && kind != 'floor' && kind != 'column') continue;
+      final bounds = object.bounds;
+      if (bounds.min.z > scene.bounds.min.z + 1.2) continue;
+
+      final p0 = projection.project(RenderScenePoint(x: bounds.min.x, y: bounds.min.y, z: zGround));
+      final p1 = projection.project(RenderScenePoint(x: bounds.max.x, y: bounds.min.y, z: zGround));
+      final p2 = projection.project(RenderScenePoint(x: bounds.max.x, y: bounds.max.y, z: zGround));
+      final p3 = projection.project(RenderScenePoint(x: bounds.min.x, y: bounds.max.y, z: zGround));
+
+      if (p0.depth > 0.05 && p1.depth > 0.05 && p2.depth > 0.05 && p3.depth > 0.05) {
+        contactPath.moveTo(p0.screen.dx, p0.screen.dy);
+        contactPath.lineTo(p1.screen.dx, p1.screen.dy);
+        contactPath.lineTo(p2.screen.dx, p2.screen.dy);
+        contactPath.lineTo(p3.screen.dx, p3.screen.dy);
+        contactPath.close();
+      }
+    }
+
+    final contactShadowAlpha = (options.shadowIntensity * 0.45).clamp(0.08, 0.65);
+    final contactPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true
+      ..color = (isBlueprint ? const Color(0xFF030A1A) : const Color(0xFF0F172A))
+          .withValues(alpha: contactShadowAlpha)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2.5 * scaleMultiplier);
+    canvas.drawPath(contactPath, contactPaint);
+
+    // 3. Directional Cast Sun Shadow on Ground Plane
+    final shadowPath = Path();
+
+    RenderScenePoint? projectVertexToGround(RenderScenePoint p) {
+      final dist = (p.z - zGround) / lz;
+      if (dist < 0) return null;
+      return RenderScenePoint(
+        x: p.x - lx * dist,
+        y: p.y - ly * dist,
+        z: zGround,
+      );
+    }
+
+    for (final object in filteredObjects) {
+      if (object.elementId == groundObj?.elementId || object.metadata['is_ground_plane'] == true) continue;
+      final kind = object.kindKey;
+      final isCaster = kind == 'roof' || kind == 'slab' || kind == 'floor' || kind == 'wall' || kind == 'column';
+      if (!isCaster) continue;
+
+      final mesh = object.mesh;
+      if (mesh.hasGeometry) {
+        for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
+          final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
+          final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
+          final c = safeMeshPoint(mesh.positions, mesh.indices[i + 2]);
+          if (a == null || b == null || c == null) continue;
+
+          final v0 = StyleVector3D(a.x, a.y, a.z);
+          final v1 = StyleVector3D(b.x, b.y, b.z);
+          final v2 = StyleVector3D(c.x, c.y, c.z);
+          final normal = (v1 - v0).cross(v2 - v0).normalized();
+
+          final dotSun = normal.dot(lightDir);
+          if (dotSun < -0.05) continue;
+
+          final ga = projectVertexToGround(a);
+          final gb = projectVertexToGround(b);
+          final gc = projectVertexToGround(c);
+          if (ga == null || gb == null || gc == null) continue;
+
+          final pa = projection.project(ga);
+          final pb = projection.project(gb);
+          final pc = projection.project(gc);
+
+          if (pa.depth <= 0.05 && pb.depth <= 0.05 && pc.depth <= 0.05) continue;
+
+          shadowPath.moveTo(pa.screen.dx, pa.screen.dy);
+          shadowPath.lineTo(pb.screen.dx, pb.screen.dy);
+          shadowPath.lineTo(pc.screen.dx, pc.screen.dy);
+          shadowPath.close();
+        }
+      } else {
+        final min = object.bounds.min;
+        final max = object.bounds.max;
+        final topCorners = [
+          RenderScenePoint(x: min.x, y: min.y, z: max.z),
+          RenderScenePoint(x: max.x, y: min.y, z: max.z),
+          RenderScenePoint(x: max.x, y: max.y, z: max.z),
+          RenderScenePoint(x: min.x, y: max.y, z: max.z),
+        ];
+        final projectedCorners = topCorners.map(projectVertexToGround).whereType<RenderScenePoint>().toList();
+        if (projectedCorners.length == 4) {
+          final p0 = projection.project(projectedCorners[0]);
+          final p1 = projection.project(projectedCorners[1]);
+          final p2 = projection.project(projectedCorners[2]);
+          final p3 = projection.project(projectedCorners[3]);
+          if (p0.depth > 0.05 && p1.depth > 0.05 && p2.depth > 0.05 && p3.depth > 0.05) {
+            shadowPath.moveTo(p0.screen.dx, p0.screen.dy);
+            shadowPath.lineTo(p1.screen.dx, p1.screen.dy);
+            shadowPath.lineTo(p2.screen.dx, p2.screen.dy);
+            shadowPath.lineTo(p3.screen.dx, p3.screen.dy);
+            shadowPath.close();
+          }
+        }
+      }
+    }
+
+    final castShadowAlpha = (options.shadowIntensity * 0.40).clamp(0.05, 0.75);
+    final castShadowPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true
+      ..color = (isBlueprint ? const Color(0xFF020617) : const Color(0xFF1E293B))
+          .withValues(alpha: castShadowAlpha)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3.5 * scaleMultiplier);
+    canvas.drawPath(shadowPath, castShadowPaint);
+  }
+
+  bool _isPointInCastShadow(
+    RenderScenePoint point,
+    StyleVector3D lightDir,
+    List<RenderSceneObject> shadowCasters, {
+    required int selfObjectId,
+    required List<RenderSceneObject> filteredObjects,
+  }) {
+    final ox = point.x;
+    final oy = point.y;
+    final oz = point.z;
+    final dx = lightDir.x;
+    final dy = lightDir.y;
+    final dz = lightDir.z;
+
+    for (final caster in shadowCasters) {
+      if (caster.bounds.max.z < oz + 0.02) continue;
+
+      final casterIndex = filteredObjects.indexOf(caster);
+      if (casterIndex == selfObjectId) continue;
+
+      if (_rayIntersectsAABB(
+        ox: ox,
+        oy: oy,
+        oz: oz,
+        dx: dx,
+        dy: dy,
+        dz: dz,
+        bounds: caster.bounds,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _rayIntersectsAABB({
+    required double ox,
+    required double oy,
+    required double oz,
+    required double dx,
+    required double dy,
+    required double dz,
+    required RenderSceneBounds bounds,
+    double maxDistance = 250.0,
+  }) {
+    double tmin = 0.005;
+    double tmax = maxDistance;
+
+    if (dx.abs() > 1e-7) {
+      final invD = 1.0 / dx;
+      var t1 = (bounds.min.x - ox) * invD;
+      var t2 = (bounds.max.x - ox) * invD;
+      if (t1 > t2) { final tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = math.max(tmin, t1);
+      tmax = math.min(tmax, t2);
+      if (tmin > tmax) return false;
+    } else {
+      if (ox < bounds.min.x || ox > bounds.max.x) return false;
+    }
+
+    if (dy.abs() > 1e-7) {
+      final invD = 1.0 / dy;
+      var t1 = (bounds.min.y - oy) * invD;
+      var t2 = (bounds.max.y - oy) * invD;
+      if (t1 > t2) { final tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = math.max(tmin, t1);
+      tmax = math.min(tmax, t2);
+      if (tmin > tmax) return false;
+    } else {
+      if (oy < bounds.min.y || oy > bounds.max.y) return false;
+    }
+
+    if (dz.abs() > 1e-7) {
+      final invD = 1.0 / dz;
+      var t1 = (bounds.min.z - oz) * invD;
+      var t2 = (bounds.max.z - oz) * invD;
+      if (t1 > t2) { final tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = math.max(tmin, t1);
+      tmax = math.min(tmax, t2);
+      if (tmin > tmax) return false;
+    } else {
+      if (oz < bounds.min.z || oz > bounds.max.z) return false;
+    }
+
+    return tmax >= tmin && tmin < maxDistance;
   }
 }
 
@@ -779,13 +1129,14 @@ bool _isEdgeOccluded({
   final eKind = edge.kind;
 
   for (final otherId in candidateObjectIds) {
-    if (otherId == eObjId) continue;
-
     final otherKind = objectKind[otherId];
-    if (otherKind == 'wall' && (eKind == 'window' || eKind == 'door')) continue;
+    if (otherKind == 'wall' && otherId != eObjId && (eKind == 'window' || eKind == 'door')) continue;
+
+    final isSelf = otherId == eObjId;
+    final depthEpsilon = isSelf ? 0.02 : 0.04;
 
     final otherMinD = objectMinDepth[otherId];
-    if (otherMinD == null || otherMinD >= eDepth - 0.05) continue;
+    if (otherMinD == null || otherMinD >= eDepth - depthEpsilon) continue;
 
     final otherRect = objectScreenBounds[otherId];
     if (otherRect == null || !otherRect.contains(mid)) continue;
@@ -794,7 +1145,7 @@ bool _isEdgeOccluded({
     if (faces == null) continue;
 
     for (final face in faces) {
-      if (face.minDepth >= eDepth - 0.05) continue;
+      if (face.minDepth >= eDepth - depthEpsilon) continue;
       if (!face.bounds.contains(mid)) continue;
 
       final a = face.pA;
@@ -814,7 +1165,7 @@ bool _isEdgeOccluded({
       if (wc < -0.001 || wc > 1.001) continue;
 
       final faceDepthAtPoint = wa * face.zA + wb * face.zB + wc * face.zC;
-      if (faceDepthAtPoint < eDepth - 0.05) {
+      if (faceDepthAtPoint < eDepth - depthEpsilon) {
         return true;
       }
     }

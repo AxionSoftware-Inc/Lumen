@@ -23,225 +23,137 @@ extension _ViewerWorkspaceSectionDialog on _ViewerHomePageState {
   Future<void> _showSectionDialog() async {
     final scene = _scene;
     if (scene == null || _workspaceBusy || !mounted) return;
+    await _startSectionDrafting();
+  }
 
+  Future<void> _startSectionDrafting() async {
+    final scene = _scene;
+    if (scene == null || _workspaceBusy || !mounted) return;
+
+    if (_projectionMode != RenderSceneProjectionMode.topDown) {
+      await _setProjectionMode(RenderSceneProjectionMode.topDown);
+    }
+
+    await _setInteractionMode(RenderSceneInteractionMode.addSection);
+    _updateViewportState(() {
+      _draftSectionStart = null;
+      _draftSectionEnd = null;
+      _editStatusMessage =
+          'Qirqim (Section) chizish: rejadagi boshlang‘ich nuqtani bosing yoki torting.';
+      _statusMessage = _editStatusMessage;
+    });
+    _viewportController.setSectionDraft(null);
+  }
+
+  String _nextAvailableSectionName() {
+    final scene = _scene;
     final existingNames =
-        scene.sections.map((s) => s.name.trim().toLowerCase()).toSet();
-    var defaultName = 'Section 1';
-    for (var i = 1; i <= 50; i++) {
+        scene?.sections.map((s) => s.name.trim().toLowerCase()).toSet() ??
+            <String>{};
+    for (var i = 1; i <= 100; i++) {
       if (!existingNames.contains('section $i')) {
-        defaultName = 'Section $i';
-        break;
+        return 'Section $i';
       }
     }
+    return 'Section ${(scene?.sections.length ?? 0) + 1}';
+  }
 
-    final nameController = TextEditingController(text: defaultName);
-    var isLongitudinal = true; // true = Bo'ylama (X), false = Ko'ndalang (Y)
-    var lookPositive = false; // Direction
-    var positionPercent = 50.0;
+  void _updateSectionDraftPreview(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) {
+    final name = _nextAvailableSectionName();
+    final draft = RenderSceneSection(name: name, start: start, end: end);
+    _draftSectionEnd = end;
+    _viewportController.setSectionDraft(draft);
+    _updateViewportState(() {
+      final dist = start.distanceTo(end);
+      _editStatusMessage =
+          'Qirqim ($name): ${_projectUnitSettings.formatLength(dist)}';
+      _statusMessage = _editStatusMessage;
+    });
+  }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        final theme = Theme.of(dialogContext);
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: Row(
-                children: [
-                  Icon(Icons.content_cut_outlined,
-                      color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  const Text('Yangi qirqim (Section)'),
-                ],
-              ),
-              content: SizedBox(
-                width: 360,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Qirqim nomi',
-                        hintText: 'Masalan: Section 1',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      "Yo'nalish (Orientation)",
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment<bool>(
-                          value: true,
-                          icon: Icon(Icons.swap_horiz),
-                          label: Text("Bo'ylama (X)"),
-                        ),
-                        ButtonSegment<bool>(
-                          value: false,
-                          icon: Icon(Icons.swap_vert),
-                          label: Text("Ko'ndalang (Y)"),
-                        ),
-                      ],
-                      selected: {isLongitudinal},
-                      onSelectionChanged: (Set<bool> newSelection) {
-                        setState(() {
-                          isLongitudinal = newSelection.first;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Qarash tomoni (View direction)',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<bool>(
-                      segments: isLongitudinal
-                          ? const [
-                              ButtonSegment<bool>(
-                                value: false,
-                                icon: Icon(Icons.arrow_downward, size: 16),
-                                label: Text('Janub (South)'),
-                              ),
-                              ButtonSegment<bool>(
-                                value: true,
-                                icon: Icon(Icons.arrow_upward, size: 16),
-                                label: Text('Shimol (North)'),
-                              ),
-                            ]
-                          : const [
-                              ButtonSegment<bool>(
-                                value: false,
-                                icon: Icon(Icons.arrow_forward, size: 16),
-                                label: Text('Sharq (East)'),
-                              ),
-                              ButtonSegment<bool>(
-                                value: true,
-                                icon: Icon(Icons.arrow_back, size: 16),
-                                label: Text("G'arb (West)"),
-                              ),
-                            ],
-                      selected: {lookPositive},
-                      onSelectionChanged: (Set<bool> newSelection) {
-                        setState(() {
-                          lookPositive = newSelection.first;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          "Kesim o'rni (Joylashuv)",
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          '${positionPercent.round()}%',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Slider(
-                      value: positionPercent,
-                      min: 10,
-                      max: 90,
-                      divisions: 16,
-                      label: '${positionPercent.round()}%',
-                      onChanged: (val) {
-                        setState(() {
-                          positionPercent = val;
-                        });
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Bekor qilish'),
-                ),
-                FilledButton.icon(
-                  onPressed: () => Navigator.of(dialogContext).pop(true),
-                  icon: const Icon(Icons.check, size: 18),
-                  label: const Text('Yaratish'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final trimmedName = nameController.text.trim().isEmpty
-        ? defaultName
-        : nameController.text.trim();
-
-    final margin =
-        math.max(scene.bounds.width, scene.bounds.depth) * 0.08 + 0.5;
-    final ratio = (positionPercent / 100.0).clamp(0.05, 0.95);
-
-    RenderScenePoint start;
-    RenderScenePoint end;
-
-    if (isLongitudinal) {
-      final y = scene.bounds.min.y + scene.bounds.depth * ratio;
-      if (!lookPositive) {
-        // Look South (start.x < end.x => rawDx > 0)
-        start = RenderScenePoint(x: scene.bounds.min.x - margin, y: y, z: 0);
-        end = RenderScenePoint(x: scene.bounds.max.x + margin, y: y, z: 0);
-      } else {
-        // Look North (start.x > end.x => rawDx < 0)
-        start = RenderScenePoint(x: scene.bounds.max.x + margin, y: y, z: 0);
-        end = RenderScenePoint(x: scene.bounds.min.x - margin, y: y, z: 0);
-      }
-    } else {
-      final x = scene.bounds.min.x + scene.bounds.width * ratio;
-      if (!lookPositive) {
-        // Look East (start.y < end.y => rawDy > 0)
-        start = RenderScenePoint(x: x, y: scene.bounds.min.y - margin, z: 0);
-        end = RenderScenePoint(x: x, y: scene.bounds.max.y + margin, z: 0);
-      } else {
-        // Look West (start.y > end.y => rawDy < 0)
-        start = RenderScenePoint(x: x, y: scene.bounds.max.y + margin, z: 0);
-        end = RenderScenePoint(x: x, y: scene.bounds.min.y - margin, z: 0);
-      }
+  Future<void> _handleAddSectionTap(RenderScenePoint? modelPoint) async {
+    if (modelPoint == null) {
+      _updateViewportState(() {
+        _editStatusMessage =
+            'Qirqim nuqtasini belgilash uchun 2D rejani bosing.';
+        _statusMessage = _editStatusMessage;
+      });
+      return;
     }
 
+    final snappedPoint =
+        _snapDraftToGrid ? _snapPoint(modelPoint) : modelPoint;
+
+    if (_draftSectionStart == null) {
+      _updateViewportState(() {
+        _draftSectionStart = snappedPoint;
+        _draftSectionEnd = snappedPoint;
+        _editStatusMessage =
+            'Boshlang‘ich nuqta qo‘yildi. Qirqim oxirgi nuqtasini bosing yoki torting.';
+        _statusMessage = _editStatusMessage;
+      });
+      _updateSectionDraftPreview(snappedPoint, snappedPoint);
+      return;
+    }
+
+    final start = _draftSectionStart!;
+    final end = snappedPoint;
+    if (start.distanceTo(end) < 0.3) {
+      return;
+    }
+
+    await _commitSectionDraft(start, end);
+  }
+
+  Future<void> _commitSectionDraft(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) async {
+    final scene = _scene;
+    if (scene == null) return;
+
+    final name = _nextAvailableSectionName();
     final newSection = RenderSceneSection(
-      name: trimmedName,
+      name: name,
       start: start,
       end: end,
     );
 
-    final nextScene =
-        RenderSceneEditor.addSection(scene: scene, section: newSection);
+    final nextScene = RenderSceneEditor.addSection(
+      scene: scene,
+      section: newSection,
+    );
+
+    _viewportController.setSectionDraft(null);
+
     _updateViewportState(() {
       _scene = nextScene;
+      _draftSectionStart = null;
+      _draftSectionEnd = null;
+      _interactionMode = RenderSceneInteractionMode.select;
       _projectHasChanges = true;
-      _statusMessage = '${newSection.name} yaratildi';
+      _statusMessage = 'Qirqim "$name" yaratildi';
+      _editStatusMessage = null;
     });
 
     await _viewportController.updateRenderScene(_sceneForViewport(nextScene));
-    await _openSectionViewTab(newSection);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Qirqim "$name" yaratildi'),
+          action: SnackBarAction(
+            label: 'Ochish',
+            onPressed: () => _openSectionViewTab(newSection),
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
   }
 
   Future<void> _deleteSection(RenderSceneSection section) async {

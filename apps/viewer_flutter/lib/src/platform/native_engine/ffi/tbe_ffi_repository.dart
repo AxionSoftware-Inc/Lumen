@@ -277,7 +277,11 @@ class ViewerRepository
   }
 
   @override
-  Future<File> saveProjectToDefaultLocation() => _authoringQueue.run(() async {
+  Future<File> saveProjectToDefaultLocation({String? customProjectName}) =>
+      _authoringQueue.run(() async {
+        if (customProjectName != null && customProjectName.trim().isNotEmpty) {
+          _projectName = customProjectName.trim();
+        }
         final json = await _saveProjectJsonNow();
         return _persistence.saveToDefaultLocation(
           json: json,

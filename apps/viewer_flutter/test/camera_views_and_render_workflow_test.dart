@@ -9,6 +9,8 @@ import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_drawing_renderer.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_dialog.dart';
+import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_ground_helper.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_inspector_card.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_mode.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_style_controller.dart';
@@ -331,6 +333,99 @@ void main() {
       expect(distFromCenter.isFinite, isTrue);
       // Ensure no rubber explosion (not thousands of pixels off)
       expect(distFromCenter, lessThan(3000));
+    });
+
+    test('Ground plane is attached by default, selectable, level editable, deletable, and rendered', () async {
+      // Create a scene with a wall
+      final baseScene = _sceneWithLevel().copyWith(
+        objects: [
+          const RenderSceneObject(
+            elementId: 101,
+            kind: 'wall',
+            levelId: 1,
+            selectable: true,
+            visibleByDefault: true,
+            revision: 1,
+            bounds: RenderSceneBounds(
+              min: RenderScenePoint(x: 0, y: 0, z: 0),
+              max: RenderScenePoint(x: 5, y: 0.3, z: 3),
+            ),
+            mesh: RenderSceneMesh(
+              positions: [
+                RenderScenePoint(x: 0, y: 0, z: 0),
+                RenderScenePoint(x: 5, y: 0, z: 0),
+                RenderScenePoint(x: 5, y: 0, z: 3),
+                RenderScenePoint(x: 0, y: 0, z: 3),
+              ],
+              indices: [0, 1, 2, 0, 2, 3],
+              normals: [
+                RenderScenePoint(x: 0, y: -1, z: 0),
+                RenderScenePoint(x: 0, y: -1, z: 0),
+                RenderScenePoint(x: 0, y: -1, z: 0),
+                RenderScenePoint(x: 0, y: -1, z: 0),
+              ],
+              triangleMaterialIds: [],
+            ),
+            materialCategory: 'wall',
+          ),
+        ],
+      );
+
+      // 1. Ensure default ground attaches a selectable ground plane
+      final sceneWithGround = RenderSceneGroundHelper.ensureDefaultGround(baseScene);
+      expect(RenderSceneGroundHelper.hasGround(sceneWithGround), isTrue);
+
+      final ground = RenderSceneGroundHelper.findGround(sceneWithGround);
+      expect(ground, isNotNull);
+      expect(ground!.elementId, RenderSceneGroundHelper.defaultGroundElementId);
+      expect(ground.kindKey, 'site');
+      expect(ground.selectable, isTrue);
+
+      // 2. Change ground elevation level
+      final elevatedScene = RenderSceneEditor.updateGroundElevation(sceneWithGround, -0.50);
+      final elevatedGround = RenderSceneGroundHelper.findGround(elevatedScene);
+      expect(elevatedGround, isNotNull);
+      expect(elevatedGround!.metadata['elevation'], -0.50);
+      expect(elevatedGround.bounds.max.z, closeTo(-0.50 + 0.02, 0.01));
+
+      // 3. Render includes the ground plane
+      const renderer = ArchitecturalDrawingRenderer();
+      const camera = RenderSceneCameraState(
+        center: RenderScenePoint(x: 2.5, y: 0, z: 1.5),
+        yawRadians: 0.785,
+        pitchRadians: 0.523,
+        distance: 12.0,
+        zoomScale: 1.0,
+      );
+
+      final renderBytes = await renderer.renderToPngBytes(
+        scene: elevatedScene,
+        camera: camera,
+        options: const ArchitecturalStyleOptions(
+          mode: ArchitecturalRenderMode.shadedWithEdges,
+          groundShadows: true,
+          castShadows: true,
+        ),
+      );
+      expect(renderBytes, isNotEmpty);
+
+      // 4. Delete ground plane
+      final deletedScene = RenderSceneEditor.deleteObject(
+        scene: elevatedScene,
+        target: elevatedGround,
+      );
+      expect(RenderSceneGroundHelper.hasGround(deletedScene), isFalse);
+
+      // Render produces valid bytes even when ground is deleted
+      final renderNoGround = await renderer.renderToPngBytes(
+        scene: deletedScene,
+        camera: camera,
+        options: const ArchitecturalStyleOptions(
+          mode: ArchitecturalRenderMode.shadedWithEdges,
+          groundShadows: true,
+        ),
+      );
+      expect(renderNoGround, isNotEmpty);
     });
   });
 }

@@ -1504,7 +1504,7 @@ int main() {
     const auto* resized_base = endpoint_document.find_ptr(endpoint_base)->wall();
     const auto* fixed_branch = endpoint_document.find_ptr(endpoint_branch)->wall();
     assert(resized_base != nullptr && fixed_branch != nullptr);
-    assert(near(fixed_branch->axis.start.x, 4.0));
+    assert(near(fixed_branch->axis.start.x, 2.0));
     assert(near(fixed_branch->axis.start.y, 0.0));
     assert(near(fixed_branch->axis.end.x, 4.0));
     assert(near(fixed_branch->axis.end.y, 3.0));

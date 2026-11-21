@@ -8,134 +8,198 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
     final z = scene.levelById(selectedLevelId)?.elevationMeters ?? 0.0;
     final sections = scene.sections.isNotEmpty
         ? scene.sections
-        : <RenderSceneSection>[
-            RenderSceneSection(
-              name: 'Section A',
-              start: RenderScenePoint(
-                x: scene.bounds.min.x - 1.0,
-                y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
-                z: 0,
-              ),
-              end: RenderScenePoint(
-                x: scene.bounds.max.x + 1.0,
-                y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
-                z: 0,
-              ),
-            ),
-            RenderSceneSection(
-              name: 'Section B',
-              start: RenderScenePoint(
-                x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
-                y: scene.bounds.min.y - 1.0,
-                z: 0,
-              ),
-              end: RenderScenePoint(
-                x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
-                y: scene.bounds.max.y + 1.0,
-                z: 0,
-              ),
-            ),
-          ];
-
-    const sectionColor = Color(0xFF0284C7);
-    final linePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..color = sectionColor.withValues(alpha: 0.92);
+        : (draftSection == null
+            ? <RenderSceneSection>[
+                RenderSceneSection(
+                  name: 'Section A',
+                  start: RenderScenePoint(
+                    x: scene.bounds.min.x - 1.0,
+                    y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
+                    z: 0,
+                  ),
+                  end: RenderScenePoint(
+                    x: scene.bounds.max.x + 1.0,
+                    y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
+                    z: 0,
+                  ),
+                ),
+                RenderSceneSection(
+                  name: 'Section B',
+                  start: RenderScenePoint(
+                    x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
+                    y: scene.bounds.min.y - 1.0,
+                    z: 0,
+                  ),
+                  end: RenderScenePoint(
+                    x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
+                    y: scene.bounds.max.y + 1.0,
+                    z: 0,
+                  ),
+                ),
+              ]
+            : const <RenderSceneSection>[]);
 
     for (final section in sections) {
-      final start =
-          RenderScenePoint(x: section.start.x, y: section.start.y, z: z);
-      final end = RenderScenePoint(x: section.end.x, y: section.end.y, z: z);
-      final pStart = projection.project(start).screen;
-      final pEnd = projection.project(end).screen;
-      final sDelta = pEnd - pStart;
-      final sLen = sDelta.distance;
-      if (sLen <= 8.0) continue;
-
-      final sAlong = sDelta / sLen;
-      // Normal pointing to cut view direction (left of walk direction)
-      final sInward = Offset(-sAlong.dy, sAlong.dx);
-
-      // 1. Dashed architectural cut line
-      const dash = 12.0;
-      const gap = 5.0;
-      const dot = 3.0;
-      var dist = 16.0;
-      final maxDist = sLen - 16.0;
-      while (dist < maxDist) {
-        final d1 = math.min(dist + dash, maxDist);
-        canvas.drawLine(
-          pStart + sAlong * dist,
-          pStart + sAlong * d1,
-          linePaint,
-        );
-        dist += dash + gap;
-        if (dist >= maxDist) break;
-        final d2 = math.min(dist + dot, maxDist);
-        canvas.drawLine(
-          pStart + sAlong * dist,
-          pStart + sAlong * d2,
-          linePaint,
-        );
-        dist += dot + gap;
-      }
-
-      // 2. Section Head (Bubble) at start
-      const bubbleRadius = 13.0;
-      final bubbleCenter = pStart;
-      canvas.drawCircle(
-        bubbleCenter,
-        bubbleRadius,
-        Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawCircle(
-        bubbleCenter,
-        bubbleRadius,
-        Paint()
-          ..color = sectionColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0,
-      );
-
-      // Direction pointer arrow on the bubble
-      final arrowTip = bubbleCenter + sInward * (bubbleRadius + 9.0);
-      final arrowBase1 =
-          bubbleCenter + sInward * bubbleRadius + sAlong * 6.0;
-      final arrowBase2 =
-          bubbleCenter + sInward * bubbleRadius - sAlong * 6.0;
-      final arrowPath = Path()
-        ..moveTo(arrowBase1.dx, arrowBase1.dy)
-        ..lineTo(arrowTip.dx, arrowTip.dy)
-        ..lineTo(arrowBase2.dx, arrowBase2.dy)
-        ..close();
-      canvas.drawPath(
-        arrowPath,
-        Paint()
-          ..color = sectionColor
-          ..style = PaintingStyle.fill,
-      );
-
-      // Symbol text inside bubble (e.g. "A", "B", "1")
-      final labelSymbol = _sectionSymbol(section.name);
-      final textPainter = _getSectionGuideTextPainter(labelSymbol);
-      textPainter.paint(
+      _drawSingleSectionGuide(canvas, projection, section, z, isDraft: false);
+    }
+    if (draftSection != null) {
+      _drawSingleSectionGuide(
         canvas,
-        bubbleCenter -
-            Offset(textPainter.width * 0.5, textPainter.height * 0.5),
+        projection,
+        draftSection!,
+        z,
+        isDraft: true,
       );
+    }
+  }
 
-      // 3. Section Tail at end (perpendicular tick)
-      const tailHalfWidth = 10.0;
+  void _drawSingleSectionGuide(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    RenderSceneSection section,
+    double z, {
+    bool isDraft = false,
+  }) {
+    final start =
+        RenderScenePoint(x: section.start.x, y: section.start.y, z: z);
+    final end = RenderScenePoint(x: section.end.x, y: section.end.y, z: z);
+    final pStart = projection.project(start).screen;
+    final pEnd = projection.project(end).screen;
+    final sDelta = pEnd - pStart;
+    final sLen = sDelta.distance;
+
+    const sectionColor = Color(0xFF0284C7);
+    if (sLen <= 8.0) {
+      if (isDraft) {
+        canvas.drawCircle(
+          pStart,
+          13.0,
+          Paint()
+            ..color = const Color(0xFFE0F2FE)
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawCircle(
+          pStart,
+          13.0,
+          Paint()
+            ..color = sectionColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4,
+        );
+      }
+      return;
+    }
+
+    final sAlong = sDelta / sLen;
+    // Normal pointing to cut view direction (left of walk direction)
+    final sInward = Offset(-sAlong.dy, sAlong.dx);
+
+    final linePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isDraft ? 2.4 : 2.0
+      ..color = isDraft
+          ? const Color(0xFF0284C7)
+          : sectionColor.withValues(alpha: 0.92);
+
+    // 1. Dashed architectural cut line
+    const dash = 12.0;
+    const gap = 5.0;
+    const dot = 3.0;
+    var dist = 16.0;
+    final maxDist = sLen - 16.0;
+    while (dist < maxDist) {
+      final d1 = math.min(dist + dash, maxDist);
       canvas.drawLine(
-        pEnd - sInward * tailHalfWidth,
-        pEnd + sInward * tailHalfWidth,
-        Paint()
-          ..color = sectionColor
-          ..strokeWidth = 2.4,
+        pStart + sAlong * dist,
+        pStart + sAlong * d1,
+        linePaint,
       );
+      dist += dash + gap;
+      if (dist >= maxDist) break;
+      final d2 = math.min(dist + dot, maxDist);
+      canvas.drawLine(
+        pStart + sAlong * dist,
+        pStart + sAlong * d2,
+        linePaint,
+      );
+      dist += dot + gap;
+    }
+
+    // 2. Section Head (Bubble) at start
+    const bubbleRadius = 13.0;
+    final bubbleCenter = pStart;
+    canvas.drawCircle(
+      bubbleCenter,
+      bubbleRadius,
+      Paint()
+        ..color = isDraft ? const Color(0xFFE0F2FE) : Colors.white
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawCircle(
+      bubbleCenter,
+      bubbleRadius,
+      Paint()
+        ..color = sectionColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isDraft ? 2.5 : 2.0,
+    );
+
+    // Direction pointer arrow on the bubble
+    final arrowTip = bubbleCenter + sInward * (bubbleRadius + 9.0);
+    final arrowBase1 =
+        bubbleCenter + sInward * bubbleRadius + sAlong * 6.0;
+    final arrowBase2 =
+        bubbleCenter + sInward * bubbleRadius - sAlong * 6.0;
+    final arrowPath = Path()
+      ..moveTo(arrowBase1.dx, arrowBase1.dy)
+      ..lineTo(arrowTip.dx, arrowTip.dy)
+      ..lineTo(arrowBase2.dx, arrowBase2.dy)
+      ..close();
+    canvas.drawPath(
+      arrowPath,
+      Paint()
+        ..color = sectionColor
+        ..style = PaintingStyle.fill,
+    );
+
+    // Symbol text inside bubble (e.g. "A", "B", "1")
+    final labelSymbol = _sectionSymbol(section.name);
+    final textPainter = _getSectionGuideTextPainter(labelSymbol);
+    textPainter.paint(
+      canvas,
+      bubbleCenter -
+          Offset(textPainter.width * 0.5, textPainter.height * 0.5),
+    );
+
+    // 3. Section Tail at end (perpendicular tick)
+    const tailHalfWidth = 10.0;
+    canvas.drawLine(
+      pEnd - sInward * tailHalfWidth,
+      pEnd + sInward * tailHalfWidth,
+      Paint()
+        ..color = sectionColor
+        ..strokeWidth = isDraft ? 2.8 : 2.4,
+    );
+
+    // 4. Draft length label badge
+    if (isDraft) {
+      final midPoint = (pStart + pEnd) * 0.5 + sInward * 16.0;
+      final lengthMeters = section.start.distanceTo(section.end);
+      final lengthText = '${lengthMeters.toStringAsFixed(2)} m';
+      final span = TextSpan(
+        text: lengthText,
+        style: const TextStyle(
+          color: Color(0xFF0369A1),
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          backgroundColor: Color(0xEFFFFFFF),
+        ),
+      );
+      final tp = TextPainter(
+        text: span,
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, midPoint - Offset(tp.width * 0.5, tp.height * 0.5));
     }
   }
 
@@ -251,8 +315,10 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
     final totalRise = double.tryParse(stair.metadata['total_rise_meters']?.toString() ?? '') ?? 3.0;
     final treadCountRaw = int.tryParse(stair.metadata['tread_count']?.toString() ?? '');
     final riserCountRaw = int.tryParse(stair.metadata['riser_count']?.toString() ?? '');
-    final calculatedTreads = (totalRun / 0.28).round().clamp(8, 24);
-    final treadCount = treadCountRaw ?? (riserCountRaw != null ? math.max(1, riserCountRaw - 1) : calculatedTreads);
+    final calculatedTreads = math.max(1, (totalRun / 0.28).round());
+    final treadCount = treadCountRaw ??
+        (riserCountRaw != null ? math.max(1, riserCountRaw) : calculatedTreads);
+    final hasCutPlane = totalRise > 1.15 && treadCount > 5;
 
     final rawPath = stair.metadata['path_points']?.toString();
     final pathPoints = <RenderScenePoint>[];
@@ -279,7 +345,9 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
         final s = pathPoints[0];
         final e = pathPoints[1];
         final run = s.distanceTo(e);
-        final cutIdx = (treadCount * 0.45).round().clamp(2, math.max(2, treadCount - 2)).toInt();
+        final cutIdx = hasCutPlane
+            ? (treadCount * 0.45).round().clamp(2, math.max(2, treadCount - 2)).toInt()
+            : -1;
         final flightGeom = _buildFlightPlanGeometry(
           start: s,
           end: e,
@@ -291,7 +359,7 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
         );
         flights.add(flightGeom);
 
-        if (flightGeom.treadLines.length > cutIdx) {
+        if (cutIdx >= 0 && flightGeom.treadLines.length > cutIdx) {
           final pair = flightGeom.treadLines[cutIdx];
           final ux = (e.x - s.x) / (run > 1e-4 ? run : 1.0);
           final uy = (e.y - s.y) / (run > 1e-4 ? run : 1.0);
@@ -336,9 +404,9 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
               : math.max(1, math.min(propSteps, stepsLeft - remainingFlights));
           final flightRise = totalRise * (runSeg / totalPath);
 
-          final cutIdx = i == 1
+          final cutIdx = (hasCutPlane && i == 1 && flightSteps > 3)
               ? (flightSteps * 0.55).round().clamp(2, math.max(2, flightSteps - 1)).toInt()
-              : 0;
+              : -1;
 
           final flightGeom = _buildFlightPlanGeometry(
             start: flightStart,
@@ -347,12 +415,12 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
             rise: flightRise,
             stepCount: flightSteps,
             width: width,
-            cutStepIndex: i == 1 ? cutIdx : 0,
+            cutStepIndex: cutIdx,
           );
           flights.add(flightGeom);
           stepsUsed += flightSteps;
 
-          if (i == 1 && flightGeom.treadLines.length > cutIdx) {
+          if (cutIdx >= 0 && flightGeom.treadLines.length > cutIdx) {
             final pair = flightGeom.treadLines[cutIdx];
             final b1 = RenderScenePoint(x: pair.$1.x - uInX * 0.08, y: pair.$1.y - uInY * 0.08, z: flightStart.z);
             final b2 = RenderScenePoint(x: pair.$2.x + uInX * 0.08, y: pair.$2.y + uInY * 0.08, z: flightStart.z);
@@ -419,7 +487,9 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
       }
 
       final run = startPt.distanceTo(endPt);
-      final cutIdx = (treadCount * 0.45).round().clamp(2, math.max(2, treadCount - 2)).toInt();
+      final cutIdx = hasCutPlane
+          ? (treadCount * 0.45).round().clamp(2, math.max(2, treadCount - 2)).toInt()
+          : -1;
       final flightGeom = _buildFlightPlanGeometry(
         start: startPt,
         end: endPt,
@@ -431,7 +501,7 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
       );
       flights.add(flightGeom);
 
-      if (flightGeom.treadLines.length > cutIdx) {
+      if (cutIdx >= 0 && flightGeom.treadLines.length > cutIdx) {
         final pair = flightGeom.treadLines[cutIdx];
         final ux = (endPt.x - startPt.x) / (run > 1e-4 ? run : 1.0);
         final uy = (endPt.y - startPt.y) / (run > 1e-4 ? run : 1.0);
@@ -673,20 +743,31 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
             ..color = fillColor
             ..style = PaintingStyle.fill,
         );
-        // Landing perimeter: intermediate landing is above cut plane (or at upper level),
-        // so its outer border is drawn with dashed lines
+        // Landing perimeter: intermediate landing is drawn dashed only if above cut plane
+        final isLandingAboveCut = geom.cutBreakSegments.isNotEmpty;
         for (var i = 0; i < landing.length; i++) {
           final p1 = projection.project(landing[i]).screen;
           final p2 = projection.project(landing[(i + 1) % landing.length]).screen;
-          _drawDashedTreadLine(
-            canvas,
-            p1,
-            p2,
-            Paint()
-              ..color = strokeColor.withValues(alpha: 0.8)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = isSelected ? 1.8 : 1.2,
-          );
+          if (isLandingAboveCut) {
+            _drawDashedTreadLine(
+              canvas,
+              p1,
+              p2,
+              Paint()
+                ..color = strokeColor.withValues(alpha: 0.8)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = isSelected ? 1.8 : 1.2,
+            );
+          } else {
+            canvas.drawLine(
+              p1,
+              p2,
+              Paint()
+                ..color = strokeColor
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = isSelected ? 1.8 : 1.2,
+            );
+          }
         }
       }
 
@@ -746,6 +827,13 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
 
           // End tread (dashed)
           _drawDashedTreadLine(canvas, endL, endR, dashedStringerPaint);
+        } else if (cutIdx < 0 && (fIdx == 0 || geom.cutBreakSegments.isEmpty)) {
+          // Completely below cut plane or short stair (e.g. 3-step stair, porch):
+          // ALL stringers and end caps are completely solid!
+          canvas.drawLine(startL, startR, solidStringerPaint);
+          canvas.drawLine(startL, endL, solidStringerPaint);
+          canvas.drawLine(startR, endR, solidStringerPaint);
+          canvas.drawLine(endL, endR, solidStringerPaint);
         } else {
           // Upper flight (completely above cut plane): dashed stringers and end caps
           _drawDashedTreadLine(canvas, startL, startR, dashedStringerPaint);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_settings_model.dart';
 import 'app_settings_store.dart';
 import 'app_settings_theme.dart';
+import '../../core/presentation/design_system/arvela_tokens.dart';
 
 export 'app_settings_theme.dart';
 
@@ -122,7 +123,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: ArvelaRadius.shapeXl,
       backgroundColor: theme.scaffoldBackgroundColor,
       insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
       child: ConstrainedBox(
@@ -133,7 +134,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
           minHeight: 520,
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: ArvelaRadius.borderXl,
           child: Column(
             children: [
               // Dialog Header
@@ -153,7 +154,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         color: colorScheme.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: ArvelaRadius.borderSm,
                       ),
                       child: Icon(Icons.tune, color: colorScheme.primary, size: 22),
                     ),
@@ -196,7 +197,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                       decoration: BoxDecoration(
                         color: isDark
                             ? colorScheme.surfaceContainerLow
-                            : const Color(0xFFF7F9F8),
+                            : ArvelaColors.canvasLight,
                         border: Border(
                           right: BorderSide(
                             color: colorScheme.outlineVariant.withValues(alpha: 0.4),
@@ -220,13 +221,13 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                                   vertical: 8,
                                 ),
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: ArvelaRadius.borderSm,
                                   borderSide: BorderSide(
                                     color: colorScheme.outlineVariant.withValues(alpha: 0.5),
                                   ),
                                 ),
                                 enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: ArvelaRadius.borderSm,
                                   borderSide: BorderSide(
                                     color: colorScheme.outlineVariant.withValues(alpha: 0.3),
                                   ),
@@ -249,9 +250,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                                       child: ListTile(
                                         dense: true,
                                         visualDensity: VisualDensity.compact,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
+                                        shape: ArvelaRadius.shapeSm,
                                         selected: _selectedCategory == cat,
                                         selectedTileColor: colorScheme.primary.withValues(alpha: 0.14),
                                         selectedColor: colorScheme.primary,
@@ -330,9 +329,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                       onPressed: () => Navigator.of(context).pop(),
                       style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        shape: ArvelaRadius.shapeSm,
                       ),
                       child: const Text('Tayyor (Saqlash)'),
                     ),
@@ -398,7 +395,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
     return Container(
       decoration: BoxDecoration(
         color: isDark ? theme.colorScheme.surfaceContainerLow : Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: ArvelaRadius.borderLg,
         border: Border.all(
           color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
         ),

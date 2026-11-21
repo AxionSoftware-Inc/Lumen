@@ -67,7 +67,7 @@ final class ViewerAppSettings {
     this.showDimensions = true,
     // 6. 3D Viewport & Camera
     this.orbitMode = 'turntable',
-    this.cameraFov = 60.0,
+    this.cameraFov = 45.0,
     this.invertZoom = false,
     this.orbitSensitivity = 1.0,
     this.showViewCube = true,
@@ -129,7 +129,7 @@ final class ViewerAppSettings {
         showRoomTags = true,
         showDimensions = true,
         orbitMode = 'turntable',
-        cameraFov = 60.0,
+        cameraFov = 45.0,
         invertZoom = false,
         orbitSensitivity = 1.0,
         showViewCube = true,
@@ -455,7 +455,7 @@ final class ViewerAppSettings {
       showRoomTags: json['showRoomTags'] != false,
       showDimensions: json['showDimensions'] != false,
       orbitMode: json['orbitMode']?.toString() ?? 'turntable',
-      cameraFov: (json['cameraFov'] as num?)?.toDouble() ?? 60.0,
+      cameraFov: (json['cameraFov'] as num?)?.toDouble() ?? 45.0,
       invertZoom: json['invertZoom'] == true,
       orbitSensitivity:
           (json['orbitSensitivity'] as num?)?.toDouble() ?? 1.0,

@@ -56,34 +56,127 @@ extension AppViewportThemePresentationX on AppViewportTheme {
 
 ThemeData viewerThemeFor(AppThemeMode mode) {
   if (mode == AppThemeMode.light) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: ArvelaColors.primary,
+      brightness: Brightness.light,
+    ).copyWith(
+      primary: ArvelaColors.primary,
+      onPrimary: ArvelaColors.onPrimary,
+      primaryContainer: ArvelaColors.primaryContainer,
+      onPrimaryContainer: ArvelaColors.onPrimaryContainer,
+      surface: ArvelaColors.surfaceLight,
+      onSurface: ArvelaColors.slate900,
+      surfaceContainerLowest: ArvelaColors.surfaceLight,
+      surfaceContainerLow: ArvelaColors.surfaceLightSubtle,
+      surfaceContainer: ArvelaColors.canvasLight,
+      surfaceContainerHigh: ArvelaColors.slate100,
+      surfaceContainerHighest: ArvelaColors.slate200,
+      outline: ArvelaColors.borderLight,
+      outlineVariant: ArvelaColors.borderLightSubtle,
+    );
+
     return ArvelaBrand.applyTypography(ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF1F5D4E),
-        brightness: Brightness.light,
-      ),
-      scaffoldBackgroundColor: const Color(0xFFF3F6F4),
+      colorScheme: scheme,
+      scaffoldBackgroundColor: ArvelaColors.canvasLight,
+      canvasColor: ArvelaColors.surfaceLight,
       splashFactory: InkRipple.splashFactory,
       useMaterial3: true,
       visualDensity: VisualDensity.standard,
+      dividerTheme: const DividerThemeData(
+        color: ArvelaColors.borderLight,
+        thickness: 1.0,
+        space: 1.0,
+      ),
+      cardTheme: const CardThemeData(
+        color: ArvelaColors.surfaceLight,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: ArvelaRadius.borderLg,
+          side: ArvelaBorders.sideLight,
+        ),
+        margin: EdgeInsets.zero,
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: ArvelaColors.surfaceLight,
+        elevation: 4,
+        shape: ArvelaRadius.shapeXl,
+        surfaceTintColor: Colors.transparent,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: ArvelaRadius.shapeMd,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: ArvelaRadius.shapeMd,
+          side: ArvelaBorders.sideLight,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          textStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: ArvelaRadius.shapeMd,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          textStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        isDense: true,
+        filled: true,
+        fillColor: ArvelaColors.surfaceLight,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(
+          borderRadius: ArvelaRadius.borderMd,
+          borderSide: ArvelaBorders.sideLight,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: ArvelaRadius.borderMd,
+          borderSide: ArvelaBorders.sideLight,
+        ),
+        focusedBorder: const OutlineInputBorder(
+          borderRadius: ArvelaRadius.borderMd,
+          borderSide: BorderSide(color: ArvelaColors.primary, width: 1.6),
+        ),
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: ArvelaRadius.shapeMd,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(ArvelaRadius.shapeSm),
+        ),
+      ),
     ));
   }
 
   final isAmoled = mode == AppThemeMode.amoledBlack;
-  final surface = isAmoled ? Colors.black : const Color(0xFF202427);
+  final surface = isAmoled ? ArvelaColors.surfaceAmoled : ArvelaColors.surfaceDark;
+  final borderSide = BorderSide(
+    color: isAmoled ? const Color(0xFF1F2428) : ArvelaColors.borderDark,
+    width: 1.0,
+  );
   final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF55C7A7),
+    seedColor: ArvelaColors.accentDark,
     brightness: Brightness.dark,
   ).copyWith(
+    primary: ArvelaColors.accentDark,
+    onPrimary: ArvelaColors.onAccentDark,
     surface: surface,
     surfaceContainerLowest: surface,
     surfaceContainerLow:
         isAmoled ? const Color(0xFF050505) : const Color(0xFF24292D),
     surfaceContainer:
-        isAmoled ? const Color(0xFF080808) : const Color(0xFF2A3034),
+        isAmoled ? const Color(0xFF080808) : ArvelaColors.surfaceDarkContainer,
     surfaceContainerHigh:
         isAmoled ? const Color(0xFF0D0D0D) : const Color(0xFF30373B),
     surfaceContainerHighest:
         isAmoled ? const Color(0xFF121212) : const Color(0xFF384045),
+    outline: borderSide.color,
   );
   return ArvelaBrand.applyTypography(ThemeData(
     colorScheme: scheme,
@@ -93,6 +186,75 @@ ThemeData viewerThemeFor(AppThemeMode mode) {
       backgroundColor: surface,
       foregroundColor: scheme.onSurface,
       surfaceTintColor: Colors.transparent,
+    ),
+    dividerTheme: DividerThemeData(
+      color: borderSide.color,
+      thickness: 1.0,
+      space: 1.0,
+    ),
+    cardTheme: CardThemeData(
+      color: scheme.surfaceContainer,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: ArvelaRadius.borderLg,
+        side: borderSide,
+      ),
+      margin: EdgeInsets.zero,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surfaceContainer,
+      elevation: 4,
+      shape: ArvelaRadius.shapeXl,
+      surfaceTintColor: Colors.transparent,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        shape: ArvelaRadius.shapeMd,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        shape: ArvelaRadius.shapeMd,
+        side: borderSide,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        textStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        shape: ArvelaRadius.shapeMd,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        textStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      isDense: true,
+      filled: true,
+      fillColor: scheme.surfaceContainerLow,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      border: OutlineInputBorder(
+        borderRadius: ArvelaRadius.borderMd,
+        borderSide: borderSide,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: ArvelaRadius.borderMd,
+        borderSide: borderSide,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: ArvelaRadius.borderMd,
+        borderSide: BorderSide(color: ArvelaColors.accentDark, width: 1.6),
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: ArvelaRadius.shapeMd,
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(ArvelaRadius.shapeSm),
+      ),
     ),
     splashFactory: InkRipple.splashFactory,
     useMaterial3: true,

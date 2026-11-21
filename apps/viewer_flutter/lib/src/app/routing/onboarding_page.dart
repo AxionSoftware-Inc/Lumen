@@ -58,6 +58,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final colors = Theme.of(context).colorScheme;
     final step = _steps[_page];
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

@@ -1,0 +1,150 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../../../../core/infrastructure/storage/app_project_storage.dart';
+import '../../application/start_screen/saved_projects_repository.dart';
+import '../../application/start_screen/start_screen_models.dart';
+
+/// File-system based implementation of [SavedProjectsRepository].
+///
+/// Discovers and manages `.tbe.json` and `.bim.json` files stored in
+/// canonical application project storage.
+final class FileSavedProjectsRepository implements SavedProjectsRepository {
+  const FileSavedProjectsRepository();
+
+  @override
+  Future<List<SavedProjectSummary>> list() async {
+    try {
+      final directory = await AppProjectStorage.projectDirectory();
+      if (!await directory.exists()) return const <SavedProjectSummary>[];
+
+      final entries = <SavedProjectSummary>[];
+      final systemFiles = <String>{
+        'start_screen_project_previews.json',
+        '.ifc-fidelity-cache-v5',
+      };
+
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.last;
+        if (systemFiles.contains(name) || name.startsWith('.')) continue;
+
+        final isProjectJson = name.endsWith('.tbe.json') ||
+            name.endsWith('.bim.json') ||
+            name.endsWith('.json');
+        if (!isProjectJson) continue;
+
+        // Skip recovery, settings, preferences, caches
+        if (name.contains('.recovery.') ||
+            name.contains('.tmp-') ||
+            name.contains('settings') ||
+            name.contains('preferences') ||
+            name.contains('cache')) {
+          continue;
+        }
+
+        try {
+          final stat = await entity.stat();
+          final displayName = _extractDisplayName(name, entity);
+          entries.add(
+            SavedProjectSummary(
+              id: entity.path,
+              name: displayName,
+              path: entity.path,
+              modifiedAt: stat.modified,
+              fileSizeBytes: stat.size,
+            ),
+          );
+        } catch (_) {
+          // If stat fails for a file, continue with others
+        }
+      }
+
+      entries.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+      return List<SavedProjectSummary>.unmodifiable(entries);
+    } catch (_) {
+      return const <SavedProjectSummary>[];
+    }
+  }
+
+  @override
+  Future<String> readJson(SavedProjectSummary entry) async {
+    final file = File(entry.path);
+    return file.readAsString();
+  }
+
+  @override
+  Future<void> delete(SavedProjectSummary entry) async {
+    final file = File(entry.path);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+
+  @override
+  Future<SavedProjectSummary> rename(
+    SavedProjectSummary entry,
+    String newName,
+  ) async {
+    final cleanName = newName.trim();
+    if (cleanName.isEmpty) return entry;
+
+    final file = File(entry.path);
+    if (!await file.exists()) return entry;
+
+    final sanitized = cleanName
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
+        .replaceAll(RegExp(r'_+'), '_');
+    final directory = file.parent;
+    final newPath =
+        '${directory.path}${Platform.pathSeparator}$sanitized.tbe.json';
+    final targetFile = File(newPath);
+
+    if (targetFile.path != file.path) {
+      await file.rename(targetFile.path);
+    }
+
+    final stat = await targetFile.stat();
+    return SavedProjectSummary(
+      id: targetFile.path,
+      name: cleanName,
+      path: targetFile.path,
+      modifiedAt: stat.modified,
+      fileSizeBytes: stat.size,
+    );
+  }
+
+  String _extractDisplayName(String fileName, File file) {
+    // Attempt lightweight reading of project name from JSON header if small
+    try {
+      final raw = file.readAsStringSync();
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final doc = decoded['document'];
+        if (doc is Map<String, dynamic>) {
+          final title = doc['title'] ?? doc['name'] ?? doc['projectName'];
+          if (title is String && title.trim().isNotEmpty) {
+            return title.trim();
+          }
+        }
+        final topName = decoded['name'] ?? decoded['projectName'];
+        if (topName is String && topName.trim().isNotEmpty) {
+          return topName.trim();
+        }
+      }
+    } catch (_) {
+      // Fallback to filename sanitization below
+    }
+
+    var base = fileName;
+    if (base.endsWith('.tbe.json')) {
+      base = base.substring(0, base.length - '.tbe.json'.length);
+    } else if (base.endsWith('.bim.json')) {
+      base = base.substring(0, base.length - '.bim.json'.length);
+    } else if (base.endsWith('.json')) {
+      base = base.substring(0, base.length - '.json'.length);
+    }
+
+    return base.replaceAll('_', ' ').replaceAll('-', ' ').trim();
+  }
+}

@@ -1393,9 +1393,9 @@ export default function ObjViewer({
 
   return (
     <div className="flex h-full flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-sm shadow-xs">
         <div>
-          <p className="font-medium text-slate-900">3D viewer</p>
+          <p className="font-semibold text-slate-900">3D Viewport</p>
           <p className="text-slate-500">{status}</p>
           <p className="text-[11px] text-slate-500">Engine XY plan → Three XZ ground, engine Z → Three Y up</p>
           {dimensions ? <p className="text-[11px] text-slate-500">{dimensions}</p> : null}
@@ -1409,19 +1409,19 @@ export default function ObjViewer({
                 : `OBJ Objects: ${oriented?.objectCount ?? parsed?.objectCount ?? 0} • Components: ${oriented?.components.length ?? parsed?.components.length ?? 0} • Vertices: ${oriented?.vertexCount ?? parsed?.vertexCount ?? 0} • Faces: ${oriented?.faceCount ?? parsed?.faceCount ?? 0}`}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={() => setShowGrid((value) => !value)}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={() => setShowGrid((value) => !value)}>
             {showGrid ? "Hide grid" : "Show grid"}
           </button>
-          <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={() => setShowAxes((value) => !value)}>
+          <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={() => setShowAxes((value) => !value)}>
             {showAxes ? "Hide axes" : "Show axes"}
           </button>
-          <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={() => setWireframe((value) => !value)}>
+          <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={() => setWireframe((value) => !value)}>
             {wireframe ? "Wireframe" : "Solid"}
           </button>
           {viewPreset !== "top" ? (
             <button
-              className={`rounded-full border px-3 py-1.5 ${autoRotate ? "border-cyan-300 bg-cyan-50 text-cyan-800" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${autoRotate ? "border-bim-snap bg-sky-50 text-sky-800" : "border-border bg-white text-slate-700 hover:bg-slate-50"}`}
               onClick={() => setAutoRotate((value) => !value)}
             >
               {autoRotate ? "Stop spin" : "Auto-rotate"}
@@ -1429,22 +1429,22 @@ export default function ObjViewer({
           ) : null}
           {viewPreset !== "top" ? (
             <>
-              <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={handleIsoView}>
+              <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={handleIsoView}>
                 Isometric
               </button>
-              <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={handleTopView}>
+              <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={handleTopView}>
                 Top
               </button>
-              <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={handleFrontView}>
+              <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={handleFrontView}>
                 Front
               </button>
             </>
           ) : (
-            <div className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+            <div className="rounded-md border border-border bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
               Top plan view
             </div>
           )}
-          <button className="rounded-full border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-50" onClick={handleResetView}>
+          <button className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors" onClick={handleResetView}>
             Reset camera
           </button>
         </div>
@@ -1456,7 +1456,7 @@ export default function ObjViewer({
       ) : null}
       <div
         ref={hostRef}
-        className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-[linear-gradient(180deg,#f4f7f5_0%,#e6ece7_100%)]"
+        className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-canvas"
       />
     </div>
   );

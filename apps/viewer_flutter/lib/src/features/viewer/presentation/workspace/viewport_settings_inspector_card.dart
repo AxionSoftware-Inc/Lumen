@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/presentation/design_system/arvela_tokens.dart';
 import '../viewport/render_scene_viewport_types.dart';
 
 /// Context-sensitive Inspector panel card shown when no BIM element is selected.
 ///
-/// Houses viewport controls previously placed in the bottom deck:
-/// - Camera Projection (Perspective vs. Orthographic)
-/// - Fit Scene (Sahnani markazlash)
-/// - 3D Section Box (Kesim qutisi)
-/// - Architectural Render (CAD chizma, gips, blueprint)
-/// - Eye-level camera reset (1.65m)
+/// Refactored to Arvela Design System tokens:
+/// - Crisp hairline borders and 4px/8px modular grid
+/// - Compact camera projection, navigation actions, section box, and render launch
+/// - Zero unnecessary marketing copy or visual clutter
 class ViewportSettingsInspectorCard extends StatelessWidget {
   const ViewportSettingsInspectorCard({
     super.key,
@@ -38,81 +36,101 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isOrthographic =
-        orbitProjectionStyle == RenderSceneOrbitProjectionStyle.orthographic;
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      elevation: 0,
-      color: colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colorScheme.outlineVariant),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      decoration: BoxDecoration(
+        color: isDark ? ArvelaColors.surfaceDarkContainer : ArvelaColors.surfaceLight,
+        borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+        border: Border.all(color: borderColor),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(ArvelaSpacing.md),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Card Header
+            // Header Bar
             Row(
               children: [
-                Icon(
-                  Icons.videocam_outlined,
-                  size: 20,
-                  color: colorScheme.primary,
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: isDark ? ArvelaColors.primaryHover : ArvelaColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.videocam_outlined,
+                    size: 15,
+                    color: isDark ? ArvelaColors.accentDark : ArvelaColors.primary,
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Viewport sozlamalari',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Kamera, proyeksiya va render',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
+                ArvelaSpacing.hGapSm,
+                Text(
+                  'Kamera & Viewport',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: (isDark ? ArvelaColors.slate800 : ArvelaColors.slate100),
+                    borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                  ),
+                  child: Text(
+                    orbitProjectionStyle == RenderSceneOrbitProjectionStyle.perspective
+                        ? '3D Perspektiv'
+                        : '3D Ortografik',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? ArvelaColors.slate300 : ArvelaColors.slate600,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 10),
+            ArvelaSpacing.vGapMd,
 
-            // 1. Camera Projection (Perspective vs. Orthographic)
+            // 1. Camera Projection Selector
             Text(
-              'Kamera proyeksiyasi',
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurfaceVariant,
+              'PROYEKSIYA',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
               ),
             ),
-            const SizedBox(height: 6),
+            ArvelaSpacing.vGapXs,
             SizedBox(
-              width: double.infinity,
+              height: 32,
               child: SegmentedButton<RenderSceneOrbitProjectionStyle>(
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                  ),
+                ),
                 segments: const [
                   ButtonSegment(
                     value: RenderSceneOrbitProjectionStyle.perspective,
-                    label: Text('Perspektiv', style: TextStyle(fontSize: 12)),
-                    icon: Icon(Icons.camera_alt_outlined, size: 16),
+                    label: Text('Perspektiv'),
+                    icon: Icon(Icons.camera_alt_outlined, size: 14),
                   ),
                   ButtonSegment(
                     value: RenderSceneOrbitProjectionStyle.orthographic,
-                    label: Text('Ortografik', style: TextStyle(fontSize: 12)),
-                    icon: Icon(Icons.view_in_ar_outlined, size: 16),
+                    label: Text('Ortografik'),
+                    icon: Icon(Icons.view_in_ar_outlined, size: 14),
                   ),
                 ],
                 selected: {orbitProjectionStyle},
@@ -123,129 +141,141 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                 },
               ),
             ),
-            const SizedBox(height: 12),
+            ArvelaSpacing.vGapSm,
 
-            // 2. Navigation Actions: Fit Scene & Human Eye Height
+            // 2. Navigation Actions: Fit Camera & Eye-Level Height
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onFitCamera,
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    height: 32,
+                    child: OutlinedButton.icon(
+                      onPressed: onFitCamera,
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        side: BorderSide(color: borderColor),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                        ),
                       ),
+                      icon: const Icon(Icons.center_focus_strong_outlined, size: 15),
+                      label: const Text('Markazlash', style: TextStyle(fontSize: 11.5)),
                     ),
-                    icon: const Icon(Icons.center_focus_strong_outlined, size: 16),
-                    label: const Text('Markazlash', style: TextStyle(fontSize: 12)),
                   ),
                 ),
                 if (onHumanEyeHeight != null) ...[
-                  const SizedBox(width: 8),
+                  ArvelaSpacing.hGapSm,
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onHumanEyeHeight,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      height: 32,
+                      child: OutlinedButton.icon(
+                        onPressed: onHumanEyeHeight,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          side: BorderSide(color: borderColor),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                          ),
                         ),
+                        icon: const Icon(Icons.person_pin_circle_outlined, size: 15),
+                        label: const Text('Ko‘z (1.65m)', style: TextStyle(fontSize: 11.5)),
                       ),
-                      icon: const Icon(Icons.person_pin_circle_outlined, size: 16),
-                      label: const Text('Inson ko‘zi (1.65m)', style: TextStyle(fontSize: 11)),
                     ),
                   ),
                 ],
               ],
             ),
-            const SizedBox(height: 10),
+            ArvelaSpacing.vGapMd,
 
             // 3. Section Box (3D Kesim)
             Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: hasSectionBox
-                    ? colorScheme.primaryContainer.withValues(alpha: 0.3)
-                    : colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(8),
+                    ? (isDark ? ArvelaColors.primaryHover.withValues(alpha: 0.3) : ArvelaColors.primaryContainer.withValues(alpha: 0.4))
+                    : (isDark ? ArvelaColors.slate900 : ArvelaColors.slate50),
+                borderRadius: BorderRadius.circular(ArvelaRadius.xs),
                 border: Border.all(
-                  color: hasSectionBox
-                      ? colorScheme.primary
-                      : colorScheme.outlineVariant,
+                  color: hasSectionBox ? ArvelaColors.primary : borderColor,
                 ),
               ),
-              child: Material(
-                color: Colors.transparent,
-                child: ListTile(
-                  dense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                  leading: Icon(
+              child: Row(
+                children: [
+                  Icon(
                     Icons.crop_free,
-                    color: hasSectionBox
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                    size: 20,
+                    size: 16,
+                    color: hasSectionBox ? ArvelaColors.primary : (isDark ? ArvelaColors.slate400 : ArvelaColors.slate600),
                   ),
-                  title: const Text(
-                    'Section Box (3D Kesim)',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ArvelaSpacing.hGapSm,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Section Box (3D Kesim)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: hasSectionBox ? ArvelaColors.primary : null,
+                          ),
+                        ),
+                        Text(
+                          hasSectionBox ? 'Faol kesim' : 'O‘chirilgan',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  subtitle: Text(
-                    hasSectionBox
-                        ? 'Faol — kesish chegaralari yoqilgan'
-                        : 'O‘chirilgan — barcha model ko‘rinadi',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  trailing: TextButton(
-                    onPressed: onSectionBox,
-                    child: Text(
-                      hasSectionBox ? 'Sozlash' : 'Yoqish',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: hasSectionBox ? colorScheme.primary : null,
+                  SizedBox(
+                    height: 28,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: onSectionBox,
+                      child: Text(
+                        hasSectionBox ? 'Sozlash' : 'Yoqish',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: hasSectionBox ? ArvelaColors.primary : null,
+                        ),
                       ),
                     ),
                   ),
-                  onTap: onSectionBox,
-                ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
+            ArvelaSpacing.vGapMd,
 
-            // 4. Architectural Render Dialog Action
+            // 4. Architectural Render Launch Button
             SizedBox(
-              width: double.infinity,
-              height: 42,
+              height: 34,
               child: FilledButton.icon(
                 onPressed: onOpenRender,
                 style: FilledButton.styleFrom(
-                  backgroundColor: colorScheme.primary,
-                  foregroundColor: colorScheme.onPrimary,
+                  backgroundColor: ArvelaColors.primary,
+                  foregroundColor: ArvelaColors.white,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(ArvelaRadius.xs),
                   ),
                 ),
-                icon: const Icon(Icons.auto_awesome, size: 18),
+                icon: const Icon(Icons.auto_awesome, size: 15),
                 label: const Text(
                   'Render oynasi (Chizma / Gips)',
                   style: TextStyle(
+                    fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Center(
-              child: Text(
-                'CAD chizma, gips va rangli uslublarda 2K/4K/8K rasm yaratish',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: 10.5,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
               ),
             ),
           ],

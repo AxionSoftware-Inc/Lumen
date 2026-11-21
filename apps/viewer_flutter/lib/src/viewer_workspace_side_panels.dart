@@ -40,6 +40,8 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
       viewPresentationById:
           Map<String, OpenedViewTab>.unmodifiable(_viewPresentationById),
       onOpenSheet: _openSheetViewTab,
+      onDeleteSheet: _deleteSheet,
+      onDuplicateSheet: _duplicateSheet,
       onOpenSchedule: (kind) => unawaited(_openScheduleViewTab(kind)),
       showDeferredInteriorAction: _hasDeferredProjectDetails,
       onLoadInterior: _loadInteriorProjectDetails,
@@ -199,6 +201,8 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                           draftStairLandingDepthMeters:
                               _stairTool.landingDepthMeters,
                           stairLayoutKind: _stairTool.layoutKind,
+                          stairHeightMode: _stairTool.heightMode,
+                          stairStepCount: _stairTool.stepCount,
                           stairRailingEnabled: _stairTool.railingEnabled,
                           stairLevels: scene.levels,
                           stairBaseLevelId: _stairTool.baseLevelId,
@@ -346,6 +350,14 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                           onStairTopLevelChanged: (value) =>
                               _updateViewportState(() {
                             _stairTool.setTopLevelId(value);
+                          }),
+                          onStairHeightModeChanged: (mode) =>
+                              _updateViewportState(() {
+                            _stairTool.setHeightMode(mode);
+                          }),
+                          onStairStepCountChanged: (steps) =>
+                              _updateViewportState(() {
+                            _stairTool.setStepCount(steps);
                           }),
                           stairFlipTurnDirection: _stairTool.flipTurnDirection,
                           onStairFlipTurnDirectionChanged: (value) =>

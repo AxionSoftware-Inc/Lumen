@@ -87,7 +87,9 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       }
       _editStatusMessage = mode == RenderSceneInteractionMode.select
           ? 'Selection mode'
-          : 'Editing mode: ${mode.authoringLabel}';
+          : mode == RenderSceneInteractionMode.addSection
+              ? 'Qirqim (Section) chizish: rejadagi boshlang‘ich nuqtani bosing'
+              : 'Editing mode: ${mode.authoringLabel}';
       _statusMessage = _editStatusMessage;
     });
 
@@ -338,6 +340,8 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
     _updateViewportState(() {
       _draftWallStart = null;
       _draftWallEnd = null;
+      _draftSectionStart = null;
+      _draftSectionEnd = null;
       _draftMoveTarget = null;
       _draftRoom = null;
       _draftRoomPoint = null;
@@ -405,6 +409,10 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
         .map(int.tryParse)
         .whereType<int>()
         .toSet();
+    final activeId = int.tryParse(_viewportController.selectedElementId ?? '');
+    if (activeId != null) {
+      selectedIds.add(activeId);
+    }
     if (selectedIds.isEmpty) {
       final selected = _selectedObject(scene);
       if (selected?.elementId != null) selectedIds.add(selected!.elementId!);
@@ -414,6 +422,12 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
         _editStatusMessage = 'Select an object before deleting.';
       });
       return;
+    }
+
+    final containsGround = selectedIds.contains(RenderSceneGroundHelper.defaultGroundElementId) ||
+        scene.objects.any((o) => selectedIds.contains(o.elementId) && (o.kindKey == 'site' || o.metadata['is_ground_plane'] == true));
+    if (containsGround) {
+      _groundPlaneDeleted = true;
     }
 
     final repository = _engineRepository;
@@ -426,11 +440,16 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
           final bOpening = b.kindKey == 'door' || b.kindKey == 'window';
           return aOpening == bOpening ? 0 : (aOpening ? -1 : 1);
         });
+      final idsToDelete = selectedObjects.isNotEmpty
+          ? selectedObjects
+              .map((o) => o.elementId)
+              .whereType<int>()
+              .toList(growable: false)
+          : selectedIds.toList(growable: false);
       RenderSceneLoadResult? result;
-      for (final object in selectedObjects) {
-        if (object.elementId == null) continue;
+      for (final elementId in idsToDelete) {
         try {
-          result = await repository.deleteElement(elementId: object.elementId!);
+          result = await repository.deleteElement(elementId: elementId);
         } catch (_) {
           // Native delete may fail for elements not registered in native document
         }
@@ -522,6 +541,7 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       preferred: _activeLevelId,
     );
     _viewWorkspace.clearSheetCache();
+    _viewportController.invalidateRetainedNativeScene();
     AnnotationWorkspaceRuntime.syncWithScene(nextScene);
 
     final nextViewportScene = _sceneForViewport(nextScene);
@@ -645,8 +665,17 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       });
       return;
     }
+    var nextScene = result.scene!;
+    final previousGround = _scene != null ? RenderSceneGroundHelper.findGround(_scene!) : null;
+    if (!_groundPlaneDeleted) {
+      if (previousGround != null && !RenderSceneGroundHelper.hasGround(nextScene)) {
+        nextScene = nextScene.copyWith(objects: <RenderSceneObject>[previousGround, ...nextScene.objects]);
+      } else if (!RenderSceneGroundHelper.hasGround(nextScene)) {
+        nextScene = RenderSceneEditor.ensureDefaultGround(nextScene, userDeletedGround: _groundPlaneDeleted);
+      }
+    }
     await _applySceneChange(
-      result.scene!,
+      nextScene,
       message: message,
       authoritative: true,
       revealElementId: revealElementId,

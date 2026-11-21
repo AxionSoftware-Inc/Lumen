@@ -1,3 +1,4 @@
+// ignore_for_file: unused_element, unused_element_parameter
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -9,6 +10,7 @@ import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/assemblies/wall_type_catalog.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../core/presentation/design_system/arvela_tokens.dart';
 import '../../../../plugins/wall_assembly_layer_editor/wall_assembly_layer_plugin.dart';
 import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style.dart';
@@ -43,6 +45,7 @@ part 'elements/inspectors/stair_inspector.dart';
 part 'elements/inspectors/linear_inspector.dart';
 part 'elements/inspectors/family_inspector.dart';
 part 'elements/inspectors/room_inspector.dart';
+part 'elements/inspectors/site_inspector.dart';
 part 'property_editor_level_section.dart';
 part 'property_editor_material_section.dart';
 
@@ -145,94 +148,18 @@ class PropertyEditor extends StatelessWidget {
           key: ValueKey<String>('object-${target.object!.elementId}'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Row(
-                children: <Widget>[
-                  if (onCopy != null)
-                    ActionChip(
-                      avatar: const Icon(Icons.copy_outlined, size: 14),
-                      label: const Text('Nusxalash', style: TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onCopy,
-                    ),
-                  if (onSelectKind != null && target.object!.kind.isNotEmpty) ...[
-                    const SizedBox(width: 4),
-                    ActionChip(
-                      avatar: const Icon(Icons.checklist, size: 14),
-                      label: Text(
-                        'Barcha ${target.object!.kind}lar',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => onSelectKind!(target.object!.kind),
-                    ),
-                  ],
-                  if (onOpenSelectCategory != null) ...[
-                    const SizedBox(width: 4),
-                    ActionChip(
-                      avatar: const Icon(Icons.category_outlined, size: 14),
-                      label: const Text('Kategoriya...', style: TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onOpenSelectCategory,
-                    ),
-                  ],
-                  if (target.object?.elementId != null) ...[
-                    const SizedBox(width: 4),
-                    ActionChip(
-                      avatar: const Icon(Icons.palette_outlined, size: 14),
-                      label: const Text('Material...', style: TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () {
-                        final obj = target.object!;
-                        final elementId = obj.elementId;
-                        if (elementId == null) return;
-                        int? initialMatId = int.tryParse(
-                          obj.metadata['material_id']?.toString() ?? '',
-                        );
-                        if (initialMatId == null && obj.materialCategory.isNotEmpty) {
-                          final all = BimMaterialRegistry.instance.getAllMaterials();
-                          final currentCat = obj.materialCategory.toLowerCase();
-                          final match = all.where((m) =>
-                              m.name.toLowerCase() == currentCat ||
-                              m.category.toLowerCase() == currentCat).firstOrNull;
-                          if (match != null) {
-                            initialMatId = match.id;
-                          }
-                        }
-                        BimMaterialManagerDialog.show(
-                          context,
-                          initialMaterialId: initialMatId,
-                          selectedObjectId: elementId,
-                          selectedObjectKind: obj.kind,
-                          selectedObjectName:
-                              '${BimElementRegistry.standard.displayName(obj.kindKey)} #$elementId',
-                          onApplyToElement: (material) async {
-                            final service = BimMaterialService(
-                              commands: commands,
-                              registry: BimMaterialRegistry.instance,
-                              styleRegistry: styleRegistry,
-                            );
-                            final result = await service.applyMaterialToElement(
-                              elementId: elementId,
-                              material: material,
-                              currentScene: scene,
-                            );
-                            await onApplied(
-                              result,
-                              'Material "${material.name}" obyektga qo‘llandi',
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ],
-                ],
-              ),
+            // 1. Sleek, professional Object Header Card
+            _ObjectHeaderCard(
+              object: target.object!,
+              scene: scene,
+              commands: commands,
+              onApplied: onApplied,
+              onCopy: onCopy,
+              onSelectKind: onSelectKind,
+              onOpenSelectCategory: onOpenSelectCategory,
             ),
+            // 2. Direct Material inspector tile
             if (styleRegistry != null && target.object?.elementId != null) ...[
-              const SizedBox(height: 6),
               _InspectorMaterialSectionCard(
                 object: target.object!,
                 scene: scene,
@@ -241,7 +168,7 @@ class PropertyEditor extends StatelessWidget {
                 onApplied: onApplied,
               ),
             ],
-            const SizedBox(height: 6),
+            // 3. Object-specific properties
             _ObjectInspectorRouter(
               object: target.object!,
               scene: scene,
@@ -357,6 +284,148 @@ class _DeleteElementButtonState extends State<_DeleteElementButton> {
       );
 }
 
+class _ObjectHeaderCard extends StatelessWidget {
+  const _ObjectHeaderCard({
+    required this.object,
+    required this.scene,
+    required this.commands,
+    required this.onApplied,
+    this.onCopy,
+    this.onSelectKind,
+    this.onOpenSelectCategory,
+  });
+
+  final RenderSceneObject object;
+  final RenderScene scene;
+  final AuthoringCommandService commands;
+  final ApplyInspectorResult onApplied;
+  final VoidCallback? onCopy;
+  final ValueChanged<String>? onSelectKind;
+  final VoidCallback? onOpenSelectCategory;
+
+  IconData _iconForKind(String kindKey) {
+    return switch (kindKey.toLowerCase()) {
+      'wall' => Icons.view_quilt_outlined,
+      'floor' => Icons.layers_outlined,
+      'roof' => Icons.roofing_outlined,
+      'door' => Icons.sensor_door_outlined,
+      'window' => Icons.window_outlined,
+      'stair' => Icons.stairs_outlined,
+      'room' => Icons.meeting_room_outlined,
+      'level' => Icons.horizontal_rule_rounded,
+      _ => Icons.category_outlined,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight;
+    final displayName = BimElementRegistry.standard.displayName(object.kindKey);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: ArvelaSpacing.sm),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: isDark ? ArvelaColors.surfaceDarkContainer : ArvelaColors.surfaceLight,
+        borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: isDark ? ArvelaColors.primaryHover : ArvelaColors.primaryContainer,
+              borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              _iconForKind(object.kindKey),
+              size: 15,
+              color: isDark ? ArvelaColors.accentDark : ArvelaColors.primary,
+            ),
+          ),
+          ArvelaSpacing.hGapSm,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$displayName #${object.elementId ?? ""}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  object.kind.isNotEmpty ? object.kind : displayName,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (onSelectKind != null && object.kind.isNotEmpty)
+            IconButton(
+              tooltip: 'Barcha ${object.kind}lar',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(),
+              icon: const Icon(Icons.checklist, size: 16),
+              onPressed: () => onSelectKind!(object.kind),
+            ),
+          if (onOpenSelectCategory != null) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Kategoriya bo‘yicha tanlash',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(),
+              icon: const Icon(Icons.category_outlined, size: 16),
+              onPressed: onOpenSelectCategory,
+            ),
+          ],
+          if (onCopy != null) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Nusxalash (Copy)',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(),
+              icon: const Icon(Icons.copy_outlined, size: 16),
+              onPressed: onCopy,
+            ),
+          ],
+          if (object.elementId != null) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'O‘chirish (Delete)',
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(),
+              icon: const Icon(Icons.delete_outline, size: 16, color: ArvelaColors.danger),
+              onPressed: () async {
+                final result = await commands.deleteElement(
+                  object.elementId!,
+                  scene: scene,
+                );
+                await onApplied(result, '$displayName o‘chirildi');
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _InspectorCard extends StatelessWidget {
   const _InspectorCard(
       {required this.title, required this.icon, required this.children});
@@ -366,40 +435,39 @@ class _InspectorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: colors.outlineVariant.withValues(alpha: 0.7),
-        ),
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: ArvelaSpacing.sm),
+      decoration: BoxDecoration(
+        color: isDark ? ArvelaColors.surfaceDarkContainer : ArvelaColors.surfaceLight,
+        borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+        border: Border.all(color: borderColor),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Row(
               children: <Widget>[
                 Container(
-                  width: 26,
-                  height: 26,
+                  width: 24,
+                  height: 24,
                   decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(6),
+                    color: isDark ? ArvelaColors.primaryHover : ArvelaColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(ArvelaRadius.xs),
                   ),
                   alignment: Alignment.center,
                   child: Icon(
                     icon,
-                    size: 16,
-                    color: colors.onPrimaryContainer,
+                    size: 14,
+                    color: isDark ? ArvelaColors.accentDark : ArvelaColors.primary,
                   ),
                 ),
-                const SizedBox(width: 7),
+                ArvelaSpacing.hGapSm,
                 Expanded(
                   child: Text(
                     title,
@@ -407,12 +475,13 @@ class _InspectorCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.w700,
+                      fontSize: 12,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 6),
             ...children,
           ],
         ),
@@ -457,15 +526,15 @@ class _InspectorCollapsibleSectionState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 7),
+      margin: const EdgeInsets.only(bottom: ArvelaSpacing.sm),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.5),
-        ),
+        color: isDark ? ArvelaColors.surfaceDarkContainer : ArvelaColors.surfaceLight,
+        borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+        border: Border.all(color: borderColor),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -479,18 +548,18 @@ class _InspectorCollapsibleSectionState
                 children: <Widget>[
                   Icon(
                     widget.icon,
-                    size: 15,
-                    color: colors.primary,
+                    size: 14,
+                    color: isDark ? ArvelaColors.accentDark : ArvelaColors.primary,
                   ),
-                  const SizedBox(width: 8),
+                  ArvelaSpacing.hGapSm,
                   Expanded(
                     child: Text(
                       widget.title.toUpperCase(),
-                      style: theme.textTheme.labelMedium?.copyWith(
+                      style: TextStyle(
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.5,
-                        color: colors.onSurface,
-                        fontSize: 10.5,
+                        color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
+                        fontSize: 10,
                       ),
                     ),
                   ),
@@ -504,8 +573,8 @@ class _InspectorCollapsibleSectionState
                     _expanded
                         ? Icons.keyboard_arrow_up
                         : Icons.keyboard_arrow_down,
-                    size: 18,
-                    color: colors.onSurfaceVariant,
+                    size: 16,
+                    color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
                   ),
                 ],
               ),
@@ -514,10 +583,10 @@ class _InspectorCollapsibleSectionState
           if (_expanded) ...[
             Divider(
               height: 1,
-              color: colors.outlineVariant.withValues(alpha: 0.35),
+              color: borderColor,
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: widget.children,

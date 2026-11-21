@@ -22,6 +22,7 @@ enum _BimGlyphKind {
   ceiling,
   roof,
   stair,
+  section,
   textNote,
   dimension,
   chainDimension,
@@ -518,6 +519,19 @@ class _BimGlyphPainter extends CustomPainter {
           rightPaint: null,
           wireframeBackEdges: thinStroke,
         );
+
+      case _BimGlyphKind.section:
+        // Revit-style section head bubble, pointer arrow, and cut line
+        canvas.drawCircle(pt(0.28, 0.52), w * 0.18, stroke);
+        final sectionArrow = Path()
+          ..moveTo(pt(0.18, 0.32).dx, pt(0.18, 0.32).dy)
+          ..lineTo(pt(0.28, 0.14).dx, pt(0.28, 0.14).dy)
+          ..lineTo(pt(0.38, 0.32).dx, pt(0.38, 0.32).dy)
+          ..close();
+        canvas.drawPath(sectionArrow, fill);
+        canvas.drawLine(pt(0.46, 0.52), pt(0.66, 0.52), stroke);
+        canvas.drawLine(pt(0.74, 0.52), pt(0.92, 0.52), stroke);
+        canvas.drawLine(pt(0.92, 0.38), pt(0.92, 0.66), stroke);
 
       case _BimGlyphKind.sectionBox:
         // 3D section box with cut plane and grip arrows.

@@ -514,7 +514,9 @@ void registerSceneGeometryTests() {
       start: start,
       end: RenderScenePoint(x: end.x - 1, y: end.y, z: end.z),
     );
-    expect(endpointUpdates.keys, <int>[2]);
+    expect(endpointUpdates.keys, containsAll(<int>[2, 3]));
+    expect(endpointUpdates.keys, isNot(contains(4)));
+    expect(endpointUpdates[3]!.start.x, closeTo(end.x - 1, 1e-6));
   });
 
   test('rigid wall move carries a directly attached T endpoint only', () {

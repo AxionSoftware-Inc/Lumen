@@ -6,6 +6,7 @@ import '../../../../core/domain/assemblies/wall_type_catalog.dart';
 import '../../../../core/domain/elements/bim_element_kind_catalog.dart';
 import '../geometry/surface_authoring_geometry.dart';
 import '../geometry/wall_authoring_geometry.dart';
+import 'render_scene_ground_helper.dart';
 import 'render_scene_level_binding.dart';
 
 part 'render_scene_editor_scene_helpers.dart';
@@ -132,6 +133,18 @@ class RenderSceneEditor {
   static bool isGlassWall(RenderScene scene, RenderSceneObject wall) {
     return RenderSceneQueries.isGlassWall(scene, wall);
   }
+
+  static RenderScenePoint? wallPointAtOffset(
+    RenderSceneObject wall,
+    double offsetMeters,
+  ) =>
+      RenderSceneQueries.wallPointAtOffset(wall, offsetMeters);
+
+  static RenderScenePoint? wallTangentAtOffset(
+    RenderSceneObject wall,
+    double offsetMeters,
+  ) =>
+      RenderSceneQueries.wallTangentAtOffset(wall, offsetMeters);
 
   static RenderScene setElementLevelLock({
     required RenderScene scene,
@@ -699,6 +712,32 @@ class RenderSceneEditor {
       return null;
     }
 
+    if (geometry.isCurved && geometry.path.length >= 2) {
+      final points = geometry.path;
+      var bestDistanceSquared = double.infinity;
+      var bestOffset = 0.0;
+      var accumulated = 0.0;
+      for (var i = 0; i + 1 < points.length; i++) {
+        final p0 = points[i];
+        final p1 = points[i + 1];
+        final seg = p1 - p0;
+        final segLenSq = _dot(seg, seg);
+        final segLen = math.sqrt(segLenSq);
+        if (segLen <= 1e-9) continue;
+        final toPt = point - p0;
+        final t = (_dot(toPt, seg) / segLenSq).clamp(0.0, 1.0);
+        final proj = p0 + seg.scale(t);
+        final diff = point - proj;
+        final distSq = _dot(diff, diff);
+        if (distSq < bestDistanceSquared) {
+          bestDistanceSquared = distSq;
+          bestOffset = accumulated + (segLen * t);
+        }
+        accumulated += segLen;
+      }
+      return bestOffset.clamp(0.0, geometry.length);
+    }
+
     final axis = geometry.end - geometry.start;
     final axisLength = geometry.length;
     if (axisLength <= 1e-9) {
@@ -728,9 +767,24 @@ class RenderSceneEditor {
         continue;
       }
 
-      final projected =
-          _projectPointToSegment(point, geometry.start, geometry.end);
-      final distance = point.distanceTo(projected);
+      final double distance;
+      if (geometry.isCurved && geometry.path.length >= 2) {
+        var minSegDist = double.infinity;
+        for (var i = 0; i + 1 < geometry.path.length; i++) {
+          final projected = _projectPointToSegment(
+            point,
+            geometry.path[i],
+            geometry.path[i + 1],
+          );
+          final d = point.distanceTo(projected);
+          if (d < minSegDist) minSegDist = d;
+        }
+        distance = minSegDist;
+      } else {
+        final projected =
+            _projectPointToSegment(point, geometry.start, geometry.end);
+        distance = point.distanceTo(projected);
+      }
       if (distance < bestDistance && distance <= toleranceMeters) {
         bestDistance = distance;
         bestWall = object;
@@ -866,6 +920,21 @@ class RenderSceneEditor {
     required RenderSceneObject target,
   }) =>
       RenderSceneQueries.deleteObject(scene: scene, target: target);
+
+  static RenderScene ensureDefaultGround(
+    RenderScene scene, {
+    bool userDeletedGround = false,
+  }) =>
+      RenderSceneGroundHelper.ensureDefaultGround(
+        scene,
+        userDeletedGround: userDeletedGround,
+      );
+
+  static RenderScene updateGroundElevation(
+    RenderScene scene,
+    double newElevation,
+  ) =>
+      RenderSceneGroundHelper.updateGroundElevation(scene, newElevation);
 
   static RenderScene setWallAxis({
     required RenderScene scene,

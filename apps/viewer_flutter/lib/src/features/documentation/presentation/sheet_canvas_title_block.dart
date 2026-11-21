@@ -11,91 +11,157 @@ class _SheetTitleBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final border = Border.all(color: const Color(0xFF111827), width: 1.2);
+    const dividerColor = Color(0xFF111827);
+
     return Positioned(
-      left: 8,
-      right: 8,
-      bottom: 8,
-      height: 52,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          const Expanded(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.fromBorderSide(
-                  BorderSide(color: Color(0xFF111827)),
-                ),
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(6),
-                child: Align(
-                  alignment: Alignment.bottomLeft,
-                  child: Text(
-                    'ARVELA · PROJECT DOCUMENTATION',
-                    style: TextStyle(fontSize: 8, letterSpacing: 0.5),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 170,
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: onTap,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: Color(0xFF111827)),
-                      right: BorderSide(color: Color(0xFF111827)),
-                      bottom: BorderSide(color: Color(0xFF111827)),
-                    ),
-                  ),
+      left: 10,
+      right: 10,
+      bottom: 10,
+      height: 56,
+      child: Material(
+        color: Colors.white,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            decoration: BoxDecoration(border: border),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // Organization & Project block
+                Expanded(
+                  flex: 5,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: <Widget>[
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                sheet.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const Text(
-                                'Tahrirlash',
-                                style: TextStyle(
-                                  fontSize: 7,
-                                  color: Color(0xFF2563EB),
-                                ),
-                              ),
-                            ],
+                        Text(
+                          sheet.projectName.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: Color(0xFF0F172A),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(height: 1),
                         Text(
-                          sheet.number,
+                          'Rev: ${sheet.revision} · Sana: ${sheet.date.isEmpty ? DateTime.now().year.toString() : sheet.date}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 8, color: Color(0xFF475569)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Designer / Engineer credits block
+                Container(
+                  width: 1,
+                  color: dividerColor,
+                ),
+                Expanded(
+                  flex: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        Text(
+                          'Chizdi: ${sheet.designer}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 8.5, color: Color(0xFF1E293B)),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          'Tekshirdi: ${sheet.checker}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 8.5, color: Color(0xFF1E293B)),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          'Format: ${sheet.formatLabel}',
                           style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 7.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF0284C7),
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
+                // Sheet title & Sheet number block
+                Container(
+                  width: 1,
+                  color: dividerColor,
+                ),
+                Expanded(
+                  flex: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                sheet.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Tahrirlash',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 7.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF2563EB),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: const Color(0xFF0F172A), width: 1.2),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            sheet.number,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -114,8 +180,12 @@ RenderScene _sceneForReference(
 RenderScenePlanCameraState _fitPlanCamera(
   RenderSceneBounds bounds,
   RenderSceneProjectionMode mode,
-  Size size,
-) {
+  Size size, {
+  String scale = 'Fit',
+  double? paperPixelsPerMm,
+  double panX = 0.0,
+  double panY = 0.0,
+}) {
   final descriptor = mode.planarDescriptor;
   if (descriptor == null) {
     return RenderScenePlanCameraState(center: bounds.center, zoom: 1);
@@ -124,8 +194,22 @@ RenderScenePlanCameraState _fitPlanCamera(
   final height = math.max(descriptor.boundsHeight(bounds), 0.25);
   final usableWidth = math.max(size.width - 20, 1);
   final usableHeight = math.max(size.height - 20, 1);
+  final fitZoom = math.min(usableWidth / width, usableHeight / height);
+
+  var zoom = fitZoom;
+  if (scale.startsWith('1:') && paperPixelsPerMm != null && paperPixelsPerMm > 0) {
+    final denom = int.tryParse(scale.substring(2).trim());
+    if (denom != null && denom > 0) {
+      zoom = (1000.0 / denom) * paperPixelsPerMm;
+    }
+  }
+
   return RenderScenePlanCameraState(
-    center: bounds.center,
-    zoom: math.min(usableWidth / width, usableHeight / height),
+    center: RenderScenePoint(
+      x: bounds.center.x + panX,
+      y: bounds.center.y + panY,
+      z: bounds.center.z,
+    ),
+    zoom: zoom,
   );
 }

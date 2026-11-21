@@ -220,6 +220,14 @@ class ViewWorkspaceStore {
     return replaceTab(updated);
   }
 
+  bool updateTabScale(String viewId, int scaleDenominator) {
+    final current = tabById(viewId);
+    if (current == null) return false;
+    final updated = current.copyWith(scaleDenominator: scaleDenominator);
+    _savedPresentations[viewId] = updated;
+    return replaceTab(updated);
+  }
+
   void cacheSheetSource(RenderScene? scene) {
     _sheetSourceScene = scene;
   }

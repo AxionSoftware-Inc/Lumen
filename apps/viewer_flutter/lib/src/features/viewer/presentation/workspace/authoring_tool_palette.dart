@@ -127,7 +127,7 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
               elevation: 2,
               color: theme.colorScheme.surface.withValues(alpha: 0.97),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: ArvelaRadius.borderLg,
                 side: BorderSide(
                   color:
                       theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
@@ -262,13 +262,13 @@ class _PaletteToolButton extends StatelessWidget {
         message: tool.label,
         child: InkWell(
           onTap: enabled ? onPressed : null,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: ArvelaRadius.borderSm,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
             decoration: BoxDecoration(
               color: selected ? colors.secondaryContainer : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: ArvelaRadius.borderSm,
             ),
             child: IconTheme(
               data: IconThemeData(color: foreground, size: 20),
@@ -325,13 +325,13 @@ class _AnnotationPaletteToolButton extends StatelessWidget {
         message: tool.description,
         child: InkWell(
           onTap: enabled ? onPressed : null,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: ArvelaRadius.borderSm,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
             decoration: BoxDecoration(
               color: selected ? colors.tertiaryContainer : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: ArvelaRadius.borderSm,
             ),
             child: IconTheme(
               data: IconThemeData(color: foreground, size: 20),
@@ -424,6 +424,11 @@ const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
     RenderSceneInteractionMode.addStair,
     _BimGlyphKind.stair,
     'Stair',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addSection,
+    _BimGlyphKind.section,
+    'Section',
   ),
 ];
 

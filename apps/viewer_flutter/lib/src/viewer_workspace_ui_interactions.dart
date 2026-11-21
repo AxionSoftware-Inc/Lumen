@@ -137,6 +137,21 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
     _syncSurfaceDraftPreview();
   }
 
+  void _handleSceneMultiTouchEnd() {
+    if (!_isSurfaceAuthoring) {
+      return;
+    }
+
+    _surfaceBoundaryMultiTouch = false;
+    final count = _draftSurfacePoints.length;
+    _updateViewportState(() {
+      _editStatusMessage = count == 0
+          ? 'Touch the first boundary corner, then drag the next segment.'
+          : '$count boundary point(s) placed. Drag the next segment or close contour.';
+    });
+    _syncSurfaceDraftPreview();
+  }
+
   void _handleSceneDragStart(RenderSceneTapDetails details) {
     final scene = _scene;
     if (scene == null) {
@@ -290,6 +305,23 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
         }
         _viewportController.setWallDraft(_stairTool.start, _stairTool.end);
         return;
+      case RenderSceneInteractionMode.addSection:
+        final point = details.modelPoint;
+        if (point == null) return;
+        final snapped = _snapDraftToGrid ? _snapPoint(point) : point;
+        if (_draftSectionStart == null) {
+          _updateViewportState(() {
+            _draftSectionStart = snapped;
+            _draftSectionEnd = snapped;
+            _editStatusMessage =
+                'Boshlang‘ich nuqta qo‘yildi. Qirqim oxirgi nuqtasini bosing yoki torting.';
+            _statusMessage = _editStatusMessage;
+          });
+          _updateSectionDraftPreview(snapped, snapped);
+        } else {
+          _updateSectionDraftPreview(_draftSectionStart!, snapped);
+        }
+        return;
       case RenderSceneInteractionMode.moveWall:
         _handleMoveWallTap(scene, details.pickedObject, details.modelPoint);
         return;
@@ -396,6 +428,13 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
         }
         _handleSceneHover(details);
         return;
+      case RenderSceneInteractionMode.addSection:
+        final start = _draftSectionStart;
+        if (start != null) {
+          final snapped = _snapDraftToGrid ? _snapPoint(point) : point;
+          _updateSectionDraftPreview(start, snapped);
+        }
+        return;
       default:
         return;
     }
@@ -485,6 +524,18 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           });
         }
         return;
+      case RenderSceneInteractionMode.addSection:
+        final point = details.modelPoint;
+        if (point != null && _draftSectionStart != null) {
+          final snapped = _snapDraftToGrid ? _snapPoint(point) : point;
+          _draftSectionEnd = snapped;
+        }
+        final start = _draftSectionStart;
+        final end = _draftSectionEnd;
+        if (start != null && end != null && start.distanceTo(end) >= 0.3) {
+          await _commitSectionDraft(start, end);
+        }
+        return;
       case RenderSceneInteractionMode.select:
         if (_draftMoveLevelId != null && _draftWallEnd != null) {
           final repository = _engineRepository;
@@ -555,6 +606,14 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
               end: _draftWallEnd!,
             );
             await _applyEngineSceneResult(result, message: 'Wall moved.');
+          } else {
+            final nextScene = RenderSceneEditor.setWallAxis(
+              scene: _scene!,
+              wall: wall,
+              start: _draftWallStart!,
+              end: _draftWallEnd!,
+            );
+            await _applySceneChange(nextScene, message: 'Wall moved.');
           }
           await _clearDraft();
         } else if ((_draftMoveTarget?.kindKey == 'door' ||

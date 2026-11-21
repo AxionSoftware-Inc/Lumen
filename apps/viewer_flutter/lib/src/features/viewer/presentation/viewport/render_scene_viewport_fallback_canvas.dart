@@ -67,7 +67,10 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
                       child: CustomPaint(
                         painter: FallbackRenderScenePainter(
                           controller: controller,
-                          repaint: controller,
+                          repaint: Listenable.merge(<Listenable>[
+                            controller,
+                            controller.cameraChanges,
+                          ]),
                           scene: scene,
                           visibleKinds: controller.visibleKinds,
                           selectedElementIds: controller.selectedElementIds,
@@ -89,6 +92,7 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
                           draftOpening: controller.draftOpening,
                           draftSurface: controller.draftSurface,
                           draftObjectMove: controller.draftObjectMove,
+                          draftSection: controller.draftSection,
                           draftWallThicknessMeters:
                               widget.draftWallThicknessMeters,
                           draftWallHeightMeters: widget.draftWallHeightMeters,
@@ -109,7 +113,10 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
                       // 'repaint: controller' ulanishi bilan levellar bino bilan 100% lockstep harakatlanadi.
                       painter: RenderSceneLevelOverlayPainter(
                         controller: controller,
-                        repaint: controller,
+                        repaint: Listenable.merge(<Listenable>[
+                          controller,
+                          controller.cameraChanges,
+                        ]),
                         scene: scene,
                         projectionMode: controller.projectionMode,
                         orbitProjectionStyle: controller.orbitProjectionStyle,
@@ -137,6 +144,11 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
                   IgnorePointer(
                     child: CustomPaint(
                       painter: NativeDraftOverlayPainter(
+                        controller: controller,
+                        repaint: Listenable.merge(<Listenable>[
+                          controller,
+                          controller.cameraChanges,
+                        ]),
                         scene: scene,
                         projectionMode: controller.projectionMode,
                         orbitProjectionStyle: controller.orbitProjectionStyle,

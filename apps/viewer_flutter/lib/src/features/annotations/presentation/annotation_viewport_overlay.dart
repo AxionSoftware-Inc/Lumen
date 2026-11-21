@@ -44,7 +44,10 @@ class AnnotationViewportOverlay extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return IgnorePointer(
       child: AnimatedBuilder(
-        animation: controller,
+        animation: Listenable.merge(<Listenable>[
+          controller,
+          controller.cameraChanges,
+        ]),
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth.isFinite
@@ -56,6 +59,7 @@ class AnnotationViewportOverlay extends StatelessWidget {
             return CustomPaint(
               size: Size(width, height),
               painter: _AnnotationPainter(
+                repaint: controller.cameraChanges,
                 controller: controller,
                 store: store,
                 plan: AnnotationRenderPlanner.forView(store, viewId),
@@ -78,6 +82,7 @@ class AnnotationViewportOverlay extends StatelessWidget {
 
 final class _AnnotationPainter extends CustomPainter {
   _AnnotationPainter({
+    super.repaint,
     required this.controller,
     required this.store,
     required this.plan,
@@ -802,5 +807,8 @@ final class _AnnotationPainter extends CustomPainter {
       oldDelegate.lineColor != lineColor ||
       oldDelegate.textColor != textColor ||
       oldDelegate.tagBackground != tagBackground ||
-      oldDelegate.selectionColor != selectionColor;
+      oldDelegate.selectionColor != selectionColor ||
+      oldDelegate.controller.planCamera != controller.planCamera ||
+      oldDelegate.controller.camera != controller.camera ||
+      oldDelegate.controller.projectionMode != controller.projectionMode;
 }

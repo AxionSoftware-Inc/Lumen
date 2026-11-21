@@ -149,6 +149,14 @@ abstract final class BimElementKindCatalog {
     },
     isArchitectural: false,
   );
+  static const site = BimElementKindDescriptor(
+    kindKey: 'site',
+    displayName: 'Yer (Ground)',
+    aliases: <String>{'site', 'ground', 'terrain', 'topography', 'ifcsite'},
+    isArchitectural: true,
+    isLevelHosted: false,
+    defaultVisibleIn3d: true,
+  );
 
   static const List<BimElementKindDescriptor> standard =
       <BimElementKindDescriptor>[
@@ -164,6 +172,7 @@ abstract final class BimElementKindCatalog {
     column,
     beam,
     stair,
+    site,
     proxy,
   ];
 

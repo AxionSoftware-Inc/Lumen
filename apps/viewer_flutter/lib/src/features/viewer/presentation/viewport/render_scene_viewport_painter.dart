@@ -19,6 +19,7 @@ import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
 import '../../../elements/application/parameters/room_element_parameters.dart';
 import 'underlay_image_cache.dart';
+import 'render_scene_spatial_index_2d.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 
 part 'render_scene_painter_plan_cache.dart';
@@ -66,6 +67,7 @@ class FallbackRenderScenePainter extends CustomPainter
     required this.draftOpening,
     required this.draftSurface,
     this.draftObjectMove,
+    this.draftSection,
     required this.draftWallThicknessMeters,
     required this.draftWallHeightMeters,
     this.draftWallEditElementId,
@@ -136,6 +138,8 @@ class FallbackRenderScenePainter extends CustomPainter
   final RenderSceneSurfaceDraft? draftSurface;
   @override
   final RenderSceneObjectMoveDraft? draftObjectMove;
+  @override
+  final RenderSceneSection? draftSection;
   @override
   final double draftWallThicknessMeters;
   @override
@@ -377,23 +381,69 @@ class FallbackRenderScenePainter extends CustomPainter
     }
   }
 
+    final List<RenderSceneObject> planVisibleObjects;
+    if (projectionMode == RenderSceneProjectionMode.topDown) {
+      final zoom = math.max(planCamera.zoom, 0.001);
+      final center = planCamera.center;
+      // Generous frustum margin (120 logical px) so line caps and tags don't pop
+      final halfWidthWorld = (size.width * 0.5 + 120.0) / zoom;
+      final halfHeightWorld = (size.height * 0.5 + 120.0) / zoom;
+      final minX = center.x - halfWidthWorld;
+      final maxX = center.x + halfWidthWorld;
+      final minY = center.y - halfHeightWorld;
+      final maxY = center.y + halfHeightWorld;
+
+      final spatialIndex = BimSpatialIndex2D.forScene(scene);
+      final culled = spatialIndex.queryVisible(
+        minX: minX,
+        minY: minY,
+        maxX: maxX,
+        maxY: maxY,
+        visibleKinds: visibleKinds,
+      );
+
+      // Ensure any selected or highlighted objects are never dropped by culling
+      if (selectedElementIds.isNotEmpty || highlightedElementId != null) {
+        final culledSet = <int>{
+          for (final o in culled)
+            if (o.elementId != null) o.elementId!,
+        };
+        final extraObjects = <RenderSceneObject>[];
+        for (final obj in filteredObjects) {
+          final id = obj.elementId;
+          if (id != null && !culledSet.contains(id)) {
+            if (selectedElementIds.contains(id.toString()) ||
+                highlightedElementId == id.toString()) {
+              extraObjects.add(obj);
+            }
+          }
+        }
+        planVisibleObjects =
+            extraObjects.isEmpty ? culled : [...culled, ...extraObjects];
+      } else {
+        planVisibleObjects = culled;
+      }
+    } else {
+      planVisibleObjects = filteredObjects;
+    }
+
     if (projectionMode == RenderSceneProjectionMode.topDown) {
       if (settings.showGrid) {
         _drawPlanBackgroundGrid(canvas, projection, size);
       }
-      _drawPlanUnderlays(canvas, projection, filteredObjects);
-      _drawFloorSurfacePatterns(canvas, projection, filteredObjects);
-      _drawCustomElementPatterns(canvas, projection, filteredObjects);
-      _drawPlanRooms(canvas, projection, filteredObjects);
-      _drawPlanStairs(canvas, projection, filteredObjects);
-      _drawPlanWallFootprints(canvas, projection, filteredObjects);
-      _drawPlanOpeningSymbols(canvas, projection, filteredObjects);
-      _drawPlanFamilySymbols(canvas, projection, filteredObjects);
+      _drawPlanUnderlays(canvas, projection, planVisibleObjects);
+      _drawFloorSurfacePatterns(canvas, projection, planVisibleObjects);
+      _drawCustomElementPatterns(canvas, projection, planVisibleObjects);
+      _drawPlanRooms(canvas, projection, planVisibleObjects);
+      _drawPlanStairs(canvas, projection, planVisibleObjects);
+      _drawPlanWallFootprints(canvas, projection, planVisibleObjects);
+      _drawPlanOpeningSymbols(canvas, projection, planVisibleObjects);
+      _drawPlanFamilySymbols(canvas, projection, planVisibleObjects);
       _drawPlanBuildingGrids(canvas, projection);
       if (settings.showRoomTags) {
-        _drawPlanRoomTags(canvas, projection, filteredObjects);
+        _drawPlanRoomTags(canvas, projection, planVisibleObjects);
       }
-      _drawPlanOpeningTags(canvas, projection, filteredObjects);
+      _drawPlanOpeningTags(canvas, projection, planVisibleObjects);
     }
 
     if (projectionMode.isElevation) {
@@ -401,11 +451,17 @@ class FallbackRenderScenePainter extends CustomPainter
     }
     if (projectionMode == RenderSceneProjectionMode.topDown &&
         displayStyle == RenderSceneDisplayStyle.solid) {
-      _drawRoofSlopeLines(canvas, projection, filteredObjects);
+      _drawRoofSlopeLines(canvas, projection, planVisibleObjects);
     }
 
     if (showObjectLabels) {
-      _drawLabels(canvas, projection, filteredObjects);
+      _drawLabels(
+        canvas,
+        projection,
+        projectionMode == RenderSceneProjectionMode.topDown
+            ? planVisibleObjects
+            : filteredObjects,
+      );
     }
     _drawActiveObjectGizmo(canvas, projection);
     _drawSelectedWallHandles(canvas, projection);
@@ -632,6 +688,7 @@ class FallbackRenderScenePainter extends CustomPainter
         oldDelegate.draftOpening != draftOpening ||
         oldDelegate.draftSurface != draftSurface ||
         oldDelegate.draftObjectMove != draftObjectMove ||
+        oldDelegate.draftSection != draftSection ||
         oldDelegate.draftWallThicknessMeters != draftWallThicknessMeters ||
         oldDelegate.draftWallHeightMeters != draftWallHeightMeters ||
         oldDelegate.draftWallEditElementId != draftWallEditElementId ||
@@ -705,8 +762,18 @@ class RenderSceneGeometryDiagnosticsPainter extends CustomPainter {
           final a = projection.project(start).screen;
           final b = projection.project(end).screen;
           canvas.drawLine(a, b, axisPaint);
-          canvas.drawCircle(a, 3.4, Paint()..color = const Color(0xFF2563EB));
-          canvas.drawCircle(b, 3.4, Paint()..color = const Color(0xFF2563EB));
+          // High-contrast, easy-to-spot endpoint handles for tablet & touch
+          final haloPaint = Paint()..color = Colors.white;
+          final borderPaint = Paint()
+            ..color = const Color(0xFF1D4ED8)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0;
+          final fillPaint = Paint()..color = const Color(0xFF2563EB);
+          for (final p in [a, b]) {
+            canvas.drawCircle(p, 6.5, haloPaint);
+            canvas.drawCircle(p, 5.0, fillPaint);
+            canvas.drawCircle(p, 6.5, borderPaint);
+          }
         }
       }
 

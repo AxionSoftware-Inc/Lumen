@@ -94,20 +94,20 @@ void main() {
       await tester.pumpAndSettle();
 
       // Check header and dialog presence
-      expect(find.text('BIM Materiallar Boshqaruvi va Kutubxonasi'), findsOneWidget);
+      expect(find.text('Materiallar'), findsWidgets);
       expect(find.byType(BimMaterialPreviewWidget), findsWidgets);
 
-      // Check search bar and category filters
+      // Check search bar and compact filter button
       expect(find.byType(TextField), findsWidgets);
-      expect(find.text('Barchasi'), findsWidgets);
+      expect(find.text('Filtr'), findsOneWidget);
 
       // Check Main Tabs
-      expect(find.text('Materiallar Kutubxonasi'), findsOneWidget);
-      expect(find.text('Yangi Yaratish & Tahrirlash'), findsOneWidget);
-      expect(find.text('Loyihadagi Materiallar'), findsOneWidget);
+      expect(find.text('Kutubxona'), findsOneWidget);
+      expect(find.text('Tahrirlash'), findsOneWidget);
+      expect(find.text('Loyihada'), findsOneWidget);
 
       // Switch to Editor Tab
-      await tester.tap(find.text('Yangi Yaratish & Tahrirlash'));
+      await tester.tap(find.text('Tahrirlash'));
       await tester.pumpAndSettle();
 
       // Check Editor Sub-Tabs
@@ -190,6 +190,59 @@ void main() {
 
       expect(appliedMaterial, isNotNull);
       expect(find.byType(BimMaterialManagerDialog), findsNothing);
+    });
+
+    testWidgets('material cards do not have bottom action buttons and show context menu on long press',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return Center(
+                  child: ElevatedButton(
+                    onPressed: () => BimMaterialManagerDialog.show(context),
+                    child: const Text('Open Materials'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Materials'));
+      await tester.pumpAndSettle();
+
+      // Ensure previews are present
+      final previews = find.byType(BimMaterialPreviewWidget);
+      expect(previews, findsWidgets);
+
+      // Verify that there are NO edit, copy, or delete icon buttons on cards in library view
+      expect(find.byTooltip('Dublikat'), findsNothing);
+      expect(find.byTooltip('O‘chirish'), findsNothing);
+
+      // Long press on the first material card to open the action menu
+      await tester.longPress(previews.first);
+      await tester.pumpAndSettle();
+
+      // Context menu should now be shown with Edit, Duplicate, and Delete options
+      expect(find.text('Nusxa olish (Dublikat)'), findsOneWidget);
+      expect(find.text('O‘chirish'), findsOneWidget);
+      final editTile = find.widgetWithText(ListTile, 'Tahrirlash');
+      expect(editTile, findsOneWidget);
+
+      // Tap on Edit in context menu to verify it switches to edit tab
+      await tester.tap(editTile);
+      await tester.pumpAndSettle();
+
+      // Check Editor Sub-Tabs
+      expect(find.text('Grafika & Naqsh (Hatch)'), findsOneWidget);
     });
   });
 }

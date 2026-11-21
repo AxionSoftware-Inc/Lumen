@@ -18,6 +18,7 @@ mixin _FallbackScenePlanPainterMixin {
   ViewerAppSettings get settings;
   RenderSceneInteractionMode get interactionMode;
   RenderSceneSurfaceDraft? get draftSurface;
+  RenderSceneSection? get draftSection;
   bool get shadowsEnabled;
 
 

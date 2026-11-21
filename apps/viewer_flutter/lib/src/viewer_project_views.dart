@@ -47,6 +47,36 @@ extension _ViewerProjectViews on _ViewerHomePageState {
     );
   }
 
+  void _updateActiveViewScale(int scale) {
+    final activeId = _activeViewTabId;
+    if (activeId == null) return;
+    _viewWorkspace.updateTabScale(activeId, scale);
+    _updateViewportState(() {});
+  }
+
+  Future<void> _openViewFromReference(SheetViewReference reference) async {
+    switch (reference.kind) {
+      case SheetViewKind.floorPlan:
+        if (reference.levelId != null) {
+          await _openFloorPlanViewTab(reference.levelId!);
+        }
+        break;
+      case SheetViewKind.elevation:
+        await _openElevationViewTab(reference.projectionMode);
+        break;
+      case SheetViewKind.section:
+        if (reference.section != null) {
+          await _openSectionViewTab(reference.section!);
+        }
+        break;
+      case SheetViewKind.threeD:
+        await _open3dViewTab();
+        break;
+      case SheetViewKind.schedule:
+        break;
+    }
+  }
+
   void _saveActiveViewPresentation() {
     _updateActiveViewPresentation(
       displayStyle: _displayStyle,
@@ -382,6 +412,31 @@ extension _ViewerProjectViews on _ViewerHomePageState {
       _sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
       _statusMessage = '${sheet.number} sheet opened.';
     });
+  }
+
+  void _deleteSheet(String sheetId) {
+    unawaited(_closeOpenedViewTab('sheet-$sheetId'));
+    _sheetWorkspace.deleteSheet(sheetId);
+    _updateViewportState(() {
+      _statusMessage = 'Varaq o\'chirildi.';
+    });
+  }
+
+  void _duplicateSheet(String sheetId) {
+    final duplicate = _sheetWorkspace.duplicateSheet(sheetId);
+    if (duplicate != null) {
+      final tab = OpenedViewTab(
+        id: 'sheet-${duplicate.id}',
+        label: '${duplicate.number} - ${duplicate.title}',
+        kind: OpenedViewKind.sheet,
+        sheetId: duplicate.id,
+      );
+      _updateViewportState(() {
+        _viewWorkspace.addTab(tab);
+        _activeViewTabId = tab.id;
+        _statusMessage = '${duplicate.number} nusxa yaratildi.';
+      });
+    }
   }
 
   void _openSheet(String sheetId) {

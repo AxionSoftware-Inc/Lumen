@@ -536,6 +536,7 @@ class _FamilyEditorV5PageState extends State<FamilyEditorV5Page> {
           if (!didPop) unawaited(_requestClose());
         },
         child: Scaffold(
+          resizeToAvoidBottomInset: false,
           appBar: _buildAppBar(),
           body: SafeArea(
             child: LayoutBuilder(

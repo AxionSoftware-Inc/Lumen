@@ -147,7 +147,37 @@ void test_element_rotation() {
     assert(std::abs(col->position.x - (-5.0)) < 1e-4);
     assert(std::abs(col->position.y - 5.0) < 1e-4);
 
-    std::cout << "[Test] Element rotation (column/proxy) verified successfully!\n";
+    // Test beam rotation and movement
+    const auto beam_id = doc.create_beam(level_id, {.x = 0.0, .y = 0.0}, {.x = 4.0, .y = 0.0}, 0.3, 0.5, 0);
+    // Rotate 90 degrees around center (2.0, 0.0)
+    doc.rotate_element(beam_id, M_PI_2, {.x = 2.0, .y = 0.0});
+    const auto* beam_rot = doc.find(beam_id)->beam();
+    assert(beam_rot != nullptr);
+    assert(std::abs(beam_rot->start.x - 2.0) < 1e-4);
+    assert(std::abs(beam_rot->start.y - (-2.0)) < 1e-4);
+    assert(std::abs(beam_rot->end.x - 2.0) < 1e-4);
+    assert(std::abs(beam_rot->end.y - 2.0) < 1e-4);
+
+    // Move beam by (1.0, 2.0)
+    doc.move_element(beam_id, {.x = 1.0, .y = 2.0});
+    const auto* beam_mov = doc.find(beam_id)->beam();
+    assert(std::abs(beam_mov->start.x - 3.0) < 1e-4);
+    assert(std::abs(beam_mov->start.y - 0.0) < 1e-4);
+
+    // Test 3D elevation auto-join cutback:
+    // A beam hanging below Level 1 with no column below should NOT be cut back
+    const auto hanging_beam_id = doc.create_beam(level_id, {.x = -5.0, .y = 5.0}, {.x = 0.0, .y = 5.0}, 0.4, 0.6, 0, 0.0, 0.0, 0.0, BeamVerticalJustification::Top);
+    const auto* hanging_beam = doc.find(hanging_beam_id)->beam();
+    // Col is at (-5, 5) with Z = [0.0, 3.0], but hanging beam is at Z = [-0.6, 0.0] with no column below.
+    // Cutback must remain 0.0 so no gap appears
+    assert(hanging_beam->start_cutback_meters < 1e-4);
+
+    // When beam is Bottom-justified (Z = [0.0, 0.6]), it overlaps the column in 3D, so cutback is applied
+    const auto joined_beam_id = doc.create_beam(level_id, {.x = -5.0, .y = 5.0}, {.x = 0.0, .y = 5.0}, 0.4, 0.6, 0, 0.0, 0.0, 0.0, BeamVerticalJustification::Bottom);
+    const auto* joined_beam = doc.find(joined_beam_id)->beam();
+    assert(joined_beam->start_cutback_meters > 0.1);
+
+    std::cout << "[Test] Element rotation (column/beam/proxy) & 3D structural join verified successfully!\n";
 }
 
 } // namespace

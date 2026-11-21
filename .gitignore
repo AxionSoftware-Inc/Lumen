@@ -13,3 +13,4 @@ cmake-build-*/
 
 apps/viewer_flutter/tmp/
 sample_imports/large_ifc/
+tablet_*.png

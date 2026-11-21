@@ -44,19 +44,38 @@ final class StairAuthoringGeometry {
     required RenderScenePoint start,
     required RenderScenePoint end,
     required RenderSceneLevel baseLevel,
-    required RenderSceneLevel topLevel,
-    double minimumRunMeters = 0.8,
+    RenderSceneLevel? topLevel,
+    double minimumRunMeters = 0.5,
     double riserHeightMeters = 0.175,
+    int? explicitTreadCount,
+    double? explicitTotalRiseMeters,
   }) {
     final run = start.distanceTo(end);
-    final rise = topLevel.elevationMeters - baseLevel.elevationMeters;
-    if (!run.isFinite ||
-        run < minimumRunMeters ||
-        !rise.isFinite ||
-        rise <= 0.1) {
+    if (!run.isFinite || run < minimumRunMeters) {
       return null;
     }
-    final risers = (rise / riserHeightMeters).round().clamp(1, 60);
+
+    final double rise;
+    final int risers;
+    final int treads;
+
+    if (explicitTotalRiseMeters != null && explicitTotalRiseMeters > 0.05) {
+      rise = explicitTotalRiseMeters;
+      risers = explicitTreadCount ?? math.max(1, (rise / riserHeightMeters).round());
+      treads = explicitTreadCount ?? risers;
+    } else if (explicitTreadCount != null && explicitTreadCount > 0) {
+      treads = explicitTreadCount;
+      risers = treads;
+      rise = risers * riserHeightMeters;
+    } else {
+      final storyRise = topLevel != null
+          ? topLevel.elevationMeters - baseLevel.elevationMeters
+          : 3.0;
+      rise = storyRise > 0.1 ? storyRise : 3.0;
+      risers = (rise / riserHeightMeters).round().clamp(1, 60);
+      treads = risers;
+    }
+
     return StairRunPreview(
       start: RenderScenePoint(
         x: start.x,
@@ -71,7 +90,7 @@ final class StairAuthoringGeometry {
       runMeters: run,
       riseMeters: rise,
       riserCount: risers,
-      treadCount: risers,
+      treadCount: treads,
     );
   }
 
@@ -79,10 +98,12 @@ final class StairAuthoringGeometry {
     required List<RenderScenePoint> pathPoints,
     required int requiredPointCount,
     required RenderSceneLevel baseLevel,
-    required RenderSceneLevel topLevel,
-    double minimumRunMeters = 0.8,
+    RenderSceneLevel? topLevel,
+    double minimumRunMeters = 0.5,
     double targetRiserMeters = 0.18,
     double targetTreadMeters = 0.28,
+    int? explicitTreadCount,
+    double? explicitTotalRiseMeters,
   }) {
     if (pathPoints.length < requiredPointCount) return null;
     var totalRun = 0.0;
@@ -91,18 +112,36 @@ final class StairAuthoringGeometry {
       if (!segment.isFinite) return null;
       totalRun += segment;
     }
-    final rise = topLevel.elevationMeters - baseLevel.elevationMeters;
-    if (!totalRun.isFinite ||
-        totalRun < minimumRunMeters ||
-        !rise.isFinite ||
-        rise <= 0.1) {
+    if (!totalRun.isFinite || totalRun < minimumRunMeters) {
       return null;
     }
+
+    final double rise;
+    final int risers;
+    final int treads;
+
+    if (explicitTotalRiseMeters != null && explicitTotalRiseMeters > 0.05) {
+      rise = explicitTotalRiseMeters;
+      risers = explicitTreadCount ?? math.max(1, (rise / targetRiserMeters).round());
+      treads = explicitTreadCount ?? math.max(1, (totalRun / targetTreadMeters).round());
+    } else if (explicitTreadCount != null && explicitTreadCount > 0) {
+      treads = explicitTreadCount;
+      risers = treads;
+      rise = risers * targetRiserMeters;
+    } else {
+      final storyRise = topLevel != null
+          ? topLevel.elevationMeters - baseLevel.elevationMeters
+          : 3.0;
+      rise = storyRise > 0.1 ? storyRise : 3.0;
+      risers = math.max(1, (rise / targetRiserMeters).round());
+      treads = math.max(2, (totalRun / targetTreadMeters).round());
+    }
+
     return StairLayoutMetrics(
       totalRunMeters: totalRun,
       totalRiseMeters: rise,
-      riserCount: math.max(1, (rise / targetRiserMeters).round()),
-      treadCount: math.max(2, (totalRun / targetTreadMeters).round()),
+      riserCount: risers,
+      treadCount: treads,
     );
   }
 }

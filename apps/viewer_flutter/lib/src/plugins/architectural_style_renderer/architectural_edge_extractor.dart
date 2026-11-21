@@ -54,12 +54,16 @@ class StylizedEdge3D {
     required this.end,
     this.isBoundary = false,
     this.dihedralAngleDegrees = 0.0,
+    this.normalA,
+    this.normalB,
   });
 
   final StyleVector3D start;
   final StyleVector3D end;
   final bool isBoundary;
   final double dihedralAngleDegrees;
+  final StyleVector3D? normalA;
+  final StyleVector3D? normalB;
 
   double get length => (end - start).length;
 }
@@ -97,6 +101,32 @@ class ArchitecturalEdgeExtractor {
       return const <StylizedEdge3D>[];
     }
 
+    // Pass 0: Spatial welding so split vertices on coplanar faces share topological edges
+    final weldMap = List<int>.filled(vertices.length, 0);
+    final posToWeldId = <int, int>{};
+    final weldedVertices = <int, StyleVector3D>{};
+
+    int spatialKey(StyleVector3D v) {
+      // 0.5mm quantization (2000 units per meter)
+      final qx = (v.x * 2000.0).round();
+      final qy = (v.y * 2000.0).round();
+      final qz = (v.z * 2000.0).round();
+      return Object.hash(qx, qy, qz);
+    }
+
+    for (var i = 0; i < vertices.length; i++) {
+      final v = vertices[i];
+      final key = spatialKey(v);
+      final existing = posToWeldId[key];
+      if (existing != null) {
+        weldMap[i] = existing;
+      } else {
+        posToWeldId[key] = i;
+        weldMap[i] = i;
+        weldedVertices[i] = v;
+      }
+    }
+
     final edgeMap = <int, _EdgeAdjacency>{};
     final cosThreshold = math.cos(creaseAngleDegrees * (math.pi / 180.0));
 
@@ -117,11 +147,18 @@ class ArchitecturalEdgeExtractor {
         continue;
       }
 
+      final uA = weldMap[iA];
+      final uB = weldMap[iB];
+      final uC = weldMap[iC];
+      if (uA == uB || uB == uC || uC == uA) continue;
+
       final pA = vertices[iA];
       final pB = vertices[iB];
       final pC = vertices[iC];
 
-      final normal = (pB - pA).cross(pC - pA).normalized();
+      final cross = (pB - pA).cross(pC - pA);
+      if (cross.length < 1e-6) continue;
+      final normal = cross.normalized();
 
       void registerEdge(int u, int v) {
         final key = packEdge(u, v);
@@ -134,9 +171,9 @@ class ArchitecturalEdgeExtractor {
         }
       }
 
-      registerEdge(iA, iB);
-      registerEdge(iB, iC);
-      registerEdge(iC, iA);
+      registerEdge(uA, uB);
+      registerEdge(uB, uC);
+      registerEdge(uC, uA);
     }
 
     // Pass 2: filter edges based on boundary and crease angle
@@ -146,10 +183,10 @@ class ArchitecturalEdgeExtractor {
       final vA = key & 0xFFFFFFFF;
       final vB = (key >> 32) & 0xFFFFFFFF;
 
-      if (vA >= vertices.length || vB >= vertices.length) return;
+      final pA = weldedVertices[vA] ?? (vA < vertices.length ? vertices[vA] : null);
+      final pB = weldedVertices[vB] ?? (vB < vertices.length ? vertices[vB] : null);
 
-      final pA = vertices[vA];
-      final pB = vertices[vB];
+      if (pA == null || pB == null) return;
 
       if (entry.faceCount == 1) {
         // Boundary / silhouette edge
@@ -158,6 +195,8 @@ class ArchitecturalEdgeExtractor {
           end: pB,
           isBoundary: true,
           dihedralAngleDegrees: 180.0,
+          normalA: entry.normalA,
+          normalB: null,
         ));
       } else if (entry.faceCount == 2 &&
           entry.normalA != null &&
@@ -171,6 +210,8 @@ class ArchitecturalEdgeExtractor {
             end: pB,
             isBoundary: false,
             dihedralAngleDegrees: angleDeg,
+            normalA: entry.normalA,
+            normalB: entry.normalB,
           ));
         }
       } else if (entry.faceCount > 2) {
@@ -180,6 +221,8 @@ class ArchitecturalEdgeExtractor {
           end: pB,
           isBoundary: false,
           dihedralAngleDegrees: 90.0,
+          normalA: entry.normalA,
+          normalB: entry.normalB,
         ));
       }
     });

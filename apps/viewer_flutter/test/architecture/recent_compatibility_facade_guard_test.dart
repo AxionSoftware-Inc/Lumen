@@ -137,8 +137,6 @@ void main() {
           'features/documentation/presentation/sheet_workspace_controller.dart',
       'sheet_canvas.dart':
           'features/documentation/presentation/sheet_canvas.dart',
-      'documentation_workspace.dart':
-          'features/documentation/presentation/documentation_workspace.dart',
       'document_pdf_service.dart':
           'features/documentation/presentation/export/document_pdf_service.dart',
     };

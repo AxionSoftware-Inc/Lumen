@@ -138,6 +138,23 @@ class RenderSceneDiagnostics {
   final List<String> warnings;
   final List<String> errors;
 
+  static const empty = RenderSceneDiagnostics(
+    source: '',
+    objectCount: 0,
+    selectableObjectCount: 0,
+    visibleObjectCount: 0,
+    vertexCount: 0,
+    indexCount: 0,
+    triangleCount: 0,
+    levelCount: 0,
+    missingGeometryCount: 0,
+    invalidBoundsCount: 0,
+    invalidIndexCount: 0,
+    kindCounts: <String, int>{},
+    warnings: <String>[],
+    errors: <String>[],
+  );
+
   Map<String, Object?> toJson() => <String, Object?>{
         'source': source,
         'objectCount': objectCount,

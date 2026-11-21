@@ -9,6 +9,7 @@ class _FallbackRenderSceneView extends StatefulWidget {
     required this.onSceneDragUpdate,
     required this.onSceneDragEnd,
     this.onSceneMultiTouchStart,
+    this.onSceneMultiTouchEnd,
     required this.onSceneSecondaryTap,
     required this.onSceneHover,
     this.annotationGestureMode = false,
@@ -33,6 +34,7 @@ class _FallbackRenderSceneView extends StatefulWidget {
   final ValueChanged<RenderSceneTapDetails>? onSceneDragUpdate;
   final ValueChanged<RenderSceneTapDetails>? onSceneDragEnd;
   final VoidCallback? onSceneMultiTouchStart;
+  final VoidCallback? onSceneMultiTouchEnd;
   final ValueChanged<RenderSceneTapDetails>? onSceneSecondaryTap;
   final ValueChanged<RenderSceneTapDetails>? onSceneHover;
 
@@ -75,6 +77,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
   final ViewportInteractionController _interaction =
       ViewportInteractionController();
   final ViewportGestureController _gesture = ViewportGestureController();
+  final BimTouchPredictor _touchPredictor = BimTouchPredictor();
 
   ViewportSelectionModifiers _selectionModifiers() {
     final keys = HardwareKeyboard.instance.logicalKeysPressed;
@@ -205,7 +208,9 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
   bool get _usesDirectAuthoringDrag => switch (widget.interactionMode) {
         RenderSceneInteractionMode.addWall ||
         RenderSceneInteractionMode.addDoor ||
-        RenderSceneInteractionMode.addWindow =>
+        RenderSceneInteractionMode.addWindow ||
+        RenderSceneInteractionMode.addRoom ||
+        RenderSceneInteractionMode.addSection =>
           true,
         RenderSceneInteractionMode.addFloor ||
         RenderSceneInteractionMode.addCeiling ||
@@ -284,6 +289,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               nativeOwned: nativeOwnedInteraction,
               target: controller,
             );
+            widget.onSceneMultiTouchEnd?.call();
           },
           child: Listener(
             behavior: HitTestBehavior.opaque,
@@ -329,6 +335,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               _activePointer = event.pointer;
               _pointerDownPosition = event.localPosition;
               _lastPointerPosition = event.localPosition;
+              _touchPredictor.reset();
               _pointerDownObject = null;
               _pointerDownModelPoint = null;
               final isKeyboardPan = HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.space) ||
@@ -595,6 +602,13 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                           RenderSceneInteractionMode.moveOpening ||
                       _usesDirectAuthoringDrag ||
                       widget.annotationGestureMode)) {
+                final predictedLocal = _touchPredictor.predict(
+                  position: event.localPosition,
+                  timestamp: event.timeStamp,
+                );
+                final deltaPredict = predictedLocal - event.localPosition;
+                final predictedGlobal = event.position + deltaPredict;
+
                 final details = widget.interactionMode ==
                             RenderSceneInteractionMode.select ||
                         widget.interactionMode ==
@@ -606,14 +620,14 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                     ? _sceneDragDetails(
                         scene,
                         size,
-                        event.localPosition,
-                        event.position,
+                        predictedLocal,
+                        predictedGlobal,
                       )
                     : _sceneDetails(
                         scene,
                         size,
-                        event.localPosition,
-                        event.position,
+                        predictedLocal,
+                        predictedGlobal,
                         touchFriendly: _usesTouchNavigation(event),
                       );
                 widget.onSceneDragUpdate?.call(details);
@@ -660,6 +674,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 // Do not turn the final finger-up of a pinch into a one-finger
                 // tap. This is especially important before the first boundary
                 // point, when the gesture must leave the draft untouched.
+                widget.onSceneMultiTouchEnd?.call();
                 _clearPointerState();
                 return;
               }
@@ -864,6 +879,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
     _activePointerCount = 0;
     _multiTouchOccurred = false;
     _gesture.reset();
+    _touchPredictor.reset();
     _sceneDragStarted = false;
     controller.setSelectionRectangle(null);
     _interaction.reset();

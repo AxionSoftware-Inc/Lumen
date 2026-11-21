@@ -72,8 +72,9 @@ class BimMaterialPreviewWidget extends StatelessWidget {
             ),
           ),
 
-          // Badge with name and pattern info
-          Positioned(
+          // Badge with name and pattern info (shown on normal/large cards)
+          if (height >= 55)
+            Positioned(
             bottom: 6,
             left: 6,
             right: 6,

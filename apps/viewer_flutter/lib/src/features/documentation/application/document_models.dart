@@ -86,6 +86,7 @@ class SheetViewReference {
     this.levelId,
     this.section,
     this.scheduleKind,
+    this.scaleDenominator = 100,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
@@ -101,6 +102,7 @@ class SheetViewReference {
   final int? levelId;
   final RenderSceneSection? section;
   final ProjectScheduleKind? scheduleKind;
+  final int scaleDenominator;
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
@@ -111,6 +113,7 @@ class SheetViewReference {
     RenderSceneDisplayStyle? displayStyle,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
     ProjectScheduleKind? scheduleKind,
+    int? scaleDenominator,
   }) {
     return SheetViewReference(
       id: id,
@@ -120,10 +123,50 @@ class SheetViewReference {
       levelId: levelId,
       section: section,
       scheduleKind: scheduleKind ?? this.scheduleKind,
+      scaleDenominator: scaleDenominator ?? this.scaleDenominator,
       displayStyle: displayStyle ?? this.displayStyle,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );
   }
+}
+
+enum SheetPaperSize {
+  a4(widthMm: 210, heightMm: 297, label: 'A4 (210 × 297 mm)'),
+  a3(widthMm: 297, heightMm: 420, label: 'A3 (297 × 420 mm)'),
+  a2(widthMm: 420, heightMm: 594, label: 'A2 (420 × 594 mm)'),
+  a1(widthMm: 594, heightMm: 841, label: 'A1 (594 × 841 mm)'),
+  a0(widthMm: 841, heightMm: 1189, label: 'A0 (841 × 1189 mm)');
+
+  const SheetPaperSize({
+    required this.widthMm,
+    required this.heightMm,
+    required this.label,
+  });
+
+  final double widthMm;
+  final double heightMm;
+  final String label;
+
+  double get shorterMm => widthMm < heightMm ? widthMm : heightMm;
+  double get longerMm => widthMm > heightMm ? widthMm : heightMm;
+}
+
+enum SheetOrientation {
+  landscape,
+  portrait;
+
+  bool get isLandscape => this == SheetOrientation.landscape;
+  bool get isPortrait => this == SheetOrientation.portrait;
+  String get label => this == SheetOrientation.landscape ? 'Landscape (Albom)' : 'Portrait (Kitob)';
+}
+
+enum SheetAlignment {
+  alignLeft,
+  centerHorizontal,
+  alignRight,
+  alignTop,
+  centerVertical,
+  alignBottom,
 }
 
 class SheetViewportPlacement {
@@ -134,32 +177,53 @@ class SheetViewportPlacement {
     required this.top,
     required this.width,
     required this.height,
+    this.scale = '1:100',
+    this.viewNumber = 1,
+    this.showTitle = true,
+    this.panX = 0.0,
+    this.panY = 0.0,
   });
 
   final String id;
   final SheetViewReference view;
 
-  /// Normalized A3 paper coordinates. Keeping layout independent of pixels
+  /// Normalized paper coordinates. Keeping layout independent of pixels
   /// makes the same sheet deterministic on tablets and in PDF output.
   final double left;
   final double top;
   final double width;
   final double height;
+  final String scale;
+  final int viewNumber;
+  final bool showTitle;
+  final double panX;
+  final double panY;
 
   SheetViewportPlacement copyWith({
+    String? id,
     SheetViewReference? view,
     double? left,
     double? top,
     double? width,
     double? height,
+    String? scale,
+    int? viewNumber,
+    bool? showTitle,
+    double? panX,
+    double? panY,
   }) {
     return SheetViewportPlacement(
-      id: id,
+      id: id ?? this.id,
       view: view ?? this.view,
       left: left ?? this.left,
       top: top ?? this.top,
       width: width ?? this.width,
       height: height ?? this.height,
+      scale: scale ?? this.scale,
+      viewNumber: viewNumber ?? this.viewNumber,
+      showTitle: showTitle ?? this.showTitle,
+      panX: panX ?? this.panX,
+      panY: panY ?? this.panY,
     );
   }
 }
@@ -169,23 +233,69 @@ class ProjectSheet {
     required this.id,
     required this.number,
     required this.title,
+    this.paperSize = SheetPaperSize.a3,
+    this.orientation = SheetOrientation.landscape,
+    this.projectName = 'BIM Architecture Project',
+    this.designer = 'Architect',
+    this.checker = 'Lead Engineer',
+    this.date = '',
+    this.revision = '01',
+    this.status = 'Preliminary',
+    this.generalNotes = '',
     this.placements = const <SheetViewportPlacement>[],
   });
 
   final String id;
   final String number;
   final String title;
+  final SheetPaperSize paperSize;
+  final SheetOrientation orientation;
+  final String projectName;
+  final String designer;
+  final String checker;
+  final String date;
+  final String revision;
+  final String status;
+  final String generalNotes;
   final List<SheetViewportPlacement> placements;
 
+  double get widthMm =>
+      orientation.isLandscape ? paperSize.longerMm : paperSize.shorterMm;
+  double get heightMm =>
+      orientation.isLandscape ? paperSize.shorterMm : paperSize.longerMm;
+  double get aspectRatio => widthMm / heightMm;
+
+  String get formatLabel =>
+      '${paperSize.name.toUpperCase()} ${orientation == SheetOrientation.landscape ? 'Landscape' : 'Portrait'}';
+
   ProjectSheet copyWith({
-    String? title,
+    String? id,
     String? number,
+    String? title,
+    SheetPaperSize? paperSize,
+    SheetOrientation? orientation,
+    String? projectName,
+    String? designer,
+    String? checker,
+    String? date,
+    String? revision,
+    String? status,
+    String? generalNotes,
     List<SheetViewportPlacement>? placements,
   }) {
     return ProjectSheet(
-      id: id,
+      id: id ?? this.id,
       number: number ?? this.number,
       title: title ?? this.title,
+      paperSize: paperSize ?? this.paperSize,
+      orientation: orientation ?? this.orientation,
+      projectName: projectName ?? this.projectName,
+      designer: designer ?? this.designer,
+      checker: checker ?? this.checker,
+      date: date ?? this.date,
+      revision: revision ?? this.revision,
+      status: status ?? this.status,
+      generalNotes: generalNotes ?? this.generalNotes,
       placements: placements ?? this.placements,
     );
   }

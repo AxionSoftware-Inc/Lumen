@@ -6,41 +6,119 @@ enum _WorkspaceExitChoice { save, discard }
 
 extension _ViewerProjectStorage on _ViewerHomePageState {
   Future<void> _saveCurrentProject() async {
-    await _saveProjectForExit();
+    var projectName = _currentProjectName;
+    final needsPrompt = !_hasUserNamedProject &&
+        (projectName.isEmpty ||
+            projectName == 'New Project' ||
+            projectName == 'tablet_bim_project' ||
+            projectName == ArvelaBrand.projectName ||
+            widget.initialTemplate != null);
+
+    if (needsPrompt && mounted) {
+      final confirmedName = await showDialog<String>(
+        context: context,
+        builder: (ctx) => _SaveProjectNameDialog(initialName: projectName),
+      );
+      if (confirmedName == null || confirmedName.trim().isEmpty) return;
+      _currentProjectName = confirmedName.trim();
+      _hasUserNamedProject = true;
+    }
+
+    final saved = await _saveProjectForExit(
+      customProjectName: _hasUserNamedProject ? _currentProjectName : null,
+    );
+    if (saved) {
+      await _saveStartScreenProjectPreview();
+    }
   }
 
   Future<void> _exportIfc() async {
-    if (_isBusy || !_engineBackedMode || _engineRepository == null) return;
-    try {
-      const typeGroup = XTypeGroup(
-        label: 'IFC model',
-        extensions: <String>['ifc'],
-      );
-      final location = await getSaveLocation(
-        acceptedTypeGroups: <XTypeGroup>[typeGroup],
-        suggestedName: 'project.ifc',
-      );
-      if (location == null || !mounted) return;
+    if (_isBusy) return;
+
+    final selectedIds = <int>{};
+    final singleSelected = _viewportController.selectedElementId;
+    if (singleSelected != null) {
+      final parsed = int.tryParse(singleSelected);
+      if (parsed != null) selectedIds.add(parsed);
+    }
+    for (final idStr in _viewportController.selectedElementIds) {
+      final parsed = int.tryParse(idStr);
+      if (parsed != null) selectedIds.add(parsed);
+    }
+
+    final levelName = _activeLevelId != null
+        ? _scene?.levels
+            .where((lvl) => lvl.levelId == _activeLevelId)
+            .firstOrNull
+            ?.name
+        : null;
+
+    final result = await BimExportDialog.show(
+      context: context,
+      projectName: _currentProjectName,
+      scene: _scene,
+      projectPersistence: _projectPersistence,
+      selectedElementIds: selectedIds,
+      activeLevelId: _activeLevelId,
+      activeLevelName: levelName,
+      onCaptureViewportImage: () async {
+        try {
+          final renderObject =
+              _projectPreviewBoundaryKey.currentContext?.findRenderObject();
+          if (renderObject is RenderRepaintBoundary && renderObject.hasSize) {
+            final image = await renderObject.toImage(pixelRatio: 2.0);
+            final byteData =
+                await image.toByteData(format: ui.ImageByteFormat.png);
+            image.dispose();
+            if (byteData != null) return byteData.buffer.asUint8List();
+          }
+        } catch (_) {}
+        if (_scene != null) {
+          final bytes = await _renderSemanticStartScreenPreview(_scene!);
+          if (bytes != null) return Uint8List.fromList(bytes);
+        }
+        return null;
+      },
+      onGeneratePdfBytes: () async {
+        final scene = _sheetSourceScene ?? _scene;
+        final sheet = _sheetWorkspace.activeSheet;
+        if (scene == null || sheet == null) return null;
+        const service = DocumentPdfService();
+        final settings = SheetDocumentSettings(
+          projectName: _currentProjectName.isNotEmpty
+              ? _currentProjectName
+              : ArvelaBrand.projectName,
+          author: 'Project Team',
+          sheetPrefix: sheet.number,
+          scaleDenominator: 50,
+          scope: DocumentationScope.currentFloorPlan,
+          generatedAt: DateTime.now(),
+        );
+        return service.buildComposedSheetPdf(
+          scene: scene,
+          sheet: sheet,
+          resolvedScenes:
+              Map<String, RenderScene>.unmodifiable(_sheetViewScenes),
+          settings: settings,
+        );
+      },
+    );
+
+    if (!mounted || result == null) return;
+
+    if (result.success) {
       _updateViewportState(() {
-        _isBusy = true;
-        _loadError = null;
-        _statusMessage = 'Exporting IFC...';
+        _statusMessage =
+            'Eksport muvaffaqiyatli saqlandi: ${result.savedPath ?? ''}';
       });
-      await _projectPersistence.exportIfc(path: location.path);
-      if (!mounted) return;
+    } else if (!result.cancelled && result.errorMessage != null) {
       _updateViewportState(() {
-        _isBusy = false;
-        _statusMessage = 'IFC exported: ${location.path}';
-      });
-    } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _isBusy = false;
-        _loadError = error.toString();
-        _statusMessage = 'IFC export failed.';
+        _loadError = result.errorMessage;
+        _statusMessage = 'Eksport amalga oshmadi: ${result.errorMessage}';
       });
     }
   }
+
 
   Future<void> _openMaterialManager() async {
     final selectedId = _viewportController.selectedElementId ??
@@ -168,7 +246,7 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
     }
   }
 
-  Future<bool> _saveProjectForExit() async {
+  Future<bool> _saveProjectForExit({String? customProjectName}) async {
     final repository = _engineRepository;
     if (!_engineBackedMode || repository == null || _isBusy) {
       _updateViewportState(() {
@@ -182,7 +260,14 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
       _statusMessage = 'Saving project...';
     });
     try {
-      final file = await _projectPersistence.saveToDefaultLocation();
+      final resolvedName = customProjectName ??
+          (_hasUserNamedProject ? _currentProjectName : null);
+      final file = await _projectPersistence.saveToDefaultLocation(
+        customProjectName: resolvedName,
+      );
+      if (resolvedName != null && resolvedName.isNotEmpty) {
+        _hasUserNamedProject = true;
+      }
       try {
         await _recoveryStore.deleteForProject(_currentProjectName);
       } catch (_) {
@@ -192,10 +277,13 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
       _updateViewportState(() {
         _isBusy = false;
         _projectHasChanges = false;
-        _statusMessage = 'Saved: ${file.path}';
+        _statusMessage =
+            'Saved: ${_currentProjectName.isNotEmpty ? _currentProjectName : file.path}';
       });
+      await _saveStartScreenProjectPreview(targetFile: file.path);
       return true;
     } catch (error) {
+
       if (!mounted) return false;
       _updateViewportState(() {
         _isBusy = false;
@@ -258,7 +346,27 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
 
     if (!mounted || choice == null) return;
     if (choice == _WorkspaceExitChoice.save) {
-      final saved = await _saveProjectForExit();
+      var projectName = _currentProjectName;
+      final needsPrompt = !_hasUserNamedProject &&
+          (projectName.isEmpty ||
+              projectName == 'New Project' ||
+              projectName == 'tablet_bim_project' ||
+              projectName == ArvelaBrand.projectName ||
+              widget.initialTemplate != null);
+
+      if (needsPrompt && mounted) {
+        final confirmedName = await showDialog<String>(
+          context: context,
+          builder: (ctx) => _SaveProjectNameDialog(initialName: projectName),
+        );
+        if (confirmedName == null || confirmedName.trim().isEmpty) return;
+        _currentProjectName = confirmedName.trim();
+        _hasUserNamedProject = true;
+      }
+
+      final saved = await _saveProjectForExit(
+        customProjectName: _hasUserNamedProject ? _currentProjectName : null,
+      );
       if (!saved || !mounted) return;
     }
     if (choice == _WorkspaceExitChoice.discard) {
@@ -276,14 +384,11 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
   /// a small target size and persisted as an optional image cache, so the next
   /// start-screen build only decodes one small bitmap per card instead of
   /// reopening a project or rendering a full model.
-  Future<void> _saveStartScreenProjectPreview() async {
+  Future<void> _saveStartScreenProjectPreview({String? targetFile}) async {
     final repository = widget.projectPreviewRepository;
     final projectKey = widget.projectPreviewKey?.trim();
     final scene = _scene;
-    if (repository == null ||
-        projectKey == null ||
-        projectKey.isEmpty ||
-        scene == null) {
+    if (repository == null || scene == null) {
       return;
     }
 
@@ -327,18 +432,25 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
       final label = tabLabel == null || tabLabel.isEmpty
           ? _projectionMode.modeLabel
           : tabLabel;
-      await repository.save(
-        projectKey,
-        StartScreenProjectPreview(
-          imageBytes: bytes,
-          viewLabel: label,
-          capturedAt: DateTime.now().toUtc(),
-          viewId: tab?.id,
-          viewKind: tab?.kind.name,
-          viewLevelId: tab?.levelId,
-          viewProjectionMode: tab?.projectionMode?.name,
-        ),
+      final preview = StartScreenProjectPreview(
+        imageBytes: bytes,
+        viewLabel: label,
+        capturedAt: DateTime.now().toUtc(),
+        viewId: tab?.id,
+        viewKind: tab?.kind.name,
+        viewLevelId: tab?.levelId,
+        viewProjectionMode: tab?.projectionMode?.name,
       );
+
+      if (projectKey != null && projectKey.isNotEmpty) {
+        await repository.save(projectKey, preview);
+      }
+      if (targetFile != null && targetFile.isNotEmpty) {
+        await repository.save('project-path:$targetFile', preview);
+      }
+      if (_currentProjectName.isNotEmpty) {
+        await repository.save('project-name:$_currentProjectName', preview);
+      }
     } catch (_) {
       // Preview capture is an optional UX cache. Closing a project must never
       // fail because PlatformView or bitmap capture is unavailable.
@@ -346,6 +458,7 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
       _updateViewportState(() => _isCapturingProjectPreview = false);
     }
   }
+
 
   Future<bool> _previewImageHasContent(ui.Image image) async {
     final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -539,22 +652,91 @@ extension _ViewerProjectStorage on _ViewerHomePageState {
     }
   }
 
-  Future<void> _openDocumentationWorkspace() async {
-    final scene = _scene;
-    if (scene == null || !mounted) return;
-    final composedSheet = _sheetWorkspace.activeSheet;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) => DocumentationWorkspacePage(
-          scene: _sheetSourceScene ?? scene,
-          activeLevelId: _activeLevelId,
-          initialProjectName: ArvelaBrand.projectName,
-          composedSheet: composedSheet,
-          composedScenes: Map<String, RenderScene>.unmodifiable(
-            _sheetViewScenes,
-          ),
+  Future<void> _exportActiveSheetPdf() async {
+    final scene = _sheetSourceScene ?? _scene;
+    final sheet = _sheetWorkspace.activeSheet;
+    if (scene == null || sheet == null || !mounted) return;
+    try {
+      const service = DocumentPdfService();
+      final settings = SheetDocumentSettings(
+        projectName: sheet.projectName.isNotEmpty
+            ? sheet.projectName
+            : (_currentProjectName.isNotEmpty
+                ? _currentProjectName
+                : ArvelaBrand.projectName),
+        author: sheet.designer.isNotEmpty ? sheet.designer : 'Project Team',
+        sheetPrefix: sheet.number,
+        scaleDenominator: 50,
+        scope: DocumentationScope.currentFloorPlan,
+        generatedAt: DateTime.now(),
+      );
+      final pdfBytes = await service.buildComposedSheetPdf(
+        scene: scene,
+        sheet: sheet,
+        resolvedScenes: Map<String, RenderScene>.unmodifiable(_sheetViewScenes),
+        settings: settings,
+      );
+      await Printing.layoutPdf(
+        name: '${sheet.number}_${sheet.title}.pdf',
+        onLayout: (_) async => pdfBytes,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF eksportida xatolik: $error')),
+      );
+    }
+  }
+}
+
+class _SaveProjectNameDialog extends StatefulWidget {
+  const _SaveProjectNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_SaveProjectNameDialog> createState() => _SaveProjectNameDialogState();
+}
+
+class _SaveProjectNameDialogState extends State<_SaveProjectNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Loyihani saqlash'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 60,
+        decoration: const InputDecoration(
+          labelText: 'Loyiha nomi',
+          hintText: 'Masalan: Mening yangi uyim',
         ),
+        onSubmitted: (val) => Navigator.of(context).pop(val),
       ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Bekor qilish'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Saqlash'),
+        ),
+      ],
     );
   }
 }

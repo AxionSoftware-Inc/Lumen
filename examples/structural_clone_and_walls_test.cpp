@@ -51,11 +51,12 @@ int main() {
             const double y = grid_y[iy];
 
             // Poydevor bashmaki
+            // Level elevation is -2.00m; local Z spans from -0.60m to 0.00m flush with column base
             MeshBuffer footing_mesh{};
             const double h = 0.9;
             footing_mesh.vertices = {
-                {x - h, y - h, -2.00}, {x + h, y - h, -2.00}, {x + h, y + h, -2.00}, {x - h, y + h, -2.00},
-                {x - h, y - h, -1.40}, {x + h, y - h, -1.40}, {x + h, y + h, -1.40}, {x - h, y + h, -1.40}
+                {x - h, y - h, -0.60}, {x + h, y - h, -0.60}, {x + h, y + h, -0.60}, {x - h, y + h, -0.60},
+                {x - h, y - h,  0.00}, {x + h, y - h,  0.00}, {x + h, y + h,  0.00}, {x - h, y + h,  0.00}
             };
             footing_mesh.indices = {
                 0,1,2, 0,2,3, 4,6,5, 4,7,6,
@@ -75,14 +76,14 @@ int main() {
         }
     }
 
-    // Poydevor bog'lovchi balkalari (Tie Beams)
+    // Poydevor bog'lovchi balkalari (Tie Beams) - Bottom justification connects into column base
     for (double y : grid_y) {
-        doc1.create_beam(p1_lvl_found, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25_p1);
-        doc1.create_beam(p1_lvl_found, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25_p1);
+        doc1.create_beam(p1_lvl_found, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25_p1, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
+        doc1.create_beam(p1_lvl_found, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25_p1, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
     }
     for (double x : grid_x) {
-        doc1.create_beam(p1_lvl_found, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25_p1);
-        doc1.create_beam(p1_lvl_found, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25_p1);
+        doc1.create_beam(p1_lvl_found, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25_p1, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
+        doc1.create_beam(p1_lvl_found, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25_p1, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom);
     }
 
     // 1-qavat karkasi (Ustunlar 400x400, Balkalar 400x600 va 300x500, Pol plitasi)

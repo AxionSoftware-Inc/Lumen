@@ -574,6 +574,11 @@ internal class RenderScenePlatformView(
         result.success(null)
       }
 
+      "setDraftSurface" -> {
+        view.setDraftSurface(call.arguments as? Map<*, *>)
+        result.success(null)
+      }
+
       "highlightElement" -> {
         view.highlightElement(call.arguments)
         result.success(null)
@@ -997,6 +1002,7 @@ private class RenderSceneCanvasView(context: Context) : View(context) {
       "beam" -> "Beam"
       "stair" -> "Stair"
       "room" -> "Room"
+      "site", "ground" -> "Yer (Ground)"
       else -> kind
     }
   }

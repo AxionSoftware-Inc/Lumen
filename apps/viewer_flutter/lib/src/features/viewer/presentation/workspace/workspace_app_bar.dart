@@ -26,8 +26,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onImportIfc,
     required this.onLoadFamily,
     required this.onExportIfc,
-    required this.onProjectUnits,
-    required this.onCreateSection,
+    this.onProjectUnits,
     required this.onReload,
     required this.onClearSelection,
     required this.onToggleBrowser,
@@ -55,14 +54,14 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onDeleteSelection;
   final VoidCallback? onDocumentation;
   final VoidCallback? onToggleRender;
+
   final bool isRenderActive;
   final bool is3D;
   final Future<void> Function()? onImport;
   final Future<void> Function() onImportIfc;
   final Future<void> Function() onLoadFamily;
   final Future<void> Function() onExportIfc;
-  final Future<void> Function() onProjectUnits;
-  final VoidCallback onCreateSection;
+  final Future<void> Function()? onProjectUnits;
   final VoidCallback onReload;
   final VoidCallback onClearSelection;
   final VoidCallback onToggleBrowser;
@@ -77,126 +76,209 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(64);
 
   @override
+  @override
   Widget build(BuildContext context) {
     final subtitle = statusMessage?.trim();
-    return AppBar(
-      toolbarHeight: preferredSize.height,
-      titleSpacing: 18,
-      title: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (onReturnToStart == null)
-            const Text(ArvelaBrand.name)
-          else
-            InkWell(
-              onTap: busy ? null : () => onReturnToStart?.call(),
-              borderRadius: BorderRadius.circular(8),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Text(ArvelaBrand.name),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 840;
+
+        return AppBar(
+          toolbarHeight: preferredSize.height,
+          titleSpacing: 16,
+          title: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (onReturnToStart == null)
+                const Text(ArvelaBrand.name)
+              else
+                InkWell(
+                  onTap: busy ? null : () => onReturnToStart?.call(),
+                  borderRadius: BorderRadius.circular(8),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Text(ArvelaBrand.name),
+                  ),
+                ),
+              if (subtitle != null && subtitle.isNotEmpty)
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+            ],
+          ),
+          actions: <Widget>[
+            if (activeSectionName != null && onExitSection != null)
+              IconButton(
+                tooltip: 'Return to model from $activeSectionName',
+                onPressed: busy ? null : onExitSection,
+                icon: const Icon(Icons.close_fullscreen_outlined),
               ),
+            IconButton(
+              tooltip: 'Undo',
+              onPressed: !busy && engineBacked && canUndo ? onUndo : null,
+              icon: const Icon(Icons.undo),
             ),
-          if (subtitle != null && subtitle.isNotEmpty)
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall,
+            IconButton(
+              tooltip: 'Redo',
+              onPressed: !busy && engineBacked && canRedo ? onRedo : null,
+              icon: const Icon(Icons.redo),
             ),
-        ],
-      ),
-      actions: <Widget>[
-        if (activeSectionName != null && onExitSection != null)
-          IconButton(
-            tooltip: 'Return to model from $activeSectionName',
-            onPressed: busy ? null : onExitSection,
-            icon: const Icon(Icons.close_fullscreen_outlined),
-          ),
-        IconButton(
-          tooltip: 'Undo',
-          onPressed: !busy && engineBacked && canUndo ? onUndo : null,
-          icon: const Icon(Icons.undo),
-        ),
-        IconButton(
-          tooltip: 'Redo',
-          onPressed: !busy && engineBacked && canRedo ? onRedo : null,
-          icon: const Icon(Icons.redo),
-        ),
-        if (hasSelection && onRotate != null)
-          IconButton(
-            tooltip: 'Aylantirish 90° (Space / R)',
-            onPressed: busy || !engineBacked ? null : onRotate,
-            icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
-          ),
-        if (hasSelection && onDeleteSelection != null)
-          IconButton(
-            tooltip: 'O‘chirish (Delete)',
-            onPressed: busy || !engineBacked ? null : onDeleteSelection,
-            icon: const Icon(Icons.delete_outline),
-          ),
-        IconButton(
-          tooltip: 'Create section',
-          onPressed: busy || !engineBacked || !hasScene ? null : onCreateSection,
-          icon: const Icon(Icons.content_cut_outlined),
-        ),
-        IconButton(
-          tooltip: 'Project units',
-          onPressed: busy || !engineBacked || !hasScene ? null : onProjectUnits,
-          icon: const Icon(Icons.straighten_outlined),
-        ),
-        if (onToggleRender != null)
-          IconButton(
-            tooltip: isRenderActive ? 'Render (Faol)' : 'Render',
-            onPressed: busy || !hasScene ? null : onToggleRender,
-            icon: Icon(
-              isRenderActive ? Icons.auto_awesome : Icons.auto_awesome_outlined,
-              color: isRenderActive ? Theme.of(context).colorScheme.primary : null,
+            if (hasSelection && onRotate != null)
+              IconButton(
+                tooltip: 'Aylantirish 90° (Space / R)',
+                onPressed: busy || !engineBacked ? null : onRotate,
+                icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
+              ),
+            if (hasSelection && onDeleteSelection != null)
+              IconButton(
+                tooltip: 'O‘chirish (Delete)',
+                onPressed: busy || !engineBacked ? null : onDeleteSelection,
+                icon: const Icon(Icons.delete_outline),
+              ),
+
+            // Desktop / Wide layout items
+            if (!isCompact) ...<Widget>[
+              if (onToggleRender != null)
+                IconButton(
+                  tooltip: isRenderActive ? 'Render (Faol)' : 'Render',
+                  onPressed: busy || !hasScene ? null : onToggleRender,
+                  icon: Icon(
+                    isRenderActive
+                        ? Icons.auto_awesome
+                        : Icons.auto_awesome_outlined,
+                    color: isRenderActive
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                  ),
+                ),
+              IconButton(
+                tooltip: 'Family library',
+                onPressed:
+                    busy || !engineBacked || !hasScene ? null : onLoadFamily,
+                icon: const Icon(Icons.widgets_outlined),
+              ),
+              IconButton(
+                tooltip: 'Materiallar tizimi va kutubxonasi',
+                onPressed: busy || !engineBacked || !hasScene
+                    ? null
+                    : (onOpenMaterials ??
+                        () => BimMaterialManagerDialog.show(context)),
+                icon: const Icon(Icons.texture_outlined),
+              ),
+              IconButton(
+                tooltip: 'Import (3D, DWG, Image)',
+                onPressed: busy || !engineBacked
+                    ? null
+                    : () => (onImport ?? onImportIfc)(),
+                icon: const Icon(Icons.file_download_outlined),
+              ),
+            ],
+
+            // Export and Save are ALWAYS directly visible and persistent on any screen size
+            IconButton(
+              tooltip: 'Loyiha eksporti (IFC, OBJ, DXF, PDF, JSON)',
+              onPressed:
+                  busy || !engineBacked || !hasScene ? null : onExportIfc,
+              icon: const Icon(Icons.ios_share_outlined),
             ),
-          ),
-        if (onDocumentation != null)
-          IconButton(
-            tooltip: 'Documentation and PDF',
-            onPressed: busy || !hasScene ? null : onDocumentation,
-            icon: const Icon(Icons.description_outlined),
-          ),
-        IconButton(
-          tooltip: 'Family library',
-          onPressed: busy || !engineBacked || !hasScene ? null : onLoadFamily,
-          icon: const Icon(Icons.widgets_outlined),
-        ),
-        IconButton(
-          tooltip: 'Materiallar tizimi va kutubxonasi',
-          onPressed: busy || !engineBacked || !hasScene
-              ? null
-              : (onOpenMaterials ?? () => BimMaterialManagerDialog.show(context)),
-          icon: const Icon(Icons.texture_outlined),
-        ),
-        IconButton(
-          tooltip: 'Import (3D, DWG, Image)',
-          onPressed: busy || !engineBacked ? null : () => (onImport ?? onImportIfc)(),
-          icon: const Icon(Icons.file_download_outlined),
-        ),
-        IconButton(
-          tooltip: 'Export IFC',
-          onPressed: busy || !engineBacked || !hasScene ? null : onExportIfc,
-          icon: const Icon(Icons.ios_share_outlined),
-        ),
-        IconButton(
-          tooltip: 'Save project',
-          onPressed: busy || !engineBacked ? null : onSave,
-          icon: const Icon(Icons.save_outlined),
-        ),
-        if (onSettings != null)
-          IconButton(
-            tooltip: 'Settings (Sozlamalar)',
-            onPressed: busy ? null : onSettings,
-            icon: const Icon(Icons.settings_outlined),
-          ),
-        const SizedBox(width: 8),
-      ],
+            IconButton(
+              tooltip: 'Save project (Ctrl+S)',
+              onPressed: busy || !engineBacked ? null : onSave,
+              icon: const Icon(Icons.save_outlined),
+            ),
+
+            // Compact overflow popup menu for remaining tools
+            if (isCompact)
+              PopupMenuButton<String>(
+                tooltip: 'Qo‘shimcha vositalar',
+                icon: const Icon(Icons.more_vert),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'render':
+                      onToggleRender?.call();
+                    case 'family':
+                      onLoadFamily();
+                    case 'materials':
+                      if (onOpenMaterials != null) {
+                        onOpenMaterials!();
+                      } else {
+                        BimMaterialManagerDialog.show(context);
+                      }
+                    case 'import':
+                      (onImport ?? onImportIfc)();
+                    case 'settings':
+                      onSettings?.call();
+                  }
+                },
+                itemBuilder: (context) => <PopupMenuEntry<String>>[
+                  if (onToggleRender != null)
+                    PopupMenuItem(
+                      value: 'render',
+                      child: ListTile(
+                        leading: Icon(
+                          isRenderActive
+                              ? Icons.auto_awesome
+                              : Icons.auto_awesome_outlined,
+                        ),
+                        title: Text(isRenderActive ? 'Render (Faol)' : 'Render'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  const PopupMenuItem(
+                    value: 'family',
+                    child: ListTile(
+                      leading: Icon(Icons.widgets_outlined),
+                      title: Text('Family library'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'materials',
+                    child: ListTile(
+                      leading: Icon(Icons.texture_outlined),
+                      title: Text('Materiallar tizimi'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'import',
+                    child: ListTile(
+                      leading: Icon(Icons.file_download_outlined),
+                      title: Text('Import (3D, DWG, Image)'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  if (onSettings != null) ...<PopupMenuEntry<String>>[
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'settings',
+                      child: ListTile(
+                        leading: Icon(Icons.settings_outlined),
+                        title: Text('Sozlamalar'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            else if (onSettings != null)
+              IconButton(
+                tooltip: 'Settings (Sozlamalar)',
+                onPressed: busy ? null : onSettings,
+                icon: const Icon(Icons.settings_outlined),
+              ),
+
+            const SizedBox(width: 8),
+          ],
+        );
+      },
     );
   }
+
 }
 
 enum WorkspaceTemplate {

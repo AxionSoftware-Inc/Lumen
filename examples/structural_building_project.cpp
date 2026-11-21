@@ -68,11 +68,13 @@ int main() {
             const double y = grid_y[iy];
 
             // Poydevor bashmaki (Family proxy mesh: 1.8m x 1.8m x 0.6m)
+            // Level elevation is -1.80m; in local coordinates, footing spans -0.60m to 0.00m
+            // so its top surface sits flush at world z = -1.80m, directly under the stub column.
             MeshBuffer footing_mesh{};
-            const double hx = 0.9, hy = 0.9, hz = 0.6;
+            const double hx = 0.9, hy = 0.9;
             footing_mesh.vertices = {
-                {x - hx, y - hy, -1.80}, {x + hx, y - hy, -1.80}, {x + hx, y + hy, -1.80}, {x - hx, y + hy, -1.80},
-                {x - hx, y - hy, -1.20}, {x + hx, y - hy, -1.20}, {x + hx, y + hy, -1.20}, {x - hx, y + hy, -1.20}
+                {x - hx, y - hy, -0.60}, {x + hx, y - hy, -0.60}, {x + hx, y + hy, -0.60}, {x - hx, y + hy, -0.60},
+                {x - hx, y - hy,  0.00}, {x + hx, y - hy,  0.00}, {x + hx, y + hy,  0.00}, {x - hx, y + hy,  0.00}
             };
             footing_mesh.indices = {
                 0,1,2, 0,2,3, 4,6,5, 4,7,6,
@@ -110,17 +112,17 @@ int main() {
     assert(stub_column_ids.size() == 9);
     std::cout << "   [OK] 9 ta poydevor bashmaki va 9 ta podkolonnik ustun o'rnatildi.\n";
 
-    // Poydevor bog'lovchi balkalari (Tie Beams / Randel) -1.80m sathida
+    // Poydevor bog'lovchi balkalari (Tie Beams / Randel) -1.80m sathida (Bottom justification)
     std::vector<ElementId> foundation_beam_ids;
     // X bo'ylab
     for (double y : grid_y) {
-        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25));
-        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25));
+        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {0.0, y}, {6.0, y}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom));
+        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {6.0, y}, {12.0, y}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom));
     }
     // Y bo'ylab
     for (double x : grid_x) {
-        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25));
-        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25));
+        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {x, 0.0}, {x, 6.0}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom));
+        foundation_beam_ids.push_back(doc.create_beam(lvl_foundation, {x, 6.0}, {x, 12.0}, 0.40, 0.60, concrete_b25, 0.0, 0.0, 0.0, tbe::core::BeamVerticalJustification::Bottom));
     }
     assert(foundation_beam_ids.size() == 12);
     std::cout << "   [OK] 12 ta poydevor bog'lovchi balkasi (Tie beams) o'rnatildi.\n\n";

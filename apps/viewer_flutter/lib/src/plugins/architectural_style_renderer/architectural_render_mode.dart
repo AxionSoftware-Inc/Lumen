@@ -101,8 +101,11 @@ class ArchitecturalStyleOptions {
     this.ambientOcclusionIntensity = 0.35,
     this.ambientLightIntensity = 0.40,
     this.directionalLightIntensity = 0.60,
-    this.lightAzimuthDegrees = 45.0,
-    this.lightElevationDegrees = 55.0,
+    this.lightAzimuthDegrees = 135.0,
+    this.lightElevationDegrees = 42.0,
+    this.castShadows = true,
+    this.groundShadows = true,
+    this.shadowIntensity = 0.55,
     this.paperColor = const Color(0xFFFCFCFB),
     this.inkEdgeColor = const Color(0xFF0F172A),
     this.surfaceAlpha = 1.0,
@@ -140,6 +143,15 @@ class ArchitecturalStyleOptions {
 
   /// Sun/key-light vertical elevation angle in degrees (0 to 90).
   final double lightElevationDegrees;
+
+  /// Whether cast shadows (sun shadow) are rendered.
+  final bool castShadows;
+
+  /// Whether directional ground cast shadow is rendered onto the ground plane.
+  final bool groundShadows;
+
+  /// Intensity / opacity of shadows (0.0 to 1.0).
+  final double shadowIntensity;
 
   /// Background and surface paper color for [ArchitecturalRenderMode.hiddenLine].
   final Color paperColor;
@@ -223,6 +235,9 @@ class ArchitecturalStyleOptions {
     double? directionalLightIntensity,
     double? lightAzimuthDegrees,
     double? lightElevationDegrees,
+    bool? castShadows,
+    bool? groundShadows,
+    double? shadowIntensity,
     Color? paperColor,
     Color? inkEdgeColor,
     double? surfaceAlpha,
@@ -243,6 +258,9 @@ class ArchitecturalStyleOptions {
       lightAzimuthDegrees: lightAzimuthDegrees ?? this.lightAzimuthDegrees,
       lightElevationDegrees:
           lightElevationDegrees ?? this.lightElevationDegrees,
+      castShadows: castShadows ?? this.castShadows,
+      groundShadows: groundShadows ?? this.groundShadows,
+      shadowIntensity: shadowIntensity ?? this.shadowIntensity,
       paperColor: paperColor ?? this.paperColor,
       inkEdgeColor: inkEdgeColor ?? this.inkEdgeColor,
       surfaceAlpha: surfaceAlpha ?? this.surfaceAlpha,
@@ -264,6 +282,9 @@ class ArchitecturalStyleOptions {
         other.directionalLightIntensity == directionalLightIntensity &&
         other.lightAzimuthDegrees == lightAzimuthDegrees &&
         other.lightElevationDegrees == lightElevationDegrees &&
+        other.castShadows == castShadows &&
+        other.groundShadows == groundShadows &&
+        other.shadowIntensity == shadowIntensity &&
         other.paperColor == paperColor &&
         other.inkEdgeColor == inkEdgeColor &&
         other.surfaceAlpha == surfaceAlpha;
@@ -282,6 +303,9 @@ class ArchitecturalStyleOptions {
         directionalLightIntensity,
         lightAzimuthDegrees,
         lightElevationDegrees,
+        castShadows,
+        groundShadows,
+        shadowIntensity,
         paperColor,
         inkEdgeColor,
         surfaceAlpha,

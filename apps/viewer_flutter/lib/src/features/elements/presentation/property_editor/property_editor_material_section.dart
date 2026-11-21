@@ -130,20 +130,20 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
         final currentColor = _resolveCurrentColor(activeStyle) ?? colors.surfaceContainerHighest;
         final currentName = _resolveMaterialName(customStyle);
         final pattern = activeStyle?.patternType ?? ArchitecturalPatternType.none;
+        final isDark = theme.brightness == Brightness.dark;
+        final borderColor = isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight;
 
         final subtitleText = pattern != ArchitecturalPatternType.none
-            ? '${pattern.label} (${(activeStyle?.scale ?? 1.0).toStringAsFixed(1)}x)'
-            : (activeStyle?.fillColor != null ? 'Tekis rang' : 'Tahrirlash uchun bosing');
+            ? '${pattern.label} · ${(activeStyle?.scale ?? 1.0).toStringAsFixed(1)}x'
+            : (activeStyle?.fillColor != null ? 'Tekis rang' : 'Material tanlash');
 
         return Container(
-          margin: const EdgeInsets.only(bottom: 7),
+          margin: const EdgeInsets.only(bottom: ArvelaSpacing.sm),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(8),
+            color: isDark ? ArvelaColors.surfaceDarkContainer : ArvelaColors.surfaceLight,
+            borderRadius: BorderRadius.circular(ArvelaRadius.sm),
             border: Border.all(
-              color: hasCustom
-                  ? colors.primary.withValues(alpha: 0.6)
-                  : colors.outlineVariant.withValues(alpha: 0.5),
+              color: hasCustom ? ArvelaColors.primary : borderColor,
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -152,7 +152,7 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
             child: InkWell(
               onTap: () => _openMaterialEditor(context),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -160,18 +160,18 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
                       children: [
                         Icon(
                           Icons.palette_outlined,
-                          size: 15,
-                          color: colors.primary,
+                          size: 14,
+                          color: isDark ? ArvelaColors.accentDark : ArvelaColors.primary,
                         ),
-                        const SizedBox(width: 8),
+                        ArvelaSpacing.hGapSm,
                         Expanded(
                           child: Text(
-                            'MATERIAL VA VIZUAL KO‘RINISH',
-                            style: theme.textTheme.labelMedium?.copyWith(
+                            'MATERIAL VA SIZDIRISH',
+                            style: TextStyle(
+                              fontSize: 10,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.5,
-                              color: colors.onSurface,
-                              fontSize: 10.5,
+                              color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
                             ),
                           ),
                         ),
@@ -183,57 +183,54 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
                               vertical: 1.5,
                             ),
                             decoration: BoxDecoration(
-                              color: colors.primaryContainer,
-                              borderRadius: BorderRadius.circular(4),
+                              color: isDark
+                                  ? ArvelaColors.primaryHover
+                                  : ArvelaColors.primaryContainer,
+                              borderRadius: BorderRadius.circular(ArvelaRadius.xs),
                             ),
                             child: Text(
                               'Moslangan',
                               style: TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.bold,
-                                color: colors.onPrimaryContainer,
+                                color: isDark
+                                    ? ArvelaColors.accentDark
+                                    : ArvelaColors.onPrimaryContainer,
                               ),
                             ),
                           ),
                         Icon(
-                          Icons.open_in_new,
-                          size: 14,
-                          color: colors.primary.withValues(alpha: 0.8),
+                          Icons.chevron_right,
+                          size: 16,
+                          color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    ArvelaSpacing.vGapXs,
                     Row(
                       children: [
                         Container(
-                          width: 34,
-                          height: 34,
+                          width: 28,
+                          height: 28,
                           decoration: BoxDecoration(
                             color: currentColor,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(ArvelaRadius.xs),
                             border: Border.all(
-                              color: colors.outlineVariant,
+                              color: borderColor,
                               width: 1,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.08),
-                                blurRadius: 2,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
                           ),
                           child: pattern != ArchitecturalPatternType.none
                               ? Icon(
                                   pattern.icon,
-                                  size: 18,
+                                  size: 16,
                                   color: currentColor.computeLuminance() > 0.5
                                       ? Colors.black87
                                       : Colors.white,
                                 )
                               : null,
                         ),
-                        const SizedBox(width: 10),
+                        ArvelaSpacing.hGapSm,
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -247,12 +244,13 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 1),
                               Text(
                                 subtitleText,
                                 style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: colors.onSurfaceVariant,
+                                  fontSize: 10,
+                                  color: isDark
+                                      ? ArvelaColors.slate400
+                                      : ArvelaColors.slate500,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -262,10 +260,10 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
                         ),
                         if (hasCustom)
                           IconButton(
-                            icon: const Icon(Icons.restart_alt, size: 16),
+                            icon: const Icon(Icons.restart_alt, size: 15),
                             tooltip: 'Standartga qaytarish',
                             visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.all(4),
+                            padding: const EdgeInsets.all(2),
                             constraints: const BoxConstraints(),
                             onPressed: () {
                               styleRegistry.clearStyle(elementIdStr);
@@ -274,16 +272,16 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         FilledButton.tonalIcon(
                           key: const ValueKey('open_material_editor_dialog_btn'),
-                          icon: const Icon(Icons.tune, size: 13),
+                          icon: const Icon(Icons.palette_outlined, size: 13),
                           label: const Text(
-                            'Tahrirlash',
+                            'Tanlash',
                             style: TextStyle(fontSize: 11),
                           ),
                           style: FilledButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
+                              horizontal: 7,
+                              vertical: 2,
                             ),
                           ),
                           onPressed: () => _openMaterialEditor(context),

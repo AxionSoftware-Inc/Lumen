@@ -70,8 +70,8 @@ class RenderSceneQueries {
   /// Returns the authored wall centerline. Curved walls expose a sampled
   /// centerline for rendering/picking while their model identity remains one
   /// wall object; straight walls simply return their two axis endpoints.
-  static List<RenderScenePoint> wallCenterlinePoints(RenderSceneObject wall) {
-    final raw = wall.metadata['curve_points'];
+  static List<RenderScenePoint>? _explicitCurvePoints(RenderSceneObject wall) {
+    final raw = wall.metadata['curve_points'] ?? wall.metadata['curvePoints'];
     if (raw is String && raw.isNotEmpty) {
       final parsed = <RenderScenePoint>[];
       for (final token in raw.split(';')) {
@@ -85,6 +85,21 @@ class RenderSceneQueries {
       if (parsed.length >= 2) {
         return List<RenderScenePoint>.unmodifiable(parsed);
       }
+    }
+    return null;
+  }
+
+  /// Returns the authored wall centerline. Curved walls expose a sampled
+  /// centerline for rendering/picking while their model identity remains one
+  /// wall object; straight walls simply return their two axis endpoints.
+  static List<RenderScenePoint> wallCenterlinePoints(RenderSceneObject wall) {
+    final explicit = _explicitCurvePoints(wall);
+    if (explicit != null) {
+      return explicit;
+    }
+    final arc = wallArcGeometry(wall);
+    if (arc != null && arc.points.length >= 2) {
+      return arc.points;
     }
     final start = wallStartPoint(wall);
     final end = wallEndPoint(wall);
@@ -139,8 +154,8 @@ class RenderSceneQueries {
       return null;
     }
     final center = RenderScenePoint(x: centerX, y: centerY, z: start.z);
-    var points = wallCenterlinePoints(wall);
-    if (points.length < 3) {
+    var points = _explicitCurvePoints(wall);
+    if (points == null || points.length < 3) {
       final startAngle = math.atan2(start.y - center.y, start.x - center.x);
       final count =
           math.max(8, math.min(48, (radius * sweep.abs() / 0.18).ceil()));

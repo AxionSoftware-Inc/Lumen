@@ -40,6 +40,13 @@ mixin _FallbackSceneOverlayMixin {
       draftWallArc: draftWallArc,
     );
 
+    if (interactionMode == RenderSceneInteractionMode.addStair &&
+        wallStart != null &&
+        wallEnd != null) {
+      _paintDraftStair(canvas, projection, wallStart, wallEnd);
+      return;
+    }
+
     if (wallStart != null && wallEnd != null) {
       final wallLength = wallStart.distanceTo(wallEnd);
       if (wallLength > 1e-6 && projectionMode.supportsPlanFootprintEditing) {
@@ -129,16 +136,33 @@ mixin _FallbackSceneOverlayMixin {
       return;
     }
 
-    final axis = hostEnd - hostStart;
-    final axisLength = hostStart.distanceTo(hostEnd);
-    if (axisLength <= 1e-9) {
-      return;
+    final curved = host.metadata['curve_kind'] == 'arc' ||
+        RenderSceneEditor.wallCenterlinePoints(host).length > 2;
+    final RenderScenePoint center;
+    final RenderScenePoint axisUnit;
+    if (curved) {
+      final curvePt =
+          RenderSceneEditor.wallPointAtOffset(host, opening.offsetMeters);
+      final curveTan =
+          RenderSceneEditor.wallTangentAtOffset(host, opening.offsetMeters);
+      center = curvePt ?? (hostStart + (hostEnd - hostStart).scale(0.5));
+      final chord = hostEnd - hostStart;
+      final chordLen = hostStart.distanceTo(hostEnd);
+      axisUnit = curveTan ??
+          (chordLen > 1e-9
+              ? chord.scale(1.0 / chordLen)
+              : const RenderScenePoint(x: 1, y: 0, z: 0));
+    } else {
+      final axis = hostEnd - hostStart;
+      final axisLength = hostStart.distanceTo(hostEnd);
+      if (axisLength <= 1e-9) {
+        return;
+      }
+      axisUnit = axis.scale(1.0 / axisLength);
+      center = hostStart + axisUnit.scale(opening.offsetMeters);
     }
-
-    final axisUnit = axis.scale(1.0 / axisLength);
     final normal = RenderScenePoint(x: -axisUnit.y, y: axisUnit.x, z: 0);
     final halfWidth = opening.widthMeters * 0.5;
-    final center = hostStart + axisUnit.scale(opening.offsetMeters);
     final startPoint = center - axisUnit.scale(halfWidth);
     final endPoint = center + axisUnit.scale(halfWidth);
     final halfThickness = wallThickness * 0.5;
@@ -223,6 +247,145 @@ mixin _FallbackSceneOverlayMixin {
       maxLines: 2,
     )..layout(maxWidth: 160);
     messagePainter.paint(canvas, rect.topLeft + const Offset(4, -18));
+  }
+
+  void _paintDraftStair(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) {
+    final run = start.distanceTo(end);
+    if (run < 1e-4) {
+      final a = projection.project(start).screen;
+      canvas.drawCircle(a, 6, Paint()..color = const Color(0xFF2563EB));
+      return;
+    }
+    final width = draftWallThicknessMeters > 0.4
+        ? draftWallThicknessMeters
+        : 1.2;
+    final halfWidth = width * 0.5;
+    final ux = (end.x - start.x) / run;
+    final uy = (end.y - start.y) / run;
+    final nx = -uy;
+    final ny = ux;
+
+    final c1 = RenderScenePoint(x: start.x - nx * halfWidth, y: start.y - ny * halfWidth, z: start.z);
+    final c2 = RenderScenePoint(x: start.x + nx * halfWidth, y: start.y + ny * halfWidth, z: start.z);
+    final c3 = RenderScenePoint(x: end.x + nx * halfWidth, y: end.y + ny * halfWidth, z: end.z);
+    final c4 = RenderScenePoint(x: end.x - nx * halfWidth, y: end.y - ny * halfWidth, z: end.z);
+
+    final s1 = projection.project(c1).screen;
+    final s2 = projection.project(c2).screen;
+    final s3 = projection.project(c3).screen;
+    final s4 = projection.project(c4).screen;
+
+    final polyPath = Path()
+      ..moveTo(s1.dx, s1.dy)
+      ..lineTo(s2.dx, s2.dy)
+      ..lineTo(s3.dx, s3.dy)
+      ..lineTo(s4.dx, s4.dy)
+      ..close();
+
+    canvas.drawPath(
+      polyPath,
+      Paint()
+        ..style = PaintingStyle.fill
+        ..color = const Color(0xFF2563EB).withValues(alpha: 0.14),
+    );
+    canvas.drawPath(
+      polyPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xFF2563EB),
+    );
+
+    final stepCount = math.max(1, (run / 0.28).round());
+    final treadRun = run / stepCount;
+    final treadPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = const Color(0xFF3B82F6);
+
+    for (var i = 1; i < stepCount; i++) {
+      final d = treadRun * i;
+      final tx = start.x + ux * d;
+      final ty = start.y + uy * d;
+      final tLeft = projection.project(RenderScenePoint(x: tx - nx * halfWidth, y: ty - ny * halfWidth, z: start.z)).screen;
+      final tRight = projection.project(RenderScenePoint(x: tx + nx * halfWidth, y: ty + ny * halfWidth, z: start.z)).screen;
+      canvas.drawLine(tLeft, tRight, treadPaint);
+    }
+
+    final startScreen = projection.project(start).screen;
+    final endScreen = projection.project(end).screen;
+    canvas.drawLine(
+      startScreen,
+      endScreen,
+      Paint()
+        ..color = const Color(0xFF1D4ED8)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke,
+    );
+    canvas.drawCircle(
+      startScreen,
+      4.0,
+      Paint()
+        ..color = const Color(0xFF1D4ED8)
+        ..style = PaintingStyle.fill,
+    );
+
+    final arrowDir = endScreen - startScreen;
+    if (arrowDir.distance > 10.0) {
+      final uA = arrowDir / arrowDir.distance;
+      final nA = Offset(-uA.dy, uA.dx);
+      final arrowPath = Path()
+        ..moveTo(endScreen.dx, endScreen.dy)
+        ..lineTo(endScreen.dx - uA.dx * 10.0 + nA.dx * 5.0, endScreen.dy - uA.dy * 10.0 + nA.dy * 5.0)
+        ..lineTo(endScreen.dx - uA.dx * 10.0 - nA.dx * 5.0, endScreen.dy - uA.dy * 10.0 - nA.dy * 5.0)
+        ..close();
+      canvas.drawPath(
+        arrowPath,
+        Paint()
+          ..color = const Color(0xFF1D4ED8)
+          ..style = PaintingStyle.fill,
+      );
+    }
+
+    final mid = Offset((startScreen.dx + endScreen.dx) * 0.5, (startScreen.dy + endScreen.dy) * 0.5);
+    final labelText = '${WallAuthoringGeometry.formatWallLengthMeters(run, units: units)} · $stepCount pog\'ona';
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: labelText,
+        style: const TextStyle(
+          color: Color(0xFF1E293B),
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final pillRect = Rect.fromCenter(
+      center: Offset(mid.dx, mid.dy - 16.0),
+      width: textPainter.width + 14.0,
+      height: textPainter.height + 6.0,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(pillRect, const Radius.circular(6.0)),
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(pillRect, const Radius.circular(6.0)),
+      Paint()
+        ..color = const Color(0xFF2563EB)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+    textPainter.paint(
+      canvas,
+      Offset(pillRect.left + 7.0, pillRect.top + 3.0),
+    );
   }
 
   void _drawObjectMovePreview(

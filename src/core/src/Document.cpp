@@ -3107,8 +3107,46 @@ void Document::move_element(ElementId element_id, Point2 delta) {
     if (auto* column = element->column()) {
         column->position.x += delta.x;
         column->position.y += delta.y;
-        column->generated_geometry_dirty = true;
+        column->mesh = extrude_column_mesh(column->position, column->width_meters, column->depth_meters, column->height_meters);
+        if (column->material_id != 0 && !column->mesh.indices.empty()) {
+            column->mesh.triangle_material_ids.assign(column->mesh.indices.size() / 3, column->material_id);
+        }
+        column->generated_geometry_dirty = false;
         element->touch();
+        auto_join_structural_elements();
+        return;
+    }
+    if (auto* beam = element->beam()) {
+        beam->start.x += delta.x;
+        beam->start.y += delta.y;
+        beam->end.x += delta.x;
+        beam->end.y += delta.y;
+        beam->mesh = extrude_beam_mesh(
+            beam->start,
+            beam->end,
+            beam->width_meters,
+            beam->height_meters,
+            beam->elevation_offset_meters,
+            beam->start_cutback_meters,
+            beam->end_cutback_meters,
+            beam->vertical_justification
+        );
+        if (beam->material_id != 0 && !beam->mesh.indices.empty()) {
+            beam->mesh.triangle_material_ids.assign(beam->mesh.indices.size() / 3, beam->material_id);
+        }
+        beam->generated_geometry_dirty = false;
+        element->touch();
+        auto_join_structural_elements();
+        return;
+    }
+    if (auto* wall = element->wall()) {
+        wall->axis.start.x += delta.x;
+        wall->axis.start.y += delta.y;
+        wall->axis.end.x += delta.x;
+        wall->axis.end.y += delta.y;
+        mark_wall_dirty(*element);
+        element->touch();
+        auto_join_walls();
         auto_join_structural_elements();
         return;
     }
@@ -3149,8 +3187,60 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
         if (std::abs(angle_mod_pi - half_pi) < 0.1) {
             std::swap(column->width_meters, column->depth_meters);
         }
-        column->generated_geometry_dirty = true;
+        column->mesh = extrude_column_mesh(column->position, column->width_meters, column->depth_meters, column->height_meters);
+        if (column->material_id != 0 && !column->mesh.indices.empty()) {
+            column->mesh.triangle_material_ids.assign(column->mesh.indices.size() / 3, column->material_id);
+        }
+        column->generated_geometry_dirty = false;
         element->touch();
+        auto_join_structural_elements();
+        return;
+    }
+    if (auto* beam = element->beam()) {
+        const double sx = beam->start.x - center.x;
+        const double sy = beam->start.y - center.y;
+        beam->start.x = center.x + sx * cos_a - sy * sin_a;
+        beam->start.y = center.y + sx * sin_a + sy * cos_a;
+
+        const double ex = beam->end.x - center.x;
+        const double ey = beam->end.y - center.y;
+        beam->end.x = center.x + ex * cos_a - ey * sin_a;
+        beam->end.y = center.y + ex * sin_a + ey * cos_a;
+
+        beam->length_meters = length(Line2{.start = beam->start, .end = beam->end});
+        beam->volume_cubic_meters = beam->length_meters * beam->width_meters * beam->height_meters;
+        beam->mesh = extrude_beam_mesh(
+            beam->start,
+            beam->end,
+            beam->width_meters,
+            beam->height_meters,
+            beam->elevation_offset_meters,
+            beam->start_cutback_meters,
+            beam->end_cutback_meters,
+            beam->vertical_justification
+        );
+        if (beam->material_id != 0 && !beam->mesh.indices.empty()) {
+            beam->mesh.triangle_material_ids.assign(beam->mesh.indices.size() / 3, beam->material_id);
+        }
+        beam->generated_geometry_dirty = false;
+        element->touch();
+        auto_join_structural_elements();
+        return;
+    }
+    if (auto* wall = element->wall()) {
+        const double sx = wall->axis.start.x - center.x;
+        const double sy = wall->axis.start.y - center.y;
+        wall->axis.start.x = center.x + sx * cos_a - sy * sin_a;
+        wall->axis.start.y = center.y + sx * sin_a + sy * cos_a;
+
+        const double ex = wall->axis.end.x - center.x;
+        const double ey = wall->axis.end.y - center.y;
+        wall->axis.end.x = center.x + ex * cos_a - ey * sin_a;
+        wall->axis.end.y = center.y + ex * sin_a + ey * cos_a;
+
+        mark_wall_dirty(*element);
+        element->touch();
+        auto_join_walls();
         auto_join_structural_elements();
         return;
     }
@@ -3165,6 +3255,11 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
             vertex.x = center.x + vx * cos_a - vy * sin_a;
             vertex.y = center.y + vx * sin_a + vy * cos_a;
         }
+        const double half_pi = M_PI / 2.0;
+        const double angle_mod_pi = std::fmod(std::abs(angle_radians), M_PI);
+        if (std::abs(angle_mod_pi - half_pi) < 0.1) {
+            std::swap(proxy->width_meters, proxy->depth_meters);
+        }
         double current_rot = 0.0;
         const auto it = element->metadata().find("rotation_radians");
         if (it != element->metadata().end()) {
@@ -3176,6 +3271,10 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
         element->metadata()["rotation_radians"] = MetadataValue{.value = std::to_string(current_rot)};
         element->metadata()["rotation_degrees"] = MetadataValue{.value = std::to_string(current_rot * 180.0 / M_PI)};
         element->touch();
+        const auto cat_it = element->metadata().find("family_category");
+        if (cat_it != element->metadata().end() && (cat_it->second.value == "column" || cat_it->second.value == "structural")) {
+            auto_join_structural_elements();
+        }
         return;
     }
     throw std::invalid_argument("element kind is not rotatable");
@@ -3583,15 +3682,14 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
     const auto source_axis = wall->axis;
     const auto source_level_id = wall->level_id;
 
-    // Only a body translation carries joined endpoints with it. Endpoint
-    // edits deliberately leave neighboring walls fixed; auto_join_walls()
-    // below then rebuilds the relation at the new intersection (including a
-    // T-junction when the moved endpoint lands on another wall's middle).
-    // Spatial proximity is intentionally not enough, and the graph is not
-    // recursively walked: a body move affects immediate joined endpoints
-    // only, never the rest of the building.
+    // A wall move carries immediately joined endpoints with it. For rigid
+    // translations, intersecting walls are extended/trimmed along their axis
+    // (preserving angled orientations). For endpoint edits, joined corners
+    // follow the moved endpoint so junctions stay closed like in Revit.
+    // The graph is intentionally not recursively walked beyond immediately
+    // joined neighbors.
+    constexpr double joined_endpoint_tolerance_meters = 0.35;
     if (is_translation) {
-        constexpr double joined_endpoint_tolerance_meters = 0.35;
         const auto endpoint_distance = [](Point2 point, Line2 line) {
             return std::min(
                 length(Line2{.start = point, .end = line.start}),
@@ -3633,19 +3731,90 @@ void Document::set_wall_axis_with_joins(ElementId wall_id, Line2 axis) {
                 .start = other_axis.start, .end = *intersection});
             const auto end_distance = length(Line2{
                 .start = other_axis.end, .end = *intersection});
-            if (start_distance <= end_distance &&
-                start_distance <= joined_endpoint_tolerance_meters) {
-                other_axis.start = translate(other_axis.start, start_delta);
-            } else if (end_distance <= joined_endpoint_tolerance_meters) {
-                other_axis.end = translate(other_axis.end, start_delta);
-            } else {
+            const bool start_attached = (start_distance <= end_distance &&
+                start_distance <= joined_endpoint_tolerance_meters);
+            const bool end_attached = (!start_attached && end_distance <= joined_endpoint_tolerance_meters);
+            if (!start_attached && !end_attached) {
                 continue;
             }
+            if (start_attached && other_wall->disallow_join_start) continue;
+            if (end_attached && other_wall->disallow_join_end) continue;
+
+            // Project along other_wall's own axis to the moved wall line so
+            // angled/perpendicular walls lengthen or shorten along their own
+            // ray without tilting or skewing.
+            const auto new_intersection = line_intersection(source.after, other_wall->axis);
+            if (new_intersection.has_value()) {
+                const auto fixed_pt = start_attached ? other_axis.end : other_axis.start;
+                const auto orig_vec = subtract(start_attached ? other_axis.start : other_axis.end, fixed_pt);
+                const auto new_vec = subtract(*new_intersection, fixed_pt);
+                const double dot = (orig_vec.x * new_vec.x) + (orig_vec.y * new_vec.y);
+                if (dot > epsilon && length(Line2{.start = fixed_pt, .end = *new_intersection}) >= 0.15) {
+                    if (start_attached) other_axis.start = *new_intersection;
+                    else other_axis.end = *new_intersection;
+                } else {
+                    if (start_attached) other_axis.start = translate(other_axis.start, start_delta);
+                    else other_axis.end = translate(other_axis.end, start_delta);
+                }
+            } else {
+                if (start_attached) other_axis.start = translate(other_axis.start, start_delta);
+                else other_axis.end = translate(other_axis.end, start_delta);
+            }
+
             updates.push_back(AxisUpdate{
                 .id = other_element.id(),
                 .before = other_wall->axis,
                 .after = other_axis,
             });
+        }
+    } else {
+        // Endpoint handle move: directly attached corners move together with
+        // the dragged endpoint so junctions stay connected.
+        const bool start_moved = (std::abs(start_delta.x) > epsilon || std::abs(start_delta.y) > epsilon);
+        const bool end_moved = (std::abs(end_delta.x) > epsilon || std::abs(end_delta.y) > epsilon);
+
+        for (const auto& other_element : elements_) {
+            const auto* other_wall = other_element.wall();
+            if (other_wall == nullptr || other_element.id() == wall_id ||
+                other_wall->level_id != source_level_id) {
+                continue;
+            }
+            auto other_axis = other_wall->axis;
+            bool changed = false;
+
+            if (start_moved && !wall->disallow_join_start) {
+                if (!other_wall->disallow_join_start &&
+                    length(Line2{.start = other_axis.start, .end = source.before.start}) <= joined_endpoint_tolerance_meters) {
+                    other_axis.start = source.after.start;
+                    changed = true;
+                }
+                if (!other_wall->disallow_join_end &&
+                    length(Line2{.start = other_axis.end, .end = source.before.start}) <= joined_endpoint_tolerance_meters) {
+                    other_axis.end = source.after.start;
+                    changed = true;
+                }
+            }
+
+            if (end_moved && !wall->disallow_join_end) {
+                if (!other_wall->disallow_join_start &&
+                    length(Line2{.start = other_axis.start, .end = source.before.end}) <= joined_endpoint_tolerance_meters) {
+                    other_axis.start = source.after.end;
+                    changed = true;
+                }
+                if (!other_wall->disallow_join_end &&
+                    length(Line2{.start = other_axis.end, .end = source.before.end}) <= joined_endpoint_tolerance_meters) {
+                    other_axis.end = source.after.end;
+                    changed = true;
+                }
+            }
+
+            if (changed) {
+                updates.push_back(AxisUpdate{
+                    .id = other_element.id(),
+                    .before = other_wall->axis,
+                    .after = other_axis,
+                });
+            }
         }
     }
 
@@ -5357,6 +5526,8 @@ void Document::auto_join_structural_elements() {
         Point2 pos;
         double width;
         double depth;
+        double base_z;
+        double top_z;
     };
     std::vector<std::pair<ElementId, double>> all_levels;
     for (const auto& element : elements_) {
@@ -5366,27 +5537,38 @@ void Document::auto_join_structural_elements() {
     }
 
     std::unordered_map<ElementId, std::vector<ColumnData>> columns_by_level;
+    std::vector<ColumnData> all_columns;
     std::unordered_map<ElementId, std::vector<const Element*>> walls_by_level;
     std::unordered_map<ElementId, std::vector<Element*>> beams_by_level;
     for (auto& element : elements_) {
         if (const auto* column = element.column()) {
-            columns_by_level[column->level_id].push_back(ColumnData{
+            const auto elev = level_elevation(column->level_id);
+            const ColumnData cd{
                 .id = element.id(),
                 .level_id = column->level_id,
                 .pos = column->position,
                 .width = column->width_meters,
                 .depth = column->depth_meters,
-            });
+                .base_z = elev,
+                .top_z = elev + column->height_meters,
+            };
+            columns_by_level[column->level_id].push_back(cd);
+            all_columns.push_back(cd);
         } else if (const auto* proxy = element.proxy()) {
             const auto it = element.metadata().find("family_category");
             if (it != element.metadata().end() && (it->second.value == "column" || it->second.value == "structural")) {
-                columns_by_level[proxy->level_id].push_back(ColumnData{
+                const auto elev = level_elevation(proxy->level_id);
+                const ColumnData cd{
                     .id = element.id(),
                     .level_id = proxy->level_id,
                     .pos = proxy->position,
                     .width = proxy->width_meters,
                     .depth = proxy->depth_meters,
-                });
+                    .base_z = elev,
+                    .top_z = elev + proxy->height_meters,
+                };
+                columns_by_level[proxy->level_id].push_back(cd);
+                all_columns.push_back(cd);
             }
         } else if (const auto* wall = element.wall()) {
             walls_by_level[wall->level_id].push_back(&element);
@@ -5408,10 +5590,6 @@ void Document::auto_join_structural_elements() {
     LOG_BENCH("auto_join_structural_elements: elements bucketed by level.");
 
     for (const auto& [level_id, beams] : beams_by_level) {
-        const auto col_it = columns_by_level.find(level_id);
-        if (col_it == columns_by_level.end()) continue;
-        const auto& level_columns = col_it->second;
-
         for (auto* beam_element : beams) {
             auto* beam = beam_element->beam();
             if (beam == nullptr) continue;
@@ -5419,6 +5597,18 @@ void Document::auto_join_structural_elements() {
             const auto dy = beam->end.y - beam->start.y;
             const auto length_squared = dx * dx + dy * dy;
             if (length_squared <= epsilon) continue;
+
+            const auto beam_elev = level_elevation(beam->level_id);
+            double beam_base_z = beam_elev + beam->elevation_offset_meters;
+            double beam_top_z = beam_base_z;
+            if (beam->vertical_justification == BeamVerticalJustification::Top) {
+                beam_base_z -= beam->height_meters;
+            } else if (beam->vertical_justification == BeamVerticalJustification::Bottom) {
+                beam_top_z += beam->height_meters;
+            } else { // Center
+                beam_base_z -= beam->height_meters * 0.5;
+                beam_top_z += beam->height_meters * 0.5;
+            }
 
             double auto_start_cutback = 0.0;
             double auto_end_cutback = 0.0;
@@ -5428,11 +5618,18 @@ void Document::auto_join_structural_elements() {
             const auto beam_min_y = std::min(beam->start.y, beam->end.y) - 1.0;
             const auto beam_max_y = std::max(beam->start.y, beam->end.y) + 1.0;
 
-            for (const auto& col : level_columns) {
+            for (const auto& col : all_columns) {
                 if (col.pos.x < beam_min_x || col.pos.x > beam_max_x ||
                     col.pos.y < beam_min_y || col.pos.y > beam_max_y) {
                     continue;
                 }
+                // Check 3D vertical overlap between beam and column so beams are only
+                // cut back when a physical column occupies that vertical interval.
+                const auto z_overlap = std::min(beam_top_z, col.top_z) - std::max(beam_base_z, col.base_z);
+                if (z_overlap < 0.01) {
+                    continue;
+                }
+
                 const auto t = std::clamp(((col.pos.x - beam->start.x) * dx +
                     (col.pos.y - beam->start.y) * dy) / length_squared, 0.0, 1.0);
                 const auto px = beam->start.x + t * dx;
@@ -5456,14 +5653,12 @@ void Document::auto_join_structural_elements() {
                 }
             }
 
-            // If cutbacks changed and no explicit non-zero cutback was manually defined, apply automatic cutback
-            if (auto_start_cutback > 0.0 || auto_end_cutback > 0.0) {
-                if (std::abs(beam->start_cutback_meters - auto_start_cutback) > 0.001 ||
-                    std::abs(beam->end_cutback_meters - auto_end_cutback) > 0.001) {
-                    beam->start_cutback_meters = auto_start_cutback;
-                    beam->end_cutback_meters = auto_end_cutback;
-                    beam->generated_geometry_dirty = true;
-                }
+            // Always synchronize cutbacks with actual column presence
+            if (std::abs(beam->start_cutback_meters - auto_start_cutback) > 0.001 ||
+                std::abs(beam->end_cutback_meters - auto_end_cutback) > 0.001) {
+                beam->start_cutback_meters = auto_start_cutback;
+                beam->end_cutback_meters = auto_end_cutback;
+                beam->generated_geometry_dirty = true;
             }
         }
     }
