@@ -468,6 +468,32 @@ inline void append_mesh_with_material(
     );
 }
 
+inline bool point_in_polygon(Point2 point, const std::vector<Point2>& polygon) {
+    if (polygon.size() < 3) return false;
+    bool inside = false;
+    for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        if (((polygon[i].y > point.y) != (polygon[j].y > point.y)) &&
+            (point.x < (polygon[j].x - polygon[i].x) * (point.y - polygon[i].y) / (polygon[j].y - polygon[i].y) + polygon[i].x)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+// Declarations of structural helpers defined in DocumentStructural.cpp
+std::vector<Point2> rectangle_polygon(Point2 center, double width, double depth);
+MeshBuffer extrude_column_mesh(Point2 center, double width, double depth, double height);
+MeshBuffer extrude_beam_mesh(
+    Point2 start,
+    Point2 end,
+    double width,
+    double height,
+    double elevation_offset = 0.0,
+    double start_cutback = 0.0,
+    double end_cutback = 0.0,
+    BeamVerticalJustification justification = BeamVerticalJustification::Top
+);
+
 // Declarations of stair helpers defined in DocumentStair.cpp
 MeshBuffer build_straight_stair_mesh(const StairData& stair);
 MeshBuffer build_straight_assembled_stair_mesh(
