@@ -8,7 +8,8 @@ add_library(tbe_core_analysis OBJECT
 )
 
 add_library(tbe_core_persistence OBJECT
-    src/DocumentJson.cpp
+    src/DocumentJsonRead.cpp
+    src/DocumentJsonWrite.cpp
 )
 
 add_library(tbe_core
