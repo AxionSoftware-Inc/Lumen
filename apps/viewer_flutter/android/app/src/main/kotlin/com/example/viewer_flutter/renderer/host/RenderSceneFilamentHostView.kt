@@ -1666,133 +1666,60 @@ internal class RenderSceneFilamentHostView(
   private fun destroyGridBatch(engine: Engine?, scene: Scene?) =
     batchController.destroyGridBatch(engine, scene)
 
-  private fun updateMetrics() {
-    val entries = renderables.values.toList()
-    val allBounds = entries.map { it.bounds } + faceBatches.map { it.bounds } + instanceFaceGroups.map { it.bounds }
-    val uploadedBounds = if (allBounds.isEmpty()) {
-      SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
-    } else {
-      allBounds.reduce(::unionBounds)
-    }
-    // A progressive cache renderer may have only its nearest tiles resident.
-    // Camera fitting and section/elevation extents must nevertheless describe
-    // the complete immutable model, otherwise every background upload shifts
-    // the user’s camera target.  The counters below intentionally remain the
-    // full cache totals as well: they describe the opened BIM asset, not a
-    // transient GPU upload slice.
-    val cache = nativeBimCache
-    val bounds = nativeCacheFullBounds ?: uploadedBounds
-    sceneMetrics = FilamentSceneMetrics(
-      bounds = bounds,
-      objectCount = cache?.primitives?.size
-        ?: (entries.size + faceBatches.sumOf { it.objectCount } + instanceFaceGroups.sumOf { it.objectCount }),
-      // Resident counts only. Reading cache.positions/indices here would
-      // defeat lazy CPU streaming during a diagnostics/status refresh.
-      vertexCount = entries.sumOf { it.vertexBuffer.vertexCount } +
-        faceBatches.sumOf { it.vertexCount } +
-        instanceFaceGroups.sumOf { it.vertexCount * it.objectCount },
-      indexCount = entries.sumOf { it.indexBuffer.indexCount } +
-        faceBatches.sumOf { it.indexCount } +
-        instanceFaceGroups.sumOf { it.indexCount * it.objectCount },
-      edgeBatchCount = edgeBatches.size,
-      edgeVertexCount = edgeBatches.sumOf { it.vertexCount },
-      edgeIndexCount = edgeBatches.sumOf { it.indexCount },
-      instanceGroupCount = instanceFaceGroups.size,
-      instancedObjectCount = instanceFaceGroups.sumOf { it.objectCount },
-      sharedFaceVertexCount = instanceFaceGroups.sumOf { it.vertexCount },
-    )
-    // `fitCamera` initializes a cache scene from its full bounds.  Never
-    // overwrite a user pan while later cache chunks become resident.
-    if (cache == null || nativeCacheFullBounds == null) {
-      val centerX = (bounds.min.x + bounds.max.x) * 0.5
-      val centerY = (bounds.min.y + bounds.max.y) * 0.5
-      val centerZ = (bounds.min.z + bounds.max.z) * 0.5
-      orbitCenter = ScenePoint(centerX, centerY, centerZ)
-    }
-  }
+  private val diagnosticsPresenter: RenderSceneDiagnostics by lazy {
+    RenderSceneDiagnostics(
+      object : RenderSceneDiagnostics.Host {
+        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
+        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
+        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
+        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
+        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
+        override val nativeCacheFullBounds: SceneBounds? get() = this@RenderSceneFilamentHostView.nativeCacheFullBounds
+        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
+        override val selectedElementId: Long? get() = this@RenderSceneFilamentHostView.selectedElementId
+        override val highlightedElementId: Long? get() = this@RenderSceneFilamentHostView.highlightedElementId
+        override val surfaceReady: Boolean get() = this@RenderSceneFilamentHostView.surfaceReady
+        override val cpuPercent: Double get() = this@RenderSceneFilamentHostView.cpuPercent
+        override val framesPerSecond: Double get() = this@RenderSceneFilamentHostView.framesPerSecond
+        override val residentMemoryMb: Double get() = this@RenderSceneFilamentHostView.residentMemoryMb
+        override val nativeThreadCount: Int get() = this@RenderSceneFilamentHostView.nativeThreadCount
+        override val statusView: TextView get() = this@RenderSceneFilamentHostView.statusView
+        override val nativeCacheResidentChunks: Set<Int> get() = this@RenderSceneFilamentHostView.nativeCacheResidentChunks
+        override val nativeCachePendingChunks: Collection<Int> get() = this@RenderSceneFilamentHostView.nativeCachePendingChunks
+        override val nativeCacheTargetResidentBytes: Long get() = this@RenderSceneFilamentHostView.nativeCacheTargetResidentBytes
+        override val nativeCacheEvictionCount: Long get() = this@RenderSceneFilamentHostView.nativeCacheEvictionCount
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
+        override val edgeGeometryCache: Map<Long, CachedEdgeGeometry> get() = this@RenderSceneFilamentHostView.edgeGeometryCache
+        override val material: Material? get() = this@RenderSceneFilamentHostView.material
+        override val swapChainReady: Boolean get() = this@RenderSceneFilamentHostView.swapChain != null
+        override val framePosted: Boolean get() = this@RenderSceneFilamentHostView.framePosted
+        override val renderDirty: Boolean get() = this@RenderSceneFilamentHostView.renderDirty
+        override val beginFrameFailureCount: Long get() = this@RenderSceneFilamentHostView.beginFrameFailureCount
+        override val consecutiveBeginFrameFailures: Int get() = this@RenderSceneFilamentHostView.consecutiveBeginFrameFailures
+        override val lastRenderedFrameNanos: Long get() = this@RenderSceneFilamentHostView.lastRenderedFrameNanos
+        override val lastFrameCallbackElapsedRealtimeMs: Long get() = this@RenderSceneFilamentHostView.lastFrameCallbackElapsedRealtimeMs
+        override val renderedFrameCount: Long get() = this@RenderSceneFilamentHostView.renderedFrameCount
+        override val powerManager: PowerManager? get() = this@RenderSceneFilamentHostView.powerManager
 
-  private fun updateStatus(customMessage: String? = null) {
-    val scene = currentScene
-    val objectCount = sceneMetrics.objectCount
-    val triangleCount = sceneMetrics.indexCount / 3
-    val selectedLabel = selectedElementId?.let { "selected=$it" } ?: "selected=none"
-    val highlightLabel = highlightedElementId?.let { "highlighted=$it" } ?: "highlighted=none"
-    val status = customMessage ?: buildString {
-      append(if (scene != null) "Loaded" else "Idle")
-      append(" · ")
-      append(objectCount)
-      append(" objects · ")
-      append(sceneMetrics.vertexCount)
-      append(" vertices · ")
-      append(triangleCount)
-      append(" triangles · ")
-      append(selectedLabel)
-      append(" · ")
-      append(highlightLabel)
-      if (surfaceReady) {
-        append(" · CPU ")
-        append(cpuPercent.format(0))
-        append("% · ")
-        append(framesPerSecond.format(0))
-        append(" fps · ")
-        append(residentMemoryMb.format(0))
-        append(" MB · ")
-        append(nativeThreadCount)
-        append(" threads/")
-        append(Runtime.getRuntime().availableProcessors())
-        append(" cores")
+        override var sceneMetrics: FilamentSceneMetrics
+          get() = this@RenderSceneFilamentHostView.sceneMetrics
+          set(value) { this@RenderSceneFilamentHostView.sceneMetrics = value }
+        override var orbitCenter: ScenePoint
+          get() = this@RenderSceneFilamentHostView.orbitCenter
+          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
+        override var statusMessage: String
+          get() = this@RenderSceneFilamentHostView.statusMessage
+          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
       }
-    }
-    statusMessage = status
-    statusView.text = status
+    )
   }
 
-  fun diagnostics(): Map<String, Any> = mapOf(
-    "status" to statusMessage,
-    "inputObjects" to (currentScene?.objects?.size ?: 0),
-    "renderables" to sceneMetrics.objectCount,
-    "nativeCacheChunks" to (nativeBimCache?.chunks?.size ?: 0),
-    "nativeCacheResidentChunks" to nativeCacheResidentChunks.size,
-    "nativeCachePendingChunks" to nativeCachePendingChunks.size,
-    "nativeCacheTargetResidentMb" to nativeCacheTargetResidentBytes.toDouble() / (1024.0 * 1024.0),
-    "nativeCacheEvictions" to nativeCacheEvictionCount,
-    "processMemory" to NativeProcessMemoryTelemetry.snapshot(),
-    "faceBatches" to faceBatches.size,
-    "instanceGroups" to sceneMetrics.instanceGroupCount,
-    "instancedObjects" to sceneMetrics.instancedObjectCount,
-    "sharedFaceVertices" to sceneMetrics.sharedFaceVertexCount,
-    "vertices" to sceneMetrics.vertexCount,
-    "indices" to sceneMetrics.indexCount,
-    "edgeBatches" to sceneMetrics.edgeBatchCount,
-    "edgeVertices" to sceneMetrics.edgeVertexCount,
-    "edgeIndices" to sceneMetrics.edgeIndexCount,
-    "estimatedDrawCalls" to (renderables.size + faceBatches.size + instanceFaceGroups.size + edgeBatches.size),
-    "automaticInstancing" to (engine?.isAutomaticInstancingEnabled ?: false),
-    "frustumCulling" to (filamentView?.isFrustumCullingEnabled ?: false),
-    "edgeCacheEntries" to edgeGeometryCache.size,
-    "materialReady" to (material != null),
-    "surfaceReady" to surfaceReady,
-    "swapChainReady" to (swapChain != null),
-    "framePosted" to framePosted,
-    "renderDirty" to renderDirty,
-    "beginFrameFailures" to beginFrameFailureCount,
-    "consecutiveBeginFrameFailures" to consecutiveBeginFrameFailures,
-    "lastFrameAgeMs" to if (lastRenderedFrameNanos == 0L) -1L else
-      (SystemClock.elapsedRealtimeNanos() - lastRenderedFrameNanos) / 1_000_000L,
-    "lastFrameCallbackAgeMs" to if (lastFrameCallbackElapsedRealtimeMs == 0L) -1L else
-      SystemClock.elapsedRealtime() - lastFrameCallbackElapsedRealtimeMs,
-    "renderedFrames" to renderedFrameCount,
-    "cpuPercent" to cpuPercent,
-    "fps" to framesPerSecond,
-    "residentMemoryMb" to residentMemoryMb,
-    "threadCount" to nativeThreadCount,
-    "cpuCores" to Runtime.getRuntime().availableProcessors(),
-    "thermalStatus" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      powerManager?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
-    } else {
-      -1
-    },
-  )
+  private fun updateMetrics() = diagnosticsPresenter.updateMetrics()
+
+  private fun updateStatus(customMessage: String? = null) = diagnosticsPresenter.updateStatus(customMessage)
+
+  fun diagnostics(): Map<String, Any> = diagnosticsPresenter.diagnostics()
 
   internal fun requestRender(interactiveForMs: Long = 0L) =
     frameRenderer.requestRender(interactiveForMs)
