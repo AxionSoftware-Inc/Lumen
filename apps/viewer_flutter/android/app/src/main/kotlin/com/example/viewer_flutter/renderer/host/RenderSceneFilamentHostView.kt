@@ -187,12 +187,30 @@ internal class RenderSceneFilamentHostView(
   private var camera: Camera? = null
   private var skybox: Skybox? = null
   private var colorSkybox: Skybox? = null
-  private var hdriSkybox: Skybox? = null
-  private var hdriSkyboxTexture: Texture? = null
-  private var indirectLight: IndirectLight? = null
-  private var indirectLightTexture: Texture? = null
-  private var sunLightEntity: Int? = null
-  private var fillLightEntity: Int? = null
+  private val lightingManager: RenderSceneLightingManager by lazy {
+    RenderSceneLightingManager(
+      object : RenderSceneLightingManager.Host {
+        override val context: Context get() = this@RenderSceneFilamentHostView.context
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
+        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
+        override val orbitYawRadians: Double get() = this@RenderSceneFilamentHostView.orbitYawRadians
+        override val shadowsEnabled: Boolean get() = this@RenderSceneFilamentHostView.shadowsEnabled
+        override val displayStyle: String get() = this@RenderSceneFilamentHostView.displayStyle
+
+        override fun onStatusUpdate(message: String) {
+          statusMessage = message
+          updateStatus()
+        }
+      }
+    )
+  }
+  private val indirectLight: IndirectLight? get() = lightingManager.indirectLight
+  private val indirectLightTexture: Texture? get() = lightingManager.indirectLightTexture
+  private val hdriSkybox: Skybox? get() = lightingManager.hdriSkybox
+  private val hdriSkyboxTexture: Texture? get() = lightingManager.hdriSkyboxTexture
+  private val sunLightEntity: Int? get() = lightingManager.sunLightEntity
+  private val fillLightEntity: Int? get() = lightingManager.fillLightEntity
   private var colorGrading: ColorGrading? = null
   private var swapChain: SwapChain? = null
   private var currentSurface: Surface? = null
@@ -670,174 +688,26 @@ internal class RenderSceneFilamentHostView(
   private fun isShadowReceiverKind(kind: String): Boolean =
     RenderSceneLightingMath.isShadowReceiverKind(kind)
 
-  private fun createSunLight(engine: Engine) {
-    val entity = EntityManager.get().create()
-    val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 1024
-      shadowCascades = 1
-      constantBias = 0.002f
-      normalBias = 1.0f
-      shadowNearHint = 0.1f
-      shadowFarHint = 80.0f
-      shadowFar = 100.0f
-      stable = true
-      lispsm = false
-      screenSpaceContactShadows = false
-    }
-    try {
-      LightManager.Builder(LightManager.Type.SUN)
-        .color(1.0f, 0.97f, 0.92f)
-        // A stable sun supplies the directional part and the actual cast
-        // shadow. HDRI/IBL supplies the soft ambient part below.
-        .intensity(BIM_SUN_INTENSITY)
-        // Revit architectural sun angle: Azimuth 135 deg, Altitude 42 deg
-        .direction(-0.577f, -0.707f, 0.408f)
-        .sunAngularRadius(BIM_SUN_ANGULAR_RADIUS)
-        .castShadows(true)
-        .shadowOptions(shadowOptions)
-        .build(engine, entity)
-      scene?.addEntity(entity)
-      sunLightEntity = entity
-      updateSunLightDirection(projectionMode)
-      Log.i(TAG, "Fixed sun light enabled with cached CSM shadow map.")
-    } catch (error: Throwable) {
-      EntityManager.get().destroy(entity)
-      Log.e(TAG, "Failed to create fixed sun light", error)
-    }
-  }
+  private fun createSunLight(engine: Engine): Unit = lightingManager.createSunLight(engine)
 
   private fun supportsFilamentShadows(mode: String = projectionMode): Boolean =
-    RenderSceneLightingMath.supportsFilamentShadows(mode)
+    lightingManager.supportsFilamentShadows(mode)
 
-  private fun updateSunLightDirection(mode: String = projectionMode) {
-    val engine = this.engine ?: return
-    val lm = engine.lightManager
-    val sunEntity = this.sunLightEntity
-    if (sunEntity != null) {
-      val instance = lm.getInstance(sunEntity)
-      if (instance != 0) {
-        val dir = RenderSceneLightingMath.calculateSunDirection(mode, orbitYawRadians)
-        lm.setDirection(instance, dir[0], dir[1], dir[2])
-      }
-    }
-    val fillEntity = this.fillLightEntity
-    if (fillEntity != null) {
-      val fillInstance = lm.getInstance(fillEntity)
-      if (fillInstance != 0) {
-        val fillDir = RenderSceneLightingMath.calculateFillDirection(mode, orbitYawRadians)
-        lm.setDirection(fillInstance, fillDir[0], fillDir[1], fillDir[2])
-      }
-    }
-  }
+  private fun updateSunLightDirection(mode: String = projectionMode): Unit =
+    lightingManager.updateSunLightDirection(mode)
 
   private fun realShadowVisible(mode: String = projectionMode): Boolean =
-    RenderSceneLightingMath.realShadowVisible(shadowsEnabled, sunLightEntity != null, mode, displayStyle)
+    lightingManager.realShadowVisible(mode)
 
-  private fun loadHdriEnvironment(engine: Engine): Boolean {
-    return try {
-      val iblBundle = KTX1Loader.createIndirectLight(
-        engine,
-        readAssetBuffer("envs/default/default_env_ibl.ktx"),
-        KTX1Loader.Options(),
-      )
-      val skyboxBundle = KTX1Loader.createSkybox(
-        engine,
-        readAssetBuffer("envs/default/default_env_skybox.ktx"),
-        KTX1Loader.Options(),
-      )
-      indirectLight = iblBundle.indirectLight
-      indirectLightTexture = iblBundle.cubemap
-      // Keep ambient fill below the direct sun so facade orientation remains
-      // visible instead of flattening the model to white on tablet displays.
-      applyDisplayLightingPreset()
-      hdriSkybox = skyboxBundle.skybox
-      hdriSkyboxTexture = skyboxBundle.cubemap
-      scene?.indirectLight = indirectLight
-      statusMessage = "HDRI environment loaded; stable IBL lighting enabled."
-      Log.i(TAG, statusMessage)
-      true
-    } catch (error: Throwable) {
-      statusMessage = "HDRI environment unavailable; using neutral skybox."
-      Log.w(TAG, "$statusMessage ${error.message ?: error::class.java.simpleName}", error)
-      false
-    }
-  }
+  private fun loadHdriEnvironment(engine: Engine): Boolean =
+    lightingManager.loadHdriEnvironment(engine)
 
-  private fun readAssetBuffer(path: String): ByteBuffer {
-    val bytes = context.assets.open(path).use { input -> input.readBytes() }
-    return ByteBuffer.allocateDirect(bytes.size)
-      .order(ByteOrder.nativeOrder())
-      .apply {
-        put(bytes)
-        flip()
-      }
-  }
+  private fun applyDisplayLightingPreset(): Unit =
+    lightingManager.applyDisplayLightingPreset()
 
-  private fun applyDisplayLightingPreset() {
-    val engine = this.engine
-    val lm = engine?.lightManager
-    val sun = sunLightEntity
-    val fill = fillLightEntity
+  private fun createFillLight(engine: Engine): Unit =
+    lightingManager.createFillLight(engine)
 
-    val hasIbl = indirectLight != null
-    if (shadowsEnabled && supportsFilamentShadows(projectionMode)) {
-      // Lit mode with architectural shadows: balanced direct sunlight (26,000 lx) + soft ambient sky fill (14,000 lx).
-      // This produces crisp architectural cast shadows with clear depth while keeping unshadowed faces naturally bright without clipping.
-      indirectLight?.intensity = BIM_IBL_INTENSITY
-      if (lm != null && sun != null) {
-        val sunInst = lm.getInstance(sun)
-        if (sunInst != 0) lm.setIntensity(sunInst, BIM_SUN_INTENSITY)
-      }
-      if (lm != null && fill != null) {
-        val fillInst = lm.getInstance(fill)
-        if (fillInst != 0) lm.setIntensity(fillInst, 0.0f)
-      }
-    } else {
-      // Clean uniform BIM lighting (shadows off / consistent color mode):
-      // When shadows are disabled, directional lights are turned off so all facades and roofs receive
-      // uniform omnidirectional spherical ambient illumination from the sky.
-      if (hasIbl) {
-        indirectLight?.intensity = 30000.0f
-        if (lm != null && sun != null) {
-          val sunInst = lm.getInstance(sun)
-          if (sunInst != 0) lm.setIntensity(sunInst, 0.0f)
-        }
-        if (lm != null && fill != null) {
-          val fillInst = lm.getInstance(fill)
-          if (fillInst != 0) lm.setIntensity(fillInst, 0.0f)
-        }
-      } else {
-        if (lm != null && sun != null) {
-          val sunInst = lm.getInstance(sun)
-          if (sunInst != 0) lm.setIntensity(sunInst, 20000.0f)
-        }
-        if (lm != null && fill != null) {
-          val fillInst = lm.getInstance(fill)
-          if (fillInst != 0) lm.setIntensity(fillInst, 12000.0f)
-        }
-      }
-    }
-  }
-
-  private fun createFillLight(engine: Engine) {
-    val entity = EntityManager.get().create()
-    try {
-      // Counter-sun fill light: lifts fully occluded faces and balances opposite building facades.
-      LightManager.Builder(LightManager.Type.SUN)
-        .color(0.92f, 0.94f, 0.98f)
-        .intensity(26000.0f)
-        .direction(0.577f, -0.707f, -0.408f)
-        .sunAngularRadius(0.045f)
-        .castLight(true)
-        .castShadows(false)
-        .build(engine, entity)
-      scene?.addEntity(entity)
-      fillLightEntity = entity
-    } catch (error: Throwable) {
-      EntityManager.get().destroy(entity)
-      Log.e(TAG, "Failed to create fill light", error)
-    }
-  }
 
   fun loadScene(
     newScene: SceneState?,
@@ -2435,18 +2305,7 @@ internal class RenderSceneFilamentHostView(
       engine?.destroySwapChain(chain)
     }
     clearScene()
-    sunLightEntity?.let { entity ->
-      scene?.removeEntity(entity)
-      engine?.destroyEntity(entity)
-      EntityManager.get().destroy(entity)
-    }
-    sunLightEntity = null
-    fillLightEntity?.let { entity ->
-      scene?.removeEntity(entity)
-      engine?.destroyEntity(entity)
-      EntityManager.get().destroy(entity)
-    }
-    fillLightEntity = null
+    engine?.let { eng -> lightingManager.destroyLights(eng, scene) }
     scene?.let { scene ->
       engine?.destroyScene(scene)
     }
@@ -2459,12 +2318,6 @@ internal class RenderSceneFilamentHostView(
     colorSkybox?.let { box ->
       engine?.destroySkybox(box)
     }
-    hdriSkybox?.let { box ->
-      if (box !== colorSkybox) engine?.destroySkybox(box)
-    }
-    indirectLight?.let { light -> engine?.destroyIndirectLight(light) }
-    indirectLightTexture?.let { texture -> engine?.destroyTexture(texture) }
-    hdriSkyboxTexture?.let { texture -> engine?.destroyTexture(texture) }
     renderer?.let { renderer ->
       engine?.destroyRenderer(renderer)
     }
@@ -2484,10 +2337,6 @@ internal class RenderSceneFilamentHostView(
     camera = null
     skybox = null
     colorSkybox = null
-    hdriSkybox = null
-    hdriSkyboxTexture = null
-    indirectLight = null
-    indirectLightTexture = null
     colorGrading = null
     engine = null
     materialBuilderReady = false
