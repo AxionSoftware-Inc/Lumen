@@ -318,18 +318,7 @@ internal class RenderSceneFilamentHostView(
   // A static viewport intentionally stops requesting VSYNC. Benchmarks use a
   // small UI-thread heartbeat so their timed phases keep advancing after the
   // final native chunk upload has made the normal renderer idle.
-  private val benchmarkTick = object : Runnable {
-    override fun run() {
-      val benchmark = rendererBenchmark ?: return
-      if (benchmark.phase == "complete") return
-      driveAutomatedBenchmark(SystemClock.elapsedRealtimeNanos())
-      if (rendererBenchmark != null) {
-        requestRender()
-        renderSurface.postInvalidateOnAnimation()
-        postDelayed(this, 16L)
-      }
-    }
-  }
+  private val benchmarkTick: Runnable get() = benchmarkController.benchmarkTick
   // TextureView/PlatformView composition can occasionally lose a VSYNC
   // callback while the surface is resized or while Flutter is committing a
   // large overlay tree. Keep a lightweight watchdog only while a frame is
@@ -542,6 +531,129 @@ internal class RenderSceneFilamentHostView(
     set(value) { cameraController.edgeGeometryRefreshPosted = value }
   private val edgeGeometryRefresh: Runnable
     get() = cameraController.edgeGeometryRefresh
+
+  private val cachePresenter: RenderSceneCachePresenter by lazy {
+    RenderSceneCachePresenter(
+      object : RenderSceneCachePresenter.Host {
+        override val disposed: Boolean get() = this@RenderSceneFilamentHostView.disposed
+        override var nativeBimCache: NativeBimCacheBridge.NativeBimCache?
+          get() = this@RenderSceneFilamentHostView.nativeBimCache
+          set(value) { this@RenderSceneFilamentHostView.nativeBimCache = value }
+        override var nativeCacheLoadRevision: Long
+          get() = this@RenderSceneFilamentHostView.nativeCacheLoadRevision
+          set(value) { this@RenderSceneFilamentHostView.nativeCacheLoadRevision = value }
+        override var nativeCacheFullBounds: SceneBounds?
+          get() = this@RenderSceneFilamentHostView.nativeCacheFullBounds
+          set(value) { this@RenderSceneFilamentHostView.nativeCacheFullBounds = value }
+        override var currentScene: SceneState?
+          get() = this@RenderSceneFilamentHostView.currentScene
+          set(value) { this@RenderSceneFilamentHostView.currentScene = value }
+        override var currentSceneFingerprint: Long?
+          get() = this@RenderSceneFilamentHostView.currentSceneFingerprint
+          set(value) { this@RenderSceneFilamentHostView.currentSceneFingerprint = value }
+        override var compatibilityScene: SceneState?
+          get() = this@RenderSceneFilamentHostView.compatibilityScene
+          set(value) { this@RenderSceneFilamentHostView.compatibilityScene = value }
+        override var statusMessage: String
+          get() = this@RenderSceneFilamentHostView.statusMessage
+          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
+        override val displayStyle: String get() = this@RenderSceneFilamentHostView.displayStyle
+        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
+        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
+        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
+        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
+        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
+        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val nativeCacheStreamer: RenderSceneNativeCacheStreamer get() = this@RenderSceneFilamentHostView.nativeCacheStreamer
+        override var rendererBenchmark: RendererBenchmarkRun?
+          get() = this@RenderSceneFilamentHostView.rendererBenchmark
+          set(value) { this@RenderSceneFilamentHostView.rendererBenchmark = value }
+
+        override fun post(action: Runnable): Boolean = this@RenderSceneFilamentHostView.post(action)
+        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
+        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
+        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
+        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
+        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
+        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
+        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
+        override fun refreshNativeCacheVisibility() = this@RenderSceneFilamentHostView.refreshNativeCacheVisibility()
+        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+        override fun resetClipVolumeState() = this@RenderSceneFilamentHostView.resetClipVolumeState()
+        override fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache?) =
+          this@RenderSceneFilamentHostView.resetNativeCacheEdgeBudget(cache)
+        override fun toVisualObject(objectData: SceneObject): NativeVisualObject =
+          this@RenderSceneFilamentHostView.toVisualObject(objectData)
+      }
+    )
+  }
+
+  private val benchmarkController: RenderSceneBenchmarkController by lazy {
+    RenderSceneBenchmarkController(
+      object : RenderSceneBenchmarkController.Host {
+        override var rendererBenchmark: RendererBenchmarkRun?
+          get() = this@RenderSceneFilamentHostView.rendererBenchmark
+          set(value) { this@RenderSceneFilamentHostView.rendererBenchmark = value }
+        override var compatibilityScene: SceneState?
+          get() = this@RenderSceneFilamentHostView.compatibilityScene
+          set(value) { this@RenderSceneFilamentHostView.compatibilityScene = value }
+        override var currentScene: SceneState?
+          get() = this@RenderSceneFilamentHostView.currentScene
+          set(value) { this@RenderSceneFilamentHostView.currentScene = value }
+        override var currentSceneFingerprint: Long?
+          get() = this@RenderSceneFilamentHostView.currentSceneFingerprint
+          set(value) { this@RenderSceneFilamentHostView.currentSceneFingerprint = value }
+        override var nativeCacheLoadRevision: Long
+          get() = this@RenderSceneFilamentHostView.nativeCacheLoadRevision
+          set(value) { this@RenderSceneFilamentHostView.nativeCacheLoadRevision = value }
+        override var orbitYawRadians: Double
+          get() = this@RenderSceneFilamentHostView.orbitYawRadians
+          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
+        override var orbitPitchRadians: Double
+          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
+          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
+        override var orbitDistance: Double
+          get() = this@RenderSceneFilamentHostView.orbitDistance
+          set(value) { this@RenderSceneFilamentHostView.orbitDistance = value }
+        override var orbitCenter: ScenePoint
+          get() = this@RenderSceneFilamentHostView.orbitCenter
+          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
+        override var renderDirty: Boolean
+          get() = this@RenderSceneFilamentHostView.renderDirty
+          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
+        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
+        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
+        override val powerManager: PowerManager? get() = this@RenderSceneFilamentHostView.powerManager
+        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
+        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
+        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
+        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
+        override val nativeCacheResidentChunks: Set<Int> get() = this@RenderSceneFilamentHostView.nativeCacheResidentChunks
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+
+        override fun post(action: Runnable): Boolean = this@RenderSceneFilamentHostView.post(action)
+        override fun postDelayed(action: Runnable, delayMillis: Long): Boolean = this@RenderSceneFilamentHostView.postDelayed(action, delayMillis)
+        override fun removeCallbacks(action: Runnable): Boolean = this@RenderSceneFilamentHostView.removeCallbacks(action)
+        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
+        override fun postInvalidateOnAnimation() = this@RenderSceneFilamentHostView.renderSurface.postInvalidateOnAnimation()
+        override fun closeNativeBimCache() = this@RenderSceneFilamentHostView.closeNativeBimCache()
+        override fun resetClipVolumeState() = this@RenderSceneFilamentHostView.resetClipVolumeState()
+        override fun sceneFingerprint(scene: SceneState): Long = this@RenderSceneFilamentHostView.sceneFingerprint(scene)
+        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
+        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
+        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
+        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
+        override fun loadNativeBimCache(cachePath: String, sourceIfcPath: String) =
+          this@RenderSceneFilamentHostView.loadNativeBimCache(cachePath, sourceIfcPath)
+        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+      }
+    )
+  }
 
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
@@ -871,170 +983,44 @@ internal class RenderSceneFilamentHostView(
    * compatibility scene load so a stale or unavailable cache never prevents a
    * model from opening.
    */
-  fun loadNativeBimCache(cachePath: String, sourceIfcPath: String) {
-    val requestRevision = nativeCacheLoadRevision + 1L
-    nativeCacheLoadRevision = requestRevision
-    Thread {
-      val loaded = NativeBimCacheBridge.open(cachePath, sourceIfcPath)
-      val posted = post { installNativeBimCache(loaded, sourceIfcPath, requestRevision) }
-      if (!posted) {
-        // A cache owns mmap/direct buffers until it is installed or closed.
-        // The view may be disposed while the background open is in flight.
-        loaded?.close()
-      }
-    }.apply {
-      name = "tbe-bim-cache-open"
-      isDaemon = true
-      start()
-    }
-  }
+  fun loadNativeBimCache(cachePath: String, sourceIfcPath: String) =
+    cachePresenter.loadNativeBimCache(cachePath, sourceIfcPath)
 
   /**
-   * Installs a cache that was opened by the preparation handshake.  Ownership
+   * Installs a cache that was opened by the preparation handshake. Ownership
    * moves to this view only after the revision/disposal check succeeds.
    */
   fun loadNativeBimCache(
     loaded: NativeBimCacheBridge.NativeBimCache,
     sourceIfcPath: String,
-  ) {
-    val requestRevision = nativeCacheLoadRevision + 1L
-    nativeCacheLoadRevision = requestRevision
-    val posted = post { installNativeBimCache(loaded, sourceIfcPath, requestRevision) }
-    if (!posted) {
-      loaded.close()
-    }
-  }
+  ) = cachePresenter.loadNativeBimCache(loaded, sourceIfcPath)
 
   private fun installNativeBimCache(
     loaded: NativeBimCacheBridge.NativeBimCache?,
     sourceIfcPath: String,
     requestRevision: Long,
-  ) {
-    if (disposed || requestRevision != nativeCacheLoadRevision) {
-      loaded?.close()
-      return
-    }
-    if (loaded == null || loaded.chunks.isEmpty()) {
-      loaded?.close()
-      statusMessage = "Native BIM cache unavailable; using compatibility scene."
-      updateStatus()
-      return
-    }
-    closeNativeBimCache()
-    nativeBimCache = loaded
-    resetNativeCacheEdgeBudget(loaded)
-    nativeCacheFullBounds = nativeCacheBounds(loaded)
-    resetClipVolumeState()
-    currentScene = nativeCacheSceneState(loaded)
-    currentSceneFingerprint = null
-    rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let { benchmark ->
-      benchmark.cacheAppliedNanos = SystemClock.elapsedRealtimeNanos()
-    }
-    // Fit against the complete cached model before submitting its first
-    // GPU tile.  Otherwise a near-first stream would fit to a façade
-    // fragment and make the camera jump as later chunks arrive.
-    updateMetrics()
-    fitCamera()
-    rebuildScene()
-    val overlayPrimitives = if (loaded.primitives.size > 8000) {
-      loaded.primitives.asSequence().filter {
-        it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
-        it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
-        it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
-      }.take(8000).toList()
-    } else {
-      loaded.primitives
-    }
-    selectionOverlay.setVisualScene(
-      overlayPrimitives.map(::nativeCacheVisualObject).also { visualObjects ->
-        val importedCount = visualObjects.count { it.metadata["external_mesh"] == "true" }
-        val edgeCount = visualObjects.sumOf { it.featureEdges.size }
-        Log.i(TAG, "Native cache overlay: primitives=${visualObjects.size}, imported=$importedCount, boundsEdges=$edgeCount")
-      },
-      currentScene?.levels?.map { level -> level.name to level.elevationMeters } ?: emptyList(),
-      sceneMetrics.bounds,
-    )
-    selectionOverlay.setDisplayStyle(displayStyle)
-    syncVisibility()
-    refreshTintState()
-    statusMessage = "Streaming ${loaded.chunks.size} native BIM chunks."
-    Log.i(TAG, "$statusMessage source=$sourceIfcPath")
-    updateStatus()
-    invalidate()
-  }
+  ) = cachePresenter.installNativeBimCache(loaded, sourceIfcPath, requestRevision)
 
   /**
    * Rebinds the lightweight cache-backed semantic overlay after a plan tab
    * temporarily supplied a compatibility scene. GPU chunks stay resident;
    * this is intentionally a state/overlay operation only.
    */
-  fun restoreNativeBimCachePresentation() {
-    val cache = nativeBimCache ?: return
-    currentScene = nativeCacheSceneState(cache)
-    currentSceneFingerprint = null
-    val bounds = nativeCacheFullBounds ?: sceneMetrics.bounds
-    val overlayPrimitives = if (cache.primitives.size > 8000) {
-      cache.primitives.asSequence().filter {
-        it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
-        it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
-        it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
-      }.take(8000).toList()
-    } else {
-      cache.primitives
-    }
-    selectionOverlay.setVisualScene(
-      overlayPrimitives.map(::nativeCacheVisualObject),
-      currentScene?.levels?.map { level -> level.name to level.elevationMeters } ?: emptyList(),
-      bounds,
-    )
-    selectionOverlay.setDisplayStyle(displayStyle)
-    syncVisibility()
-    refreshTintState()
-    if (projectionMode == "isometric") {
-      fitCamera()
-    } else {
-      refreshNativeCacheVisibility()
-      configureCameraProjection()
-      updateOrbitCamera()
-    }
-    requestRender()
-    invalidate()
-  }
+  fun restoreNativeBimCachePresentation() =
+    cachePresenter.restoreNativeBimCachePresentation()
 
   /**
    * Restores the authoritative overlay after a nearby plan temporarily used
    * the resident ordinary JSON scene. The Filament batches are kept intact.
    */
-  fun restoreRetainedNativeScenePresentation() {
-    if (nativeBimCache != null || !hasRetainedSceneGeometry()) return
-    val sceneState = currentScene ?: return
-    compatibilityScene = sceneState
-    currentSceneFingerprint = null
-    selectionOverlay.setVisualScene(
-      sceneState.objects.map(::toVisualObject),
-      sceneState.levels.map { level -> level.name to level.elevationMeters },
-      sceneMetrics.bounds,
-    )
-    selectionOverlay.setDisplayStyle(displayStyle)
-    syncVisibility()
-    refreshTintState()
-    configureCameraProjection()
-    updateOrbitCamera()
-    requestRender()
-    invalidate()
-  }
+  fun restoreRetainedNativeScenePresentation() =
+    cachePresenter.restoreRetainedNativeScenePresentation()
 
   private fun hasRetainedSceneGeometry(): Boolean =
-    nativeBimCache == null &&
-      (renderables.isNotEmpty() || faceBatches.isNotEmpty() ||
-        instanceFaceGroups.isNotEmpty() || edgeBatches.isNotEmpty())
+    cachePresenter.hasRetainedSceneGeometry()
 
-  private fun closeNativeBimCache() {
-    nativeCacheStreamer.closeNativeBimCache()
-    nativeCacheFullBounds = null
-    nativeBimCache?.close()
-    nativeBimCache = null
-  }
+  private fun closeNativeBimCache() =
+    cachePresenter.closeNativeBimCache()
 
   /**
    * Runs a repeatable renderer-only tablet benchmark. The JSON path uses the
@@ -1047,187 +1033,22 @@ internal class RenderSceneFilamentHostView(
     sourceIfcPath: String? = null,
     cachePath: String? = null,
     cacheCompileStats: NativeBimCacheCompileStats? = null,
-  ) {
-    val benchmark = RendererBenchmarkRun(
-      mode = mode,
-      startedNanos = SystemClock.elapsedRealtimeNanos(),
-      sourceIfcPath = sourceIfcPath,
-      cachePath = cachePath,
-      cacheCompileStats = cacheCompileStats,
-    ).also {
-      it.gcCountAtStart = android.os.Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull()
-    }
-    rendererBenchmark = benchmark
-    removeCallbacks(benchmarkTick)
-    post(benchmarkTick)
-    Log.i("TbeBenchmark", "START mode=$mode source=${sourceIfcPath ?: "compatibility_scene"}")
+  ) = benchmarkController.runAutomatedRendererBenchmark(mode, sourceIfcPath, cachePath, cacheCompileStats)
 
-    if (mode == "OLD_JSON") {
-      val fallback = compatibilityScene
-      if (fallback == null) {
-        Log.e("TbeBenchmark", "BENCHMARK_ERROR no compatibility JSON scene is loaded")
-        rendererBenchmark = null
-        return
-      }
-      nativeCacheLoadRevision += 1L
-      closeNativeBimCache()
-      resetClipVolumeState()
-      currentScene = fallback
-      currentSceneFingerprint = sceneFingerprint(fallback)
-      rebuildScene()
-      selectionOverlay.setVisualScene(
-        fallback.objects.map(::toVisualObject),
-        fallback.levels.map { level -> level.name to level.elevationMeters },
-        sceneMetrics.bounds,
-      )
-      syncVisibility()
-      refreshTintState()
-      fitCamera()
-      markBenchmarkFullSceneReady(benchmark)
-    } else if (mode == "NEW_BIMCACHE") {
-      if (sourceIfcPath.isNullOrBlank() || cachePath.isNullOrBlank()) {
-        Log.e("TbeBenchmark", "BENCHMARK_ERROR cache benchmark requires sourceIfcPath and cachePath")
-        rendererBenchmark = null
-        return
-      }
-      loadNativeBimCache(cachePath, sourceIfcPath)
-    } else {
-      Log.e("TbeBenchmark", "BENCHMARK_ERROR unsupported mode=$mode")
-      rendererBenchmark = null
-    }
-  }
+  private fun markBenchmarkFullSceneReady(benchmark: RendererBenchmarkRun) =
+    benchmarkController.markBenchmarkFullSceneReady(benchmark)
 
-  private fun markBenchmarkFullSceneReady(benchmark: RendererBenchmarkRun) {
-    if (rendererBenchmark !== benchmark) return
-    RenderSceneBenchmarkRunner.markBenchmarkFullSceneReady(benchmark, ::requestRender)
-  }
+  private fun markBenchmarkFirstSceneVisible(benchmark: RendererBenchmarkRun) =
+    benchmarkController.markBenchmarkFirstSceneVisible(benchmark)
 
-  private fun markBenchmarkFirstSceneVisible(benchmark: RendererBenchmarkRun) {
-    if (rendererBenchmark !== benchmark) return
-    RenderSceneBenchmarkRunner.markBenchmarkFirstSceneVisible(benchmark)
-  }
+  private fun nativeCacheBounds(cache: NativeBimCacheBridge.NativeBimCache): SceneBounds =
+    cachePresenter.nativeCacheBounds(cache)
 
-  private fun nativeCacheBounds(cache: NativeBimCacheBridge.NativeBimCache): SceneBounds {
-    val nonZeroChunks = cache.chunks.filter { chunk ->
-      val b = chunk.sourceBounds
-      b.max.x > b.min.x || b.max.y > b.min.y || b.max.z > b.min.z
-    }
-    if (nonZeroChunks.isEmpty()) {
-      return SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
-    }
+  private fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState =
+    cachePresenter.nativeCacheSceneState(cache)
 
-    // For models with geographic/UTM coordinates, an IFC site origin marker
-    // or coordinate datum can sit at (0, 0) while the entire building is hundreds of
-    // kilometers away (e.g. UTM 417585, 78704). Unioning that isolated point creates
-    // a 400 km bounding box that breaks camera fitting and streaming relevance.
-    val centersX = nonZeroChunks.map { (it.sourceBounds.min.x + it.sourceBounds.max.x) * 0.5 }.sorted()
-    val centersY = nonZeroChunks.map { (it.sourceBounds.min.y + it.sourceBounds.max.y) * 0.5 }.sorted()
-    val medianX = centersX[centersX.size / 2]
-    val medianY = centersY[centersY.size / 2]
-
-    val inlierChunks = nonZeroChunks.filter { chunk ->
-      val cx = (chunk.sourceBounds.min.x + chunk.sourceBounds.max.x) * 0.5
-      val cy = (chunk.sourceBounds.min.y + chunk.sourceBounds.max.y) * 0.5
-      val dx = cx - medianX
-      val dy = cy - medianY
-      (dx * dx + dy * dy) <= 5000.0 * 5000.0
-    }.ifEmpty { nonZeroChunks }
-
-    val bounds = inlierChunks.map { chunk -> transformBounds(chunk.sourceBounds) }
-    return bounds.reduceOrNull(::unionBounds)
-      ?: SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0))
-  }
-
-  private fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState {
-    val objects = cache.chunks.mapIndexed { index, chunk ->
-      SceneObject(
-        elementId = -(index.toLong() + 1L),
-        kind = chunk.kind,
-        levelId = chunk.levelId,
-        selectable = false,
-        visibleByDefault = true,
-        revision = 1,
-        bounds = chunk.sourceBounds,
-        mesh = SceneMesh(emptyList(), emptyList()),
-        featureEdges = emptyList(),
-        materialCategory = chunk.materialCategory,
-        metadata = emptyMap(),
-      )
-    }
-    val levels = objects
-      .mapNotNull { entry -> entry.levelId }
-      .distinct()
-      .sorted()
-      .map { levelId -> SceneLevel(levelId, "Level $levelId", 0.0) }
-    return SceneState(
-      sceneVersion = 1,
-      units = "meters",
-      coordinateSystem = "X/Y plan, Z up",
-      objectCount = cache.primitives.size,
-      // The Flutter/Kotlin semantic scene owns no mesh payload. Exact GPU
-      // counts are resident-working-set metrics, not startup metadata.
-      vertexCount = 0,
-      indexCount = 0,
-      levels = levels,
-      objects = objects,
-    )
-  }
-
-  private fun nativeCacheVisualObject(primitive: NativeBimCachePrimitive): NativeVisualObject {
-    val sourceElementId = NativeBimCacheBridge.virtualIfcPartSourceId(primitive.elementId)
-    // The cache compiler preserves IFCBUILDINGELEMENTPROXY as `proxy` when
-    // the source exporter did not provide virtual part ids. Those objects are
-    // still imported mesh payloads from the viewport's point of view and must
-    // receive the same stable outline fallback as FBX/OBJ imports.
-    val importedPart = sourceElementId != null || normalizeKind(primitive.kind) == "proxy"
-    val authoritativeFeatureEdges = primitive.featureEdges
-    // The native cache keeps the real triangle soup off the Kotlin heap, so
-    // its overlay uses a bounds box as the deterministic screen-space pick
-    // fallback.  Keep that box even when authoritative feature edges exist;
-    // edge-only overlay data cannot answer a 3D selection query.
-    val surfacePoints = boxCorners(primitive.sourceBounds).map(::toFilamentPoint)
-    val points = if (authoritativeFeatureEdges.isNotEmpty()) {
-      surfacePoints + authoritativeFeatureEdges.flatMap { edge ->
-        listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
-      }
-    } else {
-      surfacePoints
-    }
-    val featureEdges = if (authoritativeFeatureEdges.isNotEmpty()) {
-      authoritativeFeatureEdges.indices.map { index ->
-        NativeVisualEdge(
-          first = surfacePoints.size + index * 2,
-          second = surfacePoints.size + index * 2 + 1,
-          triangleIndices = intArrayOf(),
-          sharp = true,
-          wallAxis = wallAxisEndpoints(primitive.metadata),
-        )
-      }
-    } else {
-      STATIC_SELECTION_BOUNDS_EDGES
-    }
-    return NativeVisualObject(
-      elementId = primitive.elementId,
-      kind = primitive.kind,
-      selectable = true,
-      bounds = transformBounds(primitive.sourceBounds),
-      metadata = buildMap {
-        put("native_cache", "true")
-        put("level_id", primitive.levelId.toString())
-        putAll(primitive.metadata)
-        if (importedPart) {
-          put("external_mesh", "true")
-        }
-        sourceElementId?.let { sourceId ->
-          put("source_element_id", sourceId.toString())
-          put("selection_scope", "imported_mesh_part")
-        }
-      },
-      points = points,
-      triangles = STATIC_SURFACE_TRIANGLES,
-      featureEdges = featureEdges,
-    )
-  }
+  private fun nativeCacheVisualObject(primitive: NativeBimCachePrimitive): NativeVisualObject =
+    cachePresenter.nativeCacheVisualObject(primitive)
 
   fun clearScene() {
     clearScene("Scene cleared.")
@@ -2198,88 +2019,14 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  private fun driveAutomatedBenchmark(frameTimeNanos: Long) {
-    val benchmark = rendererBenchmark ?: return
-    if (benchmark.phase == "waiting" || benchmark.phase == "complete") return
-    val elapsedMs = (frameTimeNanos - benchmark.phaseStartedNanos).toDouble() / 1_000_000.0
-    when (benchmark.phase) {
-      "idle" -> if (elapsedMs >= 1800.0) {
-        benchmark.phase = "orbit"
-        benchmark.phaseStartedNanos = frameTimeNanos
-      }
-      "orbit" -> {
-        orbitYawRadians += 0.010
-        orbitPitchRadians = (orbitPitchRadians + 0.0015).coerceIn(Math.toRadians(8.0), Math.toRadians(72.0))
-        configureCameraProjection()
-        updateOrbitCamera()
-        renderDirty = true
-        if (elapsedMs >= 3200.0) {
-          benchmark.phase = "zoomPan"
-          benchmark.phaseStartedNanos = frameTimeNanos
-        }
-      }
-      "zoomPan" -> {
-        orbitDistance = max(3.0, orbitDistance * 0.997)
-        val scale = max(orbitDistance, 3.0) * 0.0012
-        orbitCenter = orbitCenter.copy(x = orbitCenter.x + scale, z = orbitCenter.z - scale * 0.55)
-        configureCameraProjection()
-        updateOrbitCamera()
-        renderDirty = true
-        if (elapsedMs >= 3200.0) {
-          benchmark.phase = "complete"
-          finishAutomatedBenchmark(benchmark)
-        }
-      }
-    }
-  }
+  private fun driveAutomatedBenchmark(frameTimeNanos: Long) =
+    benchmarkController.driveAutomatedBenchmark(frameTimeNanos)
 
-  private fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) {
-    RenderSceneBenchmarkRunner.recordAutomatedBenchmarkFrame(
-      rendererBenchmark,
-      frameTimeNanos,
-      submitMs,
-      powerManager,
-    )
-  }
+  private fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) =
+    benchmarkController.recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
 
-  private fun benchmarkAverage(values: List<Double>): Double =
-    RenderSceneBenchmarkMath.benchmarkAverage(values)
-
-  private fun benchmarkPercentile(values: List<Double>, percentile: Double): Double =
-    RenderSceneBenchmarkMath.benchmarkPercentile(values, percentile)
-
-  private fun benchmarkFps(values: List<Double>): Double =
-    RenderSceneBenchmarkMath.benchmarkFps(values)
-
-  private fun finishAutomatedBenchmark(benchmark: RendererBenchmarkRun) {
-    if (rendererBenchmark !== benchmark) return
-    removeCallbacks(benchmarkTick)
-    val materialCount = (
-      renderables.values.map { System.identityHashCode(it.material) } +
-        faceBatches.map { System.identityHashCode(it.material) } +
-        instanceFaceGroups.map { System.identityHashCode(it.material) }
-      ).distinct().size
-    val estimatedGpuBufferBytes =
-      faceBatches.sumOf { it.vertexCount.toLong() * 12L + it.indexCount.toLong() * 4L } +
-        renderables.values.sumOf { it.vertexBuffer.vertexCount.toLong() * 28L + it.indexBuffer.indexCount.toLong() * 4L } +
-        instanceFaceGroups.sumOf { it.vertexCount.toLong() * 28L + it.indexCount.toLong() * 4L }
-    val sourceCacheBytes = benchmark.cachePath?.let { path -> java.io.File(path).takeIf { it.isFile }?.length() } ?: 0L
-    val sourceObjectCount = nativeBimCache?.primitives?.size ?: sceneMetrics.objectCount
-    RenderSceneBenchmarkRunner.logBenchmarkResults(
-      benchmark = benchmark,
-      materialCount = materialCount,
-      estimatedGpuBufferBytes = estimatedGpuBufferBytes,
-      sourceCacheBytes = sourceCacheBytes,
-      sourceObjectCount = sourceObjectCount,
-      trianglesCount = sceneMetrics.indexCount / 3,
-      vertexCount = sceneMetrics.vertexCount,
-      renderablesCount = renderables.size + faceBatches.size + instanceFaceGroups.size,
-      drawCallsCount = renderables.size + faceBatches.size + instanceFaceGroups.size + edgeBatches.size,
-      loadedChunksCount = if (nativeBimCache != null) nativeCacheResidentChunks.size else faceBatches.size,
-      visibleChunksCount = faceBatches.count { it.attached },
-    )
-    rendererBenchmark = null
-  }
+  private fun finishAutomatedBenchmark(benchmark: RendererBenchmarkRun) =
+    benchmarkController.finishAutomatedBenchmark(benchmark)
 
   private fun updateOrbitInertia(frameTimeNanos: Long) = touchHandler.updateOrbitInertia(frameTimeNanos)
   private fun cancelOrbitInertia() = touchHandler.cancelOrbitInertia()
