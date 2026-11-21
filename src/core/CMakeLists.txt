@@ -31,6 +31,7 @@ add_library(tbe_core
     src/DocumentWallJoin.cpp
     src/Element.cpp
     src/IfcExchange.cpp
+    src/IfcExport.cpp
     src/IfcImportPipelineProduction.cpp
     src/JobSystem.cpp
     src/Project.cpp
