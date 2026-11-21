@@ -4869,86 +4869,15 @@ internal class RenderSceneFilamentHostView(
     sceneState: SceneState,
   ) {
     destroyGroundReceiver(engine, scene)
-    val receiverMaterial = this.groundMaterial ?: return
-    if (sceneState.objects.isEmpty()) return
-    if (sceneState.objects.any { normalizeKind(it.kind) == "site" || normalizeKind(it.kind) == "ground" }) {
-      return
-    }
-    val allBounds = sceneState.objects
-      .map { transformBounds(it.bounds) }
-      .reduce(::unionBounds)
-    val buildingHeight = allBounds.max.y - allBounds.min.y
-    val horizontalMargin = max(35.0, buildingHeight * 2.8 + 20.0)
-    val y = allBounds.min.y - 0.005
-    val minX = allBounds.min.x - horizontalMargin
-    val maxX = allBounds.max.x + horizontalMargin
-    val minZ = allBounds.min.z - horizontalMargin
-    val maxZ = allBounds.max.z + horizontalMargin
-    val positionData = ByteBuffer.allocateDirect(4 * 12).order(ByteOrder.nativeOrder()).apply {
-      putFloat(minX.toFloat()); putFloat(y.toFloat()); putFloat(minZ.toFloat())
-      putFloat(maxX.toFloat()); putFloat(y.toFloat()); putFloat(minZ.toFloat())
-      putFloat(maxX.toFloat()); putFloat(y.toFloat()); putFloat(maxZ.toFloat())
-      putFloat(minX.toFloat()); putFloat(y.toFloat()); putFloat(maxZ.toFloat())
-      flip()
-    }
-    val indexData = ByteBuffer.allocateDirect(6 * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer().apply {
-        // Counter-clockwise when viewed from above, so the receiver normal is
-        // +Y and the sun can shade it from the front-facing side.
-        put(0); put(2); put(1); put(0); put(3); put(2)
-        flip()
-      }
-    val geometry = GeometryData(
-      vertexCount = 4,
-      indexCount = 6,
-      vertexData = positionData,
-      indexData = indexData,
-      bounds = SceneBounds(
-        ScenePoint(minX, y, minZ),
-        ScenePoint(maxX, y, maxZ),
-      ),
+    groundReceiver = RenderSceneEnvironmentBatches.createGroundReceiver(
+      engine = engine,
+      scene = scene,
+      sceneState = sceneState,
+      groundMaterial = this.groundMaterial,
+      realShadowVisible = realShadowVisible(),
+      applySectionBoxState = ::applySectionBoxState,
+      viewportGroundColor = ::viewportGroundColor,
     )
-    val vertexBuffer = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(geometry.vertexCount)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
-      .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
-      .build(engine)
-      .also { it.setBufferAt(engine, 0, vertexDataWithTangents(geometry)) }
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(geometry.indexCount)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine)
-      .also { it.setBuffer(engine, geometry.indexData) }
-    val materialInstance = receiverMaterial.createInstance().also { instance ->
-      applySectionBoxState(instance)
-      instance.setParameter("displayShade", 0.0f)
-      val groundColor = viewportGroundColor()
-      instance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        groundColor[0], groundColor[1], groundColor[2], groundColor[3],
-      )
-    }
-    val entity = EntityManager.get().create()
-    RenderableManager.Builder(1)
-      .boundingBox(filamentBox(geometry.bounds))
-      .culling(false)
-      .castShadows(false)
-      .receiveShadows(true)
-      .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
-      .material(0, materialInstance)
-      .build(engine, entity)
-    val attached = realShadowVisible()
-    if (attached) scene.addEntity(entity)
-    groundReceiver = GroundReceiverEntry(
-      entity = entity,
-      vertexBuffer = vertexBuffer,
-      indexBuffer = indexBuffer,
-      materialInstance = materialInstance,
-      attached = attached,
-    )
-    Log.i(TAG, "Real shadow receiver: ${horizontalMargin.format(2)}m perimeter plane")
   }
 
   private fun createGridBatch(
@@ -4957,138 +4886,22 @@ internal class RenderSceneFilamentHostView(
     sceneState: SceneState,
   ) {
     destroyGridBatch(engine, scene)
-    // Native IFC caches already contain the complete building/site payload.
-    // A 50 m helper grid is useful for authoring primitives, but around a
-    // streamed imported model its projected outer lines read like a second
-    // wireframe/bounding cage at fit-to-view scale. Keep the cache view clean;
-    // the grid remains available for the lightweight authoring scene.
-    if (nativeBimCache != null) return
-    val gridMaterial = gridMaterial ?: return
-    if (sceneState.objects.isEmpty()) return
-    val allBounds = sceneState.objects
-      .map { transformBounds(it.bounds) }
-      .reduce(::unionBounds)
-    val centerX = (allBounds.min.x + allBounds.max.x) * 0.5
-    val centerZ = (allBounds.min.z + allBounds.max.z) * 0.5
-    val groundY = allBounds.min.y + 0.025
-    val radius = 50.0
-    val minX = centerX - radius
-    val maxX = centerX + radius
-    val minZ = centerZ - radius
-    val maxZ = centerZ + radius
-    val lineVertices = mutableListOf<Float>()
-    val lineIndices = mutableListOf<Int>()
-    val lineHalfWidth = 0.012
-
-    fun addVerticalLine(x: Double, halfSpan: Double) {
-      val base = lineVertices.size / 3
-      lineVertices += (x - lineHalfWidth).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (centerZ - halfSpan).toFloat()
-      lineVertices += (x + lineHalfWidth).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (centerZ - halfSpan).toFloat()
-      lineVertices += (x + lineHalfWidth).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (centerZ + halfSpan).toFloat()
-      lineVertices += (x - lineHalfWidth).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (centerZ + halfSpan).toFloat()
-      lineIndices += base; lineIndices += base + 2; lineIndices += base + 1
-      lineIndices += base; lineIndices += base + 3; lineIndices += base + 2
-    }
-
-    fun addHorizontalLine(z: Double, halfSpan: Double) {
-      val base = lineVertices.size / 3
-      lineVertices += (centerX - halfSpan).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (z - lineHalfWidth).toFloat()
-      lineVertices += (centerX + halfSpan).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (z - lineHalfWidth).toFloat()
-      lineVertices += (centerX + halfSpan).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (z + lineHalfWidth).toFloat()
-      lineVertices += (centerX - halfSpan).toFloat(); lineVertices += groundY.toFloat(); lineVertices += (z + lineHalfWidth).toFloat()
-      lineIndices += base; lineIndices += base + 2; lineIndices += base + 1
-      lineIndices += base; lineIndices += base + 3; lineIndices += base + 2
-    }
-
-    // The grid is a navigation aid, not a bounding box. Clip every line to a
-    // circular 50 m working area; a square line extent creates four apparent
-    // walls around the model at fit-to-view scale and looks like wireframe.
-    var offset = -radius + 1.0
-    while (offset <= radius - 1.0 + 0.001) {
-      val halfSpan = kotlin.math.sqrt((radius * radius - offset * offset).coerceAtLeast(0.0))
-      if (halfSpan >= 0.25) {
-        addVerticalLine(centerX + offset, halfSpan)
-        addHorizontalLine(centerZ + offset, halfSpan)
-      }
-      offset += 1.0
-    }
-    val vertexData = ByteBuffer.allocateDirect(lineVertices.size * Float.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).apply {
-        lineVertices.forEach { putFloat(it) }
-        flip()
-      }
-    val indexData = ByteBuffer.allocateDirect(lineIndices.size * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer().apply {
-        lineIndices.forEach { put(it) }
-        flip()
-      }
-    val vertexBuffer = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(lineVertices.size / 3)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
-      .build(engine)
-      .also { it.setBufferAt(engine, 0, vertexData) }
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(lineIndices.size)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine)
-      .also { it.setBuffer(engine, indexData) }
-    val materialInstance = gridMaterial.createInstance().also { instance ->
-      applySectionBoxState(instance)
-      applyDisplayStyle(instance)
-      val gridColor = viewportGridColor()
-      instance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        gridColor[0], gridColor[1], gridColor[2], gridColor[3],
-      )
-      instance.setParameter("gridCenter", centerX.toFloat(), groundY.toFloat(), centerZ.toFloat(), 0.0f)
-      instance.setParameter("gridRadius", radius.toFloat())
-      instance.setParameter("gridFadeStart", 34.0f)
-      instance.setParameter("gridMinorStep", 1.0f)
-      instance.setParameter("gridMajorStep", 5.0f)
-    }
-    val entity = EntityManager.get().create()
-    RenderableManager.Builder(1)
-      .boundingBox(
-        filamentBox(
-          SceneBounds(
-            ScenePoint(minX, groundY, minZ),
-            ScenePoint(maxX, groundY, maxZ),
-          ),
-        ),
-      )
-      .culling(false)
-      .castShadows(false)
-      .receiveShadows(false)
-      .priority(0)
-      .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, lineIndices.size)
-      .material(0, materialInstance)
-      .build(engine, entity)
-    // Solid is the primary coordination view. Keep its background clean so
-    // the model's filled surfaces are never mistaken for a wireframe. The
-    // optional working grid remains available in Shaded, where it reads as a
-    // navigation aid rather than an architectural edge pass.
-    val attached = projectionMode == "isometric" && displayStyle != "solid"
-    if (attached) scene.addEntity(entity)
-    gridBatch = GridBatchEntry(
-      entity = entity,
-      vertexBuffer = vertexBuffer,
-      indexBuffer = indexBuffer,
-      materialInstance = materialInstance,
-      attached = attached,
+    gridBatch = RenderSceneEnvironmentBatches.createGridBatch(
+      engine = engine,
+      scene = scene,
+      sceneState = sceneState,
+      gridMaterial = this.gridMaterial,
+      hasNativeBimCache = nativeBimCache != null,
+      projectionMode = projectionMode,
+      displayStyle = displayStyle,
+      applySectionBoxState = ::applySectionBoxState,
+      applyDisplayStyle = ::applyDisplayStyle,
+      viewportGridColor = ::viewportGridColor,
     )
-    Log.i(TAG, "3D grid enabled: ${radius.format(0)}m radius, fade=${34.0.format(0)}-${radius.format(0)}m")
   }
 
   private fun destroyGridBatch(engine: Engine?, scene: Scene?) {
-    val batch = gridBatch ?: return
-    if (batch.attached) scene?.removeEntity(batch.entity)
-    engine?.destroyEntity(batch.entity)
-    engine?.destroyMaterialInstance(batch.materialInstance)
-    engine?.destroyVertexBuffer(batch.vertexBuffer)
-    engine?.destroyIndexBuffer(batch.indexBuffer)
-    EntityManager.get().destroy(batch.entity)
+    RenderSceneEnvironmentBatches.destroyGridBatch(gridBatch, engine, scene)
     gridBatch = null
   }
 
@@ -5098,141 +4911,14 @@ internal class RenderSceneFilamentHostView(
     sceneState: SceneState,
   ) {
     destroyStaticShadowBatch(engine, scene)
-    val shadowMaterial = shadowMaterial ?: return
-    if (sceneState.objects.isEmpty()) return
-
-    val allBounds = sceneState.objects
-      .map { transformBounds(it.bounds) }
-      .reduce(::unionBounds)
-    val groundY = allBounds.min.y + 0.018
-    val lightX = 0.58
-    val lightY = -1.0
-    val lightZ = 0.36
-
-    data class ShadowPoint(val x: Double, val z: Double)
-    fun cross(origin: ShadowPoint, first: ShadowPoint, second: ShadowPoint): Double =
-      (first.x - origin.x) * (second.z - origin.z) -
-        (first.z - origin.z) * (second.x - origin.x)
-
-    fun convexHull(points: List<ShadowPoint>): List<ShadowPoint> {
-      val sorted = points
-        .distinctBy { "${kotlin.math.round(it.x * 10000.0)}:${kotlin.math.round(it.z * 10000.0)}" }
-        .sortedWith(compareBy<ShadowPoint> { it.x }.thenBy { it.z })
-      if (sorted.size <= 2) return sorted
-      val lower = mutableListOf<ShadowPoint>()
-      for (point in sorted) {
-        while (lower.size >= 2 && cross(lower[lower.size - 2], lower.last(), point) <= 0.0) {
-          lower.removeAt(lower.lastIndex)
-        }
-        lower.add(point)
-      }
-      val upper = mutableListOf<ShadowPoint>()
-      for (point in sorted.asReversed()) {
-        while (upper.size >= 2 && cross(upper[upper.size - 2], upper.last(), point) <= 0.0) {
-          upper.removeAt(upper.lastIndex)
-        }
-        upper.add(point)
-      }
-      return (lower.dropLast(1) + upper.dropLast(1))
-    }
-
-    fun projectToGround(point: ScenePoint): ShadowPoint? {
-      val distance = (groundY - point.y) / lightY
-      if (distance < 0.0) return null
-      return ShadowPoint(point.x + lightX * distance, point.z + lightZ * distance)
-    }
-
-    // Prefer roofs as the baked silhouette. If a model has no roof, its
-    // highest walls provide a stable fallback. This keeps campus shadows
-    // separated per building instead of making one huge scene-wide polygon.
-    val roofs = sceneState.objects.filter { normalizeKind(it.kind) == "roof" }
-    val candidates = if (roofs.isNotEmpty()) {
-      roofs
-    } else {
-      val highestY = sceneState.objects.maxOf { transformBounds(it.bounds).max.y }
-      sceneState.objects.filter { objectData ->
-        normalizeKind(objectData.kind) == "wall" &&
-          transformBounds(objectData.bounds).max.y >= highestY - 0.20
-      }
-    }
-    val polygons = candidates.mapNotNull { objectData ->
-      val points = boxCorners(objectData.bounds)
-        .map(::toFilamentPoint)
-        .mapNotNull(::projectToGround)
-      val hull = convexHull(points)
-      hull.takeIf { it.size >= 3 }
-    }
-    if (polygons.isEmpty()) return
-
-    val vertices = mutableListOf<ScenePoint>()
-    val indices = mutableListOf<Int>()
-    for (polygon in polygons) {
-      val base = vertices.size
-      vertices += polygon.map { point -> ScenePoint(point.x, groundY, point.z) }
-      for (index in 1 until polygon.size - 1) {
-        indices += base
-        indices += base + index
-        indices += base + index + 1
-      }
-    }
-    if (vertices.isEmpty() || indices.isEmpty()) return
-
-    val vertexData = ByteBuffer.allocateDirect(vertices.size * 12).order(ByteOrder.nativeOrder())
-    for (point in vertices) {
-      vertexData.putFloat(point.x.toFloat())
-      vertexData.putFloat(point.y.toFloat())
-      vertexData.putFloat(point.z.toFloat())
-    }
-    vertexData.flip()
-    val indexData = ByteBuffer
-      .allocateDirect(indices.size * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder())
-      .asIntBuffer()
-    indices.forEach(indexData::put)
-    indexData.flip()
-    val entity = EntityManager.get().create()
-    val materialInstance = shadowMaterial.createInstance().also { instance ->
-      applySectionBoxState(instance)
-      instance.setParameter("displayShade", 0.0f)
-      instance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        0.08f,
-        0.10f,
-        0.12f,
-        0.20f,
-      )
-    }
-    val vertexBuffer = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(vertices.size)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
-      .build(engine)
-      .also { it.setBufferAt(engine, 0, vertexData) }
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(indices.size)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine)
-      .also { it.setBuffer(engine, indexData) }
-    RenderableManager.Builder(1)
-      .boundingBox(filamentBox(boundsForPoints(vertices)))
-      .culling(true)
-      .priority(1)
-      .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indices.size)
-      .material(0, materialInstance)
-      .build(engine, entity)
-    val attached = staticShadowVisible()
-    if (attached) scene.addEntity(entity)
-    staticShadowBatch = StaticShadowBatchEntry(
-      entity = entity,
-      vertexBuffer = vertexBuffer,
-      indexBuffer = indexBuffer,
-      materialInstance = materialInstance,
-      vertexCount = vertices.size,
-      indexCount = indices.size,
-      attached = attached,
+    staticShadowBatch = RenderSceneEnvironmentBatches.createStaticShadowBatch(
+      engine = engine,
+      scene = scene,
+      sceneState = sceneState,
+      shadowMaterial = this.shadowMaterial,
+      staticShadowVisible = staticShadowVisible(),
+      applySectionBoxState = ::applySectionBoxState,
     )
-    Log.i(TAG, "Baked shadow mesh: polygons=${polygons.size}, vertices=${vertices.size}, triangles=${indices.size / 3}")
   }
 
   // Never show the old baked silhouette. It was a visual approximation and
@@ -6052,25 +5738,14 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun destroyStaticShadowBatch(engine: Engine, scene: Scene?) {
-    val batch = staticShadowBatch ?: return
-    scene?.removeEntity(batch.entity)
-    engine.destroyEntity(batch.entity)
-    engine.destroyMaterialInstance(batch.materialInstance)
-    engine.destroyVertexBuffer(batch.vertexBuffer)
-    engine.destroyIndexBuffer(batch.indexBuffer)
-    EntityManager.get().destroy(batch.entity)
+    RenderSceneEnvironmentBatches.destroyStaticShadowBatch(staticShadowBatch, engine, scene)
     staticShadowBatch = null
   }
 
   private fun destroyGroundReceiver(engine: Engine, scene: Scene?) {
     val receiver = groundReceiver ?: return
     Log.i(TAG, "Destroying real shadow receiver entity=${receiver.entity}")
-    scene?.removeEntity(receiver.entity)
-    engine.destroyEntity(receiver.entity)
-    engine.destroyMaterialInstance(receiver.materialInstance)
-    engine.destroyVertexBuffer(receiver.vertexBuffer)
-    engine.destroyIndexBuffer(receiver.indexBuffer)
-    EntityManager.get().destroy(receiver.entity)
+    RenderSceneEnvironmentBatches.destroyGroundReceiver(receiver, engine, scene)
     groundReceiver = null
   }
 
@@ -6297,33 +5972,14 @@ internal class RenderSceneFilamentHostView(
     return super.onTouchEvent(event)
   }
 
-  private fun aspectRatio(): Double {
-    val width = max(renderSurface.width, 1)
-    val height = max(renderSurface.height, 1)
-    return width.toDouble() / height.toDouble()
-  }
+  private fun aspectRatio(): Double =
+    RenderSceneCameraMath.aspectRatio(renderSurface.width, renderSurface.height)
 
-  private fun pointerFocusX(event: MotionEvent, ignoredIndex: Int = -1): Float {
-    var total = 0f
-    var count = 0
-    for (index in 0 until event.pointerCount) {
-      if (index == ignoredIndex) continue
-      total += event.getX(index)
-      count += 1
-    }
-    return if (count == 0) event.x else total / count
-  }
+  private fun pointerFocusX(event: MotionEvent, ignoredIndex: Int = -1): Float =
+    RenderSceneCameraMath.pointerFocusX(event, ignoredIndex)
 
-  private fun pointerFocusY(event: MotionEvent, ignoredIndex: Int = -1): Float {
-    var total = 0f
-    var count = 0
-    for (index in 0 until event.pointerCount) {
-      if (index == ignoredIndex) continue
-      total += event.getY(index)
-      count += 1
-    }
-    return if (count == 0) event.y else total / count
-  }
+  private fun pointerFocusY(event: MotionEvent, ignoredIndex: Int = -1): Float =
+    RenderSceneCameraMath.pointerFocusY(event, ignoredIndex)
 
   private fun Double.format(digits: Int): String = "%.${digits}f".format(this)
 
@@ -6797,102 +6453,44 @@ internal class RenderSceneFilamentHostView(
 
   /// Every non-isometric view is an architectural planar view. A Fit must
   /// preserve that camera direction instead of restoring the 3D default.
-  private fun isPlanarProjection(): Boolean = projectionMode != "isometric"
+  private fun isPlanarProjection(): Boolean =
+    RenderSceneCameraMath.isPlanarProjection(projectionMode)
 
   private fun isElevationProjection(mode: String = projectionMode): Boolean =
-    mode == "northElevation" || mode == "southElevation" ||
-      mode == "eastElevation" || mode == "westElevation"
+    RenderSceneCameraMath.isElevationProjection(mode)
 
   private fun resetCameraOrientationForProjection() {
-    when (projectionMode) {
-      "northElevation" -> {
-        orbitYawRadians = Math.PI / 2.0
-        orbitPitchRadians = 0.0
-      }
-      "southElevation" -> {
-        orbitYawRadians = -Math.PI / 2.0
-        orbitPitchRadians = 0.0
-      }
-      "eastElevation" -> {
-        orbitYawRadians = Math.PI
-        orbitPitchRadians = 0.0
-      }
-      "westElevation" -> {
-        orbitYawRadians = 0.0
-        orbitPitchRadians = 0.0
-      }
-      "section" -> {
-        val inward = clipVolume.sectionDirection
-        if (inward != null) {
-          // The camera is on the removed side and looks into the retained
-          // half, matching the planar descriptor selected by Flutter.
-          orbitYawRadians = kotlin.math.atan2(-inward.z, -inward.x)
-          orbitPitchRadians = 0.0
-        }
-      }
-      else -> {
-        orbitYawRadians = Math.toRadians(45.0)
-        orbitPitchRadians = Math.toRadians(24.0)
-      }
-    }
+    val (yaw, pitch) = RenderSceneCameraMath.resetCameraOrientationForProjection(
+      projectionMode,
+      clipVolume.sectionDirection,
+    )
+    orbitYawRadians = yaw
+    orbitPitchRadians = pitch
   }
 
   private fun panPlanarCamera(dx: Float, dy: Float) {
-    val halfHeight = if (projectionMode == "topDown") topDownZoom else max(orbitDistance * 0.6, 2.0)
-    val metersPerPixel = (halfHeight * 2.0) / max(renderSurface.height.toDouble(), 1.0)
-    orbitCenter = when (projectionMode) {
-      "topDown" -> orbitCenter.copy(
-        x = orbitCenter.x - dx * metersPerPixel,
-        z = orbitCenter.z + dy * metersPerPixel,
-      )
-      "northElevation", "southElevation" -> orbitCenter.copy(
-        x = orbitCenter.x - dx * metersPerPixel,
-        y = orbitCenter.y + dy * metersPerPixel,
-      )
-      "section" -> orbitCenter.copy(
-        x = orbitCenter.x - dx * metersPerPixel,
-        y = orbitCenter.y + dy * metersPerPixel,
-      )
-      "eastElevation", "westElevation" -> orbitCenter.copy(
-        z = orbitCenter.z + dx * metersPerPixel,
-        y = orbitCenter.y + dy * metersPerPixel,
-      )
-      else -> orbitCenter
-    }
+    orbitCenter = RenderSceneCameraMath.panPlanarCamera(
+      dx = dx,
+      dy = dy,
+      projectionMode = projectionMode,
+      topDownZoom = topDownZoom,
+      orbitDistance = orbitDistance,
+      surfaceHeight = renderSurface.height,
+      currentCenter = orbitCenter,
+    )
   }
 
   private fun panOrbitCamera(dx: Float, dy: Float) {
-    if (renderSurface.width <= 1 || renderSurface.height <= 1) return
-    fun crossVector(first: ScenePoint, second: ScenePoint) = ScenePoint(
-      first.y * second.z - first.z * second.y,
-      first.z * second.x - first.x * second.z,
-      first.x * second.y - first.y * second.x,
-    )
-    fun normalizeVector(value: ScenePoint): ScenePoint {
-      val length = kotlin.math.sqrt(value.x * value.x + value.y * value.y + value.z * value.z)
-        .coerceAtLeast(1.0e-9)
-      return ScenePoint(value.x / length, value.y / length, value.z / length)
-    }
-    val cosPitch = cos(orbitPitchRadians)
-    val forward = normalizeVector(
-      ScenePoint(
-        -cosPitch * kotlin.math.cos(orbitYawRadians),
-        -sin(orbitPitchRadians),
-        -cosPitch * kotlin.math.sin(orbitYawRadians),
-      ),
-    )
-    val right = normalizeVector(crossVector(forward, ScenePoint(0.0, 1.0, 0.0)))
-    val up = normalizeVector(crossVector(right, forward))
-    val visibleHalfHeight = if (orbitProjectionStyle == "perspective") {
-      orbitDistance * tan(Math.toRadians(45.0) * 0.5)
-    } else {
-      max(orbitDistance * 0.6, 2.0)
-    }
-    val metersPerPixel = (visibleHalfHeight * 2.0) / renderSurface.height.toDouble()
-    orbitCenter = orbitCenter.copy(
-      x = orbitCenter.x - right.x * dx * metersPerPixel + up.x * dy * metersPerPixel,
-      y = orbitCenter.y - right.y * dx * metersPerPixel + up.y * dy * metersPerPixel,
-      z = orbitCenter.z - right.z * dx * metersPerPixel + up.z * dy * metersPerPixel,
+    orbitCenter = RenderSceneCameraMath.panOrbitCamera(
+      dx = dx,
+      dy = dy,
+      surfaceWidth = renderSurface.width,
+      surfaceHeight = renderSurface.height,
+      orbitPitchRadians = orbitPitchRadians,
+      orbitYawRadians = orbitYawRadians,
+      orbitProjectionStyle = orbitProjectionStyle,
+      orbitDistance = orbitDistance,
+      currentCenter = orbitCenter,
     )
   }
 
@@ -6911,19 +6509,12 @@ internal class RenderSceneFilamentHostView(
   }
 
   /** Reads the exact camera state Filament is using for the current frame. */
-  private fun visualViewProjectionMatrix(): FloatArray? {
-    val activeCamera = camera ?: return null
-    if (renderSurface.width <= 1 || renderSurface.height <= 1) return null
-    val projection = activeCamera.getProjectionMatrix(DoubleArray(16))
-      .map { it.toFloat() }
-      .toFloatArray()
-    val view = activeCamera.getViewMatrix(DoubleArray(16))
-      .map { it.toFloat() }
-      .toFloatArray()
-    return FloatArray(16).also { result ->
-      Matrix.multiplyMM(result, 0, projection, 0, view, 0)
-    }
-  }
+  private fun visualViewProjectionMatrix(): FloatArray? =
+    RenderSceneCameraMath.visualViewProjectionMatrix(
+      camera = camera,
+      surfaceWidth = renderSurface.width,
+      surfaceHeight = renderSurface.height,
+    )
 
   private fun configureCameraProjection() {
     val camera = camera ?: return
@@ -6961,62 +6552,17 @@ internal class RenderSceneFilamentHostView(
     camera.setProjection(45.0, aspect, near, far, Camera.Fov.VERTICAL)
   }
 
-  private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> {
-    val center = orbitCenter
-    if (projectionMode == "isometric") {
-      // [FIX: Rotation-Invariant Depth Range for 3D Orbit]
-      // 3D orbit paytida foydalanuvchi burchaklarni (yaw va pitch) o'zgartirganda,
-      // agar AABB qutisi burchaklari orqali hisoblansa, har bir kadrda min/max depth sakrab turadi
-      // va depth buffer notekis qisilib-cho'zilib shovqin ("bijirlash") paydo bo'ladi.
-      // Sferik radius orqali hisoblangan chuqurlik esa burchakka bog'liq bo'lmagan (rotation-invariant)
-      // mutlaq barqaror near va far qiymatlarini beradi:
-      val boundCenterX = (bounds.min.x + bounds.max.x) * 0.5
-      val boundCenterY = (bounds.min.y + bounds.max.y) * 0.5
-      val boundCenterZ = (bounds.min.z + bounds.max.z) * 0.5
-      val hx = (bounds.max.x - bounds.min.x) * 0.5
-      val hy = (bounds.max.y - bounds.min.y) * 0.5
-      val hz = (bounds.max.z - bounds.min.z) * 0.5
-      val sphereRadius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz)
-      val centerOffset = kotlin.math.sqrt(
-        (center.x - boundCenterX) * (center.x - boundCenterX) +
-        (center.y - boundCenterY) * (center.y - boundCenterY) +
-        (center.z - boundCenterZ) * (center.z - boundCenterZ)
-      )
-      val maxRadius = sphereRadius + centerOffset
-      val minSceneDist = orbitDistance - maxRadius
-      val maxSceneDist = orbitDistance + maxRadius
-
-      val near = if (minSceneDist > 0.5) {
-        // Model uzoqda: near planeni model oldiga surib maksimal depth precision olamiz
-        max(0.12, minSceneDist * 0.80)
-      } else {
-        // Model ichiga yoki juda yaqiniga kirganda geometriya kesilib ketmasligi uchun adaptiv near
-        max(0.005, min(0.12, orbitDistance * 0.08))
-      }
-      val far = max(near + 4.0, maxSceneDist * 1.15 + 10.0)
-      return near to far
-    }
-
-    val eye = if (projectionMode == "topDown") {
-      val eyeY = center.y + max(orbitDistance, topDownZoom * 2.5)
-      ScenePoint(center.x, eyeY, center.z)
-    } else {
-      val cosPitch = cos(orbitPitchRadians)
-      ScenePoint(
-        center.x + orbitDistance * cosPitch * cos(orbitYawRadians),
-        center.y + orbitDistance * sin(orbitPitchRadians),
-        center.z + orbitDistance * cosPitch * sin(orbitYawRadians),
-      )
-    }
-    val forward = normalizeScenePoint(ScenePoint(center.x - eye.x, center.y - eye.y, center.z - eye.z))
-    val depths = boxCorners(bounds).map { point ->
-      dotScenePoints(ScenePoint(point.x - eye.x, point.y - eye.y, point.z - eye.z), forward)
-    }
-    val safetyMargin = max(sceneSpan * 0.04, 0.10)
-    val near = max(0.12, (depths.minOrNull() ?: 0.0) - safetyMargin)
-    val far = max(near + max(sceneSpan * 1.25, 4.0), (depths.maxOrNull() ?: 1.0) + safetyMargin)
-    return near to far
-  }
+  private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> =
+    RenderSceneCameraMath.cameraDepthRange(
+      projectionMode = projectionMode,
+      bounds = bounds,
+      sceneSpan = sceneSpan,
+      orbitCenter = orbitCenter,
+      orbitDistance = orbitDistance,
+      orbitPitchRadians = orbitPitchRadians,
+      orbitYawRadians = orbitYawRadians,
+      topDownZoom = topDownZoom,
+    )
 
   private fun dotScenePoints(first: ScenePoint, second: ScenePoint): Double =
     RenderSceneGeometryUtils.dotScenePoints(first, second)
