@@ -5,6 +5,17 @@ import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.VertexBuffer
 
+internal data class CachedVisualObject(
+  val revision: Int,
+  val isSection: Boolean,
+  val isFamilyPlanSymbol: Boolean,
+  val largeIfcProxy: Boolean,
+  val positionCount: Int,
+  val indexCount: Int,
+  val featureEdgeCount: Int,
+  val visualObject: NativeVisualObject,
+)
+
 // Native face batches keep their material instances separate from edge and
 // selection geometry, so display-style changes cannot turn faces into lines.
 internal data class FilamentRenderableEntry(
