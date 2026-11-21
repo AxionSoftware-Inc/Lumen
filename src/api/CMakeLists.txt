@@ -3,6 +3,8 @@ add_library(tbe_api
     src/EngineApiMutations.cpp
     src/EngineApiQueries.cpp
     src/EngineApiRenderScene.cpp
+    src/EngineApiRenderSceneJson.cpp
+    src/EngineApiRenderSceneSection.cpp
     src/EngineApiRenderSceneViews.cpp
     src/EngineApiSchedules.cpp
     src/EngineApiTemplates.cpp
