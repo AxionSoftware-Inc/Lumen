@@ -1,5 +1,7 @@
 package com.example.viewer_flutter
 
+import com.google.android.filament.MaterialInstance
+
 /**
  * Architectural styling, material mapping, and color derivation for the native viewport.
  */
@@ -316,5 +318,19 @@ internal object RenderSceneStyle {
         viewportTheme = viewportTheme,
       )
     }
+  }
+
+  fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
+    instance.setParameter("surfaceKind", wallSurfaceKind(objectData))
+  }
+
+  fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
+    if (normalizeKind(objectData.kind) == "floor" || normalizeKind(objectData.kind) == "slab") {
+      instance.setParameter("floorKind", floorSurfaceKind(objectData))
+    }
+  }
+
+  fun applyDisplayStyle(instance: MaterialInstance, displayStyle: String) {
+    instance.setParameter("displayShade", if (displayStyle == "shaded") 1.0f else 0.0f)
   }
 }

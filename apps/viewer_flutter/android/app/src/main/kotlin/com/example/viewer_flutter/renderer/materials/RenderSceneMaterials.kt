@@ -530,5 +530,67 @@ internal object RenderSceneMaterialFactory {
       shadowMaterial = shadowMaterial,
     )
   }
+
+  fun materialForObject(
+    materials: RenderSceneMaterialBundle?,
+    objectData: SceneObject,
+    displayStyle: String,
+    fallback: Material,
+  ): Material {
+    if (materials == null) return fallback
+    val kind = normalizeKind(objectData.kind)
+    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
+    if (displayStyle == "solid") {
+      return if (kind == "window") {
+        if (isGlass) {
+          materials.solidWindowGlassMaterial ?: materials.solidWallGlassMaterial ?: fallback
+        } else {
+          materials.solidWindowMaterial ?: fallback
+        }
+      } else if (kind == "floor" || kind == "slab") {
+        materials.solidFloorMaterial ?: materials.floorMaterial ?: materials.solidMaterial ?: fallback
+      } else if (kind == "wall") {
+        val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
+        if (variant == "glass") {
+          materials.solidWindowGlassMaterial ?: materials.solidWallGlassMaterial ?: fallback
+        } else {
+          materials.wallMaterial ?: materials.solidWallMaterial ?: fallback
+        }
+      } else {
+        materials.solidMaterial ?: fallback
+      }
+    }
+    if (kind == "window") {
+      return if (isGlass) {
+        materials.windowGlassMaterial ?: materials.wallGlassMaterial ?: fallback
+      } else {
+        materials.windowMaterial ?: fallback
+      }
+    }
+    return when (kind) {
+      "wall" -> if (RenderSceneStyle.wallSurfaceVariant(objectData) == "glass") {
+        materials.windowGlassMaterial ?: materials.wallGlassMaterial ?: fallback
+      } else {
+        materials.wallMaterial ?: fallback
+      }
+      "door" -> materials.woodMaterial ?: fallback
+      "floor", "slab" -> materials.floorMaterial ?: materials.solidFloorMaterial ?: fallback
+      "roof" -> materials.roofMaterial ?: fallback
+      "column", "beam", "stair", "proxy" -> {
+        val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
+          objectData.metadata["material_name"]?.isNotBlank() == true
+        if (hasPattern) {
+          val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
+          if (variant == "brick" || variant == "tile") materials.wallMaterial ?: materials.concreteMaterial ?: fallback
+          else if (variant == "wood") materials.woodMaterial ?: materials.concreteMaterial ?: fallback
+          else materials.concreteMaterial ?: fallback
+        } else {
+          materials.concreteMaterial ?: fallback
+        }
+      }
+      "ceiling" -> materials.plasterMaterial ?: fallback
+      else -> fallback
+    }
+  }
 }
 

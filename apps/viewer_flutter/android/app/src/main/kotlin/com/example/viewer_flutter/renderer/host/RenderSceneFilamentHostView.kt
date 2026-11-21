@@ -1202,26 +1202,13 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun markBenchmarkFullSceneReady(benchmark: RendererBenchmarkRun) {
-    if (rendererBenchmark !== benchmark || benchmark.fullReadyNanos != 0L) return
-    benchmark.fullReadyNanos = SystemClock.elapsedRealtimeNanos()
-    // Start standardized idle/orbit/zoom-pan sampling only after the complete
-    // representation is ready. Native streaming can still record first visible
-    // time earlier, but does not pollute steady-state measurements.
-    benchmark.phase = "idle"
-    benchmark.phaseStartedNanos = benchmark.fullReadyNanos
-    // Streaming may have submitted its final dirty frame before the last
-    // chunk marks the scene complete. Keep the Choreographer alive for the
-    // standardized idle/orbit/zoom-pan samples instead of leaving the
-    // benchmark stranded in an otherwise intentionally idle viewport.
-    requestRender()
+    if (rendererBenchmark !== benchmark) return
+    RenderSceneBenchmarkRunner.markBenchmarkFullSceneReady(benchmark, ::requestRender)
   }
 
   private fun markBenchmarkFirstSceneVisible(benchmark: RendererBenchmarkRun) {
-    if (rendererBenchmark !== benchmark || benchmark.firstVisibleNanos != 0L) return
-    // GPU buffers for at least one cache chunk now exist. A render is queued
-    // immediately afterwards, so this is the native-path equivalent of the
-    // first scene that can become visible without waiting for far chunks.
-    benchmark.firstVisibleNanos = SystemClock.elapsedRealtimeNanos()
+    if (rendererBenchmark !== benchmark) return
+    RenderSceneBenchmarkRunner.markBenchmarkFirstSceneVisible(benchmark)
   }
 
   private fun nativeCacheBounds(cache: NativeBimCacheBridge.NativeBimCache): SceneBounds {
@@ -2413,29 +2400,12 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) {
-    val benchmark = rendererBenchmark ?: return
-    if (benchmark.mode == "NEW_BIMCACHE" && benchmark.cacheAppliedNanos == 0L) return
-    if (benchmark.firstVisibleNanos == 0L) {
-      benchmark.firstVisibleNanos = SystemClock.elapsedRealtimeNanos()
-      if (benchmark.fullReadyNanos != 0L) {
-        benchmark.phase = "idle"
-        benchmark.phaseStartedNanos = frameTimeNanos
-      }
-    }
-    val phase = benchmark.phase
-    if (phase == "waiting" || phase == "complete") return
-    if (benchmark.previousFrameNanos != 0L) {
-      val intervalMs = (frameTimeNanos - benchmark.previousFrameNanos).toDouble() / 1_000_000.0
-      if (intervalMs in 0.1..1000.0) benchmark.samples(benchmark.frameIntervalsMs, phase).add(intervalMs)
-    }
-    benchmark.samples(benchmark.cpuSubmitMs, phase).add(submitMs)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      benchmark.maxThermalStatus = max(
-        benchmark.maxThermalStatus,
-        powerManager?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE,
-      )
-    }
-    benchmark.previousFrameNanos = frameTimeNanos
+    RenderSceneBenchmarkRunner.recordAutomatedBenchmarkFrame(
+      rendererBenchmark,
+      frameTimeNanos,
+      submitMs,
+      powerManager,
+    )
   }
 
   private fun benchmarkAverage(values: List<Double>): Double =
@@ -2450,12 +2420,6 @@ internal class RenderSceneFilamentHostView(
   private fun finishAutomatedBenchmark(benchmark: RendererBenchmarkRun) {
     if (rendererBenchmark !== benchmark) return
     removeCallbacks(benchmarkTick)
-    val allFrameIntervals = benchmark.frameIntervalsMs.values.flatten()
-    val allCpuSubmit = benchmark.cpuSubmitMs.values.flatten()
-    val processMemory = (NativeProcessMemoryTelemetry.snapshot()["totalPssMb"] as? Double) ?: 0.0
-    val nativeHeapMb = android.os.Debug.getNativeHeapAllocatedSize().toDouble() / (1024.0 * 1024.0)
-    val gcNow = android.os.Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull()
-    val gcDelta = if (benchmark.gcCountAtStart != null && gcNow != null) gcNow - benchmark.gcCountAtStart!! else -1L
     val materialCount = (
       renderables.values.map { System.identityHashCode(it.material) } +
         faceBatches.map { System.identityHashCode(it.material) } +
@@ -2467,25 +2431,18 @@ internal class RenderSceneFilamentHostView(
         instanceFaceGroups.sumOf { it.vertexCount.toLong() * 28L + it.indexCount.toLong() * 4L }
     val sourceCacheBytes = benchmark.cachePath?.let { path -> java.io.File(path).takeIf { it.isFile }?.length() } ?: 0L
     val sourceObjectCount = nativeBimCache?.primitives?.size ?: sceneMetrics.objectCount
-    fun phaseFps(name: String) = benchmarkFps(benchmark.frameIntervalsMs[name] ?: emptyList())
-    val readyMs = if (benchmark.fullReadyNanos == 0L) -1L else (benchmark.fullReadyNanos - benchmark.startedNanos) / 1_000_000L
-    val visibleMs = if (benchmark.firstVisibleNanos == 0L) -1L else (benchmark.firstVisibleNanos - benchmark.startedNanos) / 1_000_000L
-    val applyMs = if (benchmark.cacheAppliedNanos == 0L) -1L else (benchmark.cacheAppliedNanos - benchmark.startedNanos) / 1_000_000L
-    val compileMs = benchmark.cacheCompileStats?.elapsedMs ?: -1L
-    Log.i(
-      "TbeBenchmark",
-      "RESULT mode=${benchmark.mode} firstVisibleMs=$visibleMs fullReadyMs=$readyMs cacheAppliedMs=$applyMs " +
-        "cacheCompileMs=$compileMs cacheBytes=$sourceCacheBytes fpsIdle=${benchmarkFps(benchmark.frameIntervalsMs["idle"] ?: emptyList()).format(2)} " +
-        "fpsOrbit=${phaseFps("orbit").format(2)} fpsZoomPan=${phaseFps("zoomPan").format(2)} " +
-        "frameAvgMs=${benchmarkAverage(allFrameIntervals).format(2)} frameP95Ms=${benchmarkPercentile(allFrameIntervals, 0.95).format(2)} " +
-        "frameP99Ms=${benchmarkPercentile(allFrameIntervals, 0.99).format(2)} cpuSubmitAvgMs=${benchmarkAverage(allCpuSubmit).format(2)} " +
-        "cpuSubmitP95Ms=${benchmarkPercentile(allCpuSubmit, 0.95).format(2)} objects=$sourceObjectCount triangles=${sceneMetrics.indexCount / 3} " +
-        "vertices=${sceneMetrics.vertexCount} renderables=${renderables.size + faceBatches.size + instanceFaceGroups.size} " +
-        "drawCalls=${renderables.size + faceBatches.size + instanceFaceGroups.size + edgeBatches.size} materials=$materialCount " +
-        "loadedChunks=${if (nativeBimCache != null) nativeCacheResidentChunks.size else faceBatches.size} " +
-        "visibleChunks=${faceBatches.count { it.attached }} estimatedGpuBufferBytes=$estimatedGpuBufferBytes " +
-        "javaHeapMb=${processMemory.format(1)} nativeHeapMb=${nativeHeapMb.format(1)} gcDelta=$gcDelta " +
-        "thermalMaxStatus=${benchmark.maxThermalStatus}",
+    RenderSceneBenchmarkRunner.logBenchmarkResults(
+      benchmark = benchmark,
+      materialCount = materialCount,
+      estimatedGpuBufferBytes = estimatedGpuBufferBytes,
+      sourceCacheBytes = sourceCacheBytes,
+      sourceObjectCount = sourceObjectCount,
+      trianglesCount = sceneMetrics.indexCount / 3,
+      vertexCount = sceneMetrics.vertexCount,
+      renderablesCount = renderables.size + faceBatches.size + instanceFaceGroups.size,
+      drawCallsCount = renderables.size + faceBatches.size + instanceFaceGroups.size + edgeBatches.size,
+      loadedChunksCount = if (nativeBimCache != null) nativeCacheResidentChunks.size else faceBatches.size,
+      visibleChunksCount = faceBatches.count { it.attached },
     )
     rendererBenchmark = null
   }
@@ -3523,75 +3480,8 @@ internal class RenderSceneFilamentHostView(
     renderDirty = true
   }
 
-  private fun materialForObject(objectData: SceneObject, fallback: Material): Material {
-    val kind = normalizeKind(objectData.kind)
-    // DISPLAY-STYLE CONTRACT: Solid/Shaded changes the material family and
-    // displayBaseColor() together. Keep semantic colors in Shaded only;
-    // Solid relies on achromatic faces plus native edge passes; brick walls
-    // also keep their procedural cue on the actual wall mesh.
-    // A material swap here without the corresponding alpha/parameter update
-    // below is a common way to regress glass transparency or make Solid look
-    // like Wireframe on tablet GPUs.
-    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
-    if (displayStyle == "solid") {
-      return if (kind == "window") {
-        if (isGlass) {
-          solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallback
-        } else {
-          solidWindowMaterial ?: fallback
-        }
-      } else if (kind == "floor" || kind == "slab") {
-        if (displayStyle == "solid") {
-          solidFloorMaterial ?: floorMaterial ?: solidMaterial ?: fallback
-        } else {
-          floorMaterial ?: solidFloorMaterial ?: fallback
-        }
-      } else if (kind == "wall") {
-        val variant = wallSurfaceVariant(objectData)
-        if (variant == "glass") {
-          // Solid glass uses the dedicated translucent flat material.
-          solidWindowGlassMaterial ?: solidWallGlassMaterial ?: fallback
-        } else {
-          wallMaterial ?: solidWallMaterial ?: fallback
-        }
-      } else {
-        solidMaterial ?: fallback
-      }
-    }
-    if (kind == "window") {
-      return if (isGlass) {
-        windowGlassMaterial ?: wallGlassMaterial ?: fallback
-      } else {
-        windowMaterial ?: fallback
-      }
-    }
-    return when (kind) {
-      "wall" -> if (wallSurfaceVariant(objectData) == "glass") {
-        windowGlassMaterial ?: wallGlassMaterial ?: fallback
-      } else {
-        wallMaterial ?: fallback
-      }
-      "door" -> woodMaterial ?: fallback
-      // IFC categories use the same small set of real Filament materials so
-      // the view stays consistent across imported and native scene objects.
-      "floor", "slab" -> floorMaterial ?: solidFloorMaterial ?: fallback
-      "roof" -> roofMaterial ?: fallback
-      "column", "beam", "stair", "proxy" -> {
-        val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
-          objectData.metadata["material_name"]?.isNotBlank() == true
-        if (hasPattern) {
-          val variant = wallSurfaceVariant(objectData)
-          if (variant == "brick" || variant == "tile") wallMaterial ?: concreteMaterial ?: fallback
-          else if (variant == "wood") woodMaterial ?: concreteMaterial ?: fallback
-          else concreteMaterial ?: fallback
-        } else {
-          concreteMaterial ?: fallback
-        }
-      }
-      "ceiling" -> plasterMaterial ?: fallback
-      else -> if (displayStyle == "solid") fallback else fallback
-    }
-  }
+  private fun materialForObject(objectData: SceneObject, fallback: Material): Material =
+    RenderSceneMaterialFactory.materialForObject(materials, objectData, displayStyle, fallback)
 
   private fun wallSurfaceVariant(objectData: SceneObject): String =
     RenderSceneStyle.wallSurfaceVariant(objectData)
@@ -3599,21 +3489,19 @@ internal class RenderSceneFilamentHostView(
   private fun wallSurfaceKind(objectData: SceneObject): Float =
     RenderSceneStyle.wallSurfaceKind(objectData)
 
-  private fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
-    instance.setParameter("surfaceKind", wallSurfaceKind(objectData))
-  }
-
   private fun floorSurfaceKind(objectData: SceneObject): Float =
     RenderSceneStyle.floorSurfaceKind(objectData)
 
+  private fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
+    RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
+  }
+
   private fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) {
-    if (normalizeKind(objectData.kind) == "floor" || normalizeKind(objectData.kind) == "slab") {
-      instance.setParameter("floorKind", floorSurfaceKind(objectData))
-    }
+    RenderSceneStyle.applyFloorSurfaceKind(instance, objectData)
   }
 
   private fun applyDisplayStyle(instance: MaterialInstance) {
-    instance.setParameter("displayShade", if (displayStyle == "shaded") 1.0f else 0.0f)
+    RenderSceneStyle.applyDisplayStyle(instance, displayStyle)
   }
 
   private fun parseHexRgba(hex: String?): FloatArray? =
