@@ -13,6 +13,7 @@ add_library(tbe_core_persistence OBJECT
 add_library(tbe_core
     src/Command.cpp
     src/Document.cpp
+    src/DocumentCatalog.cpp
     src/DocumentExport.cpp
     src/DocumentOpenings.cpp
     src/DocumentRegen.cpp
