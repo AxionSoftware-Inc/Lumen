@@ -621,4 +621,355 @@ ElementId Document::split_wall(ElementId wall_id, double offset_meters) {
 }
 
 
+ElementId Document::create_wall(
+    std::string name,
+    Line2 axis,
+    double thickness_meters,
+    double height_meters,
+    ElementId level_id,
+    ElementId assembly_id,
+    ElementId wall_type_id
+) {
+    if (name.empty()) {
+        throw std::invalid_argument("wall name must not be empty");
+    }
+    validate_wall_axis(axis, thickness_meters, height_meters);
+    if (level_id != 0) {
+        (void)require_level(level_id);
+    }
+    if (assembly_id != 0) {
+        const auto* assembly = get_layered_assembly(assembly_id);
+        if (assembly == nullptr || assembly->kind != LayeredAssemblyKind::Wall) {
+            throw std::invalid_argument("wall assembly must exist and have Wall kind");
+        }
+        if (wall_type_id != 0) {
+            throw std::invalid_argument("wall cannot use both a wall type and an assembly");
+        }
+        // Wall-kind assemblies are a load-time compatibility format. Convert
+        // them immediately so a newly authored wall never carries a second
+        // composition source beside WallTypeData.
+        wall_type_id = wall_type_for_assembly(*assembly);
+        assembly_id = 0;
+        thickness_meters = total_wall_type_thickness(*get_wall_type(wall_type_id));
+        validate_wall_axis(axis, thickness_meters, height_meters);
+    }
+    if (wall_type_id != 0) {
+        const auto* wall_type = get_wall_type(wall_type_id);
+        if (wall_type == nullptr) {
+            throw std::invalid_argument("wall type does not exist");
+        }
+        thickness_meters = total_wall_type_thickness(*wall_type);
+        validate_wall_axis(axis, thickness_meters, height_meters);
+    }
+
+    const auto id = allocate_id();
+    elements_.emplace_back(id, ElementKind::Wall, std::move(name), WallData{
+        .level_id = level_id,
+        .base_level_id = level_id,
+        .wall_type_id = wall_type_id,
+        .assembly_id = assembly_id,
+        .axis = axis,
+        .thickness_meters = thickness_meters,
+        .height_meters = height_meters,
+    });
+    index_element(id);
+    if (level_id != 0) {
+        dirty_room_level_ids_.push_back(level_id);
+    }
+    if (automatic_wall_join_enabled_) {
+        auto_join_walls();
+    }
+    invalidate_dependency_graph_cache();
+    return id;
+}
+
+ElementId Document::create_curved_wall(
+    std::string name,
+    Line2 chord,
+    WallArcData arc,
+    double thickness_meters,
+    double height_meters,
+    ElementId level_id,
+    ElementId assembly_id,
+    ElementId wall_type_id
+) {
+    if (name.empty()) {
+        throw std::invalid_argument("wall name must not be empty");
+    }
+    validate_wall_axis(chord, thickness_meters, height_meters);
+    const auto distance_to_center = [&](Point2 point) {
+        return std::hypot(point.x - arc.center.x, point.y - arc.center.y);
+    };
+    if (!std::isfinite(arc.center.x) || !std::isfinite(arc.center.y) ||
+        !std::isfinite(arc.radius_meters) || !std::isfinite(arc.start_angle_radians) ||
+        !std::isfinite(arc.sweep_radians) || arc.radius_meters <= epsilon ||
+        std::abs(arc.sweep_radians) <= epsilon ||
+        std::abs(arc.sweep_radians) > (2.0 * std::numbers::pi) + 1.0e-6) {
+        throw std::invalid_argument("curved wall arc geometry is invalid");
+    }
+    const auto endpoint_tolerance = std::max(1.0e-5, arc.radius_meters * 1.0e-4);
+    if (std::abs(distance_to_center(chord.start) - arc.radius_meters) > endpoint_tolerance ||
+        std::abs(distance_to_center(chord.end) - arc.radius_meters) > endpoint_tolerance) {
+        throw std::invalid_argument("curved wall endpoints must lie on the arc");
+    }
+    if (level_id != 0) {
+        (void)require_level(level_id);
+    }
+    if (assembly_id != 0) {
+        const auto* assembly = get_layered_assembly(assembly_id);
+        if (assembly == nullptr || assembly->kind != LayeredAssemblyKind::Wall) {
+            throw std::invalid_argument("wall assembly must exist and have Wall kind");
+        }
+        if (wall_type_id != 0) {
+            throw std::invalid_argument("wall cannot use both a wall type and an assembly");
+        }
+        wall_type_id = wall_type_for_assembly(*assembly);
+        assembly_id = 0;
+        thickness_meters = total_wall_type_thickness(*get_wall_type(wall_type_id));
+        validate_wall_axis(chord, thickness_meters, height_meters);
+    }
+    if (wall_type_id != 0) {
+        const auto* wall_type = get_wall_type(wall_type_id);
+        if (wall_type == nullptr) {
+            throw std::invalid_argument("wall type does not exist");
+        }
+        thickness_meters = total_wall_type_thickness(*wall_type);
+        validate_wall_axis(chord, thickness_meters, height_meters);
+    }
+
+    const auto id = allocate_id();
+    elements_.emplace_back(id, ElementKind::Wall, std::move(name), WallData{
+        .level_id = level_id,
+        .base_level_id = level_id,
+        .wall_type_id = wall_type_id,
+        .assembly_id = assembly_id,
+        .axis = chord,
+        .thickness_meters = thickness_meters,
+        .height_meters = height_meters,
+        .arc = std::move(arc),
+    });
+    index_element(id);
+    if (level_id != 0) {
+        dirty_room_level_ids_.push_back(level_id);
+    }
+    if (automatic_wall_join_enabled_) {
+        auto_join_walls();
+    }
+    invalidate_dependency_graph_cache();
+    return id;
+}
+
+void Document::set_wall_type(ElementId wall_id, ElementId wall_type_id) {
+    auto& wall_element = require_wall(wall_id);
+    auto* wall = wall_element.wall();
+    if (wall_type_id != 0 && get_wall_type(wall_type_id) == nullptr) {
+        throw std::invalid_argument("wall type does not exist");
+    }
+    if (wall != nullptr && !wall->openings.empty() && wall_type_id != 0) {
+        const auto* wall_type = get_wall_type(wall_type_id);
+        if (wall_type != nullptr && wall_type_uses_glass(*wall_type)) {
+            throw std::invalid_argument("doors and windows cannot be hosted by glass walls");
+        }
+    }
+    // A wall uses exactly one layered source at a time. This also clears a
+    // legacy assembly when the user explicitly chooses Unassigned.
+    wall->assembly_id = 0;
+    wall->wall_type_id = wall_type_id;
+    if (const auto* wall_type = get_wall_type(wall_type_id)) {
+        wall->thickness_meters = total_wall_type_thickness(*wall_type);
+    }
+    mark_wall_dirty(wall_element);
+    refresh_dependencies_for_wall(wall_id);
+}
+
+ElementId Document::wall_type_for_assembly(const LayeredAssemblyData& assembly) {
+    const auto layers_equal = [](const auto& left, const auto& right) {
+        if (left.size() != right.size()) return false;
+        return std::equal(left.begin(), left.end(), right.begin(), [](const auto& first, const auto& second) {
+            return first.material_id == second.material_id &&
+                std::abs(first.thickness_meters - second.thickness_meters) <= epsilon &&
+                first.function == second.function &&
+                first.priority == second.priority &&
+                first.structural == second.structural &&
+                first.side == second.side &&
+                first.wraps_openings == second.wraps_openings &&
+                first.wraps_ends == second.wraps_ends;
+        });
+    };
+    for (const auto& [wall_type_id, wall_type] : wall_types_) {
+        if (wall_type.name == assembly.name && layers_equal(wall_type.layers, assembly.layers)) {
+            return wall_type_id;
+        }
+    }
+    return create_wall_type(assembly.name, assembly.layers, WallTypeCategory::Generic);
+}
+
+void Document::normalize_wall_type_sources() {
+    const auto requires_normalization = std::any_of(elements_.begin(), elements_.end(), [&](const auto& element) {
+        const auto* wall = element.wall();
+        return wall != nullptr && (
+            wall->assembly_id != 0 ||
+            (wall->wall_type_id != 0 && get_wall_type(wall->wall_type_id) == nullptr) ||
+            (wall->wall_type_id != 0 &&
+             get_wall_type(wall->wall_type_id) != nullptr &&
+             !wall->openings.empty() &&
+             wall_type_uses_glass(*get_wall_type(wall->wall_type_id))));
+    });
+    if (!requires_normalization) return;
+
+    std::set<ElementId> affected_levels;
+    for (auto& element : elements_) {
+        auto* wall = element.wall();
+        if (wall == nullptr) continue;
+
+        const auto* existing_type = wall->wall_type_id == 0
+            ? nullptr
+            : get_wall_type(wall->wall_type_id);
+        const auto* assembly = wall->assembly_id == 0
+            ? nullptr
+            : get_layered_assembly(wall->assembly_id);
+        const auto previous_wall_type_id = wall->wall_type_id;
+        const auto previous_assembly_id = wall->assembly_id;
+        const auto previous_thickness = wall->thickness_meters;
+
+        if (existing_type != nullptr &&
+            (!wall->openings.empty() && wall_type_uses_glass(*existing_type))) {
+            // A corrupted/legacy file may have assigned a glass type before
+            // opening validation existed. Keep the hosted openings usable and
+            // drop only the invalid type reference; the wall envelope stays
+            // intact until the user selects a solid type.
+            wall->wall_type_id = 0;
+            wall->assembly_id = 0;
+        } else if (existing_type != nullptr) {
+            wall->assembly_id = 0;
+            wall->thickness_meters = total_wall_type_thickness(*existing_type);
+        } else if (assembly != nullptr && assembly->kind == LayeredAssemblyKind::Wall) {
+            if (!wall->openings.empty() && layered_assembly_uses_glass(*assembly)) {
+                // Preserve a valid opening host instead of migrating an
+                // invalid glass-wall assignment into WallTypeData.
+                wall->wall_type_id = 0;
+                wall->assembly_id = 0;
+            } else {
+                const auto wall_type_id = wall_type_for_assembly(*assembly);
+                const auto* wall_type = get_wall_type(wall_type_id);
+                wall->wall_type_id = wall_type_id;
+                wall->assembly_id = 0;
+                if (wall_type != nullptr) {
+                    wall->thickness_meters = total_wall_type_thickness(*wall_type);
+                }
+            }
+        } else {
+            // A missing type/assembly must not remain as a dangling semantic
+            // reference. Keep the authored envelope as an explicit generic
+            // wall until the user assigns a catalog type.
+            wall->wall_type_id = 0;
+            wall->assembly_id = 0;
+        }
+        const auto changed = previous_wall_type_id != wall->wall_type_id ||
+            previous_assembly_id != wall->assembly_id ||
+            std::abs(previous_thickness - wall->thickness_meters) > epsilon;
+        if (!changed) continue;
+        wall->geometry.dirty = true;
+        wall->layered_geometry.dirty = true;
+        if (wall->level_id != 0) affected_levels.insert(wall->level_id);
+    }
+    for (auto& element : elements_) {
+        auto* room = element.room();
+        if (room == nullptr || !affected_levels.contains(room->level_id)) continue;
+        dirty_room_ids_.push_back(element.id());
+        element.touch();
+    }
+    for (auto& [_, system] : floor_systems_) {
+        if (affected_levels.contains(system.level_id)) system.dirty = true;
+    }
+    for (auto& [_, system] : ceiling_systems_) {
+        if (affected_levels.contains(system.level_id)) system.dirty = true;
+    }
+    invalidate_dependency_graph_cache();
+}
+
+ElementId Document::upsert_wall_type_for_wall(
+    ElementId wall_id,
+    std::string name,
+    std::vector<WallAssemblyLayer> layers,
+    WallTypeCategory category,
+    int core_start_layer,
+    int core_end_layer
+) {
+    auto& wall_element = require_wall(wall_id);
+    if (layers.empty()) {
+        throw std::invalid_argument("wall type must contain layers");
+    }
+
+    // Normalize omitted core bounds and layer sides before comparing or
+    // storing the candidate. Otherwise the same layer stack could compare
+    // differently merely because one caller supplied -1 and another supplied
+    // the inferred core range, causing catalog growth over time.
+    auto normalized_layers = layers;
+    auto normalized_core_start = core_start_layer;
+    auto normalized_core_end = core_end_layer;
+    normalize_wall_layer_semantics(normalized_layers, normalized_core_start, normalized_core_end);
+
+    // Reuse an existing semantically identical type before allocating a new
+    // record. This makes repeated Inspector edits idempotent even when the
+    // user changes away and back to a previous layer stack.
+    auto layers_equal = [](const auto& left, const auto& right) {
+        if (left.size() != right.size()) return false;
+        return std::equal(left.begin(), left.end(), right.begin(), [](const auto& first, const auto& second) {
+            return first.material_id == second.material_id &&
+                std::abs(first.thickness_meters - second.thickness_meters) <= epsilon &&
+                first.function == second.function &&
+                first.priority == second.priority &&
+                first.structural == second.structural &&
+                first.side == second.side &&
+                first.wraps_openings == second.wraps_openings &&
+                first.wraps_ends == second.wraps_ends;
+        });
+    };
+
+    const auto* wall = wall_element.wall();
+    const auto current_type_id = wall == nullptr ? 0 : wall->wall_type_id;
+    for (const auto& [candidate_id, candidate] : wall_types_) {
+        if (candidate.category == category &&
+            candidate.name == name &&
+            candidate.core_start_layer == normalized_core_start &&
+            candidate.core_end_layer == normalized_core_end &&
+            layers_equal(candidate.layers, normalized_layers)) {
+            set_wall_type(wall_id, candidate_id);
+            return candidate_id;
+        }
+    }
+
+    auto sole_user = current_type_id != 0 && get_wall_type(current_type_id) != nullptr;
+    if (sole_user) {
+        for (const auto& element : elements_) {
+            const auto* other_wall = element.wall();
+            if (other_wall != nullptr && element.id() != wall_id &&
+                other_wall->wall_type_id == current_type_id) {
+                sole_user = false;
+                break;
+            }
+        }
+    }
+
+    if (sole_user) {
+        auto edited = *get_wall_type(current_type_id);
+        edited.name = std::move(name);
+        edited.category = category;
+        edited.layers = std::move(normalized_layers);
+        edited.core_start_layer = normalized_core_start;
+        edited.core_end_layer = normalized_core_end;
+        update_wall_type(std::move(edited));
+        return current_type_id;
+    }
+
+    auto created = create_wall_type(std::move(name), std::move(normalized_layers), category);
+    auto edited = *get_wall_type(created);
+    edited.core_start_layer = normalized_core_start;
+    edited.core_end_layer = normalized_core_end;
+    update_wall_type(std::move(edited));
+    set_wall_type(wall_id, created);
+    return created;
+}
+
 } // namespace tbe::core

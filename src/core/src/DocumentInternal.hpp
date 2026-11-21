@@ -224,4 +224,50 @@ inline std::string material_category_label(MaterialCategory category) {
     return "generic";
 }
 
+inline void normalize_wall_layer_semantics(
+    std::vector<WallAssemblyLayer>& layers,
+    int& core_start_layer,
+    int& core_end_layer
+) {
+    for (auto& layer : layers) {
+        if (layer.side == WallLayerSide::Unspecified) {
+            if (layer.function == WallLayerFunction::ExteriorFinish) {
+                layer.side = WallLayerSide::Exterior;
+            } else if (layer.function == WallLayerFunction::InteriorFinish) {
+                layer.side = WallLayerSide::Interior;
+            }
+        }
+    }
+
+    if (core_start_layer >= 0 || core_end_layer >= 0) {
+        if (core_start_layer >= 0 && core_end_layer >= core_start_layer &&
+            core_end_layer < static_cast<int>(layers.size())) {
+            for (std::size_t index = 0; index < layers.size(); ++index) {
+                if (static_cast<int>(index) >= core_start_layer &&
+                    static_cast<int>(index) <= core_end_layer) {
+                    layers[index].function = WallLayerFunction::Core;
+                } else if (layers[index].function == WallLayerFunction::Core) {
+                    layers[index].function = WallLayerFunction::Generic;
+                }
+            }
+        }
+        return;
+    }
+
+    int first_core = -1;
+    int last_core = -1;
+    for (std::size_t index = 0; index < layers.size(); ++index) {
+        if (layers[index].function != WallLayerFunction::Core) {
+            continue;
+        }
+        if (first_core < 0) {
+            first_core = static_cast<int>(index);
+        }
+        last_core = static_cast<int>(index);
+    }
+    core_start_layer = first_core;
+    core_end_layer = last_core;
+}
+
 } // namespace tbe::core::detail
+
