@@ -480,6 +480,14 @@ inline bool point_in_polygon(Point2 point, const std::vector<Point2>& polygon) {
     return inside;
 }
 
+inline bool openings_overlap(double first_offset, double first_width, double second_offset, double second_width) {
+    const auto first_start = first_offset - (first_width / 2.0);
+    const auto first_end = first_offset + (first_width / 2.0);
+    const auto second_start = second_offset - (second_width / 2.0);
+    const auto second_end = second_offset + (second_width / 2.0);
+    return std::max(first_start, second_start) < (std::min(first_end, second_end) - epsilon);
+}
+
 // Declarations of structural helpers defined in DocumentStructural.cpp
 std::vector<Point2> rectangle_polygon(Point2 center, double width, double depth);
 MeshBuffer extrude_column_mesh(Point2 center, double width, double depth, double height);
