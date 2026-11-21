@@ -90,11 +90,6 @@ private const val CURVED_WALL_EDGE_MAX_HIDE_DISTANCE = 4.0
 // semantics that can be used to select a small architectural edge subset.
 // Keep a bounded, deterministic edge budget so their linework is visible
 // without turning a large imported scene into a second full mesh upload.
-private const val IMPORTED_MESH_EDGE_SEGMENT_BUDGET = 48_000
-private const val IMPORTED_MESH_EDGE_SEGMENT_LIMIT_SMALL_SCENE = 384
-private const val IMPORTED_MESH_EDGE_SEGMENT_LIMIT_LARGE_SCENE = 128
-
-
 
 internal class RenderSceneFilamentHostView(
   context: Context,
@@ -102,14 +97,6 @@ internal class RenderSceneFilamentHostView(
   private val onObjectTapped: (Long?) -> Unit = {},
   private val onCameraChanged: (Map<String, Any?>) -> Unit = {},
 ) : FrameLayout(context), UiHelper.RendererCallback, Choreographer.FrameCallback {
-
-
-  private data class CachedEdgeGeometry(
-    val revision: Int,
-    val junctionSignature: Int,
-    val geometry: GeometryData,
-  )
-
 
   companion object {
     init {
@@ -391,7 +378,7 @@ internal class RenderSceneFilamentHostView(
   private var groundReceiver: GroundReceiverEntry? = null
   private val edgeGeometryCache = linkedMapOf<Long, CachedEdgeGeometry>()
   private val visualObjectCache = linkedMapOf<Long, CachedVisualObject>()
-  private var importedMeshEdgeBudgetRemaining = IMPORTED_MESH_EDGE_SEGMENT_BUDGET
+  private var importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
   private var nativeCacheEdgeBudgetRemaining = NATIVE_CACHE_EDGE_SEGMENT_BUDGET
   private val attachedEntities = linkedSetOf<Int>()
   private var statusMessage = DEFAULT_RENDERER_STATUS
@@ -3101,7 +3088,7 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun resetImportedMeshEdgeBudget() {
-    importedMeshEdgeBudgetRemaining = IMPORTED_MESH_EDGE_SEGMENT_BUDGET
+    importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
   }
 
   private fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache? = nativeBimCache) {
@@ -3478,419 +3465,60 @@ internal class RenderSceneFilamentHostView(
   private fun capGenericMeshEdges(
     objectData: SceneObject,
     edges: List<NativeVisualEdge>,
-  ): List<NativeVisualEdge> {
-    if (normalizeKind(objectData.kind) != "proxy") return edges
-    val sceneObjectCount = currentScene?.objects?.size ?: 0
-    val perObjectLimit = if (sceneObjectCount > 600) {
-      IMPORTED_MESH_EDGE_SEGMENT_LIMIT_LARGE_SCENE
-    } else {
-      IMPORTED_MESH_EDGE_SEGMENT_LIMIT_SMALL_SCENE
-    }
-    val allowed = min(perObjectLimit, importedMeshEdgeBudgetRemaining)
-    if (allowed <= 0) return emptyList()
-    val capped = RenderSceneEdgeTopology.capEdges(edges, allowed)
-    importedMeshEdgeBudgetRemaining -= capped.size
-    return capped
-  }
+  ): List<NativeVisualEdge> = RenderSceneHostEdgeBuilder.capGenericMeshEdges(
+    objectData = objectData,
+    edges = edges,
+    sceneObjectCount = currentScene?.objects?.size ?: 0,
+    importedMeshEdgeBudgetRemaining = importedMeshEdgeBudgetRemaining,
+    onBudgetConsumed = { importedMeshEdgeBudgetRemaining -= it },
+  )
 
-  private fun capNativeCacheEdges(edges: List<NativeVisualEdge>): List<NativeVisualEdge> {
-    // A cache primitive can contain many imported detail triangles. Keep a
-    // balanced contour subset per semantic object so all objects receive
-    // readable architectural contours without exhausting the global segment budget.
-    val allowed = min(384, nativeCacheEdgeBudgetRemaining)
-    if (allowed <= 0) return emptyList()
-    val capped = RenderSceneEdgeTopology.capEdges(edges, allowed)
-    nativeCacheEdgeBudgetRemaining -= capped.size
-    return capped
-  }
+  private fun capNativeCacheEdges(edges: List<NativeVisualEdge>): List<NativeVisualEdge> =
+    RenderSceneHostEdgeBuilder.capNativeCacheEdges(
+      edges = edges,
+      nativeCacheEdgeBudgetRemaining = nativeCacheEdgeBudgetRemaining,
+      onBudgetConsumed = { nativeCacheEdgeBudgetRemaining -= it },
+    )
 
   private fun keepIsometricColumnEdges(
     points: List<ScenePoint>,
     edges: List<NativeVisualEdge>,
-  ): List<NativeVisualEdge> {
-    if (projectionMode != "isometric") return edges
-    return edges.filter { edge ->
-      val first = points.getOrNull(edge.first) ?: return@filter false
-      val second = points.getOrNull(edge.second) ?: return@filter false
-      val dx = kotlin.math.abs(second.x - first.x)
-      val dy = kotlin.math.abs(second.y - first.y)
-      val dz = kotlin.math.abs(second.z - first.z)
-      // A box column's vertical edges are the useful 3D linework. Horizontal
-      // top/bottom edges overlap slabs and make the column read too heavy.
-      dy > 0.05 && dy > max(dx, dz) * 3.0
-    }
-  }
+  ): List<NativeVisualEdge> =
+    RenderSceneHostEdgeBuilder.keepIsometricColumnEdges(points, edges, projectionMode)
 
   private fun keepIsometricFloorEdges(
     points: List<ScenePoint>,
     edges: List<NativeVisualEdge>,
-  ): List<NativeVisualEdge> {
-    if (projectionMode != "isometric" && projectionMode != "topDown") return edges
-    val bounds = boundsForPoints(points)
-    val maxY = bounds.max.y
-    return edges.filter { edge ->
-      val first = points.getOrNull(edge.first) ?: return@filter false
-      val second = points.getOrNull(edge.second) ?: return@filter false
-      val dy = kotlin.math.abs(second.y - first.y)
-      val dxz = kotlin.math.sqrt(
-        (second.x - first.x) * (second.x - first.x) +
-          (second.z - first.z) * (second.z - first.z),
-      )
-      // A floor's horizontal perimeter is the useful architectural linework.
-      // Vertical thickness edges and duplicate bottom contours overlap adjacent
-      // structures and create heavy distorted corner clusters.
-      if (dy > 0.02 && dy >= dxz * 0.25) return@filter false
-      val avgY = (first.y + second.y) * 0.5
-      val isPerimeter = kotlin.math.abs(avgY - maxY) <= 0.08 ||
-        kotlin.math.abs(avgY - bounds.min.y) <= 0.08 ||
-        (bounds.max.y - bounds.min.y) <= 0.25
-      isPerimeter
-    }
-  }
+  ): List<NativeVisualEdge> =
+    RenderSceneHostEdgeBuilder.keepIsometricFloorEdges(points, edges, projectionMode)
 
-  /**
-   * Builds a small edge-only view of a streamed cache chunk. The face chunk
-   * keeps its direct native buffers and its cache transform; this temporary
-   * CPU view only decodes the triangles needed for linework and uploads a
-   * separate, already-transformed edge mesh.
-   */
-  private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? {
-    val kind = normalizeKind(chunk.kind)
-    if (kind == "ceiling") return null
-    if (nativeCacheEdgeBudgetRemaining <= 0) return null
-    val vertexCount = chunk.positions.capacity() / 12
-    val indexCount = chunk.indices.capacity()
-    if (vertexCount <= 0 || indexCount < 3) return null
-
-    val positionBuffer = chunk.positions.duplicate()
-      .order(ByteOrder.nativeOrder())
-      .apply { rewind() }
-    val indexBuffer = chunk.indices.duplicate().apply { rewind() }
-    fun readPoint(sourceIndex: Int): ScenePoint? {
-      if (sourceIndex !in 0 until vertexCount) return null
-      val byteOffset = sourceIndex * 12
-      val point = ScenePoint(
-        positionBuffer.getFloat(byteOffset).toDouble(),
-        positionBuffer.getFloat(byteOffset + 4).toDouble(),
-        positionBuffer.getFloat(byteOffset + 8).toDouble(),
-      )
-      if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()) return null
-      return toFilamentPoint(point)
-    }
-
-    val edgePoints = mutableListOf<ScenePoint>()
-    val edgeTriangles = mutableListOf<IntArray>()
-    val edges = mutableListOf<NativeVisualEdge>()
-    val ranges = chunk.primitiveRanges.ifEmpty {
-      listOf(NativeBimCachePrimitiveRange(0, indexCount, chunk.kind))
-    }
-
-    fun appendPrimitiveRange(range: NativeBimCachePrimitiveRange) {
-      if (nativeCacheEdgeBudgetRemaining <= 0) return
-      val rangeKind = normalizeKind(range.kind)
-      if ((rangeKind == "wall" || rangeKind == "roof" || rangeKind == "floor" || rangeKind == "slab" || rangeKind == "door" || rangeKind == "window" || rangeKind == "stair") && range.featureEdges.isNotEmpty()) {
-        val points = range.featureEdges.flatMap { edge ->
-          listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
-        }
-        val axis = if (rangeKind == "wall") wallAxisEndpoints(range.metadata) else null
-        val directEdges = range.featureEdges.indices.map { edgeIndex ->
-          NativeVisualEdge(
-            first = edgeIndex * 2,
-            second = edgeIndex * 2 + 1,
-            triangleIndices = intArrayOf(),
-            sharp = true,
-            wallAxis = axis,
-          )
-        }
-        val boundedEdges = capNativeCacheEdges(directEdges)
-        if (boundedEdges.isEmpty()) return
-        val pointBase = edgePoints.size
-        edgePoints.addAll(points)
-        boundedEdges.forEach { edge ->
-          edges.add(edge.copy(first = edge.first + pointBase, second = edge.second + pointBase))
-        }
-        return
-      }
-      val firstIndex = range.firstIndex.coerceAtLeast(0)
-      if (firstIndex >= indexCount) return
-      val requestedEnd = range.firstIndex.toLong() + range.indexCount.toLong()
-      val endIndex = min(indexCount.toLong(), requestedEnd).toInt()
-      val triangleEnd = endIndex - ((endIndex - firstIndex) % 3)
-      if (triangleEnd - firstIndex < 3) return
-
-      // Build a private local topology for this semantic primitive. The cache
-      // intentionally batches many objects into one GPU chunk, but adjacency
-      // must never join the last triangle of one object to the first triangle
-      // of another object. Local points also keep this pass linear instead of
-      // re-welding the entire large chunk once per primitive.
-      val points = mutableListOf<ScenePoint>()
-      val localBySourceIndex = hashMapOf<Int, Int>()
-      fun readLocalPoint(sourceIndex: Int): Int? {
-        if (sourceIndex !in 0 until vertexCount) return null
-        val existing = localBySourceIndex[sourceIndex]
-        if (existing != null) return existing
-        val point = readPoint(sourceIndex) ?: return null
-        val localIndex = points.size
-        points.add(point)
-        localBySourceIndex[sourceIndex] = localIndex
-        return localIndex
-      }
-      val triangles = mutableListOf<IntArray>()
-      var offset = firstIndex
-      while (offset + 2 < triangleEnd) {
-        val first = readLocalPoint(indexBuffer.get(offset))
-        val second = readLocalPoint(indexBuffer.get(offset + 1))
-        val third = readLocalPoint(indexBuffer.get(offset + 2))
-        if (first != null && second != null && third != null) {
-          val a = points[first]
-          val b = points[second]
-          val c = points[third]
-          val normal = triangleNormal(a, b, c)
-          if (normal.any { kotlin.math.abs(it) > 1.0e-9 }) {
-            triangles.add(intArrayOf(first, second, third))
-          }
-        }
-        offset += 3
-      }
-      if (points.isEmpty() || triangles.isEmpty()) return
-
-      val minimumLength = when (normalizeKind(range.kind)) {
-        "wall" -> 0.18
-        "window", "door" -> 0.02
-        "column", "beam" -> 0.10
-        "stair" -> 0.08
-        else -> 0.12
-      }
-      val localEdges = RenderSceneEdgeTopology.featureEdges(
-        points,
-        triangles,
-        creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
-        includeBoundaryEdges = true,
-      ).filter { edge ->
-        val first = points.getOrNull(edge.first) ?: return@filter false
-        val second = points.getOrNull(edge.second) ?: return@filter false
-        val dx = second.x - first.x
-        val dy = second.y - first.y
-        val dz = second.z - first.z
-        val lengthSquared = dx * dx + dy * dy + dz * dz
-        if (lengthSquared < minimumLength * minimumLength) return@filter false
-        val boundary = edge.triangleIndices.size == 1
-        val minBoundary = when (rangeKind) {
-          "window", "door" -> 0.03
-          "wall", "roof" -> 0.08
-          else -> 0.12
-        }
-        val longBoundary = boundary && lengthSquared >= (minBoundary * minBoundary)
-        val isFeature = (!boundary && edge.sharp) || longBoundary
-        isFeature
-      }
-      val rangeWallAxis = if (rangeKind == "wall" && projectionMode != "section") {
-        wallAxisEndpoints(range.metadata)
-      } else {
-        null
-      }
-      val wallFaceEdges = if (rangeKind == "wall" && rangeWallAxis != null) {
-        RenderSceneEdgeTopology.wallFaceEdges(
-          points,
-          localEdges,
-          rangeWallAxis.start,
-          rangeWallAxis.end,
-        ).map { edge -> edge.copy(wallAxis = rangeWallAxis) }
-      } else {
-        localEdges
-      }
-      val localBounds = boundsForPoints(points)
-      val stableEdges = if (rangeKind == "column") {
-        keepIsometricColumnEdges(points, wallFaceEdges)
-      } else if (rangeKind == "floor" || rangeKind == "slab") {
-        keepIsometricFloorEdges(points, wallFaceEdges)
-      } else {
-        wallFaceEdges
-      }
-      val boundedEdges = capNativeCacheEdges(stableEdges)
-      if (boundedEdges.isEmpty()) return
-      val localCenter = ScenePoint(
-        (localBounds.min.x + localBounds.max.x) * 0.5,
-        (localBounds.min.y + localBounds.max.y) * 0.5,
-        (localBounds.min.z + localBounds.max.z) * 0.5,
-      )
-      val pointBase = edgePoints.size
-      val triangleBase = edgeTriangles.size
-      edgePoints.addAll(points)
-      triangles.forEach { triangle ->
-        edgeTriangles.add(intArrayOf(
-          triangle[0] + pointBase,
-          triangle[1] + pointBase,
-          triangle[2] + pointBase,
-        ))
-      }
-      boundedEdges.forEach { edge ->
-        edges.add(
-          NativeVisualEdge(
-            first = edge.first + pointBase,
-            second = edge.second + pointBase,
-            triangleIndices = edge.triangleIndices.map { it + triangleBase }.toIntArray(),
-            sharp = edge.sharp,
-            primitiveCenter = localCenter,
-            wallAxis = edge.wallAxis,
-          ),
-        )
-      }
-    }
-
-    for (range in ranges) {
-      if (nativeCacheEdgeBudgetRemaining <= 0) break
-      appendPrimitiveRange(range)
-    }
-    if (edgePoints.isEmpty() || edges.isEmpty()) return null
-    val edgeKind = normalizeKind(chunk.kind)
-    val baseRadiusScale = 1.0
-    return RenderSceneEdgeGeometry.build(
-      projectionMode,
-      edgePoints,
-      edges,
-      edgeTriangles,
-      wallEdgePass = edgeKind == "wall",
-      // Cache edges used a visibility multiplier for imported geometry. Keep
-      // that behavior for other kinds, but use semantic widths for compact
-      // floor/slab and column contours.
-      radiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
-        edgeKind,
-        baseRadiusScale,
-        edgeGeometryPixelsPerMeter,
-      ),
-      edgeKind = edgeKind,
+  private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
+    RenderSceneHostEdgeBuilder.nativeCacheEdgeGeometry(
+      chunk = chunk,
+      projectionMode = projectionMode,
+      edgeGeometryPixelsPerMeter = edgeGeometryPixelsPerMeter,
+      nativeCacheEdgeBudgetRemaining = nativeCacheEdgeBudgetRemaining,
+      onBudgetConsumed = { nativeCacheEdgeBudgetRemaining -= it },
     )
-  }
 
   private fun edgeGeometryFor(
     objectData: SceneObject,
     geometry: GeometryData?,
     wallJunctionElevations: List<Double>,
-  ): GeometryData? {
-    val kind = normalizeKind(objectData.kind)
-    // In orbit view ceilings remain surfaces rather than architectural
-    // linework, because their borders become repeated heavy storey bands.
-    // Floors/slabs are different: their perimeter is the useful level
-    // boundary, so keep it with a thin, lifted semantic edge pass.
-    if ((projectionMode == "isometric" || projectionMode == "section") &&
-      kind == "ceiling"
-    ) {
-      return null
-    }
-    val wallEdges = kind == "wall"
-    val isSectionLike = projectionMode != "topDown" && projectionMode != "isometric"
-    val relevantJunctions = if (wallEdges && isSectionLike && wallJunctionElevations.isNotEmpty()) {
-      val bounds = geometry?.bounds ?: toVisualObject(objectData).bounds
-      wallJunctionElevations.filter { elevation ->
-        elevation >= bounds.min.y - 1.0e-5 &&
-          elevation <= bounds.max.y + 1.0e-5
-      }
-    } else {
-      emptyList()
-    }
-    val junctionSignature = (relevantJunctions.hashCode() * 31) + if (isSectionLike) 1 else 0
-    val elementId = objectData.elementId
-    if (!clipVolume.active && elementId != null) {
-      val cached = edgeGeometryCache[elementId]
-      if (cached != null && cached.revision == objectData.revision &&
-        cached.junctionSignature == junctionSignature) {
-        return cached.geometry
-      }
-    }
-    val visual = toVisualObject(objectData)
-    val hasAuthoritativeFeatureEdges =
-      !clipVolume.active && objectData.featureEdges.isNotEmpty()
-    val points = if (clipVolume.active) (geometry?.points ?: visual.points) else visual.points
-    val triangles = if (clipVolume.active) (geometry?.triangles ?: visual.triangles) else visual.triangles
-    val edges = if (clipVolume.active) clippedFeatureEdges(points, triangles) else visual.featureEdges
-    // A clipped triangle soup contains many one-triangle seams. They are
-    // valid topology boundaries, but not architectural linework; at section
-    // zoom they sit almost coplanar with the faces and shimmer during motion.
-    val stableSectionEdges = if (projectionMode == "section" && clipVolume.active) {
-      edges.filter { it.sharp }
-    } else {
-      edges
-    }
-    val stableColumnEdges = if (kind == "column") {
-      keepIsometricColumnEdges(points, stableSectionEdges)
-    } else stableSectionEdges
-    val stableFloorEdges = if (kind == "floor" || kind == "slab") {
-      keepIsometricFloorEdges(points, stableColumnEdges)
-    } else stableColumnEdges
-    val architecturalWallEdges = stableFloorEdges
-    val wallAxis = if (wallEdges) wallAxisEndpoints(objectData) else null
-    val isCurvedWall = wallEdges && objectData.metadata["curve_kind"] == "arc"
-    val wallArcCenter = if (isCurvedWall) {
-      val centerX = objectData.metadata["curve_center_x"]?.toDoubleOrNull()
-      val centerY = objectData.metadata["curve_center_y"]?.toDoubleOrNull()
-      if (centerX != null && centerY != null && centerX.isFinite() && centerY.isFinite()) {
-        ScenePoint(centerX, 0.0, -centerY)
-      } else {
-        null
-      }
-    } else {
-      null
-    }
-    val wallArcRadius = if (isCurvedWall) {
-      objectData.metadata["curve_radius_meters"]?.toDoubleOrNull()
-        ?.takeIf { it.isFinite() && it > 1.0e-9 }
-    } else {
-      null
-    }
-    val renderWallAxis = if (isCurvedWall) null else wallAxis
-    val wallFaceEdges = if (wallEdges && projectionMode != "section" && !hasAuthoritativeFeatureEdges) {
-      renderWallAxis?.let { (axisStart, axisEnd) ->
-        RenderSceneEdgeTopology.wallFaceEdges(
-          points,
-          architecturalWallEdges,
-          axisStart,
-          axisEnd,
-        )
-      } ?: architecturalWallEdges
-    } else {
-      architecturalWallEdges
-    }
-    val importedEdges = if (isImportedMeshObject(objectData)) {
-      RenderSceneEdgeTopology.cleanImportedEdges(points, wallFaceEdges)
-    } else {
-      wallFaceEdges
-    }
-    val boundedEdges = capGenericMeshEdges(objectData, importedEdges)
-    // Bounds-only stress scenes are viewed at city/model-fit scale. Their
-    // otherwise-correct 10 mm edge ribbon falls below one reliable tablet
-    // raster sample, so keep the same depth-tested pass but give only this
-    // proxy representation a readable line weight.
-    val edgeRadiusScale = 1.0
-    val adaptiveEdgeRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale(
-      kind,
-      edgeRadiusScale,
-      edgeGeometryPixelsPerMeter,
-    )
-    val generated = RenderSceneEdgeGeometry.build(
-      projectionMode,
-      points,
-      boundedEdges,
-      triangles,
-      wallEdgePass = wallEdges,
-      wallJunctionEdges = wallEdges && isSectionLike,
-      wallJunctionElevations = relevantJunctions,
-      wallAxisStart = renderWallAxis?.start,
-      wallAxisEnd = renderWallAxis?.end,
-      wallArcCenter = wallArcCenter,
-      wallArcRadius = wallArcRadius,
-      radiusScale = adaptiveEdgeRadiusScale,
-      edgeKind = kind,
-    ) ?: return null
-    if (!clipVolume.active && elementId != null) {
-      edgeGeometryCache[elementId] = CachedEdgeGeometry(
-        revision = objectData.revision,
-        junctionSignature = junctionSignature,
-        geometry = generated,
-      )
-    }
-    return generated
-  }
+  ): GeometryData? = RenderSceneHostEdgeBuilder.edgeGeometryFor(
+    objectData = objectData,
+    geometry = geometry,
+    wallJunctionElevations = wallJunctionElevations,
+    projectionMode = projectionMode,
+    clipVolumeActive = clipVolume.active,
+    clipPlanes = clipPlanes,
+    edgeGeometryPixelsPerMeter = edgeGeometryPixelsPerMeter,
+    sceneObjectCount = currentScene?.objects?.size ?: 0,
+    importedMeshEdgeBudgetRemaining = importedMeshEdgeBudgetRemaining,
+    onImportedBudgetConsumed = { importedMeshEdgeBudgetRemaining -= it },
+    edgeGeometryCache = edgeGeometryCache,
+    visualObjectProvider = ::toVisualObject,
+  )
 
   private fun currentTileSizeMeters(): Double {
     val count = currentScene?.objectCount ?: 0
@@ -4353,313 +3981,6 @@ internal class RenderSceneFilamentHostView(
         Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
       },
     )
-
-  private fun clippedFeatureEdges(
-    points: List<ScenePoint>,
-    triangles: List<IntArray>,
-  ): List<NativeVisualEdge> =
-    RenderSceneGeometryUtils.clippedFeatureEdges(points, triangles, clipPlanes)
-
-  // VIEWPORT FREEZE: edgeGeometry is the stable depth-tested triangle-prism
-  // implementation selected for the tablet. Preserve its topology, offset,
-  // culling and batching behavior unless a new tablet fixture proves parity.
-  private fun edgeGeometry(
-    points: List<ScenePoint>,
-    edges: List<NativeVisualEdge>,
-    triangles: List<IntArray>,
-    wallJunctionEdges: Boolean = false,
-    wallJunctionElevations: List<Double> = emptyList(),
-    radiusScale: Double = 1.0,
-  ): GeometryData? {
-    val validEdges = edges.filter { it.first in points.indices && it.second in points.indices }
-    val isFloorPlan = projectionMode == "topDown"
-    // Floor plan uses a lighter line weight. Section/elevation keeps the
-    // existing GPU-safe border sizes; only the noisy top-down presentation is
-    // narrowed here.
-    // 3D borders remain visible, but the previous 28 mm prisms read as
-    // oversized black bars in the orbit view. Keep the lighter plan weight
-    // and use a separate, still-readable 3D weight. At fit-to-model zoom a
-    // 6 mm radius becomes sub-pixel on a tablet, so the edge can alternate
-    // between covered and visible fragments as the camera moves.
-    val normalRadius = when {
-      isFloorPlan -> 0.004
-      projectionMode != "isometric" -> 0.009
-      else -> 0.010
-    } * radiusScale
-    // Junction borders deliberately get a stronger visual treatment than
-    // ordinary silhouette edges. They are the only reliable room boundary
-    // after an exterior wall has been removed and an adjacent floor/ceiling
-    // occupies the same depth range.
-    val junctionRadius = when {
-      isFloorPlan -> 0.008
-      projectionMode == "isometric" -> 0.012
-      else -> 0.006
-    } * radiusScale
-    val sourceBounds = boundsForPoints(points)
-    val sourceCenter = ScenePoint(
-      (sourceBounds.min.x + sourceBounds.max.x) * 0.5,
-      (sourceBounds.min.y + sourceBounds.max.y) * 0.5,
-      (sourceBounds.min.z + sourceBounds.max.z) * 0.5,
-    )
-    data class EdgeKey(val first: Int, val second: Int)
-    fun edgeKey(first: Int, second: Int) = if (first < second) {
-      EdgeKey(first, second)
-    } else {
-      EdgeKey(second, first)
-    }
-    val junctionKeys = linkedSetOf<EdgeKey>()
-    if (wallJunctionEdges) {
-      // Do not depend solely on normal/crease classification here. A ceiling
-      // or floor can make an otherwise valid wall edge look coplanar after
-      // mesh welding. Extract the top/bottom triangle boundary segments
-      // directly, then draw them in the dedicated junction pass below.
-      val minimumY = sourceBounds.min.y
-      val maximumY = sourceBounds.max.y
-      val planEdgeUseCounts = linkedMapOf<String, Int>()
-      val planEdgeCandidates = mutableListOf<Pair<Int, Int>>()
-      fun geometricEdgeKey(first: ScenePoint, second: ScenePoint): String {
-        fun pointKey(point: ScenePoint) =
-          "${kotlin.math.round(point.x * 100000.0)}:${kotlin.math.round(point.y * 100000.0)}:${kotlin.math.round(point.z * 100000.0)}"
-        val firstKey = pointKey(first)
-        val secondKey = pointKey(second)
-        return if (firstKey <= secondKey) "$firstKey|$secondKey" else "$secondKey|$firstKey"
-      }
-      fun isJunctionPoint(point: ScenePoint) =
-        kotlin.math.abs(point.y - minimumY) <= 1e-5 ||
-          kotlin.math.abs(point.y - maximumY) <= 1e-5
-      for (triangle in triangles) {
-        if (triangle.size != 3 || triangle.any { it !in points.indices }) continue
-        for ((firstIndex, secondIndex) in arrayOf(
-          triangle[0] to triangle[1],
-          triangle[1] to triangle[2],
-          triangle[2] to triangle[0],
-        )) {
-          val first = points[firstIndex]
-          val second = points[secondIndex]
-          if (kotlin.math.abs(first.y - second.y) <= 1e-6 &&
-            isJunctionPoint(first) && isJunctionPoint(second)) {
-            if (isFloorPlan) {
-              planEdgeCandidates.add(firstIndex to secondIndex)
-              val key = geometricEdgeKey(first, second)
-              planEdgeUseCounts[key] = (planEdgeUseCounts[key] ?: 0) + 1
-            } else {
-              junctionKeys.add(edgeKey(firstIndex, secondIndex))
-            }
-          }
-        }
-      }
-      if (isFloorPlan) {
-        // A diagonal shared by the two triangles of one coplanar face is an
-        // internal tessellation seam, not a wall boundary. Keep only physical
-        // perimeter edges in top-down view.
-        for ((firstIndex, secondIndex) in planEdgeCandidates) {
-          val key = geometricEdgeKey(points[firstIndex], points[secondIndex])
-          if (planEdgeUseCounts[key] == 1) {
-            junctionKeys.add(edgeKey(firstIndex, secondIndex))
-          }
-        }
-      }
-    }
-    data class RenderEdge(
-      val first: ScenePoint,
-      val second: ScenePoint,
-      val junction: Boolean = false,
-      val triangleIndices: IntArray = IntArray(0),
-      val primitiveCenter: ScenePoint? = null,
-    )
-    val edgeTriangleIndices = validEdges.associateBy(
-      keySelector = { edgeKey(it.first, it.second) },
-      valueTransform = { it.triangleIndices },
-    )
-    val allEdges = validEdges.toMutableList()
-    for (key in junctionKeys) {
-      if (allEdges.none { edgeKey(it.first, it.second) == key }) {
-        allEdges.add(
-          NativeVisualEdge(
-            first = key.first,
-            second = key.second,
-            triangleIndices = intArrayOf(),
-            sharp = true,
-          ),
-        )
-      }
-    }
-    val rawRenderEdges = allEdges.map { edge ->
-      RenderEdge(
-        points[edge.first],
-        points[edge.second],
-        wallJunctionEdges && junctionKeys.contains(edgeKey(edge.first, edge.second)),
-        edgeTriangleIndices[edgeKey(edge.first, edge.second)] ?: IntArray(0),
-        edge.primitiveCenter,
-      )
-    }.toMutableList()
-    if (wallJunctionEdges && !isFloorPlan) {
-      // A joined wall can legitimately have no (or incomplete) feature-edge
-      // list after vertex welding. Its physical outline must not disappear
-      // from Solid in that case: reconstruct the bottom/top sections and
-      // every vertical envelope corner directly from the engine mesh.
-      rawRenderEdges.addAll(
-        wallIntersectionSegments(
-          points,
-          triangles,
-          wallJunctionElevations + listOf(sourceBounds.min.y, sourceBounds.max.y),
-          sourceBounds,
-        )
-          .map { (first, second) -> RenderEdge(first, second, junction = true) },
-      )
-      rawRenderEdges.addAll(wallVerticalEnvelopeSegments(points, sourceBounds)
-        .map { (first, second) -> RenderEdge(first, second, junction = true) })
-    }
-    data class PointKey(val x: Long, val y: Long, val z: Long)
-    data class RenderEdgeKey(val first: PointKey, val second: PointKey)
-    fun pointKey(point: ScenePoint) = PointKey(
-      kotlin.math.round(point.x * 100000.0).toLong(),
-      kotlin.math.round(point.y * 100000.0).toLong(),
-      kotlin.math.round(point.z * 100000.0).toLong(),
-    )
-    fun renderEdgeKey(edge: RenderEdge): RenderEdgeKey {
-      val first = pointKey(edge.first)
-      val second = pointKey(edge.second)
-      return if (first.toString() <= second.toString()) RenderEdgeKey(first, second) else RenderEdgeKey(second, first)
-    }
-    // A plane can cross both triangles of one face. Draw one physical border,
-    // not two coincident dark prisms.
-    val renderEdges = linkedMapOf<RenderEdgeKey, RenderEdge>()
-    for (edge in rawRenderEdges) {
-      val key = renderEdgeKey(edge)
-      val previous = renderEdges[key]
-      renderEdges[key] = if (previous == null || edge.junction) edge else previous
-    }
-    if (renderEdges.isEmpty()) return null
-    val vertexData = ByteBuffer.allocateDirect(renderEdges.size * 8 * 12).order(ByteOrder.nativeOrder())
-    // Four side quads preserve the exact square-prism silhouette and depth
-    // behavior. The two microscopic end caps are never useful at BIM view
-    // distances and mostly overlap the next connected segment, so omitting
-    // them removes one third of border triangles without changing thickness.
-    val indicesPerPrism = 24
-    val indexData = ByteBuffer.allocateDirect(renderEdges.size * indicesPerPrism * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer()
-    val cubeIndices = intArrayOf(
-      0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2,
-      2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0,
-    )
-    var vertexOffset = 0
-    for (edge in renderEdges.values) {
-      val sourceFirst = edge.first
-      val sourceSecond = edge.second
-      // At a wall/floor or wall/ceiling contact the border prism can be
-      // coplanar with the adjacent system and lose the depth test. Move only
-      // those horizontal wall edges 18 mm onto the visible wall face: it
-      // preserves hidden-edge behavior while making an interior room read as
-      // bounded after an exterior wall is removed.
-      val averageY = (sourceFirst.y + sourceSecond.y) * 0.5
-      val isHorizontalWallBoundary = edge.junction
-      val radius = if (isHorizontalWallBoundary) junctionRadius else normalRadius
-      val junctionOffset = when {
-        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.min.y) <= 1e-5 -> 0.006
-        isHorizontalWallBoundary && kotlin.math.abs(averageY - sourceBounds.max.y) <= 1e-5 -> -0.006
-        isHorizontalWallBoundary -> -0.006
-        else -> 0.0
-      }
-      val isHorizontalJunction = isHorizontalWallBoundary &&
-        kotlin.math.abs(sourceFirst.y - sourceSecond.y) <= 1e-5
-      // The generated prism has thickness, but on mobile depth precision can
-      // still place its centre behind the wall face. Push a horizontal wall
-      // junction just outside its nearest face. Depth testing remains on, so
-      // an actually occluding wall still hides the border (unlike Wire).
-      val faceOffset = if (isHorizontalJunction && !isFloorPlan) {
-        wallFaceOffset(
-          ScenePoint(
-            (sourceFirst.x + sourceSecond.x) * 0.5,
-            averageY,
-            (sourceFirst.z + sourceSecond.z) * 0.5,
-          ),
-          sourceBounds,
-        )
-      } else {
-        ScenePoint(0.0, 0.0, 0.0)
-      }
-      // The edge prism otherwise sits exactly on the imported face.  That is
-      // enough to trigger depth-buffer fighting on tablet GPUs, which appears
-      // as disappearing/dotted lines while orbiting.  Move it a tiny amount
-      // along the average adjacent face normal; it remains depth-tested and
-      // is still hidden by genuinely occluding geometry.
-      val surfaceOffset = RenderSceneEdgeGeometry.edgeSurfaceOffset(
-        projectionMode,
-        edge.first,
-        edge.second,
-        edge.triangleIndices,
-        points,
-        triangles,
-        edge.primitiveCenter ?: sourceCenter,
-      )
-      val first = sourceFirst.copy(
-        x = sourceFirst.x + faceOffset.x + surfaceOffset.x,
-        y = sourceFirst.y + junctionOffset + surfaceOffset.y,
-        z = sourceFirst.z + faceOffset.z + surfaceOffset.z,
-      )
-      val second = sourceSecond.copy(
-        x = sourceSecond.x + faceOffset.x + surfaceOffset.x,
-        y = sourceSecond.y + junctionOffset + surfaceOffset.y,
-        z = sourceSecond.z + faceOffset.z + surfaceOffset.z,
-      )
-      val dx = second.x - first.x; val dy = second.y - first.y; val dz = second.z - first.z
-      val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-      if (length <= 1e-8) continue
-      val axisX = dx / length; val axisY = dy / length; val axisZ = dz / length
-      val refX = if (kotlin.math.abs(axisY) < 0.85) 0.0 else 1.0
-      val refY = if (kotlin.math.abs(axisY) < 0.85) 1.0 else 0.0
-      val ux0 = axisY * 0.0 - axisZ * refY
-      val uy0 = axisZ * refX - axisX * 0.0
-      val uz0 = axisX * refY - axisY * refX
-      val uLength = kotlin.math.sqrt(ux0 * ux0 + uy0 * uy0 + uz0 * uz0).coerceAtLeast(1e-9)
-      val ux = ux0 / uLength * radius; val uy = uy0 / uLength * radius; val uz = uz0 / uLength * radius
-      val vx = axisY * uz - axisZ * uy
-      val vy = axisZ * ux - axisX * uz
-      val vz = axisX * uy - axisY * ux
-      val corners = arrayOf(
-        doubleArrayOf(first.x - ux - vx, first.y - uy - vy, first.z - uz - vz),
-        doubleArrayOf(first.x + ux - vx, first.y + uy - vy, first.z + uz - vz),
-        doubleArrayOf(first.x + ux + vx, first.y + uy + vy, first.z + uz + vz),
-        doubleArrayOf(first.x - ux + vx, first.y - uy + vy, first.z - uz + vz),
-        doubleArrayOf(second.x - ux - vx, second.y - uy - vy, second.z - uz - vz),
-        doubleArrayOf(second.x + ux - vx, second.y + uy - vy, second.z + uz - vz),
-        doubleArrayOf(second.x + ux + vx, second.y + uy + vy, second.z + uz + vz),
-        doubleArrayOf(second.x - ux + vx, second.y - uy + vy, second.z - uz + vz),
-      )
-      for (corner in corners) {
-        vertexData.putFloat(corner[0].toFloat()); vertexData.putFloat(corner[1].toFloat()); vertexData.putFloat(corner[2].toFloat())
-      }
-      for (index in cubeIndices) indexData.put(vertexOffset + index)
-      vertexOffset += 8
-    }
-    if (vertexOffset == 0) return null
-    vertexData.flip(); indexData.flip()
-    // The visual prisms intentionally extend beyond the source face. Include
-    // that thickness in the culling bounds, especially for interior views.
-    val bounds = SceneBounds(
-      ScenePoint(sourceBounds.min.x - 0.09, sourceBounds.min.y - 0.09, sourceBounds.min.z - 0.09),
-      ScenePoint(sourceBounds.max.x + 0.09, sourceBounds.max.y + 0.09, sourceBounds.max.z + 0.09),
-    )
-    return GeometryData(vertexOffset, (vertexOffset / 8) * indicesPerPrism, vertexData, indexData, bounds)
-  }
-
-  private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint =
-    RenderSceneGeometryUtils.wallFaceOffset(point, bounds)
-
-  private fun wallVerticalEnvelopeSegments(
-    points: List<ScenePoint>,
-    bounds: SceneBounds,
-  ): List<Pair<ScenePoint, ScenePoint>> =
-    RenderSceneGeometryUtils.wallVerticalEnvelopeSegments(points, bounds)
-
-  private fun wallIntersectionSegments(
-    points: List<ScenePoint>,
-    triangles: List<IntArray>,
-    elevations: List<Double>,
-    bounds: SceneBounds,
-  ): List<Pair<ScenePoint, ScenePoint>> =
-    RenderSceneGeometryUtils.wallIntersectionSegments(points, triangles, elevations, bounds)
 
   private fun syncVisibility() {
     val scene = scene ?: return

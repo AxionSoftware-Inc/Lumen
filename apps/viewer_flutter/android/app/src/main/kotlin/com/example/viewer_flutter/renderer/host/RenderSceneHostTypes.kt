@@ -230,3 +230,9 @@ internal data class NativeSurfaceDraft(
   val areaSquareMeters: Double?,
   val points: List<ScenePoint>,
 )
+
+internal data class CachedEdgeGeometry(
+  val revision: Int,
+  val junctionSignature: Int,
+  val geometry: GeometryData,
+)
