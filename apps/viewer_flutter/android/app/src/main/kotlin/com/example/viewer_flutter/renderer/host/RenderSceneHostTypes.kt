@@ -236,3 +236,6 @@ internal data class CachedEdgeGeometry(
   val junctionSignature: Int,
   val geometry: GeometryData,
 )
+
+internal fun Double.format(digits: Int): String = "%.${digits}f".format(this)
+

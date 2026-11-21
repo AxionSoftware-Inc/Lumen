@@ -1,0 +1,420 @@
+package com.example.viewer_flutter
+
+import android.content.Context
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import com.google.android.filament.View
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+
+/**
+ * Handles touch, multi-touch gestures (pinch-zoom, 2-finger pan),
+ * single-finger orbit/pan, section box handle manipulation,
+ * orbit inertia physics, and ray/screen-space element picking
+ * for the Filament 3D/2D viewport.
+ */
+internal class RenderSceneTouchHandler(
+  private val host: Host,
+) {
+  interface Host {
+    val context: Context
+    val projectionMode: String
+    var nativeOrbitCameraActive: Boolean
+    val selectionOverlay: NativeSelectionOverlay
+    val displayDensity: Float
+    val movePreviewElementId: Long?
+    val filamentView: View?
+    val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
+    val visibleKinds: Set<String>
+
+    var orbitYawRadians: Double
+    var orbitPitchRadians: Double
+    var orbitDistance: Double
+    var topDownZoom: Double
+
+    fun isPlanarProjection(): Boolean
+    fun minimumPlanarOrbitDistance(): Double
+    fun minimumOrbitDistance(): Double
+    fun panOrbitCamera(focusDx: Float, focusDy: Float)
+    fun panPlanarCamera(dx: Float, dy: Float)
+    fun configureCameraProjection()
+    fun updateOrbitCamera()
+    fun syncVisualOverlay()
+    fun requestRender(durationMs: Long = 0L)
+    fun invalidate()
+    fun updateStatus(customMessage: String? = null)
+    fun moveSectionHandle(handle: String, delta: Double)
+    fun onObjectTapped(elementId: Long?)
+    fun requestDisallowInterceptTouchEvent(disallow: Boolean)
+    fun markRenderDirty()
+  }
+
+  var touching = false
+    private set
+  var touchMoved = false
+    private set
+  var multiTouching = false
+    private set
+  var multiTouchPinchActive = false
+    private set
+  var multiTouchFocusX = 0f
+    private set
+  var multiTouchFocusY = 0f
+    private set
+  var multiTouchFocusValid = false
+    private set
+  var lastTouchX = 0f
+    private set
+  var lastTouchY = 0f
+    private set
+  var touchDownX = 0f
+    private set
+  var touchDownY = 0f
+    private set
+  var lastOrbitMotionTimeMs = 0L
+    private set
+  var activeSectionHandle: String? = null
+    private set
+  var orbitYawVelocity = 0.0
+    private set
+  var orbitPitchVelocity = 0.0
+    private set
+  var orbitInertiaActive = false
+    private set
+  var lastInertiaFrameNanos = 0L
+    private set
+
+  val isInteracting: Boolean
+    get() = touching || multiTouching || orbitInertiaActive
+
+
+  private val scaleGestureDetector = ScaleGestureDetector(
+    host.context,
+    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+        cancelOrbitInertia()
+        orbitYawVelocity = 0.0
+        orbitPitchVelocity = 0.0
+        return true
+      }
+
+      override fun onScale(detector: ScaleGestureDetector): Boolean {
+        if (host.isPlanarProjection()) {
+          if (host.projectionMode == "topDown") {
+            host.topDownZoom = (host.topDownZoom / detector.scaleFactor.toDouble()).coerceIn(0.5, 200.0)
+          } else {
+            host.orbitDistance = (host.orbitDistance / detector.scaleFactor.toDouble())
+              .coerceIn(host.minimumPlanarOrbitDistance(), 250.0)
+          }
+        } else {
+          val nextDistance = host.orbitDistance / detector.scaleFactor.toDouble()
+          host.orbitDistance = nextDistance.coerceIn(host.minimumOrbitDistance(), 250.0)
+        }
+        host.configureCameraProjection()
+        host.updateOrbitCamera()
+        host.updateStatus(
+          if (host.projectionMode == "topDown") {
+            "Plan zoom ${host.topDownZoom.format(2)}m"
+          } else if (host.isPlanarProjection()) {
+            "Elevation zoom ${host.orbitDistance.format(2)}m"
+          } else {
+            "Orbit zoom ${host.orbitDistance.format(2)}m"
+          }
+        )
+        host.requestRender(250L)
+        host.invalidate()
+        return true
+      }
+    },
+  )
+
+  fun handleTouchEvent(event: MotionEvent): Boolean {
+    scaleGestureDetector.onTouchEvent(event)
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        cancelOrbitInertia()
+        if (host.projectionMode == "isometric") {
+          host.nativeOrbitCameraActive = true
+        }
+        multiTouching = false
+        multiTouchPinchActive = false
+        multiTouchFocusValid = false
+        lastOrbitMotionTimeMs = SystemClock.uptimeMillis()
+        lastTouchX = event.x
+        lastTouchY = event.y
+        touchDownX = event.x
+        touchDownY = event.y
+        touchMoved = false
+        touching = true
+        host.requestRender(250L)
+        activeSectionHandle = host.selectionOverlay.hitSectionHandle(event.x, event.y)
+        return true
+      }
+      MotionEvent.ACTION_POINTER_DOWN -> {
+        // Keep a native focus baseline for two-finger pan. ScaleGestureDetector
+        // is still responsible for pinch distance, but on some tablet builds
+        // it does not emit onScale for a pure focus translation.
+        cancelOrbitInertia()
+        multiTouching = true
+        multiTouchPinchActive = true
+        multiTouchFocusX = RenderSceneCameraMath.pointerFocusX(event)
+        multiTouchFocusY = RenderSceneCameraMath.pointerFocusY(event)
+        multiTouchFocusValid = true
+        lastOrbitMotionTimeMs = 0L
+        touchMoved = true
+        return true
+      }
+      MotionEvent.ACTION_MOVE -> {
+        if (event.pointerCount > 1 || multiTouching || multiTouchPinchActive || scaleGestureDetector.isInProgress) {
+          if (event.pointerCount > 1) {
+            val focusX = RenderSceneCameraMath.pointerFocusX(event)
+            val focusY = RenderSceneCameraMath.pointerFocusY(event)
+            if (!multiTouchFocusValid) {
+              multiTouchFocusX = focusX
+              multiTouchFocusY = focusY
+              multiTouchFocusValid = true
+            } else {
+              val focusDx = focusX - multiTouchFocusX
+              val focusDy = focusY - multiTouchFocusY
+              if (focusDx != 0f || focusDy != 0f) {
+                if (host.projectionMode == "isometric") {
+                  host.panOrbitCamera(focusDx, focusDy)
+                  host.configureCameraProjection()
+                  host.updateOrbitCamera()
+                  host.requestRender(250L)
+                  host.invalidate()
+                } else if (host.isPlanarProjection()) {
+                  // Enable two-finger translation (pan) on hardware level for 2D planar
+                  // views (topDown, elevations, sections) at native 60/120fps display rate.
+                  host.panPlanarCamera(focusDx, focusDy)
+                  host.updateOrbitCamera()
+                  host.syncVisualOverlay()
+                  host.requestRender(250L)
+                  host.invalidate()
+                }
+              }
+              multiTouchFocusX = focusX
+              multiTouchFocusY = focusY
+            }
+          }
+          touchMoved = true
+          return true
+        }
+        if (touching) {
+          val dx = event.x - lastTouchX
+          val dy = event.y - lastTouchY
+          val nowMs = SystemClock.uptimeMillis()
+          if (host.projectionMode == "isometric" && activeSectionHandle == null && lastOrbitMotionTimeMs > 0L) {
+            val deltaSeconds = ((nowMs - lastOrbitMotionTimeMs).coerceIn(1L, 50L)).toDouble() / 1000.0
+            val instantYawVelocity = dx.toDouble() * 0.01 / deltaSeconds
+            val instantPitchVelocity = dy.toDouble() * 0.01 / deltaSeconds
+            orbitYawVelocity = orbitYawVelocity * 0.65 + instantYawVelocity * 0.35
+            orbitPitchVelocity = orbitPitchVelocity * 0.65 + instantPitchVelocity * 0.35
+          }
+          lastOrbitMotionTimeMs = nowMs
+          if (hypot(event.x - touchDownX, event.y - touchDownY) > host.displayDensity * 8f) {
+            touchMoved = true
+          }
+          lastTouchX = event.x
+          lastTouchY = event.y
+          val sectionHandle = activeSectionHandle
+          if (sectionHandle != null) {
+            host.moveSectionHandle(sectionHandle, host.selectionOverlay.sectionAxisDelta(sectionHandle, dx, dy))
+          } else if (host.isPlanarProjection()) {
+            if (host.movePreviewElementId == null) {
+              host.panPlanarCamera(dx, dy)
+            }
+          } else {
+            host.orbitYawRadians += dx * 0.01
+            host.orbitPitchRadians = (host.orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
+          }
+          host.configureCameraProjection()
+          host.updateOrbitCamera()
+          host.syncVisualOverlay()
+          host.requestRender(250L)
+          host.invalidate()
+        }
+        return true
+      }
+      MotionEvent.ACTION_POINTER_UP -> {
+        touchMoved = true
+        orbitYawVelocity = 0.0
+        orbitPitchVelocity = 0.0
+        lastOrbitMotionTimeMs = 0L
+        cancelOrbitInertia()
+        val releasedIndex = event.actionIndex
+        val remainingCount = event.pointerCount - 1
+        if (remainingCount > 1) {
+          multiTouchFocusX = RenderSceneCameraMath.pointerFocusX(event, releasedIndex)
+          multiTouchFocusY = RenderSceneCameraMath.pointerFocusY(event, releasedIndex)
+          multiTouchFocusValid = true
+          multiTouching = true
+          multiTouchPinchActive = true
+        } else {
+          multiTouchFocusValid = false
+          multiTouching = false
+          // Keep pinch suppression active so releasing the remaining finger
+          // does not register as single-finger orbit or trigger inertia.
+          multiTouchPinchActive = true
+        }
+        val remainingIndex = (0 until event.pointerCount)
+          .firstOrNull { index -> index != releasedIndex }
+        if (remainingIndex != null) {
+          lastTouchX = event.getX(remainingIndex)
+          lastTouchY = event.getY(remainingIndex)
+        }
+        return true
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        // Flutter's viewport wrapper forwards a stationary 3D tap through
+        // pickNormalized. Keeping selection on that one path prevents the
+        // native TextureView and Flutter overlay from racing with different
+        // results for the same pointer-up event.
+        if (event.actionMasked == MotionEvent.ACTION_UP && touchMoved && activeSectionHandle == null && !multiTouchPinchActive) {
+          startOrbitInertia()
+        } else {
+          cancelOrbitInertia()
+        }
+        activeSectionHandle = null
+        multiTouching = false
+        multiTouchPinchActive = false
+        multiTouchFocusValid = false
+        lastOrbitMotionTimeMs = 0L
+        touching = false
+        host.requestRender()
+        return true
+      }
+      else -> return true
+    }
+  }
+
+  fun handleSectionOverlayTouch(event: MotionEvent): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        val handle = host.selectionOverlay.hitSectionHandle(event.x, event.y) ?: return false
+        activeSectionHandle = handle
+        lastTouchX = event.x
+        lastTouchY = event.y
+        host.requestDisallowInterceptTouchEvent(true)
+        touching = true
+        host.requestRender(250L)
+        return true
+      }
+      MotionEvent.ACTION_MOVE -> {
+        val handle = activeSectionHandle ?: return false
+        val dx = event.x - lastTouchX
+        val dy = event.y - lastTouchY
+        lastTouchX = event.x
+        lastTouchY = event.y
+        host.moveSectionHandle(handle, host.selectionOverlay.sectionAxisDelta(handle, dx, dy))
+        return true
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        if (activeSectionHandle == null) return false
+        activeSectionHandle = null
+        touching = false
+        host.requestDisallowInterceptTouchEvent(false)
+        host.requestRender()
+        return true
+      }
+      else -> return activeSectionHandle != null
+    }
+  }
+
+  fun updateOrbitInertia(frameTimeNanos: Long) {
+    if (!orbitInertiaActive || host.projectionMode != "isometric") return
+    if (lastInertiaFrameNanos == 0L) {
+      lastInertiaFrameNanos = frameTimeNanos
+      return
+    }
+    val deltaSeconds = ((frameTimeNanos - lastInertiaFrameNanos).toDouble() / 1_000_000_000.0)
+      .coerceIn(0.0, 0.05)
+    lastInertiaFrameNanos = frameTimeNanos
+    if (deltaSeconds <= 0.0) return
+
+    host.orbitYawRadians += orbitYawVelocity * deltaSeconds
+    host.orbitPitchRadians = (host.orbitPitchRadians + orbitPitchVelocity * deltaSeconds)
+      .coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
+    val friction = Math.exp(-6.5 * deltaSeconds)
+    orbitYawVelocity *= friction
+    orbitPitchVelocity *= friction
+    if (max(kotlin.math.abs(orbitYawVelocity), kotlin.math.abs(orbitPitchVelocity)) < 0.015) {
+      cancelOrbitInertia()
+      return
+    }
+    host.configureCameraProjection()
+    host.updateOrbitCamera()
+    host.syncVisualOverlay()
+    host.markRenderDirty()
+  }
+
+  fun cancelOrbitInertia() {
+    orbitInertiaActive = false
+    lastInertiaFrameNanos = 0L
+    orbitYawVelocity = 0.0
+    orbitPitchVelocity = 0.0
+  }
+
+  fun startOrbitInertia() {
+    if (host.projectionMode != "isometric") return
+    val speed = max(kotlin.math.abs(orbitYawVelocity), kotlin.math.abs(orbitPitchVelocity))
+    if (speed < 0.10) {
+      cancelOrbitInertia()
+      return
+    }
+    orbitYawVelocity = orbitYawVelocity.coerceIn(-3.2, 3.2)
+    orbitPitchVelocity = orbitPitchVelocity.coerceIn(-2.4, 2.4)
+    orbitInertiaActive = true
+    lastInertiaFrameNanos = 0L
+    host.requestRender()
+  }
+
+  fun pickVisibleObject(x: Float, y: Float) {
+    val view = host.filamentView
+    if (view == null || host.projectionMode == "topDown") {
+      val overlayHit = host.selectionOverlay.pickElementAt(x, y, host.visibleKinds)
+      if (overlayHit != null) {
+        val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overlayHit) ?: overlayHit
+        host.onObjectTapped(resolved)
+        return
+      }
+    }
+    if (view == null) {
+      host.onObjectTapped(null)
+      return
+    }
+    // The ray is evaluated against Filament's live view/projection matrices,
+    // therefore it remains correct after a native orbit.
+    val activeCache = host.nativeBimCache
+    val rayElementId = if (activeCache != null) {
+      host.selectionOverlay.liveCameraRay(x, y)?.let { ray ->
+        activeCache.pick(ray.origin, ray.direction, host.visibleKinds)
+      }
+    } else {
+      host.selectionOverlay.pickByLiveCameraRay(x, y, host.visibleKinds)
+    }
+    if (rayElementId != null) {
+      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(rayElementId) ?: rayElementId
+      host.onObjectTapped(resolved)
+      return
+    }
+    host.selectionOverlay.pickElementAt(x, y, host.visibleKinds)?.let {
+      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(it) ?: it
+      host.onObjectTapped(resolved)
+      return
+    }
+    host.onObjectTapped(null)
+  }
+
+  fun pickNormalized(normalizedX: Double, normalizedY: Double) {
+    val width = host.selectionOverlay.width
+    val height = host.selectionOverlay.height
+    if (width <= 1 || height <= 1) return
+    val x = (normalizedX.coerceIn(0.0, 1.0) * width).toFloat()
+    val y = (normalizedY.coerceIn(0.0, 1.0) * height).toFloat()
+    pickVisibleObject(x, y)
+  }
+}

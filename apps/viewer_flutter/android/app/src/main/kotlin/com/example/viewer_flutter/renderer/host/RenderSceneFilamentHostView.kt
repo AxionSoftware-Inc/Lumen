@@ -172,42 +172,6 @@ internal class RenderSceneFilamentHostView(
     }
     invalidate()
   }
-  private val scaleGestureDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-    override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-      cancelOrbitInertia()
-      orbitYawVelocity = 0.0
-      orbitPitchVelocity = 0.0
-      return true
-    }
-
-    override fun onScale(detector: ScaleGestureDetector): Boolean {
-      if (isPlanarProjection()) {
-        if (projectionMode == "topDown") {
-          topDownZoom = (topDownZoom / detector.scaleFactor.toDouble()).coerceIn(0.5, 200.0)
-        } else {
-          orbitDistance = (orbitDistance / detector.scaleFactor.toDouble())
-            .coerceIn(minimumPlanarOrbitDistance(), 250.0)
-        }
-      } else {
-        val nextDistance = orbitDistance / detector.scaleFactor.toDouble()
-        orbitDistance = nextDistance.coerceIn(minimumOrbitDistance(), 250.0)
-      }
-      configureCameraProjection()
-      updateOrbitCamera()
-      updateStatus(
-        if (projectionMode == "topDown") {
-          "Plan zoom ${topDownZoom.format(2)}m"
-        } else if (isPlanarProjection()) {
-          "Elevation zoom ${orbitDistance.format(2)}m"
-        } else {
-          "Orbit zoom ${orbitDistance.format(2)}m"
-        }
-      )
-      requestRender(250L)
-      invalidate()
-      return true
-    }
-  })
   private val visibleKinds = linkedSetOf<String>().apply {
     addAll(
       setOf(
@@ -462,26 +426,57 @@ internal class RenderSceneFilamentHostView(
   private val clipPlanes get() = clipVolume.planes
   private var sectionSceneMin = ScenePoint(-100000.0, -100000.0, -100000.0)
   private var sectionSceneMax = ScenePoint(100000.0, 100000.0, 100000.0)
-  private var activeSectionHandle: String? = null
-  private var lastTouchX = 0f
-  private var lastTouchY = 0f
-  private var touchDownX = 0f
-  private var touchDownY = 0f
-  private var touchMoved = false
-  private var touching = false
-  // A pinch must never fall through to the one-finger orbit path when one
-  // pointer is released. Keeping this state also lets us reset the orbit
-  // baseline to the pointer that remains on the surface.
-  private var multiTouching = false
-  private var multiTouchPinchActive = false
-  private var multiTouchFocusX = 0f
-  private var multiTouchFocusY = 0f
-  private var multiTouchFocusValid = false
-  private var orbitYawVelocity = 0.0
-  private var orbitPitchVelocity = 0.0
-  private var lastOrbitMotionTimeMs = 0L
-  private var orbitInertiaActive = false
-  private var lastInertiaFrameNanos = 0L
+  private val touchHandler by lazy {
+    RenderSceneTouchHandler(
+      object : RenderSceneTouchHandler.Host {
+        override val context: Context get() = this@RenderSceneFilamentHostView.context
+        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
+        override var nativeOrbitCameraActive: Boolean
+          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
+          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val displayDensity: Float get() = resources.displayMetrics.density
+        override val movePreviewElementId: Long? get() = this@RenderSceneFilamentHostView.movePreviewElementId
+        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
+        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
+        override val visibleKinds: Set<String> get() = this@RenderSceneFilamentHostView.visibleKinds
+
+        override var orbitYawRadians: Double
+          get() = this@RenderSceneFilamentHostView.orbitYawRadians
+          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
+        override var orbitPitchRadians: Double
+          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
+          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
+        override var orbitDistance: Double
+          get() = this@RenderSceneFilamentHostView.orbitDistance
+          set(value) { this@RenderSceneFilamentHostView.orbitDistance = value }
+        override var topDownZoom: Double
+          get() = this@RenderSceneFilamentHostView.topDownZoom
+          set(value) { this@RenderSceneFilamentHostView.topDownZoom = value }
+
+        override fun isPlanarProjection(): Boolean = this@RenderSceneFilamentHostView.isPlanarProjection()
+        override fun minimumPlanarOrbitDistance(): Double = this@RenderSceneFilamentHostView.minimumPlanarOrbitDistance()
+        override fun minimumOrbitDistance(): Double = this@RenderSceneFilamentHostView.minimumOrbitDistance()
+        override fun panOrbitCamera(focusDx: Float, focusDy: Float) = this@RenderSceneFilamentHostView.panOrbitCamera(focusDx, focusDy)
+        override fun panPlanarCamera(dx: Float, dy: Float) = this@RenderSceneFilamentHostView.panPlanarCamera(dx, dy)
+        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
+        override fun requestRender(durationMs: Long) = this@RenderSceneFilamentHostView.requestRender(durationMs)
+        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
+        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
+        override fun moveSectionHandle(handle: String, delta: Double) = this@RenderSceneFilamentHostView.moveSectionHandle(handle, delta)
+        override fun onObjectTapped(elementId: Long?) = this@RenderSceneFilamentHostView.onObjectTapped(elementId)
+        override fun requestDisallowInterceptTouchEvent(disallow: Boolean) {
+          parent?.requestDisallowInterceptTouchEvent(disallow)
+        }
+        override fun markRenderDirty() { renderDirty = true }
+      }
+    )
+  }
+  private val touching: Boolean get() = touchHandler.touching
+  private val multiTouching: Boolean get() = touchHandler.multiTouching
+  private val orbitInertiaActive: Boolean get() = touchHandler.orbitInertiaActive
   // In 3D the native host owns the live orbit camera. Flutter still sends
   // semantic/state synchronisation messages (selection, filters, Inspector
   // rebuilds), and those messages carry the last Flutter camera snapshot.
@@ -2459,53 +2454,10 @@ internal class RenderSceneFilamentHostView(
     rendererBenchmark = null
   }
 
-  private fun updateOrbitInertia(frameTimeNanos: Long) {
-    if (!orbitInertiaActive || projectionMode != "isometric") return
-    if (lastInertiaFrameNanos == 0L) {
-      lastInertiaFrameNanos = frameTimeNanos
-      return
-    }
-    val deltaSeconds = ((frameTimeNanos - lastInertiaFrameNanos).toDouble() / 1_000_000_000.0)
-      .coerceIn(0.0, 0.05)
-    lastInertiaFrameNanos = frameTimeNanos
-    if (deltaSeconds <= 0.0) return
+  private fun updateOrbitInertia(frameTimeNanos: Long) = touchHandler.updateOrbitInertia(frameTimeNanos)
+  private fun cancelOrbitInertia() = touchHandler.cancelOrbitInertia()
+  private fun startOrbitInertia() = touchHandler.startOrbitInertia()
 
-    orbitYawRadians += orbitYawVelocity * deltaSeconds
-    orbitPitchRadians = (orbitPitchRadians + orbitPitchVelocity * deltaSeconds)
-      .coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
-    val friction = Math.exp(-6.5 * deltaSeconds)
-    orbitYawVelocity *= friction
-    orbitPitchVelocity *= friction
-    if (max(kotlin.math.abs(orbitYawVelocity), kotlin.math.abs(orbitPitchVelocity)) < 0.015) {
-      cancelOrbitInertia()
-      return
-    }
-    configureCameraProjection()
-    updateOrbitCamera()
-    syncVisualOverlay()
-    renderDirty = true
-  }
-
-  private fun cancelOrbitInertia() {
-    orbitInertiaActive = false
-    lastInertiaFrameNanos = 0L
-    orbitYawVelocity = 0.0
-    orbitPitchVelocity = 0.0
-  }
-
-  private fun startOrbitInertia() {
-    if (projectionMode != "isometric") return
-    val speed = max(kotlin.math.abs(orbitYawVelocity), kotlin.math.abs(orbitPitchVelocity))
-    if (speed < 0.10) {
-      cancelOrbitInertia()
-      return
-    }
-    orbitYawVelocity = orbitYawVelocity.coerceIn(-3.2, 3.2)
-    orbitPitchVelocity = orbitPitchVelocity.coerceIn(-2.4, 2.4)
-    orbitInertiaActive = true
-    lastInertiaFrameNanos = 0L
-    requestRender()
-  }
 
   fun disposeResources() {
     if (disposed) {
@@ -3998,208 +3950,10 @@ internal class RenderSceneFilamentHostView(
   private fun aspectRatio(): Double =
     RenderSceneCameraMath.aspectRatio(renderSurface.width, renderSurface.height)
 
-  private fun pointerFocusX(event: MotionEvent, ignoredIndex: Int = -1): Float =
-    RenderSceneCameraMath.pointerFocusX(event, ignoredIndex)
+  private fun handleTouchEvent(event: MotionEvent): Boolean = touchHandler.handleTouchEvent(event)
 
-  private fun pointerFocusY(event: MotionEvent, ignoredIndex: Int = -1): Float =
-    RenderSceneCameraMath.pointerFocusY(event, ignoredIndex)
+  private fun handleSectionOverlayTouch(event: MotionEvent): Boolean = touchHandler.handleSectionOverlayTouch(event)
 
-  private fun Double.format(digits: Int): String = "%.${digits}f".format(this)
-
-  private fun handleTouchEvent(event: MotionEvent): Boolean {
-    scaleGestureDetector.onTouchEvent(event)
-    when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
-        cancelOrbitInertia()
-        if (projectionMode == "isometric") {
-          nativeOrbitCameraActive = true
-        }
-        multiTouching = false
-        multiTouchPinchActive = false
-        multiTouchFocusValid = false
-        lastOrbitMotionTimeMs = SystemClock.uptimeMillis()
-        lastTouchX = event.x
-        lastTouchY = event.y
-        touchDownX = event.x
-        touchDownY = event.y
-        touchMoved = false
-        touching = true
-        requestRender(250L)
-        activeSectionHandle = selectionOverlay.hitSectionHandle(event.x, event.y)
-        return true
-      }
-      MotionEvent.ACTION_POINTER_DOWN -> {
-        // Keep a native focus baseline for two-finger pan. ScaleGestureDetector
-        // is still responsible for pinch distance, but on some tablet builds
-        // it does not emit onScale for a pure focus translation.
-        cancelOrbitInertia()
-        multiTouching = true
-        multiTouchPinchActive = true
-        multiTouchFocusX = pointerFocusX(event)
-        multiTouchFocusY = pointerFocusY(event)
-        multiTouchFocusValid = true
-        lastOrbitMotionTimeMs = 0L
-        touchMoved = true
-        return true
-      }
-      MotionEvent.ACTION_MOVE -> {
-        if (event.pointerCount > 1 || multiTouching || multiTouchPinchActive || scaleGestureDetector.isInProgress) {
-          if (event.pointerCount > 1) {
-            val focusX = pointerFocusX(event)
-            val focusY = pointerFocusY(event)
-            if (!multiTouchFocusValid) {
-              multiTouchFocusX = focusX
-              multiTouchFocusY = focusY
-              multiTouchFocusValid = true
-            } else {
-              val focusDx = focusX - multiTouchFocusX
-              val focusDy = focusY - multiTouchFocusY
-              if (focusDx != 0f || focusDy != 0f) {
-                if (projectionMode == "isometric") {
-                  panOrbitCamera(focusDx, focusDy)
-                  configureCameraProjection()
-                  updateOrbitCamera()
-                  requestRender(250L)
-                  invalidate()
-                } else if (isPlanarProjection()) {
-                  // [FIX: 2D Plan View 2-finger pan & zoom]
-                  // Enable two-finger translation (pan) on hardware level for 2D planar
-                  // views (topDown, elevations, sections) at native 60/120fps display rate.
-                  panPlanarCamera(focusDx, focusDy)
-                  updateOrbitCamera()
-                  syncVisualOverlay()
-                  requestRender(250L)
-                  invalidate()
-                }
-              }
-              multiTouchFocusX = focusX
-              multiTouchFocusY = focusY
-            }
-          }
-          touchMoved = true
-          return true
-        }
-        if (touching) {
-          val dx = event.x - lastTouchX
-          val dy = event.y - lastTouchY
-          val nowMs = SystemClock.uptimeMillis()
-          if (projectionMode == "isometric" && activeSectionHandle == null && lastOrbitMotionTimeMs > 0L) {
-            val deltaSeconds = ((nowMs - lastOrbitMotionTimeMs).coerceIn(1L, 50L)).toDouble() / 1000.0
-            val instantYawVelocity = dx.toDouble() * 0.01 / deltaSeconds
-            val instantPitchVelocity = dy.toDouble() * 0.01 / deltaSeconds
-            orbitYawVelocity = orbitYawVelocity * 0.65 + instantYawVelocity * 0.35
-            orbitPitchVelocity = orbitPitchVelocity * 0.65 + instantPitchVelocity * 0.35
-          }
-          lastOrbitMotionTimeMs = nowMs
-          if (kotlin.math.hypot(event.x - touchDownX, event.y - touchDownY) >
-            resources.displayMetrics.density * 8f) {
-            touchMoved = true
-          }
-          lastTouchX = event.x
-          lastTouchY = event.y
-          val sectionHandle = activeSectionHandle
-          if (sectionHandle != null) {
-            moveSectionHandle(sectionHandle, selectionOverlay.sectionAxisDelta(sectionHandle, dx, dy))
-          } else if (isPlanarProjection()) {
-            if (movePreviewElementId == null) {
-              panPlanarCamera(dx, dy)
-            }
-          } else {
-            orbitYawRadians += dx * 0.01
-            orbitPitchRadians = (orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
-          }
-          configureCameraProjection()
-          updateOrbitCamera()
-          syncVisualOverlay()
-          requestRender(250L)
-          invalidate()
-        }
-        return true
-      }
-      MotionEvent.ACTION_POINTER_UP -> {
-        touchMoved = true
-        orbitYawVelocity = 0.0
-        orbitPitchVelocity = 0.0
-        lastOrbitMotionTimeMs = 0L
-        cancelOrbitInertia()
-        val releasedIndex = event.actionIndex
-        val remainingCount = event.pointerCount - 1
-        if (remainingCount > 1) {
-          multiTouchFocusX = pointerFocusX(event, releasedIndex)
-          multiTouchFocusY = pointerFocusY(event, releasedIndex)
-          multiTouchFocusValid = true
-          multiTouching = true
-          multiTouchPinchActive = true
-        } else {
-          multiTouchFocusValid = false
-          multiTouching = false
-          // Keep pinch suppression active so releasing the remaining finger
-          // does not register as single-finger orbit or trigger inertia.
-          multiTouchPinchActive = true
-        }
-        val remainingIndex = (0 until event.pointerCount)
-          .firstOrNull { index -> index != releasedIndex }
-        if (remainingIndex != null) {
-          lastTouchX = event.getX(remainingIndex)
-          lastTouchY = event.getY(remainingIndex)
-        }
-        return true
-      }
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-        // Flutter's viewport wrapper forwards a stationary 3D tap through
-        // pickNormalized. Keeping selection on that one path prevents the
-        // native TextureView and Flutter overlay from racing with different
-        // results for the same pointer-up event.
-        if (event.actionMasked == MotionEvent.ACTION_UP && touchMoved && activeSectionHandle == null && !multiTouchPinchActive) {
-          startOrbitInertia()
-        } else {
-          cancelOrbitInertia()
-        }
-        activeSectionHandle = null
-        multiTouching = false
-        multiTouchPinchActive = false
-        multiTouchFocusValid = false
-        lastOrbitMotionTimeMs = 0L
-        touching = false
-        requestRender()
-        return true
-      }
-      else -> return true
-    }
-  }
-
-  private fun handleSectionOverlayTouch(event: MotionEvent): Boolean {
-    when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
-        val handle = selectionOverlay.hitSectionHandle(event.x, event.y) ?: return false
-        activeSectionHandle = handle
-        lastTouchX = event.x
-        lastTouchY = event.y
-        parent?.requestDisallowInterceptTouchEvent(true)
-        touching = true
-        requestRender(250L)
-        return true
-      }
-      MotionEvent.ACTION_MOVE -> {
-        val handle = activeSectionHandle ?: return false
-        val dx = event.x - lastTouchX
-        val dy = event.y - lastTouchY
-        lastTouchX = event.x
-        lastTouchY = event.y
-        moveSectionHandle(handle, selectionOverlay.sectionAxisDelta(handle, dx, dy))
-        return true
-      }
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-        if (activeSectionHandle == null) return false
-        activeSectionHandle = null
-        touching = false
-        parent?.requestDisallowInterceptTouchEvent(false)
-        requestRender()
-        return true
-      }
-      else -> return activeSectionHandle != null
-    }
-  }
 
   private fun moveSectionHandle(handle: String, delta: Double) {
     if (!sectionBoxEnabled || !delta.isFinite()) return
@@ -4226,64 +3980,10 @@ internal class RenderSceneFilamentHostView(
     invalidate()
   }
 
-  private fun pickVisibleObject(x: Float, y: Float) {
-    val view = filamentView
-    if (view == null || projectionMode == "topDown") {
-      val overlayHit = selectionOverlay.pickElementAt(x, y, visibleKinds)
-      if (overlayHit != null) {
-        val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overlayHit) ?: overlayHit
-        onObjectTapped(resolved)
-        return
-      }
-    }
-    if (view == null) {
-      onObjectTapped(null)
-      return
-    }
-    // The ray is evaluated against Filament's live view/projection matrices,
-    // therefore it remains correct after a native orbit. On the connected
-    // MIUI tablet View.pick occasionally reported an unrelated renderable
-    // after rotation; only use it when the ray has no geometric hit.
-    val activeCache = nativeBimCache
-    val rayElementId = if (activeCache != null) {
-      // The cache owns exact triangle data and a chunk BVH. Using it here
-      // avoids projecting every primitive AABB in Kotlin for a large IFC.
-      selectionOverlay.liveCameraRay(x, y)?.let { ray ->
-        activeCache.pick(ray.origin, ray.direction, visibleKinds)
-      }
-    } else {
-      selectionOverlay.pickByLiveCameraRay(x, y, visibleKinds)
-    }
-    if (rayElementId != null) {
-      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(rayElementId) ?: rayElementId
-      onObjectTapped(resolved)
-      return
-    }
-    // Native cache picking is exact, but older cache files and a few Android
-    // GLES drivers can still reject a valid ray at a chunk boundary.  The
-    // overlay keeps lightweight bounds for every primitive, so use it as a
-    // deterministic screen-space fallback instead of silently clearing a tap.
-    selectionOverlay.pickElementAt(x, y, visibleKinds)?.let {
-      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(it) ?: it
-      onObjectTapped(resolved)
-      return
-    }
-    // Do not fall back to Filament's asynchronous GPU pick here. On this
-    // MIUI device it can return a stale/nearby renderable after an orbit, so
-    // tapping empty space kept a wall selected instead of clearing it. The
-    // live-camera ray above is the single 3D selection authority; a miss is
-    // deliberately reported as null and clears the Flutter Inspector too.
-    onObjectTapped(null)
-  }
+  fun pickVisibleObject(x: Float, y: Float) = touchHandler.pickVisibleObject(x, y)
 
-  fun pickNormalized(normalizedX: Double, normalizedY: Double) {
-    val width = selectionOverlay.width
-    val height = selectionOverlay.height
-    if (width <= 1 || height <= 1) return
-    val x = (normalizedX.coerceIn(0.0, 1.0) * width).toFloat()
-    val y = (normalizedY.coerceIn(0.0, 1.0) * height).toFloat()
-    pickVisibleObject(x, y)
-  }
+  fun pickNormalized(normalizedX: Double, normalizedY: Double) = touchHandler.pickNormalized(normalizedX, normalizedY)
+
 
   private fun updateOrbitCamera() {
     val camera = camera ?: return
