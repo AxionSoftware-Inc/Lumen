@@ -980,6 +980,91 @@ internal class RenderSceneFilamentHostView(
     )
   }
 
+  private val objectLoader: RenderSceneObjectLoader by lazy {
+    RenderSceneObjectLoader(
+      object : RenderSceneObjectLoader.Host {
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
+        override val nativeCacheFullBounds: SceneBounds? get() = this@RenderSceneFilamentHostView.nativeCacheFullBounds
+        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
+        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
+        override val gridBatch: GridBatchEntry? get() = this@RenderSceneFilamentHostView.gridBatch
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
+        override val displayStyle: String get() = this@RenderSceneFilamentHostView.displayStyle
+        override val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry> get() = this@RenderSceneFilamentHostView.edgeGeometryCache
+        override val visualObjectCache: MutableMap<Long, CachedVisualObject> get() = this@RenderSceneFilamentHostView.visualObjectCache
+        override val benchmarkTickRunnable: Runnable get() = this@RenderSceneFilamentHostView.benchmarkTick
+        override val clipVolumeMode: ClipVolumeMode get() = this@RenderSceneFilamentHostView.clipVolume.mode
+
+        override var movePreviewElementId: Long?
+          get() = this@RenderSceneFilamentHostView.movePreviewElementId
+          set(value) { this@RenderSceneFilamentHostView.movePreviewElementId = value }
+        override var movePreviewDelta: ScenePoint
+          get() = this@RenderSceneFilamentHostView.movePreviewDelta
+          set(value) { this@RenderSceneFilamentHostView.movePreviewDelta = value }
+        override var projectionMode: String
+          get() = this@RenderSceneFilamentHostView.projectionMode
+          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
+        override var nativeOrbitCameraActive: Boolean
+          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
+          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
+        override var nativeCacheLoadRevision: Long
+          get() = this@RenderSceneFilamentHostView.nativeCacheLoadRevision
+          set(value) { this@RenderSceneFilamentHostView.nativeCacheLoadRevision = value }
+        override var currentScene: SceneState?
+          get() = this@RenderSceneFilamentHostView.currentScene
+          set(value) { this@RenderSceneFilamentHostView.currentScene = value }
+        override var compatibilityScene: SceneState?
+          get() = this@RenderSceneFilamentHostView.compatibilityScene
+          set(value) { this@RenderSceneFilamentHostView.compatibilityScene = value }
+        override var currentSceneFingerprint: Long?
+          get() = this@RenderSceneFilamentHostView.currentSceneFingerprint
+          set(value) { this@RenderSceneFilamentHostView.currentSceneFingerprint = value }
+        override var statusMessage: String
+          get() = this@RenderSceneFilamentHostView.statusMessage
+          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
+        override var rendererBenchmark: RendererBenchmarkRun?
+          get() = this@RenderSceneFilamentHostView.rendererBenchmark
+          set(value) { this@RenderSceneFilamentHostView.rendererBenchmark = value }
+
+        override fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint) =
+          this@RenderSceneFilamentHostView.applyMovePreviewTransform(elementId, delta)
+        override fun hasRetainedSceneGeometry(): Boolean = this@RenderSceneFilamentHostView.hasRetainedSceneGeometry()
+        override fun closeNativeBimCache() = this@RenderSceneFilamentHostView.closeNativeBimCache()
+        override fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState =
+          this@RenderSceneFilamentHostView.nativeCacheSceneState(cache)
+        override fun resetClipVolumeState() = this@RenderSceneFilamentHostView.resetClipVolumeState()
+        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
+        override fun updateSunLightDirection(mode: String) = this@RenderSceneFilamentHostView.updateSunLightDirection(mode)
+        override fun applyDisplayLightingPreset() = this@RenderSceneFilamentHostView.applyDisplayLightingPreset()
+        override fun destroyGridBatch(engine: Engine?, scene: Scene?) = this@RenderSceneFilamentHostView.destroyGridBatch(engine, scene)
+        override fun applyFittedCameraParameters(bounds: SceneBounds) = this@RenderSceneFilamentHostView.applyFittedCameraParameters(bounds)
+        override fun applyIncrementalSceneUpdate(previousScene: SceneState?, newScene: SceneState): Int? =
+          this@RenderSceneFilamentHostView.applyIncrementalSceneUpdate(previousScene, newScene)
+        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
+        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
+        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
+        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
+        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
+        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
+        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
+        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
+        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
+        override fun destroyRenderables() = this@RenderSceneFilamentHostView.destroyRenderables()
+        override fun removeCallbacks(runnable: Runnable): Boolean = this@RenderSceneFilamentHostView.removeCallbacks(runnable)
+        override fun clearSelectionState() = this@RenderSceneFilamentHostView.authoringPresenter.clearSelectionState()
+        override fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
+          this@RenderSceneFilamentHostView.unionBounds(first, second)
+        override fun transformBounds(bounds: SceneBounds): SceneBounds =
+          this@RenderSceneFilamentHostView.transformBounds(bounds)
+      }
+    )
+  }
+
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
     addView(
@@ -1151,156 +1236,12 @@ internal class RenderSceneFilamentHostView(
     preserveNativeCache: Boolean = false,
     targetProjectionMode: String? = null,
     preserveCameraOverride: Boolean? = null,
-  ) {
-    movePreviewElementId?.let { previousId ->
-      applyMovePreviewTransform(previousId, ScenePoint(0.0, 0.0, 0.0))
-    }
-    movePreviewElementId = null
-    movePreviewDelta = ScenePoint(0.0, 0.0, 0.0)
-    selectionOverlay.setMovePreview(null, 0.0, 0.0)
-    val isTopDownPlan = (targetProjectionMode == "topDown" || projectionMode == "topDown")
-    val keepNativeGeometry = preserveNativeCache && isTopDownPlan &&
-      (nativeBimCache != null || hasRetainedSceneGeometry())
-    if (!keepNativeGeometry) {
-      nativeCacheLoadRevision += 1L
-      closeNativeBimCache()
-    }
-    if (newScene == null) {
-      clearScene("RenderScene load failed or scene cleared.")
-      return
-    }
-    if (keepNativeGeometry) {
-      // A floor plan still needs its compact semantic scene for joined wall
-      // contours, door/window symbols and picking. Keep the already-resident
-      // native geometry as the GPU owner and replace only this compatibility
-      // overlay; rebuilding thousands of Filament resources here made closing
-      // a plan tab appear frozen and could race a second tab transition. This
-      // also applies to ordinary JSON scenes after a full 3D view is ready.
-      if (targetProjectionMode != null && targetProjectionMode != projectionMode) {
-        projectionMode = targetProjectionMode
-        nativeOrbitCameraActive = (projectionMode == "isometric")
-        filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
-        updateSunLightDirection(projectionMode)
-        applyDisplayLightingPreset()
-      }
-      currentScene = currentScene ?: nativeBimCache?.let(::nativeCacheSceneState)
-      compatibilityScene = newScene
-      currentSceneFingerprint = null
-      resetClipVolumeState()
-      val overlayBounds = nativeCacheFullBounds ?: (
-        newScene.objects
-          .map { it.bounds }
-          .reduceOrNull(::unionBounds)
-          ?: sceneMetrics.bounds
-      )
-      selectionOverlay.setVisualScene(
-        newScene.objects.map(::toVisualObject),
-        newScene.levels.map { level -> level.name to level.elevationMeters },
-        overlayBounds,
-      )
-      selectionOverlay.setDisplayStyle(displayStyle)
-      syncVisibility()
-      refreshTintState()
-      configureCameraProjection()
-      updateOrbitCamera()
-      statusMessage = if (nativeBimCache != null) {
-        "Updated compatibility scene; native BIM cache retained."
-      } else {
-        "Updated compatibility scene; native JSON geometry retained."
-      }
-      Log.i(TAG, statusMessage)
-      updateStatus()
-      requestRender()
-      invalidate()
-      return
-    }
-    // Keep the live camera while an authoritative edit is being committed.
-    // Re-fitting here makes the model jump between the preview frame and the
-    // committed frame, especially on touch-driven wall/opening authoring.
-    val previousScene = currentScene
-    val previousSceneWasCompatibility = currentSceneFingerprint != null
-    val projectionChanged =
-      targetProjectionMode != null && targetProjectionMode != projectionMode
-    if (projectionChanged) {
-      projectionMode = targetProjectionMode!!
-      nativeOrbitCameraActive = (projectionMode == "isometric")
-      filamentView?.setShadowingEnabled(realShadowVisible(projectionMode))
-      updateSunLightDirection(projectionMode)
-      applyDisplayLightingPreset()
-      if (projectionMode != "isometric" && gridBatch != null) {
-        destroyGridBatch(engine, scene)
-      }
-    }
-    val preserveCamera = preserveCameraOverride
-      ?: (currentScene != null && currentSceneFingerprint != null && !projectionChanged)
-    val fingerprint = sceneFingerprint(newScene)
-    if (!projectionChanged &&
-      currentSceneFingerprint == fingerprint &&
-      clipVolume.mode == ClipVolumeMode.NONE
-    ) {
-      // Flutter may replay an unchanged authoritative snapshot while its
-      // surrounding widgets settle. Reuse native GPU batches when every
-      // element revision and geometry cardinality is identical.
-      currentScene = newScene
-      compatibilityScene = newScene
-      syncVisibility()
-      refreshTintState()
-      requestRender()
-      return
-    }
-    // A RenderScene snapshot is always authoritative and uncut. The Flutter
-    // controller reapplies its current ClipVolume after loading; clearing it
-    // here prevents a stale box/section from deleting a differently-bounded
-    // building during the intermediate rebuild.
-    resetClipVolumeState()
-    currentScene = newScene
-    compatibilityScene = newScene
-    currentSceneFingerprint = fingerprint
-    if (!preserveCamera) {
-      // Pre-fit the camera scale from the incoming scene bounds before
-      // rebuildScene() so adaptive 3D edge ribbons are generated at the
-      // fitted orbit distance on the first pass instead of scheduling a
-      // second full edge rebuild 120 ms later.
-      newScene.objects
-        .map { transformBounds(it.bounds) }
-        .reduceOrNull(::unionBounds)
-        ?.let(::applyFittedCameraParameters)
-    }
-    val liveElementIds = newScene.objects.mapNotNull { it.elementId }.toSet()
-    edgeGeometryCache.keys.retainAll(liveElementIds)
-    visualObjectCache.keys.retainAll(liveElementIds)
-    val incrementalChanges = if (previousSceneWasCompatibility && !projectionChanged) {
-      applyIncrementalSceneUpdate(previousScene, newScene)
-    } else {
-      null
-    }
-    if (incrementalChanges == null) {
-      rebuildScene()
-    } else {
-      Log.i(TAG, "GPU incremental update: changedObjects=$incrementalChanges")
-    }
-    selectionOverlay.setVisualScene(
-      newScene.objects.map(::toVisualObject),
-      newScene.levels.map { level -> level.name to level.elevationMeters },
-      sceneMetrics.bounds,
-    )
-    selectionOverlay.setDisplayStyle(displayStyle)
-    syncVisibility()
-    refreshTintState()
-    applyDisplayLightingPreset()
-    if (preserveCamera) {
-      configureCameraProjection()
-      updateOrbitCamera()
-      syncVisualOverlay()
-      requestRender()
-    } else {
-      fitCamera()
-    }
-    statusMessage = "Loaded ${sceneMetrics.objectCount} renderables from RenderScene."
-    Log.i(TAG, statusMessage)
-    updateStatus()
-    invalidate()
-  }
+  ) = objectLoader.loadScene(
+    newScene = newScene,
+    preserveNativeCache = preserveNativeCache,
+    targetProjectionMode = targetProjectionMode,
+    preserveCameraOverride = preserveCameraOverride,
+  )
 
   /**
    * Opens a validated engine cache away from the Android UI thread, then uses
@@ -1375,46 +1316,11 @@ internal class RenderSceneFilamentHostView(
   private fun nativeCacheVisualObject(primitive: NativeBimCachePrimitive): NativeVisualObject =
     cachePresenter.nativeCacheVisualObject(primitive)
 
-  fun clearScene() {
-    clearScene("Scene cleared.")
-  }
+  fun clearScene() = objectLoader.clearScene()
 
-  private fun clearScene(message: String) {
-    removeCallbacks(benchmarkTick)
-    rendererBenchmark = null
-    nativeOrbitCameraActive = false
-    nativeCacheLoadRevision += 1L
-    closeNativeBimCache()
-    resetClipVolumeState()
-    currentScene = null
-    currentSceneFingerprint = null
-    authoringPresenter.clearSelectionState()
-    selectionOverlay.clearVisualScene()
-    destroyRenderables()
-    edgeGeometryCache.clear()
-    visualObjectCache.clear()
-    updateMetrics()
-    updateStatus(message)
-    Log.i(TAG, message)
-    invalidate()
-  }
+  private fun clearScene(message: String) = objectLoader.clearScene(message)
 
-  private fun sceneFingerprint(scene: SceneState): Long {
-    var hash = 1125899906842597L
-    hash = hash * 31L + scene.sceneVersion
-    hash = hash * 31L + scene.objects.size
-    hash = hash * 31L + scene.vertexCount
-    hash = hash * 31L + scene.indexCount
-    for (objectData in scene.objects) {
-      hash = hash * 31L + (objectData.elementId ?: 0L)
-      hash = hash * 31L + objectData.revision
-      hash = hash * 31L + objectData.mesh.positions.size
-      hash = hash * 31L + objectData.mesh.indices.size
-      hash = hash * 31L + objectData.bounds.hashCode()
-      hash = hash * 31L + objectData.metadata.hashCode()
-    }
-    return hash
-  }
+  private fun sceneFingerprint(scene: SceneState): Long = objectLoader.sceneFingerprint(scene)
 
   private fun resetClipVolumeState() = clipController.resetClipVolumeState()
 
