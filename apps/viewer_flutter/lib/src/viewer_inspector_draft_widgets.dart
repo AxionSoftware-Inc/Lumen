@@ -342,172 +342,34 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
             ],
           )
         else if (mode == RenderSceneInteractionMode.addStair)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const Text(
-                'Zina shaklini tanlang va qavat/pog\'onalarni moslang:',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<int>(
-                segments: const <ButtonSegment<int>>[
-                  ButtonSegment<int>(value: 0, label: Text('To\'g\'ri')),
-                  ButtonSegment<int>(value: 1, label: Text('L-shakl')),
-                  ButtonSegment<int>(value: 2, label: Text('U-shakl')),
-                ],
-                selected: <int>{widget.stairLayoutKind},
-                onSelectionChanged: (values) {
-                  if (values.isNotEmpty) {
-                    widget.onStairLayoutChanged(values.first);
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              SegmentedButton<StairHeightMode>(
-                segments: const <ButtonSegment<StairHeightMode>>[
-                  ButtonSegment<StairHeightMode>(
-                    value: StairHeightMode.story,
-                    label: Text('To\'liq qavat'),
-                  ),
-                  ButtonSegment<StairHeightMode>(
-                    value: StairHeightMode.shortSteps,
-                    label: Text('Qisqa zina'),
-                  ),
-                ],
-                selected: <StairHeightMode>{widget.stairHeightMode},
-                onSelectionChanged: (values) {
-                  if (values.isNotEmpty) {
-                    widget.onStairHeightModeChanged?.call(values.first);
-                  }
-                },
-              ),
-              const SizedBox(height: 8),
-              if (widget.stairHeightMode == StairHeightMode.shortSteps) ...<Widget>[
-                const Text(
-                  'Pog\'onalar soni:',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  children: <int>[2, 3, 4, 5, 6, 8].map((steps) {
-                    final isSel = widget.stairStepCount == steps;
-                    return ChoiceChip(
-                      label: Text('$steps pog\'ona'),
-                      selected: isSel,
-                      onSelected: (selected) {
-                        if (selected) {
-                          widget.onStairStepCountChanged?.call(steps);
-                        }
-                      },
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Balandlik: ~${(widget.stairStepCount * 0.175).toStringAsFixed(2)} m (har biri 17.5 sm)',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 6),
-                _stairLevelDrop(
-                  label: 'Base level (Joylashgan qavat)',
-                  value: widget.stairBaseLevelId,
-                  onChanged: widget.onStairBaseLevelChanged,
-                ),
-              ] else ...<Widget>[
-                _stairLevelDrop(
-                  label: 'Base level',
-                  value: widget.stairBaseLevelId,
-                  onChanged: widget.onStairBaseLevelChanged,
-                ),
-                _stairLevelDrop(
-                  label: 'Top level',
-                  value: widget.stairTopLevelId,
-                  onChanged: widget.onStairTopLevelChanged,
-                ),
-              ],
-              _WallDraftSummary(
-                start: widget.draftWallStart,
-                end: widget.draftWallEnd,
-                units: widget.units,
-              ),
-              const SizedBox(height: 8),
-              _NumericField(
-                label: 'Width (${widget.units.lengthSymbol})',
-                controller: _stairWidthController!,
-                onChanged: (value) {
-                  final parsed = _parse(value);
-                  if (parsed != null) widget.onStairWidthChanged(parsed);
-                },
-                onEditingComplete: () {
-                  final parsed = _parse(_stairWidthController!.text.trim());
-                  if (parsed != null) {
-                    widget.onStairWidthChanged(parsed);
-                  } else {
-                    _stairWidthController!.text =
-                        _format(widget.draftStairWidthMeters);
-                  }
-                },
-              ),
-              if (widget.stairLayoutKind != 0) ...<Widget>[
-                const SizedBox(height: 6),
-                _NumericField(
-                  label: 'Landing (${widget.units.lengthSymbol})',
-                  controller: _stairLandingController!,
-                  onChanged: (value) {
-                    final parsed = _parse(value);
-                    if (parsed != null) {
-                      widget.onStairLandingDepthChanged(parsed);
-                    }
-                  },
-                  onEditingComplete: () {
-                    final parsed =
-                        _parse(_stairLandingController!.text.trim());
-                    if (parsed != null) {
-                      widget.onStairLandingDepthChanged(parsed);
-                    } else {
-                      _stairLandingController!.text =
-                          _format(widget.draftStairLandingDepthMeters);
-                    }
-                  },
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: <Widget>[
-                    const Text('Burilish:', style: TextStyle(fontSize: 12)),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('↰ Chapga'),
-                      selected: !widget.stairFlipTurnDirection,
-                      onSelected: widget.onStairFlipTurnDirectionChanged == null
-                          ? null
-                          : (_) => widget.onStairFlipTurnDirectionChanged!(false),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: const Text('↱ O\'ngga'),
-                      selected: widget.stairFlipTurnDirection,
-                      onSelected: widget.onStairFlipTurnDirectionChanged == null
-                          ? null
-                          : (_) => widget.onStairFlipTurnDirectionChanged!(true),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Planshetda 2 nuqta (boshlanish va 1-parvoz) qo\'yib, ✓ bosish orqali to\'liq zinapoyani avtomatik hosil qilish mumkin.',
-                  style: TextStyle(fontSize: 10, color: Color(0xFF64748B)),
-                ),
-                SwitchListTile.adaptive(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Railing'),
-                  value: widget.stairRailingEnabled,
-                  onChanged: widget.onStairRailingChanged,
-                ),
-              ],
-            ],
+          _DraftStairEditorControls(
+            stairLayoutKind: widget.stairLayoutKind,
+            stairHeightMode: widget.stairHeightMode,
+            stairStepCount: widget.stairStepCount,
+            stairLevels: widget.stairLevels,
+            stairBaseLevelId: widget.stairBaseLevelId,
+            stairTopLevelId: widget.stairTopLevelId,
+            draftWallStart: widget.draftWallStart,
+            draftWallEnd: widget.draftWallEnd,
+            units: widget.units,
+            stairWidthController: _stairWidthController!,
+            stairLandingController: _stairLandingController!,
+            draftStairWidthMeters: widget.draftStairWidthMeters,
+            draftStairLandingDepthMeters: widget.draftStairLandingDepthMeters,
+            stairFlipTurnDirection: widget.stairFlipTurnDirection,
+            stairRailingEnabled: widget.stairRailingEnabled,
+            onStairLayoutChanged: widget.onStairLayoutChanged,
+            onStairHeightModeChanged: widget.onStairHeightModeChanged,
+            onStairStepCountChanged: widget.onStairStepCountChanged,
+            onStairBaseLevelChanged: widget.onStairBaseLevelChanged,
+            onStairTopLevelChanged: widget.onStairTopLevelChanged,
+            onStairWidthChanged: widget.onStairWidthChanged,
+            onStairLandingDepthChanged: widget.onStairLandingDepthChanged,
+            onStairFlipTurnDirectionChanged:
+                widget.onStairFlipTurnDirectionChanged,
+            onStairRailingChanged: widget.onStairRailingChanged,
+            format: _format,
+            parse: _parse,
           )
         else if (mode == RenderSceneInteractionMode.moveWall)
           _WallDraftSummary(
@@ -525,158 +387,52 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
         else if (mode == RenderSceneInteractionMode.addFloor ||
             mode == RenderSceneInteractionMode.addCeiling ||
             mode == RenderSceneInteractionMode.addRoof)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _SurfaceDraftSummary(
-                mode: mode,
-                units: widget.units,
-                start: widget.draftSurfaceStart,
-                end: widget.draftSurfaceEnd,
-                pointCount: widget.draftSurfacePointCount,
-                wallCount: widget.draftSurfaceWallCount,
-                drawMode: widget.surfaceDrawMode,
-              ),
-              const SizedBox(height: 8),
-              _SurfaceDrawingInspectorControls(
-                mode: mode,
-                drawMode: widget.surfaceDrawMode,
-                enabled: widget.surfaceControlsEnabled,
-                canUndo: widget.canSurfaceUndo,
-                canCloseBoundary: widget.canCloseSurfaceBoundary,
-                boundaryClosed: widget.surfaceBoundaryClosed,
-                onDrawModeChanged: widget.onSurfaceDrawModeChanged,
-                onUndo: widget.onSurfaceUndo,
-                onToggleBoundaryClosed: widget.onSurfaceToggleBoundaryClosed,
-                onRepairJoins: widget.onSurfaceRepairJoins,
-                onTrimExtend: widget.onSurfaceTrimExtend,
-              ),
-              const SizedBox(height: 8),
-              _NumericField(
-                label: 'Thickness (${widget.units.lengthSymbol})',
-                controller: _surfaceThicknessController!,
-                onChanged: (value) {
-                  final parsed = _parse(value);
-                  if (parsed != null) {
-                    widget.onSurfaceThicknessChanged(parsed);
-                  }
-                },
-                onEditingComplete: () {
-                  final parsed =
-                      _parse(_surfaceThicknessController!.text.trim());
-                  if (parsed != null) {
-                    widget.onSurfaceThicknessChanged(parsed);
-                  } else {
-                    _surfaceThicknessController!.text =
-                        _format(widget.draftSurfaceThicknessMeters);
-                  }
-                },
-              ),
-              if (mode == RenderSceneInteractionMode.addFloor)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _floorTypeDrop(),
-                    _NumericField(
-                      label: 'Top elevation (${widget.units.lengthSymbol})',
-                      controller: _floorTopController!,
-                      onChanged: (value) {
-                        final parsed = _parse(value);
-                        if (parsed != null) {
-                          widget.onFloorTopElevationChanged(parsed);
-                        }
-                      },
-                      onEditingComplete: () {
-                        final parsed =
-                            _parse(_floorTopController!.text.trim());
-                        if (parsed != null) {
-                          widget.onFloorTopElevationChanged(parsed);
-                        } else {
-                          _floorTopController!.text =
-                              _format(widget.draftFloorTopElevationMeters);
-                        }
-                      },
-                    ),
-                  ],
-                )
-              else if (mode == RenderSceneInteractionMode.addCeiling)
-                _NumericField(
-                  label: 'Height offset (${widget.units.lengthSymbol})',
-                  controller: _surfaceHeightController!,
-                  onChanged: (value) {
-                    final parsed = _parse(value);
-                    if (parsed != null) {
-                      widget.onSurfaceHeightChanged(parsed);
-                    }
-                  },
-                  onEditingComplete: () {
-                    final parsed =
-                        _parse(_surfaceHeightController!.text.trim());
-                    if (parsed != null) {
-                      widget.onSurfaceHeightChanged(parsed);
-                    } else {
-                      _surfaceHeightController!.text =
-                          _format(widget.draftSurfaceHeightMeters);
-                    }
-                  },
-                )
-              else ...<Widget>[
-                _roofLevelDrop(),
-                _roofAssemblyDrop(),
-                _roofTypeDrop(),
-                if (widget.roofType != 0)
-                  _NumericField(
-                    label: 'Slope (degrees)',
-                    controller: _roofSlopeController!,
-                    onChanged: (value) {
-                      final trimmed = value.trim();
-                      if (trimmed.isEmpty ||
-                          trimmed == '-' ||
-                          trimmed == '.' ||
-                          trimmed == '-.') {
-                        return;
-                      }
-                      final parsed = double.tryParse(trimmed);
-                      if (parsed != null) widget.onRoofSlopeChanged(parsed);
-                    },
-                    onEditingComplete: () {
-                      final parsed =
-                          double.tryParse(_roofSlopeController!.text.trim());
-                      if (parsed != null) {
-                        widget.onRoofSlopeChanged(parsed);
-                      } else {
-                        _roofSlopeController!.text =
-                            _angleFormat(widget.roofSlopeDegrees);
-                      }
-                    },
-                  ),
-                _NumericField(
-                  label: 'Overhang (${widget.units.lengthSymbol})',
-                  controller: _roofOverhangController!,
-                  onChanged: (value) {
-                    final trimmed = value.trim();
-                    if (trimmed.isEmpty ||
-                        trimmed == '-' ||
-                        trimmed == '.' ||
-                        trimmed == '-.') {
-                      return;
-                    }
-                    final parsed = _parse(trimmed);
-                    if (parsed != null) widget.onRoofOverhangChanged(parsed);
-                  },
-                  onEditingComplete: () {
-                    final parsed =
-                        _parse(_roofOverhangController!.text.trim());
-                    if (parsed != null) {
-                      widget.onRoofOverhangChanged(parsed);
-                    } else {
-                      _roofOverhangController!.text =
-                          _format(widget.roofOverhangMeters);
-                    }
-                  },
-                ),
-              ],
-            ],
+          _DraftSurfaceRoofEditorControls(
+            mode: mode,
+            units: widget.units,
+            draftSurfaceStart: widget.draftSurfaceStart,
+            draftSurfaceEnd: widget.draftSurfaceEnd,
+            draftSurfacePointCount: widget.draftSurfacePointCount,
+            draftSurfaceWallCount: widget.draftSurfaceWallCount,
+            surfaceDrawMode: widget.surfaceDrawMode,
+            surfaceControlsEnabled: widget.surfaceControlsEnabled,
+            canSurfaceUndo: widget.canSurfaceUndo,
+            canCloseSurfaceBoundary: widget.canCloseSurfaceBoundary,
+            surfaceBoundaryClosed: widget.surfaceBoundaryClosed,
+            onSurfaceDrawModeChanged: widget.onSurfaceDrawModeChanged,
+            onSurfaceUndo: widget.onSurfaceUndo,
+            onToggleBoundaryClosed: widget.onSurfaceToggleBoundaryClosed,
+            onRepairJoins: widget.onSurfaceRepairJoins,
+            onTrimExtend: widget.onSurfaceTrimExtend,
+            surfaceThicknessController: _surfaceThicknessController!,
+            surfaceHeightController: _surfaceHeightController!,
+            floorTopController: _floorTopController!,
+            roofSlopeController: _roofSlopeController!,
+            roofOverhangController: _roofOverhangController!,
+            draftSurfaceThicknessMeters: widget.draftSurfaceThicknessMeters,
+            draftSurfaceHeightMeters: widget.draftSurfaceHeightMeters,
+            draftFloorTopElevationMeters: widget.draftFloorTopElevationMeters,
+            roofSlopeDegrees: widget.roofSlopeDegrees,
+            roofOverhangMeters: widget.roofOverhangMeters,
+            onSurfaceThicknessChanged: widget.onSurfaceThicknessChanged,
+            onSurfaceHeightChanged: widget.onSurfaceHeightChanged,
+            onFloorTopElevationChanged: widget.onFloorTopElevationChanged,
+            onRoofSlopeChanged: widget.onRoofSlopeChanged,
+            onRoofOverhangChanged: widget.onRoofOverhangChanged,
+            floorTypes: widget.floorTypes,
+            floorAssemblyId: widget.floorAssemblyId,
+            onFloorAssemblyChanged: widget.onFloorAssemblyChanged,
+            levels: widget.levels,
+            roofLevelId: widget.roofLevelId,
+            onRoofLevelChanged: widget.onRoofLevelChanged,
+            roofTypes: widget.roofTypes,
+            roofAssemblyId: widget.roofAssemblyId,
+            onRoofAssemblyChanged: widget.onRoofAssemblyChanged,
+            roofType: widget.roofType,
+            onRoofTypeChanged: widget.onRoofTypeChanged,
+            format: _format,
+            parse: _parse,
+            angleFormat: _angleFormat,
           )
         else if (mode == RenderSceneInteractionMode.addSection)
           const Column(
@@ -782,95 +538,6 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
         RenderSceneInteractionMode.select => Icons.ads_click_outlined,
       };
 
-  Widget _roofLevelDrop() {
-    if (widget.levels.isEmpty) return const SizedBox.shrink();
-    final currentLevelId = widget.roofLevelId;
-    final hasCurrent = currentLevelId != null &&
-        widget.levels.any((l) => l.levelId == currentLevelId);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DropdownButtonFormField<int>(
-        isExpanded: true,
-        initialValue: hasCurrent ? currentLevelId : widget.levels.first.levelId,
-        decoration: _toolDropdownDecoration('Roof level (Qavat)'),
-        hint: const Text('Select roof level'),
-        items: <DropdownMenuItem<int>>[
-          for (final level in widget.levels)
-            DropdownMenuItem<int>(
-              value: level.levelId,
-              child: Text(
-                '${level.name} (${widget.units.formatLength(level.elevationMeters)})',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: (value) {
-          if (value != null && widget.onRoofLevelChanged != null) {
-            widget.onRoofLevelChanged!(value);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _roofAssemblyDrop() {
-    if (widget.roofTypes.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: 6),
-        child: _InfoRow(label: 'Roof material', value: 'Default roof'),
-      );
-    }
-    final hasCurrent = widget.roofTypes.any(
-      (roofType) => roofType.id == widget.roofAssemblyId,
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DropdownButtonFormField<int>(
-        isExpanded: true,
-        initialValue: hasCurrent ? widget.roofAssemblyId : null,
-        decoration: _toolDropdownDecoration('Roof material'),
-        hint: const Text('Select roof material'),
-        items: <DropdownMenuItem<int>>[
-          for (final roofType in widget.roofTypes)
-            DropdownMenuItem<int>(
-              value: roofType.id,
-              child: Text(
-                '${roofType.name} · ${widget.units.formatLength(roofType.totalThicknessMeters)}',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: (value) {
-          if (value != null) widget.onRoofAssemblyChanged(value);
-        },
-      ),
-    );
-  }
-
-  Widget _roofTypeDrop() => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: DropdownButtonFormField<int>(
-          isExpanded: true,
-          initialValue: widget.roofType,
-          decoration: _toolDropdownDecoration('Roof type'),
-          items: const <DropdownMenuItem<int>>[
-            DropdownMenuItem(value: 0, child: Text('Flat')),
-            DropdownMenuItem(value: 1, child: Text('Simple gable')),
-            DropdownMenuItem(value: 2, child: Text('Auto footprint (L/U)')),
-          ],
-          onChanged: (value) {
-            if (value != null) widget.onRoofTypeChanged(value);
-          },
-        ),
-      );
-
-  InputDecoration _toolDropdownDecoration(String label) => InputDecoration(
-        labelText: label,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-      );
-
   Widget _wallTypeDrop() {
     if (widget.wallTypes.isEmpty) return const SizedBox.shrink();
     final hasCurrent = widget.wallTypes.any(
@@ -963,64 +630,6 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _floorTypeDrop() {
-    if (widget.floorTypes.isEmpty) return const SizedBox.shrink();
-    final hasCurrent = widget.floorTypes.any(
-      (floorType) => floorType.id == widget.floorAssemblyId,
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: DropdownButtonFormField<int>(
-        isExpanded: true,
-        initialValue: hasCurrent ? widget.floorAssemblyId : null,
-        decoration: _toolDropdownDecoration('Floor type'),
-        hint: const Text('Select floor type'),
-        items: <DropdownMenuItem<int>>[
-          for (final floorType in widget.floorTypes)
-            DropdownMenuItem<int>(
-              value: floorType.id,
-              child: Text(
-                '${floorType.name} · ${floorType.surfaceLabel}',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: (value) {
-          if (value != null) widget.onFloorAssemblyChanged(value);
-        },
-      ),
-    );
-  }
-
-  Widget _stairLevelDrop({
-    required String label,
-    required int? value,
-    required ValueChanged<int?> onChanged,
-  }) {
-    final hasCurrent = value != null &&
-        widget.stairLevels.any((level) => level.levelId == value);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DropdownButtonFormField<int>(
-        isExpanded: true,
-        initialValue: hasCurrent ? value : null,
-        decoration: _toolDropdownDecoration(label),
-        hint: Text('Select $label'),
-        items: <DropdownMenuItem<int>>[
-          for (final level in widget.stairLevels)
-            DropdownMenuItem<int>(
-              value: level.levelId,
-              child: Text(
-                '${level.name} (${widget.units.formatLength(level.elevationMeters)})',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: widget.stairLevels.isEmpty ? null : onChanged,
       ),
     );
   }

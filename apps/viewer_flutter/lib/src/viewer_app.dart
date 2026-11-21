@@ -35,6 +35,7 @@ import 'features/documentation/presentation/sheet_workspace_controller.dart';
 import 'features/projects/presentation/export/bim_export_dialog.dart';
 
 import 'features/annotations/application/annotation_workspace_runtime.dart';
+import 'features/annotations/domain/annotative_scale.dart';
 import 'features/authoring/application/authoring_command_service.dart';
 import 'features/authoring/application/viewer_authoring_ports.dart';
 import 'features/authoring/presentation/clipboard/bim_clipboard_service.dart';
@@ -127,6 +128,7 @@ part 'viewer_viewport_surface_editing.dart';
 part 'viewer_draft_confirm_actions.dart';
 part 'viewer_viewport_room_placement.dart';
 part 'viewer_inspector_draft_widgets.dart';
+part 'viewer_inspector_draft_tool_controls.dart';
 part 'viewer_inspector_level_toolbar.dart';
 part 'viewer_inspector_draft_summaries.dart';
 part 'viewer_inspector_estimate_widgets.dart';
