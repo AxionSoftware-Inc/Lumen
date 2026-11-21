@@ -203,8 +203,6 @@ internal class RenderSceneFilamentHostView(
   private val sunLightEntity: Int? get() = lightingManager.sunLightEntity
   private val fillLightEntity: Int? get() = lightingManager.fillLightEntity
   private var colorGrading: ColorGrading? = null
-  private var swapChain: SwapChain? = null
-  private var currentSurface: Surface? = null
   private var sceneMetrics = FilamentSceneMetrics(
     bounds = SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
     objectCount = 0,
@@ -303,48 +301,29 @@ internal class RenderSceneFilamentHostView(
   private var movePreviewDelta: ScenePoint
     get() = authoringPresenter.movePreviewDelta
     set(value) { authoringPresenter.movePreviewDelta = value }
-  private var framePosted = false
-  private var renderDirty = true
-  private var frameWatchdogPosted = false
-  private var consecutiveBeginFrameFailures = 0
-  private var beginFrameFailureCount = 0L
-  private var lastFrameCallbackElapsedRealtimeMs = 0L
-  private var renderedFrameCount = 0L
-  private var lastRenderedFrameNanos = 0L
-  private var interactiveUntilMs = 0L
-  private var telemetrySampleMs = 0L
-  private var telemetryCpuMs = 0L
-  private var telemetryFrameCount = 0L
-  private var cpuPercent = 0.0
-  // A static viewport intentionally stops requesting VSYNC. Benchmarks use a
-  // small UI-thread heartbeat so their timed phases keep advancing after the
-  // final native chunk upload has made the normal renderer idle.
+  private val swapChain: SwapChain? get() = frameRenderer.swapChain
+  private val currentSurface: Surface? get() = frameRenderer.currentSurface
+  private val surfaceReady: Boolean get() = frameRenderer.surfaceReady
+  private val framePosted: Boolean get() = frameRenderer.framePosted
+  private var renderDirty: Boolean
+    get() = frameRenderer.renderDirty
+    set(value) { frameRenderer.renderDirty = value }
+  private val frameWatchdogPosted: Boolean get() = frameRenderer.frameWatchdogPosted
+  private val consecutiveBeginFrameFailures: Int get() = frameRenderer.consecutiveBeginFrameFailures
+  private val beginFrameFailureCount: Long get() = frameRenderer.beginFrameFailureCount
+  private val lastFrameCallbackElapsedRealtimeMs: Long get() = frameRenderer.lastFrameCallbackElapsedRealtimeMs
+  private val renderedFrameCount: Long get() = frameRenderer.renderedFrameCount
+  private val lastRenderedFrameNanos: Long get() = frameRenderer.lastRenderedFrameNanos
+  private var interactiveUntilMs: Long
+    get() = frameRenderer.interactiveUntilMs
+    set(value) { frameRenderer.interactiveUntilMs = value }
+  private val cpuPercent: Double get() = frameRenderer.cpuPercent
+  private val framesPerSecond: Double get() = frameRenderer.framesPerSecond
+  private val residentMemoryMb: Double get() = frameRenderer.residentMemoryMb
+  private val nativeThreadCount: Int get() = frameRenderer.nativeThreadCount
   private val benchmarkTick: Runnable get() = benchmarkController.benchmarkTick
-  // TextureView/PlatformView composition can occasionally lose a VSYNC
-  // callback while the surface is resized or while Flutter is committing a
-  // large overlay tree. Keep a lightweight watchdog only while a frame is
-  // actually needed; it re-arms the frame request without running a permanent
-  // render loop or rebuilding Filament state.
-  private val frameWatchdog = object : Runnable {
-    override fun run() {
-      frameWatchdogPosted = false
-      if (disposed) return
-      val needsFrame = surfaceReady &&
-        (renderDirty || touching || orbitInertiaActive ||
-          rendererBenchmark != null ||
-          SystemClock.uptimeMillis() < interactiveUntilMs)
-      if (needsFrame) {
-        renderSurface.postInvalidateOnAnimation()
-        scheduleFrame()
-        postFrameWatchdog()
-      }
-    }
-  }
-  private var framesPerSecond = 0.0
-  private var residentMemoryMb = 0.0
-  private var nativeThreadCount = 0
+  private val frameWatchdog: Runnable get() = frameRenderer.frameWatchdog
   private var rendererBenchmark: RendererBenchmarkRun? = null
-  private var surfaceReady = false
   private var materialBuilderReady = false
   private var materials: RenderSceneMaterialBundle? = null
   private val material: Material? get() = materials?.material
@@ -1065,6 +1044,41 @@ internal class RenderSceneFilamentHostView(
     )
   }
 
+  private val frameRenderer: RenderSceneFrameRenderer by lazy {
+    RenderSceneFrameRenderer(
+      object : RenderSceneFrameRenderer.Host {
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val renderer: Renderer? get() = this@RenderSceneFilamentHostView.renderer
+        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
+        override val renderSurface: TextureView get() = this@RenderSceneFilamentHostView.renderSurface
+        override val displayHelper: DisplayHelper get() = this@RenderSceneFilamentHostView.displayHelper
+        override val choreographer: Choreographer get() = this@RenderSceneFilamentHostView.choreographer
+        override val sectionBoxHandler: Handler get() = this@RenderSceneFilamentHostView.sectionBoxHandler
+        override val statusView: TextView get() = this@RenderSceneFilamentHostView.statusView
+        override val disposed: Boolean get() = this@RenderSceneFilamentHostView.disposed
+        override val touching: Boolean get() = this@RenderSceneFilamentHostView.touching
+        override val orbitInertiaActive: Boolean get() = this@RenderSceneFilamentHostView.orbitInertiaActive
+        override val rendererBenchmark: RendererBenchmarkRun? get() = this@RenderSceneFilamentHostView.rendererBenchmark
+
+        override var statusMessage: String
+          get() = this@RenderSceneFilamentHostView.statusMessage
+          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
+
+        override fun updateOrbitInertia(frameTimeNanos: Long) = this@RenderSceneFilamentHostView.updateOrbitInertia(frameTimeNanos)
+        override fun driveAutomatedBenchmark(frameTimeNanos: Long) = this@RenderSceneFilamentHostView.driveAutomatedBenchmark(frameTimeNanos)
+        override fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) =
+          this@RenderSceneFilamentHostView.recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
+        override fun emitLiveCameraStateIfNeeded() = this@RenderSceneFilamentHostView.emitLiveCameraStateIfNeeded()
+        override fun isPlanarProjection(): Boolean = this@RenderSceneFilamentHostView.isPlanarProjection()
+        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
+        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
+        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
+      }
+    )
+  }
+
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
     addView(
@@ -1419,175 +1433,23 @@ internal class RenderSceneFilamentHostView(
 
   fun highlightElement(elementId: Any?) = authoringPresenter.highlightElement(elementId)
 
-  private fun destroySwapChainSafely() {
-    val chain = swapChain
-    swapChain = null
-    surfaceReady = false
-    if (chain != null) {
-      try {
-        engine?.destroySwapChain(chain)
-      } catch (t: Throwable) {
-        Log.w(TAG, "Error destroying old swapChain", t)
-      }
-    }
-  }
+  private fun destroySwapChainSafely() = frameRenderer.destroySwapChainSafely()
 
-  private fun recoverSwapChain() {
-    val engine = engine ?: return
-    Log.w(TAG, "Attempting to recover Filament SwapChain (failure count=$consecutiveBeginFrameFailures)...")
-    destroySwapChainSafely()
+  private fun recoverSwapChain() = frameRenderer.recoverSwapChain()
 
-    var targetSurface = currentSurface
-    if (targetSurface == null || !targetSurface.isValid) {
-      val st = renderSurface.surfaceTexture
-      if (st != null) {
-        try {
-          targetSurface = Surface(st)
-          currentSurface = targetSurface
-        } catch (t: Throwable) {
-          Log.w(TAG, "Failed to create Surface from TextureView SurfaceTexture", t)
-          targetSurface = null
-        }
-      }
-    }
+  override fun onNativeWindowChanged(surface: Surface) = frameRenderer.onNativeWindowChanged(surface)
 
-    if (targetSurface != null && targetSurface.isValid) {
-      try {
-        swapChain = engine.createSwapChain(targetSurface)
-        if (swapChain != null) {
-          surfaceReady = true
-          consecutiveBeginFrameFailures = 0
-          renderDirty = true
-          renderSurface.display?.let { display ->
-            renderer?.let { displayHelper.attach(it, display) }
-          }
-          Log.i(TAG, "Successfully recovered Filament SwapChain!")
-          requestRender()
-        }
-      } catch (e: Throwable) {
-        Log.e(TAG, "Failed to recover SwapChain", e)
-        swapChain = null
-        surfaceReady = false
-      }
-    } else {
-      Log.w(TAG, "Cannot recover SwapChain: No valid surface available.")
-    }
-  }
+  override fun onDetachedFromSurface() = frameRenderer.onDetachedFromSurface()
 
-  override fun onNativeWindowChanged(surface: Surface) {
-    val engine = engine ?: return
-    if (!surface.isValid) {
-      Log.w(TAG, "onNativeWindowChanged called with invalid surface.")
-      return
-    }
-    if (currentSurface == surface && swapChain != null) {
-      surfaceReady = true
-      requestRender()
-      return
-    }
-    destroySwapChainSafely()
-    currentSurface = surface
-    try {
-      swapChain = engine.createSwapChain(surface)
-      surfaceReady = (swapChain != null)
-      consecutiveBeginFrameFailures = 0
-      statusMessage = "Surface attached."
-      Log.i(TAG, statusMessage)
-      updateStatus()
-      renderSurface.display?.let { display ->
-        renderer?.let { displayHelper.attach(it, display) }
-      }
-      requestRender()
-      postFrameWatchdog()
-    } catch (error: Throwable) {
-      statusMessage = "SwapChain creation failed: ${error.message}"
-      Log.e(TAG, statusMessage, error)
-      swapChain = null
-      surfaceReady = false
-      updateStatus()
-    }
-  }
+  override fun onResized(width: Int, height: Int) = frameRenderer.onResized(width, height)
 
-  override fun onDetachedFromSurface() {
-    surfaceReady = false
-    displayHelper.detach()
-    destroySwapChainSafely()
-    currentSurface = null
-    statusMessage = "Surface detached."
-    Log.i(TAG, statusMessage)
-    updateStatus()
-    cancelFrame()
-    sectionBoxHandler.removeCallbacks(frameWatchdog)
-    frameWatchdogPosted = false
-  }
+  override fun doFrame(frameTimeNanos: Long) = frameRenderer.doFrame(frameTimeNanos)
 
-  override fun onResized(width: Int, height: Int) {
-    filamentView?.viewport = Viewport(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
-    // Reserve the upper-right quadrant for Flutter's compact model card.
-    // Telemetry wraps here instead of disappearing behind that card.
-    statusView.maxWidth = (width * 0.60f).toInt().coerceAtLeast(220)
-    // Flutter owns every planar camera's scale and center. A TextureView
-    // resize must only update the projection matrix; fitting here uses the
-    // native 3D bounds and makes a floor plan open zoomed too far out until
-    // the next Flutter gesture restores its authoritative camera.
-    if (isPlanarProjection()) {
-      configureCameraProjection()
-      updateOrbitCamera()
-    } else {
-      fitCamera()
-    }
-    syncVisualOverlay()
-    requestRender()
-  }
+  private fun scheduleFrame() = frameRenderer.scheduleFrame()
 
-  override fun doFrame(frameTimeNanos: Long) {
-    framePosted = false
-    lastFrameCallbackElapsedRealtimeMs = SystemClock.elapsedRealtime()
-    updateOrbitInertia(frameTimeNanos)
-    driveAutomatedBenchmark(frameTimeNanos)
-    emitLiveCameraStateIfNeeded()
-    val renderer = renderer
-    val view = filamentView
-    val swapChain = swapChain
-    // A static BIM viewport is event-driven. Rendering forever at an idle
-    // 30 FPS made every face and border draw call a permanent battery cost.
-    // Gestures retain display-cadence feedback; after interaction one final
-    // dirty frame is submitted and the Choreographer loop goes completely idle.
-    val benchmarking = rendererBenchmark != null
-    val interactive = touching || orbitInertiaActive || benchmarking || SystemClock.uptimeMillis() < interactiveUntilMs
-    val shouldRender = renderDirty || interactive
-    if (shouldRender && renderer != null && view != null && swapChain != null) {
-      if (renderer.beginFrame(swapChain, frameTimeNanos)) {
-        consecutiveBeginFrameFailures = 0
-        val submitStartedNanos = SystemClock.elapsedRealtimeNanos()
-        renderer.render(view)
-        renderer.endFrame()
-        val submitMs = (SystemClock.elapsedRealtimeNanos() - submitStartedNanos).toDouble() / 1_000_000.0
-        renderedFrameCount += 1
-        lastRenderedFrameNanos = frameTimeNanos
-        renderDirty = false
-        recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
-        sampleTelemetry()
-      } else {
-        // Do not consume the dirty bit when the swapchain rejects a frame.
-        // The old code could then go idle permanently, leaving a stale
-        // TextureView tile while Flutter's overlay continued to move.
-        consecutiveBeginFrameFailures += 1
-        beginFrameFailureCount += 1L
-        if (consecutiveBeginFrameFailures == 1 || consecutiveBeginFrameFailures % 60 == 0) {
-          Log.w(TAG, "Filament beginFrame skipped; retrying (consecutive=$consecutiveBeginFrameFailures)")
-        }
-        val targetSurface = currentSurface
-        if (targetSurface == null || !targetSurface.isValid || consecutiveBeginFrameFailures > 60) {
-          recoverSwapChain()
-        }
-      }
-    }
-    if (interactive || (renderDirty && surfaceReady)) {
-      scheduleFrame()
-      postFrameWatchdog()
-    }
-  }
+  private fun cancelFrame() = frameRenderer.cancelFrame()
+
+  private fun postFrameWatchdog() = frameRenderer.postFrameWatchdog()
 
   private fun driveAutomatedBenchmark(frameTimeNanos: Long) =
     benchmarkController.driveAutomatedBenchmark(frameTimeNanos)
@@ -1610,17 +1472,12 @@ internal class RenderSceneFilamentHostView(
     disposed = true
     sectionBoxHandler.removeCallbacks(sectionBoxRebuild)
     sectionBoxHandler.removeCallbacks(shadowResume)
-    sectionBoxHandler.removeCallbacks(frameWatchdog)
     removeCallbacks(edgeGeometryRefresh)
     edgeGeometryRefreshPosted = false
     edgeGeometryScaleRefreshPending = false
-    frameWatchdogPosted = false
-    cancelFrame()
+    frameRenderer.dispose()
     uiHelper.detach()
     displayHelper.detach()
-    swapChain?.let { chain ->
-      engine?.destroySwapChain(chain)
-    }
     clearScene()
     engine?.let { eng -> lightingManager.destroyLights(eng, scene) }
     scene?.let { scene ->
@@ -1647,7 +1504,6 @@ internal class RenderSceneFilamentHostView(
     }
     materials = null
     engine?.destroy()
-    swapChain = null
     renderer = null
     scene = null
     filamentView = null
@@ -2109,89 +1965,17 @@ internal class RenderSceneFilamentHostView(
     },
   )
 
-  private fun sampleTelemetry() {
-    val nowMs = SystemClock.elapsedRealtime()
-    if (telemetrySampleMs == 0L) {
-      telemetrySampleMs = nowMs
-      telemetryCpuMs = Process.getElapsedCpuTime()
-      telemetryFrameCount = renderedFrameCount
-      return
-    }
-    val elapsedMs = nowMs - telemetrySampleMs
-    if (elapsedMs < 1000L) return
-    val processCpuMs = Process.getElapsedCpuTime()
-    cpuPercent = ((processCpuMs - telemetryCpuMs).toDouble() / elapsedMs.toDouble() * 100.0).coerceAtLeast(0.0)
-    framesPerSecond = (renderedFrameCount - telemetryFrameCount).toDouble() * 1000.0 / elapsedMs.toDouble()
-    residentMemoryMb = (NativeProcessMemoryTelemetry.snapshot()["totalPssMb"] as? Double) ?: 0.0
-    nativeThreadCount = java.io.File("/proc/self/task").list()?.size ?: Thread.activeCount()
-    telemetrySampleMs = nowMs
-    telemetryCpuMs = processCpuMs
-    telemetryFrameCount = renderedFrameCount
-    updateStatus()
-  }
-
-  private fun scheduleFrame() {
-    if (!framePosted) {
-      framePosted = true
-      choreographer.postFrameCallback(this)
-    }
-  }
-
-  private fun postFrameWatchdog() {
-    if (disposed || frameWatchdogPosted) return
-    frameWatchdogPosted = true
-    sectionBoxHandler.postDelayed(frameWatchdog, 250L)
-  }
-
-  internal fun requestRender(interactiveForMs: Long = 0L) {
-    renderDirty = true
-    if (interactiveForMs > 0L) {
-      interactiveUntilMs = max(interactiveUntilMs, SystemClock.uptimeMillis() + interactiveForMs)
-    }
-    if (!surfaceReady && swapChain == null && renderSurface.isAvailable) {
-      recoverSwapChain()
-    }
-    if (surfaceReady) {
-      // TextureView does not always invalidate itself after Flutter moves or
-      // resizes the PlatformView (notably when the Inspector opens). Keep the
-      // explicit Filament frame request and the TextureView invalidation in
-      // lockstep so a native camera update cannot leave the old model tile on
-      // screen while the Android overlay continues to repaint.
-      renderSurface.postInvalidateOnAnimation()
-      scheduleFrame()
-      postFrameWatchdog()
-    }
-  }
+  internal fun requestRender(interactiveForMs: Long = 0L) =
+    frameRenderer.requestRender(interactiveForMs)
 
   override fun onWindowVisibilityChanged(visibility: Int) {
     super.onWindowVisibilityChanged(visibility)
-    if (visibility == android.view.View.VISIBLE) {
-      if (swapChain == null || !surfaceReady) {
-        if (renderSurface.isAvailable) {
-          recoverSwapChain()
-        }
-      }
-      requestRender()
-    }
+    frameRenderer.onWindowVisibilityChanged(visibility)
   }
 
   override fun onVisibilityAggregated(isVisible: Boolean) {
     super.onVisibilityAggregated(isVisible)
-    if (isVisible) {
-      if (swapChain == null || !surfaceReady) {
-        if (renderSurface.isAvailable) {
-          recoverSwapChain()
-        }
-      }
-      requestRender()
-    }
-  }
-
-  private fun cancelFrame() {
-    if (framePosted) {
-      choreographer.removeFrameCallback(this)
-      framePosted = false
-    }
+    frameRenderer.onVisibilityAggregated(isVisible)
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
