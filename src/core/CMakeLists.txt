@@ -4,6 +4,7 @@ add_library(tbe_core_geometry
 
 add_library(tbe_core_analysis OBJECT
     src/DocumentAnalysis.cpp
+    src/DocumentSchedules.cpp
 )
 
 add_library(tbe_core_persistence OBJECT
