@@ -333,4 +333,27 @@ internal object RenderSceneStyle {
   fun applyDisplayStyle(instance: MaterialInstance, displayStyle: String) {
     instance.setParameter("displayShade", if (displayStyle == "shaded") 1.0f else 0.0f)
   }
+
+  fun viewportEdgeColor(theme: String): FloatArray =
+    if (theme == "light") {
+      floatArrayOf(0.22f, 0.25f, 0.29f, 0.85f)
+    } else {
+      floatArrayOf(0.72f, 0.77f, 0.80f, 0.88f)
+    }
+
+  fun viewportGridColor(theme: String): FloatArray =
+    if (theme == "light") {
+      floatArrayOf(0.30f, 0.36f, 0.37f, 0.08f)
+    } else {
+      floatArrayOf(0.78f, 0.82f, 0.84f, 0.045f)
+    }
+
+  fun viewportGroundColor(theme: String): FloatArray =
+    if (theme == "light") {
+      floatArrayOf(0.95f, 0.955f, 0.95f, 1.0f)
+    } else if (theme == "amoledBlack") {
+      floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
+    } else {
+      floatArrayOf(0.125f, 0.141f, 0.153f, 1.0f)
+    }
 }

@@ -294,14 +294,24 @@ internal class RenderSceneFilamentHostView(
   private val nativeCacheEvictionCount: Long get() = nativeCacheStreamer.nativeCacheEvictionCount
   private var nativeCacheFullBounds: SceneBounds? = null
   private var currentSceneFingerprint: Long? = null
-  private var selectedElementId: Long? = null
-  private var selectedElementIds = emptySet<Long>()
-  private var highlightedElementId: Long? = null
+  private var selectedElementId: Long?
+    get() = authoringPresenter.selectedElementId
+    set(value) { authoringPresenter.selectedElementId = value }
+  private var selectedElementIds: Set<Long>
+    get() = authoringPresenter.selectedElementIds
+    set(value) { authoringPresenter.selectedElementIds = value }
+  private var highlightedElementId: Long?
+    get() = authoringPresenter.highlightedElementId
+    set(value) { authoringPresenter.highlightedElementId = value }
   // A move preview is a renderer-local transform. It is cleared as soon as
   // the Flutter authoring flow commits/cancels, so it never becomes a second
   // document state or forces a scene reload for every pointer sample.
-  private var movePreviewElementId: Long? = null
-  private var movePreviewDelta = ScenePoint(0.0, 0.0, 0.0)
+  private var movePreviewElementId: Long?
+    get() = authoringPresenter.movePreviewElementId
+    set(value) { authoringPresenter.movePreviewElementId = value }
+  private var movePreviewDelta: ScenePoint
+    get() = authoringPresenter.movePreviewDelta
+    set(value) { authoringPresenter.movePreviewDelta = value }
   private var framePosted = false
   private var renderDirty = true
   private var frameWatchdogPosted = false
@@ -651,6 +661,36 @@ internal class RenderSceneFilamentHostView(
           this@RenderSceneFilamentHostView.loadNativeBimCache(cachePath, sourceIfcPath)
         override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
         override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+      }
+    )
+  }
+
+  private val authoringPresenter: RenderSceneAuthoringPresenter by lazy {
+    RenderSceneAuthoringPresenter(
+      object : RenderSceneAuthoringPresenter.Host {
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
+        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
+        override val density: Float get() = this@RenderSceneFilamentHostView.resources.displayMetrics.density
+        override var orbitCenter: ScenePoint
+          get() = this@RenderSceneFilamentHostView.orbitCenter
+          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
+        override var nativeOrbitCameraActive: Boolean
+          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
+          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
+        override var renderDirty: Boolean
+          get() = this@RenderSceneFilamentHostView.renderDirty
+          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
+
+        override fun refreshSelectionTintState() = this@RenderSceneFilamentHostView.refreshSelectionTintState()
+        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
+        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
+        override fun isFamilyPlanObject(elementId: Long?): Boolean = this@RenderSceneFilamentHostView.isFamilyPlanObject(elementId)
+        override fun toFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.toFilamentPoint(point)
       }
     )
   }
@@ -1063,13 +1103,7 @@ internal class RenderSceneFilamentHostView(
     resetClipVolumeState()
     currentScene = null
     currentSceneFingerprint = null
-    selectedElementId = null
-    selectedElementIds = emptySet()
-    highlightedElementId = null
-    movePreviewElementId = null
-    movePreviewDelta = ScenePoint(0.0, 0.0, 0.0)
-    selectionOverlay.clear()
-    selectionOverlay.setMovePreview(null, 0.0, 0.0)
+    authoringPresenter.clearSelectionState()
     selectionOverlay.clearVisualScene()
     destroyRenderables()
     edgeGeometryCache.clear()
@@ -1434,27 +1468,9 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  private fun viewportEdgeColor(): FloatArray {
-    return if (viewportTheme == "light") {
-      floatArrayOf(0.22f, 0.25f, 0.29f, 0.85f)
-    } else {
-      floatArrayOf(0.72f, 0.77f, 0.80f, 0.88f)
-    }
-  }
-
-  private fun viewportGridColor(): FloatArray = if (viewportTheme == "light") {
-    floatArrayOf(0.30f, 0.36f, 0.37f, 0.08f)
-  } else {
-    floatArrayOf(0.78f, 0.82f, 0.84f, 0.045f)
-  }
-
-  private fun viewportGroundColor(): FloatArray = if (viewportTheme == "light") {
-    floatArrayOf(0.95f, 0.955f, 0.95f, 1.0f)
-  } else if (viewportTheme == "amoledBlack") {
-    floatArrayOf(0.0f, 0.0f, 0.0f, 1.0f)
-  } else {
-    floatArrayOf(0.125f, 0.141f, 0.153f, 1.0f)
-  }
+  private fun viewportEdgeColor(): FloatArray = RenderSceneStyle.viewportEdgeColor(viewportTheme)
+  private fun viewportGridColor(): FloatArray = RenderSceneStyle.viewportGridColor(viewportTheme)
+  private fun viewportGroundColor(): FloatArray = RenderSceneStyle.viewportGroundColor(viewportTheme)
 
   private fun refreshFaceMaterials() {
     val engine = engine ?: return
@@ -1684,170 +1700,22 @@ internal class RenderSceneFilamentHostView(
     instance.setParameter("sectionBoxMax", sectionBoxMax.x.toFloat(), sectionBoxMax.y.toFloat(), sectionBoxMax.z.toFloat(), 0.0f)
   }
 
-  fun selectElement(elementId: Any?) {
-    val previousIds = selectedElementIds
-    val previousActive = selectedElementId
-    selectedElementId = toLong(elementId)
-    selectedElementIds = selectedElementId?.let { setOf(it) } ?: emptySet()
-    selectionOverlay.setSelection(selectedElementIds, selectedElementId)
-    // In Revit and professional CAD viewers, selecting an element does NOT
-    // teleport or jump the camera eye/target. The camera view stays completely
-    // stationary.
-    refreshSelectionTintState()
-    updateStatus()
-    invalidate()
-  }
+  fun selectElement(elementId: Any?) = authoringPresenter.selectElement(elementId)
 
-  fun setSelection(selection: Map<*, *>?) {
-    val previousIds = selectedElementIds
-    val previousActive = selectedElementId
-    val ids = (selection?.get("ids") as? List<*>)
-      ?.mapNotNull { toLong(it) }
-      ?.toSet()
-      ?: emptySet()
-    selectedElementIds = ids
-    selectedElementId = toLong(selection?.get("activeId"))?.takeIf { ids.contains(it) }
-    selectionOverlay.setSelection(selectedElementIds, selectedElementId)
-    // In Revit and professional CAD viewers, selecting an element does NOT
-    // teleport or jump the camera eye/target. The camera view stays completely
-    // stationary.
-    refreshSelectionTintState()
-    updateStatus()
-    invalidate()
-  }
+  fun setSelection(selection: Map<*, *>?) = authoringPresenter.setSelection(selection)
 
-  private fun updateOrbitTargetForSelection(ids: Set<Long>) {
-    val targetBounds = if (ids.isEmpty()) {
-      sceneMetrics.bounds
-    } else {
-      selectionOverlay.boundsForSelection(ids) ?: return
-    }
-    val center = ScenePoint(
-      (targetBounds.min.x + targetBounds.max.x) * 0.5,
-      (targetBounds.min.y + targetBounds.max.y) * 0.5,
-      (targetBounds.min.z + targetBounds.max.z) * 0.5,
-    )
-    if (center == orbitCenter) return
-    orbitCenter = center
-    nativeOrbitCameraActive = true
-    updateOrbitCamera()
-    requestRender(250L)
-  }
+  private fun updateOrbitTargetForSelection(ids: Set<Long>) = authoringPresenter.updateOrbitTargetForSelection(ids)
 
-  fun setObjectMovePreview(payload: Map<*, *>?) {
-    val nextId = toLong(payload?.get("elementId"))
-    val nextDelta = ScenePoint(
-      toDouble(payload?.get("deltaX"))?.takeIf { it.isFinite() } ?: 0.0,
-      0.0,
-      toDouble(payload?.get("deltaY"))?.takeIf { it.isFinite() } ?: 0.0,
-    )
-    val previousId = movePreviewElementId
-    if (previousId != null && previousId != nextId) {
-      applyMovePreviewTransform(previousId, ScenePoint(0.0, 0.0, 0.0))
-    }
-    movePreviewElementId = nextId
-    movePreviewDelta = if (nextId == null) {
-      ScenePoint(0.0, 0.0, 0.0)
-    } else {
-      nextDelta
-    }
-    if (nextId != null) {
-      applyMovePreviewTransform(nextId, movePreviewDelta)
-    }
-    selectionOverlay.setMovePreview(
-      nextId,
-      movePreviewDelta.x,
-      movePreviewDelta.z,
-    )
-    // A family in a floor plan has no Filament renderable by design. Its
-    // preview lives entirely in the Canvas symbol overlay, so submitting a
-    // full GPU frame for every finger sample only adds latency. Keep the
-    // render path for 3D and for transitions to/from ordinary geometry.
-    val symbolOnlyPlanPreview = projectionMode == "topDown" &&
-      (nextId != null && isFamilyPlanObject(nextId) &&
-        (previousId == null || isFamilyPlanObject(previousId)) ||
-        nextId == null && previousId != null && isFamilyPlanObject(previousId))
-    if (symbolOnlyPlanPreview) {
-      selectionOverlay.invalidate()
-    } else {
-      renderDirty = true
-      requestRender()
-      invalidate()
-    }
-  }
+  fun setObjectMovePreview(payload: Map<*, *>?) = authoringPresenter.setObjectMovePreview(payload)
 
-  private fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint) {
-    val entry = renderables[elementId] ?: return
-    val activeEngine = engine ?: return
-    var transformInstance = activeEngine.transformManager.getInstance(entry.entity)
-    if (transformInstance == 0) {
-      transformInstance = activeEngine.transformManager.create(entry.entity)
-    }
-    val transform = FloatArray(16)
-    Matrix.setIdentityM(transform, 0)
-    // Document plane X/Y maps to Filament X/-Z. The preview changes only the
-    // entity transform; vertex/index buffers remain untouched.
-    Matrix.translateM(transform, 0, delta.x.toFloat(), 0.0f, -delta.z.toFloat())
-    activeEngine.transformManager.setTransform(transformInstance, transform)
-  }
+  private fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint) =
+    authoringPresenter.applyMovePreviewTransform(elementId, delta)
 
-  fun setSelectionRectangle(payload: Map<*, *>?) {
-    val left = toDouble(payload?.get("left"))
-    val top = toDouble(payload?.get("top"))
-    val right = toDouble(payload?.get("right"))
-    val bottom = toDouble(payload?.get("bottom"))
-    if (left == null || top == null || right == null || bottom == null) {
-      selectionOverlay.clear()
-      return
-    }
-    val density = resources.displayMetrics.density
-    selectionOverlay.setRectangle(
-      RectF(
-        (left * density).toFloat(),
-        (top * density).toFloat(),
-        (right * density).toFloat(),
-        (bottom * density).toFloat(),
-      ),
-      payload?.get("crossing") as? Boolean ?: false,
-    )
-  }
+  fun setSelectionRectangle(payload: Map<*, *>?) = authoringPresenter.setSelectionRectangle(payload)
 
-  fun setDraftSurface(payload: Map<*, *>?) {
-    if (payload == null) {
-      selectionOverlay.setDraftSurface(null)
-      return
-    }
-    val kind = payload["kind"] as? String ?: "floor"
-    val closed = payload["closed"] as? Boolean ?: true
-    val boundarySketch = payload["boundarySketch"] as? Boolean ?: false
-    val committedPointCount = (payload["committedPointCount"] as? Number)?.toInt()
-    val label = payload["label"] as? String
-    val areaSquareMeters = (payload["areaSquareMeters"] as? Number)?.toDouble()
-    val rawPoints = payload["points"] as? List<*> ?: emptyList<Any>()
-    val points = rawPoints.mapNotNull { raw ->
-      parsePoint(raw)?.let { toFilamentPoint(it) }
-    }
-    selectionOverlay.setDraftSurface(
-      NativeSurfaceDraft(
-        kind = kind,
-        closed = closed,
-        boundarySketch = boundarySketch,
-        committedPointCount = committedPointCount,
-        label = label,
-        areaSquareMeters = areaSquareMeters,
-        points = points,
-      )
-    )
-  }
+  fun setDraftSurface(payload: Map<*, *>?) = authoringPresenter.setDraftSurface(payload)
 
-  fun highlightElement(elementId: Any?) {
-    val nextId = toLong(elementId)
-    if (highlightedElementId == nextId) return
-    highlightedElementId = nextId
-    refreshSelectionTintState()
-    updateStatus()
-    invalidate()
-  }
+  fun highlightElement(elementId: Any?) = authoringPresenter.highlightElement(elementId)
 
   private fun destroySwapChainSafely() {
     val chain = swapChain
