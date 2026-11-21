@@ -1,5 +1,6 @@
 add_library(tbe_api
     src/EngineApi.cpp
+    src/EngineApiRenderScene.cpp
     src/EngineApiTemplates.cpp
     src/RuntimeSceneCache.cpp
     src/RuntimeSceneCacheRefinement.cpp
