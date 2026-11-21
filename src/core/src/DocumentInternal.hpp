@@ -468,6 +468,24 @@ inline void append_mesh_with_material(
     );
 }
 
+// Declarations of stair helpers defined in DocumentStair.cpp
+MeshBuffer build_straight_stair_mesh(const StairData& stair);
+MeshBuffer build_straight_assembled_stair_mesh(
+    const StairData& stair,
+    ElementId core_material_id,
+    ElementId finish_material_id
+);
+MeshBuffer build_assembled_stair_mesh(
+    const StairData& stair,
+    ElementId core_material_id,
+    ElementId finish_material_id
+);
+MeshBuffer build_stair_mesh(const StairData& stair);
+MeshBuffer build_layered_stair_mesh(
+    const StairData& stair,
+    const LayeredAssemblyData& assembly
+);
+
 // Declarations of roof helpers defined in DocumentRoof.cpp
 double roof_plan_area(const RoofData& roof);
 double roof_surface_area(const RoofData& roof);
