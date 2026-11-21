@@ -1,5 +1,11 @@
 package com.example.viewer_flutter
 
+import com.google.android.filament.Engine
+import com.google.android.filament.filamat.MaterialBuilder
+import com.google.android.filament.filamat.MaterialPackage
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
 // BIM sun preset: balanced directional source (26,000 lx) with soft ambient sky
 // fill (14,000 lx). This prevents the sunlit facade from blowing out into blinding
 // white while ensuring crisp architectural cast shadows and readable shaded sides.
@@ -200,5 +206,194 @@ void material(inout MaterialInputs material) {
     float major = max(majorX, majorZ);
     float strength = mix(0.68, 1.0, major);
     material.baseColor = float4(materialParams.baseColor.rgb, materialParams.baseColor.a * fade * strength);
+}
+"""
+
+internal data class CompiledMaterialKey(
+  val source: String,
+  val transparent: Boolean,
+  val lit: Boolean,
+  val grid: Boolean,
+  val depthCulling: Boolean,
+  val depthWrite: Boolean,
+)
+
+internal val compiledMaterialPackages =
+  java.util.concurrent.ConcurrentHashMap<CompiledMaterialKey, ByteBuffer>()
+
+internal fun compileMaterialPackage(
+  engine: Engine,
+  name: String,
+  source: String,
+  transparent: Boolean = false,
+  lit: Boolean = false,
+  grid: Boolean = false,
+  depthCulling: Boolean = true,
+  depthWrite: Boolean = true,
+): ByteBuffer? {
+  val cacheKey = CompiledMaterialKey(
+    source = source,
+    transparent = transparent,
+    lit = lit,
+    grid = grid,
+    depthCulling = depthCulling,
+    depthWrite = depthWrite,
+  )
+  compiledMaterialPackages[cacheKey]?.let { buffer ->
+    return synchronized(buffer) {
+      buffer.duplicate().apply { rewind() }
+    }
+  }
+  val builder = MaterialBuilder()
+    .name(name)
+    .shading(if (lit) MaterialBuilder.Shading.LIT else MaterialBuilder.Shading.UNLIT)
+    .culling(MaterialBuilder.CullingMode.NONE)
+    .doubleSided(true)
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "baseColor")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "displayShade")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "surfaceKind")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "floorKind")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "sectionBoxEnabled")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMin")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMax")
+    .targetApi(MaterialBuilder.TargetApi.OPENGL)
+    .platform(MaterialBuilder.Platform.MOBILE)
+    .optimization(MaterialBuilder.Optimization.NONE)
+  if (grid) {
+    builder
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "gridCenter")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridRadius")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridFadeStart")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMinorStep")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMajorStep")
+  }
+  builder.material(source)
+  builder.depthCulling(depthCulling).depthWrite(depthWrite)
+  if (transparent) {
+    builder
+      .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
+      .transparencyMode(MaterialBuilder.TransparencyMode.TWO_PASSES_TWO_SIDES)
+      .depthWrite(false)
+  }
+  val packageData: MaterialPackage = builder.build(engine)
+  if (!packageData.isValid) return null
+  val packageBuffer = packageData.buffer.duplicate().apply { rewind() }
+  val directCopy = ByteBuffer.allocateDirect(packageBuffer.remaining())
+    .order(ByteOrder.nativeOrder())
+    .apply {
+      put(packageBuffer)
+      flip()
+    }
+  compiledMaterialPackages[cacheKey] = directCopy
+  return directCopy
+}
+
+// Viewport wall-display contract:
+//   * Solid is an achromatic coordination view.  It must never inherit wall
+//     type colors; only neutral face fill, the embedded brick cue, and glass alpha
+//     are allowed there.
+//   * Shaded is the only mode that owns semantic material colors, and those
+//     colors stay deliberately light so they do not overpower the model.
+//   * One shader serves every wall type.  The visual variant is a uniform, so
+//     changing a type never changes geometry, edge batches, or the
+//     Solid/Shaded display contract.
+internal const val WALL_SURFACE_MAT = """
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
+
+    // True unshifted API world coordinates (never changes or shifts during orbit/pan/zoom)
+    float3 world = getUserWorldPosition();
+
+    // Geometric face normal from geometry in world space
+    float3 normal = getWorldGeometricNormalVector();
+    float3 absNorm = abs(normal);
+
+    // True 3D Box UV Projection (Triplanar Box Mapping):
+    // Maps each box face strictly to its orthogonal geometric plane.
+    float surfaceU;
+    float surfaceV;
+    if (absNorm.y >= absNorm.x && absNorm.y >= absNorm.z) {
+        // Horizontal top/bottom face: project along X and Z
+        surfaceU = world.x;
+        surfaceV = world.z;
+    } else if (absNorm.x >= absNorm.z) {
+        // Wall facing X direction (East/West): horizontal is Z, vertical is Y
+        surfaceU = world.z;
+        surfaceV = world.y;
+    } else {
+        // Wall facing Z direction (North/South): horizontal is X, vertical is Y
+        surfaceU = world.x;
+        surfaceV = world.y;
+    }
+
+    float variant = materialParams.surfaceKind;
+    float brickMask = 1.0 - step(0.5, variant);
+    float plasterMask = step(0.5, variant) * (1.0 - step(1.5, variant));
+    float concreteMask = step(1.5, variant) * (1.0 - step(2.5, variant));
+    float glassMask = step(2.5, variant) * (1.0 - step(3.5, variant));
+    float woodMask = step(3.5, variant) * (1.0 - step(4.5, variant));
+    float tileMask = step(4.5, variant);
+
+    // Architectural brick pattern (standard 20x40 cm course):
+    float brickRowSpacing = 0.20;
+    float brickWidth = 0.40;
+
+    float rowCoord = surfaceV / brickRowSpacing;
+    float row = floor(rowCoord);
+    float rowCell = fract(rowCoord);
+    float rowDistance = min(rowCell, 1.0 - rowCell);
+    float rowAa = max(fwidth(rowCoord) * 1.5, 0.001);
+    float jointY = 1.0 - smoothstep(0.025 - rowAa, 0.025 + rowAa, rowDistance);
+    float brickCoord = (surfaceU + mod(row, 2.0) * brickWidth * 0.5) / brickWidth;
+    float brickCell = fract(brickCoord);
+    float brickDistance = min(brickCell, 1.0 - brickCell);
+    float brickAa = max(fwidth(brickCoord) * 1.5, 0.001);
+    float jointX = 1.0 - smoothstep(0.020 - brickAa, 0.020 + brickAa, brickDistance);
+    float mortar = max(jointY, jointX) * 0.25;
+    float3 brick = materialParams.baseColor.rgb * (1.0 - mortar);
+
+    float footprint = max(max(fwidth(world.x), fwidth(world.y)), fwidth(world.z));
+    float detailFade = 1.0 - smoothstep(0.020, 0.12, footprint);
+
+    // Clean architectural plaster and concrete (no wavy sine furrows)
+    float3 plaster = materialParams.baseColor.rgb;
+    float3 concrete = materialParams.baseColor.rgb;
+
+    // Rich architectural sky-blue glass tint in Shaded; soft azure tint in Solid.
+    float3 glassTint = mix(float3(0.70, 0.85, 0.96), float3(0.18, 0.58, 0.88), materialParams.displayShade);
+    float3 glass = mix(materialParams.baseColor.rgb, glassTint, 0.55);
+
+    float woodCoord = surfaceV / 0.16;
+    float woodRow = floor(woodCoord);
+    float woodCellY = fract(woodCoord);
+    float woodJointY = 1.0 - smoothstep(0.015, 0.035, min(woodCellY, 1.0 - woodCellY));
+    float woodJointX = 1.0 - smoothstep(0.012, 0.030, min(fract((surfaceU + mod(woodRow, 2.0) * 0.4) / 0.8), 1.0 - fract((surfaceU + mod(woodRow, 2.0) * 0.4) / 0.8)));
+    float3 wood = materialParams.baseColor.rgb * (1.0 - max(woodJointY, woodJointX) * 0.22 * detailFade);
+
+    float tileCellY = fract(surfaceV / 0.30);
+    float tileCellX = fract(surfaceU / 0.30);
+    float tileJointY = 1.0 - smoothstep(0.015, 0.035, min(tileCellY, 1.0 - tileCellY));
+    float tileJointX = 1.0 - smoothstep(0.015, 0.035, min(tileCellX, 1.0 - tileCellX));
+    float3 tile = materialParams.baseColor.rgb * (1.0 - max(tileJointY, tileJointX) * 0.24 * detailFade);
+
+    float3 surface = brick * brickMask + plaster * plasterMask + concrete * concreteMask + glass * glassMask + wood * woodMask + tile * tileMask;
+    material.baseColor = float4(surface, materialParams.baseColor.a);
+}
+"""
+
+// Solid wall faces have their own unlit family. Keeping this separate from
+// the generic solid material prevents face-orientation shading from making a
+// white wall read as a dark slab; architectural borders are rendered by their
+// independent depth-tested edge batches.
+internal const val SOLID_WALL_MAT = """
+void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.roughness = 0.85;
+    material.metallic = 0.0;
+    // Solid walls are opaque by contract. Glass walls are routed to the
+    // separate transparent wall material in materialForObject().
+    material.baseColor = float4(materialParams.baseColor.rgb, 1.0);
 }
 """
