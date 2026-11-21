@@ -23,6 +23,9 @@ target_link_libraries(tbe_api PRIVATE tbe_core)
 
 add_library(tbe_capi
     src/EngineCApi.cpp
+    src/EngineCApiElements.cpp
+    src/EngineCApiMutations.cpp
+    src/EngineCApiQueries.cpp
 )
 
 set_target_properties(tbe_capi PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -37,6 +40,9 @@ target_link_libraries(tbe_capi PUBLIC tbe_api)
 
 set(TBE_CAPI_SHARED_SOURCES
     src/EngineCApi.cpp
+    src/EngineCApiElements.cpp
+    src/EngineCApiMutations.cpp
+    src/EngineCApiQueries.cpp
 )
 
 # Android's Filament view consumes the compiled runtime cache through JNI
