@@ -78,8 +78,8 @@ private const val TAG = "RenderSceneFilament"
 internal class RenderSceneFilamentHostView(
   context: Context,
   initialScene: SceneState? = null,
-  private val onObjectTapped: (Long?) -> Unit = {},
-  private val onCameraChanged: (Map<String, Any?>) -> Unit = {},
+  internal val onObjectTapped: (Long?) -> Unit = {},
+  internal val onCameraChanged: (Map<String, Any?>) -> Unit = {},
 ) : FrameLayout(context), UiHelper.RendererCallback, Choreographer.FrameCallback {
 
   companion object {
@@ -131,16 +131,16 @@ internal class RenderSceneFilamentHostView(
     private val STATIC_SELECTION_BOUNDS_EDGES = RenderSceneStyle.STATIC_SELECTION_BOUNDS_EDGES
   }
 
-  private val renderSurface = TextureView(context)
-  private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-  private val selectionOverlay = NativeSelectionOverlay(context)
-  private val statusView = TextView(context)
-  private val choreographer = Choreographer.getInstance()
+  internal val renderSurface = TextureView(context)
+  internal val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+  internal val selectionOverlay = NativeSelectionOverlay(context)
+  internal val statusView = TextView(context)
+  internal val choreographer = Choreographer.getInstance()
   private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
-  private val displayHelper = DisplayHelper(context, Handler(Looper.getMainLooper()))
-  private val sectionBoxHandler = Handler(Looper.getMainLooper())
+  internal val displayHelper = DisplayHelper(context, Handler(Looper.getMainLooper()))
+  internal val sectionBoxHandler = Handler(Looper.getMainLooper())
   private val shadowResume = Runnable {
-    if (!touching && realShadowVisible()) {
+    if (!touching && lightingManager.realShadowVisible(projectionMode)) {
       filamentView?.setShadowingEnabled(true)
       requestRender()
     }
@@ -152,7 +152,7 @@ internal class RenderSceneFilamentHostView(
     get() = clipController.fitSectionViewOnNextRebuild
     set(value) { clipController.fitSectionViewOnNextRebuild = value }
   private val sectionBoxRebuild: Runnable get() = clipController.sectionBoxRebuild
-  private val visibleKinds = linkedSetOf<String>().apply {
+  internal val visibleKinds = linkedSetOf<String>().apply {
     addAll(
       setOf(
         "wall",
@@ -171,39 +171,32 @@ internal class RenderSceneFilamentHostView(
     )
   }
 
-  private var engine: Engine? = null
-  private var renderer: Renderer? = null
-  private var scene: Scene? = null
-  private var filamentView: View? = null
-  private var camera: Camera? = null
-  private var skybox: Skybox? = null
-  private var colorSkybox: Skybox? = null
-  private val lightingManager: RenderSceneLightingManager by lazy {
-    RenderSceneLightingManager(
-      object : RenderSceneLightingManager.Host {
-        override val context: Context get() = this@RenderSceneFilamentHostView.context
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
-        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
-        override val orbitYawRadians: Double get() = this@RenderSceneFilamentHostView.orbitYawRadians
-        override val shadowsEnabled: Boolean get() = this@RenderSceneFilamentHostView.shadowsEnabled
-        override val displayStyle: String get() = this@RenderSceneFilamentHostView.displayStyle
+  internal var engine: Engine? = null
+  internal var renderer: Renderer? = null
+  internal var scene: Scene? = null
+  internal var filamentView: View? = null
+  internal var camera: Camera? = null
+  internal var skybox: Skybox? = null
+  internal var colorSkybox: Skybox? = null
 
-        override fun onStatusUpdate(message: String) {
-          statusMessage = message
-          updateStatus()
-        }
-      }
-    )
-  }
-  private val indirectLight: IndirectLight? get() = lightingManager.indirectLight
-  private val indirectLightTexture: Texture? get() = lightingManager.indirectLightTexture
-  private val hdriSkybox: Skybox? get() = lightingManager.hdriSkybox
-  private val hdriSkyboxTexture: Texture? get() = lightingManager.hdriSkyboxTexture
-  private val sunLightEntity: Int? get() = lightingManager.sunLightEntity
-  private val fillLightEntity: Int? get() = lightingManager.fillLightEntity
-  private var colorGrading: ColorGrading? = null
-  private var sceneMetrics = FilamentSceneMetrics(
+  private val bindings = RenderScenePresenterBindings(this)
+  internal val lightingManager get() = bindings.lightingManager
+  internal val nativeCacheStreamer get() = bindings.streamer
+  internal val touchHandler get() = bindings.touchHandler
+  internal val cameraController get() = bindings.cameraController
+  internal val cachePresenter get() = bindings.cachePresenter
+  internal val benchmarkController get() = bindings.benchmarkController
+  internal val authoringPresenter get() = bindings.authoringPresenter
+  internal val clipController get() = bindings.clipController
+  internal val viewportController get() = bindings.viewportController
+  internal val batchController get() = bindings.batchController
+  internal val objectLoader get() = bindings.objectLoader
+  internal val frameRenderer get() = bindings.frameRenderer
+  internal val diagnosticsPresenter get() = bindings.diagnosticsPresenter
+
+  internal val hdriSkybox: Skybox? get() = lightingManager.hdriSkybox
+  internal var colorGrading: ColorGrading? = null
+  internal var sceneMetrics = FilamentSceneMetrics(
     bounds = SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
     objectCount = 0,
     vertexCount = 0,
@@ -215,878 +208,147 @@ internal class RenderSceneFilamentHostView(
     instancedObjectCount = 0,
     sharedFaceVertexCount = 0,
   )
-  private var currentScene: SceneState? = initialScene
+  internal var currentScene: SceneState? = initialScene
   // The authoritative compatibility scene remains available while a native
   // cache is displayed. Edits still return here during the migration, and the
   // A/B harness can restore the identical JSON renderer without reparsing IFC.
-  private var compatibilityScene: SceneState? = initialScene
-  private var nativeBimCache: NativeBimCacheBridge.NativeBimCache? = null
-  private var nativeCacheLoadRevision = 0L
-  private val nativeCacheStreamer by lazy {
-    RenderSceneNativeCacheStreamer(
-      object : RenderSceneNativeCacheStreamer.Host {
-        override val nativeBimCache get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val currentScene get() = this@RenderSceneFilamentHostView.currentScene
-        override val engine get() = this@RenderSceneFilamentHostView.engine
-        override val scene get() = this@RenderSceneFilamentHostView.scene
-        override val fallbackMaterial get() = this@RenderSceneFilamentHostView.material
-        override val projectionMode get() = this@RenderSceneFilamentHostView.projectionMode
-        override val shadowsEnabled get() = this@RenderSceneFilamentHostView.shadowsEnabled
-        override val visibleKinds get() = this@RenderSceneFilamentHostView.visibleKinds
-        override val orbitCenter get() = this@RenderSceneFilamentHostView.orbitCenter
-        override val orbitDistance get() = this@RenderSceneFilamentHostView.orbitDistance
-        override val topDownZoom get() = this@RenderSceneFilamentHostView.topDownZoom
-        override val orbitPitchRadians get() = this@RenderSceneFilamentHostView.orbitPitchRadians
-        override val orbitYawRadians get() = this@RenderSceneFilamentHostView.orbitYawRadians
-        override val faceBatches get() = this@RenderSceneFilamentHostView.faceBatches
-        override val edgeBatches get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val isInteracting get() = touching || multiTouching || orbitInertiaActive
-        override val isDisposed get() = disposed
-
-        override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean =
-          this@RenderSceneFilamentHostView.postDelayed(runnable, delayMs)
-        override fun levelVisible(levelId: Long?): Boolean =
-          this@RenderSceneFilamentHostView.batchController.levelVisible(levelId)
-        override fun openingVisibleInPlan(kind: String): Boolean =
-          this@RenderSceneFilamentHostView.batchController.openingVisibleInPlan(kind)
-        override fun createNativeBimCacheChunk(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, fallbackMaterial: Material, index: Int): Boolean =
-          this@RenderSceneFilamentHostView.batchController.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
-        override fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
-          this@RenderSceneFilamentHostView.nativeCacheEdgeGeometry(chunk)
-        override fun createEdgeBatches(engine: Engine, scene: Scene, edgeChunks: Map<EdgeBatchKey, List<GeometryData>>) =
-          this@RenderSceneFilamentHostView.batchController.createEdgeBatches(engine, scene, edgeChunks)
-        override fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.batchController.createGridBatch(engine, scene, sceneState)
-        override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.batchController.createGroundReceiver(engine, scene, sceneState)
-        override fun onNativeCacheUploadFinished(residentCount: Int, totalCount: Int) {
-          statusMessage = "Resident $residentCount/$totalCount native BIM chunks (camera-bounded working set)."
-          Log.i(TAG, statusMessage)
-          updateStatus()
-        }
-        override fun onNativeCacheFirstSceneVisible() {
-          rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let(::markBenchmarkFirstSceneVisible)
-        }
-        override fun onNativeCacheFullSceneReady() {
-          rendererBenchmark?.takeIf { it.mode == "NEW_BIMCACHE" }?.let(::markBenchmarkFullSceneReady)
-        }
-        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun requestRender(durationMs: Long) = this@RenderSceneFilamentHostView.requestRender(durationMs)
-        override fun markRenderDirty() { renderDirty = true }
-      }
-    )
-  }
-  private val nativeCacheResidentChunks: LinkedHashSet<Int> get() = nativeCacheStreamer.nativeCacheResidentChunks
-  private val nativeCachePendingChunks: ArrayDeque<Int> get() = nativeCacheStreamer.nativeCachePendingChunks
-  private val nativeCacheTargetResidentBytes: Long get() = nativeCacheStreamer.nativeCacheTargetResidentBytes
-  private val nativeCacheEvictionCount: Long get() = nativeCacheStreamer.nativeCacheEvictionCount
-  private var nativeCacheFullBounds: SceneBounds? = null
-  private var currentSceneFingerprint: Long? = null
-  private var selectedElementId: Long?
+  internal var compatibilityScene: SceneState? = initialScene
+  internal var nativeBimCache: NativeBimCacheBridge.NativeBimCache? = null
+  internal var nativeCacheLoadRevision = 0L
+  internal val nativeCacheResidentChunks: LinkedHashSet<Int> get() = nativeCacheStreamer.nativeCacheResidentChunks
+  internal var nativeCacheFullBounds: SceneBounds? = null
+  internal var currentSceneFingerprint: Long? = null
+  internal var selectedElementId: Long?
     get() = authoringPresenter.selectedElementId
     set(value) { authoringPresenter.selectedElementId = value }
-  private var selectedElementIds: Set<Long>
+  internal var selectedElementIds: Set<Long>
     get() = authoringPresenter.selectedElementIds
     set(value) { authoringPresenter.selectedElementIds = value }
-  private var highlightedElementId: Long?
+  internal var highlightedElementId: Long?
     get() = authoringPresenter.highlightedElementId
     set(value) { authoringPresenter.highlightedElementId = value }
   // A move preview is a renderer-local transform. It is cleared as soon as
   // the Flutter authoring flow commits/cancels, so it never becomes a second
   // document state or forces a scene reload for every pointer sample.
-  private var movePreviewElementId: Long?
+  internal var movePreviewElementId: Long?
     get() = authoringPresenter.movePreviewElementId
     set(value) { authoringPresenter.movePreviewElementId = value }
-  private var movePreviewDelta: ScenePoint
+  internal var movePreviewDelta: ScenePoint
     get() = authoringPresenter.movePreviewDelta
     set(value) { authoringPresenter.movePreviewDelta = value }
-  private val swapChain: SwapChain? get() = frameRenderer.swapChain
-  private val currentSurface: Surface? get() = frameRenderer.currentSurface
-  private val surfaceReady: Boolean get() = frameRenderer.surfaceReady
-  private val framePosted: Boolean get() = frameRenderer.framePosted
-  private var renderDirty: Boolean
+  internal var renderDirty: Boolean
     get() = frameRenderer.renderDirty
     set(value) { frameRenderer.renderDirty = value }
-  private val frameWatchdogPosted: Boolean get() = frameRenderer.frameWatchdogPosted
-  private val consecutiveBeginFrameFailures: Int get() = frameRenderer.consecutiveBeginFrameFailures
-  private val beginFrameFailureCount: Long get() = frameRenderer.beginFrameFailureCount
-  private val lastFrameCallbackElapsedRealtimeMs: Long get() = frameRenderer.lastFrameCallbackElapsedRealtimeMs
-  private val renderedFrameCount: Long get() = frameRenderer.renderedFrameCount
-  private val lastRenderedFrameNanos: Long get() = frameRenderer.lastRenderedFrameNanos
-  private var interactiveUntilMs: Long
+  internal var interactiveUntilMs: Long
     get() = frameRenderer.interactiveUntilMs
     set(value) { frameRenderer.interactiveUntilMs = value }
-  private val cpuPercent: Double get() = frameRenderer.cpuPercent
-  private val framesPerSecond: Double get() = frameRenderer.framesPerSecond
-  private val residentMemoryMb: Double get() = frameRenderer.residentMemoryMb
-  private val nativeThreadCount: Int get() = frameRenderer.nativeThreadCount
-  private val benchmarkTick: Runnable get() = benchmarkController.benchmarkTick
-  private val frameWatchdog: Runnable get() = frameRenderer.frameWatchdog
-  private var rendererBenchmark: RendererBenchmarkRun? = null
-  private var materialBuilderReady = false
-  private var materials: RenderSceneMaterialBundle? = null
-  private val material: Material? get() = materials?.material
-  private val wallMaterial: Material? get() = materials?.wallMaterial
-  private val wallGlassMaterial: Material? get() = materials?.wallGlassMaterial
-  private val windowMaterial: Material? get() = materials?.windowMaterial
-  private val windowGlassMaterial: Material? get() = materials?.windowGlassMaterial
-  private val plasterMaterial: Material? get() = materials?.plasterMaterial
-  private val woodMaterial: Material? get() = materials?.woodMaterial
-  private val floorMaterial: Material? get() = materials?.floorMaterial
-  private val roofMaterial: Material? get() = materials?.roofMaterial
-  private val concreteMaterial: Material? get() = materials?.concreteMaterial
-  private val solidMaterial: Material? get() = materials?.solidMaterial
-  private val solidFloorMaterial: Material? get() = materials?.solidFloorMaterial
-  private val solidWallMaterial: Material? get() = materials?.solidWallMaterial
-  private val solidWallGlassMaterial: Material? get() = materials?.solidWallGlassMaterial
-  private val solidWindowMaterial: Material? get() = materials?.solidWindowMaterial
-  private val solidWindowGlassMaterial: Material? get() = materials?.solidWindowGlassMaterial
-  private val edgeMaterial: Material? get() = materials?.edgeMaterial
-  private val planEdgeMaterial: Material? get() = materials?.planEdgeMaterial
-  private val gridMaterial: Material? get() = materials?.gridMaterial
-  private val groundMaterial: Material? get() = materials?.groundMaterial
-  private val shadowMaterial: Material? get() = materials?.shadowMaterial
-  private val renderables = linkedMapOf<Long, FilamentRenderableEntry>()
-  private val faceBatches = mutableListOf<FaceBatchEntry>()
-  private val instanceFaceGroups = mutableListOf<InstanceFaceGroupEntry>()
+  internal val benchmarkTick: Runnable get() = benchmarkController.benchmarkTick
+  internal var rendererBenchmark: RendererBenchmarkRun? = null
+  internal var materialBuilderReady = false
+  internal var materials: RenderSceneMaterialBundle? = null
+  internal val material: Material? get() = materials?.material
+  internal val wallMaterial: Material? get() = materials?.wallMaterial
+  internal val wallGlassMaterial: Material? get() = materials?.wallGlassMaterial
+  internal val windowMaterial: Material? get() = materials?.windowMaterial
+  internal val windowGlassMaterial: Material? get() = materials?.windowGlassMaterial
+  internal val solidWallMaterial: Material? get() = materials?.solidWallMaterial
+  internal val solidWallGlassMaterial: Material? get() = materials?.solidWallGlassMaterial
+  internal val solidWindowMaterial: Material? get() = materials?.solidWindowMaterial
+  internal val solidWindowGlassMaterial: Material? get() = materials?.solidWindowGlassMaterial
+  internal val edgeMaterial: Material? get() = materials?.edgeMaterial
+  internal val planEdgeMaterial: Material? get() = materials?.planEdgeMaterial
+  internal val gridMaterial: Material? get() = materials?.gridMaterial
+  internal val groundMaterial: Material? get() = materials?.groundMaterial
+  internal val shadowMaterial: Material? get() = materials?.shadowMaterial
+  internal val renderables = linkedMapOf<Long, FilamentRenderableEntry>()
+  internal val faceBatches = mutableListOf<FaceBatchEntry>()
+  internal val instanceFaceGroups = mutableListOf<InstanceFaceGroupEntry>()
   // Keep small interactive authoring scenes element-local.  Repeated doors
   // and windows are instanced only once the scene is large enough to use the
   // batched renderer; this lets a single opening edit replace one renderable
   // instead of rebuilding an instance group and all surrounding faces.
-  private var instanceGroupingEnabled = false
-  private val edgeBatches = mutableListOf<EdgeBatchEntry>()
-  private var staticShadowBatch: StaticShadowBatchEntry? = null
-  private var gridBatch: GridBatchEntry? = null
-  private var groundReceiver: GroundReceiverEntry? = null
-  private val edgeGeometryCache = linkedMapOf<Long, CachedEdgeGeometry>()
-  private val visualObjectCache = linkedMapOf<Long, CachedVisualObject>()
-  private var importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
-  private var nativeCacheEdgeBudgetRemaining: Int
+  internal var instanceGroupingEnabled = false
+  internal val edgeBatches = mutableListOf<EdgeBatchEntry>()
+  internal var staticShadowBatch: StaticShadowBatchEntry? = null
+  internal var gridBatch: GridBatchEntry? = null
+  internal var groundReceiver: GroundReceiverEntry? = null
+  internal val edgeGeometryCache = linkedMapOf<Long, CachedEdgeGeometry>()
+  internal val visualObjectCache = linkedMapOf<Long, CachedVisualObject>()
+  internal var importedMeshEdgeBudgetRemaining = RenderSceneHostEdgeBuilder.IMPORTED_MESH_EDGE_SEGMENT_BUDGET
+  internal var nativeCacheEdgeBudgetRemaining: Int
     get() = nativeCacheStreamer.nativeCacheEdgeBudgetRemaining
     set(value) {
       val delta = nativeCacheStreamer.nativeCacheEdgeBudgetRemaining - value
       if (delta > 0) nativeCacheStreamer.consumeEdgeBudget(delta)
     }
-  private val attachedEntities = linkedSetOf<Int>()
-  private var statusMessage = DEFAULT_RENDERER_STATUS
-  private var disposed = false
-  private var orbitCenter: ScenePoint
+  internal val attachedEntities = linkedSetOf<Int>()
+  internal var statusMessage = DEFAULT_RENDERER_STATUS
+  internal var disposed = false
+  internal var orbitCenter: ScenePoint
     get() = cameraController.orbitCenter
     set(value) { cameraController.orbitCenter = value }
-  private var orbitYawRadians: Double
+  internal var orbitYawRadians: Double
     get() = cameraController.orbitYawRadians
     set(value) { cameraController.orbitYawRadians = value }
-  private var orbitPitchRadians: Double
+  internal var orbitPitchRadians: Double
     get() = cameraController.orbitPitchRadians
     set(value) { cameraController.orbitPitchRadians = value }
-  private var orbitDistance: Double
+  internal var orbitDistance: Double
     get() = cameraController.orbitDistance
     set(value) { cameraController.orbitDistance = value }
-  private var topDownZoom: Double
+  internal var topDownZoom: Double
     get() = cameraController.topDownZoom
     set(value) { cameraController.topDownZoom = value }
-  private var edgeGeometryPixelsPerMeter: Double
+  internal var edgeGeometryPixelsPerMeter: Double
     get() = cameraController.edgeGeometryPixelsPerMeter
     set(value) { cameraController.edgeGeometryPixelsPerMeter = value }
-  private var isometricCurvedWallEdgeVisible: Boolean
+  internal var isometricCurvedWallEdgeVisible: Boolean
     get() = cameraController.isometricCurvedWallEdgeVisible
     set(value) { cameraController.isometricCurvedWallEdgeVisible = value }
-  private var projectionMode = "topDown"
+  internal var projectionMode = "topDown"
   // Plan filtering is a renderer presentation concern. The semantic scene
   // remains the source of truth, while cache chunks can be attached/detached
   // by level without rebuilding the native scene.
-  private var activeLevelId: Long? = null
-  private var orbitProjectionStyle = "perspective"
+  internal var activeLevelId: Long? = null
+  internal var orbitProjectionStyle = "perspective"
   // VIEWPORT FREEZE (2026-08-27): keep the 4c61f3c Solid/Shaded contract
   // intact. Faces stay filled and every scene uses the depth-tested,
   // Revit-like edge pass. Edge ribbons adapt their world width at model-fit
   // scale; they do not switch to an unoccluded wireframe-like pass.
-  private var displayStyle = "solid"
-  private var viewportTheme = "light"
-  private var shadowsEnabled = true
-  private var hdriVisible = false
-  private var clipVolume: ClipVolumeState
+  internal var displayStyle = "solid"
+  internal var viewportTheme = "light"
+  internal var shadowsEnabled = true
+  internal var hdriVisible = false
+  internal var clipVolume: ClipVolumeState
     get() = clipController.clipVolume
     set(value) { clipController.clipVolume = value }
-  private val sectionBoxEnabled: Boolean get() = clipController.sectionBoxEnabled
-  private val sectionBoxMin: ScenePoint get() = clipController.sectionBoxMin
-  private val sectionBoxMax: ScenePoint get() = clipController.sectionBoxMax
-  private val clipPlanes: List<ClipPlane> get() = clipController.clipPlanes
-  private var sectionSceneMin: ScenePoint
+  internal val sectionBoxEnabled: Boolean get() = clipController.sectionBoxEnabled
+  internal val sectionBoxMin: ScenePoint get() = clipController.sectionBoxMin
+  internal val sectionBoxMax: ScenePoint get() = clipController.sectionBoxMax
+  internal val clipPlanes: List<ClipPlane> get() = clipController.clipPlanes
+  internal var sectionSceneMin: ScenePoint
     get() = clipController.sectionSceneMin
     set(value) { clipController.sectionSceneMin = value }
-  private var sectionSceneMax: ScenePoint
+  internal var sectionSceneMax: ScenePoint
     get() = clipController.sectionSceneMax
     set(value) { clipController.sectionSceneMax = value }
-  private val touchHandler: RenderSceneTouchHandler by lazy {
-    RenderSceneTouchHandler(
-      object : RenderSceneTouchHandler.Host {
-        override val context: Context get() = this@RenderSceneFilamentHostView.context
-        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
-        override var nativeOrbitCameraActive: Boolean
-          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
-          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val displayDensity: Float get() = resources.displayMetrics.density
-        override val movePreviewElementId: Long? get() = this@RenderSceneFilamentHostView.movePreviewElementId
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val visibleKinds: Set<String> get() = this@RenderSceneFilamentHostView.visibleKinds
-
-        override var orbitYawRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitYawRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
-        override var orbitPitchRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
-        override var orbitDistance: Double
-          get() = this@RenderSceneFilamentHostView.orbitDistance
-          set(value) { this@RenderSceneFilamentHostView.orbitDistance = value }
-        override var topDownZoom: Double
-          get() = this@RenderSceneFilamentHostView.topDownZoom
-          set(value) { this@RenderSceneFilamentHostView.topDownZoom = value }
-
-        override fun isPlanarProjection(): Boolean = this@RenderSceneFilamentHostView.isPlanarProjection()
-        override fun minimumPlanarOrbitDistance(): Double = this@RenderSceneFilamentHostView.minimumPlanarOrbitDistance()
-        override fun minimumOrbitDistance(): Double = this@RenderSceneFilamentHostView.minimumOrbitDistance()
-        override fun panOrbitCamera(focusDx: Float, focusDy: Float) = this@RenderSceneFilamentHostView.panOrbitCamera(focusDx, focusDy)
-        override fun panPlanarCamera(dx: Float, dy: Float) = this@RenderSceneFilamentHostView.panPlanarCamera(dx, dy)
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
-        override fun requestRender(durationMs: Long) = this@RenderSceneFilamentHostView.requestRender(durationMs)
-        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-        override fun moveSectionHandle(handle: String, delta: Double) = this@RenderSceneFilamentHostView.moveSectionHandle(handle, delta)
-        override fun onObjectTapped(elementId: Long?) = this@RenderSceneFilamentHostView.onObjectTapped(elementId)
-        override fun requestDisallowInterceptTouchEvent(disallow: Boolean) {
-          parent?.requestDisallowInterceptTouchEvent(disallow)
-        }
-        override fun markRenderDirty() { renderDirty = true }
-      }
-    )
-  }
-  private val touching: Boolean get() = touchHandler.touching
-  private val multiTouching: Boolean get() = touchHandler.multiTouching
-  private val orbitInertiaActive: Boolean get() = touchHandler.orbitInertiaActive
-  private val cameraController: RenderSceneCameraController by lazy {
-    RenderSceneCameraController(
-      object : RenderSceneCameraController.Host {
-        override val camera: Camera? get() = this@RenderSceneFilamentHostView.camera
-        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
-        override val orbitProjectionStyle: String get() = this@RenderSceneFilamentHostView.orbitProjectionStyle
-        override val surfaceWidth: Int get() = renderSurface.width
-        override val surfaceHeight: Int get() = renderSurface.height
-        override val aspectRatio: Double get() = this@RenderSceneFilamentHostView.aspectRatio()
-        override val sceneBounds: SceneBounds get() = sceneMetrics.bounds
-        override val sceneObjectCount: Int get() = currentScene?.objects?.size ?: 0
-        override val clipVolume: ClipVolumeState get() = this@RenderSceneFilamentHostView.clipVolume
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val isDisposed: Boolean get() = disposed
-        override val isInteracting: Boolean get() = touchHandler.isInteracting
-        override val hasNativeBimCache: Boolean get() = nativeBimCache != null
-
-        override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean =
-          this@RenderSceneFilamentHostView.postDelayed(runnable, delayMs)
-        override fun onCameraChanged(cameraMap: Map<String, Any?>) =
-          this@RenderSceneFilamentHostView.onCameraChanged(cameraMap)
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun scheduleNativeBimCacheReprioritization() =
-          this@RenderSceneFilamentHostView.scheduleNativeBimCacheReprioritization()
-        override fun rebuildNativeBimCacheEdgeBatches() =
-          this@RenderSceneFilamentHostView.rebuildNativeBimCacheEdgeBatches()
-        override fun rebuildEdgeBatchesForProjection() =
-          this@RenderSceneFilamentHostView.rebuildEdgeBatchesForProjection()
-        override fun requestRender(durationMs: Long) =
-          this@RenderSceneFilamentHostView.requestRender(durationMs)
-      }
-    )
-  }
-  private var nativeOrbitCameraActive: Boolean
+  internal val touching: Boolean get() = touchHandler.touching
+  internal val multiTouching: Boolean get() = touchHandler.multiTouching
+  internal val orbitInertiaActive: Boolean get() = touchHandler.orbitInertiaActive
+  internal var nativeOrbitCameraActive: Boolean
     get() = cameraController.nativeOrbitCameraActive
     set(value) { cameraController.nativeOrbitCameraActive = value }
-  private var liveCameraStateDirty: Boolean
+  internal var liveCameraStateDirty: Boolean
     get() = cameraController.liveCameraStateDirty
     set(value) { cameraController.liveCameraStateDirty = value }
-  private var edgeGeometryScaleRefreshPending: Boolean
+  internal var edgeGeometryScaleRefreshPending: Boolean
     get() = cameraController.edgeGeometryScaleRefreshPending
     set(value) { cameraController.edgeGeometryScaleRefreshPending = value }
-  private var edgeGeometryRefreshPosted: Boolean
+  internal var edgeGeometryRefreshPosted: Boolean
     get() = cameraController.edgeGeometryRefreshPosted
     set(value) { cameraController.edgeGeometryRefreshPosted = value }
-  private val edgeGeometryRefresh: Runnable
+  internal val edgeGeometryRefresh: Runnable
     get() = cameraController.edgeGeometryRefresh
-
-  private val cachePresenter: RenderSceneCachePresenter by lazy {
-    RenderSceneCachePresenter(
-      object : RenderSceneCachePresenter.Host {
-        override val disposed: Boolean get() = this@RenderSceneFilamentHostView.disposed
-        override var nativeBimCache: NativeBimCacheBridge.NativeBimCache?
-          get() = this@RenderSceneFilamentHostView.nativeBimCache
-          set(value) { this@RenderSceneFilamentHostView.nativeBimCache = value }
-        override var nativeCacheLoadRevision: Long
-          get() = this@RenderSceneFilamentHostView.nativeCacheLoadRevision
-          set(value) { this@RenderSceneFilamentHostView.nativeCacheLoadRevision = value }
-        override var nativeCacheFullBounds: SceneBounds?
-          get() = this@RenderSceneFilamentHostView.nativeCacheFullBounds
-          set(value) { this@RenderSceneFilamentHostView.nativeCacheFullBounds = value }
-        override var currentScene: SceneState?
-          get() = this@RenderSceneFilamentHostView.currentScene
-          set(value) { this@RenderSceneFilamentHostView.currentScene = value }
-        override var currentSceneFingerprint: Long?
-          get() = this@RenderSceneFilamentHostView.currentSceneFingerprint
-          set(value) { this@RenderSceneFilamentHostView.currentSceneFingerprint = value }
-        override var compatibilityScene: SceneState?
-          get() = this@RenderSceneFilamentHostView.compatibilityScene
-          set(value) { this@RenderSceneFilamentHostView.compatibilityScene = value }
-        override var statusMessage: String
-          get() = this@RenderSceneFilamentHostView.statusMessage
-          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
-        override val displayStyle: String get() = this@RenderSceneFilamentHostView.displayStyle
-        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
-        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
-        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val nativeCacheStreamer: RenderSceneNativeCacheStreamer get() = this@RenderSceneFilamentHostView.nativeCacheStreamer
-        override var rendererBenchmark: RendererBenchmarkRun?
-          get() = this@RenderSceneFilamentHostView.rendererBenchmark
-          set(value) { this@RenderSceneFilamentHostView.rendererBenchmark = value }
-
-        override fun post(action: Runnable): Boolean = this@RenderSceneFilamentHostView.post(action)
-        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
-        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
-        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
-        override fun refreshNativeCacheVisibility() = this@RenderSceneFilamentHostView.refreshNativeCacheVisibility()
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun resetClipVolumeState() = this@RenderSceneFilamentHostView.resetClipVolumeState()
-        override fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache?) =
-          this@RenderSceneFilamentHostView.resetNativeCacheEdgeBudget(cache)
-        override fun toVisualObject(objectData: SceneObject): NativeVisualObject =
-          this@RenderSceneFilamentHostView.toVisualObject(objectData)
-      }
-    )
-  }
-
-  private val benchmarkController: RenderSceneBenchmarkController by lazy {
-    RenderSceneBenchmarkController(
-      object : RenderSceneBenchmarkController.Host {
-        override var rendererBenchmark: RendererBenchmarkRun?
-          get() = this@RenderSceneFilamentHostView.rendererBenchmark
-          set(value) { this@RenderSceneFilamentHostView.rendererBenchmark = value }
-        override var compatibilityScene: SceneState?
-          get() = this@RenderSceneFilamentHostView.compatibilityScene
-          set(value) { this@RenderSceneFilamentHostView.compatibilityScene = value }
-        override var currentScene: SceneState?
-          get() = this@RenderSceneFilamentHostView.currentScene
-          set(value) { this@RenderSceneFilamentHostView.currentScene = value }
-        override var currentSceneFingerprint: Long?
-          get() = this@RenderSceneFilamentHostView.currentSceneFingerprint
-          set(value) { this@RenderSceneFilamentHostView.currentSceneFingerprint = value }
-        override var nativeCacheLoadRevision: Long
-          get() = this@RenderSceneFilamentHostView.nativeCacheLoadRevision
-          set(value) { this@RenderSceneFilamentHostView.nativeCacheLoadRevision = value }
-        override var orbitYawRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitYawRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
-        override var orbitPitchRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
-        override var orbitDistance: Double
-          get() = this@RenderSceneFilamentHostView.orbitDistance
-          set(value) { this@RenderSceneFilamentHostView.orbitDistance = value }
-        override var orbitCenter: ScenePoint
-          get() = this@RenderSceneFilamentHostView.orbitCenter
-          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
-        override var renderDirty: Boolean
-          get() = this@RenderSceneFilamentHostView.renderDirty
-          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
-        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-        override val powerManager: PowerManager? get() = this@RenderSceneFilamentHostView.powerManager
-        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
-        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
-        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val nativeCacheResidentChunks: Set<Int> get() = this@RenderSceneFilamentHostView.nativeCacheResidentChunks
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-
-        override fun post(action: Runnable): Boolean = this@RenderSceneFilamentHostView.post(action)
-        override fun postDelayed(action: Runnable, delayMillis: Long): Boolean = this@RenderSceneFilamentHostView.postDelayed(action, delayMillis)
-        override fun removeCallbacks(action: Runnable): Boolean = this@RenderSceneFilamentHostView.removeCallbacks(action)
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun postInvalidateOnAnimation() = this@RenderSceneFilamentHostView.renderSurface.postInvalidateOnAnimation()
-        override fun closeNativeBimCache() = this@RenderSceneFilamentHostView.closeNativeBimCache()
-        override fun resetClipVolumeState() = this@RenderSceneFilamentHostView.resetClipVolumeState()
-        override fun sceneFingerprint(scene: SceneState): Long = this@RenderSceneFilamentHostView.sceneFingerprint(scene)
-        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
-        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
-        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
-        override fun loadNativeBimCache(cachePath: String, sourceIfcPath: String) =
-          this@RenderSceneFilamentHostView.loadNativeBimCache(cachePath, sourceIfcPath)
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-      }
-    )
-  }
-
-  private val authoringPresenter: RenderSceneAuthoringPresenter by lazy {
-    RenderSceneAuthoringPresenter(
-      object : RenderSceneAuthoringPresenter.Host {
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val projectionMode: String get() = this@RenderSceneFilamentHostView.projectionMode
-        override val density: Float get() = this@RenderSceneFilamentHostView.resources.displayMetrics.density
-        override var orbitCenter: ScenePoint
-          get() = this@RenderSceneFilamentHostView.orbitCenter
-          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
-        override var nativeOrbitCameraActive: Boolean
-          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
-          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
-        override var renderDirty: Boolean
-          get() = this@RenderSceneFilamentHostView.renderDirty
-          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
-
-        override fun refreshSelectionTintState() = this@RenderSceneFilamentHostView.refreshSelectionTintState()
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun isFamilyPlanObject(elementId: Long?): Boolean = this@RenderSceneFilamentHostView.batchController.isFamilyPlanObject(elementId)
-        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
-      }
-    )
-  }
-
-  private val clipController: RenderSceneClipController by lazy {
-    RenderSceneClipController(
-      object : RenderSceneClipController.Host {
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
-        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
-        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val gridBatch: GridBatchEntry? get() = this@RenderSceneFilamentHostView.gridBatch
-        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
-        override val materialBuilderReady: Boolean get() = this@RenderSceneFilamentHostView.materialBuilderReady
-        override val shadowsEnabled: Boolean get() = this@RenderSceneFilamentHostView.shadowsEnabled
-        override val groundReceiver: GroundReceiverEntry? get() = this@RenderSceneFilamentHostView.groundReceiver
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-        override var projectionMode: String
-          get() = this@RenderSceneFilamentHostView.projectionMode
-          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
-        override var orbitYawRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitYawRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
-        override var orbitPitchRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
-        override var interactiveUntilMs: Long
-          get() = this@RenderSceneFilamentHostView.interactiveUntilMs
-          set(value) { this@RenderSceneFilamentHostView.interactiveUntilMs = value }
-
-        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
-        override fun updateSunLightDirection(mode: String) = this@RenderSceneFilamentHostView.updateSunLightDirection(mode)
-        override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
-        override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.batchController.createGroundReceiver(engine, scene, sceneState)
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
-        override fun fitCameraToSectionBox() = this@RenderSceneFilamentHostView.fitCameraToSectionBox()
-        override fun fitCameraToSectionView() = this@RenderSceneFilamentHostView.fitCameraToSectionView()
-        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
-        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
-        override fun fromFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.fromFilamentPoint(point)
-      }
-    )
-  }
-
-  private val viewportController: RenderSceneViewportController by lazy {
-    RenderSceneViewportController(
-      object : RenderSceneViewportController.Host {
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val renderer: Renderer? get() = this@RenderSceneFilamentHostView.renderer
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
-        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-        override val materialBuilderReady: Boolean get() = this@RenderSceneFilamentHostView.materialBuilderReady
-        override val fallbackMaterial: Material? get() = this@RenderSceneFilamentHostView.material
-        override val hdriSkybox: Skybox? get() = this@RenderSceneFilamentHostView.hdriSkybox
-        override val groundReceiver: GroundReceiverEntry? get() = this@RenderSceneFilamentHostView.groundReceiver
-        override val gridBatch: GridBatchEntry? get() = this@RenderSceneFilamentHostView.gridBatch
-        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
-        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
-        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val nativeCacheResidentChunks: Set<Int> get() = this@RenderSceneFilamentHostView.nativeCacheResidentChunks
-
-        override var projectionMode: String
-          get() = this@RenderSceneFilamentHostView.projectionMode
-          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
-        override var orbitProjectionStyle: String
-          get() = this@RenderSceneFilamentHostView.orbitProjectionStyle
-          set(value) { this@RenderSceneFilamentHostView.orbitProjectionStyle = value }
-        override var displayStyle: String
-          get() = this@RenderSceneFilamentHostView.displayStyle
-          set(value) { this@RenderSceneFilamentHostView.displayStyle = value }
-        override var viewportTheme: String
-          get() = this@RenderSceneFilamentHostView.viewportTheme
-          set(value) { this@RenderSceneFilamentHostView.viewportTheme = value }
-        override var shadowsEnabled: Boolean
-          get() = this@RenderSceneFilamentHostView.shadowsEnabled
-          set(value) { this@RenderSceneFilamentHostView.shadowsEnabled = value }
-        override var activeLevelId: Long?
-          get() = this@RenderSceneFilamentHostView.activeLevelId
-          set(value) { this@RenderSceneFilamentHostView.activeLevelId = value }
-        override val visibleKinds: MutableSet<String> get() = this@RenderSceneFilamentHostView.visibleKinds
-        override var nativeOrbitCameraActive: Boolean
-          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
-          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
-        override var colorSkybox: Skybox?
-          get() = this@RenderSceneFilamentHostView.colorSkybox
-          set(value) { this@RenderSceneFilamentHostView.colorSkybox = value }
-        override var skybox: Skybox?
-          get() = this@RenderSceneFilamentHostView.skybox
-          set(value) { this@RenderSceneFilamentHostView.skybox = value }
-        override var orbitCenter: ScenePoint
-          get() = this@RenderSceneFilamentHostView.orbitCenter
-          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
-        override var topDownZoom: Double
-          get() = this@RenderSceneFilamentHostView.topDownZoom
-          set(value) { this@RenderSceneFilamentHostView.topDownZoom = value }
-        override var orbitDistance: Double
-          get() = this@RenderSceneFilamentHostView.orbitDistance
-          set(value) { this@RenderSceneFilamentHostView.orbitDistance = value }
-        override var orbitYawRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitYawRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
-        override var orbitPitchRadians: Double
-          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
-          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
-        override var edgeGeometryPixelsPerMeter: Double
-          get() = this@RenderSceneFilamentHostView.edgeGeometryPixelsPerMeter
-          set(value) { this@RenderSceneFilamentHostView.edgeGeometryPixelsPerMeter = value }
-        override var edgeGeometryScaleRefreshPending: Boolean
-          get() = this@RenderSceneFilamentHostView.edgeGeometryScaleRefreshPending
-          set(value) { this@RenderSceneFilamentHostView.edgeGeometryScaleRefreshPending = value }
-        override var renderDirty: Boolean
-          get() = this@RenderSceneFilamentHostView.renderDirty
-          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
-
-        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
-        override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
-        override fun applyDisplayLightingPreset() = this@RenderSceneFilamentHostView.applyDisplayLightingPreset()
-        override fun updateSunLightDirection(mode: String) = this@RenderSceneFilamentHostView.updateSunLightDirection(mode)
-        override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.createGroundReceiver(engine, scene, sceneState)
-        override fun destroyGroundReceiver(engine: Engine, scene: Scene) =
-          this@RenderSceneFilamentHostView.destroyGroundReceiver(engine, scene)
-        override fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
-          this@RenderSceneFilamentHostView.createGridBatch(engine, scene, sceneState)
-        override fun destroyGridBatch(engine: Engine?, scene: Scene?) =
-          this@RenderSceneFilamentHostView.destroyGridBatch(engine, scene)
-        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
-        override fun rebuildEdgeBatchesForProjection() = this@RenderSceneFilamentHostView.rebuildEdgeBatchesForProjection()
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
-        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
-        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
-        override fun refreshNativeCacheVisibility() = this@RenderSceneFilamentHostView.refreshNativeCacheVisibility()
-        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
-        override fun resetCameraOrientationForProjection() = this@RenderSceneFilamentHostView.resetCameraOrientationForProjection()
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun setBackgroundColor(color: Int) = this@RenderSceneFilamentHostView.setBackgroundColor(color)
-        override fun isPlanarProjection(mode: String): Boolean = this@RenderSceneFilamentHostView.isPlanarProjection(mode)
-        override fun minimumPlanarOrbitDistance(): Double = this@RenderSceneFilamentHostView.minimumPlanarOrbitDistance()
-        override fun minimumOrbitDistance(): Double = this@RenderSceneFilamentHostView.minimumOrbitDistance()
-        override fun currentIsometricPixelsPerMeter(): Double? = this@RenderSceneFilamentHostView.currentIsometricPixelsPerMeter()
-        override fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache?) =
-          this@RenderSceneFilamentHostView.resetNativeCacheEdgeBudget(cache)
-        override fun destroyEdgeBatches(engine: Engine, scene: Scene?) =
-          this@RenderSceneFilamentHostView.batchController.destroyEdgeBatches(engine, scene)
-        override fun createEdgeBatches(engine: Engine, scene: Scene, edgeChunks: Map<EdgeBatchKey, List<GeometryData>>) =
-          this@RenderSceneFilamentHostView.batchController.createEdgeBatches(engine, scene, edgeChunks)
-        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
-        override fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
-          this@RenderSceneFilamentHostView.nativeCacheEdgeGeometry(chunk)
-        override fun materialForObject(objectData: SceneObject, fallback: Material): Material =
-          this@RenderSceneFilamentHostView.materialForObject(objectData, fallback)
-        override fun applySectionBoxState(instance: MaterialInstance) =
-          this@RenderSceneFilamentHostView.applySectionBoxState(instance)
-        override fun applyDisplayStyle(instance: MaterialInstance) =
-          RenderSceneStyle.applyDisplayStyle(instance, this@RenderSceneFilamentHostView.displayStyle)
-        override fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
-        override fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          RenderSceneStyle.applyFloorSurfaceKind(instance, objectData)
-        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
-      }
-    )
-  }
-
-  private val batchController: RenderSceneBatchController by lazy {
-    RenderSceneBatchController(
-      object : RenderSceneBatchController.Host {
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val materials: RenderSceneMaterialBundle? get() = this@RenderSceneFilamentHostView.materials
-        override val material: Material? get() = this@RenderSceneFilamentHostView.material
-        override val planEdgeMaterial: Material? get() = this@RenderSceneFilamentHostView.planEdgeMaterial
-        override val edgeMaterial: Material? get() = this@RenderSceneFilamentHostView.edgeMaterial
-        override val groundMaterial: Material? get() = this@RenderSceneFilamentHostView.groundMaterial
-        override val gridMaterial: Material? get() = this@RenderSceneFilamentHostView.gridMaterial
-        override val shadowMaterial: Material? get() = this@RenderSceneFilamentHostView.shadowMaterial
-        override val solidWindowGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.solidWindowGlassMaterial
-        override val solidWallGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.solidWallGlassMaterial
-        override val windowGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.windowGlassMaterial
-        override val wallGlassMaterial: Material? get() = this@RenderSceneFilamentHostView.wallGlassMaterial
-        override val solidWindowMaterial: Material? get() = this@RenderSceneFilamentHostView.solidWindowMaterial
-        override val windowMaterial: Material? get() = this@RenderSceneFilamentHostView.windowMaterial
-        override val materialBuilderReady: Boolean get() = this@RenderSceneFilamentHostView.materialBuilderReady
-        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
-        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-
-        override var projectionMode: String
-          get() = this@RenderSceneFilamentHostView.projectionMode
-          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
-        override var displayStyle: String
-          get() = this@RenderSceneFilamentHostView.displayStyle
-          set(value) { this@RenderSceneFilamentHostView.displayStyle = value }
-        override val viewportTheme: String get() = this@RenderSceneFilamentHostView.viewportTheme
-        override val activeLevelId: Long? get() = this@RenderSceneFilamentHostView.activeLevelId
-        override val visibleKinds: MutableSet<String> get() = this@RenderSceneFilamentHostView.visibleKinds
-        override val shadowsEnabled: Boolean get() = this@RenderSceneFilamentHostView.shadowsEnabled
-        override val clipVolume: ClipVolumeState get() = this@RenderSceneFilamentHostView.clipVolume
-        override val clipPlanes: List<ClipPlane> get() = this@RenderSceneFilamentHostView.clipPlanes
-        override val isometricCurvedWallEdgeVisible: Boolean get() = this@RenderSceneFilamentHostView.isometricCurvedWallEdgeVisible
-        override val renderables: MutableMap<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val faceBatches: MutableList<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
-        override val instanceFaceGroups: MutableList<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
-        override val edgeBatches: MutableList<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val attachedEntities: MutableSet<Int> get() = this@RenderSceneFilamentHostView.attachedEntities
-        override var gridBatch: GridBatchEntry?
-          get() = this@RenderSceneFilamentHostView.gridBatch
-          set(value) { this@RenderSceneFilamentHostView.gridBatch = value }
-        override var groundReceiver: GroundReceiverEntry?
-          get() = this@RenderSceneFilamentHostView.groundReceiver
-          set(value) { this@RenderSceneFilamentHostView.groundReceiver = value }
-        override var staticShadowBatch: StaticShadowBatchEntry?
-          get() = this@RenderSceneFilamentHostView.staticShadowBatch
-          set(value) { this@RenderSceneFilamentHostView.staticShadowBatch = value }
-        override val selectedElementId: Long? get() = this@RenderSceneFilamentHostView.selectedElementId
-        override val selectedElementIds: Set<Long> get() = this@RenderSceneFilamentHostView.selectedElementIds
-        override val highlightedElementId: Long? get() = this@RenderSceneFilamentHostView.highlightedElementId
-        override val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry> get() = this@RenderSceneFilamentHostView.edgeGeometryCache
-        override var importedMeshEdgeBudgetRemaining: Int
-          get() = this@RenderSceneFilamentHostView.importedMeshEdgeBudgetRemaining
-          set(value) { this@RenderSceneFilamentHostView.importedMeshEdgeBudgetRemaining = value }
-        override var edgeGeometryPixelsPerMeter: Double
-          get() = this@RenderSceneFilamentHostView.edgeGeometryPixelsPerMeter
-          set(value) { this@RenderSceneFilamentHostView.edgeGeometryPixelsPerMeter = value }
-        override var edgeGeometryScaleRefreshPending: Boolean
-          get() = this@RenderSceneFilamentHostView.edgeGeometryScaleRefreshPending
-          set(value) { this@RenderSceneFilamentHostView.edgeGeometryScaleRefreshPending = value }
-        override var instanceGroupingEnabled: Boolean
-          get() = this@RenderSceneFilamentHostView.instanceGroupingEnabled
-          set(value) { this@RenderSceneFilamentHostView.instanceGroupingEnabled = value }
-        override var renderDirty: Boolean
-          get() = this@RenderSceneFilamentHostView.renderDirty
-          set(value) { this@RenderSceneFilamentHostView.renderDirty = value }
-        override var statusMessage: String
-          get() = this@RenderSceneFilamentHostView.statusMessage
-          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
-
-        override fun buildRuntimeMaterial(): Boolean = this@RenderSceneFilamentHostView.buildRuntimeMaterial()
-        override fun rebuildNativeBimCacheScene(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, material: Material) =
-          this@RenderSceneFilamentHostView.rebuildNativeBimCacheScene(engine, scene, cache, material)
-        override fun currentIsometricPixelsPerMeter(): Double? = this@RenderSceneFilamentHostView.currentIsometricPixelsPerMeter()
-        override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
-        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
-        override fun applySectionBoxState(instance: MaterialInstance) = this@RenderSceneFilamentHostView.applySectionBoxState(instance)
-        override fun applyDisplayStyle(instance: MaterialInstance) =
-          RenderSceneStyle.applyDisplayStyle(instance, this@RenderSceneFilamentHostView.displayStyle)
-        override fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
-        override fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
-          RenderSceneStyle.applyFloorSurfaceKind(instance, objectData)
-        override fun viewportEdgeColor(): FloatArray = this@RenderSceneFilamentHostView.viewportEdgeColor()
-        override fun viewportGridColor(): FloatArray = this@RenderSceneFilamentHostView.viewportGridColor()
-        override fun viewportGroundColor(): FloatArray = this@RenderSceneFilamentHostView.viewportGroundColor()
-        override fun displayBaseColor(objectData: SceneObject): FloatArray =
-          RenderSceneStyle.displayBaseColor(objectData, this@RenderSceneFilamentHostView.displayStyle, this@RenderSceneFilamentHostView.viewportTheme)
-        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
-        override fun objectGeometry(objectData: SceneObject): GeometryData? =
-          RenderSceneGeometryUtils.objectGeometry(
-            objectData = objectData,
-            clipPlanes = this@RenderSceneFilamentHostView.clipPlanes,
-            onInvalidFacesSkipped = { count ->
-              Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
-            },
-          )
-        override fun edgeGeometryFor(objectData: SceneObject, geometry: GeometryData?, wallJunctionElevations: List<Double>): GeometryData? =
-          this@RenderSceneFilamentHostView.edgeGeometryFor(objectData, geometry, wallJunctionElevations)
-        override fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
-          this@RenderSceneFilamentHostView.nativeCacheBatchVisible(mask, levelId)
-        override fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
-          this@RenderSceneFilamentHostView.nativeCacheChunkVisible(chunk)
-        override fun transformBounds(bounds: SceneBounds): SceneBounds = this@RenderSceneFilamentHostView.transformBounds(bounds)
-        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-      }
-    )
-  }
-
-  private val objectLoader: RenderSceneObjectLoader by lazy {
-    RenderSceneObjectLoader(
-      object : RenderSceneObjectLoader.Host {
-        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
-        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val nativeCacheFullBounds: SceneBounds? get() = this@RenderSceneFilamentHostView.nativeCacheFullBounds
-        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val gridBatch: GridBatchEntry? get() = this@RenderSceneFilamentHostView.gridBatch
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
-        override val displayStyle: String get() = this@RenderSceneFilamentHostView.displayStyle
-        override val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry> get() = this@RenderSceneFilamentHostView.edgeGeometryCache
-        override val visualObjectCache: MutableMap<Long, CachedVisualObject> get() = this@RenderSceneFilamentHostView.visualObjectCache
-        override val benchmarkTickRunnable: Runnable get() = this@RenderSceneFilamentHostView.benchmarkTick
-        override val clipVolumeMode: ClipVolumeMode get() = this@RenderSceneFilamentHostView.clipVolume.mode
-
-        override var movePreviewElementId: Long?
-          get() = this@RenderSceneFilamentHostView.movePreviewElementId
-          set(value) { this@RenderSceneFilamentHostView.movePreviewElementId = value }
-        override var movePreviewDelta: ScenePoint
-          get() = this@RenderSceneFilamentHostView.movePreviewDelta
-          set(value) { this@RenderSceneFilamentHostView.movePreviewDelta = value }
-        override var projectionMode: String
-          get() = this@RenderSceneFilamentHostView.projectionMode
-          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
-        override var nativeOrbitCameraActive: Boolean
-          get() = this@RenderSceneFilamentHostView.nativeOrbitCameraActive
-          set(value) { this@RenderSceneFilamentHostView.nativeOrbitCameraActive = value }
-        override var nativeCacheLoadRevision: Long
-          get() = this@RenderSceneFilamentHostView.nativeCacheLoadRevision
-          set(value) { this@RenderSceneFilamentHostView.nativeCacheLoadRevision = value }
-        override var currentScene: SceneState?
-          get() = this@RenderSceneFilamentHostView.currentScene
-          set(value) { this@RenderSceneFilamentHostView.currentScene = value }
-        override var compatibilityScene: SceneState?
-          get() = this@RenderSceneFilamentHostView.compatibilityScene
-          set(value) { this@RenderSceneFilamentHostView.compatibilityScene = value }
-        override var currentSceneFingerprint: Long?
-          get() = this@RenderSceneFilamentHostView.currentSceneFingerprint
-          set(value) { this@RenderSceneFilamentHostView.currentSceneFingerprint = value }
-        override var statusMessage: String
-          get() = this@RenderSceneFilamentHostView.statusMessage
-          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
-        override var rendererBenchmark: RendererBenchmarkRun?
-          get() = this@RenderSceneFilamentHostView.rendererBenchmark
-          set(value) { this@RenderSceneFilamentHostView.rendererBenchmark = value }
-
-        override fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint) =
-          this@RenderSceneFilamentHostView.applyMovePreviewTransform(elementId, delta)
-        override fun hasRetainedSceneGeometry(): Boolean = this@RenderSceneFilamentHostView.hasRetainedSceneGeometry()
-        override fun closeNativeBimCache() = this@RenderSceneFilamentHostView.closeNativeBimCache()
-        override fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState =
-          this@RenderSceneFilamentHostView.nativeCacheSceneState(cache)
-        override fun resetClipVolumeState() = this@RenderSceneFilamentHostView.resetClipVolumeState()
-        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
-        override fun updateSunLightDirection(mode: String) = this@RenderSceneFilamentHostView.updateSunLightDirection(mode)
-        override fun applyDisplayLightingPreset() = this@RenderSceneFilamentHostView.applyDisplayLightingPreset()
-        override fun destroyGridBatch(engine: Engine?, scene: Scene?) = this@RenderSceneFilamentHostView.destroyGridBatch(engine, scene)
-        override fun applyFittedCameraParameters(bounds: SceneBounds) = this@RenderSceneFilamentHostView.applyFittedCameraParameters(bounds)
-        override fun applyIncrementalSceneUpdate(previousScene: SceneState?, newScene: SceneState): Int? =
-          this@RenderSceneFilamentHostView.applyIncrementalSceneUpdate(previousScene, newScene)
-        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
-        override fun toVisualObject(objectData: SceneObject): NativeVisualObject = this@RenderSceneFilamentHostView.toVisualObject(objectData)
-        override fun syncVisibility() = this@RenderSceneFilamentHostView.batchController.syncVisibility()
-        override fun refreshTintState() = this@RenderSceneFilamentHostView.batchController.refreshTintState()
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
-        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
-        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
-        override fun updateMetrics() = this@RenderSceneFilamentHostView.updateMetrics()
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
-        override fun destroyRenderables() = this@RenderSceneFilamentHostView.batchController.destroyRenderables()
-        override fun removeCallbacks(runnable: Runnable): Boolean = this@RenderSceneFilamentHostView.removeCallbacks(runnable)
-        override fun clearSelectionState() = this@RenderSceneFilamentHostView.authoringPresenter.clearSelectionState()
-        override fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
-          RenderSceneGeometryUtils.unionBounds(first, second)
-        override fun transformBounds(bounds: SceneBounds): SceneBounds =
-          RenderSceneGeometryUtils.transformBounds(bounds)
-      }
-    )
-  }
-
-  private val frameRenderer: RenderSceneFrameRenderer by lazy {
-    RenderSceneFrameRenderer(
-      object : RenderSceneFrameRenderer.Host {
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val renderer: Renderer? get() = this@RenderSceneFilamentHostView.renderer
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val renderSurface: TextureView get() = this@RenderSceneFilamentHostView.renderSurface
-        override val displayHelper: DisplayHelper get() = this@RenderSceneFilamentHostView.displayHelper
-        override val choreographer: Choreographer get() = this@RenderSceneFilamentHostView.choreographer
-        override val sectionBoxHandler: Handler get() = this@RenderSceneFilamentHostView.sectionBoxHandler
-        override val statusView: TextView get() = this@RenderSceneFilamentHostView.statusView
-        override val disposed: Boolean get() = this@RenderSceneFilamentHostView.disposed
-        override val touching: Boolean get() = this@RenderSceneFilamentHostView.touching
-        override val orbitInertiaActive: Boolean get() = this@RenderSceneFilamentHostView.orbitInertiaActive
-        override val rendererBenchmark: RendererBenchmarkRun? get() = this@RenderSceneFilamentHostView.rendererBenchmark
-
-        override var statusMessage: String
-          get() = this@RenderSceneFilamentHostView.statusMessage
-          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
-
-        override fun updateOrbitInertia(frameTimeNanos: Long) = this@RenderSceneFilamentHostView.updateOrbitInertia(frameTimeNanos)
-        override fun driveAutomatedBenchmark(frameTimeNanos: Long) = this@RenderSceneFilamentHostView.driveAutomatedBenchmark(frameTimeNanos)
-        override fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) =
-          this@RenderSceneFilamentHostView.recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
-        override fun emitLiveCameraStateIfNeeded() = this@RenderSceneFilamentHostView.emitLiveCameraStateIfNeeded()
-        override fun isPlanarProjection(): Boolean = this@RenderSceneFilamentHostView.isPlanarProjection()
-        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
-        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
-        override fun fitCamera() = this@RenderSceneFilamentHostView.fitCamera()
-        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
-        override fun updateStatus(customMessage: String?) = this@RenderSceneFilamentHostView.updateStatus(customMessage)
-      }
-    )
-  }
 
   init {
     setBackgroundColor(Color.rgb(243, 247, 244))
@@ -1198,11 +460,11 @@ internal class RenderSceneFilamentHostView(
       skybox = colorSkybox
       scene?.skybox = colorSkybox
       applyViewportTheme()
-      createSunLight(filamentEngine)
-      createFillLight(filamentEngine)
-      loadHdriEnvironment(filamentEngine)
-      applyDisplayLightingPreset()
-      filamentView?.setShadowingEnabled(realShadowVisible())
+      lightingManager.createSunLight(filamentEngine)
+      lightingManager.createFillLight(filamentEngine)
+      lightingManager.loadHdriEnvironment(filamentEngine)
+      lightingManager.applyDisplayLightingPreset()
+      filamentView?.setShadowingEnabled(lightingManager.realShadowVisible(projectionMode))
       statusMessage = "Filament renderer created."
       Log.i(TAG, statusMessage)
       updateStatus()
@@ -1214,44 +476,6 @@ internal class RenderSceneFilamentHostView(
       updateStatus()
     }
   }
-
-  /**
-   * Revit-level architectural sun light and shadow map configuration.
-   *
-   * Revit Sun Simulation & Shadowing:
-   * 1. Sun Direction: Azimuth 135 deg, Altitude 42 deg (-0.577, -0.707, 0.408 in Filament coords).
-   *    This classic architectural lighting angle ensures that building facades, overhangs,
-   *    and roofs cast natural, readable shadows onto adjacent walls and ground.
-   * 2. Cascaded Shadow Map (CSM): 2 cascades, 2048x2048 map size with constant & normal bias
-   *    tuned to eliminate shadow acne and light leaking around thin slabs and window frames.
-   * 3. Screen-space Contact Shadows: Enhances micro-shadows under window sills, door frames,
-   *    and wall cornices where shadow map resolution alone would soften the contact edge.
-   */
-  private fun isShadowCasterKind(kind: String): Boolean =
-    RenderSceneLightingMath.isShadowCasterKind(kind)
-
-  private fun isShadowReceiverKind(kind: String): Boolean =
-    RenderSceneLightingMath.isShadowReceiverKind(kind)
-
-  private fun createSunLight(engine: Engine): Unit = lightingManager.createSunLight(engine)
-
-  private fun supportsFilamentShadows(mode: String = projectionMode): Boolean =
-    lightingManager.supportsFilamentShadows(mode)
-
-  private fun updateSunLightDirection(mode: String = projectionMode): Unit =
-    lightingManager.updateSunLightDirection(mode)
-
-  private fun realShadowVisible(mode: String = projectionMode): Boolean =
-    lightingManager.realShadowVisible(mode)
-
-  private fun loadHdriEnvironment(engine: Engine): Boolean =
-    lightingManager.loadHdriEnvironment(engine)
-
-  private fun applyDisplayLightingPreset(): Unit =
-    lightingManager.applyDisplayLightingPreset()
-
-  private fun createFillLight(engine: Engine): Unit =
-    lightingManager.createFillLight(engine)
 
 
   fun loadScene(
@@ -1284,12 +508,6 @@ internal class RenderSceneFilamentHostView(
     sourceIfcPath: String,
   ) = cachePresenter.loadNativeBimCache(loaded, sourceIfcPath)
 
-  private fun installNativeBimCache(
-    loaded: NativeBimCacheBridge.NativeBimCache?,
-    sourceIfcPath: String,
-    requestRevision: Long,
-  ) = cachePresenter.installNativeBimCache(loaded, sourceIfcPath, requestRevision)
-
   /**
    * Rebinds the lightweight cache-backed semantic overlay after a plan tab
    * temporarily supplied a compatibility scene. GPU chunks stay resident;
@@ -1305,10 +523,10 @@ internal class RenderSceneFilamentHostView(
   fun restoreRetainedNativeScenePresentation() =
     cachePresenter.restoreRetainedNativeScenePresentation()
 
-  private fun hasRetainedSceneGeometry(): Boolean =
+  internal fun hasRetainedSceneGeometry(): Boolean =
     cachePresenter.hasRetainedSceneGeometry()
 
-  private fun closeNativeBimCache() =
+  internal fun closeNativeBimCache() =
     cachePresenter.closeNativeBimCache()
 
   /**
@@ -1324,30 +542,14 @@ internal class RenderSceneFilamentHostView(
     cacheCompileStats: NativeBimCacheCompileStats? = null,
   ) = benchmarkController.runAutomatedRendererBenchmark(mode, sourceIfcPath, cachePath, cacheCompileStats)
 
-  private fun markBenchmarkFullSceneReady(benchmark: RendererBenchmarkRun) =
-    benchmarkController.markBenchmarkFullSceneReady(benchmark)
-
-  private fun markBenchmarkFirstSceneVisible(benchmark: RendererBenchmarkRun) =
-    benchmarkController.markBenchmarkFirstSceneVisible(benchmark)
-
-  private fun nativeCacheBounds(cache: NativeBimCacheBridge.NativeBimCache): SceneBounds =
-    cachePresenter.nativeCacheBounds(cache)
-
-  private fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState =
+  internal fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState =
     cachePresenter.nativeCacheSceneState(cache)
-
-  private fun nativeCacheVisualObject(primitive: NativeBimCachePrimitive): NativeVisualObject =
-    cachePresenter.nativeCacheVisualObject(primitive)
 
   fun clearScene() = objectLoader.clearScene()
 
-  private fun clearScene(message: String) = objectLoader.clearScene(message)
+  internal fun resetClipVolumeState() = clipController.resetClipVolumeState()
 
-  private fun sceneFingerprint(scene: SceneState): Long = objectLoader.sceneFingerprint(scene)
-
-  private fun resetClipVolumeState() = clipController.resetClipVolumeState()
-
-  private fun applyFittedCameraParameters(bounds: SceneBounds) = cameraController.applyFittedCameraParameters(bounds)
+  internal fun applyFittedCameraParameters(bounds: SceneBounds) = cameraController.applyFittedCameraParameters(bounds)
 
 
   fun fitCamera() {
@@ -1396,11 +598,9 @@ internal class RenderSceneFilamentHostView(
 
   private fun applyViewportTheme() = viewportController.applyViewportTheme()
 
-  private fun viewportEdgeColor(): FloatArray = RenderSceneStyle.viewportEdgeColor(viewportTheme)
-  private fun viewportGridColor(): FloatArray = RenderSceneStyle.viewportGridColor(viewportTheme)
-  private fun viewportGroundColor(): FloatArray = RenderSceneStyle.viewportGroundColor(viewportTheme)
-
-  private fun refreshFaceMaterials() = viewportController.refreshFaceMaterials()
+  internal fun viewportEdgeColor(): FloatArray = RenderSceneStyle.viewportEdgeColor(viewportTheme)
+  internal fun viewportGridColor(): FloatArray = RenderSceneStyle.viewportGridColor(viewportTheme)
+  internal fun viewportGroundColor(): FloatArray = RenderSceneStyle.viewportGroundColor(viewportTheme)
 
   fun setVisibleKinds(kinds: Set<String>) = viewportController.setVisibleKinds(kinds)
 
@@ -1417,23 +617,19 @@ internal class RenderSceneFilamentHostView(
    */
   fun setSectionView(payload: Map<*, *>?) = clipController.setSectionView(payload)
 
-  private fun fitCameraToSectionBox() = cameraController.fitCameraToSectionBox(sectionBoxMin, sectionBoxMax)
+  internal fun fitCameraToSectionBox() = cameraController.fitCameraToSectionBox(sectionBoxMin, sectionBoxMax)
 
-  private fun fitCameraToSectionView() = cameraController.fitCameraToSectionView()
+  internal fun fitCameraToSectionView() = cameraController.fitCameraToSectionView()
 
-  private fun applySectionBoxState() = clipController.applySectionBoxState()
-
-  private fun applySectionBoxState(instance: MaterialInstance) = clipController.applySectionBoxState(instance)
+  internal fun applySectionBoxState(instance: MaterialInstance) = clipController.applySectionBoxState(instance)
 
   fun selectElement(elementId: Any?) = authoringPresenter.selectElement(elementId)
 
   fun setSelection(selection: Map<*, *>?) = authoringPresenter.setSelection(selection)
 
-  private fun updateOrbitTargetForSelection(ids: Set<Long>) = authoringPresenter.updateOrbitTargetForSelection(ids)
-
   fun setObjectMovePreview(payload: Map<*, *>?) = authoringPresenter.setObjectMovePreview(payload)
 
-  private fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint) =
+  internal fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint) =
     authoringPresenter.applyMovePreviewTransform(elementId, delta)
 
   fun setSelectionRectangle(payload: Map<*, *>?) = authoringPresenter.setSelectionRectangle(payload)
@@ -1441,10 +637,6 @@ internal class RenderSceneFilamentHostView(
   fun setDraftSurface(payload: Map<*, *>?) = authoringPresenter.setDraftSurface(payload)
 
   fun highlightElement(elementId: Any?) = authoringPresenter.highlightElement(elementId)
-
-  private fun destroySwapChainSafely() = frameRenderer.destroySwapChainSafely()
-
-  private fun recoverSwapChain() = frameRenderer.recoverSwapChain()
 
   override fun onNativeWindowChanged(surface: Surface) = frameRenderer.onNativeWindowChanged(surface)
 
@@ -1454,24 +646,13 @@ internal class RenderSceneFilamentHostView(
 
   override fun doFrame(frameTimeNanos: Long) = frameRenderer.doFrame(frameTimeNanos)
 
-  private fun scheduleFrame() = frameRenderer.scheduleFrame()
-
-  private fun cancelFrame() = frameRenderer.cancelFrame()
-
-  private fun postFrameWatchdog() = frameRenderer.postFrameWatchdog()
-
-  private fun driveAutomatedBenchmark(frameTimeNanos: Long) =
+  internal fun driveAutomatedBenchmark(frameTimeNanos: Long) =
     benchmarkController.driveAutomatedBenchmark(frameTimeNanos)
 
-  private fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) =
+  internal fun recordAutomatedBenchmarkFrame(frameTimeNanos: Long, submitMs: Double) =
     benchmarkController.recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
 
-  private fun finishAutomatedBenchmark(benchmark: RendererBenchmarkRun) =
-    benchmarkController.finishAutomatedBenchmark(benchmark)
-
-  private fun updateOrbitInertia(frameTimeNanos: Long) = touchHandler.updateOrbitInertia(frameTimeNanos)
-  private fun cancelOrbitInertia() = touchHandler.cancelOrbitInertia()
-  private fun startOrbitInertia() = touchHandler.startOrbitInertia()
+  internal fun updateOrbitInertia(frameTimeNanos: Long) = touchHandler.updateOrbitInertia(frameTimeNanos)
 
 
   fun disposeResources() {
@@ -1524,7 +705,7 @@ internal class RenderSceneFilamentHostView(
     materialBuilderReady = false
   }
 
-  private fun buildRuntimeMaterial(): Boolean {
+  internal fun buildRuntimeMaterial(): Boolean {
     val engine = engine ?: return false
     val bundle = RenderSceneMaterialFactory.buildRuntimeMaterials(engine)
     if (bundle == null) {
@@ -1536,50 +717,20 @@ internal class RenderSceneFilamentHostView(
     return true
   }
 
-  private fun buildMaterial(
-    engine: Engine,
-    name: String,
-    source: String,
-    transparent: Boolean = false,
-    lit: Boolean = false,
-    grid: Boolean = false,
-    depthCulling: Boolean = true,
-    depthWrite: Boolean = true,
-  ): Material? = com.example.viewer_flutter.buildMaterial(
-    engine = engine,
-    name = name,
-    source = source,
-    transparent = transparent,
-    lit = lit,
-    grid = grid,
-    depthCulling = depthCulling,
-    depthWrite = depthWrite,
-  )
-
-  private fun rebuildNativeBimCacheScene(
+  internal fun rebuildNativeBimCacheScene(
     engine: Engine,
     scene: Scene,
     cache: NativeBimCacheBridge.NativeBimCache,
     fallbackMaterial: Material,
   ) = nativeCacheStreamer.rebuildNativeBimCacheScene(engine, scene, cache, fallbackMaterial)
 
-  private fun scheduleNativeBimCacheReprioritization() =
+  internal fun scheduleNativeBimCacheReprioritization() =
     nativeCacheStreamer.scheduleNativeBimCacheReprioritization()
 
-  private fun refreshNativeCacheVisibility() =
+  internal fun refreshNativeCacheVisibility() =
     nativeCacheStreamer.refreshNativeCacheVisibility()
 
-  private fun destroyNativeBimCacheChunk(
-    engine: Engine,
-    scene: Scene?,
-    cache: NativeBimCacheBridge.NativeBimCache,
-    chunkIndex: Int,
-  ) = nativeCacheStreamer.destroyNativeBimCacheChunk(engine, scene, cache, chunkIndex)
-
-  private fun buildFallbackRepresentative(chunk: NativeBimCacheChunk, index: Int): SceneObject =
-    RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
-
-  private fun createNativeBimCacheChunk(
+  internal fun createNativeBimCacheChunk(
     engine: Engine,
     scene: Scene,
     cache: NativeBimCacheBridge.NativeBimCache,
@@ -1587,37 +738,29 @@ internal class RenderSceneFilamentHostView(
     index: Int,
   ): Boolean = batchController.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
 
-  private fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
+  internal fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
     nativeCacheStreamer.nativeCacheChunkVisible(chunk)
 
-  private fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
+  internal fun nativeCacheBatchVisible(mask: Long, levelId: Long?): Boolean =
     nativeCacheStreamer.nativeCacheBatchVisible(mask, levelId)
 
-  private fun nativeCacheLevelVisible(levelId: Long): Boolean =
-    nativeCacheStreamer.nativeCacheLevelVisible(levelId)
-
-  private fun resetImportedMeshEdgeBudget() = batchController.resetImportedMeshEdgeBudget()
-
-  private fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache? = nativeBimCache) {
+  internal fun resetNativeCacheEdgeBudget(cache: NativeBimCacheBridge.NativeBimCache? = nativeBimCache) {
     nativeCacheStreamer.resetNativeCacheEdgeBudget(cache)
   }
 
-  private fun rebuildScene() = batchController.rebuildScene()
+  internal fun rebuildScene() = batchController.rebuildScene()
 
-  private fun applyIncrementalSceneUpdate(
+  internal fun applyIncrementalSceneUpdate(
     previousScene: SceneState?,
     newScene: SceneState,
   ): Int? = batchController.applyIncrementalSceneUpdate(previousScene, newScene)
 
-  private fun rebuildEdgeBatchesForProjection() = batchController.rebuildEdgeBatchesForProjection()
+  internal fun rebuildEdgeBatchesForProjection() = batchController.rebuildEdgeBatchesForProjection()
 
-  private fun materialForObject(objectData: SceneObject, fallback: Material): Material =
+  internal fun materialForObject(objectData: SceneObject, fallback: Material): Material =
     RenderSceneMaterialFactory.materialForObject(materials, objectData, displayStyle, fallback)
 
-  private fun wallSurfaceVariant(objectData: SceneObject): String =
-    RenderSceneStyle.wallSurfaceVariant(objectData)
-
-  private fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
+  internal fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
     RenderSceneHostEdgeBuilder.nativeCacheEdgeGeometry(
       chunk = chunk,
       projectionMode = projectionMode,
@@ -1626,7 +769,7 @@ internal class RenderSceneFilamentHostView(
       onBudgetConsumed = { nativeCacheEdgeBudgetRemaining -= it },
     )
 
-  private fun edgeGeometryFor(
+  internal fun edgeGeometryFor(
     objectData: SceneObject,
     geometry: GeometryData?,
     wallJunctionElevations: List<Double>,
@@ -1645,79 +788,27 @@ internal class RenderSceneFilamentHostView(
     visualObjectProvider = ::toVisualObject,
   )
 
-  private fun unionBounds(first: SceneBounds, second: SceneBounds): SceneBounds =
-    RenderSceneGeometryUtils.unionBounds(first, second)
+  internal fun syncVisibility() = batchController.syncVisibility()
 
-  private fun syncVisibility() = batchController.syncVisibility()
+  internal fun refreshTintState() = batchController.refreshTintState()
 
-  private fun refreshTintState() = batchController.refreshTintState()
+  internal fun refreshSelectionTintState() = batchController.refreshSelectionTintState()
 
-  private fun refreshSelectionTintState() = batchController.refreshSelectionTintState()
-
-  private fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
+  internal fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
     batchController.createGroundReceiver(engine, scene, sceneState)
 
-  private fun destroyGroundReceiver(engine: Engine, scene: Scene?) =
+  internal fun destroyGroundReceiver(engine: Engine, scene: Scene?) =
     batchController.destroyGroundReceiver(engine, scene)
 
-  private fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
+  internal fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState) =
     batchController.createGridBatch(engine, scene, sceneState)
 
-  private fun destroyGridBatch(engine: Engine?, scene: Scene?) =
+  internal fun destroyGridBatch(engine: Engine?, scene: Scene?) =
     batchController.destroyGridBatch(engine, scene)
 
-  private val diagnosticsPresenter: RenderSceneDiagnostics by lazy {
-    RenderSceneDiagnostics(
-      object : RenderSceneDiagnostics.Host {
-        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
-        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
-        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
-        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
-        override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = this@RenderSceneFilamentHostView.nativeBimCache
-        override val nativeCacheFullBounds: SceneBounds? get() = this@RenderSceneFilamentHostView.nativeCacheFullBounds
-        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
-        override val selectedElementId: Long? get() = this@RenderSceneFilamentHostView.selectedElementId
-        override val highlightedElementId: Long? get() = this@RenderSceneFilamentHostView.highlightedElementId
-        override val surfaceReady: Boolean get() = this@RenderSceneFilamentHostView.surfaceReady
-        override val cpuPercent: Double get() = this@RenderSceneFilamentHostView.cpuPercent
-        override val framesPerSecond: Double get() = this@RenderSceneFilamentHostView.framesPerSecond
-        override val residentMemoryMb: Double get() = this@RenderSceneFilamentHostView.residentMemoryMb
-        override val nativeThreadCount: Int get() = this@RenderSceneFilamentHostView.nativeThreadCount
-        override val statusView: TextView get() = this@RenderSceneFilamentHostView.statusView
-        override val nativeCacheResidentChunks: Set<Int> get() = this@RenderSceneFilamentHostView.nativeCacheResidentChunks
-        override val nativeCachePendingChunks: Collection<Int> get() = this@RenderSceneFilamentHostView.nativeCachePendingChunks
-        override val nativeCacheTargetResidentBytes: Long get() = this@RenderSceneFilamentHostView.nativeCacheTargetResidentBytes
-        override val nativeCacheEvictionCount: Long get() = this@RenderSceneFilamentHostView.nativeCacheEvictionCount
-        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
-        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
-        override val edgeGeometryCache: Map<Long, CachedEdgeGeometry> get() = this@RenderSceneFilamentHostView.edgeGeometryCache
-        override val material: Material? get() = this@RenderSceneFilamentHostView.material
-        override val swapChainReady: Boolean get() = this@RenderSceneFilamentHostView.swapChain != null
-        override val framePosted: Boolean get() = this@RenderSceneFilamentHostView.framePosted
-        override val renderDirty: Boolean get() = this@RenderSceneFilamentHostView.renderDirty
-        override val beginFrameFailureCount: Long get() = this@RenderSceneFilamentHostView.beginFrameFailureCount
-        override val consecutiveBeginFrameFailures: Int get() = this@RenderSceneFilamentHostView.consecutiveBeginFrameFailures
-        override val lastRenderedFrameNanos: Long get() = this@RenderSceneFilamentHostView.lastRenderedFrameNanos
-        override val lastFrameCallbackElapsedRealtimeMs: Long get() = this@RenderSceneFilamentHostView.lastFrameCallbackElapsedRealtimeMs
-        override val renderedFrameCount: Long get() = this@RenderSceneFilamentHostView.renderedFrameCount
-        override val powerManager: PowerManager? get() = this@RenderSceneFilamentHostView.powerManager
+  internal fun updateMetrics() = diagnosticsPresenter.updateMetrics()
 
-        override var sceneMetrics: FilamentSceneMetrics
-          get() = this@RenderSceneFilamentHostView.sceneMetrics
-          set(value) { this@RenderSceneFilamentHostView.sceneMetrics = value }
-        override var orbitCenter: ScenePoint
-          get() = this@RenderSceneFilamentHostView.orbitCenter
-          set(value) { this@RenderSceneFilamentHostView.orbitCenter = value }
-        override var statusMessage: String
-          get() = this@RenderSceneFilamentHostView.statusMessage
-          set(value) { this@RenderSceneFilamentHostView.statusMessage = value }
-      }
-    )
-  }
-
-  private fun updateMetrics() = diagnosticsPresenter.updateMetrics()
-
-  private fun updateStatus(customMessage: String? = null) = diagnosticsPresenter.updateStatus(customMessage)
+  internal fun updateStatus(customMessage: String? = null) = diagnosticsPresenter.updateStatus(customMessage)
 
   fun diagnostics(): Map<String, Any> = diagnosticsPresenter.diagnostics()
 
@@ -1744,65 +835,43 @@ internal class RenderSceneFilamentHostView(
     return super.onTouchEvent(event)
   }
 
-  private fun aspectRatio(): Double =
-    RenderSceneCameraMath.aspectRatio(renderSurface.width, renderSurface.height)
-
   private fun handleTouchEvent(event: MotionEvent): Boolean = touchHandler.handleTouchEvent(event)
 
   private fun handleSectionOverlayTouch(event: MotionEvent): Boolean = touchHandler.handleSectionOverlayTouch(event)
 
-
-  private fun moveSectionHandle(handle: String, delta: Double) =
+  internal fun moveSectionHandle(handle: String, delta: Double) =
     clipController.moveSectionHandle(handle, delta)
 
   fun pickVisibleObject(x: Float, y: Float) = touchHandler.pickVisibleObject(x, y)
 
   fun pickNormalized(normalizedX: Double, normalizedY: Double) = touchHandler.pickNormalized(normalizedX, normalizedY)
 
-
-  private fun updateOrbitCamera(): Unit = cameraController.updateOrbitCamera()
+  internal fun updateOrbitCamera(): Unit = cameraController.updateOrbitCamera()
 
   fun getLiveCameraMap(): Map<String, Any?> = cameraController.getLiveCameraMap()
 
-  private fun markLiveCameraStateDirty(): Unit = cameraController.markLiveCameraStateDirty()
+  internal fun emitLiveCameraStateIfNeeded(): Unit = cameraController.emitLiveCameraStateIfNeeded()
 
-  private fun emitLiveCameraStateIfNeeded(): Unit = cameraController.emitLiveCameraStateIfNeeded()
+  internal fun isPlanarProjection(mode: String = projectionMode): Boolean = cameraController.isPlanarProjection(mode)
 
-  private fun scheduleEdgeGeometryRefresh(): Unit = cameraController.scheduleEdgeGeometryRefresh()
+  internal fun resetCameraOrientationForProjection(): Unit = cameraController.resetCameraOrientationForProjection()
 
-  private fun updateIsometricEdgeWidthScale(): Boolean = cameraController.updateIsometricEdgeWidthScale()
+  internal fun panPlanarCamera(dx: Float, dy: Float): Unit = cameraController.panPlanarCamera(dx, dy)
 
-  private fun currentIsometricPixelsPerMeter(): Double? = cameraController.currentIsometricPixelsPerMeter()
+  internal fun panOrbitCamera(dx: Float, dy: Float): Unit = cameraController.panOrbitCamera(dx, dy)
 
-  private fun updateIsometricEdgeDetailVisibility(): Boolean = cameraController.updateIsometricEdgeDetailVisibility()
+  internal fun syncVisualOverlay(): Unit = cameraController.syncVisualOverlay()
 
-  private fun isPlanarProjection(mode: String = projectionMode): Boolean = cameraController.isPlanarProjection(mode)
+  internal fun configureCameraProjection(): Unit = cameraController.configureCameraProjection()
 
-  private fun isElevationProjection(mode: String = projectionMode): Boolean = cameraController.isElevationProjection(mode)
+  internal fun minimumOrbitDistance(): Double = cameraController.minimumOrbitDistance()
 
-  private fun resetCameraOrientationForProjection(): Unit = cameraController.resetCameraOrientationForProjection()
+  internal fun minimumPlanarOrbitDistance(): Double = cameraController.minimumPlanarOrbitDistance()
 
-  private fun panPlanarCamera(dx: Float, dy: Float): Unit = cameraController.panPlanarCamera(dx, dy)
-
-  private fun panOrbitCamera(dx: Float, dy: Float): Unit = cameraController.panOrbitCamera(dx, dy)
-
-  private fun syncVisualOverlay(): Unit = cameraController.syncVisualOverlay()
-
-  private fun visualViewProjectionMatrix(): FloatArray? = cameraController.visualViewProjectionMatrix()
-
-  private fun configureCameraProjection(): Unit = cameraController.configureCameraProjection()
-
-  private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> = cameraController.cameraDepthRange(bounds, sceneSpan)
-
-  private fun minimumOrbitDistance(): Double = cameraController.minimumOrbitDistance()
-
-  private fun minimumPlanarOrbitDistance(): Double = cameraController.minimumPlanarOrbitDistance()
-
-
-  private fun transformBounds(bounds: SceneBounds): SceneBounds =
+  internal fun transformBounds(bounds: SceneBounds): SceneBounds =
     RenderSceneGeometryUtils.transformBounds(bounds)
 
-  private fun toVisualObject(objectData: SceneObject): NativeVisualObject {
+  internal fun toVisualObject(objectData: SceneObject): NativeVisualObject {
     val isSection = projectionMode == "section"
     val isFamilyPlanSymbol = batchController.isFamilyPlanObject(objectData)
     val isImported = RenderSceneStyle.isImportedMeshObject(objectData)
