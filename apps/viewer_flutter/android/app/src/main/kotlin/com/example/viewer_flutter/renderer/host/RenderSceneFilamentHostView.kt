@@ -145,22 +145,13 @@ internal class RenderSceneFilamentHostView(
       requestRender()
     }
   }
-  private var fitSectionBoxOnNextRebuild = false
-  private var fitSectionViewOnNextRebuild = false
-  private val sectionBoxRebuild = Runnable {
-    rebuildScene()
-    syncVisibility()
-    refreshTintState()
-    if (fitSectionBoxOnNextRebuild) {
-      fitSectionBoxOnNextRebuild = false
-      fitCameraToSectionBox()
-    }
-    if (fitSectionViewOnNextRebuild) {
-      fitSectionViewOnNextRebuild = false
-      fitCameraToSectionView()
-    }
-    invalidate()
-  }
+  private var fitSectionBoxOnNextRebuild: Boolean
+    get() = clipController.fitSectionBoxOnNextRebuild
+    set(value) { clipController.fitSectionBoxOnNextRebuild = value }
+  private var fitSectionViewOnNextRebuild: Boolean
+    get() = clipController.fitSectionViewOnNextRebuild
+    set(value) { clipController.fitSectionViewOnNextRebuild = value }
+  private val sectionBoxRebuild: Runnable get() = clipController.sectionBoxRebuild
   private val visibleKinds = linkedSetOf<String>().apply {
     addAll(
       setOf(
@@ -436,13 +427,19 @@ internal class RenderSceneFilamentHostView(
   private var viewportTheme = "light"
   private var shadowsEnabled = true
   private var hdriVisible = false
-  private var clipVolume = ClipVolumeState.none()
-  private val sectionBoxEnabled get() = clipVolume.isSectionBox
-  private val sectionBoxMin get() = clipVolume.boxMin
-  private val sectionBoxMax get() = clipVolume.boxMax
-  private val clipPlanes get() = clipVolume.planes
-  private var sectionSceneMin = ScenePoint(-100000.0, -100000.0, -100000.0)
-  private var sectionSceneMax = ScenePoint(100000.0, 100000.0, 100000.0)
+  private var clipVolume: ClipVolumeState
+    get() = clipController.clipVolume
+    set(value) { clipController.clipVolume = value }
+  private val sectionBoxEnabled: Boolean get() = clipController.sectionBoxEnabled
+  private val sectionBoxMin: ScenePoint get() = clipController.sectionBoxMin
+  private val sectionBoxMax: ScenePoint get() = clipController.sectionBoxMax
+  private val clipPlanes: List<ClipPlane> get() = clipController.clipPlanes
+  private var sectionSceneMin: ScenePoint
+    get() = clipController.sectionSceneMin
+    set(value) { clipController.sectionSceneMin = value }
+  private var sectionSceneMax: ScenePoint
+    get() = clipController.sectionSceneMax
+    set(value) { clipController.sectionSceneMax = value }
   private val touchHandler: RenderSceneTouchHandler by lazy {
     RenderSceneTouchHandler(
       object : RenderSceneTouchHandler.Host {
@@ -691,6 +688,57 @@ internal class RenderSceneFilamentHostView(
         override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
         override fun isFamilyPlanObject(elementId: Long?): Boolean = this@RenderSceneFilamentHostView.isFamilyPlanObject(elementId)
         override fun toFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.toFilamentPoint(point)
+      }
+    )
+  }
+
+  private val clipController: RenderSceneClipController by lazy {
+    RenderSceneClipController(
+      object : RenderSceneClipController.Host {
+        override val engine: Engine? get() = this@RenderSceneFilamentHostView.engine
+        override val scene: Scene? get() = this@RenderSceneFilamentHostView.scene
+        override val filamentView: View? get() = this@RenderSceneFilamentHostView.filamentView
+        override val selectionOverlay: NativeSelectionOverlay get() = this@RenderSceneFilamentHostView.selectionOverlay
+        override val renderables: Map<Long, FilamentRenderableEntry> get() = this@RenderSceneFilamentHostView.renderables
+        override val faceBatches: List<FaceBatchEntry> get() = this@RenderSceneFilamentHostView.faceBatches
+        override val instanceFaceGroups: List<InstanceFaceGroupEntry> get() = this@RenderSceneFilamentHostView.instanceFaceGroups
+        override val edgeBatches: List<EdgeBatchEntry> get() = this@RenderSceneFilamentHostView.edgeBatches
+        override val gridBatch: GridBatchEntry? get() = this@RenderSceneFilamentHostView.gridBatch
+        override val currentScene: SceneState? get() = this@RenderSceneFilamentHostView.currentScene
+        override val materialBuilderReady: Boolean get() = this@RenderSceneFilamentHostView.materialBuilderReady
+        override val shadowsEnabled: Boolean get() = this@RenderSceneFilamentHostView.shadowsEnabled
+        override val groundReceiver: GroundReceiverEntry? get() = this@RenderSceneFilamentHostView.groundReceiver
+        override val sceneMetrics: FilamentSceneMetrics get() = this@RenderSceneFilamentHostView.sceneMetrics
+        override var projectionMode: String
+          get() = this@RenderSceneFilamentHostView.projectionMode
+          set(value) { this@RenderSceneFilamentHostView.projectionMode = value }
+        override var orbitYawRadians: Double
+          get() = this@RenderSceneFilamentHostView.orbitYawRadians
+          set(value) { this@RenderSceneFilamentHostView.orbitYawRadians = value }
+        override var orbitPitchRadians: Double
+          get() = this@RenderSceneFilamentHostView.orbitPitchRadians
+          set(value) { this@RenderSceneFilamentHostView.orbitPitchRadians = value }
+        override var interactiveUntilMs: Long
+          get() = this@RenderSceneFilamentHostView.interactiveUntilMs
+          set(value) { this@RenderSceneFilamentHostView.interactiveUntilMs = value }
+
+        override fun realShadowVisible(mode: String): Boolean = this@RenderSceneFilamentHostView.realShadowVisible(mode)
+        override fun updateSunLightDirection(mode: String) = this@RenderSceneFilamentHostView.updateSunLightDirection(mode)
+        override fun supportsFilamentShadows(mode: String): Boolean = this@RenderSceneFilamentHostView.supportsFilamentShadows(mode)
+        override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
+          this@RenderSceneFilamentHostView.createGroundReceiver(engine, scene, sceneState)
+        override fun configureCameraProjection() = this@RenderSceneFilamentHostView.configureCameraProjection()
+        override fun updateOrbitCamera() = this@RenderSceneFilamentHostView.updateOrbitCamera()
+        override fun syncVisualOverlay() = this@RenderSceneFilamentHostView.syncVisualOverlay()
+        override fun fitCameraToSectionBox() = this@RenderSceneFilamentHostView.fitCameraToSectionBox()
+        override fun fitCameraToSectionView() = this@RenderSceneFilamentHostView.fitCameraToSectionView()
+        override fun rebuildScene() = this@RenderSceneFilamentHostView.rebuildScene()
+        override fun syncVisibility() = this@RenderSceneFilamentHostView.syncVisibility()
+        override fun refreshTintState() = this@RenderSceneFilamentHostView.refreshTintState()
+        override fun invalidate() = this@RenderSceneFilamentHostView.invalidate()
+        override fun requestRender(keepAliveMs: Long) = this@RenderSceneFilamentHostView.requestRender(keepAliveMs)
+        override fun toFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.toFilamentPoint(point)
+        override fun fromFilamentPoint(point: ScenePoint): ScenePoint = this@RenderSceneFilamentHostView.fromFilamentPoint(point)
       }
     )
   }
@@ -1131,14 +1179,7 @@ internal class RenderSceneFilamentHostView(
     return hash
   }
 
-  private fun resetClipVolumeState() {
-    clipVolume = ClipVolumeState.none()
-    sectionSceneMin = ScenePoint(-100000.0, -100000.0, -100000.0)
-    sectionSceneMax = ScenePoint(100000.0, 100000.0, 100000.0)
-    fitSectionBoxOnNextRebuild = false
-    fitSectionViewOnNextRebuild = false
-    selectionOverlay.setSectionBox(false, clipVolume.boxMin, clipVolume.boxMax)
-  }
+  private fun resetClipVolumeState() = clipController.resetClipVolumeState()
 
   private fun applyFittedCameraParameters(bounds: SceneBounds) = cameraController.applyFittedCameraParameters(bounds)
 
@@ -1557,148 +1598,22 @@ internal class RenderSceneFilamentHostView(
   }
 
   /** One universal ClipVolume drives the native box and triangle clipping. */
-  fun setSectionBox(payload: Map<*, *>?) {
-    val enabled = payload?.get("enabled") as? Boolean ?: false
-    val minPoint = parsePoint(payload?.get("min"))
-    val maxPoint = parsePoint(payload?.get("max"))
-    // Flutter replays the disabled state while a view is initializing. It is
-    // a no-op when no clip volume is active; rebuilding thousands of face and
-    // edge batches here previously dominated large-template startup time.
-    if (!enabled && clipVolume.mode == ClipVolumeMode.NONE) {
-      selectionOverlay.setSectionBox(false, sectionBoxMin, sectionBoxMax)
-      return
-    }
-    // Flutter may replay its last bridge snapshot after a native gesture.
-    // Once active, the native ClipVolume owns the six live planes; accepting
-    // that stale replay would snap both the border and camera back to their
-    // initial bounds in the middle of a drag.
-    if (enabled && sectionBoxEnabled && minPoint != null && maxPoint != null) {
-      return
-    }
-    if (enabled && minPoint != null && maxPoint != null) {
-      sectionSceneMin = minPoint
-      sectionSceneMax = maxPoint
-      val corners = listOf(
-        ScenePoint(minPoint.x, minPoint.y, minPoint.z), ScenePoint(minPoint.x, minPoint.y, maxPoint.z),
-        ScenePoint(minPoint.x, maxPoint.y, minPoint.z), ScenePoint(minPoint.x, maxPoint.y, maxPoint.z),
-        ScenePoint(maxPoint.x, minPoint.y, minPoint.z), ScenePoint(maxPoint.x, minPoint.y, maxPoint.z),
-        ScenePoint(maxPoint.x, maxPoint.y, minPoint.z), ScenePoint(maxPoint.x, maxPoint.y, maxPoint.z),
-      ).map(::toFilamentPoint)
-      val bounds = boundsForPoints(corners)
-      // Scene bounds are derived from doubles while Filament stores float
-      // vertices. Keep a small outward tolerance so an untouched box never
-      // discards a face solely because of float rounding at its boundary.
-      val tolerance = 0.05
-      val boxMin = ScenePoint(bounds.min.x - tolerance, bounds.min.y - tolerance, bounds.min.z - tolerance)
-      val boxMax = ScenePoint(bounds.max.x + tolerance, bounds.max.y + tolerance, bounds.max.z + tolerance)
-      clipVolume = ClipVolumeState(
-        mode = ClipVolumeMode.SECTION_BOX,
-        planes = boxClipPlanes(boxMin, boxMax),
-        boxMin = boxMin,
-        boxMax = boxMax,
-      )
-      fitSectionBoxOnNextRebuild = true
-    } else {
-      resetClipVolumeState()
-    }
-    applySectionBoxState()
-    selectionOverlay.setSectionBox(sectionBoxEnabled, sectionBoxMin, sectionBoxMax)
-    sectionBoxHandler.removeCallbacks(sectionBoxRebuild)
-    sectionBoxHandler.post(sectionBoxRebuild)
-    invalidate()
-  }
+  fun setSectionBox(payload: Map<*, *>?) = clipController.setSectionBox(payload)
 
   /**
    * Uses the same ClipVolume as Section Box, but presents it as an
    * architectural section: the cut line is the near plane and the camera
    * looks into the retained half of the real, full RenderScene.
    */
-  fun setSectionView(payload: Map<*, *>?) {
-    val enabled = payload?.get("enabled") as? Boolean ?: false
-    val start = parsePoint(payload?.get("start"))
-    val end = parsePoint(payload?.get("end"))
-    if (!enabled || start == null || end == null) {
-      if (clipVolume.mode != ClipVolumeMode.SECTION_VIEW) return
-      resetClipVolumeState()
-      sectionBoxHandler.removeCallbacks(sectionBoxRebuild)
-      sectionBoxHandler.post(sectionBoxRebuild)
-      return
-    }
-    selectionOverlay.setSectionBox(false, sectionBoxMin, sectionBoxMax)
-    val first = toFilamentPoint(start.copy(z = 0.0))
-    val second = toFilamentPoint(end.copy(z = 0.0))
-    val length = kotlin.math.hypot(second.x - first.x, second.z - first.z)
-    if (length <= 1.0e-6) return
-    val along = ScenePoint((second.x - first.x) / length, 0.0, (second.z - first.z) / length)
-    // Left side of the authored line is retained. The camera sits on the
-    // removed side and looks through the exact same plane used for clipping.
-    val inward = ScenePoint(-along.z, 0.0, along.x)
-    val lineMargin = 0.05
-    clipVolume = ClipVolumeState(
-      mode = ClipVolumeMode.SECTION_VIEW,
-      planes = listOf(
-        planeThrough(first, along, lineMargin),
-        planeThrough(second, ScenePoint(-along.x, 0.0, -along.z), lineMargin),
-        planeThrough(first, inward, 0.001),
-      ),
-      sectionDirection = inward,
-      sectionCenter = ScenePoint(
-        (first.x + second.x) * 0.5,
-        (sceneMetrics.bounds.min.y + sceneMetrics.bounds.max.y) * 0.5,
-        (first.z + second.z) * 0.5,
-      ),
-      sectionLength = length,
-    )
-    projectionMode = "section"
-    // Flutter has already supplied the authoritative planar center and scale
-    // immediately before this clip state arrives. Preserve them instead of
-    // fitting a second native camera, otherwise the model drifts away from
-    // Flutter's level overlay on the first section frame.
-    // Keep the camera on the removed side of the authored cut line so the
-    // newly generated cut faces are visible instead of the opposite facade.
-    orbitYawRadians = kotlin.math.atan2(-inward.z, -inward.x)
-    orbitPitchRadians = 0.0
-    fitSectionViewOnNextRebuild = false
-    filamentView?.setShadowingEnabled(realShadowVisible("section"))
-    updateSunLightDirection("section")
-    if (supportsFilamentShadows("section") && shadowsEnabled && groundReceiver == null && currentScene != null && materialBuilderReady) {
-      createGroundReceiver(engine ?: return, scene ?: return, currentScene!!)
-    }
-    configureCameraProjection()
-    updateOrbitCamera()
-    syncVisualOverlay()
-    sectionBoxHandler.removeCallbacks(sectionBoxRebuild)
-    sectionBoxHandler.post(sectionBoxRebuild)
-    invalidate()
-  }
-
-  private fun planeThrough(point: ScenePoint, normal: ScenePoint, allowance: Double = 0.0): ClipPlane =
-    RenderSceneGeometryUtils.planeThrough(point, normal, allowance)
-
-  private fun boxClipPlanes(minPoint: ScenePoint, maxPoint: ScenePoint): List<ClipPlane> =
-    RenderSceneGeometryUtils.boxClipPlanes(minPoint, maxPoint)
+  fun setSectionView(payload: Map<*, *>?) = clipController.setSectionView(payload)
 
   private fun fitCameraToSectionBox() = cameraController.fitCameraToSectionBox(sectionBoxMin, sectionBoxMax)
 
   private fun fitCameraToSectionView() = cameraController.fitCameraToSectionView()
 
+  private fun applySectionBoxState() = clipController.applySectionBoxState()
 
-  private fun applySectionBoxState() {
-    for (entry in renderables.values) {
-      applySectionBoxState(entry.materialInstance)
-    }
-    for (batch in faceBatches) applySectionBoxState(batch.materialInstance)
-    for (group in instanceFaceGroups) applySectionBoxState(group.materialInstance)
-    for (batch in edgeBatches) applySectionBoxState(batch.materialInstance)
-    gridBatch?.let { batch -> applySectionBoxState(batch.materialInstance) }
-    requestRender()
-  }
-
-  private fun applySectionBoxState(instance: MaterialInstance) {
-    instance.setParameter("sectionBoxEnabled", if (sectionBoxEnabled) 1.0f else 0.0f)
-    instance.setParameter("sectionBoxMin", sectionBoxMin.x.toFloat(), sectionBoxMin.y.toFloat(), sectionBoxMin.z.toFloat(), 0.0f)
-    instance.setParameter("sectionBoxMax", sectionBoxMax.x.toFloat(), sectionBoxMax.y.toFloat(), sectionBoxMax.z.toFloat(), 0.0f)
-  }
+  private fun applySectionBoxState(instance: MaterialInstance) = clipController.applySectionBoxState(instance)
 
   fun selectElement(elementId: Any?) = authoringPresenter.selectElement(elementId)
 
@@ -3376,30 +3291,8 @@ internal class RenderSceneFilamentHostView(
   private fun handleSectionOverlayTouch(event: MotionEvent): Boolean = touchHandler.handleSectionOverlayTouch(event)
 
 
-  private fun moveSectionHandle(handle: String, delta: Double) {
-    if (!sectionBoxEnabled || !delta.isFinite()) return
-    val (minPoint, maxPoint) = RenderSceneGeometryUtils.updateSectionBounds(
-      handle, delta, sectionBoxMin, sectionBoxMax,
-    )
-    // Border, handles and clipping triangles must consume the same bounds.
-    // Rebuilding these planes here removes the former one-gesture lag where
-    // the wire box moved but geometry still used its initial six planes.
-    clipVolume = clipVolume.copy(
-      planes = boxClipPlanes(minPoint, maxPoint),
-      boxMin = minPoint,
-      boxMax = maxPoint,
-    )
-    val sceneBounds = boundsForPoints(boxCorners(SceneBounds(minPoint, maxPoint)).map(::fromFilamentPoint))
-    sectionSceneMin = sceneBounds.min
-    sectionSceneMax = sceneBounds.max
-    applySectionBoxState()
-    selectionOverlay.setSectionBox(true, minPoint, maxPoint)
-    sectionBoxHandler.removeCallbacks(sectionBoxRebuild)
-    sectionBoxHandler.postDelayed(sectionBoxRebuild, 55L)
-    interactiveUntilMs = SystemClock.uptimeMillis() + 500L
-    requestRender(500L)
-    invalidate()
-  }
+  private fun moveSectionHandle(handle: String, delta: Double) =
+    clipController.moveSectionHandle(handle, delta)
 
   fun pickVisibleObject(x: Float, y: Float) = touchHandler.pickVisibleObject(x, y)
 
