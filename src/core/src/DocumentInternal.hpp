@@ -269,5 +269,214 @@ inline void normalize_wall_layer_semantics(
     core_end_layer = last_core;
 }
 
+inline bool polygon_has_self_intersection(const std::vector<Point2>& polygon) {
+    if (polygon.size() < 4) {
+        return false;
+    }
+    for (std::size_t index = 0; index < polygon.size(); ++index) {
+        const Line2 first{
+            .start = polygon[index],
+            .end = polygon[(index + 1) % polygon.size()],
+        };
+        for (std::size_t other = index + 1; other < polygon.size(); ++other) {
+            const auto first_next = (index + 1) % polygon.size();
+            const auto other_next = (other + 1) % polygon.size();
+            if (index == other || first_next == other || other_next == index) {
+                continue;
+            }
+            const Line2 second{
+                .start = polygon[other],
+                .end = polygon[other_next],
+            };
+            const auto intersection = segment_intersection(first, second);
+            if (intersection.has_value()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+inline bool valid_gable_profile(const std::vector<Point2>& polygon) {
+    if (polygon.size() != 4 || polygon_has_self_intersection(polygon)) return false;
+    double min_x = polygon.front().x, max_x = min_x, min_y = polygon.front().y, max_y = min_y;
+    for (const auto& point : polygon) {
+        min_x = std::min(min_x, point.x); max_x = std::max(max_x, point.x);
+        min_y = std::min(min_y, point.y); max_y = std::max(max_y, point.y);
+    }
+    const double dx = max_x - min_x;
+    const double dy = max_y - min_y;
+    if (dx < 0.2 || dy < 0.2) return false;
+    const std::vector<Point2> expected = {{min_x, min_y}, {max_x, min_y}, {max_x, max_y}, {min_x, max_y}};
+    for (std::size_t offset = 0; offset < 4; ++offset) {
+        bool match_fwd = true;
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (std::hypot(polygon[i].x - expected[(i + offset) % 4].x, polygon[i].y - expected[(i + offset) % 4].y) > 0.25) {
+                match_fwd = false;
+                break;
+            }
+        }
+        if (match_fwd) return true;
+        bool match_rev = true;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto rev_idx = (offset + 4 - i) % 4;
+            if (std::hypot(polygon[i].x - expected[rev_idx].x, polygon[i].y - expected[rev_idx].y) > 0.25) {
+                match_rev = false;
+                break;
+            }
+        }
+        if (match_rev) return true;
+    }
+    return false;
+}
+
+inline bool near(double first, double second) {
+    return std::abs(first - second) < epsilon;
+}
+
+inline bool interval_covered(double query_min, double query_max, double range_min, double range_max) {
+    return query_min >= (range_min - epsilon) && query_max <= (range_max + epsilon);
+}
+
+inline double polygon_signed_area(const std::vector<Point2>& polygon) {
+    auto value = 0.0;
+    for (std::size_t index = 0; index < polygon.size(); ++index) {
+        const auto& current = polygon[index];
+        const auto& next = polygon[(index + 1) % polygon.size()];
+        value += (current.x * next.y) - (next.x * current.y);
+    }
+    return value / 2.0;
+}
+
+inline double polygon_area(const std::vector<Point2>& polygon) {
+    return std::abs(polygon_signed_area(polygon));
+}
+
+inline std::vector<Point2> simplify_polygon(std::vector<Point2> polygon) {
+    if (polygon.size() <= 2) {
+        return polygon;
+    }
+
+    std::vector<Point2> unique_points;
+    unique_points.reserve(polygon.size());
+    for (std::size_t index = 0; index < polygon.size(); ++index) {
+        if (unique_points.empty() || !same_point(unique_points.back(), polygon[index])) {
+            unique_points.push_back(polygon[index]);
+        }
+    }
+    if (unique_points.size() > 1 && same_point(unique_points.front(), unique_points.back())) {
+        unique_points.pop_back();
+    }
+    if (unique_points.size() <= 2) {
+        return unique_points;
+    }
+
+    std::vector<Point2> simplified;
+    simplified.reserve(unique_points.size());
+    for (std::size_t index = 0; index < unique_points.size(); ++index) {
+        const auto previous = unique_points[(index + unique_points.size() - 1) % unique_points.size()];
+        const auto current = unique_points[index];
+        const auto next = unique_points[(index + 1) % unique_points.size()];
+
+        const auto collinear_x = near(previous.x, current.x) && near(current.x, next.x);
+        const auto collinear_y = near(previous.y, current.y) && near(current.y, next.y);
+        const auto cross = (current.x - previous.x) * (next.y - current.y) - (current.y - previous.y) * (next.x - current.x);
+        if (collinear_x || collinear_y || std::abs(cross) < 1e-5) {
+            continue;
+        }
+        simplified.push_back(current);
+    }
+    return simplified.size() >= 3 ? simplified : unique_points;
+}
+
+inline MeshBuffer extrude_polygon_mesh(const std::vector<Point2>& polygon, double thickness, double elevation_offset) {
+    MeshBuffer mesh;
+    const auto vertex_count = polygon.size();
+    if (vertex_count < 3 || thickness <= 0.0) {
+        return mesh;
+    }
+
+    for (const auto& point : polygon) {
+        mesh.vertices.push_back(Point3{.x = point.x, .y = point.y, .z = elevation_offset});
+    }
+    for (const auto& point : polygon) {
+        mesh.vertices.push_back(Point3{.x = point.x, .y = point.y, .z = elevation_offset + thickness});
+    }
+
+    const auto top_triangles = triangulate_simple_polygon(polygon);
+    for (std::size_t index = 0; index + 2 < top_triangles.size(); index += 3) {
+        const auto first = top_triangles[index];
+        const auto second = top_triangles[index + 1];
+        const auto third = top_triangles[index + 2];
+        mesh.indices.push_back(first);
+        mesh.indices.push_back(second);
+        mesh.indices.push_back(third);
+
+        mesh.indices.push_back(static_cast<std::uint32_t>(vertex_count + third));
+        mesh.indices.push_back(static_cast<std::uint32_t>(vertex_count + second));
+        mesh.indices.push_back(static_cast<std::uint32_t>(vertex_count + first));
+    }
+
+    for (std::uint32_t index = 0; index < vertex_count; ++index) {
+        const auto next = (index + 1) % static_cast<std::uint32_t>(vertex_count);
+        mesh.indices.push_back(index);
+        mesh.indices.push_back(next);
+        mesh.indices.push_back(static_cast<std::uint32_t>(vertex_count + next));
+        mesh.indices.push_back(index);
+        mesh.indices.push_back(static_cast<std::uint32_t>(vertex_count + next));
+        mesh.indices.push_back(static_cast<std::uint32_t>(vertex_count + index));
+    }
+
+    return mesh;
+}
+
+inline double layered_assembly_total_thickness(const LayeredAssemblyData& assembly) {
+    auto total = 0.0;
+    for (const auto& layer : assembly.layers) {
+        total += layer.thickness_meters;
+    }
+    return total;
+}
+
+inline Revision cache_assembly_revision(const LayeredAssemblyData* assembly) {
+    return assembly == nullptr ? 0 : assembly->revision;
+}
+
+inline void append_mesh_with_material(
+    MeshBuffer& target,
+    const MeshBuffer& source,
+    double z_offset,
+    ElementId material_id
+) {
+    const auto vertex_offset = static_cast<std::uint32_t>(target.vertices.size());
+    target.vertices.reserve(target.vertices.size() + source.vertices.size());
+    for (const auto& vertex : source.vertices) {
+        target.vertices.push_back(Point3{
+            .x = vertex.x,
+            .y = vertex.y,
+            .z = vertex.z + z_offset,
+        });
+    }
+    target.indices.reserve(target.indices.size() + source.indices.size());
+    for (const auto index : source.indices) {
+        target.indices.push_back(vertex_offset + index);
+    }
+    target.triangle_material_ids.insert(
+        target.triangle_material_ids.end(),
+        source.indices.size() / 3,
+        material_id
+    );
+}
+
+// Declarations of roof helpers defined in DocumentRoof.cpp
+double roof_plan_area(const RoofData& roof);
+double roof_surface_area(const RoofData& roof);
+std::vector<Point2> resolve_roof_boundary(const RoofData& roof);
+MeshBuffer build_layered_roof_mesh(const RoofData& roof, const LayeredAssemblyData& assembly);
+MeshBuffer build_gable_roof_mesh(const RoofData& roof, double thickness);
+MeshBuffer build_auto_footprint_roof_mesh(const RoofData& roof, double thickness);
+
 } // namespace tbe::core::detail
+
+
 
