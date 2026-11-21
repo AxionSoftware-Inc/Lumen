@@ -6,13 +6,20 @@
 #include "tbe/core/Project.hpp"
 #include "tbe/core/ProjectCatalog.hpp"
 #include "tbe/core/Units.hpp"
+#include "tbe/core/JobSystem.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace tbe::api::detail {
@@ -391,4 +398,177 @@ inline std::vector<tbe::core::Point2> wall_centerline_points(const tbe::core::Wa
     return points;
 }
 
+struct SessionTransaction {
+    std::string name{};
+    std::string before_json{};
+    std::string after_json{};
+};
+
+struct JsonPatchResult {
+    std::string json{};
+    int changes{};
+    std::vector<std::string> messages{};
+};
+
+struct SpatialEntry {
+    tbe::core::ElementId element_id{};
+    tbe::core::ElementId level_id{};
+    ApiElementKind kind{ApiElementKind::Unknown};
+    HitKind preferred_hit_kind{HitKind::None};
+    AABB2D bounds{};
+    std::vector<tbe::core::Point2> polygon{};
+    tbe::core::Line2 axis{};
+    double thickness_meters{};
+    bool curved_wall{false};
+};
+
+struct LevelSpatialIndex {
+    std::vector<SpatialEntry> entries{};
+    std::map<std::pair<int, int>, std::vector<std::size_t>> buckets{};
+    double cell_size_meters{2.0};
+};
+
+inline std::size_t recommended_final_compute_workers() {
+    const auto logical_cores = std::max(1u, std::thread::hardware_concurrency());
+    if (logical_cores <= 2u) {
+        return 1;
+    }
+    return std::min<std::size_t>(4u, static_cast<std::size_t>(logical_cores - 1u));
+}
+
+inline bool is_non_clean(FreshnessState state) {
+    return state == FreshnessState::Dirty || state == FreshnessState::Stale || state == FreshnessState::Failed;
+}
+
+inline bool has_cached_state(FreshnessState state) {
+    return state == FreshnessState::Clean || state == FreshnessState::Stale;
+}
+
+inline FreshnessState dirty_or_stale(FreshnessState state) {
+    return has_cached_state(state) ? FreshnessState::Stale : FreshnessState::Dirty;
+}
+
+inline tbe::core::Point2 to_point(Vec2 point) {
+    return tbe::core::Point2{.x = point.x, .y = point.y};
+}
+
+inline std::vector<tbe::core::Point2> to_point_list(const std::vector<Vec2>& points) {
+    std::vector<tbe::core::Point2> values;
+    values.reserve(points.size());
+    for (const auto& point : points) {
+        values.push_back(to_point(point));
+    }
+    return values;
+}
+
+template <typename T>
+inline ApiResult<T> success_result(T value) {
+    ApiResult<T> result;
+    result.value = std::move(value);
+    return result;
+}
+
+inline ApiVoidResult success_void() {
+    return ApiVoidResult{};
+}
+
+template <typename T>
+inline ApiResult<T> error_result(ApiStatus status, std::string message) {
+    ApiResult<T> result;
+    result.status = status;
+    result.message = std::move(message);
+    return result;
+}
+
+inline ApiVoidResult error_void(ApiStatus status, std::string message) {
+    ApiVoidResult result;
+    result.status = status;
+    result.message = std::move(message);
+    return result;
+}
+
+inline ApiStatus status_from_exception(const std::exception& error) {
+    if (dynamic_cast<const std::out_of_range*>(&error) != nullptr) {
+        return ApiStatus::NotFound;
+    }
+    if (dynamic_cast<const std::invalid_argument*>(&error) != nullptr) {
+        return ApiStatus::InvalidArgument;
+    }
+    return ApiStatus::InternalError;
+}
+
+template <typename T, typename Fn>
+inline ApiResult<T> query_result(Fn&& fn) {
+    try {
+        return success_result(fn());
+    } catch (const std::exception& error) {
+        return error_result<T>(status_from_exception(error), error.what());
+    }
+}
+
+template <typename Fn>
+inline ApiVoidResult query_void(Fn&& fn) {
+    try {
+        fn();
+        return success_void();
+    } catch (const std::exception& error) {
+        return error_void(status_from_exception(error), error.what());
+    }
+}
+
 } // namespace tbe::api::detail
+
+namespace tbe::api {
+
+struct EngineSession::Impl {
+    explicit Impl(std::string project_name)
+        : project(std::move(project_name)) {}
+
+    tbe::core::Project project;
+    std::vector<detail::SessionTransaction> undo_stack{};
+    std::vector<detail::SessionTransaction> redo_stack{};
+    PerformanceProfile performance_profile{PerformanceProfile::Balanced};
+    ComputeMode compute_mode{ComputeMode::Normal};
+    FreshnessSummaryDTO freshness{};
+    std::optional<std::vector<RoomDTO>> cached_rooms{};
+    std::optional<std::vector<WallScheduleDTO>> cached_wall_schedule{};
+    std::optional<std::vector<OpeningScheduleDTO>> cached_opening_schedule{};
+    std::optional<std::vector<RoomScheduleDTO>> cached_room_schedule{};
+    std::optional<std::vector<MaterialTakeoffSummaryDTO>> cached_material_takeoff{};
+    std::optional<ValidationReportDTO> cached_validation{};
+    MigrationReportDTO last_migration_report{};
+    RepairReportDTO last_repair_report{};
+    std::map<tbe::core::ElementId, detail::LevelSpatialIndex> spatial_index_by_level{};
+    std::uint64_t spatial_index_version{0};
+    bool spatial_index_dirty{true};
+    tbe::core::JobSystem final_compute_jobs{detail::recommended_final_compute_workers()};
+
+    [[nodiscard]] tbe::core::Document& document() noexcept {
+        return project.active_document();
+    }
+
+    [[nodiscard]] const tbe::core::Document& document() const noexcept {
+        return project.active_document();
+    }
+
+    void clear_caches() {
+        cached_rooms.reset();
+        cached_wall_schedule.reset();
+        cached_opening_schedule.reset();
+        cached_room_schedule.reset();
+        cached_material_takeoff.reset();
+        cached_validation.reset();
+    }
+
+    void mark_all_derived_dirty() {
+        freshness.room_metrics = detail::dirty_or_stale(freshness.room_metrics);
+        freshness.geometry = detail::dirty_or_stale(freshness.geometry);
+        freshness.schedules = detail::dirty_or_stale(freshness.schedules);
+        freshness.material_takeoff = detail::dirty_or_stale(freshness.material_takeoff);
+        freshness.validation_report = detail::dirty_or_stale(freshness.validation_report);
+        freshness.exports = detail::dirty_or_stale(freshness.exports);
+        spatial_index_dirty = true;
+    }
+};
+
+} // namespace tbe::api

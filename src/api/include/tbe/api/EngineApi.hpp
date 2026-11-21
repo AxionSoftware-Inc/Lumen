@@ -1071,8 +1071,10 @@ public:
     ApiVoidResult export_obj(const std::string& path) const;
     ApiVoidResult export_obj_cached(const std::string& path, bool allow_stale) const;
 
-private:
+public:
     struct Impl;
+
+private:
     std::unique_ptr<Impl> impl_;
 };
 
