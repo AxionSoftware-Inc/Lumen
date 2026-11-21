@@ -13,6 +13,7 @@ part 'render_scene_editor_scene_helpers.dart';
 part 'render_scene_editor_support.dart';
 part 'render_scene_editor_geometry.dart';
 part 'render_scene_editor_authoring_helpers.dart';
+part 'render_scene_editor_authoring_wall_profiles.dart';
 part 'render_scene_editor_authoring_openings.dart';
 part 'render_scene_editor_authoring_walls.dart';
 part 'render_scene_editor_authoring_rooms.dart';
@@ -199,69 +200,16 @@ class RenderSceneEditor {
     double thicknessMeters = defaultWallThicknessMeters,
     int? levelId,
     int? topLevelId,
-  }) {
-    if (!start.isFinite || !end.isFinite) {
-      return scene;
-    }
-
-    final length = start.distanceTo(end);
-    if (length < 1e-6) {
-      return scene;
-    }
-
-    final map = _sceneMap(scene);
-    final objects = _objectsFromSceneMap(map);
-    final nextId = _nextElementId(objects);
-    final resolvedLevelId = levelId ?? _primaryLevelId(scene);
-    if (resolvedLevelId == null || resolvedLevelId <= 0) {
-      return scene;
-    }
-    final resolvedTopLevelId = topLevelId ??
-        RenderSceneLevelBinding.nearestHigherLevelId(
-          levels: _levelsFromSceneMap(map),
-          baseLevelId: resolvedLevelId,
-        );
-    final resolvedHeight = heightMeters <= 1e-6
-        ? _levelDefaultWallHeightMeters(scene, resolvedLevelId)
-        : heightMeters;
-    final defaultWallType = scene.wallTypes.firstWhere(
-      (type) => type.name == 'Basic Wall',
-      orElse: () => scene.wallTypes.isEmpty
-          ? const WallTypeDefinition(
-              id: 0,
-              name: 'Basic Wall',
-              category: WallTypeCategory.generic,
-              totalThicknessMeters: defaultWallThicknessMeters,
-              layers: <WallTypeLayerDefinition>[],
-              coreStartLayer: -1,
-              coreEndLayer: -1,
-            )
-          : scene.wallTypes.first,
-    );
-    final wallObject = _buildWallObject(
-      elementId: nextId,
-      start: start,
-      end: end,
-      heightMeters: resolvedHeight,
-      thicknessMeters: thicknessMeters,
-      levelId: resolvedLevelId,
-      metadata: <String, Object?>{
-        'base_level_id': resolvedLevelId.toString(),
-        if (resolvedTopLevelId != null)
-          'top_level_id': resolvedTopLevelId.toString(),
-        'height_mode': resolvedTopLevelId == null ? 'Unconnected' : 'TopLevel',
-        'level_locked': true,
-        'wall_type_id': defaultWallType.id.toString(),
-        'wall_type_name': defaultWallType.name,
-        'wall_type_category': defaultWallType.categoryLabel,
-      },
-    );
-    objects.add(wallObject);
-    _rebuildAllWallObjects(objects);
-    _rebuildDetectedRooms(objects);
-    map['objects'] = objects;
-    return _parseSceneMap(map, source: '${scene.source} + wall');
-  }
+  }) =>
+      _addWallInternal(
+        scene: scene,
+        start: start,
+        end: end,
+        heightMeters: heightMeters,
+        thicknessMeters: thicknessMeters,
+        levelId: levelId,
+        topLevelId: topLevelId,
+      );
 
   static RenderScene addCurvedWall({
     required RenderScene scene,
@@ -275,46 +223,9 @@ class RenderSceneEditor {
     double thicknessMeters = defaultWallThicknessMeters,
     int? levelId,
     int? topLevelId,
-  }) {
-    if (!start.isFinite ||
-        !end.isFinite ||
-        !center.isFinite ||
-        !radiusMeters.isFinite ||
-        radiusMeters <= 1e-6 ||
-        !startAngleRadians.isFinite ||
-        !sweepRadians.isFinite ||
-        sweepRadians.abs() <= 1e-6 ||
-        sweepRadians.abs() > 2.0 * math.pi + 1e-6 ||
-        heightMeters <= 1e-6 ||
-        thicknessMeters <= 1e-6) {
-      return scene;
-    }
-    final resolvedLevelId = levelId ?? _primaryLevelId(scene);
-    if (resolvedLevelId == null || resolvedLevelId <= 0) return scene;
-    final map = _sceneMap(scene);
-    final objects = _objectsFromSceneMap(map);
-    final resolvedTopLevelId = topLevelId ??
-        RenderSceneLevelBinding.nearestHigherLevelId(
-          levels: _levelsFromSceneMap(map),
-          baseLevelId: resolvedLevelId,
-        );
-    final defaultWallType = scene.wallTypes.firstWhere(
-      (type) => type.name == 'Basic Wall',
-      orElse: () => scene.wallTypes.isEmpty
-          ? const WallTypeDefinition(
-              id: 0,
-              name: 'Basic Wall',
-              category: WallTypeCategory.generic,
-              totalThicknessMeters: defaultWallThicknessMeters,
-              layers: <WallTypeLayerDefinition>[],
-              coreStartLayer: -1,
-              coreEndLayer: -1,
-            )
-          : scene.wallTypes.first,
-    );
-    objects.add(
-      _buildCurvedWallObject(
-        elementId: _nextElementId(objects),
+  }) =>
+      _addCurvedWallInternal(
+        scene: scene,
         start: start,
         end: end,
         center: center,
@@ -323,24 +234,9 @@ class RenderSceneEditor {
         sweepRadians: sweepRadians,
         heightMeters: heightMeters,
         thicknessMeters: thicknessMeters,
-        levelId: resolvedLevelId,
-        metadata: <String, Object?>{
-          'base_level_id': resolvedLevelId.toString(),
-          if (resolvedTopLevelId != null)
-            'top_level_id': resolvedTopLevelId.toString(),
-          'height_mode':
-              resolvedTopLevelId == null ? 'Unconnected' : 'TopLevel',
-          'wall_type_id': defaultWallType.id.toString(),
-          'wall_type_name': defaultWallType.name,
-          'wall_type_category': defaultWallType.categoryLabel,
-        },
-      ),
-    );
-    _rebuildAllWallObjects(objects);
-    _rebuildDetectedRooms(objects);
-    map['objects'] = objects;
-    return _parseSceneMap(map, source: '${scene.source} + curved wall');
-  }
+        levelId: levelId,
+        topLevelId: topLevelId,
+      );
 
   static RenderScene normalizeSceneGeometry(RenderScene scene) {
     final map = _sceneMap(scene);
