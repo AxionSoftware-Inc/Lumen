@@ -488,6 +488,48 @@ inline bool openings_overlap(double first_offset, double first_width, double sec
     return std::max(first_start, second_start) < (std::min(first_end, second_end) - epsilon);
 }
 
+constexpr auto default_ceiling_height_offset_meters = 2.6;
+
+inline double normalized_ceiling_height_offset(double value) {
+    return std::abs(value) < epsilon ? default_ceiling_height_offset_meters : value;
+}
+
+inline bool cyclic_polygon_equal(const std::vector<Point2>& first, const std::vector<Point2>& second) {
+    if (first.size() != second.size()) {
+        return false;
+    }
+    if (first.empty()) {
+        return true;
+    }
+
+    for (std::size_t offset = 0; offset < second.size(); ++offset) {
+        auto matches_forward = true;
+        for (std::size_t index = 0; index < first.size(); ++index) {
+            if (!same_point(first[index], second[(index + offset) % second.size()])) {
+                matches_forward = false;
+                break;
+            }
+        }
+        if (matches_forward) {
+            return true;
+        }
+
+        auto matches_reverse = true;
+        for (std::size_t index = 0; index < first.size(); ++index) {
+            const auto reverse_index = (offset + second.size() - index) % second.size();
+            if (!same_point(first[index], second[reverse_index])) {
+                matches_reverse = false;
+                break;
+            }
+        }
+        if (matches_reverse) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // Declarations of structural helpers defined in DocumentStructural.cpp
 std::vector<Point2> rectangle_polygon(Point2 center, double width, double depth);
 MeshBuffer extrude_column_mesh(Point2 center, double width, double depth, double height);
