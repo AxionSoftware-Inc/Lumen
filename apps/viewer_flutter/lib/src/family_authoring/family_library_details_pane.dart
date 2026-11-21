@@ -20,7 +20,7 @@ class FamilyLibraryDetailsPane extends StatelessWidget {
   });
 
   final FamilyAssetFile asset;
-  final FamilyType type;
+  final FamilyTypeDefinition type;
   final FamilyEvaluatedMesh mesh;
   final bool isFavorite;
   final VoidCallback onToggleFavorite;
