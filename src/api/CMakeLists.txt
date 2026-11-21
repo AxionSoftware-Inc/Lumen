@@ -7,6 +7,7 @@ add_library(tbe_api
     src/EngineApiSchedules.cpp
     src/EngineApiTemplates.cpp
     src/RuntimeSceneCache.cpp
+    src/RuntimeSceneCacheIO.cpp
     src/RuntimeSceneCacheRefinement.cpp
 )
 
