@@ -20,6 +20,7 @@ add_library(tbe_core
     src/DocumentRegen.cpp
     src/DocumentRoof.cpp
     src/DocumentRooms.cpp
+    src/DocumentFloorsCeilings.cpp
     src/DocumentCopy.cpp
     src/DocumentStair.cpp
     src/DocumentStructural.cpp
