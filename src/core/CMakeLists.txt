@@ -14,6 +14,7 @@ add_library(tbe_core
     src/Command.cpp
     src/Document.cpp
     src/DocumentExport.cpp
+    src/DocumentWall.cpp
     src/Element.cpp
     src/IfcExchange.cpp
     src/IfcImportPipelineProduction.cpp
