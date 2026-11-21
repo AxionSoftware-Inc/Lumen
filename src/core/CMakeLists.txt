@@ -27,6 +27,7 @@ add_library(tbe_core
     src/DocumentProfiles.cpp
     src/DocumentTransform.cpp
     src/DocumentWall.cpp
+    src/DocumentWallJoin.cpp
     src/Element.cpp
     src/IfcExchange.cpp
     src/IfcImportPipelineProduction.cpp
