@@ -439,4 +439,184 @@ internal object RenderSceneGeometryUtils {
       }
     }
   }
+
+  fun nativeCacheFilamentPositions(chunk: NativeBimCacheChunk): ByteBuffer {
+    val source = chunk.positions.duplicate()
+      .order(ByteOrder.nativeOrder())
+      .apply { rewind() }
+    val vertexCount = source.capacity() / 12
+    val converted = ByteBuffer.allocateDirect(vertexCount * 12)
+      .order(ByteOrder.nativeOrder())
+    for (vertexIndex in 0 until vertexCount) {
+      val offset = vertexIndex * 12
+      val sourceX = source.getFloat(offset)
+      val sourceY = source.getFloat(offset + 4)
+      val sourceZ = source.getFloat(offset + 8)
+      converted.putFloat(sourceX)
+      converted.putFloat(sourceZ)
+      converted.putFloat(-sourceY)
+    }
+    converted.flip()
+    return converted
+  }
+
+  fun nativeCacheFilamentVertexDataWithTangents(
+    chunk: NativeBimCacheChunk,
+    filamentPositions: ByteBuffer,
+  ): ByteBuffer {
+    val vertexCount = filamentPositions.capacity() / 12
+    val positions = FloatArray(vertexCount * 3)
+    val posBuf = filamentPositions.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
+      .asFloatBuffer()
+    posBuf.get(positions)
+    val normals = DoubleArray(vertexCount * 3)
+    val indices = chunk.indices.duplicate().apply { rewind() }
+    while (indices.remaining() >= 3) {
+      val first = indices.get()
+      val second = indices.get()
+      val third = indices.get()
+      if (first !in 0 until vertexCount ||
+        second !in 0 until vertexCount ||
+        third !in 0 until vertexCount
+      ) continue
+      val ax = positions[second * 3] - positions[first * 3]
+      val ay = positions[second * 3 + 1] - positions[first * 3 + 1]
+      val az = positions[second * 3 + 2] - positions[first * 3 + 2]
+      val bx = positions[third * 3] - positions[first * 3]
+      val by = positions[third * 3 + 1] - positions[first * 3 + 1]
+      val bz = positions[third * 3 + 2] - positions[first * 3 + 2]
+      val nx = ay * bz - az * by
+      val ny = az * bx - ax * bz
+      val nz = ax * by - ay * bx
+      for (index in intArrayOf(first, second, third)) {
+        normals[index * 3] += nx
+        normals[index * 3 + 1] += ny
+        normals[index * 3 + 2] += nz
+      }
+    }
+    val result = ByteBuffer.allocateDirect(vertexCount * 28).order(ByteOrder.nativeOrder())
+    repeat(vertexCount) { index ->
+      result.putFloat(positions[index * 3])
+      result.putFloat(positions[index * 3 + 1])
+      result.putFloat(positions[index * 3 + 2])
+      var nx = normals[index * 3]
+      var ny = normals[index * 3 + 1]
+      var nz = normals[index * 3 + 2]
+      val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+      if (length <= 1.0e-12) {
+        nx = 0.0
+        ny = 1.0
+        nz = 0.0
+      } else {
+        nx /= length
+        ny /= length
+        nz /= length
+      }
+      val dot = nz.coerceIn(-1.0, 1.0)
+      if (dot < -0.9999) {
+        result.putFloat(0.0f)
+        result.putFloat(1.0f)
+        result.putFloat(0.0f)
+        result.putFloat(0.0f)
+      } else {
+        val s = kotlin.math.sqrt((1.0 + dot) * 2.0)
+        val invS = 1.0 / s
+        result.putFloat((-ny * invS).toFloat())
+        result.putFloat((nx * invS).toFloat())
+        result.putFloat(0.0f)
+        result.putFloat((s * 0.5).toFloat())
+      }
+    }
+    result.flip()
+    return result
+  }
+
+  fun planeThrough(point: ScenePoint, normal: ScenePoint, allowance: Double = 0.0): ClipPlane =
+    ClipPlane(normal, -(normal.x * point.x + normal.y * point.y + normal.z * point.z) + allowance)
+
+  fun boxClipPlanes(minPoint: ScenePoint, maxPoint: ScenePoint): List<ClipPlane> = listOf(
+    ClipPlane(ScenePoint(1.0, 0.0, 0.0), -minPoint.x),
+    ClipPlane(ScenePoint(-1.0, 0.0, 0.0), maxPoint.x),
+    ClipPlane(ScenePoint(0.0, 1.0, 0.0), -minPoint.y),
+    ClipPlane(ScenePoint(0.0, -1.0, 0.0), maxPoint.y),
+    ClipPlane(ScenePoint(0.0, 0.0, 1.0), -minPoint.z),
+    ClipPlane(ScenePoint(0.0, 0.0, -1.0), maxPoint.z),
+  )
+
+  fun updateSectionBounds(
+    handle: String,
+    delta: Double,
+    minPoint: ScenePoint,
+    maxPoint: ScenePoint,
+    minimumSpan: Double = 0.02,
+  ): Pair<ScenePoint, ScenePoint> {
+    var min = minPoint
+    var max = maxPoint
+    when (handle) {
+      "xMin" -> min = min.copy(x = (min.x + delta).coerceAtMost(max.x - minimumSpan))
+      "xMax" -> max = max.copy(x = (max.x + delta).coerceAtLeast(min.x + minimumSpan))
+      "yMin" -> min = min.copy(y = (min.y + delta).coerceAtMost(max.y - minimumSpan))
+      "yMax" -> max = max.copy(y = (max.y + delta).coerceAtLeast(min.y + minimumSpan))
+      "zMin" -> min = min.copy(z = (min.z + delta).coerceAtMost(max.z - minimumSpan))
+      "zMax" -> max = max.copy(z = (max.z + delta).coerceAtLeast(min.z + minimumSpan))
+    }
+    return min to max
+  }
+
+  fun meshGeometryFor(
+    objectData: SceneObject,
+    triangleBudget: Int? = null,
+    onInvalidFacesSkipped: ((Int) -> Unit)? = null,
+  ): Pair<List<ScenePoint>, List<IntArray>>? {
+    val mesh = objectData.mesh
+    if (mesh.positions.isEmpty() || mesh.indices.size < 3) return null
+    val points = mesh.positions.map(::toFilamentPoint)
+    if (points.isEmpty() || points.any { point ->
+        !point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()
+      }) {
+      return null
+    }
+    var rejectedFaces = 0
+    val sourceTriangleCount = mesh.indices.size / 3
+    val stride = triangleBudget
+      ?.takeIf { it > 0 && sourceTriangleCount > it }
+      ?.let { max(1, (sourceTriangleCount + it - 1) / it) }
+      ?: 1
+    val triangles = (0 until sourceTriangleCount).mapNotNull { triangleIndex ->
+      if (stride > 1 && triangleIndex % stride != 0 && triangleIndex != sourceTriangleCount - 1) {
+        return@mapNotNull null
+      }
+      val offset = triangleIndex * 3
+      val group = mesh.indices.subList(offset, offset + 3)
+      if (group.size != 3 || group.any { it !in points.indices }) {
+        rejectedFaces += 1
+        return@mapNotNull null
+      }
+      val first = points[group[0]]
+      val second = points[group[1]]
+      val third = points[group[2]]
+      val abX = second.x - first.x
+      val abY = second.y - first.y
+      val abZ = second.z - first.z
+      val acX = third.x - first.x
+      val acY = third.y - first.y
+      val acZ = third.z - first.z
+      val crossX = abY * acZ - abZ * acY
+      val crossY = abZ * acX - abX * acZ
+      val crossZ = abX * acY - abY * acX
+      val areaSquared = crossX * crossX + crossY * crossY + crossZ * crossZ
+      if (!areaSquared.isFinite() || areaSquared <= 1.0e-16) {
+        rejectedFaces += 1
+        null
+      } else {
+        intArrayOf(group[0], group[1], group[2])
+      }
+    }
+    if (rejectedFaces > 0) {
+      onInvalidFacesSkipped?.invoke(rejectedFaces)
+    }
+    return triangles.takeIf { it.isNotEmpty() }?.let { points to it }
+  }
 }
+
+

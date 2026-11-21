@@ -102,27 +102,7 @@ internal class RenderSceneFilamentHostView(
   private val onObjectTapped: (Long?) -> Unit = {},
   private val onCameraChanged: (Map<String, Any?>) -> Unit = {},
 ) : FrameLayout(context), UiHelper.RendererCallback, Choreographer.FrameCallback {
-  private class RendererBenchmarkRun(
-    val mode: String,
-    val startedNanos: Long,
-    val sourceIfcPath: String?,
-    val cachePath: String?,
-    val cacheCompileStats: NativeBimCacheCompileStats?,
-  ) {
-    var cacheAppliedNanos = 0L
-    var firstVisibleNanos = 0L
-    var fullReadyNanos = 0L
-    var phase = "waiting"
-    var phaseStartedNanos = 0L
-    var previousFrameNanos = 0L
-    var gcCountAtStart: Long? = null
-    var maxThermalStatus = -1
-    val frameIntervalsMs = linkedMapOf<String, MutableList<Double>>()
-    val cpuSubmitMs = linkedMapOf<String, MutableList<Double>>()
 
-    fun samples(target: MutableMap<String, MutableList<Double>>, phase: String): MutableList<Double> =
-      target.getOrPut(phase) { mutableListOf() }
-  }
 
   private data class CachedEdgeGeometry(
     val revision: Int,
@@ -380,27 +360,28 @@ internal class RenderSceneFilamentHostView(
   private var rendererBenchmark: RendererBenchmarkRun? = null
   private var surfaceReady = false
   private var materialBuilderReady = false
-  private var material: Material? = null
-  private var wallMaterial: Material? = null
-  private var wallGlassMaterial: Material? = null
-  private var windowMaterial: Material? = null
-  private var windowGlassMaterial: Material? = null
-  private var plasterMaterial: Material? = null
-  private var woodMaterial: Material? = null
-  private var floorMaterial: Material? = null
-  private var roofMaterial: Material? = null
-  private var concreteMaterial: Material? = null
-  private var solidMaterial: Material? = null
-  private var solidFloorMaterial: Material? = null
-  private var solidWallMaterial: Material? = null
-  private var solidWallGlassMaterial: Material? = null
-  private var solidWindowMaterial: Material? = null
-  private var solidWindowGlassMaterial: Material? = null
-  private var edgeMaterial: Material? = null
-  private var planEdgeMaterial: Material? = null
-  private var gridMaterial: Material? = null
-  private var groundMaterial: Material? = null
-  private var shadowMaterial: Material? = null
+  private var materials: RenderSceneMaterialBundle? = null
+  private val material: Material? get() = materials?.material
+  private val wallMaterial: Material? get() = materials?.wallMaterial
+  private val wallGlassMaterial: Material? get() = materials?.wallGlassMaterial
+  private val windowMaterial: Material? get() = materials?.windowMaterial
+  private val windowGlassMaterial: Material? get() = materials?.windowGlassMaterial
+  private val plasterMaterial: Material? get() = materials?.plasterMaterial
+  private val woodMaterial: Material? get() = materials?.woodMaterial
+  private val floorMaterial: Material? get() = materials?.floorMaterial
+  private val roofMaterial: Material? get() = materials?.roofMaterial
+  private val concreteMaterial: Material? get() = materials?.concreteMaterial
+  private val solidMaterial: Material? get() = materials?.solidMaterial
+  private val solidFloorMaterial: Material? get() = materials?.solidFloorMaterial
+  private val solidWallMaterial: Material? get() = materials?.solidWallMaterial
+  private val solidWallGlassMaterial: Material? get() = materials?.solidWallGlassMaterial
+  private val solidWindowMaterial: Material? get() = materials?.solidWindowMaterial
+  private val solidWindowGlassMaterial: Material? get() = materials?.solidWindowGlassMaterial
+  private val edgeMaterial: Material? get() = materials?.edgeMaterial
+  private val planEdgeMaterial: Material? get() = materials?.planEdgeMaterial
+  private val gridMaterial: Material? get() = materials?.gridMaterial
+  private val groundMaterial: Material? get() = materials?.groundMaterial
+  private val shadowMaterial: Material? get() = materials?.shadowMaterial
   private val renderables = linkedMapOf<Long, FilamentRenderableEntry>()
   private val faceBatches = mutableListOf<FaceBatchEntry>()
   private val instanceFaceGroups = mutableListOf<InstanceFaceGroupEntry>()
@@ -639,18 +620,11 @@ internal class RenderSceneFilamentHostView(
    * 3. Screen-space Contact Shadows: Enhances micro-shadows under window sills, door frames,
    *    and wall cornices where shadow map resolution alone would soften the contact edge.
    */
-  private fun isShadowCasterKind(kind: String): Boolean {
-    val norm = normalizeKind(kind)
-    // Only envelope-defining exterior structural elements cast shadows (walls, roofs, slabs, curtain walls).
-    // Interior framing, beams, columns, MEP, furniture, stairs, ceilings and openings are excluded
-    // to keep shadow draw calls and depth pass cost 80-90% lower for large multi-building complexes.
-    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" || norm == "curtain_wall"
-  }
+  private fun isShadowCasterKind(kind: String): Boolean =
+    RenderSceneLightingMath.isShadowCasterKind(kind)
 
-  private fun isShadowReceiverKind(kind: String): Boolean {
-    val norm = normalizeKind(kind)
-    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" || norm == "site" || norm == "ground"
-  }
+  private fun isShadowReceiverKind(kind: String): Boolean =
+    RenderSceneLightingMath.isShadowReceiverKind(kind)
 
   private fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
@@ -688,76 +662,32 @@ internal class RenderSceneFilamentHostView(
     }
   }
 
-  /**
-   * Checks whether the current or specified projection mode supports 3D directional shadows.
-   * Isometric (3D), all 4 Elevations (North, South, East, West), and Section views
-   * render full Revit-grade architectural shadows.
-   */
   private fun supportsFilamentShadows(mode: String = projectionMode): Boolean =
-    mode == "isometric" || isElevationProjection(mode) || mode == "section"
+    RenderSceneLightingMath.supportsFilamentShadows(mode)
 
-  /**
-   * Updates the directional sun angle according to Revit architectural standards:
-   * - Elevation/Section: Sunlight arrives from "Top-Left" relative to the view angle (45 deg azimuth, 42 deg altitude)
-   *   so facade reliefs, window recesses, and section cuts always have clear, legible depth without dark faces.
-   * - 3D Isometric/Perspective: Classic 135 deg Azimuth, 42 deg Altitude sun angle.
-   */
   private fun updateSunLightDirection(mode: String = projectionMode) {
     val engine = this.engine ?: return
-    val sunEntity = this.sunLightEntity ?: return
     val lm = engine.lightManager
-    val instance = lm.getInstance(sunEntity)
-    if (instance == 0) return
-
-    if (isElevationProjection(mode) || mode == "section") {
-      val cosYaw = kotlin.math.cos(orbitYawRadians)
-      val sinYaw = kotlin.math.sin(orbitYawRadians)
-      val forwardX = -cosYaw
-      val forwardZ = -sinYaw
-      val rightX = sinYaw
-      val rightZ = -cosYaw
-
-      // Sunlight coming from Top-Left: points forward (+0.45), down (-0.707), and to the right (+0.55)
-      val sunX = 0.55 * rightX + 0.45 * forwardX
-      val sunY = -0.707
-      val sunZ = 0.55 * rightZ + 0.45 * forwardZ
-      val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
-      lm.setDirection(instance, (sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
-    } else {
-      // 3D Isometric / Perspective: Revit architectural sun angle
-      lm.setDirection(instance, -0.577f, -0.707f, 0.408f)
+    val sunEntity = this.sunLightEntity
+    if (sunEntity != null) {
+      val instance = lm.getInstance(sunEntity)
+      if (instance != 0) {
+        val dir = RenderSceneLightingMath.calculateSunDirection(mode, orbitYawRadians)
+        lm.setDirection(instance, dir[0], dir[1], dir[2])
+      }
     }
-
     val fillEntity = this.fillLightEntity
-    val fillInstance = if (fillEntity != null) lm.getInstance(fillEntity) else 0
-    if (fillInstance != 0) {
-      if (isElevationProjection(mode) || mode == "section") {
-        val cosYaw = kotlin.math.cos(orbitYawRadians)
-        val sinYaw = kotlin.math.sin(orbitYawRadians)
-        val forwardX = -cosYaw
-        val forwardZ = -sinYaw
-        val rightX = sinYaw
-        val rightZ = -cosYaw
-        val fillX = -0.55 * rightX + 0.45 * forwardX
-        val fillY = -0.707
-        val fillZ = -0.55 * rightZ + 0.45 * forwardZ
-        val fillLen = kotlin.math.sqrt(fillX * fillX + fillY * fillY + fillZ * fillZ).coerceAtLeast(1e-6)
-        lm.setDirection(fillInstance, (fillX / fillLen).toFloat(), (fillY / fillLen).toFloat(), (fillZ / fillLen).toFloat())
-      } else {
-        // Counter-sun direction so opposite building facades receive balanced light instead of crushed shadows
-        lm.setDirection(fillInstance, 0.577f, -0.707f, -0.408f)
+    if (fillEntity != null) {
+      val fillInstance = lm.getInstance(fillEntity)
+      if (fillInstance != 0) {
+        val fillDir = RenderSceneLightingMath.calculateFillDirection(mode, orbitYawRadians)
+        lm.setDirection(fillInstance, fillDir[0], fillDir[1], fillDir[2])
       }
     }
   }
 
-  /**
-   * Determines whether real-time shadows should be rendered by Filament.
-   * Shadows are active when enabled by user in toolbar, in 3D isometric/perspective,
-   * elevation views, and section views in shaded/solid display styles.
-   */
   private fun realShadowVisible(mode: String = projectionMode): Boolean =
-    shadowsEnabled && sunLightEntity != null &&
-      supportsFilamentShadows(mode) && (displayStyle == "shaded" || displayStyle == "solid")
+    RenderSceneLightingMath.realShadowVisible(shadowsEnabled, sunLightEntity != null, mode, displayStyle)
 
   private fun loadHdriEnvironment(engine: Engine): Boolean {
     return try {
@@ -2054,16 +1984,10 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun planeThrough(point: ScenePoint, normal: ScenePoint, allowance: Double = 0.0): ClipPlane =
-    ClipPlane(normal, -(normal.x * point.x + normal.y * point.y + normal.z * point.z) + allowance)
+    RenderSceneGeometryUtils.planeThrough(point, normal, allowance)
 
-  private fun boxClipPlanes(minPoint: ScenePoint, maxPoint: ScenePoint): List<ClipPlane> = listOf(
-    ClipPlane(ScenePoint(1.0, 0.0, 0.0), -minPoint.x),
-    ClipPlane(ScenePoint(-1.0, 0.0, 0.0), maxPoint.x),
-    ClipPlane(ScenePoint(0.0, 1.0, 0.0), -minPoint.y),
-    ClipPlane(ScenePoint(0.0, -1.0, 0.0), maxPoint.y),
-    ClipPlane(ScenePoint(0.0, 0.0, 1.0), -minPoint.z),
-    ClipPlane(ScenePoint(0.0, 0.0, -1.0), maxPoint.z),
-  )
+  private fun boxClipPlanes(minPoint: ScenePoint, maxPoint: ScenePoint): List<ClipPlane> =
+    RenderSceneGeometryUtils.boxClipPlanes(minPoint, maxPoint)
 
   private fun fitCameraToSectionBox() {
     if (!sectionBoxEnabled || projectionMode != "isometric") return
@@ -2515,19 +2439,13 @@ internal class RenderSceneFilamentHostView(
   }
 
   private fun benchmarkAverage(values: List<Double>): Double =
-    if (values.isEmpty()) 0.0 else values.average()
+    RenderSceneBenchmarkMath.benchmarkAverage(values)
 
-  private fun benchmarkPercentile(values: List<Double>, percentile: Double): Double {
-    if (values.isEmpty()) return 0.0
-    val sorted = values.sorted()
-    val index = ((sorted.size - 1) * percentile).toInt().coerceIn(0, sorted.lastIndex)
-    return sorted[index]
-  }
+  private fun benchmarkPercentile(values: List<Double>, percentile: Double): Double =
+    RenderSceneBenchmarkMath.benchmarkPercentile(values, percentile)
 
-  private fun benchmarkFps(values: List<Double>): Double {
-    val average = benchmarkAverage(values)
-    return if (average <= 0.0) 0.0 else 1000.0 / average
-  }
+  private fun benchmarkFps(values: List<Double>): Double =
+    RenderSceneBenchmarkMath.benchmarkFps(values)
 
   private fun finishAutomatedBenchmark(benchmark: RendererBenchmarkRun) {
     if (rendererBenchmark !== benchmark) return
@@ -2676,29 +2594,10 @@ internal class RenderSceneFilamentHostView(
       engine?.destroyCameraComponent(camera.entity)
       EntityManager.get().destroy(camera.entity)
     }
-    material?.let { material ->
-      engine?.destroyMaterial(material)
+    materials?.let { bundle ->
+      engine?.let { eng -> bundle.destroy(eng) }
     }
-    wallMaterial?.let { material -> engine?.destroyMaterial(material) }
-    wallGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
-    windowMaterial?.let { material -> engine?.destroyMaterial(material) }
-    windowGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
-    plasterMaterial?.let { material -> engine?.destroyMaterial(material) }
-    woodMaterial?.let { material -> engine?.destroyMaterial(material) }
-    floorMaterial?.let { material -> engine?.destroyMaterial(material) }
-    roofMaterial?.let { material -> engine?.destroyMaterial(material) }
-    concreteMaterial?.let { material -> engine?.destroyMaterial(material) }
-    solidMaterial?.let { material -> engine?.destroyMaterial(material) }
-    solidFloorMaterial?.let { material -> engine?.destroyMaterial(material) }
-    solidWallMaterial?.let { material -> engine?.destroyMaterial(material) }
-    solidWallGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
-    solidWindowMaterial?.let { material -> engine?.destroyMaterial(material) }
-    solidWindowGlassMaterial?.let { material -> engine?.destroyMaterial(material) }
-    edgeMaterial?.let { material -> engine?.destroyMaterial(material) }
-    planEdgeMaterial?.let { material -> engine?.destroyMaterial(material) }
-    gridMaterial?.let { material -> engine?.destroyMaterial(material) }
-    groundMaterial?.let { material -> engine?.destroyMaterial(material) }
-    shadowMaterial?.let { material -> engine?.destroyMaterial(material) }
+    materials = null
     engine?.destroy()
     swapChain = null
     renderer = null
@@ -2713,142 +2612,19 @@ internal class RenderSceneFilamentHostView(
     indirectLightTexture = null
     colorGrading = null
     engine = null
-    material = null
-    wallMaterial = null
-    wallGlassMaterial = null
-    windowMaterial = null
-    windowGlassMaterial = null
-    plasterMaterial = null
-    woodMaterial = null
-    floorMaterial = null
-    roofMaterial = null
-    concreteMaterial = null
-    solidMaterial = null
-    solidFloorMaterial = null
-    solidWallMaterial = null
-    solidWallGlassMaterial = null
-    solidWindowMaterial = null
-    solidWindowGlassMaterial = null
-    edgeMaterial = null
-    planEdgeMaterial = null
-    gridMaterial = null
-    groundMaterial = null
-    shadowMaterial = null
     materialBuilderReady = false
   }
 
   private fun buildRuntimeMaterial(): Boolean {
     val engine = engine ?: return false
-    return try {
-      // Keep model faces on the deterministic mobile shaded path. Filament's
-      // custom LIT inputs are driver-sensitive on the tablet (and can leave
-      // only the independent edge pass visible); the shader still applies
-      // the BIM material palette and procedural texture cues below.
-      material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
-      wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
-      wallGlassMaterial = buildMaterial(
-        engine,
-        "RenderSceneWallGlass",
-        GLASS_MAT,
-        transparent = true,
-        lit = false,
-      )
-      // Window frame is an opaque architectural profile. Window glass is a
-      // dedicated transparent material with alpha blending.
-      windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true)
-      windowGlassMaterial = buildMaterial(
-        engine,
-        "RenderSceneWindowGlass",
-        GLASS_MAT,
-        transparent = true,
-        lit = false,
-      )
-      plasterMaterial = buildMaterial(engine, "RenderScenePlaster", PLASTER_MAT, lit = true)
-      woodMaterial = buildMaterial(engine, "RenderSceneWood", WOOD_MAT, lit = true)
-      floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
-      roofMaterial = buildMaterial(engine, "RenderSceneRoof", ROOF_MAT, lit = true)
-      concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", CONCRETE_MAT, lit = true)
-      // Solid stays on its separate neutral face family. Shaded uses the
-      // deterministic material palette above; keeping the families separate
-      // prevents a style change from leaking blend state into opaque faces.
-      solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
-      solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
-      solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true)
-      solidWallGlassMaterial = buildMaterial(
-        engine,
-        "RenderSceneSolidWallGlass",
-        GLASS_MAT,
-        transparent = true,
-        lit = false,
-      )
-      solidWindowMaterial = buildMaterial(
-        engine,
-        "RenderSceneSolidWindow",
-        FLAT_COLOR_MAT,
-        lit = true,
-      )
-      solidWindowGlassMaterial = buildMaterial(
-        engine,
-        "RenderSceneSolidWindowGlass",
-        GLASS_MAT,
-        transparent = true,
-        lit = false,
-      )
-      // Architectural edges must test against faces, but they are an overlay
-      // pass and must never write their own depth. A depth write from one
-      // curved-wall ribbon can otherwise become the next ribbon's occluder,
-      // producing intermittent dark segments while the camera moves.
-      edgeMaterial = buildMaterial(
-        engine,
-        "RenderSceneEdges",
-        UNLIT_COLOR_MAT,
-        lit = false,
-        depthWrite = false,
-      )
-      // A floor plan is an orthographic drawing, not an occlusion view. Draw
-      // its architectural contours after faces without depth testing so an
-      // edge ribbon can never fight a coplanar floor/slab surface on mobile
-      // GPUs. The regular edge material remains depth-tested for 3D views.
-      planEdgeMaterial = buildMaterial(
-        engine,
-        "RenderScenePlanEdges",
-        UNLIT_COLOR_MAT,
-        lit = false,
-        depthCulling = false,
-        depthWrite = false,
-      )
-      gridMaterial = buildMaterial(
-        engine,
-        "RenderSceneGrid",
-        GRID_MAT,
-        transparent = true,
-        lit = false,
-        grid = true,
-      )
-      groundMaterial = buildMaterial(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true)
-      shadowMaterial = buildMaterial(
-        engine,
-        "RenderSceneBakedShadow",
-        UNLIT_COLOR_MAT,
-        transparent = true,
-        lit = false,
-      )
-      if (listOf(material, wallMaterial, wallGlassMaterial, windowMaterial, windowGlassMaterial, plasterMaterial,
-          woodMaterial, floorMaterial, roofMaterial, concreteMaterial,
-           solidMaterial, solidFloorMaterial, solidWallMaterial, solidWallGlassMaterial,
-           solidWindowMaterial, solidWindowGlassMaterial, edgeMaterial, planEdgeMaterial, gridMaterial,
-           groundMaterial, shadowMaterial).any { it == null }) {
-        statusMessage = "Filament material build returned an invalid package."
-        updateStatus()
-        return false
-      }
-      true
-    } catch (error: Throwable) {
-      statusMessage = "Filament material build failed: ${error.message ?: error::class.java.simpleName}"
-      Log.e(TAG, statusMessage, error)
+    val bundle = RenderSceneMaterialFactory.buildRuntimeMaterials(engine)
+    if (bundle == null) {
+      statusMessage = "Filament material build returned an invalid package."
       updateStatus()
-      false
+      return false
     }
+    materials = bundle
+    return true
   }
 
   private fun buildMaterial(
@@ -2860,38 +2636,16 @@ internal class RenderSceneFilamentHostView(
     grid: Boolean = false,
     depthCulling: Boolean = true,
     depthWrite: Boolean = true,
-  ): Material? {
-    val cacheKey = CompiledMaterialKey(
-      source = source,
-      transparent = transparent,
-      lit = lit,
-      grid = grid,
-      depthCulling = depthCulling,
-      depthWrite = depthWrite,
-    )
-    val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
-      synchronized(buffer) {
-        buffer.duplicate().apply { rewind() }
-      }
-    } ?: compileMaterialPackage(
-      engine = engine,
-      name = name,
-      source = source,
-      transparent = transparent,
-      lit = lit,
-      grid = grid,
-      depthCulling = depthCulling,
-      depthWrite = depthWrite,
-    )?.let { buffer ->
-      synchronized(buffer) {
-        buffer.duplicate().apply { rewind() }
-      }
-    } ?: return null
-
-    return Material.Builder()
-      .payload(cachedBuffer, cachedBuffer.remaining())
-      .build(engine)
-  }
+  ): Material? = com.example.viewer_flutter.buildMaterial(
+    engine = engine,
+    name = name,
+    source = source,
+    transparent = transparent,
+    lit = lit,
+    grid = grid,
+    depthCulling = depthCulling,
+    depthWrite = depthWrite,
+  )
 
   private fun rebuildNativeBimCacheScene(
     engine: Engine,
@@ -3435,109 +3189,15 @@ internal class RenderSceneFilamentHostView(
         chunk.copy(visible = chunk.visible && nativeCacheLevelVisible(levelId))
       }
 
-  private fun nativeCacheFilamentPositions(chunk: NativeBimCacheChunk): ByteBuffer {
-    val source = chunk.positions.duplicate()
-      .order(ByteOrder.nativeOrder())
-      .apply { rewind() }
-    val vertexCount = source.capacity() / 12
-    val converted = ByteBuffer.allocateDirect(vertexCount * 12)
-      .order(ByteOrder.nativeOrder())
-    for (vertexIndex in 0 until vertexCount) {
-      val offset = vertexIndex * 12
-      val sourceX = source.getFloat(offset)
-      val sourceY = source.getFloat(offset + 4)
-      val sourceZ = source.getFloat(offset + 8)
-      converted.putFloat(sourceX)
-      converted.putFloat(sourceZ)
-      converted.putFloat(-sourceY)
-    }
-    converted.flip()
-    return converted
-  }
+  private fun nativeCacheFilamentPositions(chunk: NativeBimCacheChunk): ByteBuffer =
+    RenderSceneGeometryUtils.nativeCacheFilamentPositions(chunk)
 
-  /**
-   * Generates interleaved Position (FLOAT3) + Tangent Frame (FLOAT4 quaternion) buffers
-   * for streamed NativeBimCache chunks (28 bytes per vertex stride).
-   *
-   * Why this is needed for Revit-level self-shadowing:
-   * 1. Filament PBR materials (`lit = true`) require `VertexAttribute.TANGENTS` to calculate
-   *    surface orientation relative to the sun vector and to receive/cast shadow maps properly.
-   * 2. Raw BIM cache chunks only store 3D positions (XYZ). Without normals/tangents, lit shaders
-   *    fail to shade facades and cannot evaluate shadow attenuation.
-   * 3. This function computes per-triangle cross products in native memory, accumulates
-   *    smooth vertex normals, and packs them into unit quaternions (Filament standard representation).
-   *    Done once per chunk upload (zero per-frame overhead).
-   */
   private fun nativeCacheFilamentVertexDataWithTangents(
     chunk: NativeBimCacheChunk,
     filamentPositions: ByteBuffer,
-  ): ByteBuffer {
-    val vertexCount = filamentPositions.capacity() / 12
-    val positions = FloatArray(vertexCount * 3)
-    val posBuf = filamentPositions.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
-      .asFloatBuffer()
-    posBuf.get(positions)
-    val normals = DoubleArray(vertexCount * 3)
-    val indices = chunk.indices.duplicate().apply { rewind() }
-    while (indices.remaining() >= 3) {
-      val first = indices.get()
-      val second = indices.get()
-      val third = indices.get()
-      if (first !in 0 until vertexCount ||
-        second !in 0 until vertexCount ||
-        third !in 0 until vertexCount
-      ) continue
-      val ax = positions[second * 3] - positions[first * 3]
-      val ay = positions[second * 3 + 1] - positions[first * 3 + 1]
-      val az = positions[second * 3 + 2] - positions[first * 3 + 2]
-      val bx = positions[third * 3] - positions[first * 3]
-      val by = positions[third * 3 + 1] - positions[first * 3 + 1]
-      val bz = positions[third * 3 + 2] - positions[first * 3 + 2]
-      val nx = ay * bz - az * by
-      val ny = az * bx - ax * bz
-      val nz = ax * by - ay * bx
-      for (index in intArrayOf(first, second, third)) {
-        normals[index * 3] += nx
-        normals[index * 3 + 1] += ny
-        normals[index * 3 + 2] += nz
-      }
-    }
-    val result = ByteBuffer.allocateDirect(vertexCount * 28).order(ByteOrder.nativeOrder())
-    repeat(vertexCount) { index ->
-      result.putFloat(positions[index * 3])
-      result.putFloat(positions[index * 3 + 1])
-      result.putFloat(positions[index * 3 + 2])
-      var nx = normals[index * 3]
-      var ny = normals[index * 3 + 1]
-      var nz = normals[index * 3 + 2]
-      val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
-      if (length <= 1.0e-12) {
-        nx = 0.0
-        ny = 1.0
-        nz = 0.0
-      } else {
-        nx /= length
-        ny /= length
-        nz /= length
-      }
-      val dot = nz.coerceIn(-1.0, 1.0)
-      if (dot < -0.9999) {
-        result.putFloat(0.0f)
-        result.putFloat(1.0f)
-        result.putFloat(0.0f)
-        result.putFloat(0.0f)
-      } else {
-        val s = kotlin.math.sqrt((1.0 + dot) * 2.0)
-        val invS = 1.0 / s
-        result.putFloat((-ny * invS).toFloat())
-        result.putFloat((nx * invS).toFloat())
-        result.putFloat(0.0f)
-        result.putFloat((s * 0.5).toFloat())
-      }
-    }
-    result.flip()
-    return result
-  }
+  ): ByteBuffer =
+    RenderSceneGeometryUtils.nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
+
 
   private fun nativeCacheKindMaskVisible(mask: Long): Boolean {
     if (visibleKinds.isEmpty() || mask == 0L) return true
@@ -3592,14 +3252,7 @@ internal class RenderSceneFilamentHostView(
     destroyRenderables()
     val scene = scene ?: return
     val sceneState = currentScene ?: return
-    if ((material == null || wallMaterial == null || wallGlassMaterial == null || windowMaterial == null ||
-        windowGlassMaterial == null || solidWindowMaterial == null || solidWindowGlassMaterial == null ||
-        plasterMaterial == null || woodMaterial == null || floorMaterial == null ||
-        roofMaterial == null || concreteMaterial == null || edgeMaterial == null || planEdgeMaterial == null ||
-        gridMaterial == null ||
-        groundMaterial == null || shadowMaterial == null || solidWallMaterial == null ||
-        solidWallGlassMaterial == null) &&
-      materialBuilderReady) {
+    if (materials == null && materialBuilderReady) {
       buildRuntimeMaterial()
     }
     val engine = engine ?: return
@@ -3966,65 +3619,8 @@ internal class RenderSceneFilamentHostView(
   private fun parseHexRgba(hex: String?): FloatArray? =
     RenderSceneStyle.parseHexRgba(hex)
 
-  private fun displayBaseColor(objectData: SceneObject): FloatArray {
-    val kind = normalizeKind(objectData.kind)
-    val customColor = parseHexRgba(objectData.metadata["material_color"])
-
-    if (customColor != null) {
-      return customColor
-    }
-
-    return if (displayStyle == "solid") {
-      // Viewport contract: Solid is deliberately monochrome.  Do not add
-      // semantic wall colors here: exterior brick is represented by neutral
-      // joint lines, while glass is represented only by a thinner neutral
-      // alpha.  Wall colors belong exclusively to the light Shaded view.
-      if (kind == "wall") {
-        return when (wallSurfaceVariant(objectData)) {
-          // Keep Solid glass visibly see-through with a soft azure architectural tint.
-          "glass" -> floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
-          // Exterior and interior wall faces use a light neutral fill in
-          // Solid. Keep enough separation from the paper-white viewport so a
-          // valid unselected wall (especially a curved wall) never reads as
-          // wireframe; semantic differences remain in the independent edge
-          // pass.
-          else -> floatArrayOf(0.78f, 0.79f, 0.80f, 1.0f)
-        }
-      } else if (kind == "window") {
-        val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
-        return if (isGlass) {
-          floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
-        } else {
-          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
-        }
-      } else if (kind == "door") {
-        return floatArrayOf(0.86f, 0.82f, 0.76f, 1.0f)
-      }
-      val surface = when (viewportTheme) {
-        "standardDark" -> 0.34f
-        "amoledBlack" -> 0.24f
-        // Keep the light Revit-like solid appearance, but leave enough
-        // neutral contrast against the paper background for filled faces to
-        // remain obvious on a tablet. Pure white made a valid surface pass
-        // look empty and was easily mistaken for wireframe.
-        else -> 0.82f
-      }
-      floatArrayOf(surface, surface, surface, 1.0f)
-    } else {
-      // Revit-like Lighting/Shaded view: neutral architectural surfaces let
-      // the sun establish the form, instead of dark category colors masking
-      // the light/shadow boundary. Dark viewport themes keep the same palette
-      // but scale it down so the model remains comfortable to read.
-      val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
-      revitShadedColor(
-        kind,
-        if (kind == "wall") wallSurfaceVariant(objectData) else null,
-        if (kind == "floor" || kind == "slab") floorSurfaceKind(objectData) else null,
-        if (kind == "stair") stairSurfaceVariant(objectData) else null,
-        isGlass = isGlass,
-      )
-    }
-  }
+  private fun displayBaseColor(objectData: SceneObject): FloatArray =
+    RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
 
   private fun stairSurfaceVariant(objectData: SceneObject): String? =
     RenderSceneStyle.stairSurfaceVariant(objectData)
@@ -5137,59 +4733,14 @@ internal class RenderSceneFilamentHostView(
   private fun meshGeometryFor(
     objectData: SceneObject,
     triangleBudget: Int? = null,
-  ): Pair<List<ScenePoint>, List<IntArray>>? {
-    val mesh = objectData.mesh
-    if (mesh.positions.isEmpty() || mesh.indices.size < 3) return null
-    val points = mesh.positions.map(::toFilamentPoint)
-    if (points.isEmpty() || points.any { point ->
-        !point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()
-      }) {
-      return null
-    }
-    var rejectedFaces = 0
-    val sourceTriangleCount = mesh.indices.size / 3
-    val stride = triangleBudget
-      ?.takeIf { it > 0 && sourceTriangleCount > it }
-      ?.let { max(1, (sourceTriangleCount + it - 1) / it) }
-      ?: 1
-    val triangles = (0 until sourceTriangleCount).mapNotNull { triangleIndex ->
-      if (stride > 1 && triangleIndex % stride != 0 && triangleIndex != sourceTriangleCount - 1) {
-        return@mapNotNull null
-      }
-      val offset = triangleIndex * 3
-      val group = mesh.indices.subList(offset, offset + 3)
-      if (group.size != 3 || group.any { it !in points.indices }) {
-        rejectedFaces += 1
-        return@mapNotNull null
-      }
-      val first = points[group[0]]
-      val second = points[group[1]]
-      val third = points[group[2]]
-      val abX = second.x - first.x
-      val abY = second.y - first.y
-      val abZ = second.z - first.z
-      val acX = third.x - first.x
-      val acY = third.y - first.y
-      val acZ = third.z - first.z
-      val crossX = abY * acZ - abZ * acY
-      val crossY = abZ * acX - abX * acZ
-      val crossZ = abX * acY - abY * acX
-      val areaSquared = crossX * crossX + crossY * crossY + crossZ * crossZ
-      if (!areaSquared.isFinite() || areaSquared <= 1.0e-16) {
-        rejectedFaces += 1
-        null
-      } else {
-        intArrayOf(group[0], group[1], group[2])
-      }
-    }
-    if (rejectedFaces > 0) {
-      Log.w(
-        TAG,
-        "Skipped $rejectedFaces invalid IFC faces for ${objectData.elementId ?: "unassigned"}.",
-      )
-    }
-    return triangles.takeIf { it.isNotEmpty() }?.let { points to it }
-  }
+  ): Pair<List<ScenePoint>, List<IntArray>>? =
+    RenderSceneGeometryUtils.meshGeometryFor(
+      objectData,
+      triangleBudget,
+      onInvalidFacesSkipped = { count ->
+        Log.w(TAG, "Skipped $count invalid IFC faces for ${objectData.elementId ?: "unassigned"}.")
+      },
+    )
 
   private fun clippedFeatureEdges(
     points: List<ScenePoint>,
@@ -6180,17 +5731,9 @@ internal class RenderSceneFilamentHostView(
 
   private fun moveSectionHandle(handle: String, delta: Double) {
     if (!sectionBoxEnabled || !delta.isFinite()) return
-    val minimumSpan = 0.02
-    var minPoint = sectionBoxMin
-    var maxPoint = sectionBoxMax
-    when (handle) {
-      "xMin" -> minPoint = minPoint.copy(x = (minPoint.x + delta).coerceAtMost(maxPoint.x - minimumSpan))
-      "xMax" -> maxPoint = maxPoint.copy(x = (maxPoint.x + delta).coerceAtLeast(minPoint.x + minimumSpan))
-      "yMin" -> minPoint = minPoint.copy(y = (minPoint.y + delta).coerceAtMost(maxPoint.y - minimumSpan))
-      "yMax" -> maxPoint = maxPoint.copy(y = (maxPoint.y + delta).coerceAtLeast(minPoint.y + minimumSpan))
-      "zMin" -> minPoint = minPoint.copy(z = (minPoint.z + delta).coerceAtMost(maxPoint.z - minimumSpan))
-      "zMax" -> maxPoint = maxPoint.copy(z = (maxPoint.z + delta).coerceAtLeast(minPoint.z + minimumSpan))
-    }
+    val (minPoint, maxPoint) = RenderSceneGeometryUtils.updateSectionBounds(
+      handle, delta, sectionBoxMin, sectionBoxMax,
+    )
     // Border, handles and clipping triangles must consume the same bounds.
     // Rebuilding these planes here removes the former one-gesture lag where
     // the wire box moved but geometry still used its initial six planes.
@@ -6602,179 +6145,34 @@ internal class RenderSceneFilamentHostView(
     RenderSceneStyle.kindColor(kind)
 
   private fun toVisualObject(objectData: SceneObject): NativeVisualObject {
-    val elementId = objectData.elementId
     val isSection = projectionMode == "section"
     val isFamilyPlanSymbol = isFamilyPlanObject(objectData)
+    val isImported = isImportedMeshObject(objectData)
     val largeIfcProxy = normalizeKind(objectData.kind) == "proxy" &&
-      !isImportedMeshObject(objectData) &&
+      !isImported &&
       (currentScene?.objects?.size ?: 0) >= 256
-    if (elementId != null) {
-      val cached = visualObjectCache[elementId]
-      if (cached != null &&
-        cached.revision == objectData.revision &&
-        cached.isSection == isSection &&
-        cached.isFamilyPlanSymbol == isFamilyPlanSymbol &&
-        cached.largeIfcProxy == largeIfcProxy &&
-        cached.positionCount == objectData.mesh.positions.size &&
-        cached.indexCount == objectData.mesh.indices.size &&
-        cached.featureEdgeCount == objectData.featureEdges.size
-      ) {
-        return cached.visualObject
-      }
-    }
-    // Selection/edge overlays do not need the full render mesh. On large IFC
-    // scenes, retaining a tiny deterministic sample here avoids rebuilding a
-    // second triangle soup on the UI thread while Filament keeps its separate
-    // runtime LOD geometry for rendering.
     val overlayBudget = importedMeshTriangleBudget(objectData)
-    // Legacy IFC detail proxies are intentionally represented by their bounds
-    // at city/campus scale. This keeps their newly restored outline path cheap;
-    // FBX/generic mesh objects still use the sampled source topology above.
     val meshGeometry = if (largeIfcProxy || isFamilyPlanSymbol) {
       null
     } else {
       meshGeometryFor(objectData, overlayBudget)
-    }
-    val sourcePoints = meshGeometry?.first ?: boxCorners(objectData.bounds).map(::toFilamentPoint)
-    val sourceTriangles = meshGeometry?.second ?: run {
-      listOf(
-        intArrayOf(0, 1, 2), intArrayOf(0, 2, 3), intArrayOf(4, 6, 5), intArrayOf(4, 7, 6),
-        intArrayOf(0, 4, 5), intArrayOf(0, 5, 1), intArrayOf(1, 5, 6), intArrayOf(1, 6, 2),
-        intArrayOf(2, 6, 7), intArrayOf(2, 7, 4), intArrayOf(3, 7, 4), intArrayOf(3, 4, 0),
-      )
-    }
-    if (objectData.featureEdges.isNotEmpty()) {
-      // Feature edges are an authoritative linework overlay, not a replacement
-      // for the object's selectable surface.  The old fast path kept only the
-      // edge endpoints and returned no triangles; that made walls (which carry
-      // opening/junction contours) visible but impossible to hit in 3D.
-      // Keep the edge endpoints in a separate range after the pick mesh so the
-      // existing edge indices remain cheap and deterministic while ray picking
-      // still has real wall geometry to test against.
-      val edgePointBase = sourcePoints.size
-      val edgePoints = objectData.featureEdges.flatMap { edge ->
-        listOf(toFilamentPoint(edge.start), toFilamentPoint(edge.end))
-      }
-      val wallAxis = if (normalizeKind(objectData.kind) == "wall") {
-        wallAxisEndpoints(objectData.metadata)
-      } else {
-        null
-      }
-      val points = sourcePoints + edgePoints
-      val visual = NativeVisualObject(
-        elementId = objectData.elementId,
-        kind = normalizeKind(objectData.kind),
-        selectable = objectData.selectable,
-        bounds = boundsForPoints(sourcePoints),
-        metadata = objectData.metadata,
-        points = points,
-        triangles = sourceTriangles,
-        featureEdges = objectData.featureEdges.indices.map { index ->
-          NativeVisualEdge(
-            first = edgePointBase + index * 2,
-            second = edgePointBase + index * 2 + 1,
-            triangleIndices = intArrayOf(),
-            sharp = true,
-            wallAxis = wallAxis,
-          )
-        },
-      )
-      if (elementId != null) {
-        visualObjectCache[elementId] = CachedVisualObject(
-          revision = objectData.revision,
-          isSection = isSection,
-          isFamilyPlanSymbol = isFamilyPlanSymbol,
-          largeIfcProxy = largeIfcProxy,
-          positionCount = objectData.mesh.positions.size,
-          indexCount = objectData.mesh.indices.size,
-          featureEdgeCount = objectData.featureEdges.size,
-          visualObject = visual,
-        )
-      }
-      return visual
-    }
-    var points = sourcePoints
-    val triangles = sourceTriangles
-    var featureEdges = RenderSceneEdgeTopology.featureEdges(
-      sourcePoints,
-      sourceTriangles,
-      creaseDotThreshold = if (normalizeKind(objectData.kind) == "roof") 0.995 else 0.90,
-      includeBoundaryEdges = true,
-    )
-    if (isImportedMeshObject(objectData)) {
-      featureEdges = RenderSceneEdgeTopology.cleanImportedEdges(sourcePoints, featureEdges)
-    }
-    // Some FBX exporters mark every surface smooth, leaving no boundary or
-    // crease in the geometric topology even though the model is valid. Keep
-    // a lightweight envelope outline as a readable fallback instead of
-    // making the imported model look like a flat, edge-less solid.
-    if (isImportedMeshObject(objectData) && featureEdges.isEmpty() && meshGeometry != null) {
-      val envelopePoints = boxCorners(objectData.bounds).map(::toFilamentPoint)
-      val offset = points.size
-      points = points + envelopePoints
-      val envelopeEdges = listOf(
-        0 to 1, 1 to 2, 2 to 3, 3 to 0,
-        4 to 5, 5 to 6, 6 to 7, 7 to 4,
-        0 to 4, 1 to 5, 2 to 6, 3 to 7,
-      ).map { (first, second) ->
-        NativeVisualEdge(
-          first = offset + first,
-          second = offset + second,
-          triangleIndices = intArrayOf(),
-          sharp = true,
-        )
-      }
-      featureEdges = envelopeEdges
     }
     val wallAxis = if (normalizeKind(objectData.kind) == "wall" && !isSection) {
       wallAxisEndpoints(objectData.metadata)
     } else {
       null
     }
-    if (wallAxis != null) {
-      featureEdges = RenderSceneEdgeTopology.wallFaceEdges(
-        points,
-        featureEdges,
-        wallAxis.start,
-        wallAxis.end,
-      )
-    }
-    val overlayEdges = if (isImportedMeshObject(objectData)) {
-      // The Filament edge prism remains the primary path. This bounded copy
-      // is only for external meshes whose internal edges are hidden by the
-      // face depth pass on some mobile GPUs. It keeps the overlay cheap even
-      // when an FBX contains a large amount of tessellation.
-      (featureEdges.filter { it.sharp } + featureEdges.filterNot { it.sharp })
-        .take(IMPORTED_MESH_EDGE_SEGMENT_LIMIT_SMALL_SCENE)
-    } else {
-      featureEdges
-    }
-    val visual = NativeVisualObject(
-      elementId = objectData.elementId,
-      kind = normalizeKind(objectData.kind),
-      selectable = objectData.selectable,
-      bounds = boundsForPoints(points),
-      metadata = buildMap {
-        putAll(objectData.metadata)
-        if (isImportedMeshObject(objectData)) put("external_mesh", "true")
-      },
-      points = points,
-      triangles = triangles,
-      featureEdges = overlayEdges,
+    return RenderSceneVisualConverter.toVisualObject(
+      objectData = objectData,
+      projectionMode = projectionMode,
+      totalSceneObjectCount = currentScene?.objects?.size ?: 0,
+      visualObjectCache = visualObjectCache,
+      isFamilyPlanSymbol = isFamilyPlanSymbol,
+      isImportedMesh = isImported,
+      overlayBudget = overlayBudget,
+      meshGeometry = meshGeometry,
+      wallAxis = wallAxis,
     )
-    if (elementId != null) {
-      visualObjectCache[elementId] = CachedVisualObject(
-        revision = objectData.revision,
-        isSection = isSection,
-        isFamilyPlanSymbol = isFamilyPlanSymbol,
-        largeIfcProxy = largeIfcProxy,
-        positionCount = objectData.mesh.positions.size,
-        indexCount = objectData.mesh.indices.size,
-        featureEdgeCount = objectData.featureEdges.size,
-        visualObject = visual,
-      )
-    }
-    return visual
   }
 
   private fun triangleNormal(a: ScenePoint, b: ScenePoint, c: ScenePoint): DoubleArray =

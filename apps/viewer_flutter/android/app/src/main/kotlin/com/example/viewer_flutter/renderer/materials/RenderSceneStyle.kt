@@ -270,4 +270,51 @@ internal object RenderSceneStyle {
       base[3],
     )
   }
+
+  fun displayBaseColor(
+    objectData: SceneObject,
+    displayStyle: String,
+    viewportTheme: String?,
+  ): FloatArray {
+    val kind = normalizeKind(objectData.kind)
+    val customColor = parseHexRgba(objectData.metadata["material_color"])
+
+    if (customColor != null) {
+      return customColor
+    }
+
+    return if (displayStyle == "solid") {
+      if (kind == "wall") {
+        return when (wallSurfaceVariant(objectData)) {
+          "glass" -> floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
+          else -> floatArrayOf(0.78f, 0.79f, 0.80f, 1.0f)
+        }
+      } else if (kind == "window") {
+        val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
+        return if (isGlass) {
+          floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
+        } else {
+          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
+        }
+      } else if (kind == "door") {
+        return floatArrayOf(0.86f, 0.82f, 0.76f, 1.0f)
+      }
+      val surface = when (viewportTheme) {
+        "standardDark" -> 0.34f
+        "amoledBlack" -> 0.24f
+        else -> 0.82f
+      }
+      floatArrayOf(surface, surface, surface, 1.0f)
+    } else {
+      val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
+      revitShadedColor(
+        kind,
+        if (kind == "wall") wallSurfaceVariant(objectData) else null,
+        if (kind == "floor" || kind == "slab") floorSurfaceKind(objectData) else null,
+        if (kind == "stair") stairSurfaceVariant(objectData) else null,
+        isGlass = isGlass,
+        viewportTheme = viewportTheme,
+      )
+    }
+  }
 }

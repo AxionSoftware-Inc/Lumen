@@ -1,6 +1,7 @@
 package com.example.viewer_flutter
 
 import com.google.android.filament.Engine
+import com.google.android.filament.Material
 import com.google.android.filament.filamat.MaterialBuilder
 import com.google.android.filament.filamat.MaterialPackage
 import java.nio.ByteBuffer
@@ -397,3 +398,137 @@ void material(inout MaterialInputs material) {
     material.baseColor = float4(materialParams.baseColor.rgb, 1.0);
 }
 """
+
+internal fun buildMaterial(
+  engine: Engine,
+  name: String,
+  source: String,
+  transparent: Boolean = false,
+  lit: Boolean = false,
+  grid: Boolean = false,
+  depthCulling: Boolean = true,
+  depthWrite: Boolean = true,
+): Material? {
+  val cacheKey = CompiledMaterialKey(
+    source = source,
+    transparent = transparent,
+    lit = lit,
+    grid = grid,
+    depthCulling = depthCulling,
+    depthWrite = depthWrite,
+  )
+  val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
+    synchronized(buffer) {
+      buffer.duplicate().apply { rewind() }
+    }
+  } ?: compileMaterialPackage(
+    engine = engine,
+    name = name,
+    source = source,
+    transparent = transparent,
+    lit = lit,
+    grid = grid,
+    depthCulling = depthCulling,
+    depthWrite = depthWrite,
+  )?.let { buffer ->
+    synchronized(buffer) {
+      buffer.duplicate().apply { rewind() }
+    }
+  } ?: return null
+
+  return Material.Builder()
+    .payload(cachedBuffer, cachedBuffer.remaining())
+    .build(engine)
+}
+
+internal data class RenderSceneMaterialBundle(
+  val material: Material,
+  val wallMaterial: Material,
+  val wallGlassMaterial: Material,
+  val windowMaterial: Material,
+  val windowGlassMaterial: Material,
+  val plasterMaterial: Material,
+  val woodMaterial: Material,
+  val floorMaterial: Material,
+  val roofMaterial: Material,
+  val concreteMaterial: Material,
+  val solidMaterial: Material,
+  val solidFloorMaterial: Material,
+  val solidWallMaterial: Material,
+  val solidWallGlassMaterial: Material,
+  val solidWindowMaterial: Material,
+  val solidWindowGlassMaterial: Material,
+  val edgeMaterial: Material,
+  val planEdgeMaterial: Material,
+  val gridMaterial: Material,
+  val groundMaterial: Material,
+  val shadowMaterial: Material,
+) {
+  val allMaterials: List<Material>
+    get() = listOf(
+      material, wallMaterial, wallGlassMaterial, windowMaterial, windowGlassMaterial,
+      plasterMaterial, woodMaterial, floorMaterial, roofMaterial, concreteMaterial,
+      solidMaterial, solidFloorMaterial, solidWallMaterial, solidWallGlassMaterial,
+      solidWindowMaterial, solidWindowGlassMaterial, edgeMaterial, planEdgeMaterial,
+      gridMaterial, groundMaterial, shadowMaterial,
+    )
+
+  fun destroy(engine: Engine) {
+    allMaterials.forEach { mat ->
+      try {
+        engine.destroyMaterial(mat)
+      } catch (_: Throwable) {}
+    }
+  }
+}
+
+internal object RenderSceneMaterialFactory {
+  fun buildRuntimeMaterials(engine: Engine): RenderSceneMaterialBundle? {
+    val material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true) ?: return null
+    val wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true) ?: return null
+    val wallGlassMaterial = buildMaterial(engine, "RenderSceneWallGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
+    val windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true) ?: return null
+    val windowGlassMaterial = buildMaterial(engine, "RenderSceneWindowGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
+    val plasterMaterial = buildMaterial(engine, "RenderScenePlaster", PLASTER_MAT, lit = true) ?: return null
+    val woodMaterial = buildMaterial(engine, "RenderSceneWood", WOOD_MAT, lit = true) ?: return null
+    val floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true) ?: return null
+    val roofMaterial = buildMaterial(engine, "RenderSceneRoof", ROOF_MAT, lit = true) ?: return null
+    val concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", CONCRETE_MAT, lit = true) ?: return null
+    val solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true) ?: return null
+    val solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true) ?: return null
+    val solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true) ?: return null
+    val solidWallGlassMaterial = buildMaterial(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
+    val solidWindowMaterial = buildMaterial(engine, "RenderSceneSolidWindow", FLAT_COLOR_MAT, lit = true) ?: return null
+    val solidWindowGlassMaterial = buildMaterial(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
+    val edgeMaterial = buildMaterial(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false) ?: return null
+    val planEdgeMaterial = buildMaterial(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false) ?: return null
+    val gridMaterial = buildMaterial(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true) ?: return null
+    val groundMaterial = buildMaterial(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true) ?: return null
+    val shadowMaterial = buildMaterial(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false) ?: return null
+
+    return RenderSceneMaterialBundle(
+      material = material,
+      wallMaterial = wallMaterial,
+      wallGlassMaterial = wallGlassMaterial,
+      windowMaterial = windowMaterial,
+      windowGlassMaterial = windowGlassMaterial,
+      plasterMaterial = plasterMaterial,
+      woodMaterial = woodMaterial,
+      floorMaterial = floorMaterial,
+      roofMaterial = roofMaterial,
+      concreteMaterial = concreteMaterial,
+      solidMaterial = solidMaterial,
+      solidFloorMaterial = solidFloorMaterial,
+      solidWallMaterial = solidWallMaterial,
+      solidWallGlassMaterial = solidWallGlassMaterial,
+      solidWindowMaterial = solidWindowMaterial,
+      solidWindowGlassMaterial = solidWindowGlassMaterial,
+      edgeMaterial = edgeMaterial,
+      planEdgeMaterial = planEdgeMaterial,
+      gridMaterial = gridMaterial,
+      groundMaterial = groundMaterial,
+      shadowMaterial = shadowMaterial,
+    )
+  }
+}
+
