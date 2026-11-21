@@ -22,6 +22,7 @@ import 'underlay_image_cache.dart';
 import 'render_scene_spatial_index_2d.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 import '../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../annotations/domain/annotative_scale.dart';
 
 part 'render_scene_painter_plan_cache.dart';
 part 'render_scene_painter_plan.dart';
@@ -31,6 +32,7 @@ part 'render_scene_painter_plan_surfaces.dart';
 part 'render_scene_painter_plan_openings.dart';
 part 'render_scene_painter_plan_grids.dart';
 part 'render_scene_painter_plan_annotations.dart';
+part 'render_scene_painter_plan_stairs.dart';
 part 'render_scene_painter_render.dart';
 part 'render_scene_painter_overlay.dart';
 
@@ -43,6 +45,7 @@ class FallbackRenderScenePainter extends CustomPainter
         _FallbackScenePlanOpeningsMixin,
         _FallbackScenePlanGridsMixin,
         _FallbackScenePlanAnnotationsMixin,
+        _FallbackScenePlanStairsMixin,
         _FallbackSceneRenderMixin,
         _FallbackSceneOverlayMixin {
   FallbackRenderScenePainter({
@@ -74,6 +77,7 @@ class FallbackRenderScenePainter extends CustomPainter
     this.draftWallEditElementId,
     this.showObjectLabels = true,
     this.showReferenceGrid = true,
+    this.scaleDenominator = 100,
     this.units = const ProjectUnitSettings.defaults(),
     ViewerAppSettings? settings,
     this.styleRegistry,
@@ -100,6 +104,7 @@ class FallbackRenderScenePainter extends CustomPainter
       controller?.shadowsEnabled ?? _settings?.dynamicShadows ?? true;
   final RenderSceneCameraState? _camera;
   final RenderScenePlanCameraState? _planCamera;
+  final int scaleDenominator;
 
   @override
   final RenderScene scene;
@@ -695,6 +700,7 @@ class FallbackRenderScenePainter extends CustomPainter
         oldDelegate.draftWallEditElementId != draftWallEditElementId ||
         oldDelegate.showObjectLabels != showObjectLabels ||
         oldDelegate.showReferenceGrid != showReferenceGrid ||
+        oldDelegate.scaleDenominator != scaleDenominator ||
         oldDelegate.styleRegistry != styleRegistry;
   }
 }
