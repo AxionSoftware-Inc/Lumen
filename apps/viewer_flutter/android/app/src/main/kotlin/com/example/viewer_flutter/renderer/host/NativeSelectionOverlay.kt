@@ -387,411 +387,71 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       }
   }
 
-  private fun selectionTierForKind(kind: String, metadata: Map<String, String>): Int {
-    val norm = kind.trim().lowercase()
-    if (norm == "door" || norm == "window" || norm == "opening") return 0
-    if (norm in setOf("proxy", "column", "furniture", "fixture", "casework", "equipment", "generic", "stair") ||
-      !metadata["family_asset_id"].isNullOrBlank() ||
-      !metadata["property.family_asset_id"].isNullOrBlank() ||
-      !metadata["family_plan_svg"].isNullOrBlank()
-    ) return 1
-    if (norm == "wall") return 2
-    if (norm in setOf("floor", "ceiling", "roof")) return 3
-    if (norm == "room") return 4
-    return 5
-  }
-
-  /// Native navigation changes the Filament camera without a Flutter frame.
-  /// Pick in this same projection space so a single tap always targets the
-  /// visible object rather than a stale fallback-camera approximation.
-  fun pickElementAt(x: Float, y: Float, visibleKinds: Set<String>): Long? {
-    var bestId: Long? = null
-    var bestTier = Int.MAX_VALUE
-    var bestScore = Double.POSITIVE_INFINITY
-    val point = PointF(x, y)
-    val tolerance = resources.displayMetrics.density * 16f
-    val aspect = width.toDouble() / max(height, 1).toDouble()
-    val halfHeight = max(topDownZoom, 0.001)
-    val halfWidth = halfHeight * aspect
-    val pixelsPerMeter = (height.toDouble() / (2.0 * halfHeight)).toFloat()
-    for (objectData in allObjects) {
-      val id = objectData.elementId ?: continue
-      if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
-      if (topDown && activeLevelId != null) {
-        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
-        if (objLevel != null && objLevel != activeLevelId) continue
-      }
-      val tier = selectionTierForKind(objectData.kind, objectData.metadata)
-      val isFamily = tier <= 1
-      if (topDown && isFamily) {
-        val centerObj = ScenePoint(
-          (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5,
-          0.0,
-          (objectData.bounds.min.z + objectData.bounds.max.z) * 0.5,
-        )
-        val screenX = (((centerObj.x - center.x) / halfWidth * 0.5 + 0.5) * width).toFloat()
-        val screenY = (((centerObj.z - center.z) / halfHeight * 0.5 + 0.5) * height).toFloat()
-        val widthM = objectData.metadata["width_meters"]?.toDoubleOrNull()
-          ?.takeIf { it.isFinite() && it > 1.0e-6 }
-          ?: (objectData.bounds.max.x - objectData.bounds.min.x).coerceAtLeast(0.4)
-        val depthM = objectData.metadata["depth_meters"]?.toDoubleOrNull()
-          ?.takeIf { it.isFinite() && it > 1.0e-6 }
-          ?: (objectData.bounds.max.z - objectData.bounds.min.z).coerceAtLeast(0.4)
-        val boxHalfW = (widthM * 0.5 * pixelsPerMeter).toFloat() + tolerance
-        val boxHalfD = (depthM * 0.5 * pixelsPerMeter).toFloat() + tolerance
-        if (point.x in (screenX - boxHalfW)..(screenX + boxHalfW) &&
-            point.y in (screenY - boxHalfD)..(screenY + boxHalfD)) {
-          val area = (boxHalfW * 2f) * (boxHalfD * 2f)
-          val score = area.toDouble() * 0.00001
-          if (tier < bestTier || (tier == bestTier && score < bestScore)) {
-            bestTier = tier
-            bestScore = score
-            bestId = id
-          }
-        }
-        continue
-      }
-      if (!projectedBoundsContains(objectData.bounds, x, y, tolerance)) continue
-      val projected = objectData.points.map(::project)
-      val validPoints = projected.filterNotNull()
-      if (validPoints.isEmpty()) {
-        if (topDown && isFamily) {
-          val area = ((objectData.bounds.max.x - objectData.bounds.min.x) *
-            (objectData.bounds.max.z - objectData.bounds.min.z)).coerceAtLeast(0.01)
-          val score = area * 0.00001
-          if (tier < bestTier || (tier == bestTier && score < bestScore)) {
-            bestTier = tier
-            bestScore = score
-            bestId = id
-          }
-        }
-        continue
-      }
-      val left = validPoints.minOf { it.x } - tolerance
-      val top = validPoints.minOf { it.y } - tolerance
-      val right = validPoints.maxOf { it.x } + tolerance
-      val bottom = validPoints.maxOf { it.y } + tolerance
-      if (point.x !in left..right || point.y !in top..bottom) continue
-      var triangleHit = false
-      if (topDown && isFamily) {
-        triangleHit = true
-      } else {
-        for (triangle in objectData.triangles) {
-          val a = projected.getOrNull(triangle[0]) ?: continue
-          val b = projected.getOrNull(triangle[1]) ?: continue
-          val c = projected.getOrNull(triangle[2]) ?: continue
-          if (pointInTriangle(point, a, b, c)) {
-            triangleHit = true
-            break
-          }
-        }
-      }
-      if (!triangleHit) continue
-      val area = (right - left) * (bottom - top)
-      val score = if (isFamily) area.toDouble() * 0.00001 else area.toDouble() * 0.001
-      if (tier < bestTier || (tier == bestTier && score < bestScore)) {
-        bestTier = tier
-        bestScore = score
-        bestId = id
-      }
-    }
-    return bestId
-  }
-
-  private fun projectedBoundsContains(
-    bounds: SceneBounds,
-    x: Float,
-    y: Float,
-    tolerance: Float,
-  ): Boolean {
-    var minX = Float.POSITIVE_INFINITY
-    var minY = Float.POSITIVE_INFINITY
-    var maxX = Float.NEGATIVE_INFINITY
-    var maxY = Float.NEGATIVE_INFINITY
-    var anyPoint = false
-    val xs = doubleArrayOf(bounds.min.x, bounds.max.x)
-    val ys = doubleArrayOf(bounds.min.y, bounds.max.y)
-    val zs = doubleArrayOf(bounds.min.z, bounds.max.z)
-    for (px in xs) {
-      for (py in ys) {
-        for (pz in zs) {
-          val filamentPoint = ScenePoint(px, py, pz)
-          val projected = project(filamentPoint) ?: continue
-          anyPoint = true
-          if (projected.x < minX) minX = projected.x
-          if (projected.y < minY) minY = projected.y
-          if (projected.x > maxX) maxX = projected.x
-          if (projected.y > maxY) maxY = projected.y
-        }
-      }
-    }
-    if (!anyPoint) return false
-    return x >= minX - tolerance &&
-      x <= maxX + tolerance &&
-      y >= minY - tolerance &&
-      y <= maxY + tolerance
-  }
+  fun pickElementAt(x: Float, y: Float, visibleKinds: Set<String>): Long? =
+    NativeSelectionPicker.pickElementAt(
+      x = x,
+      y = y,
+      visibleKinds = visibleKinds,
+      allObjects = allObjects,
+      topDown = topDown,
+      activeLevelId = activeLevelId,
+      topDownZoom = topDownZoom,
+      center = center,
+      width = width,
+      height = height,
+      displayDensity = resources.displayMetrics.density,
+      project = ::project,
+    )
 
   fun pickByCameraRay(
     camera: Camera?,
     x: Float,
     y: Float,
     visibleKinds: Set<String>,
-  ): Long? {
-    if (camera == null || width <= 1 || height <= 1) return null
-    val projection = camera.getProjectionMatrix(DoubleArray(16)).map { it.toFloat() }.toFloatArray()
-    val view = camera.getViewMatrix(DoubleArray(16)).map { it.toFloat() }.toFloatArray()
-    val viewProjection = FloatArray(16)
-    val inverse = FloatArray(16)
-    Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
-    if (!Matrix.invertM(inverse, 0, viewProjection, 0)) return null
-    val clipX = x / width.toFloat() * 2f - 1f
-    val clipY = 1f - y / height.toFloat() * 2f
-    fun unproject(clipZ: Float): ScenePoint? {
-      val point = FloatArray(4)
-      Matrix.multiplyMV(point, 0, inverse, 0, floatArrayOf(clipX, clipY, clipZ, 1f), 0)
-      if (kotlin.math.abs(point[3]) < 1e-7f) return null
-      return ScenePoint(
-        (point[0] / point[3]).toDouble(),
-        (point[1] / point[3]).toDouble(),
-        (point[2] / point[3]).toDouble(),
-      )
-    }
-    // Filament camera matrices use the 0…1 device-depth convention on both
-    // mobile backends. Using OpenGL's legacy -1 near depth creates a ray
-    // behind the near plane on several Android drivers, so every real 3D
-    // touch misses even when its screen coordinate is correct.
-    val near = unproject(0f) ?: return null
-    val far = unproject(1f) ?: return null
-    val direction = normalize(ScenePoint(far.x - near.x, far.y - near.y, far.z - near.z))
-    var nearestDistance = Double.POSITIVE_INFINITY
-    var nearestId: Long? = null
-    var nearestOpeningDistance = Double.POSITIVE_INFINITY
-    var nearestOpeningId: Long? = null
-    for (objectData in allObjects) {
-      val id = objectData.elementId ?: continue
-      if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
-      if (topDown && activeLevelId != null) {
-        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
-        if (objLevel != null && objLevel != activeLevelId) continue
-      }
-      val isOpening = objectData.kind == "door" || objectData.kind == "window"
-      val maxDistance = if (isOpening) {
-        nearestOpeningDistance
-      } else {
-        max(nearestDistance + 0.35, nearestOpeningDistance)
-      }
-      if (!rayIntersectsBounds(near, direction, objectData.bounds, maxDistance)) continue
-      for (triangle in objectData.triangles) {
-        val first = objectData.points.getOrNull(triangle[0]) ?: continue
-        val second = objectData.points.getOrNull(triangle[1]) ?: continue
-        val third = objectData.points.getOrNull(triangle[2]) ?: continue
-        val distance = rayTriangleDistance(near, direction, first, second, third) ?: continue
-        if (isOpening) {
-          if (distance < nearestOpeningDistance) {
-            nearestOpeningDistance = distance
-            nearestOpeningId = id
-          }
-        } else if (distance < nearestDistance) {
-          nearestDistance = distance
-          nearestId = id
-        }
-      }
-    }
-    return preferredOpeningHit(
-      nearestId,
-      nearestDistance,
-      nearestOpeningId,
-      nearestOpeningDistance,
+  ): Long? = NativeSelectionPicker.pickByCameraRay(
+    camera = camera,
+    x = x,
+    y = y,
+    visibleKinds = visibleKinds,
+    allObjects = allObjects,
+    topDown = topDown,
+    activeLevelId = activeLevelId,
+    width = width,
+    height = height,
+  )
+
+  fun liveCameraRay(x: Float, y: Float): NativeCameraRay? =
+    NativeSelectionPicker.liveCameraRay(
+      x = x,
+      y = y,
+      width = width,
+      height = height,
+      center = center,
+      distance = distance,
+      pitchRadians = pitchRadians,
+      yawRadians = yawRadians,
+      perspective = perspective,
+      topDown = topDown,
+      topDownZoom = topDownZoom,
     )
-  }
 
-  /// Builds the same ray as [RenderSceneFilamentHostView.updateOrbitCamera]
-  /// directly from the renderer's live orbit state. Some Android GLES drivers
-  /// expose camera matrices with a backend-specific depth transform, making
-  /// generic matrix unprojection miss every triangle despite a valid touch.
-  fun liveCameraRay(x: Float, y: Float): NativeCameraRay? {
-    if (width <= 1 || height <= 1) return null
-    val cosPitch = kotlin.math.cos(pitchRadians)
-    val eye = ScenePoint(
-      center.x + distance * cosPitch * kotlin.math.cos(yawRadians),
-      center.y + distance * kotlin.math.sin(pitchRadians),
-      center.z + distance * cosPitch * kotlin.math.sin(yawRadians),
+  fun pickByLiveCameraRay(x: Float, y: Float, visibleKinds: Set<String>): Long? =
+    NativeSelectionPicker.pickByLiveCameraRay(
+      x = x,
+      y = y,
+      visibleKinds = visibleKinds,
+      allObjects = allObjects,
+      topDown = topDown,
+      activeLevelId = activeLevelId,
+      width = width,
+      height = height,
+      center = center,
+      distance = distance,
+      pitchRadians = pitchRadians,
+      yawRadians = yawRadians,
+      perspective = perspective,
+      topDownZoom = topDownZoom,
     )
-    val forward = normalize(ScenePoint(center.x - eye.x, center.y - eye.y, center.z - eye.z))
-    val worldUp = ScenePoint(0.0, 1.0, 0.0)
-    val right = normalize(cross(forward, worldUp))
-    val up = normalize(cross(right, forward))
-    val normalizedX = (x / width.toFloat()).toDouble() * 2.0 - 1.0
-    val normalizedY = 1.0 - (y / height.toFloat()).toDouble() * 2.0
-    val aspect = width.toDouble() / height.toDouble()
-
-    val origin: ScenePoint
-    val direction: ScenePoint
-    if (perspective) {
-      val tangent = kotlin.math.tan(Math.toRadians(45.0) * 0.5)
-      origin = eye
-      direction = normalize(ScenePoint(
-        forward.x + right.x * normalizedX * tangent * aspect + up.x * normalizedY * tangent,
-        forward.y + right.y * normalizedX * tangent * aspect + up.y * normalizedY * tangent,
-        forward.z + right.z * normalizedX * tangent * aspect + up.z * normalizedY * tangent,
-      ))
-    } else {
-      val halfHeight = if (topDown) topDownZoom else kotlin.math.max(distance * 0.6, 2.0)
-      val halfWidth = halfHeight * aspect
-      origin = ScenePoint(
-        eye.x + right.x * normalizedX * halfWidth + up.x * normalizedY * halfHeight,
-        eye.y + right.y * normalizedX * halfWidth + up.y * normalizedY * halfHeight,
-        eye.z + right.z * normalizedX * halfWidth + up.z * normalizedY * halfHeight,
-      )
-      direction = forward
-    }
-    return NativeCameraRay(origin, direction)
-  }
-
-  fun pickByLiveCameraRay(x: Float, y: Float, visibleKinds: Set<String>): Long? {
-    val ray = liveCameraRay(x, y) ?: return null
-    return nearestTriangleHit(ray.origin, ray.direction, visibleKinds)
-  }
-
-  private fun nearestTriangleHit(
-    origin: ScenePoint,
-    direction: ScenePoint,
-    visibleKinds: Set<String>,
-  ): Long? {
-    var nearestDistance = Double.POSITIVE_INFINITY
-    var nearestId: Long? = null
-    var nearestOpeningDistance = Double.POSITIVE_INFINITY
-    var nearestOpeningId: Long? = null
-    for (objectData in allObjects) {
-      val id = objectData.elementId ?: continue
-      if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
-      if (topDown && activeLevelId != null) {
-        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
-        if (objLevel != null && objLevel != activeLevelId) continue
-      }
-      val isOpening = objectData.kind == "door" || objectData.kind == "window"
-      val maxDistance = if (isOpening) {
-        nearestOpeningDistance
-      } else {
-        max(nearestDistance + 0.35, nearestOpeningDistance)
-      }
-      if (!rayIntersectsBounds(origin, direction, objectData.bounds, maxDistance)) continue
-      for (triangle in objectData.triangles) {
-        val first = objectData.points.getOrNull(triangle[0]) ?: continue
-        val second = objectData.points.getOrNull(triangle[1]) ?: continue
-        val third = objectData.points.getOrNull(triangle[2]) ?: continue
-        val hitDistance = rayTriangleDistance(origin, direction, first, second, third) ?: continue
-        if (isOpening) {
-          if (hitDistance < nearestOpeningDistance) {
-            nearestOpeningDistance = hitDistance
-            nearestOpeningId = id
-          }
-        } else if (hitDistance < nearestDistance) {
-          nearestDistance = hitDistance
-          nearestId = id
-        }
-      }
-    }
-    return preferredOpeningHit(
-      nearestId,
-      nearestDistance,
-      nearestOpeningId,
-      nearestOpeningDistance,
-    )
-  }
-
-  private fun rayIntersectsBounds(
-    origin: ScenePoint,
-    direction: ScenePoint,
-    bounds: SceneBounds,
-    maxDistance: Double,
-  ): Boolean {
-    var tMin = 0.0
-    var tMax = maxDistance
-    val pad = 0.02
-    fun checkAxis(orig: Double, dir: Double, bMin: Double, bMax: Double): Boolean {
-      val minVal = bMin - pad
-      val maxVal = bMax + pad
-      if (kotlin.math.abs(dir) < 1e-9) {
-        return orig in minVal..maxVal
-      }
-      val inv = 1.0 / dir
-      var t0 = (minVal - orig) * inv
-      var t1 = (maxVal - orig) * inv
-      if (t0 > t1) {
-        val tmp = t0
-        t0 = t1
-        t1 = tmp
-      }
-      if (t0 > tMin) tMin = t0
-      if (t1 < tMax) tMax = t1
-      return tMin <= tMax
-    }
-    return checkAxis(origin.x, direction.x, bounds.min.x, bounds.max.x) &&
-      checkAxis(origin.y, direction.y, bounds.min.y, bounds.max.y) &&
-      checkAxis(origin.z, direction.z, bounds.min.z, bounds.max.z)
-  }
-
-  private fun preferredOpeningHit(
-    nearestId: Long?,
-    nearestDistance: Double,
-    openingId: Long?,
-    openingDistance: Double,
-  ): Long? {
-    // Opening panels are intentionally slightly inset in their host wall.
-    // The simplified wall mesh retains its face for rendering robustness, so
-    // a literal nearest-triangle test would always return the wall. Prefer a
-    // door/window when it is on the same touched surface (within 35 cm along
-    // the ray), but never select an unrelated opening deep behind a wall.
-    if (openingId != null && openingDistance <= nearestDistance + 0.35) {
-      return openingId
-    }
-    return nearestId
-  }
-
-  private fun rayTriangleDistance(
-    origin: ScenePoint,
-    direction: ScenePoint,
-    first: ScenePoint,
-    second: ScenePoint,
-    third: ScenePoint,
-  ): Double? {
-    val edgeOneX = second.x - first.x
-    val edgeOneY = second.y - first.y
-    val edgeOneZ = second.z - first.z
-    val edgeTwoX = third.x - first.x
-    val edgeTwoY = third.y - first.y
-    val edgeTwoZ = third.z - first.z
-    val pX = direction.y * edgeTwoZ - direction.z * edgeTwoY
-    val pY = direction.z * edgeTwoX - direction.x * edgeTwoZ
-    val pZ = direction.x * edgeTwoY - direction.y * edgeTwoX
-    val determinant = edgeOneX * pX + edgeOneY * pY + edgeOneZ * pZ
-    if (kotlin.math.abs(determinant) < 1e-9) return null
-    val inverse = 1.0 / determinant
-    val tX = origin.x - first.x
-    val tY = origin.y - first.y
-    val tZ = origin.z - first.z
-    val u = (tX * pX + tY * pY + tZ * pZ) * inverse
-    if (u < -1e-7 || u > 1.0000001) return null
-    val qX = tY * edgeOneZ - tZ * edgeOneY
-    val qY = tZ * edgeOneX - tX * edgeOneZ
-    val qZ = tX * edgeOneY - tY * edgeOneX
-    val v = (direction.x * qX + direction.y * qY + direction.z * qZ) * inverse
-    if (v < -1e-7 || u + v > 1.0000001) return null
-    val distance = (edgeTwoX * qX + edgeTwoY * qY + edgeTwoZ * qZ) * inverse
-    return distance.takeIf { it > 1e-6 }
-  }
-
-  private fun pointInTriangle(point: PointF, a: PointF, b: PointF, c: PointF): Boolean {
-    fun sign(first: PointF, second: PointF, third: PointF): Float =
-      (first.x - third.x) * (second.y - third.y) - (second.x - third.x) * (first.y - third.y)
-    val first = sign(point, a, b)
-    val second = sign(point, b, c)
-    val third = sign(point, c, a)
-    return !((first < 0f || second < 0f || third < 0f) &&
-      (first > 0f || second > 0f || third > 0f))
-  }
 
   fun clearVisualScene() {
     objects = emptyList()
