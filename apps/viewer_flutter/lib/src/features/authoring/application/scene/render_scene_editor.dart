@@ -157,6 +157,17 @@ class RenderSceneEditor {
         locked: locked,
       );
 
+  static RenderScene setElementLevel({
+    required RenderScene scene,
+    required RenderSceneObject object,
+    required int targetLevelId,
+  }) =>
+      _setElementLevel(
+        scene: scene,
+        object: object,
+        targetLevelId: targetLevelId,
+      );
+
   static RenderScene setLevelElevation({
     required RenderScene scene,
     required int levelId,

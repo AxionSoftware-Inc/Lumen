@@ -397,6 +397,7 @@ TbeApiStatusCode tbe_update_roof_properties(
     TbeEngineHandle* handle, uint64_t roof_id, int roof_type,
     int has_slope, double slope_degrees, int has_overhang, double overhang_meters
 );
+TbeApiStatusCode tbe_set_roof_level(TbeEngineHandle* handle, uint64_t roof_id, uint64_t level_id);
 TbeApiStatusCode tbe_set_structural_wall_cut(
     TbeEngineHandle* handle, uint64_t wall_id, uint64_t cutter_id, int enabled, double clearance_meters
 );

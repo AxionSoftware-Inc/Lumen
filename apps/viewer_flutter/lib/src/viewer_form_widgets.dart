@@ -5,11 +5,13 @@ class _NumericField extends StatelessWidget {
     required this.label,
     required this.controller,
     required this.onChanged,
+    this.onEditingComplete,
   });
 
   final String label;
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
+  final VoidCallback? onEditingComplete;
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +21,7 @@ class _NumericField extends StatelessWidget {
         controller: controller,
         maxLines: 1,
         textInputAction: TextInputAction.done,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
         decoration: InputDecoration(
           labelText: label,
           labelStyle: const TextStyle(fontSize: 13),
@@ -29,6 +31,8 @@ class _NumericField extends StatelessWidget {
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
         ),
         onChanged: onChanged,
+        onEditingComplete: onEditingComplete,
+        onTapOutside: onEditingComplete == null ? null : (_) => onEditingComplete!(),
       ),
     );
   }

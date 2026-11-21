@@ -23,6 +23,7 @@ class _RoofPropertiesSection extends StatefulWidget {
 class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
   late int _assemblyId;
   late int _roofType;
+  late int _levelId;
   late final TextEditingController _slope;
   late final TextEditingController _overhang;
   bool _busy = false;
@@ -38,6 +39,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.object.elementId != widget.object.elementId ||
         oldWidget.object.revision != widget.object.revision ||
+        oldWidget.object.levelId != widget.object.levelId ||
         oldWidget.units != widget.units) {
       _restoreFromObject();
     }
@@ -50,6 +52,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
     final parameters = RoofElementParameters.fromObject(object);
     _assemblyId = parameters.assemblyId;
     _roofType = parameters.roofType;
+    _levelId = object.levelId ?? widget.scene.levels.firstOrNull?.levelId ?? 1;
     _slope = TextEditingController(
         text: (parameters.slopeDegrees ?? 25).toStringAsFixed(1));
     final overhang = parameters.overhangMeters ?? 0.0;
@@ -62,11 +65,33 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
     final parameters = RoofElementParameters.fromObject(widget.object);
     _assemblyId = parameters.assemblyId;
     _roofType = parameters.roofType;
+    _levelId = widget.object.levelId ?? _levelId;
     _slope.text = (parameters.slopeDegrees ?? 25).toStringAsFixed(1);
     _overhang.text = widget.units.formatLength(
       parameters.overhangMeters ?? 0.0,
       withUnit: false,
     );
+  }
+
+  Future<void> _saveLevel(int previousLevelId, int nextLevelId) async {
+    final id = widget.object.elementId;
+    if (id == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.commands.setRoofLevel(
+        roofId: id,
+        levelId: nextLevelId,
+      );
+      if (result.scene == null) {
+        if (mounted) setState(() => _levelId = previousLevelId);
+        return;
+      }
+      await widget.onApplied(result, 'Roof level o\'zgartirildi.');
+    } catch (_) {
+      if (mounted) setState(() => _levelId = previousLevelId);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -138,6 +163,32 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
         title: 'Roof properties',
         icon: _icon(widget.object.kindKey),
         children: <Widget>[
+          if (widget.scene.levels.isNotEmpty)
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              initialValue: widget.scene.levels.any((l) => l.levelId == _levelId)
+                  ? _levelId
+                  : null,
+              decoration: _dropdownDecoration('Level'),
+              hint: const Text('Select level'),
+              items: <DropdownMenuItem<int>>[
+                for (final level in widget.scene.levels)
+                  DropdownMenuItem<int>(
+                    value: level.levelId,
+                    child: Text(
+                      '${level.name} · ${widget.units.formatLength(level.elevationMeters)}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null && !_busy && value != _levelId) {
+                  final previous = _levelId;
+                  setState(() => _levelId = value);
+                  unawaited(_saveLevel(previous, value));
+                }
+              },
+            ),
           if (widget.scene.roofTypes.isNotEmpty)
             DropdownButtonFormField<int>(
               isExpanded: true,

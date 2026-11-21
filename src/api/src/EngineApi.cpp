@@ -7937,6 +7937,12 @@ ApiVoidResult EngineSession::update_roof_properties(
     });
 }
 
+ApiVoidResult EngineSession::set_roof_level(std::uint64_t roof_id, std::uint64_t level_id) {
+    return apply_mutation(*impl_, "set_roof_level", [&](Document& document) {
+        document.set_roof_level(roof_id, level_id);
+    });
+}
+
 ApiVoidResult EngineSession::set_structural_wall_cut(std::uint64_t wall_id, std::uint64_t cutter_id, bool enabled, double clearance_meters) {
     return apply_mutation(*impl_, "set_structural_wall_cut", [&](Document& document) {
         document.set_structural_wall_cut(wall_id, cutter_id, enabled, clearance_meters);

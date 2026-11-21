@@ -273,6 +273,15 @@ class AuthoringCommandService {
             overhangMeters: overhangMeters,
           );
 
+  Future<RenderSceneLoadResult> setRoofLevel({
+    required int roofId,
+    required int levelId,
+  }) =>
+      _requirePorts().roofs.setRoofLevel(
+            roofId: roofId,
+            levelId: levelId,
+          );
+
   Future<RenderSceneLoadResult> updateStairLayout({
     required int stairId,
     required List<RenderScenePoint> pathPoints,

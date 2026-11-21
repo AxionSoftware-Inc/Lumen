@@ -269,6 +269,7 @@ public:
     /// called after project load as well as by wall authoring adapters.
     void normalize_wall_type_sources();
     void update_roof_properties(ElementId roof_id, RoofType roof_type, std::optional<double> slope_degrees, std::optional<double> overhang_meters);
+    void set_roof_level(ElementId roof_id, ElementId level_id);
     /// Creates/removes an explicit structural void in a wall. No destructive
     /// boolean is performed; the host wall owns the cut profile semantically.
     void set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, bool enabled, double clearance_meters = 0.0);

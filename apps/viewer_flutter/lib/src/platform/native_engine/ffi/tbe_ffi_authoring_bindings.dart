@@ -242,6 +242,16 @@ typedef _SetOpeningLevelDart = int Function(
   int,
   int,
 );
+typedef _SetRoofLevelNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Uint64,
+);
+typedef _SetRoofLevelDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  int,
+);
 typedef _SetOpeningLevelConstraintNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Uint64,

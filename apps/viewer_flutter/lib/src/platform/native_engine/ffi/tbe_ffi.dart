@@ -155,6 +155,9 @@ class TbeViewerApi {
         _updateRoofProperties = library.lookupFunction<
             _UpdateRoofPropertiesNative,
             _UpdateRoofPropertiesDart>('tbe_update_roof_properties'),
+        _setRoofLevel = library.lookupFunction<
+            _SetRoofLevelNative,
+            _SetRoofLevelDart>('tbe_set_roof_level'),
         _setStructuralWallCut = library.lookupFunction<
             _SetStructuralWallCutNative,
             _SetStructuralWallCutDart>('tbe_set_structural_wall_cut'),
@@ -315,6 +318,7 @@ class TbeViewerApi {
   final _RotateElementDart _rotateElement;
   final _UpdateFamilyInstanceDart _updateFamilyInstance;
   final _UpdateRoofPropertiesDart _updateRoofProperties;
+  final _SetRoofLevelDart _setRoofLevel;
   final _SetStructuralWallCutDart _setStructuralWallCut;
   final _SetBeamColumnJoinDart _setBeamColumnJoin;
   final _CreateWallDart _createWall;

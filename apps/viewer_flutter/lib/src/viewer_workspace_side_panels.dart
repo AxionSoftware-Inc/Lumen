@@ -226,6 +226,8 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                           roofType: _surfaceTool.roofType,
                           roofSlopeDegrees: _surfaceTool.roofSlopeDegrees,
                           roofOverhangMeters: _surfaceTool.roofOverhangMeters,
+                          levels: scene.levels,
+                          roofLevelId: _surfaceTool.roofLevelId,
                           draftHostWall: _draftHostWall,
                           openingKind: _interactionMode ==
                                       RenderSceneInteractionMode.addWindow ||
@@ -313,6 +315,11 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                           onRoofOverhangChanged: (value) {
                             _updateViewportState(() {
                               _surfaceTool.roofOverhangMeters = value;
+                            });
+                          },
+                          onRoofLevelChanged: (value) {
+                            _updateViewportState(() {
+                              _surfaceTool.roofLevelId = value;
                             });
                           },
                           onStairWidthChanged: (value) =>

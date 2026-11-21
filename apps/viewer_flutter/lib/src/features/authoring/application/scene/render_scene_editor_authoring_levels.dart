@@ -277,3 +277,40 @@ RenderScene _createLevel({
     return _parseSceneMap(map, source: '${scene.source} + level');
   }
 
+RenderScene _setElementLevel({
+  required RenderScene scene,
+  required RenderSceneObject object,
+  required int targetLevelId,
+}) {
+  final elementId = object.elementId;
+  if (elementId == null) return scene;
+  final currentLevelId = object.levelId;
+  if (currentLevelId == targetLevelId) return scene;
+
+  final oldElevation = scene.levelById(currentLevelId)?.elevationMeters ?? 0.0;
+  final newElevation = scene.levelById(targetLevelId)?.elevationMeters ?? 0.0;
+  final deltaZ = newElevation - oldElevation;
+
+  final map = _sceneMap(scene);
+  final objects = _objectsFromSceneMap(map);
+  for (final entry in objects) {
+    final id = _toInt(entry['element_id']) ?? _toInt(entry['elementId']);
+    if (id != elementId) continue;
+
+    entry['level_id'] = targetLevelId;
+    final metadata = entry['metadata'] is Map
+        ? Map<String, Object?>.from(
+            (entry['metadata'] as Map).cast<String, Object?>())
+        : <String, Object?>{};
+    metadata['base_level_id'] = targetLevelId.toString();
+    entry['metadata'] = metadata;
+
+    if (deltaZ.abs() > 1e-6) {
+      _shiftObjectZInPlace(entry, deltaZ);
+    }
+    break;
+  }
+  map['objects'] = objects;
+  return _parseSceneMap(map, source: '${scene.source} ~ set element level');
+}
+

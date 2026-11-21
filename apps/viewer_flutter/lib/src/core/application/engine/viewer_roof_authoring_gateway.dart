@@ -8,4 +8,9 @@ abstract interface class ViewerRoofAuthoringGateway {
     double? slopeDegrees,
     double? overhangMeters,
   });
+
+  Future<RenderSceneLoadResult> setRoofLevel({
+    required int roofId,
+    required int levelId,
+  });
 }

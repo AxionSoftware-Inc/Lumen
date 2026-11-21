@@ -862,6 +862,11 @@ TbeApiStatusCode tbe_update_roof_properties(
         has_overhang != 0 ? std::optional<double>{overhang_meters} : std::nullopt));
 }
 
+TbeApiStatusCode tbe_set_roof_level(TbeEngineHandle* handle, uint64_t roof_id, uint64_t level_id) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(handle, handle->session->set_roof_level(roof_id, level_id));
+}
+
 TbeApiStatusCode tbe_set_structural_wall_cut(
     TbeEngineHandle* handle, uint64_t wall_id, uint64_t cutter_id, int enabled, double clearance_meters
 ) {

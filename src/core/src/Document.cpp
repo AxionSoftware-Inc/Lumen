@@ -3353,6 +3353,18 @@ void Document::update_roof_properties(ElementId roof_id, RoofType roof_type, std
     element->touch();
 }
 
+void Document::set_roof_level(ElementId roof_id, ElementId level_id) {
+    (void)require_level(level_id);
+    auto* element = find_ptr(roof_id);
+    auto* roof = element == nullptr ? nullptr : element->roof();
+    if (roof == nullptr) throw std::invalid_argument("roof does not exist");
+    if (roof->level_id == level_id) return;
+    roof->level_id = level_id;
+    roof->generated_geometry_dirty = true;
+    element->touch();
+    invalidate_dependency_graph_cache();
+}
+
 void Document::set_beam_column_join(ElementId beam_id, ElementId column_id, bool enabled) {
     const auto* beam = find_ptr(beam_id);
     const auto* column = find_ptr(column_id);

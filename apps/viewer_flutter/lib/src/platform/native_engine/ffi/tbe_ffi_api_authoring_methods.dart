@@ -452,6 +452,12 @@ extension _TbeViewerApiAuthoringMethods on TbeViewerApi {
             overhangMeters ?? 0.0));
   }
 
+  bool get hasSetRoofLevel => true;
+
+  void setRoofLevel(ffi.Pointer<ffi.Void> handle, int roofId, int levelId) {
+    _check(handle, _setRoofLevel(handle, roofId, levelId));
+  }
+
   void setStructuralWallCut(
     ffi.Pointer<ffi.Void> handle, {
     required int wallId,

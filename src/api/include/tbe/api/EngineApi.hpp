@@ -941,6 +941,7 @@ public:
         std::optional<double> slope_degrees = std::nullopt,
         std::optional<double> overhang_meters = std::nullopt
     );
+    ApiVoidResult set_roof_level(std::uint64_t roof_id, std::uint64_t level_id);
     ApiVoidResult set_structural_wall_cut(std::uint64_t wall_id, std::uint64_t cutter_id, bool enabled, double clearance_meters = 0.0);
     ApiVoidResult set_beam_column_join(std::uint64_t beam_id, std::uint64_t column_id, bool enabled);
     ApiResult<ElementIdDTO> split_wall(std::uint64_t wall_id, double offset_meters);

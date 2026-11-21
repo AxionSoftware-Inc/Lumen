@@ -112,6 +112,19 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       }
       if (mode == RenderSceneInteractionMode.addRoof) {
         _surfaceTool.roofAssemblyId = _scene?.roofTypes.firstOrNull?.id ?? 0;
+        final scene = _scene;
+        if (scene != null && scene.levels.isNotEmpty) {
+          final activeElevation =
+              scene.levelById(_activeLevelId)?.elevationMeters ?? 0.0;
+          final higherLevel = scene.levels.cast<RenderSceneLevel?>().firstWhere(
+                (l) => l != null && l.elevationMeters > activeElevation,
+                orElse: () =>
+                    scene.levelById(_activeLevelId) ?? scene.levels.last,
+              );
+          _surfaceTool.roofLevelId = higherLevel?.levelId ?? _activeLevelId;
+        } else {
+          _surfaceTool.roofLevelId = _activeLevelId;
+        }
       }
       if (mounted) {
         _updateViewportState(() {

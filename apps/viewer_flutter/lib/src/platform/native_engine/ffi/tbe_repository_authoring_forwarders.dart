@@ -671,6 +671,18 @@ mixin _ViewerRepositoryAuthoringMixin
       );
 
   @override
+  Future<RenderSceneLoadResult> setRoofLevel({
+    required int roofId,
+    required int levelId,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.setRoofLevel(
+          roofId: roofId,
+          levelId: levelId,
+        ),
+      );
+
+  @override
   Future<RenderSceneLoadResult> setStructuralWallCut({
     required int wallId,
     required int cutterId,

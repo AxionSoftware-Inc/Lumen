@@ -288,7 +288,10 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
                   : _surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle
                       ? 1
                       : 0,
-              levelId: _activeLevelId!,
+              levelId: (_interactionMode == RenderSceneInteractionMode.addRoof
+                      ? _surfaceTool.roofLevelId
+                      : null) ??
+                  _activeLevelId!,
               points: resolvedPickPolygon.isNotEmpty
                   ? resolvedPickPolygon
                   : _surfaceProfilePointsForCommit(),
@@ -396,9 +399,11 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
                       scene: scene,
                       thicknessMeters: _draftSurfaceThicknessMeters,
                       polygon: polygon,
-                      baseElevationMeters:
+                      baseElevationMeters: scene
+                              .levelById(_surfaceTool.roofLevelId ?? _activeLevelId)
+                              ?.elevationMeters ??
                           _levelElevationForActiveSurface(scene),
-                      levelId: _activeLevelId,
+                      levelId: _surfaceTool.roofLevelId ?? _activeLevelId,
                       roofType: _surfaceTool.roofType,
                       slopeDegrees: _surfaceTool.roofType == 0
                           ? null
@@ -446,9 +451,11 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
                       scene: scene,
                       polygon: polygon,
                       thicknessMeters: _draftSurfaceThicknessMeters,
-                      baseElevationMeters:
+                      baseElevationMeters: scene
+                              .levelById(_surfaceTool.roofLevelId ?? _activeLevelId)
+                              ?.elevationMeters ??
                           _levelElevationForActiveSurface(scene),
-                      levelId: _activeLevelId,
+                      levelId: _surfaceTool.roofLevelId ?? _activeLevelId,
                       roofType: _surfaceTool.roofType,
                       slopeDegrees: _surfaceTool.roofType == 0
                           ? null
@@ -499,9 +506,11 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
                       scene: scene,
                       bounds: bounds,
                       thicknessMeters: _draftSurfaceThicknessMeters,
-                      baseElevationMeters:
+                      baseElevationMeters: scene
+                              .levelById(_surfaceTool.roofLevelId ?? _activeLevelId)
+                              ?.elevationMeters ??
                           _levelElevationForActiveSurface(scene),
-                      levelId: _activeLevelId,
+                      levelId: _surfaceTool.roofLevelId ?? _activeLevelId,
                       roofType: _surfaceTool.roofType,
                       slopeDegrees: _surfaceTool.roofType == 0
                           ? null

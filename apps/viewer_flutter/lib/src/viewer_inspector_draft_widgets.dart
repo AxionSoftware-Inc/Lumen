@@ -66,6 +66,9 @@ class _DraftEditorCard extends StatefulWidget {
     required this.onRoofTypeChanged,
     required this.onRoofSlopeChanged,
     required this.onRoofOverhangChanged,
+    this.levels = const <RenderSceneLevel>[],
+    this.roofLevelId,
+    this.onRoofLevelChanged,
     required this.onStairWidthChanged,
     required this.onStairLandingDepthChanged,
     required this.onStairLayoutChanged,
@@ -125,6 +128,9 @@ class _DraftEditorCard extends StatefulWidget {
   final int roofType;
   final double roofSlopeDegrees;
   final double roofOverhangMeters;
+  final List<RenderSceneLevel> levels;
+  final int? roofLevelId;
+  final ValueChanged<int>? onRoofLevelChanged;
   final RenderSceneObject? draftHostWall;
   final String openingKind;
   final double openingWidthMeters;
@@ -246,7 +252,21 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
     if ((next - previous).abs() < 1e-9) {
       return;
     }
-    controller.text = unitAware ? _format(next) : _angleFormat(next);
+    final trimmed = controller.text.trim();
+    if (trimmed.isEmpty || trimmed == '-' || trimmed == '.' || trimmed == '-.') {
+      return;
+    }
+    final currentParsed = unitAware
+        ? _parse(controller.text)
+        : double.tryParse(trimmed);
+    if (currentParsed != null && (currentParsed - next).abs() < 1e-6) {
+      return;
+    }
+    final newText = unitAware ? _format(next) : _angleFormat(next);
+    controller.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: newText.length),
+    );
   }
 
   void _ensureControllers() {
@@ -420,6 +440,15 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                   final parsed = _parse(value);
                   if (parsed != null) widget.onStairWidthChanged(parsed);
                 },
+                onEditingComplete: () {
+                  final parsed = _parse(_stairWidthController!.text.trim());
+                  if (parsed != null) {
+                    widget.onStairWidthChanged(parsed);
+                  } else {
+                    _stairWidthController!.text =
+                        _format(widget.draftStairWidthMeters);
+                  }
+                },
               ),
               if (widget.stairLayoutKind != 0) ...<Widget>[
                 const SizedBox(height: 6),
@@ -430,6 +459,16 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                     final parsed = _parse(value);
                     if (parsed != null) {
                       widget.onStairLandingDepthChanged(parsed);
+                    }
+                  },
+                  onEditingComplete: () {
+                    final parsed =
+                        _parse(_stairLandingController!.text.trim());
+                    if (parsed != null) {
+                      widget.onStairLandingDepthChanged(parsed);
+                    } else {
+                      _stairLandingController!.text =
+                          _format(widget.draftStairLandingDepthMeters);
                     }
                   },
                 ),
@@ -522,6 +561,16 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                     widget.onSurfaceThicknessChanged(parsed);
                   }
                 },
+                onEditingComplete: () {
+                  final parsed =
+                      _parse(_surfaceThicknessController!.text.trim());
+                  if (parsed != null) {
+                    widget.onSurfaceThicknessChanged(parsed);
+                  } else {
+                    _surfaceThicknessController!.text =
+                        _format(widget.draftSurfaceThicknessMeters);
+                  }
+                },
               ),
               if (mode == RenderSceneInteractionMode.addFloor)
                 Column(
@@ -537,6 +586,16 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                           widget.onFloorTopElevationChanged(parsed);
                         }
                       },
+                      onEditingComplete: () {
+                        final parsed =
+                            _parse(_floorTopController!.text.trim());
+                        if (parsed != null) {
+                          widget.onFloorTopElevationChanged(parsed);
+                        } else {
+                          _floorTopController!.text =
+                              _format(widget.draftFloorTopElevationMeters);
+                        }
+                      },
                     ),
                   ],
                 )
@@ -550,8 +609,19 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                       widget.onSurfaceHeightChanged(parsed);
                     }
                   },
+                  onEditingComplete: () {
+                    final parsed =
+                        _parse(_surfaceHeightController!.text.trim());
+                    if (parsed != null) {
+                      widget.onSurfaceHeightChanged(parsed);
+                    } else {
+                      _surfaceHeightController!.text =
+                          _format(widget.draftSurfaceHeightMeters);
+                    }
+                  },
                 )
               else ...<Widget>[
+                _roofLevelDrop(),
                 _roofAssemblyDrop(),
                 _roofTypeDrop(),
                 if (widget.roofType != 0)
@@ -559,16 +629,50 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                     label: 'Slope (degrees)',
                     controller: _roofSlopeController!,
                     onChanged: (value) {
-                      final parsed = double.tryParse(value.trim());
+                      final trimmed = value.trim();
+                      if (trimmed.isEmpty ||
+                          trimmed == '-' ||
+                          trimmed == '.' ||
+                          trimmed == '-.') {
+                        return;
+                      }
+                      final parsed = double.tryParse(trimmed);
                       if (parsed != null) widget.onRoofSlopeChanged(parsed);
+                    },
+                    onEditingComplete: () {
+                      final parsed =
+                          double.tryParse(_roofSlopeController!.text.trim());
+                      if (parsed != null) {
+                        widget.onRoofSlopeChanged(parsed);
+                      } else {
+                        _roofSlopeController!.text =
+                            _angleFormat(widget.roofSlopeDegrees);
+                      }
                     },
                   ),
                 _NumericField(
                   label: 'Overhang (${widget.units.lengthSymbol})',
                   controller: _roofOverhangController!,
                   onChanged: (value) {
-                    final parsed = _parse(value);
+                    final trimmed = value.trim();
+                    if (trimmed.isEmpty ||
+                        trimmed == '-' ||
+                        trimmed == '.' ||
+                        trimmed == '-.') {
+                      return;
+                    }
+                    final parsed = _parse(trimmed);
                     if (parsed != null) widget.onRoofOverhangChanged(parsed);
+                  },
+                  onEditingComplete: () {
+                    final parsed =
+                        _parse(_roofOverhangController!.text.trim());
+                    if (parsed != null) {
+                      widget.onRoofOverhangChanged(parsed);
+                    } else {
+                      _roofOverhangController!.text =
+                          _format(widget.roofOverhangMeters);
+                    }
                   },
                 ),
               ],
@@ -677,6 +781,37 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
           Icons.straighten_outlined,
         RenderSceneInteractionMode.select => Icons.ads_click_outlined,
       };
+
+  Widget _roofLevelDrop() {
+    if (widget.levels.isEmpty) return const SizedBox.shrink();
+    final currentLevelId = widget.roofLevelId;
+    final hasCurrent = currentLevelId != null &&
+        widget.levels.any((l) => l.levelId == currentLevelId);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: DropdownButtonFormField<int>(
+        isExpanded: true,
+        initialValue: hasCurrent ? currentLevelId : widget.levels.first.levelId,
+        decoration: _toolDropdownDecoration('Roof level (Qavat)'),
+        hint: const Text('Select roof level'),
+        items: <DropdownMenuItem<int>>[
+          for (final level in widget.levels)
+            DropdownMenuItem<int>(
+              value: level.levelId,
+              child: Text(
+                '${level.name} (${widget.units.formatLength(level.elevationMeters)})',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null && widget.onRoofLevelChanged != null) {
+            widget.onRoofLevelChanged!(value);
+          }
+        },
+      ),
+    );
+  }
 
   Widget _roofAssemblyDrop() {
     if (widget.roofTypes.isEmpty) {

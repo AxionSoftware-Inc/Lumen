@@ -744,6 +744,14 @@ final class TbeAuthoringMutationRepository {
     return _afterMutation();
   }
 
+  Future<RenderSceneLoadResult> setRoofLevel({
+    required int roofId,
+    required int levelId,
+  }) async {
+    _api.setRoofLevel(_requireHandle(), roofId, levelId);
+    return _afterMutation();
+  }
+
   Future<RenderSceneLoadResult> setStructuralWallCut({
     required int wallId,
     required int cutterId,

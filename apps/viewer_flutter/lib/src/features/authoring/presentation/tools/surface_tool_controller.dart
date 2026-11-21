@@ -23,6 +23,14 @@ class SurfaceToolController extends ChangeNotifier {
   double _roofSlopeDegrees = 25.0;
   double _roofOverhangMeters = 0.35;
   int _floorAssemblyId = 0;
+  int? _roofLevelId;
+
+  int? get roofLevelId => _roofLevelId;
+  set roofLevelId(int? value) {
+    if (_roofLevelId == value) return;
+    _roofLevelId = value;
+    notifyListeners();
+  }
 
   RenderScenePoint? get start => _start;
   set start(RenderScenePoint? value) =>
@@ -161,6 +169,7 @@ class SurfaceToolController extends ChangeNotifier {
     _roofType = 0;
     _roofSlopeDegrees = 25.0;
     _roofOverhangMeters = 0.35;
+    _roofLevelId = null;
     _floorAssemblyId = 0;
     notifyListeners();
   }
