@@ -467,7 +467,12 @@ final class ViewerAppSettings {
       batterySaver: json['batterySaver'] == true,
       antiAliasing: json['antiAliasing']?.toString() ?? 'msaa4x',
       dynamicShadows: json['dynamicShadows'] != false,
-      ambientOcclusion: json['ambientOcclusion'] != false,
+      // [FIX: 3D Viewport Orbit Noise / SSAO Grain]
+      // Ambient occlusion must default to false (matching AppSettings.defaults).
+      // Previously '!= false' caused null values to evaluate to true, activating
+      // raw screen-space ambient occlusion (SSAO) which creates severe flickering
+      // stochastic noise/grain across the entire 3D model during orbit camera motion.
+      ambientOcclusion: json['ambientOcclusion'] == true,
       cacheWorkingSetMb:
           (json['cacheWorkingSetMb'] as num?)?.toInt() ?? 512,
       palmRejection: json['palmRejection'] != false,

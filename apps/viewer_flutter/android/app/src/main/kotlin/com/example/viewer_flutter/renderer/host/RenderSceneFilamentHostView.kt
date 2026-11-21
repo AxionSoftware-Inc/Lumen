@@ -1029,8 +1029,13 @@ internal class RenderSceneFilamentHostView(
       filamentView?.isTransparentPickingEnabled = true
       filamentView?.antiAliasing = View.AntiAliasing.FXAA
       filamentView?.dithering = View.Dithering.NONE
+      // [FIX: 3D Orbit Viewport Noise / SSAO Grain Elimination]
+      // 1. Configure high-quality bilateral filter for ambient occlusion to prevent raw stochastic noise.
       val aoOptions = View.AmbientOcclusionOptions().apply {
         enabled = false
+        quality = View.QualityLevel.HIGH
+        upsampling = View.QualityLevel.HIGH
+        bilateralThreshold = 0.05f
       }
       filamentView?.ambientOcclusionOptions = aoOptions
       filamentView?.ambientOcclusion = View.AmbientOcclusion.NONE
@@ -1038,8 +1043,11 @@ internal class RenderSceneFilamentHostView(
         enabled = false
       }
       filamentView?.bloomOptions = bloomOptions
+      // 2. High-precision 16-bit half-float HDR color buffer (RGBA16F).
+      // QualityLevel.LOW forces 8-bit integer buffers which causes color banding,
+      // truncation dithering, and sparkly quantization noise during 3D camera rotation.
       val qualityOptions = View.RenderQuality().apply {
-        hdrColorBuffer = View.QualityLevel.LOW
+        hdrColorBuffer = View.QualityLevel.HIGH
       }
       filamentView?.renderQuality = qualityOptions
       camera = filamentEngine.createCamera(EntityManager.get().create())
@@ -7855,24 +7863,8 @@ internal class RenderSceneFilamentHostView(
       bounds.max.x - bounds.min.x,
       max(bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z),
     )
-    // Derive the clip range from the actual camera-facing scene depths. The
-    // old fixed 2 mm..160 m range wasted almost all depth precision on empty
-    // space; edge prisms could then alternate with the coplanar model faces
-    // while orbiting or pinching. A small safety margin keeps the model and
-    // the active navigation view inside the frustum without reopening that
-    // precision gap in elevation/section orthographic views.
     val (near, sceneFar) = cameraDepthRange(bounds, sceneSpan)
-    val far = if (projectionMode == "isometric") {
-      // The navigation grid is not a reason to keep a 50 m depth range for a
-      // close-up of a 10 m house. Orthographic depth precision is linear, so
-      // this old safety range made thin edge overlays compete with curved
-      // wall faces long before the geometry was actually close to the camera.
-      // Keep a scene-sized margin; distant navigation remains available once
-      // the camera zooms back out.
-      max(sceneFar, orbitDistance + max(sceneSpan * 1.75, 10.0))
-    } else {
-      sceneFar
-    }
+    val far = sceneFar
     if (projectionMode != "isometric" || orbitProjectionStyle == "orthographic") {
       val halfHeight = if (projectionMode == "topDown") topDownZoom else max(orbitDistance * 0.6, 2.0)
       val halfWidth = halfHeight * aspect
@@ -7888,12 +7880,53 @@ internal class RenderSceneFilamentHostView(
       return
     }
 
-    val perspectiveNear = min(near, 0.12)
-    camera.setProjection(45.0, aspect, perspectiveNear, far, Camera.Fov.VERTICAL)
+    // [FIX: 3D Viewport Orbit Depth Precision & Z-Fighting Noise]
+    // Avvalgi xato: 'val perspectiveNear = min(near, 0.12)' kodida near planeni 12 santimetrga
+    // majburlab qisib qo'yilgan edi. Natijada kamera binodan 20-50 metr uzoqda turganda ham,
+    // near=0.12 va far=100+ nisbati 24-bitlik depth buffer aniqligining 90% dan ko'pini bo'sh havoga
+    // sarflab, bino yuzalaridagi pollar, devorlar, ribbonlar va shtrixlar bir-biri bilan to'qnashib
+    // (z-fighting), kamera harakatlanganda butun viewportda qattiq shovqin ("bijirlash") yuzaga kelardi.
+    // Endi 'near' cameraDepthRange tomonidan barqaror, burchak o'zgarishiga bog'liq bo'lmagan holda
+    // optimal qiymatda hisoblanadi.
+    camera.setProjection(45.0, aspect, near, far, Camera.Fov.VERTICAL)
   }
 
   private fun cameraDepthRange(bounds: SceneBounds, sceneSpan: Double): Pair<Double, Double> {
     val center = orbitCenter
+    if (projectionMode == "isometric") {
+      // [FIX: Rotation-Invariant Depth Range for 3D Orbit]
+      // 3D orbit paytida foydalanuvchi burchaklarni (yaw va pitch) o'zgartirganda,
+      // agar AABB qutisi burchaklari orqali hisoblansa, har bir kadrda min/max depth sakrab turadi
+      // va depth buffer notekis qisilib-cho'zilib shovqin ("bijirlash") paydo bo'ladi.
+      // Sferik radius orqali hisoblangan chuqurlik esa burchakka bog'liq bo'lmagan (rotation-invariant)
+      // mutlaq barqaror near va far qiymatlarini beradi:
+      val boundCenterX = (bounds.min.x + bounds.max.x) * 0.5
+      val boundCenterY = (bounds.min.y + bounds.max.y) * 0.5
+      val boundCenterZ = (bounds.min.z + bounds.max.z) * 0.5
+      val hx = (bounds.max.x - bounds.min.x) * 0.5
+      val hy = (bounds.max.y - bounds.min.y) * 0.5
+      val hz = (bounds.max.z - bounds.min.z) * 0.5
+      val sphereRadius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz)
+      val centerOffset = kotlin.math.sqrt(
+        (center.x - boundCenterX) * (center.x - boundCenterX) +
+        (center.y - boundCenterY) * (center.y - boundCenterY) +
+        (center.z - boundCenterZ) * (center.z - boundCenterZ)
+      )
+      val maxRadius = sphereRadius + centerOffset
+      val minSceneDist = orbitDistance - maxRadius
+      val maxSceneDist = orbitDistance + maxRadius
+
+      val near = if (minSceneDist > 0.5) {
+        // Model uzoqda: near planeni model oldiga surib maksimal depth precision olamiz
+        max(0.12, minSceneDist * 0.80)
+      } else {
+        // Model ichiga yoki juda yaqiniga kirganda geometriya kesilib ketmasligi uchun adaptiv near
+        max(0.005, min(0.12, orbitDistance * 0.08))
+      }
+      val far = max(near + 4.0, maxSceneDist * 1.15 + 10.0)
+      return near to far
+    }
+
     val eye = if (projectionMode == "topDown") {
       val eyeY = center.y + max(orbitDistance, topDownZoom * 2.5)
       ScenePoint(center.x, eyeY, center.z)
@@ -7909,15 +7942,7 @@ internal class RenderSceneFilamentHostView(
     val depths = boxCorners(bounds).map { point ->
       dotScenePoints(ScenePoint(point.x - eye.x, point.y - eye.y, point.z - eye.z), forward)
     }
-    // Keep the near plane out of the millimetre range for building-scale
-    // scenes.  A near plane of 0.01 m combined with a distant orbit consumes
-    // almost all mobile depth precision and makes coplanar IFC triangles
-    // sparkle during a pinch.  The margin is still proportional, so small
-    // architectural details remain selectable and visible.
     val safetyMargin = max(sceneSpan * 0.04, 0.10)
-    // Do not let an orbit camera enter a millimetre-scale near range. That
-    // range has almost no useful architectural content and magnifies depth
-    // instability when the target is a curved wall or an opening reveal.
     val near = max(0.12, (depths.minOrNull() ?: 0.0) - safetyMargin)
     val far = max(near + max(sceneSpan * 1.25, 4.0), (depths.maxOrNull() ?: 1.0) + safetyMargin)
     return near to far

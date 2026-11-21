@@ -217,7 +217,6 @@ class ArchitecturalDrawingRenderer {
     final objectFaces = <int, List<_OcclusionFace>>{};
     final objectMinDepth = <int, double>{};
     final objectScreenBounds = <int, Rect>{};
-    final objectKind = <int, String>{};
 
     for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
       final object = filteredObjects[objIdx];
@@ -225,7 +224,6 @@ class ArchitecturalDrawingRenderer {
         continue;
       }
       final objId = objIdx;
-      objectKind[objId] = object.kindKey;
 
       final mesh = object.mesh;
       final baseMaterialColor = materialColors[object.mesh.triangleMaterialIds.firstOrNull] ??
@@ -263,7 +261,6 @@ class ArchitecturalDrawingRenderer {
           if (area < 0.2) continue;
 
           final minD = math.min(pa.depth, math.min(pb.depth, pc.depth));
-          final maxD = math.max(pa.depth, math.max(pb.depth, pc.depth));
           final avgDepth = (pa.depth + pb.depth + pc.depth) / 3.0;
           if (minD < oMinD) oMinD = minD;
 
@@ -418,7 +415,6 @@ class ArchitecturalDrawingRenderer {
             }
 
             final minD = math.min(math.min(p0.depth, p1.depth), math.min(p2.depth, p3.depth));
-            final maxD = math.max(math.max(p0.depth, p1.depth), math.max(p2.depth, p3.depth));
             final avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
             if (minD < oMinD) oMinD = minD;
 
@@ -560,6 +556,51 @@ class ArchitecturalDrawingRenderer {
 
       final allCandidateEdges = <_EdgeCandidate>[];
 
+      void addCandidateEdge({
+        required Offset p1,
+        required Offset p2,
+        required double d1,
+        required double d2,
+        required int objectId,
+        required String kind,
+      }) {
+        final dx = p2.dx - p1.dx;
+        final dy = p2.dy - p1.dy;
+        final lenSq = dx * dx + dy * dy;
+        if (lenSq < 0.36) return;
+
+        final len = math.sqrt(lenSq);
+        if (len <= 20.0) {
+          allCandidateEdges.add(_EdgeCandidate(
+            start: p1,
+            end: p2,
+            mid: Offset((p1.dx + p2.dx) * 0.5, (p1.dy + p2.dy) * 0.5),
+            depth: (d1 + d2) * 0.5,
+            objectId: objectId,
+            kind: kind,
+          ));
+          return;
+        }
+
+        final steps = (len / 16.0).ceil().clamp(2, 32);
+        for (var s = 0; s < steps; s++) {
+          final t0 = s / steps;
+          final t1 = (s + 1) / steps;
+          final s0 = Offset(p1.dx + dx * t0, p1.dy + dy * t0);
+          final s1 = Offset(p1.dx + dx * t1, p1.dy + dy * t1);
+          final z0 = d1 + (d2 - d1) * t0;
+          final z1 = d1 + (d2 - d1) * t1;
+          allCandidateEdges.add(_EdgeCandidate(
+            start: s0,
+            end: s1,
+            mid: Offset((s0.dx + s1.dx) * 0.5, (s0.dy + s1.dy) * 0.5),
+            depth: (z0 + z1) * 0.5,
+            objectId: objectId,
+            kind: kind,
+          ));
+        }
+      }
+
       for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
         final object = filteredObjects[objIdx];
         if (object.kindKey == 'site' || object.metadata['is_ground_plane'] == true) {
@@ -575,18 +616,14 @@ class ArchitecturalDrawingRenderer {
             final p2 = projection.project(fe.end);
             if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
 
-            final dx = p2.screen.dx - p1.screen.dx;
-            final dy = p2.screen.dy - p1.screen.dy;
-            if ((dx * dx + dy * dy) < 0.36) continue;
-
-            allCandidateEdges.add(_EdgeCandidate(
-              start: p1.screen,
-              end: p2.screen,
-              mid: Offset((p1.screen.dx + p2.screen.dx) * 0.5, (p1.screen.dy + p2.screen.dy) * 0.5),
-              depth: (p1.depth + p2.depth) * 0.5,
+            addCandidateEdge(
+              p1: p1.screen,
+              p2: p2.screen,
+              d1: p1.depth,
+              d2: p2.depth,
               objectId: objId,
               kind: object.kindKey,
-            ));
+            );
           }
         } else if (mesh.hasGeometry) {
           final effectiveCreaseAngle = math.min(options.creaseAngleDegrees, 20.0);
@@ -600,18 +637,23 @@ class ArchitecturalDrawingRenderer {
           );
 
           for (final edge in edges) {
-            if (edge.normalA != null && edge.normalB != null) {
-              final midX = (edge.start.x + edge.end.x) * 0.5;
-              final midY = (edge.start.y + edge.end.y) * 0.5;
-              final midZ = (edge.start.z + edge.end.z) * 0.5;
-              final vx = midX - eye.x;
-              final vy = midY - eye.y;
-              final vz = midZ - eye.z;
+            final midX = (edge.start.x + edge.end.x) * 0.5;
+            final midY = (edge.start.y + edge.end.y) * 0.5;
+            final midZ = (edge.start.z + edge.end.z) * 0.5;
+            final vx = midX - eye.x;
+            final vy = midY - eye.y;
+            final vz = midZ - eye.z;
+            if (edge.normalA != null) {
               final dotA = edge.normalA!.x * vx + edge.normalA!.y * vy + edge.normalA!.z * vz;
-              final dotB = edge.normalB!.x * vx + edge.normalB!.y * vy + edge.normalB!.z * vz;
-              if (dotA >= 0.0001 && dotB >= 0.0001) {
-                // Both adjacent faces point away from the camera
-                continue;
+              if (edge.normalB == null) {
+                // Boundary edge whose single face points away from camera
+                if (dotA >= 0.0001) continue;
+              } else {
+                final dotB = edge.normalB!.x * vx + edge.normalB!.y * vy + edge.normalB!.z * vz;
+                if (dotA >= 0.0001 && dotB >= 0.0001) {
+                  // Both adjacent faces point away from the camera
+                  continue;
+                }
               }
             }
 
@@ -620,18 +662,14 @@ class ArchitecturalDrawingRenderer {
 
             if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
 
-            final dx = p2.screen.dx - p1.screen.dx;
-            final dy = p2.screen.dy - p1.screen.dy;
-            if ((dx * dx + dy * dy) < 0.36) continue;
-
-            allCandidateEdges.add(_EdgeCandidate(
-              start: p1.screen,
-              end: p2.screen,
-              mid: Offset((p1.screen.dx + p2.screen.dx) * 0.5, (p1.screen.dy + p2.screen.dy) * 0.5),
-              depth: (p1.depth + p2.depth) * 0.5,
+            addCandidateEdge(
+              p1: p1.screen,
+              p2: p2.screen,
+              d1: p1.depth,
+              d2: p2.depth,
               objectId: objId,
               kind: object.kindKey,
-            ));
+            );
           }
         } else {
           // Bounding box edges fallback
@@ -657,18 +695,15 @@ class ArchitecturalDrawingRenderer {
               final p1 = projection.project(corners[idx1]);
               final p2 = projection.project(corners[idx2]);
               if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
-              final dx = p2.screen.dx - p1.screen.dx;
-              final dy = p2.screen.dy - p1.screen.dy;
-              if ((dx * dx + dy * dy) < 0.36) continue;
 
-              allCandidateEdges.add(_EdgeCandidate(
-                start: p1.screen,
-                end: p2.screen,
-                mid: Offset((p1.screen.dx + p2.screen.dx) * 0.5, (p1.screen.dy + p2.screen.dy) * 0.5),
-                depth: (p1.depth + p2.depth) * 0.5,
+              addCandidateEdge(
+                p1: p1.screen,
+                p2: p2.screen,
+                d1: p1.depth,
+                d2: p2.depth,
                 objectId: objId,
                 kind: object.kindKey,
-              ));
+              );
             }
           }
         }
@@ -680,7 +715,6 @@ class ArchitecturalDrawingRenderer {
         if (_isEdgeOccluded(
           edge: edge,
           candidateObjectIds: candidateObjectIds,
-          objectKind: objectKind,
           objectMinDepth: objectMinDepth,
           objectScreenBounds: objectScreenBounds,
           objectFaces: objectFaces,
@@ -1118,7 +1152,6 @@ class ArchitecturalDrawingRenderer {
 bool _isEdgeOccluded({
   required _EdgeCandidate edge,
   required List<int> candidateObjectIds,
-  required Map<int, String> objectKind,
   required Map<int, double> objectMinDepth,
   required Map<int, Rect> objectScreenBounds,
   required Map<int, List<_OcclusionFace>> objectFaces,
@@ -1126,43 +1159,50 @@ bool _isEdgeOccluded({
   final mid = edge.mid;
   final eDepth = edge.depth;
   final eObjId = edge.objectId;
-  final eKind = edge.kind;
 
   for (final otherId in candidateObjectIds) {
-    final otherKind = objectKind[otherId];
-    if (otherKind == 'wall' && otherId != eObjId && (eKind == 'window' || eKind == 'door')) continue;
-
     final isSelf = otherId == eObjId;
-    final depthEpsilon = isSelf ? 0.02 : 0.04;
+    final depthEpsilon = isSelf ? 0.005 : 0.01;
 
     final otherMinD = objectMinDepth[otherId];
-    if (otherMinD == null || otherMinD >= eDepth - depthEpsilon) continue;
+    if (otherMinD == null || otherMinD >= eDepth - depthEpsilon) {
+      continue;
+    }
 
     final otherRect = objectScreenBounds[otherId];
-    if (otherRect == null || !otherRect.contains(mid)) continue;
+    if (otherRect == null || !otherRect.inflate(2.0).contains(mid)) {
+      continue;
+    }
 
     final faces = objectFaces[otherId];
     if (faces == null) continue;
 
-    for (final face in faces) {
-      if (face.minDepth >= eDepth - depthEpsilon) continue;
-      if (!face.bounds.contains(mid)) continue;
+    for (var fIdx = 0; fIdx < faces.length; fIdx++) {
+      final face = faces[fIdx];
+      if (face.minDepth >= eDepth - depthEpsilon) {
+        continue;
+      }
+      if (!face.bounds.inflate(1.5).contains(mid)) {
+        continue;
+      }
 
       final a = face.pA;
       final b = face.pB;
       final c = face.pC;
 
-      final area2 = (b.dx - a.dx) * (c.dy - a.dy) - (b.dy - a.dy) * (c.dx - a.dx);
-      if (area2.abs() < 1e-5) continue;
-
-      final wa = ((b.dx - mid.dx) * (c.dy - mid.dy) - (b.dy - mid.dy) * (c.dx - mid.dx)) / area2;
-      if (wa < -0.001 || wa > 1.001) continue;
-
-      final wb = ((c.dx - mid.dx) * (a.dy - mid.dy) - (c.dy - mid.dy) * (a.dx - mid.dx)) / area2;
-      if (wb < -0.001 || wb > 1.001) continue;
-
-      final wc = 1.0 - wa - wb;
-      if (wc < -0.001 || wc > 1.001) continue;
+      final det = (b.dx - a.dx) * (c.dy - a.dy) - (b.dy - a.dy) * (c.dx - a.dx);
+      if (det.abs() < 1e-6) {
+        continue;
+      }
+      final invDet = 1.0 / det;
+      final px = mid.dx - a.dx;
+      final py = mid.dy - a.dy;
+      final wb = (px * (c.dy - a.dy) - py * (c.dx - a.dx)) * invDet;
+      final wc = ((b.dx - a.dx) * py - (b.dy - a.dy) * px) * invDet;
+      final wa = 1.0 - wb - wc;
+      if (wa < -0.005 || wa > 1.005 || wb < -0.005 || wb > 1.005 || wc < -0.005 || wc > 1.005) {
+        continue;
+      }
 
       final faceDepthAtPoint = wa * face.zA + wb * face.zB + wc * face.zC;
       if (faceDepthAtPoint < eDepth - depthEpsilon) {

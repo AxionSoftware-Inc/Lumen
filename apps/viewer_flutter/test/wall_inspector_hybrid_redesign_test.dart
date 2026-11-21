@@ -109,31 +109,18 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify Collapsible Section headers
+    // Verify Collapsible Section headers: Level constraints preserved, others removed
     expect(find.text('QAVAT VA CHEGARALAR'), findsOneWidget);
-    expect(find.text('GEOMETRIYA VA BIRLASHMALAR'), findsOneWidget);
-    expect(find.text('KONSTRUKSIYA VA QATLAMLAR'), findsOneWidget);
-    expect(find.text('BIM / IFC STANDART'), findsOneWidget);
+    expect(find.text('GEOMETRIYA VA BIRLASHMALAR'), findsNothing);
+    expect(find.text('KONSTRUKSIYA VA QATLAMLAR'), findsNothing);
+    expect(find.text('BIM / IFC STANDART'), findsNothing);
 
     // Verify Base Offset label exists
     expect(find.text('Pastki chekinish (Base offset, m)'), findsOneWidget);
 
-    // Verify Hybrid Modal Overlay button exists
-    final modalBtn = find.byKey(const ValueKey('open_wall_layer_editor_btn'));
-    expect(modalBtn, findsOneWidget);
-
-    // Tap button to verify it launches WallLayerEditorDialog overlay
-    await tester.ensureVisible(modalBtn);
-    await tester.tap(modalBtn);
-    await tester.pumpAndSettle();
-
-    // Dialog should now be open
-    expect(find.byType(WallLayerEditorDialog), findsOneWidget);
-
-    // Close the dialog
-    final closeBtn = find.text('Bekor qilish').first;
-    await tester.tap(closeBtn);
-    await tester.pumpAndSettle();
+    // Verify removed buttons do not exist
+    expect(find.byKey(const ValueKey('open_wall_layer_editor_btn')), findsNothing);
+    expect(find.byKey(const ValueKey('open_material_manager_btn')), findsNothing);
 
     // Toggle Top Constraint switch to show Top Offset
     final switchFinder = find.byType(Switch).first;
