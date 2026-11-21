@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
+import 'package:viewer_flutter/src/features/authoring/application/geometry/surface_authoring_geometry.dart';
 import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
@@ -105,6 +106,95 @@ void main() {
       final added = updated.sections.firstWhere((s) => s.name == 'Section 1');
       expect(added.start.x, equals(-5));
       expect(added.end.x, equals(5));
+    });
+
+    test('SurfaceAuthoringGeometry.extractSurfaceFootprint extracts polygon from metadata or bounds', () {
+      final objWithMeta = RenderSceneObject(
+        elementId: 101,
+        kind: 'Floor',
+        levelId: 1,
+        selectable: true,
+        visibleByDefault: true,
+        revision: 1,
+        mesh: const RenderSceneMesh(
+          positions: <RenderScenePoint>[],
+          normals: <RenderScenePoint>[],
+          indices: <int>[],
+        ),
+        bounds: const RenderSceneBounds(
+          min: RenderScenePoint(x: 0, y: 0, z: 0),
+          max: RenderScenePoint(x: 5, y: 5, z: 0.2),
+        ),
+        materialCategory: 'floor',
+        metadata: {
+          'footprint_points': [
+            {'x': 0.0, 'y': 0.0, 'z': 0.0},
+            {'x': 6.0, 'y': 0.0, 'z': 0.0},
+            {'x': 6.0, 'y': 4.0, 'z': 0.0},
+            {'x': 0.0, 'y': 4.0, 'z': 0.0},
+          ],
+        },
+      );
+
+      final extracted = SurfaceAuthoringGeometry.extractSurfaceFootprint(objWithMeta);
+      expect(extracted.length, equals(4));
+      expect(extracted[1].x, equals(6.0));
+      expect(extracted[2].y, equals(4.0));
+    });
+
+    test('RenderSceneEditor.updateSurfaceBoundary modifies surface geometry and metadata', () {
+      final initialScene = parseRenderSceneJson('''
+{
+  "scene_version": 2,
+  "units": "meters",
+  "coordinate_system": "X/Y plan, Z up",
+  "levels": [
+    {"level_id": 1, "name": "Level 1", "elevation_meters": 0.0}
+  ],
+  "objects": [
+    {
+      "element_id": 1,
+      "kind": "Floor",
+      "level_id": 1,
+      "bounds": {"min": {"x": 0.0, "y": 0.0, "z": 0.0}, "max": {"x": 4.0, "y": 4.0, "z": 0.2}},
+      "mesh": {"positions": [], "indices": []},
+      "material_category": "floor",
+      "metadata": {
+        "thickness_meters": 0.2,
+        "area_m2": 16.0,
+        "footprint_points": [
+          {"x": 0.0, "y": 0.0, "z": 0.0},
+          {"x": 4.0, "y": 0.0, "z": 0.0},
+          {"x": 4.0, "y": 4.0, "z": 0.0},
+          {"x": 0.0, "y": 4.0, "z": 0.0}
+        ]
+      }
+    }
+  ],
+  "sections": []
+}
+''').scene!;
+
+      final floor = initialScene.objects.first;
+      final newPolygon = <RenderScenePoint>[
+        const RenderScenePoint(x: 0, y: 0, z: 0),
+        const RenderScenePoint(x: 8, y: 0, z: 0),
+        const RenderScenePoint(x: 8, y: 6, z: 0),
+        const RenderScenePoint(x: 0, y: 6, z: 0),
+      ];
+
+      final updatedScene = RenderSceneEditor.updateSurfaceBoundary(
+        scene: initialScene,
+        object: floor,
+        polygon: newPolygon,
+      );
+
+      final updatedFloor = updatedScene.objects.firstWhere((o) => o.elementId == 1);
+      expect(updatedFloor.bounds.max.x, equals(8.0));
+      expect(updatedFloor.bounds.max.y, equals(6.0));
+      expect(updatedFloor.metadata['area_m2'], equals(48.0));
+      final fp = updatedFloor.metadata['footprint_points'] as List;
+      expect(fp.length, equals(4));
     });
   });
 }

@@ -684,6 +684,17 @@ class RenderSceneEditor {
         slopeDegrees: slopeDegrees,
         overhangMeters: overhangMeters,
       );
+
+  static RenderScene updateSurfaceBoundary({
+    required RenderScene scene,
+    required RenderSceneObject object,
+    required List<RenderScenePoint> polygon,
+  }) =>
+      _updateSurfaceBoundary(
+        scene: scene,
+        object: object,
+        polygon: polygon,
+      );
   static RenderScenePoint? projectModelPointToWallOffset(
     RenderSceneObject hostWall,
     RenderScenePoint point,

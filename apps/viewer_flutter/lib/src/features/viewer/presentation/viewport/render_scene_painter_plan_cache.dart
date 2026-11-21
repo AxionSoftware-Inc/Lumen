@@ -77,6 +77,13 @@ class _CachedOpeningPlanGeometry {
     this.frameRectCorners = const <List<RenderScenePoint>>[],
     this.windowCasementSashes = const <(RenderScenePoint, RenderScenePoint)>[],
     this.windowCasementArcs = const <(RenderScenePoint, RenderScenePoint, RenderScenePoint)>[],
+    this.openingType = OpeningPresetType.singleSwing,
+    this.doorLeaves = const <(RenderScenePoint, RenderScenePoint)>[],
+    this.doorArcs = const <(RenderScenePoint, RenderScenePoint, RenderScenePoint)>[],
+    this.slidingPanels = const <List<RenderScenePoint>>[],
+    this.slidingArrows = const <(RenderScenePoint, RenderScenePoint)>[],
+    this.mullionLines = const <(RenderScenePoint, RenderScenePoint)>[],
+    this.glassPolygon = const <RenderScenePoint>[],
   });
 
   final List<RenderScenePoint> cutCorners;
@@ -96,6 +103,13 @@ class _CachedOpeningPlanGeometry {
   final List<List<RenderScenePoint>> frameRectCorners;
   final List<(RenderScenePoint, RenderScenePoint)> windowCasementSashes;
   final List<(RenderScenePoint, RenderScenePoint, RenderScenePoint)> windowCasementArcs;
+  final OpeningPresetType openingType;
+  final List<(RenderScenePoint, RenderScenePoint)> doorLeaves;
+  final List<(RenderScenePoint, RenderScenePoint, RenderScenePoint)> doorArcs;
+  final List<List<RenderScenePoint>> slidingPanels;
+  final List<(RenderScenePoint, RenderScenePoint)> slidingArrows;
+  final List<(RenderScenePoint, RenderScenePoint)> mullionLines;
+  final List<RenderScenePoint> glassPolygon;
 }
 
 class _CachedStairFlightPlanGeometry {
@@ -258,12 +272,6 @@ _CachedWallPlanTopology _resolveWallPlanTopology(
       }
     }
 
-    if (startJoined) {
-      seamSegments.add((geomI.corners[3], geomI.corners[0]));
-    }
-    if (endJoined) {
-      seamSegments.add((geomI.corners[1], geomI.corners[2]));
-    }
   }
 
   final result = _CachedWallPlanTopology(seamSegments: seamSegments);

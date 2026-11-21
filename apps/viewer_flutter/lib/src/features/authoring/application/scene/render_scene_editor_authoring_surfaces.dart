@@ -205,3 +205,72 @@ RenderScene _addRoofFromBounds({
     );
   }
 
+RenderScene _updateSurfaceBoundary({
+  required RenderScene scene,
+  required RenderSceneObject object,
+  required List<RenderScenePoint> polygon,
+}) {
+  final footprint = polygon
+      .map((point) => RenderScenePoint(x: point.x, y: point.y, z: 0.0))
+      .toList(growable: false);
+  if (footprint.length < 3) return scene;
+
+  final thickness = (object.metadata['thickness_meters'] as num?)?.toDouble() ?? 0.18;
+  final baseZ = object.bounds.min.z;
+  final z0 = baseZ;
+  final z1 = baseZ + math.max(thickness, 0.02);
+
+  final positions = <RenderScenePoint>[];
+  final indices = <int>[];
+  _appendExtrudedPolygonMesh(
+    positions: positions,
+    indices: indices,
+    worldPoint: (x, y, z) => RenderScenePoint(x: x, y: y, z: z),
+    polygon: footprint,
+    z0: z0,
+    z1: z1,
+  );
+  if (positions.isEmpty || indices.isEmpty) return scene;
+
+  final newBounds = RenderSceneBounds.union(
+    <RenderSceneBounds>[
+      for (final point in positions)
+        RenderSceneBounds.normalized(min: point, max: point)
+    ],
+  );
+
+  final updatedMetadata = Map<String, Object?>.from(object.metadata);
+  updatedMetadata['footprint_points'] = footprint.map((point) => point.toJson()).toList();
+  final area = _polygonArea2d(footprint).abs();
+  updatedMetadata['area_m2'] = area;
+
+  final updatedObjectMap = <String, Object?>{
+    'element_id': object.elementId,
+    'kind': object.kind,
+    'level_id': object.levelId,
+    'selectable': object.selectable,
+    'visible_by_default': object.visibleByDefault,
+    'revision': (object.revision ?? 0) + 1,
+    'bounds': newBounds.toJson(),
+    'mesh': <String, Object?>{
+      'positions': positions.map((point) => point.toJson()).toList(),
+      'indices': indices,
+    },
+    'material_category': object.materialCategory,
+    'metadata': updatedMetadata,
+  };
+
+  final map = _sceneMap(scene);
+  final objects = _objectsFromSceneMap(map);
+  final index = objects.indexWhere((item) =>
+      item['element_id'] == object.elementId ||
+      (object.elementId == null && item['bounds'] == object.bounds.toJson()));
+  if (index >= 0) {
+    objects[index] = updatedObjectMap;
+  } else {
+    objects.add(updatedObjectMap);
+  }
+  map['objects'] = objects;
+  return _parseSceneMap(map, source: '${scene.source} + updated boundary');
+}
+

@@ -588,4 +588,233 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
     }
     return null;
   }
+
+  /// Activates 2D sketch mode to reshape an existing Floor, Ceiling or Roof.
+  Future<void> _startEditingSurfaceBoundary(RenderSceneObject object) async {
+    final points = SurfaceAuthoringGeometry.extractSurfaceFootprint(object);
+    if (points.length < 3) return;
+
+    final targetMode = switch (object.kindKey) {
+      'roof' => RenderSceneInteractionMode.addRoof,
+      'ceiling' => RenderSceneInteractionMode.addCeiling,
+      _ => RenderSceneInteractionMode.addFloor,
+    };
+
+    if (_projectionMode != RenderSceneProjectionMode.topDown) {
+      await _setProjectionMode(RenderSceneProjectionMode.topDown);
+    }
+
+    if (object.levelId != null && _scene != null) {
+      final lvl = _scene!.levelById(object.levelId!);
+      if (lvl != null) {
+        await _selectLevel(lvl);
+      }
+    }
+
+    await _setInteractionMode(targetMode);
+
+    _updateViewportState(() {
+      _editingSurfaceTarget = object;
+      _draggingSurfaceVertexIndex = null;
+      _surfaceDrawMode = RenderSceneSurfaceDrawMode.polyline;
+      _surfaceTool.drawMode = RenderSceneSurfaceDrawMode.polyline;
+      _surfaceTool.replacePoints(points);
+      _surfaceTool.closeBoundary();
+      _draftSurfaceStart = points.firstOrNull;
+      _draftSurfaceEnd = points.firstOrNull;
+      _editStatusMessage =
+          'Chegara tahrirlanmoqda: burchak nuqtalarini yoki chiziqlarni torting. Yakunlash uchun Saqlash (Finish) tugmasini bosing.';
+      _statusMessage = _editStatusMessage;
+    });
+
+    _syncSurfaceDraftPreview();
+  }
+
+  void _handleBoundaryEditDragStart(RenderScenePoint point) {
+    final points = _draftSurfacePoints;
+    if (points.isEmpty) return;
+
+    // 1. Check if user grabbed an existing vertex handle
+    int? bestVertexIndex;
+    double bestVertexDist = 0.65;
+    for (var i = 0; i < points.length; i++) {
+      final dist = PlanSketchGeometry.planDistance(points[i], point);
+      if (dist < bestVertexDist) {
+        bestVertexDist = dist;
+        bestVertexIndex = i;
+      }
+    }
+    if (bestVertexIndex != null) {
+      _draggingSurfaceVertexIndex = bestVertexIndex;
+      _updateViewportState(() {
+        _editStatusMessage =
+            '${bestVertexIndex! + 1}-burchak nuqtasi tanlandi. Siljitish uchun torting.';
+      });
+      return;
+    }
+
+    // 2. Check if user grabbed a line segment (edge)
+    int? bestEdgeIndex;
+    double bestEdgeDist = 0.45;
+    for (var i = 0; i < points.length; i++) {
+      final p1 = points[i];
+      final p2 = points[(i + 1) % points.length];
+      final dist = _distanceToLineSegment2D(point.x, point.y, p1.x, p1.y, p2.x, p2.y);
+      if (dist < bestEdgeDist) {
+        bestEdgeDist = dist;
+        bestEdgeIndex = i;
+      }
+    }
+    if (bestEdgeIndex != null) {
+      final snapped = _surfaceBoundarySnap(point);
+      final insertIndex = bestEdgeIndex + 1;
+      points.insert(insertIndex, snapped);
+      _draggingSurfaceVertexIndex = insertIndex;
+      _syncSurfaceDraftPreview();
+      _updateViewportState(() {
+        _editStatusMessage = 'Chiziqda yangi burchak nuqtasi yaratildi va siljitilmoqda.';
+      });
+    }
+  }
+
+  void _handleBoundaryEditDragUpdate(RenderScenePoint point) {
+    final idx = _draggingSurfaceVertexIndex;
+    if (idx != null && idx >= 0 && idx < _draftSurfacePoints.length) {
+      final snapped = _surfaceBoundarySnap(point);
+      _draftSurfacePoints[idx] = snapped;
+      _syncSurfaceDraftPreview();
+      _updateViewportState(() {
+        _editStatusMessage =
+            '${idx + 1}-nuqta: (${snapped.x.toStringAsFixed(2)}, ${snapped.y.toStringAsFixed(2)})';
+      });
+    }
+  }
+
+  void _handleBoundaryEditDragEnd() {
+    if (_draggingSurfaceVertexIndex != null) {
+      _draggingSurfaceVertexIndex = null;
+      _syncSurfaceDraftPreview();
+      _updateViewportState(() {
+        _editStatusMessage =
+            'Chegara o‘zgartirildi. Yakunlash uchun Saqlash (Finish) tugmasini bosing.';
+      });
+    }
+  }
+
+  Future<void> _commitEditingSurfaceBoundary() async {
+    final target = _editingSurfaceTarget;
+    final scene = _scene;
+    if (target == null || scene == null) {
+      await _clearDraft();
+      return;
+    }
+    final points = List<RenderScenePoint>.from(_draftSurfacePoints);
+    if (points.length < 3) {
+      _updateViewportState(() {
+        _editStatusMessage = 'Chegara kamida 3 ta nuqtadan iborat bo‘lishi kerak.';
+      });
+      return;
+    }
+
+    final repository = _engineRepository;
+    final targetElementId = target.elementId;
+
+    if (_engineBackedMode && repository != null && _activeLevelId != null) {
+      try {
+        final rawAssembly = target.metadata['assembly_id'] ?? target.metadata['assemblyId'];
+        final parsedAssembly = rawAssembly is int
+            ? rawAssembly
+            : (rawAssembly is num
+                ? rawAssembly.toInt()
+                : int.tryParse(rawAssembly?.toString() ?? ''));
+        final assemblyId = parsedAssembly ??
+            (_interactionMode == RenderSceneInteractionMode.addRoof
+                ? (_surfaceTool.roofAssemblyId != 0
+                    ? _surfaceTool.roofAssemblyId
+                    : (await _authoringCommands.defaultAssemblyId('Roof') ?? 0))
+                : _interactionMode == RenderSceneInteractionMode.addFloor &&
+                        _surfaceTool.floorAssemblyId != 0
+                    ? _surfaceTool.floorAssemblyId
+                    : (await _authoringCommands.defaultAssemblyId(
+                          _interactionMode == RenderSceneInteractionMode.addFloor
+                              ? 'Floor'
+                              : 'Ceiling',
+                        ) ?? 0));
+
+        final rawRoofType = target.metadata['roof_type'];
+        final roofType = rawRoofType is int
+            ? rawRoofType
+            : (rawRoofType is num
+                ? rawRoofType.toInt()
+                : (int.tryParse(rawRoofType?.toString() ?? '') ?? 0));
+
+        final rawThickness = target.metadata['thickness_meters'] ??
+            target.metadata['thickness'];
+        final thickness = rawThickness is num
+            ? rawThickness.toDouble()
+            : (double.tryParse(rawThickness?.toString() ?? '') ??
+                _draftSurfaceThicknessMeters);
+
+        final rawOffset = target.metadata['vertical_offset_meters'] ??
+            target.metadata['vertical_offset'] ??
+            target.metadata['elevation_offset'];
+        final verticalOffset = rawOffset is num
+            ? rawOffset.toDouble()
+            : (double.tryParse(rawOffset?.toString() ?? '') ?? 0.0);
+
+        final result = await _authoringCommands.createProfile(
+          targetKind: _surfaceTargetKind(),
+          draftMode: 0,
+          levelId: target.levelId ?? _activeLevelId!,
+          points: points,
+          wallIds: const <int>[],
+          closed: true,
+          thicknessMeters: thickness,
+          heightMeters: _draftSurfaceHeightMeters,
+          verticalOffsetMeters: verticalOffset,
+          assemblyId: assemblyId,
+          roofType: roofType,
+        );
+
+        final createdId = _authoringCommands.lastCreatedElementId;
+        if (targetElementId != null && targetElementId != createdId) {
+          try {
+            await _authoringCommands.deleteElement(targetElementId);
+          } catch (_) {}
+        }
+
+        await _applyEngineSceneResult(
+          result,
+          message: '${_surfaceKindLabel()} chegarasi yangilandi.',
+        );
+        if (createdId != null) {
+          await _viewportController.selectElement(createdId.toString());
+          await _viewportController.highlightElement(createdId.toString());
+        }
+        await _clearDraft();
+      } catch (error) {
+        if (!mounted) return;
+        _updateViewportState(() {
+          _editStatusMessage = 'Chegarani saqlashda xatolik: $error';
+          _statusMessage = _editStatusMessage;
+        });
+      }
+      return;
+    }
+
+    final nextScene = RenderSceneEditor.updateSurfaceBoundary(
+      scene: scene,
+      object: target,
+      polygon: points,
+    );
+    await _applySceneChange(
+      nextScene,
+      message: '${_surfaceKindLabel()} chegarasi yangilandi.',
+    );
+    if (targetElementId != null) {
+      await _viewportController.selectElement(targetElementId.toString());
+      await _viewportController.highlightElement(targetElementId.toString());
+    }
+    await _clearDraft();
+  }
 }

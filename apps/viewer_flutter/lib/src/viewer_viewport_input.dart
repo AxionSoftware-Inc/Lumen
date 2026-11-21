@@ -419,22 +419,26 @@ extension _ViewerViewportInput on _ViewerHomePageState {
   RenderSceneSection? _pickSectionMarkerAt(
     RenderScene scene,
     RenderScenePoint modelPoint, {
-    double tolerance = 1.2,
+    double tolerance = 0.65,
   }) {
     final sections = projectBrowserSections(scene);
     RenderSceneSection? best;
     var bestDist = tolerance;
     for (final section in sections) {
-      final dist = _distanceToLineSegment2D(
-        modelPoint.x,
-        modelPoint.y,
-        section.start.x,
-        section.start.y,
-        section.end.x,
-        section.end.y,
-      );
-      if (dist < bestDist) {
-        bestDist = dist;
+      // In architectural CAD (Revit/ArchiCAD), section views are only opened
+      // by tapping the round head or tail bubble marker, never by clicking
+      // the middle of the cut line across rooms.
+      final dxStart = modelPoint.x - section.start.x;
+      final dyStart = modelPoint.y - section.start.y;
+      final distStart = math.sqrt(dxStart * dxStart + dyStart * dyStart);
+
+      final dxEnd = modelPoint.x - section.end.x;
+      final dyEnd = modelPoint.y - section.end.y;
+      final distEnd = math.sqrt(dxEnd * dxEnd + dyEnd * dyEnd);
+
+      final minDist = math.min(distStart, distEnd);
+      if (minDist < bestDist) {
+        bestDist = minDist;
         best = section;
       }
     }

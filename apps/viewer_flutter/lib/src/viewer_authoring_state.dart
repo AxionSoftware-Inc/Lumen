@@ -355,6 +355,8 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       _moveLevelOriginalElevation = null;
       _wallMoveMode = WallMoveMode.translate;
       _openingGestureActive = false;
+      _editingSurfaceTarget = null;
+      _draggingSurfaceVertexIndex = null;
     });
 
     _viewportController.clearDraft();

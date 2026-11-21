@@ -7,6 +7,7 @@ class _FloorPropertiesSection extends StatefulWidget {
     required this.units,
     required this.commands,
     required this.onApplied,
+    this.onEditBoundary,
   });
 
   final RenderSceneObject object;
@@ -14,6 +15,7 @@ class _FloorPropertiesSection extends StatefulWidget {
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
   final ApplyInspectorResult onApplied;
+  final ValueChanged<RenderSceneObject>? onEditBoundary;
 
   @override
   State<_FloorPropertiesSection> createState() =>
@@ -217,6 +219,25 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
                   ? '-'
                   : widget.units.formatLength(parameters.verticalOffsetMeters!),
             ),
+            if (widget.onEditBoundary != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => widget.onEditBoundary!(widget.object),
+                  icon: const Icon(Icons.polyline_outlined, size: 18),
+                  label: const Text('Chegarani tahrirlash (Edit boundary)'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colors.primary,
+                    side: BorderSide(color: colors.primary.withValues(alpha: 0.6)),
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ],

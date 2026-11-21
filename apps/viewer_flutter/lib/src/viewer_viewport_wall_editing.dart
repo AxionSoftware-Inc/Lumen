@@ -243,79 +243,112 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         y: originalEnd.y + delta.y,
         z: originalEnd.z,
       );
-    } else if (_wallMoveMode == WallMoveMode.startHandle) {
-      nextStart = _draftLinePoint(
-        rawPoint: constrainedPoint,
-        referenceStart: originalEnd,
-        excludeWallId: wall.elementId,
-      );
-      final snapped = WallAuthoringGeometry.snapMovedWallPoint(
-        scene,
-        wall,
-        nextStart,
-        originalStart,
-        snapIndex: wallSnapIndex,
-      );
-      // Snapping to an adjoining wall endpoint takes top priority for clean corner joins.
-      // If not joined to another wall corner, enforce strict 90-degree orthogonal angle
-      // so walls do not get crooked at 89 or 91 degrees from accidental projections.
-      final snappedToEndpoint = wallSnapIndex?.segments.any((s) =>
-          s.start.distanceTo(snapped) <= 1e-4 || s.end.distanceTo(snapped) <= 1e-4) ?? false;
-      if (snappedToEndpoint) {
-        nextStart = snapped;
-      } else {
-        final dx = (nextStart.x - originalEnd.x).abs();
-        final dy = (nextStart.y - originalEnd.y).abs();
-        if (dy <= 0.28 && dx > 0.3) {
-          nextStart = RenderScenePoint(
-            x: nextStart.x,
-            y: originalEnd.y,
-            z: originalEnd.z,
-          );
-        } else if (dx <= 0.28 && dy > 0.3) {
-          nextStart = RenderScenePoint(
-            x: originalEnd.x,
-            y: nextStart.y,
-            z: originalEnd.z,
-          );
-        }
-      }
-      nextEnd = originalEnd;
     } else {
-      nextEnd = _draftLinePoint(
+      final isStart = _wallMoveMode == WallMoveMode.startHandle;
+      final fixedPoint = isStart ? originalEnd : originalStart;
+      final originalMoved = isStart ? originalStart : originalEnd;
+
+      var candidate = _draftLinePoint(
         rawPoint: constrainedPoint,
-        referenceStart: originalStart,
+        referenceStart: fixedPoint,
         excludeWallId: wall.elementId,
       );
-      final snapped = WallAuthoringGeometry.snapMovedWallPoint(
+
+      // 1. First priority: Check for adjoining wall snap (corners, T-junctions, endpoints)
+      final directSnap = WallAuthoringGeometry.snapMovedWallPoint(
         scene,
         wall,
-        nextEnd,
-        originalEnd,
+        candidate,
+        originalMoved,
+        toleranceMeters: 0.50,
         snapIndex: wallSnapIndex,
       );
-      final snappedToEndpoint = wallSnapIndex?.segments.any((s) =>
-          s.start.distanceTo(snapped) <= 1e-4 || s.end.distanceTo(snapped) <= 1e-4) ?? false;
-      if (snappedToEndpoint) {
-        nextEnd = snapped;
+
+      bool isWallJoinSnap(RenderScenePoint pt) {
+        if (wallSnapIndex == null) return false;
+        for (final seg in wallSnapIndex.segments) {
+          if (seg.start.distanceTo(pt) <= 0.08 || seg.end.distanceTo(pt) <= 0.08) {
+            return true;
+          }
+          final ax = seg.end.x - seg.start.x;
+          final ay = seg.end.y - seg.start.y;
+          final lenSq = ax * ax + ay * ay;
+          if (lenSq > 1e-6) {
+            final t = (((pt.x - seg.start.x) * ax + (pt.y - seg.start.y) * ay) / lenSq).clamp(0.0, 1.0);
+            final px = seg.start.x + t * ax;
+            final py = seg.start.y + t * ay;
+            final d = math.sqrt((pt.x - px) * (pt.x - px) + (pt.y - py) * (pt.y - py));
+            if (d <= 0.04) return true;
+          }
+        }
+        return false;
+      }
+
+      if (candidate.distanceTo(directSnap) <= 0.50 && isWallJoinSnap(directSnap)) {
+        // Successfully snapped to an adjoining wall or corner
+        candidate = directSnap;
       } else {
-        final dx = (nextEnd.x - originalStart.x).abs();
-        final dy = (nextEnd.y - originalStart.y).abs();
-        if (dy <= 0.28 && dx > 0.3) {
-          nextEnd = RenderScenePoint(
-            x: nextEnd.x,
-            y: originalStart.y,
-            z: originalStart.z,
-          );
-        } else if (dx <= 0.28 && dy > 0.3) {
-          nextEnd = RenderScenePoint(
-            x: originalStart.x,
-            y: nextEnd.y,
-            z: originalStart.z,
-          );
+        // 2. Second priority: Straight extension/shortening along original wall axis:
+        final origAxis = originalMoved - fixedPoint;
+        final origLen = origAxis.distanceTo(RenderScenePoint.zero());
+        var usedAxisSnap = false;
+        if (origLen > 0.05) {
+          final unitX = origAxis.x / origLen;
+          final unitY = origAxis.y / origLen;
+          final vx = candidate.x - fixedPoint.x;
+          final vy = candidate.y - fixedPoint.y;
+          final projDist = vx * unitX + vy * unitY;
+          if (projDist > 0.10) {
+            final onAxis = RenderScenePoint(
+              x: fixedPoint.x + unitX * projDist,
+              y: fixedPoint.y + unitY * projDist,
+              z: fixedPoint.z,
+            );
+            if (candidate.distanceTo(onAxis) <= 0.35) {
+              candidate = onAxis;
+              usedAxisSnap = true;
+            }
+          }
+        }
+
+        // 3. Third priority: Orthogonal 90-degree snap if near axis
+        if (!usedAxisSnap) {
+          final dx = (candidate.x - fixedPoint.x).abs();
+          final dy = (candidate.y - fixedPoint.y).abs();
+          if (dy <= 0.30 && dx > 0.3) {
+            candidate = RenderScenePoint(
+              x: candidate.x,
+              y: fixedPoint.y,
+              z: fixedPoint.z,
+            );
+          } else if (dx <= 0.30 && dy > 0.3) {
+            candidate = RenderScenePoint(
+              x: fixedPoint.x,
+              y: candidate.y,
+              z: fixedPoint.z,
+            );
+          }
         }
       }
-      nextStart = originalStart;
+
+      // Prevent collapsing wall to zero length
+      if (candidate.distanceTo(fixedPoint) < 0.20) {
+        final dir = candidate - fixedPoint;
+        final len = dir.distanceTo(RenderScenePoint.zero());
+        if (len > 1e-4) {
+          candidate = fixedPoint + dir.scale(0.20 / len);
+        } else {
+          candidate = fixedPoint + const RenderScenePoint(x: 0.20, y: 0.0, z: 0.0);
+        }
+      }
+
+      if (isStart) {
+        nextStart = candidate;
+        nextEnd = originalEnd;
+      } else {
+        nextStart = originalStart;
+        nextEnd = candidate;
+      }
     }
     // The viewport controller owns this transient draft. Avoid rebuilding the
     // whole editor for every pointer sample on a tablet.
@@ -774,6 +807,11 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     }
 
     if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
+      if (_editingSurfaceTarget != null) {
+        _handleBoundaryEditDragStart(modelPoint);
+        _handleBoundaryEditDragEnd();
+        return;
+      }
       final hadBoundaryStart = _draftSurfacePoints.isNotEmpty;
       _beginSurfaceBoundarySegment(modelPoint);
       if (hadBoundaryStart) {

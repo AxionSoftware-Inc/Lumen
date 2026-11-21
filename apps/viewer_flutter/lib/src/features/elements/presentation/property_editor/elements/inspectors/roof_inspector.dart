@@ -7,12 +7,14 @@ class _RoofPropertiesSection extends StatefulWidget {
     required this.units,
     required this.commands,
     required this.onApplied,
+    this.onEditBoundary,
   });
   final RenderSceneObject object;
   final RenderScene scene;
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
   final ApplyInspectorResult onApplied;
+  final ValueChanged<RenderSceneObject>? onEditBoundary;
 
   @override
   State<_RoofPropertiesSection> createState() => _RoofPropertiesSectionState();
@@ -191,6 +193,27 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
           else
             _field('Overhang (${widget.units.lengthSymbol})', _overhang,
                 numeric: true, onEditingComplete: _saveGeometry),
+          if (widget.onEditBoundary != null) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => widget.onEditBoundary!(widget.object),
+                icon: const Icon(Icons.polyline_outlined, size: 18),
+                label: const Text('Chegarani tahrirlash (Edit boundary)'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.primary,
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.6),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       );
 }

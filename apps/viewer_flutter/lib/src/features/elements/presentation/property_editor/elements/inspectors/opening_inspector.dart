@@ -45,6 +45,15 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
 
   void _loadFromObject(RenderSceneObject object) {
     final parameters = OpeningElementParameters.fromObject(object);
+    final typeStr = object.metadata['opening_type']?.toString() ??
+        object.metadata['opening_preset_id']?.toString() ??
+        object.metadata['preset_id']?.toString();
+    OpeningPresetType? preferredType;
+    if (typeStr != null) {
+      preferredType = OpeningPresetType.values
+          .where((e) => e.name == typeStr || typeStr.contains(e.name))
+          .firstOrNull;
+    }
     _preset = openingPresetForValues(
       kind: object.kindKey,
       widthMeters: parameters.widthMeters ?? 0.9,
@@ -52,6 +61,7 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
           parameters.heightMeters ?? (object.kindKey == 'window' ? 1.2 : 2.1),
       sillHeightMeters: parameters.sillHeightMeters ??
           (object.kindKey == 'window' ? 0.9 : 0.0),
+      preferredType: preferredType,
     );
     _levelId = parameters.levelId ??
         (widget.levels.isNotEmpty ? widget.levels.first.levelId : 0);
@@ -95,6 +105,10 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
       if (mounted) setState(() => _preset = previous);
       return;
     }
+    widget.object.metadata['opening_preset_id'] = next.id;
+    widget.object.metadata['opening_type'] = next.type.name;
+    widget.object.metadata['preset_id'] = next.id;
+    widget.object.metadata['name'] = next.label.split(' · ').first;
     await _runSave(
       operation: () => widget.commands.updateOpening(
           object: widget.object,

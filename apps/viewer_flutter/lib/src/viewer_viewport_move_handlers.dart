@@ -136,11 +136,7 @@ extension _ViewerViewportMoveHandlers on _ViewerHomePageState {
       final selStart = RenderSceneEditor.wallStartPoint(selected!);
       final selEnd = RenderSceneEditor.wallEndPoint(selected);
       if (selStart != null && selEnd != null) {
-        final selLen = selStart.distanceTo(selEnd);
-        final selTolerance = math.min(
-          selLen * 0.25,
-          math.max(0.40, screenTouchToleranceMeters),
-        );
+        final selTolerance = math.max(0.50, screenTouchToleranceMeters);
         if (modelPoint.distanceTo(selStart) <= selTolerance ||
             modelPoint.distanceTo(selEnd) <= selTolerance) {
           wall = selected;
@@ -181,22 +177,22 @@ extension _ViewerViewportMoveHandlers on _ViewerHomePageState {
       var moveMode = WallMoveMode.translate;
       final wallLength = start.distanceTo(end);
 
-      // Touch-friendly endpoint handle radius: accounts for tablet finger size (44px)
-      // and bounded by wall length so the wall body remains easily draggable.
-      final handleTolerance = math.min(
-        wallLength * 0.25,
-        math.max(0.40, screenTouchToleranceMeters),
-      );
+      // Touch-friendly endpoint handle radius: accounts for tablet finger size (44px).
+      // If within handle tolerance or closer to that endpoint on short walls, always
+      // activate handle drag instead of translating the whole wall.
+      final handleTolerance = math.max(0.50, screenTouchToleranceMeters);
+      final isShortWall = wallLength <= handleTolerance * 1.6;
+
       if (midpoint != null &&
           midpointDistance <= handleTolerance * 0.8 &&
           midpointDistance <= startDistance &&
           midpointDistance <= endDistance) {
         moveMode = WallMoveMode.arcControl;
-      } else if (startDistance <= handleTolerance &&
-          startDistance <= endDistance) {
+      } else if (startDistance <= endDistance &&
+          (startDistance <= handleTolerance || isShortWall)) {
         moveMode = WallMoveMode.startHandle;
-      } else if (endDistance <= handleTolerance &&
-          endDistance < startDistance) {
+      } else if (endDistance < startDistance &&
+          (endDistance <= handleTolerance || isShortWall)) {
         moveMode = WallMoveMode.endHandle;
       }
       _updateViewportState(() {

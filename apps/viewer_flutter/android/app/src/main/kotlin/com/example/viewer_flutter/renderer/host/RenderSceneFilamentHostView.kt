@@ -9807,13 +9807,20 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
         canvas.drawLine(cutStart.x, cutStart.y, cutStartBack.x, cutStartBack.y, windowPaint)
         canvas.drawLine(cutEnd.x, cutEnd.y, cutEndBack.x, cutEndBack.y, windowPaint)
 
-        // 2. Exterior and interior sill boundary lines
+        // 2. Exterior and interior sill boundary lines (exterior extends 35mm)
+        val sillExt = 0.035
+        val sOuterStart = project(sourcePlanPoint(centerX - ux * (halfWidth + sillExt) + nx * (halfThickness + sillExt), centerY - uy * (halfWidth + sillExt) + ny * (halfThickness + sillExt)))
+        val sOuterEnd = project(sourcePlanPoint(centerX + ux * (halfWidth + sillExt) + nx * (halfThickness + sillExt), centerY + uy * (halfWidth + sillExt) + ny * (halfThickness + sillExt)))
         windowSillPaint.color = if (selected) Color.rgb(59, 130, 246) else Color.rgb(100, 116, 139)
-        canvas.drawLine(cutStart.x, cutStart.y, cutEnd.x, cutEnd.y, windowSillPaint)
+        if (sOuterStart != null && sOuterEnd != null) {
+          canvas.drawLine(sOuterStart.x, sOuterStart.y, sOuterEnd.x, sOuterEnd.y, windowSillPaint)
+        } else {
+          canvas.drawLine(cutStart.x, cutStart.y, cutEnd.x, cutEnd.y, windowSillPaint)
+        }
         canvas.drawLine(cutStartBack.x, cutStartBack.y, cutEndBack.x, cutEndBack.y, windowSillPaint)
 
-        // 3. Window jamb frame boxes on both sides (50-60mm)
-        val frameWidth = kotlin.math.min(widthMeters * 0.08, 0.06)
+        // 3. Window jamb frame boxes on both sides (50-55mm)
+        val frameWidth = kotlin.math.min(widthMeters * 0.08, 0.055)
         val f1B = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) + nx * halfThickness, centerY - uy * (halfWidth - frameWidth) + ny * halfThickness))
         val f1C = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) - nx * halfThickness, centerY - uy * (halfWidth - frameWidth) - ny * halfThickness))
         if (f1B != null && f1C != null) {
@@ -9826,7 +9833,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
         }
 
         // 4. Double glazing lines with subtle translucent blue glass fill
-        val glassOffset = kotlin.math.min(opening.halfThickness * 0.22, 0.035)
+        val glassOffset = kotlin.math.min(opening.halfThickness * 0.22, 0.03)
         val g1Start = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) + nx * glassOffset, centerY - uy * (halfWidth - frameWidth) + ny * glassOffset))
         val g1End = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) + nx * glassOffset, centerY + uy * (halfWidth - frameWidth) + ny * glassOffset))
         val g2Start = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) - nx * glassOffset, centerY - uy * (halfWidth - frameWidth) - ny * glassOffset))
@@ -9846,38 +9853,76 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
           canvas.drawLine(g2Start.x, g2Start.y, g2End.x, g2End.y, glassLinePaint)
         }
 
-        // 5. Transom / mullion divider in middle for wide windows (> 1.2m)
-        if (widthMeters > 1.2) {
-          val mTop = project(sourcePlanPoint(centerX + nx * halfThickness, centerY + ny * halfThickness))
-          val mBot = project(sourcePlanPoint(centerX - nx * halfThickness, centerY - ny * halfThickness))
-          if (mTop != null && mBot != null) {
-            canvas.drawLine(mTop.x, mTop.y, mBot.x, mBot.y, windowPaint)
+        // 5. Type-specific window vectors:
+        val clearWidth = kotlin.math.max(0.05, widthMeters - 2 * frameWidth)
+        if (opening.openingType == "sliding") {
+          // Sliding window: two overlapping glazed sashes with slide arrows
+          val overlap = kotlin.math.min(clearWidth * 0.12, 0.06)
+          val sashLen = (clearWidth + overlap) * 0.5
+          val s1Start = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) + nx * (glassOffset * 0.7), centerY - uy * (halfWidth - frameWidth) + ny * (glassOffset * 0.7)))
+          val s1End = project(sourcePlanPoint(centerX - ux * (halfWidth - frameWidth) + ux * sashLen + nx * (glassOffset * 0.7), centerY - uy * (halfWidth - frameWidth) + uy * sashLen + ny * (glassOffset * 0.7)))
+          val s2Start = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) - ux * sashLen - nx * (glassOffset * 0.7), centerY + uy * (halfWidth - frameWidth) - uy * sashLen - ny * (glassOffset * 0.7)))
+          val s2End = project(sourcePlanPoint(centerX + ux * (halfWidth - frameWidth) - nx * (glassOffset * 0.7), centerY + uy * (halfWidth - frameWidth) - ny * (glassOffset * 0.7)))
+          if (s1Start != null && s1End != null) {
+            canvas.drawLine(s1Start.x, s1Start.y, s1End.x, s1End.y, windowPaint)
+            drawPlanSlideArrow(canvas, s1End.x, s1End.y, s1Start.x, s1Start.y, windowPaint)
           }
-        }
+          if (s2Start != null && s2End != null) {
+            canvas.drawLine(s2Start.x, s2Start.y, s2End.x, s2End.y, windowPaint)
+            drawPlanSlideArrow(canvas, s2Start.x, s2Start.y, s2End.x, s2End.y, windowPaint)
+          }
+        } else if (opening.openingType == "singleSwing") {
+          // Single casement window: outward-opening sash from left jamb with clean arc
+          val swingAngle = 0.70 // ~40 degrees
+          val cosA = kotlin.math.cos(swingAngle)
+          val sinA = kotlin.math.sin(swingAngle)
+          val lHingeX = centerX - ux * (halfWidth - frameWidth)
+          val lHingeY = centerY - uy * (halfWidth - frameWidth)
+          val lTipX = lHingeX + (ux * cosA + nx * sinA) * clearWidth
+          val lTipY = lHingeY + (uy * cosA + ny * sinA) * clearWidth
+          val lHingeProj = project(sourcePlanPoint(lHingeX, lHingeY))
+          val lTipProj = project(sourcePlanPoint(lTipX, lTipY))
+          if (lHingeProj != null && lTipProj != null) {
+            windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
+            canvas.drawLine(lHingeProj.x, lHingeProj.y, lTipProj.x, lTipProj.y, windowSwingPaint)
+            val sashR = kotlin.math.hypot((lTipProj.x - lHingeProj.x).toDouble(), (lTipProj.y - lHingeProj.y).toDouble()).toFloat()
+            if (sashR > 2.0f) {
+              val closedX = centerX + ux * (halfWidth - frameWidth)
+              val closedY = centerY + uy * (halfWidth - frameWidth)
+              val closedProj = project(sourcePlanPoint(closedX, closedY))
+              if (closedProj != null) {
+                val aStart = Math.toDegrees(atan2((closedProj.y - lHingeProj.y).toDouble(), (closedProj.x - lHingeProj.x).toDouble())).toFloat()
+                val aEnd = Math.toDegrees(atan2((lTipProj.y - lHingeProj.y).toDouble(), (lTipProj.x - lHingeProj.x).toDouble())).toFloat()
+                var sw = aEnd - aStart
+                while (sw > 180f) sw -= 360f
+                while (sw < -180f) sw += 360f
+                reusableArcRect.set(lHingeProj.x - sashR, lHingeProj.y - sashR, lHingeProj.x + sashR, lHingeProj.y + sashR)
+                canvas.drawArc(reusableArcRect, aStart, sw, false, windowSwingArcPaint)
+              }
+            }
+          }
+        } else if (opening.openingType == "doubleSwing") {
+          // Double casement window: two outward-opening sashes meeting at center with twin arcs
+          val sashLength = clearWidth * 0.5
+          val swingAngle = 0.65 // ~37 degrees
+          val cosA = kotlin.math.cos(swingAngle)
+          val sinA = kotlin.math.sin(swingAngle)
 
-        // 6. Double outward-opening casement window sashes & swing arcs
-        val sashLength = halfWidth * 0.70
-        val swingAngle = 0.62 // ~35.5 degrees
-        val cosA = kotlin.math.cos(swingAngle)
-        val sinA = kotlin.math.sin(swingAngle)
+          // Left sash
+          val lHingeX = centerX - ux * (halfWidth - frameWidth)
+          val lHingeY = centerY - uy * (halfWidth - frameWidth)
+          val lTipX = lHingeX + (ux * cosA + nx * sinA) * sashLength
+          val lTipY = lHingeY + (uy * cosA + ny * sinA) * sashLength
+          val lHingeProj = project(sourcePlanPoint(lHingeX, lHingeY))
+          val lTipProj = project(sourcePlanPoint(lTipX, lTipY))
+          val midProj = project(sourcePlanPoint(centerX, centerY))
 
-        // Left sash
-        val lHingeX = centerX - ux * (halfWidth - frameWidth)
-        val lHingeY = centerY - uy * (halfWidth - frameWidth)
-        val lTipX = lHingeX + (ux * cosA + nx * sinA) * sashLength
-        val lTipY = lHingeY + (uy * cosA + ny * sinA) * sashLength
-        val lHingeProj = project(sourcePlanPoint(lHingeX, lHingeY))
-        val lTipProj = project(sourcePlanPoint(lTipX, lTipY))
-        if (lHingeProj != null && lTipProj != null) {
-          windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
-          canvas.drawLine(lHingeProj.x, lHingeProj.y, lTipProj.x, lTipProj.y, windowSwingPaint)
-          val sashR = kotlin.math.hypot((lTipProj.x - lHingeProj.x).toDouble(), (lTipProj.y - lHingeProj.y).toDouble()).toFloat()
-          if (sashR > 2.0f) {
-            val closedX = lHingeX + ux * sashLength
-            val closedY = lHingeY + uy * sashLength
-            val closedProj = project(sourcePlanPoint(closedX, closedY))
-            if (closedProj != null) {
-              val aStart = Math.toDegrees(atan2((closedProj.y - lHingeProj.y).toDouble(), (closedProj.x - lHingeProj.x).toDouble())).toFloat()
+          if (lHingeProj != null && lTipProj != null) {
+            windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
+            canvas.drawLine(lHingeProj.x, lHingeProj.y, lTipProj.x, lTipProj.y, windowSwingPaint)
+            val sashR = kotlin.math.hypot((lTipProj.x - lHingeProj.x).toDouble(), (lTipProj.y - lHingeProj.y).toDouble()).toFloat()
+            if (sashR > 2.0f && midProj != null) {
+              val aStart = Math.toDegrees(atan2((midProj.y - lHingeProj.y).toDouble(), (midProj.x - lHingeProj.x).toDouble())).toFloat()
               val aEnd = Math.toDegrees(atan2((lTipProj.y - lHingeProj.y).toDouble(), (lTipProj.x - lHingeProj.x).toDouble())).toFloat()
               var sw = aEnd - aStart
               while (sw > 180f) sw -= 360f
@@ -9886,25 +9931,20 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
               canvas.drawArc(reusableArcRect, aStart, sw, false, windowSwingArcPaint)
             }
           }
-        }
 
-        // Right sash
-        val rHingeX = centerX + ux * (halfWidth - frameWidth)
-        val rHingeY = centerY + uy * (halfWidth - frameWidth)
-        val rTipX = rHingeX + (-ux * cosA + nx * sinA) * sashLength
-        val rTipY = rHingeY + (-uy * cosA + ny * sinA) * sashLength
-        val rHingeProj = project(sourcePlanPoint(rHingeX, rHingeY))
-        val rTipProj = project(sourcePlanPoint(rTipX, rTipY))
-        if (rHingeProj != null && rTipProj != null) {
-          windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
-          canvas.drawLine(rHingeProj.x, rHingeProj.y, rTipProj.x, rTipProj.y, windowSwingPaint)
-          val sashR = kotlin.math.hypot((rTipProj.x - rHingeProj.x).toDouble(), (rTipProj.y - rHingeProj.y).toDouble()).toFloat()
-          if (sashR > 2.0f) {
-            val closedX = rHingeX - ux * sashLength
-            val closedY = rHingeY - uy * sashLength
-            val closedProj = project(sourcePlanPoint(closedX, closedY))
-            if (closedProj != null) {
-              val aStart = Math.toDegrees(atan2((closedProj.y - rHingeProj.y).toDouble(), (closedProj.x - rHingeProj.x).toDouble())).toFloat()
+          // Right sash
+          val rHingeX = centerX + ux * (halfWidth - frameWidth)
+          val rHingeY = centerY + uy * (halfWidth - frameWidth)
+          val rTipX = rHingeX + (-ux * cosA + nx * sinA) * sashLength
+          val rTipY = rHingeY + (-uy * cosA + ny * sinA) * sashLength
+          val rHingeProj = project(sourcePlanPoint(rHingeX, rHingeY))
+          val rTipProj = project(sourcePlanPoint(rTipX, rTipY))
+          if (rHingeProj != null && rTipProj != null) {
+            windowSwingPaint.color = if (selected) Color.rgb(37, 99, 235) else Color.rgb(59, 130, 246)
+            canvas.drawLine(rHingeProj.x, rHingeProj.y, rTipProj.x, rTipProj.y, windowSwingPaint)
+            val sashR = kotlin.math.hypot((rTipProj.x - rHingeProj.x).toDouble(), (rTipProj.y - rHingeProj.y).toDouble()).toFloat()
+            if (sashR > 2.0f && midProj != null) {
+              val aStart = Math.toDegrees(atan2((midProj.y - rHingeProj.y).toDouble(), (midProj.x - rHingeProj.x).toDouble())).toFloat()
               val aEnd = Math.toDegrees(atan2((rTipProj.y - rHingeProj.y).toDouble(), (rTipProj.x - rHingeProj.x).toDouble())).toFloat()
               var sw = aEnd - aStart
               while (sw > 180f) sw -= 360f
@@ -9913,31 +9953,142 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
               canvas.drawArc(reusableArcRect, aStart, sw, false, windowSwingArcPaint)
             }
           }
+
+          // Center mullion divider
+          val mTop = project(sourcePlanPoint(centerX + nx * halfThickness, centerY + ny * halfThickness))
+          val mBot = project(sourcePlanPoint(centerX - nx * halfThickness, centerY - ny * halfThickness))
+          if (mTop != null && mBot != null) {
+            canvas.drawLine(mTop.x, mTop.y, mBot.x, mBot.y, windowPaint)
+          }
+        } else {
+          // Fixed window: intermediate mullions if wide
+          if (widthMeters > 1.4) {
+            val bayCount = if (widthMeters > 2.6) 3 else 2
+            for (i in 1 until bayCount) {
+              val mX = centerX - ux * halfWidth + ux * (widthMeters * i / bayCount)
+              val mY = centerY - uy * halfWidth + uy * (widthMeters * i / bayCount)
+              val mTop = project(sourcePlanPoint(mX + nx * halfThickness, mY + ny * halfThickness))
+              val mBot = project(sourcePlanPoint(mX - nx * halfThickness, mY - ny * halfThickness))
+              if (mTop != null && mBot != null) {
+                canvas.drawLine(mTop.x, mTop.y, mBot.x, mBot.y, windowPaint)
+              }
+            }
+          }
         }
 
         continue
       }
 
-      // Revit-like plan door: the leaf is shown open and the swing is a
-      // quarter-circle arc from the closed wall direction to the open leaf.
-      canvas.drawLine(first.x, first.y, open.x, open.y, openingPaint)
-      val radius = kotlin.math.hypot((second.x - first.x).toDouble(), (second.y - first.y).toDouble()).toFloat()
-      if (radius <= 1.0f) continue
-      val startAngle = Math.toDegrees(atan2((second.y - first.y).toDouble(), (second.x - first.x).toDouble())).toFloat()
-      val endAngle = Math.toDegrees(atan2((open.y - first.y).toDouble(), (open.x - first.x).toDouble())).toFloat()
-      var sweep = endAngle - startAngle
-      while (sweep > 180f) sweep -= 360f
-      while (sweep < -180f) sweep += 360f
-      if (kotlin.math.abs(sweep) < 5f) sweep = if (sweep < 0f) -90f else 90f
-      reusableArcRect.set(first.x - radius, first.y - radius, first.x + radius, first.y + radius)
-      canvas.drawArc(
-        reusableArcRect,
-        startAngle,
-        sweep,
-        false,
-        openingPaint,
-      )
+      // Architectural Door representation:
+      if (opening.openingType == "sliding" || opening.openingType == "pocket") {
+        // Sliding / Pocket door: overlapping panels with slide arrows
+        val overlap = 0.06
+        val panelLen = (widthMeters + overlap) * 0.5
+        val panelThick = kotlin.math.min(halfThickness * 0.35, 0.035)
+
+        val p1Start = project(sourcePlanPoint(centerX - ux * halfWidth + nx * (panelThick * 0.6), centerY - uy * halfWidth + ny * (panelThick * 0.6)))
+        val p1End = project(sourcePlanPoint(centerX - ux * halfWidth + ux * panelLen + nx * (panelThick * 0.6), centerY - uy * halfWidth + uy * panelLen + ny * (panelThick * 0.6)))
+        val p2Start = project(sourcePlanPoint(centerX + ux * halfWidth - ux * panelLen - nx * (panelThick * 0.6), centerY + uy * halfWidth - uy * panelLen - ny * (panelThick * 0.6)))
+        val p2End = project(sourcePlanPoint(centerX + ux * halfWidth - nx * (panelThick * 0.6), centerY + uy * halfWidth - ny * (panelThick * 0.6)))
+
+        if (p1Start != null && p1End != null) {
+          canvas.drawLine(p1Start.x, p1Start.y, p1End.x, p1End.y, openingPaint)
+          drawPlanSlideArrow(canvas, p1End.x, p1End.y, p1Start.x, p1Start.y, openingPaint)
+        }
+        if (p2Start != null && p2End != null) {
+          canvas.drawLine(p2Start.x, p2Start.y, p2End.x, p2End.y, openingPaint)
+          drawPlanSlideArrow(canvas, p2Start.x, p2Start.y, p2End.x, p2End.y, openingPaint)
+        }
+      } else if (opening.openingType == "doubleSwing") {
+        // Double swing door: two leaves meeting at center with twin quarter-circle arcs
+        val halfDoorWidth = widthMeters * 0.5
+        val lOpenEnd = sourcePlanPoint(
+          centerX - ux * halfWidth + nx * halfDoorWidth,
+          centerY - uy * halfWidth + ny * halfDoorWidth,
+        )
+        val rOpenEnd = sourcePlanPoint(
+          centerX + ux * halfWidth + nx * halfDoorWidth,
+          centerY + uy * halfWidth + ny * halfDoorWidth,
+        )
+        val lOpen = project(lOpenEnd)
+        val rOpen = project(rOpenEnd)
+        val midProj = project(sourcePlanPoint(centerX, centerY))
+
+        if (lOpen != null && midProj != null) {
+          canvas.drawLine(first.x, first.y, lOpen.x, lOpen.y, openingPaint)
+          val radius = kotlin.math.hypot((midProj.x - first.x).toDouble(), (midProj.y - first.y).toDouble()).toFloat()
+          if (radius > 1.0f) {
+            val startAngle = Math.toDegrees(atan2((midProj.y - first.y).toDouble(), (midProj.x - first.x).toDouble())).toFloat()
+            val endAngle = Math.toDegrees(atan2((lOpen.y - first.y).toDouble(), (lOpen.x - first.x).toDouble())).toFloat()
+            var sweep = endAngle - startAngle
+            while (sweep > 180f) sweep -= 360f
+            while (sweep < -180f) sweep += 360f
+            if (kotlin.math.abs(sweep) < 5f) sweep = if (sweep < 0f) -90f else 90f
+            reusableArcRect.set(first.x - radius, first.y - radius, first.x + radius, first.y + radius)
+            canvas.drawArc(reusableArcRect, startAngle, sweep, false, openingPaint)
+          }
+        }
+
+        if (rOpen != null && midProj != null) {
+          canvas.drawLine(second.x, second.y, rOpen.x, rOpen.y, openingPaint)
+          val radius = kotlin.math.hypot((midProj.x - second.x).toDouble(), (midProj.y - second.y).toDouble()).toFloat()
+          if (radius > 1.0f) {
+            val startAngle = Math.toDegrees(atan2((midProj.y - second.y).toDouble(), (midProj.x - second.x).toDouble())).toFloat()
+            val endAngle = Math.toDegrees(atan2((rOpen.y - second.y).toDouble(), (rOpen.x - second.x).toDouble())).toFloat()
+            var sweep = endAngle - startAngle
+            while (sweep > 180f) sweep -= 360f
+            while (sweep < -180f) sweep += 360f
+            if (kotlin.math.abs(sweep) < 5f) sweep = if (sweep < 0f) -90f else 90f
+            reusableArcRect.set(second.x - radius, second.y - radius, second.x + radius, second.y + radius)
+            canvas.drawArc(reusableArcRect, startAngle, sweep, false, openingPaint)
+          }
+        }
+      } else {
+        // Standard single swing door: leaf + single quarter-circle arc
+        canvas.drawLine(first.x, first.y, open.x, open.y, openingPaint)
+        val radius = kotlin.math.hypot((second.x - first.x).toDouble(), (second.y - first.y).toDouble()).toFloat()
+        if (radius > 1.0f) {
+          val startAngle = Math.toDegrees(atan2((second.y - first.y).toDouble(), (second.x - first.x).toDouble())).toFloat()
+          val endAngle = Math.toDegrees(atan2((open.y - first.y).toDouble(), (open.x - first.x).toDouble())).toFloat()
+          var sweep = endAngle - startAngle
+          while (sweep > 180f) sweep -= 360f
+          while (sweep < -180f) sweep += 360f
+          if (kotlin.math.abs(sweep) < 5f) sweep = if (sweep < 0f) -90f else 90f
+          reusableArcRect.set(first.x - radius, first.y - radius, first.x + radius, first.y + radius)
+          canvas.drawArc(
+            reusableArcRect,
+            startAngle,
+            sweep,
+            false,
+            openingPaint,
+          )
+        }
+      }
     }
+  }
+
+  private fun drawPlanSlideArrow(
+    canvas: Canvas,
+    x1: Float,
+    y1: Float,
+    x2: Float,
+    y2: Float,
+    paint: Paint,
+  ) {
+    canvas.drawLine(x1, y1, x2, y2, paint)
+    val dx = x2 - x1
+    val dy = y2 - y1
+    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+    if (len < 2.0f) return
+    val ux = dx / len
+    val uy = dy / len
+    val arrowSize = context.resources.displayMetrics.density * 3.5f
+    val p1x = x2 - ux * arrowSize - uy * (arrowSize * 0.6f)
+    val p1y = y2 - uy * arrowSize + ux * (arrowSize * 0.6f)
+    val p2x = x2 - ux * arrowSize + uy * (arrowSize * 0.6f)
+    val p2y = y2 - uy * arrowSize - ux * (arrowSize * 0.6f)
+    canvas.drawLine(x2, y2, p1x, p1y, paint)
+    canvas.drawLine(x2, y2, p2x, p2y, paint)
   }
 
   private fun buildPlanOpeningSpecs(value: List<NativeVisualObject>): List<PlanOpeningSpec> {
@@ -9958,6 +10109,30 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
         val widthMeters = opening.metadata["width_meters"]?.toDoubleOrNull() ?: return@mapNotNull null
         if (widthMeters <= 1.0e-6) return@mapNotNull null
         val thickness = host.metadata["thickness_meters"]?.toDoubleOrNull() ?: 0.20
+
+        val typeStr = (opening.metadata["opening_type"]
+          ?: opening.metadata["type"]
+          ?: opening.metadata["opening_preset_id"]
+          ?: opening.metadata["preset_id"]
+          ?: opening.metadata["style"]
+          ?: opening.metadata["subtype"]
+          ?: "").lowercase()
+        val nameStr = (opening.metadata["name"] ?: "").lowercase()
+        val isSliding = typeStr.contains("sliding") || typeStr.contains("surilma") || nameStr.contains("sliding") || nameStr.contains("surilma")
+        val isPocket = typeStr.contains("pocket") || typeStr.contains("kasseta") || nameStr.contains("pocket")
+        val isDouble = typeStr.contains("double") || typeStr.contains("ikki") || nameStr.contains("double") || nameStr.contains("ikki") ||
+          (!isSliding && !isPocket && widthMeters >= (if (opening.kind == "window") 1.25 else 1.45))
+        val isFixed = typeStr.contains("fixed") || typeStr.contains("picture") || typeStr.contains("panoramic") || typeStr.contains("vitraj") ||
+          nameStr.contains("panoramic") || nameStr.contains("vitraj") || (opening.kind == "window" && widthMeters >= 2.05)
+
+        val resolvedType = when {
+          isSliding -> "sliding"
+          isPocket -> "pocket"
+          isFixed -> "fixed"
+          isDouble -> "doubleSwing"
+          else -> "singleSwing"
+        }
+
         PlanOpeningSpec(
           kind = opening.kind,
           elementId = opening.elementId,
@@ -9968,6 +10143,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
           offset = offset,
           widthMeters = widthMeters,
           halfThickness = thickness * 0.5,
+          openingType = resolvedType,
         )
       }
       .toList()
@@ -9983,6 +10159,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     val offset: Double,
     val widthMeters: Double,
     val halfThickness: Double,
+    val openingType: String = "singleSwing",
   )
 
   private data class PlanPoint2D(val x: Double, val y: Double) {

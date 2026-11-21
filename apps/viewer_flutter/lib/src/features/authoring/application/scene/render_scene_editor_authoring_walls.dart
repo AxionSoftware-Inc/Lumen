@@ -363,11 +363,12 @@ void _rebuildAllWallObjects(List<Map<String, Object?>> objects) {
       }
     }
 
+    final profilePolygon = _wallProfilePolygon(wall, wallEntries);
     final rebuilt = _buildWallMeshWithOpenings(
       geometry: wall.geometry,
       heightMeters: wall.heightMeters,
       openings: openings,
-      profilePolygon: _wallProfilePolygon(wall, wallEntries),
+      profilePolygon: profilePolygon,
     );
     final finalRebuilt = wall.geometry.isCurved
         ? _buildCurvedWallMeshWithOpenings(
@@ -386,6 +387,10 @@ void _rebuildAllWallObjects(List<Map<String, Object?>> objects) {
     // Renderer decoration must consume the same geometry-derived contours as
     // the wall mesh. Drop the old texture hint during an interactive edit.
     existingMetadata.remove('opening_profile');
+    if (!wall.geometry.isCurved && profilePolygon.length >= 3) {
+      existingMetadata['profile_corners'] =
+          profilePolygon.map((p) => p.toJson()).toList();
+    }
     wall.objectMap['metadata'] = existingMetadata;
     final preservedEdges = wall.objectMap['feature_edges'] is List
         ? (wall.objectMap['feature_edges'] as List)

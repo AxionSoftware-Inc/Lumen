@@ -385,6 +385,45 @@ void main() {
       expect(controller.draftJoinedWalls!.length, 1);
       expect(controller.draftJoinedWalls!.first.start.y, closeTo(1.0, 1e-6));
     });
+
+    test('Wall endpoint drag preserves attached T-branch position without rubber-band distortion', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'revit join test',
+      ).scene!;
+      final bottom = scene.objects.firstWhere((w) => w.elementId == 2);
+      final bottomStart = RenderSceneEditor.wallStartPoint(bottom)!;
+      final bottomEnd = RenderSceneEditor.wallEndPoint(bottom)!;
+
+      // Add a T-branch wall attached at (3.0, 0) going to (3.0, -3.0)
+      final sceneWithBranch = RenderSceneEditor.addWall(
+        scene: scene,
+        start: const RenderScenePoint(x: 3.0, y: 0.0, z: 0.0),
+        end: const RenderScenePoint(x: 3.0, y: -3.0, z: 0.0),
+        levelId: bottom.levelId ?? 1,
+        thicknessMeters: 0.2,
+        heightMeters: 3.0,
+      );
+      final branch = sceneWithBranch.objects.last;
+
+      // Lengthen bottom wall from 6.1m to 8.0m (endpoint drag of bottomEnd)
+      final lengthenedEnd = const RenderScenePoint(x: 8.0, y: 0.0, z: 0.0);
+      final updates = RenderSceneEditor.wallAxisUpdatesForJoin(
+        scene: sceneWithBranch,
+        wall: bottom,
+        start: bottomStart,
+        end: lengthenedEnd,
+      );
+
+      // The bottom wall should be updated to (8.0, 0)
+      expect(updates[bottom.elementId]!.end.x, closeTo(8.0, 1e-6));
+
+      // The T-branch at (3.0, 0) must remain at exactly (3.0, 0) rather than being scaled/shifted to 3.93m!
+      if (updates.containsKey(branch.elementId)) {
+        expect(updates[branch.elementId]!.start.x, closeTo(3.0, 0.05));
+        expect(updates[branch.elementId]!.start.y, closeTo(0.0, 0.05));
+      }
+    });
   });
 }
 

@@ -347,7 +347,40 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
               _scheduleTouchRectangleSelect(event);
               if (!_isSecondaryDrag &&
                   widget.interactionMode == RenderSceneInteractionMode.select) {
-                final picked = _pickObject(
+                RenderSceneObject? picked;
+                RenderScenePoint? handleModelPoint;
+                if (controller.selectedElementId != null) {
+                  final selectedObj = scene.objects
+                      .where((o) =>
+                          o.elementId?.toString() ==
+                          controller.selectedElementId)
+                      .firstOrNull;
+                  if (selectedObj != null && selectedObj.kindKey == 'wall') {
+                    final startPt = RenderSceneEditor.wallStartPoint(selectedObj);
+                    final endPt = RenderSceneEditor.wallEndPoint(selectedObj);
+                    if (startPt != null && endPt != null) {
+                      final proj = RenderSceneProjection(
+                        sceneBounds: scene.bounds,
+                        canvasSize: size,
+                        projectionMode: controller.projectionMode,
+                        orbitProjectionStyle: controller.orbitProjectionStyle,
+                        planCamera: controller.planCamera,
+                        camera: controller.camera,
+                        padding: RenderSceneViewportHitTest.padding,
+                      );
+                      final pStart = proj.project(startPt).screen;
+                      final pEnd = proj.project(endPt).screen;
+                      final hitRadius = _usesTouchNavigation(event) ? 40.0 : 30.0;
+                      final dStart = (event.localPosition - pStart).distance;
+                      final dEnd = (event.localPosition - pEnd).distance;
+                      if (dStart <= hitRadius || dEnd <= hitRadius) {
+                        picked = selectedObj;
+                        handleModelPoint = dStart <= dEnd ? startPt : endPt;
+                      }
+                    }
+                  }
+                }
+                picked ??= _pickObject(
                       scene,
                       size,
                       event.localPosition,
@@ -361,7 +394,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                             .firstOrNull
                         : null);
                 _pointerDownObject = picked;
-                _pointerDownModelPoint =
+                _pointerDownModelPoint = handleModelPoint ??
                     controller.screenToModelPlan(event.localPosition, size);
                 _interaction.begin(
                   position: event.localPosition,

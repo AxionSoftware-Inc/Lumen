@@ -396,6 +396,7 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                             onCopy: _copySelectedElements,
                             onSelectKind: (kind) => _selectElementsByKind(kind),
                             onOpenSelectCategory: _showSelectByCategoryDialog,
+                            onEditBoundary: _startEditingSurfaceBoundary,
                           ),
                         ] else if (inspectorTarget.kind ==
                             InspectorTargetKind.multiple) ...[

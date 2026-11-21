@@ -384,21 +384,27 @@ class RenderSceneModifications {
                 intersection,
                 toleranceMeters,
               );
-              final u = (((intersection.x - originalStart.x) * origDx +
-                          (intersection.y - originalStart.y) * origDy) /
-                      origLenSq)
-                  .clamp(0.0, 1.0);
-              final projected = RenderScenePoint(
-                x: start.x + u * (end.x - start.x),
-                y: start.y + u * (end.y - start.y),
-                z: intersection.z,
-              );
-              if (startAtJoin && !endAtJoin) {
-                nextStart = projected;
-                changed = true;
-              } else if (endAtJoin && !startAtJoin) {
-                nextEnd = projected;
-                changed = true;
+              // A T branch attached along the body of the wall stays at its fixed
+              // physical position on the wall segment if the wall still spans that point.
+              // If the wall was rotated or redirected, extend/trim the branch along its own axis.
+              final newIntersection =
+                  _planLineIntersection(otherStart, otherEnd, start, end);
+              final resolvedJoin = (newIntersection != null &&
+                      _pointOnPlanSegment(newIntersection, start, end,
+                          toleranceMeters: toleranceMeters))
+                  ? newIntersection
+                  : (_pointOnPlanSegment(intersection, start, end,
+                          toleranceMeters: toleranceMeters)
+                      ? intersection
+                      : null);
+              if (resolvedJoin != null) {
+                if (startAtJoin && !endAtJoin) {
+                  nextStart = resolvedJoin;
+                  changed = true;
+                } else if (endAtJoin && !startAtJoin) {
+                  nextEnd = resolvedJoin;
+                  changed = true;
+                }
               }
             }
           }

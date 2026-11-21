@@ -21,6 +21,7 @@ import '../../../elements/application/parameters/room_element_parameters.dart';
 import 'underlay_image_cache.dart';
 import 'render_scene_spatial_index_2d.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../elements/domain/types/opening_type_catalog.dart';
 
 part 'render_scene_painter_plan_cache.dart';
 part 'render_scene_painter_plan.dart';

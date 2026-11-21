@@ -609,6 +609,13 @@ mixin _FallbackScenePlanPainterMixin {
     final firstInner = first - normal.scale(halfThickness);
     final secondOuter = second + normal.scale(halfThickness);
     final secondInner = second - normal.scale(halfThickness);
+    final openingType = resolveOpeningVectorType(
+      kind: opening.kindKey,
+      widthMeters: width,
+      name: opening.metadata['name']?.toString(),
+      metadata: opening.metadata,
+    );
+
     final isWindow = opening.kindKey == 'window';
     final glassLines = <(RenderScenePoint, RenderScenePoint)>[];
     RenderScenePoint? sillOuterStart;
@@ -618,18 +625,24 @@ mixin _FallbackScenePlanPainterMixin {
     final frameRectCorners = <List<RenderScenePoint>>[];
     final windowCasementSashes = <(RenderScenePoint, RenderScenePoint)>[];
     final windowCasementArcs = <(RenderScenePoint, RenderScenePoint, RenderScenePoint)>[];
+    final doorLeaves = <(RenderScenePoint, RenderScenePoint)>[];
+    final doorArcs = <(RenderScenePoint, RenderScenePoint, RenderScenePoint)>[];
+    final slidingPanels = <List<RenderScenePoint>>[];
+    final slidingArrows = <(RenderScenePoint, RenderScenePoint)>[];
+    final mullionLines = <(RenderScenePoint, RenderScenePoint)>[];
+    final glassPolygon = <RenderScenePoint>[];
 
     if (isWindow) {
-      // Professional Revit-standard architectural window representation in 2D plan:
-      // 1. Sill projection extending slightly past wall face on exterior side
-      const sillExt = 0.04;
-      sillOuterStart = firstOuter + normal.scale(sillExt);
-      sillOuterEnd = secondOuter + normal.scale(sillExt);
+      // Architectural Window representation:
+      // 1. Exterior sill projection extending past wall face and jambs
+      const sillExt = 0.035;
+      sillOuterStart = firstOuter - axisUnit.scale(sillExt) + normal.scale(sillExt);
+      sillOuterEnd = secondOuter + axisUnit.scale(sillExt) + normal.scale(sillExt);
       sillInnerStart = firstInner;
       sillInnerEnd = secondInner;
 
-      // 2. Window jamb frame boxes on both sides (typically 50-60mm wide)
-      final frameWidth = math.min(width * 0.08, 0.06);
+      // 2. Window jamb frame boxes on both sides
+      final frameWidth = math.min(width * 0.08, 0.055);
       final f1A = firstOuter;
       final f1B = first + axisUnit.scale(frameWidth) + normal.scale(halfThickness);
       final f1C = first + axisUnit.scale(frameWidth) - normal.scale(halfThickness);
@@ -642,50 +655,158 @@ mixin _FallbackScenePlanPainterMixin {
       final f2D = second - axisUnit.scale(frameWidth) - normal.scale(halfThickness);
       frameRectCorners.add([f2A, f2B, f2C, f2D]);
 
-      // 3. Double glazing lines inside the window frame
-      final glassStart = first + axisUnit.scale(frameWidth);
-      final glassEnd = second - axisUnit.scale(frameWidth);
-      const glassSpacing = 0.025;
-      glassLines.add((
-        glassStart + normal.scale(glassSpacing * 0.5),
-        glassEnd + normal.scale(glassSpacing * 0.5),
-      ));
-      glassLines.add((
-        glassStart - normal.scale(glassSpacing * 0.5),
-        glassEnd - normal.scale(glassSpacing * 0.5),
-      ));
-      // Transom / mullion divider line in the middle if window is wide (> 1.2m)
-      if (width > 1.2) {
-        glassLines.add((
-          center + normal.scale(halfThickness),
-          center - normal.scale(halfThickness),
+      final leftJambInner = first + axisUnit.scale(frameWidth);
+      final rightJambInner = second - axisUnit.scale(frameWidth);
+      final clearWidth = math.max(0.05, width - 2 * frameWidth);
+
+      // 3. Double glazing lines & glass polygon fill
+      const glassSpacing = 0.024;
+      final gOffset = math.min(halfThickness * 0.25, 0.03);
+      final g1Start = leftJambInner + normal.scale(glassSpacing * 0.5);
+      final g1End = rightJambInner + normal.scale(glassSpacing * 0.5);
+      final g2Start = leftJambInner - normal.scale(glassSpacing * 0.5);
+      final g2End = rightJambInner - normal.scale(glassSpacing * 0.5);
+      glassLines.add((g1Start, g1End));
+      glassLines.add((g2Start, g2End));
+      glassPolygon.addAll([
+        leftJambInner + normal.scale(gOffset),
+        rightJambInner + normal.scale(gOffset),
+        rightJambInner - normal.scale(gOffset),
+        leftJambInner - normal.scale(gOffset),
+      ]);
+
+      // 4. Type-specific window vectors:
+      if (openingType == OpeningPresetType.sliding) {
+        // Sliding window: two overlapping glazed sashes sliding along horizontal tracks
+        final overlap = math.min(clearWidth * 0.12, 0.06);
+        final sashLen = (clearWidth + overlap) * 0.5;
+        final sashThick = math.min(halfThickness * 0.28, 0.025);
+
+        // Track 1 (interior)
+        final s1Start = leftJambInner;
+        final s1End = leftJambInner + axisUnit.scale(sashLen);
+        slidingPanels.add([
+          s1Start + normal.scale(sashThick * 1.0),
+          s1End + normal.scale(sashThick * 1.0),
+          s1End + normal.scale(sashThick * 0.1),
+          s1Start + normal.scale(sashThick * 0.1),
+        ]);
+        final s1Mid = (s1Start + s1End).scale(0.5) + normal.scale(sashThick * 0.55);
+        slidingArrows.add((s1Mid + axisUnit.scale(sashLen * 0.2), s1Mid - axisUnit.scale(sashLen * 0.2)));
+
+        // Track 2 (exterior)
+        final s2Start = rightJambInner - axisUnit.scale(sashLen);
+        final s2End = rightJambInner;
+        slidingPanels.add([
+          s2Start - normal.scale(sashThick * 0.1),
+          s2End - normal.scale(sashThick * 0.1),
+          s2End - normal.scale(sashThick * 1.0),
+          s2Start - normal.scale(sashThick * 1.0),
+        ]);
+        final s2Mid = (s2Start + s2End).scale(0.5) - normal.scale(sashThick * 0.55);
+        slidingArrows.add((s2Mid - axisUnit.scale(sashLen * 0.2), s2Mid + axisUnit.scale(sashLen * 0.2)));
+      } else if (openingType == OpeningPresetType.singleSwing) {
+        // Single casement window: elegant outward opening sash with swing arc
+        const swingAngle = 0.70; // ~40 degrees outward
+        final cosA = math.cos(swingAngle);
+        final sinA = math.sin(swingAngle);
+        final sashTip = leftJambInner + (axisUnit.scale(cosA) + normal.scale(sinA)).scale(clearWidth);
+        windowCasementSashes.add((leftJambInner, sashTip));
+        windowCasementArcs.add((leftJambInner, rightJambInner, sashTip));
+      } else if (openingType == OpeningPresetType.doubleSwing) {
+        // Double casement window: two outward opening sashes meeting at center with twin swing arcs
+        final sashLen = clearWidth * 0.5;
+        final midPoint = (leftJambInner + rightJambInner).scale(0.5);
+        const swingAngle = 0.65; // ~37 degrees outward
+        final cosA = math.cos(swingAngle);
+        final sinA = math.sin(swingAngle);
+
+        // Left sash
+        final leftTip = leftJambInner + (axisUnit.scale(cosA) + normal.scale(sinA)).scale(sashLen);
+        windowCasementSashes.add((leftJambInner, leftTip));
+        windowCasementArcs.add((leftJambInner, midPoint, leftTip));
+
+        // Right sash
+        final rightTip = rightJambInner + (axisUnit.scale(-cosA) + normal.scale(sinA)).scale(sashLen);
+        windowCasementSashes.add((rightJambInner, rightTip));
+        windowCasementArcs.add((rightJambInner, midPoint, rightTip));
+
+        // Center mullion divider
+        mullionLines.add((
+          midPoint + normal.scale(halfThickness),
+          midPoint - normal.scale(halfThickness),
         ));
+      } else {
+        // Fixed panoramic / picture window: architectural mullion grid without swing arcs
+        final bayCount = width > 2.6 ? 3 : (width > 1.4 ? 2 : 1);
+        for (var i = 1; i < bayCount; i++) {
+          final mPt = leftJambInner + axisUnit.scale(clearWidth * (i / bayCount));
+          mullionLines.add((
+            mPt + normal.scale(halfThickness),
+            mPt - normal.scale(halfThickness),
+          ));
+        }
       }
+    } else {
+      // Architectural Door representation:
+      if (openingType == OpeningPresetType.doubleSwing) {
+        // Double swing door: two leaves meeting at center with twin quarter-circle arcs
+        final halfDoorWidth = width * 0.5;
+        final midPoint = (first + second).scale(0.5);
+        final leftOpen = first + normal.scale(halfDoorWidth);
+        final rightOpen = second + normal.scale(halfDoorWidth);
 
-      // 4. Double outward-opening casement window sashes (Revit / architectural standard):
-      // Two sashes pivoting outward from left and right jambs, like double doors swinging outward.
-      final sashLength = halfWidth * 0.85;
-      const swingAngle = 0.65; // ~37 degrees outward
-      final cosA = math.cos(swingAngle);
-      final sinA = math.sin(swingAngle);
+        doorLeaves.add((first, leftOpen));
+        doorLeaves.add((second, rightOpen));
+        doorArcs.add((first, midPoint, leftOpen));
+        doorArcs.add((second, midPoint, rightOpen));
+      } else if (openingType == OpeningPresetType.sliding) {
+        // Sliding door: two overlapping panels with slide direction arrows
+        final overlap = 0.06;
+        final panelLen = (width + overlap) * 0.5;
+        final panelThick = math.min(halfThickness * 0.35, 0.035);
 
-      // Left sash swings outward from left jamb (first)
-      final leftHinge = first + axisUnit.scale(frameWidth);
-      final leftTipDir = axisUnit.scale(cosA) + normal.scale(sinA);
-      final leftTip = leftHinge + leftTipDir.scale(sashLength);
-      windowCasementSashes.add((leftHinge, leftTip));
+        // Panel 1 (left/interior)
+        final p1Start = first;
+        final p1End = first + axisUnit.scale(panelLen);
+        slidingPanels.add([
+          p1Start + normal.scale(panelThick * 1.1),
+          p1End + normal.scale(panelThick * 1.1),
+          p1End + normal.scale(panelThick * 0.1),
+          p1Start + normal.scale(panelThick * 0.1),
+        ]);
+        final p1Mid = (p1Start + p1End).scale(0.5) + normal.scale(panelThick * 0.6);
+        slidingArrows.add((p1Mid + axisUnit.scale(panelLen * 0.22), p1Mid - axisUnit.scale(panelLen * 0.22)));
 
-      // Right sash swings outward from right jamb (second)
-      final rightHinge = second - axisUnit.scale(frameWidth);
-      final rightTipDir = axisUnit.scale(-cosA) + normal.scale(sinA);
-      final rightTip = rightHinge + rightTipDir.scale(sashLength);
-      windowCasementSashes.add((rightHinge, rightTip));
-
-      // Swing arcs: (hinge, closedPoint, openTip)
-      final leftClosed = leftHinge + axisUnit.scale(sashLength);
-      final rightClosed = rightHinge - axisUnit.scale(sashLength);
-      windowCasementArcs.add((leftHinge, leftClosed, leftTip));
-      windowCasementArcs.add((rightHinge, rightClosed, rightTip));
+        // Panel 2 (right/exterior)
+        final p2Start = second - axisUnit.scale(panelLen);
+        final p2End = second;
+        slidingPanels.add([
+          p2Start - normal.scale(panelThick * 0.1),
+          p2End - normal.scale(panelThick * 0.1),
+          p2End - normal.scale(panelThick * 1.1),
+          p2Start - normal.scale(panelThick * 1.1),
+        ]);
+        final p2Mid = (p2Start + p2End).scale(0.5) - normal.scale(panelThick * 0.6);
+        slidingArrows.add((p2Mid - axisUnit.scale(panelLen * 0.22), p2Mid + axisUnit.scale(panelLen * 0.22)));
+      } else if (openingType == OpeningPresetType.pocket) {
+        // Pocket door: panel sliding into host wall cavity
+        final panelThick = math.min(halfThickness * 0.35, 0.035);
+        final pStart = first - axisUnit.scale(width * 0.35);
+        final pEnd = first + axisUnit.scale(width * 0.65);
+        slidingPanels.add([
+          pStart + normal.scale(panelThick * 0.5),
+          pEnd + normal.scale(panelThick * 0.5),
+          pEnd - normal.scale(panelThick * 0.5),
+          pStart - normal.scale(panelThick * 0.5),
+        ]);
+        final pMid = (pStart + pEnd).scale(0.5);
+        slidingArrows.add((pMid + axisUnit.scale(width * 0.2), pMid - axisUnit.scale(width * 0.2)));
+      } else {
+        // Standard single swing door: leaf + single quarter-circle swing arc
+        doorLeaves.add((first, openEnd));
+        doorArcs.add((first, second, openEnd));
+      }
     }
 
     final result = _CachedOpeningPlanGeometry(
@@ -706,6 +827,13 @@ mixin _FallbackScenePlanPainterMixin {
       frameRectCorners: frameRectCorners,
       windowCasementSashes: windowCasementSashes,
       windowCasementArcs: windowCasementArcs,
+      openingType: openingType,
+      doorLeaves: doorLeaves,
+      doorArcs: doorArcs,
+      slidingPanels: slidingPanels,
+      slidingArrows: slidingArrows,
+      mullionLines: mullionLines,
+      glassPolygon: glassPolygon,
     );
     _openingPlanGeometryCache[opening] = result;
     return result;
@@ -719,11 +847,17 @@ mixin _FallbackScenePlanPainterMixin {
   }
 
   Path _unionPaths(Iterable<Path> paths) {
-    final joined = Path();
-    for (final path in paths) {
-      joined.addPath(path, Offset.zero);
+    final iterator = paths.iterator;
+    if (!iterator.moveNext()) return Path();
+    var result = iterator.current;
+    while (iterator.moveNext()) {
+      try {
+        result = Path.combine(PathOperation.union, result, iterator.current);
+      } catch (_) {
+        result.addPath(iterator.current, Offset.zero);
+      }
     }
-    return joined;
+    return result;
   }
 
   void _drawHatchPattern(

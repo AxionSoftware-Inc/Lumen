@@ -127,6 +127,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   double? _moveLevelOriginalElevation;
   WallMoveMode _wallMoveMode = WallMoveMode.translate;
   String? _editStatusMessage;
+  RenderSceneObject? _editingSurfaceTarget;
+  int? _draggingSurfaceVertexIndex;
   bool get _snapDraftToGrid => _settings.snappingEnabled && _settings.gridSnap;
   double get _gridStepMeters => _settings.gridSpacing;
   bool _surfaceBoundaryMultiTouch = false;

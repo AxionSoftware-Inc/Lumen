@@ -74,11 +74,11 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
               : const Color(0xFF0F172A);
 
       if (geom.isWindow) {
-        // Professional Revit-grade architectural window:
+        // Architectural Window Representation:
         // 1. Exterior & interior sill projection lines
         final sillPaint = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = isSelected ? 2.0 : 1.1
+          ..strokeWidth = isSelected ? 2.0 : 1.15
           ..color = openingOutlineColor;
         if (geom.sillOuterStart != null && geom.sillOuterEnd != null) {
           final sOuterStart = projection.project(geom.sillOuterStart!).screen;
@@ -117,7 +117,24 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
           }
         }
 
-        // 3. Glazing panes (subtle crisp blue-tinted lines)
+        // 3. Glazing panes (tinted architectural glass fill & double glass lines)
+        if (geom.glassPolygon.length >= 4) {
+          final gPoints = geom.glassPolygon
+              .map((pt) => projection.project(pt).screen)
+              .toList(growable: false);
+          final gPath = Path()..moveTo(gPoints[0].dx, gPoints[0].dy);
+          for (var i = 1; i < gPoints.length; i++) {
+            gPath.lineTo(gPoints[i].dx, gPoints[i].dy);
+          }
+          gPath.close();
+          canvas.drawPath(
+            gPath,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = isSelected ? const Color(0x352563EB) : const Color(0x250284C7),
+          );
+        }
+
         final glassColor = isSelected
             ? const Color(0xFF2563EB)
             : const Color(0xFF0284C7);
@@ -131,7 +148,48 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
           canvas.drawLine(gStart, gEnd, glassPaint);
         }
 
-        // 4. Revit-style double casement sashes & swing arcs
+        // 4. Mullion divider bars
+        for (final mLine in geom.mullionLines) {
+          final mStart = projection.project(mLine.$1).screen;
+          final mEnd = projection.project(mLine.$2).screen;
+          canvas.drawLine(mStart, mEnd, framePaint);
+        }
+
+        // 5. Sliding window sashes & direction arrows
+        if (geom.slidingPanels.isNotEmpty) {
+          final sashFill = Paint()
+            ..style = PaintingStyle.fill
+            ..color = Colors.white.withValues(alpha: 0.9);
+          final sashStroke = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = isSelected ? 1.8 : 1.2
+            ..color = openingOutlineColor;
+          for (final panel in geom.slidingPanels) {
+            if (panel.length == 4) {
+              final pts = panel.map((pt) => projection.project(pt).screen).toList(growable: false);
+              final pPath = Path()
+                ..moveTo(pts[0].dx, pts[0].dy)
+                ..lineTo(pts[1].dx, pts[1].dy)
+                ..lineTo(pts[2].dx, pts[2].dy)
+                ..lineTo(pts[3].dx, pts[3].dy)
+                ..close();
+              canvas.drawPath(pPath, sashFill);
+              canvas.drawPath(pPath, sashStroke);
+            }
+          }
+          final arrowPaint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2
+            ..strokeCap = StrokeCap.round
+            ..color = openingOutlineColor;
+          for (final arrow in geom.slidingArrows) {
+            final aStart = projection.project(arrow.$1).screen;
+            final aEnd = projection.project(arrow.$2).screen;
+            _drawPlanSlideArrow(canvas, aStart, aEnd, arrowPaint);
+          }
+        }
+
+        // 6. Outward-opening casement window sashes & swing arcs (analogous to doors)
         final sashPaint = Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = isSelected ? 2.0 : 1.3
@@ -173,35 +231,94 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
         }
         continue;
       }
-      if (settings.doorSwingStyle == 'straight') {
-        canvas.drawLine(p0, po, paint);
-      } else {
-        canvas.drawLine(p0, po, paint);
-        final radius = (p1 - p0).distance;
-        if (radius > 1.0) {
-          final startAngle = math.atan2(p1.dy - p0.dy, p1.dx - p0.dx);
-          final endAngle = math.atan2(po.dy - p0.dy, po.dx - p0.dx);
-          var sweep = endAngle - startAngle;
-          while (sweep > math.pi) {
-            sweep -= math.pi * 2;
+
+      // Architectural Door Representation:
+      if (geom.slidingPanels.isNotEmpty) {
+        // Sliding / Pocket door panels
+        final panelFill = Paint()
+          ..style = PaintingStyle.fill
+          ..color = Colors.white;
+        final panelStroke = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.3
+          ..color = openingOutlineColor;
+        for (final panel in geom.slidingPanels) {
+          if (panel.length == 4) {
+            final pts = panel.map((pt) => projection.project(pt).screen).toList(growable: false);
+            final pPath = Path()
+              ..moveTo(pts[0].dx, pts[0].dy)
+              ..lineTo(pts[1].dx, pts[1].dy)
+              ..lineTo(pts[2].dx, pts[2].dy)
+              ..lineTo(pts[3].dx, pts[3].dy)
+              ..close();
+            canvas.drawPath(pPath, panelFill);
+            canvas.drawPath(pPath, panelStroke);
           }
-          while (sweep < -math.pi) {
-            sweep += math.pi * 2;
-          }
-          if (sweep.abs() < 0.08) {
-            sweep = sweep < 0 ? -math.pi / 2 : math.pi / 2;
-          }
-          if (settings.doorSwingStyle == 'arc45') {
-            sweep = sweep.sign * (math.pi / 4.0);
-          }
-          canvas.drawArc(
-            Rect.fromCircle(center: p0, radius: radius),
-            startAngle,
-            sweep,
-            false,
-            paint,
-          );
         }
+        final arrowPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.3
+          ..strokeCap = StrokeCap.round
+          ..color = openingOutlineColor;
+        for (final arrow in geom.slidingArrows) {
+          final aStart = projection.project(arrow.$1).screen;
+          final aEnd = projection.project(arrow.$2).screen;
+          _drawPlanSlideArrow(canvas, aStart, aEnd, arrowPaint);
+        }
+      } else if (geom.doorLeaves.isNotEmpty) {
+        // Double swing or single swing doors
+        final doorPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.25
+          ..strokeCap = StrokeCap.round
+          ..color = openingOutlineColor;
+
+        for (final leaf in geom.doorLeaves) {
+          final lHinge = projection.project(leaf.$1).screen;
+          final lTip = projection.project(leaf.$2).screen;
+          canvas.drawLine(lHinge, lTip, doorPaint);
+        }
+
+        if (settings.doorSwingStyle != 'straight') {
+          final arcPaint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = isSelected ? 1.4 : 1.05
+            ..color = openingOutlineColor;
+
+          for (final arc in geom.doorArcs) {
+            final h = projection.project(arc.$1).screen;
+            final c = projection.project(arc.$2).screen;
+            final t = projection.project(arc.$3).screen;
+            final radius = (c - h).distance;
+            if (radius > 1.0) {
+              final startAngle = math.atan2(c.dy - h.dy, c.dx - h.dx);
+              final endAngle = math.atan2(t.dy - h.dy, t.dx - h.dx);
+              var sweep = endAngle - startAngle;
+              while (sweep > math.pi) {
+                sweep -= math.pi * 2;
+              }
+              while (sweep < -math.pi) {
+                sweep += math.pi * 2;
+              }
+              if (sweep.abs() < 0.08) {
+                sweep = sweep < 0 ? -math.pi / 2 : math.pi / 2;
+              }
+              if (settings.doorSwingStyle == 'arc45') {
+                sweep = sweep.sign * (math.pi / 4.0);
+              }
+              canvas.drawArc(
+                Rect.fromCircle(center: h, radius: radius),
+                startAngle,
+                sweep,
+                false,
+                arcPaint,
+              );
+            }
+          }
+        }
+      } else {
+        // Fallback simple single door
+        canvas.drawLine(p0, po, paint);
       }
     }
   }
@@ -320,4 +437,19 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
     }
   }
 
+  void _drawPlanSlideArrow(Canvas canvas, Offset start, Offset end, Paint strokePaint) {
+    canvas.drawLine(start, end, strokePaint);
+    final dx = end.dx - start.dx;
+    final dy = end.dy - start.dy;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 2.0) return;
+    final ux = dx / len;
+    final uy = dy / len;
+    const arrowHead = 4.5;
+    final p1 = Offset(end.dx - ux * arrowHead - uy * (arrowHead * 0.65), end.dy - uy * arrowHead + ux * (arrowHead * 0.65));
+    final p2 = Offset(end.dx - ux * arrowHead + uy * (arrowHead * 0.65), end.dy - uy * arrowHead - ux * (arrowHead * 0.65));
+    canvas.drawLine(end, p1, strokePaint);
+    canvas.drawLine(end, p2, strokePaint);
+  }
 }
+

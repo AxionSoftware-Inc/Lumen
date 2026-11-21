@@ -11,6 +11,7 @@ class _ObjectInspectorContext {
     required this.familyAssets,
     required this.onApplied,
     this.styleRegistry,
+    this.onEditBoundary,
   });
   final RenderSceneObject object;
   final RenderScene scene;
@@ -21,6 +22,7 @@ class _ObjectInspectorContext {
   final FamilyAssetRepository familyAssets;
   final ApplyInspectorResult onApplied;
   final ObjectStyleRegistry? styleRegistry;
+  final ValueChanged<RenderSceneObject>? onEditBoundary;
 }
 
 typedef _ObjectInspectorBuilder = Widget Function(_ObjectInspectorContext);
@@ -36,6 +38,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
     required this.familyAssets,
     required this.onApplied,
     this.styleRegistry,
+    this.onEditBoundary,
   });
 
   final RenderSceneObject object;
@@ -47,6 +50,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
   final FamilyAssetRepository familyAssets;
   final ApplyInspectorResult onApplied;
   final ObjectStyleRegistry? styleRegistry;
+  final ValueChanged<RenderSceneObject>? onEditBoundary;
 
   static final BimElementInspectorAdapterRegistry _standaloneAdapters =
       BimElementInspectorAdapterRegistry(
@@ -92,6 +96,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           units: context.units,
           commands: context.commands,
           onApplied: context.onApplied,
+          onEditBoundary: context.onEditBoundary,
         ),
     BimElementInspectorKeys.roof: (context) => _RoofPropertiesSection(
           object: context.object,
@@ -99,6 +104,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           units: context.units,
           commands: context.commands,
           onApplied: context.onApplied,
+          onEditBoundary: context.onEditBoundary,
         ),
     BimElementInspectorKeys.stair: _buildStairInspector,
     BimElementInspectorKeys.linear: _buildLinearInspector,
@@ -129,6 +135,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           familyAssets: familyAssets,
           styleRegistry: styleRegistry,
           onApplied: onApplied,
+          onEditBoundary: onEditBoundary,
         ),
       );
     }
@@ -155,6 +162,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           units: units,
           commands: commands,
           onApplied: onApplied,
+          onEditBoundary: onEditBoundary,
         ),
       );
     }
@@ -172,6 +180,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           familyAssets: familyAssets,
           styleRegistry: styleRegistry,
           onApplied: onApplied,
+          onEditBoundary: onEditBoundary,
         ),
       );
     }
@@ -188,6 +197,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
         units: units,
         commands: commands,
         onApplied: onApplied,
+        onEditBoundary: onEditBoundary,
       ),
     );
   }

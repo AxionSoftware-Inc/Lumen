@@ -24,6 +24,7 @@ final class BimInspectorContext {
     required this.units,
     required this.commands,
     required this.onApplied,
+    this.onEditBoundary,
   });
 
   final RenderScene scene;
@@ -31,6 +32,7 @@ final class BimInspectorContext {
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
   final BimInspectorApplyResult onApplied;
+  final ValueChanged<RenderSceneObject>? onEditBoundary;
 
   List<RenderSceneLevel> get levels => scene.levels;
 }

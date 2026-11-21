@@ -43,6 +43,9 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
               draft.points.length >= 3;
         }
         if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
+          if (_editingSurfaceTarget != null) {
+            return _draftSurfacePoints.length >= 3;
+          }
           return SurfaceAuthoringGeometry.isValidBoundary(
             _draftSurfacePoints,
             closed: _surfaceTool.boundaryClosed,
@@ -215,6 +218,10 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
       case RenderSceneInteractionMode.addFloor:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
+        if (_editingSurfaceTarget != null) {
+          await _commitEditingSurfaceBoundary();
+          return;
+        }
         final repository = _engineRepository;
         if (_engineBackedMode && repository != null && _activeLevelId != null) {
           final targetKind = _surfaceTargetKind();

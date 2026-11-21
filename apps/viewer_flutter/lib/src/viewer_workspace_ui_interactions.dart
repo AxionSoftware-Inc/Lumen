@@ -169,6 +169,32 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           );
           return;
         }
+        final wallCandidate = details.pickedObject?.kindKey == 'wall'
+            ? details.pickedObject
+            : (_selectedObject(scene)?.kindKey == 'wall'
+                ? _selectedObject(scene)
+                : null);
+        if (wallCandidate != null && details.modelPoint != null) {
+          final selStart = RenderSceneEditor.wallStartPoint(wallCandidate);
+          final selEnd = RenderSceneEditor.wallEndPoint(wallCandidate);
+          if (selStart != null && selEnd != null) {
+            final p0 = _viewportController.screenToModelPlan(
+              Offset.zero,
+              _viewportController.viewportSize,
+            );
+            final p1 = _viewportController.screenToModelPlan(
+              const Offset(44.0, 0.0),
+              _viewportController.viewportSize,
+            );
+            final tol = (p0 != null && p1 != null) ? p0.distanceTo(p1) : 0.65;
+            if (details.modelPoint!.distanceTo(selStart) <= tol ||
+                details.modelPoint!.distanceTo(selEnd) <= tol ||
+                details.pickedObject == wallCandidate) {
+              unawaited(_handleMoveWallTap(scene, wallCandidate, details.modelPoint));
+              return;
+            }
+          }
+        }
         if (details.pickedObject != null) {
           final object = details.pickedObject!;
           if (object.kindKey == 'wall') {
@@ -267,6 +293,10 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
         final point = details.modelPoint;
         if (point == null) return;
         if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
+          if (_editingSurfaceTarget != null) {
+            _handleBoundaryEditDragStart(point);
+            return;
+          }
           _beginSurfaceBoundarySegment(point);
           return;
         }
@@ -423,6 +453,10 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
                 _interactionMode == RenderSceneInteractionMode.addCeiling ||
                 _interactionMode == RenderSceneInteractionMode.addRoof) &&
             _surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
+          if (_editingSurfaceTarget != null) {
+            _handleBoundaryEditDragUpdate(point);
+            return;
+          }
           _updateSurfaceBoundarySegment(point, announce: false);
           return;
         }
@@ -498,6 +532,10 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           return;
         }
         if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
+          if (_editingSurfaceTarget != null) {
+            _handleBoundaryEditDragEnd();
+            return;
+          }
           await _commitSurfaceBoundarySegment(details.modelPoint);
           return;
         }

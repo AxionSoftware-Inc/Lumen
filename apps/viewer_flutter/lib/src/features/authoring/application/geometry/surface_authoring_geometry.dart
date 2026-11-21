@@ -335,4 +335,47 @@ final class SurfaceAuthoringGeometry {
       toleranceMeters: toleranceMeters,
     );
   }
+
+  /// Extracts the boundary footprint polygon for a Floor, Ceiling or Roof.
+  /// Reads metadata['footprint_points'] if available, or falls back to bounds corners.
+  static List<RenderScenePoint> extractSurfaceFootprint(RenderSceneObject object) {
+    final raw = object.metadata['footprint_points'];
+    if (raw is List) {
+      final points = raw
+          .map((entry) => entry is Map<String, dynamic>
+              ? RenderScenePoint.fromJson(entry)
+              : (entry is RenderScenePoint ? entry : null))
+          .whereType<RenderScenePoint>()
+          .toList(growable: false);
+      if (points.length >= 3) {
+        return points;
+      }
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      final points = raw
+          .split(';')
+          .map((token) {
+            final coordinates = token.split(',');
+            if (coordinates.length != 2) return null;
+            final x = double.tryParse(coordinates[0].trim());
+            final y = double.tryParse(coordinates[1].trim());
+            if (x == null || y == null || !x.isFinite || !y.isFinite) {
+              return null;
+            }
+            return RenderScenePoint(x: x, y: y, z: 0.0);
+          })
+          .whereType<RenderScenePoint>()
+          .toList(growable: false);
+      if (points.length >= 3) {
+        return points;
+      }
+    }
+    final bounds = object.bounds;
+    return <RenderScenePoint>[
+      RenderScenePoint(x: bounds.min.x, y: bounds.min.y, z: 0.0),
+      RenderScenePoint(x: bounds.max.x, y: bounds.min.y, z: 0.0),
+      RenderScenePoint(x: bounds.max.x, y: bounds.max.y, z: 0.0),
+      RenderScenePoint(x: bounds.min.x, y: bounds.max.y, z: 0.0),
+    ];
+  }
 }
