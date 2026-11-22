@@ -65,6 +65,9 @@ final class ViewerViewportScenePolicy {
     final architectural = <String>{
       ...BimElementRegistry.standard.architecturalKinds,
       ...familyKinds,
+      if (available.contains('proxy') ||
+          scene.objects.any((o) => o.kindKey == 'proxy'))
+        'proxy',
     };
     if (architectural.isNotEmpty) {
       return architectural;

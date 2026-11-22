@@ -238,9 +238,33 @@ internal class RenderSceneViewportStabilityGuardFactory(
   }
 
   private fun field(target: Any, name: String): Any? {
-    val declared = target.javaClass.getDeclaredField(name)
-    declared.isAccessible = true
-    return declared.get(target)
+    var cls: Class<*>? = target.javaClass
+    while (cls != null && cls != Any::class.java) {
+      try {
+        val declared = cls.getDeclaredField(name)
+        declared.isAccessible = true
+        return declared.get(target)
+      } catch (_: NoSuchFieldException) {
+        // Fall back to superclass or getters
+      }
+      cls = cls.superclass
+    }
+    val capitalized = name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.ROOT) else it.toString() }
+    val getterName = "get$capitalized"
+    try {
+      val method = target.javaClass.getMethod(getterName)
+      method.isAccessible = true
+      return method.invoke(target)
+    } catch (_: Throwable) {
+      val isGetterName = "is$capitalized"
+      return try {
+        val isMethod = target.javaClass.getMethod(isGetterName)
+        isMethod.isAccessible = true
+        isMethod.invoke(target)
+      } catch (_: Throwable) {
+        null
+      }
+    }
   }
 
   private fun corners(bounds: Bounds3): List<Point3> = listOf(

@@ -227,7 +227,8 @@ internal object RenderSceneGeometryUtils {
         false
       }
       if (ok) {
-        result.flip()
+        result.position(0)
+        result.limit(geometry.vertexCount * 28)
         return result
       }
     }
@@ -500,7 +501,8 @@ internal object RenderSceneGeometryUtils {
         false
       }
       if (ok) {
-        result.flip()
+        result.position(0)
+        result.limit(vertexCount * 28)
         return result
       }
     }
@@ -757,7 +759,9 @@ internal object RenderSceneGeometryUtils {
       if (fy > maxY) maxY = fy
       if (fz > maxZ) maxZ = fz
     }
-    vertexData.flip()
+    floatBuf.flip()
+    vertexData.position(0)
+    vertexData.limit(vertexCount * 12)
 
     val rawIndexData = ByteBuffer.allocateDirect(intIndices.size * Int.SIZE_BYTES).order(ByteOrder.nativeOrder())
     val indexBuf = rawIndexData.asIntBuffer()

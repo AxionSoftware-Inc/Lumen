@@ -199,13 +199,14 @@ internal class NativeSpatialStreamingPolicy(
     visibleKinds: Set<String> = emptySet(),
   ): List<Chunk> =
     chunks.mapIndexed { index, chunk ->
+      val normalizedKind = normalizeKind(chunk.kind)
       Chunk(
         index = index,
         bounds = chunk.sourceBounds,
         // Metadata-only estimate: do not touch chunk.positions/indices here.
         estimatedGpuBytes = chunk.estimatedGpuBytes,
-        kind = chunk.kind,
-        visible = visibleKinds.isEmpty() || visibleKinds.contains(chunk.kind),
+        kind = normalizedKind,
+        visible = visibleKinds.isEmpty() || visibleKinds.contains(normalizedKind),
       )
     }
 
@@ -216,7 +217,7 @@ internal class NativeSpatialStreamingPolicy(
     val kindPriority: Int,
   )
 
-  private fun kindPriority(kind: String): Int = when (kind.trim().lowercase()) {
+  private fun kindPriority(kind: String): Int = when (normalizeKind(kind)) {
     "wall", "floor", "ceiling", "slab", "roof", "column", "beam" -> 0
     "door", "window" -> 1
     "room" -> 2

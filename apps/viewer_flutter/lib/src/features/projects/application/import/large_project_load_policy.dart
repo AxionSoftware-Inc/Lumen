@@ -33,8 +33,16 @@ abstract final class LargeProjectLoadPolicy {
     RenderScene scene,
     Set<String> projectionDefaults,
   ) {
-    if (structuralKinds.isNotEmpty) return Set<String>.from(structuralKinds);
-    return Set<String>.from(projectionDefaults);
+    final available = scene.kindCounts.keys.toSet();
+    final matchingStructural = structuralKinds.intersection(available);
+    if (matchingStructural.isNotEmpty) {
+      final result = Set<String>.from(matchingStructural);
+      if (available.contains('proxy') || projectionDefaults.contains('proxy')) {
+        result.add('proxy');
+      }
+      return result;
+    }
+    return Set<String>.from(projectionDefaults.isNotEmpty ? projectionDefaults : available);
   }
 
   static Set<String> openingKindsFor(
