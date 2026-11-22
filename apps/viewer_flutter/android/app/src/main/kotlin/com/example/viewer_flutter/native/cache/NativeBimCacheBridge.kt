@@ -163,7 +163,11 @@ internal object NativeBimCacheBridge {
                   positions = positions.duplicate()
                     .order(ByteOrder.nativeOrder())
                     .apply { rewind() },
+                  // Note: ByteBuffer.duplicate() resets byte order to BIG_ENDIAN in Java NIO.
+                  // Explicitly enforce nativeOrder() (little-endian on ARM64) so asIntBuffer()
+                  // parses vertex indices correctly without swapping to invalid high values.
                   indices = rawIndicesBuf.duplicate()
+                    .order(ByteOrder.nativeOrder())
                     .asIntBuffer()
                     .apply { rewind() },
                   rawIndices = rawIndicesBuf,

@@ -182,9 +182,11 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     bool? preserveCamera,
   }) {
     final effectiveProjectionMode = projectionMode ?? _projectionMode;
+    // Allow BIM assets up to 50k objects to retain authoritative 3D meshes
+    // for native Filament rendering without stripping them into empty proxy bounds.
     final useLargeSceneProxyGeometry =
         effectiveProjectionMode != RenderSceneProjectionMode.topDown &&
-            scene.objects.length > 500;
+            scene.objects.length > 50000;
     if (useLargeSceneProxyGeometry) {
       // Do not serialize the authoritative meshes just to throw them away
       // below. Large 3D scenes use bounds-only native proxy geometry, so
