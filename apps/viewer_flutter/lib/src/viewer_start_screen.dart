@@ -175,6 +175,7 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   String? _initialSelectKind;
   bool _initialOpenMaterials = false;
   String? _initialIfcPath;
+  ArvelaWifiSyncServer? _wifiSyncServer;
 
   @override
   void initState() {
@@ -182,6 +183,16 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     _launch = ProjectLaunchController()..addListener(_handleLaunchChanged);
     _recoveryRepository = widget.dependencies.recovery;
     _projectPicker = widget.dependencies.projectPicker;
+    _wifiSyncServer = ArvelaWifiSyncServer(
+      onProjectReceived: (jsonStr, projectName) async {
+        if (!mounted) return;
+        _launch.openProject(
+          json: jsonStr,
+          projectName: projectName,
+        );
+      },
+    );
+    unawaited(_wifiSyncServer?.start());
     unawaited(_loadRecoveryEntry());
     unawaited(_loadInitialLaunchFromIntent());
   }
@@ -231,6 +242,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
 
   @override
   void dispose() {
+    unawaited(_wifiSyncServer?.stop());
+    _wifiSyncServer = null;
     _disposePreviewSession();
     _launch
       ..removeListener(_handleLaunchChanged)

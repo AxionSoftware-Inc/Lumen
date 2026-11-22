@@ -33,6 +33,7 @@ import 'features/documentation/presentation/export/document_pdf_service.dart';
 import 'features/documentation/presentation/sheet_canvas.dart';
 import 'features/documentation/presentation/sheet_workspace_controller.dart';
 import 'features/projects/presentation/export/bim_export_dialog.dart';
+import 'features/sync/arvela_wifi_sync_server.dart';
 
 import 'features/annotations/application/annotation_workspace_runtime.dart';
 import 'features/annotations/domain/annotative_scale.dart';
