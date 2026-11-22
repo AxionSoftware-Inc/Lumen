@@ -224,18 +224,24 @@ class RenderSceneMesh {
     required this.normals,
     this.triangleMaterialIds = const <int>[],
     this.invalidIndexCount = 0,
-  });
+    Float32List? flatPositionsCached,
+  }) : _flatPositionsCached = flatPositionsCached;
 
   final List<RenderScenePoint> positions;
   final List<int> indices;
   final List<RenderScenePoint>? normals;
   final List<int> triangleMaterialIds;
   final int invalidIndexCount;
+  final Float32List? _flatPositionsCached;
 
   int get triangleCount => indices.length ~/ 3;
   bool get hasGeometry => positions.isNotEmpty && indices.length >= 3;
 
   Float32List toFlatPositions() {
+    final cached = _flatPositionsCached;
+    if (cached != null) {
+      return cached;
+    }
     final list = Float32List(positions.length * 3);
     var offset = 0;
     for (var i = 0; i < positions.length; i++) {
@@ -279,15 +285,25 @@ class RenderSceneMesh {
     }
 
     final positions = <RenderScenePoint>[];
+    Float32List? cachedFlat;
     final flatPositions = value['flat_positions'];
     if (flatPositions is List && flatPositions.isNotEmpty) {
+      cachedFlat = Float32List(flatPositions.length);
+      var validCount = 0;
       for (var i = 0; i <= flatPositions.length - 3; i += 3) {
         final x = _toFiniteDouble(flatPositions[i]);
         final y = _toFiniteDouble(flatPositions[i + 1]);
         final z = _toFiniteDouble(flatPositions[i + 2]);
         if (x != null && y != null && z != null) {
+          cachedFlat[validCount * 3] = x;
+          cachedFlat[validCount * 3 + 1] = y;
+          cachedFlat[validCount * 3 + 2] = z;
           positions.add(RenderScenePoint(x: x, y: y, z: z));
+          validCount++;
         }
+      }
+      if (validCount * 3 != cachedFlat.length) {
+        cachedFlat = cachedFlat.sublist(0, validCount * 3);
       }
     } else {
       final rawPositions = value['positions'];
@@ -338,14 +354,28 @@ class RenderSceneMesh {
     }
 
     List<RenderScenePoint>? normals;
-    final rawNormals = value['normals'];
-    if (rawNormals is List) {
+    final flatNormals = value['flat_normals'];
+    if (flatNormals is List && flatNormals.isNotEmpty) {
       final parsedNormals = <RenderScenePoint>[];
-      for (final entry in rawNormals) {
-        final point = RenderScenePoint.fromJson(entry);
-        if (point != null) parsedNormals.add(point);
+      for (var i = 0; i <= flatNormals.length - 3; i += 3) {
+        final x = _toFiniteDouble(flatNormals[i]);
+        final y = _toFiniteDouble(flatNormals[i + 1]);
+        final z = _toFiniteDouble(flatNormals[i + 2]);
+        if (x != null && y != null && z != null) {
+          parsedNormals.add(RenderScenePoint(x: x, y: y, z: z));
+        }
       }
       normals = parsedNormals.isEmpty ? null : parsedNormals;
+    } else {
+      final rawNormals = value['normals'];
+      if (rawNormals is List) {
+        final parsedNormals = <RenderScenePoint>[];
+        for (final entry in rawNormals) {
+          final point = RenderScenePoint.fromJson(entry);
+          if (point != null) parsedNormals.add(point);
+        }
+        normals = parsedNormals.isEmpty ? null : parsedNormals;
+      }
     }
 
     final triangleMaterialIds = <int>[];
@@ -363,6 +393,7 @@ class RenderSceneMesh {
       normals: normals,
       triangleMaterialIds: triangleMaterialIds,
       invalidIndexCount: invalidIndexCount,
+      flatPositionsCached: cachedFlat,
     );
   }
 }

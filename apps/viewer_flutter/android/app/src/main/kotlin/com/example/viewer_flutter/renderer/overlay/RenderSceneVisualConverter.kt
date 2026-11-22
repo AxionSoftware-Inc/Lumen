@@ -29,8 +29,8 @@ internal object RenderSceneVisualConverter {
         cached.isSection == isSection &&
         cached.isFamilyPlanSymbol == isFamilyPlanSymbol &&
         cached.largeIfcProxy == largeIfcProxy &&
-        cached.positionCount == objectData.mesh.positions.size &&
-        cached.indexCount == objectData.mesh.indices.size &&
+        cached.positionCount == objectData.mesh.vertexCount &&
+        cached.indexCount == objectData.mesh.indexCount &&
         cached.featureEdgeCount == objectData.featureEdges.size
       ) {
         return cached.visualObject
@@ -73,8 +73,8 @@ internal object RenderSceneVisualConverter {
           isSection = isSection,
           isFamilyPlanSymbol = isFamilyPlanSymbol,
           largeIfcProxy = largeIfcProxy,
-          positionCount = objectData.mesh.positions.size,
-          indexCount = objectData.mesh.indices.size,
+          positionCount = objectData.mesh.vertexCount,
+          indexCount = objectData.mesh.indexCount,
           featureEdgeCount = objectData.featureEdges.size,
           visualObject = visual,
         )
@@ -143,8 +143,8 @@ internal object RenderSceneVisualConverter {
         isSection = isSection,
         isFamilyPlanSymbol = isFamilyPlanSymbol,
         largeIfcProxy = largeIfcProxy,
-        positionCount = objectData.mesh.positions.size,
-        indexCount = objectData.mesh.indices.size,
+        positionCount = objectData.mesh.vertexCount,
+        indexCount = objectData.mesh.indexCount,
         featureEdgeCount = objectData.featureEdges.size,
         visualObject = visual,
       )

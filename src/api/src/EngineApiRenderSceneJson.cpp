@@ -201,13 +201,13 @@ std::string render_scene_to_json(const RenderSceneDTO& scene) {
         }
         out << "\"bounds\":{\"min\":{\"x\":" << safe_value(object.bounds.min.x) << ",\"y\":" << safe_value(object.bounds.min.y) << ",\"z\":" << safe_value(object.bounds.min.z)
             << "},\"max\":{\"x\":" << safe_value(object.bounds.max.x) << ",\"y\":" << safe_value(object.bounds.max.y) << ",\"z\":" << safe_value(object.bounds.max.z) << "}},";
-        out << "\"mesh\":{\"positions\":[";
+        out << "\"mesh\":{\"flat_positions\":[";
         for (std::size_t index = 0; index < object.mesh.positions.size(); ++index) {
             if (index != 0) {
                 out << ',';
             }
             const auto& point = object.mesh.positions[index];
-            out << "{\"x\":" << safe_value(point.x) << ",\"y\":" << safe_value(point.y) << ",\"z\":" << safe_value(point.z) << "}";
+            out << safe_value(point.x) << ',' << safe_value(point.y) << ',' << safe_value(point.z);
         }
         out << "],\"indices\":[";
         for (std::size_t index = 0; index < object.mesh.indices.size(); ++index) {
@@ -224,14 +224,14 @@ std::string render_scene_to_json(const RenderSceneDTO& scene) {
         }
         out << ']';
         if (object.mesh.normals.has_value()) {
-            out << ",\"normals\":[";
+            out << ",\"flat_normals\":[";
             const auto& normals = *object.mesh.normals;
             for (std::size_t index = 0; index < normals.size(); ++index) {
                 if (index != 0) {
                     out << ',';
                 }
                 const auto& normal = normals[index];
-                out << "{\"x\":" << safe_value(normal.x) << ",\"y\":" << safe_value(normal.y) << ",\"z\":" << safe_value(normal.z) << "}";
+                out << safe_value(normal.x) << ',' << safe_value(normal.y) << ',' << safe_value(normal.z);
             }
             out << ']';
         }

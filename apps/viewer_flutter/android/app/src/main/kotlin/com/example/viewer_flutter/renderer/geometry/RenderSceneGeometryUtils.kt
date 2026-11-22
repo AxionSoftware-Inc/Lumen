@@ -717,11 +717,117 @@ internal object RenderSceneGeometryUtils {
     return triangles.takeIf { it.isNotEmpty() }?.let { points to it }
   }
 
+  fun objectGeometryDirect(
+    objectData: SceneObject,
+    onInvalidFacesSkipped: ((Int) -> Unit)? = null,
+  ): GeometryData? {
+    val mesh = objectData.mesh
+    val flatPositions = mesh.flatPositions ?: return null
+    val intIndices = mesh.intIndices ?: return null
+    if (flatPositions.isEmpty() || intIndices.size < 3) return null
+    val vertexCount = flatPositions.size / 3
+    val sourceTriangleCount = intIndices.size / 3
+
+    val vertexData = ByteBuffer.allocateDirect(vertexCount * 12).order(ByteOrder.nativeOrder())
+    val floatBuf = vertexData.asFloatBuffer()
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var minZ = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    var maxZ = Float.NEGATIVE_INFINITY
+
+    for (i in 0 until vertexCount) {
+      val base = i * 3
+      val px = flatPositions[base]
+      val py = flatPositions[base + 1]
+      val pz = flatPositions[base + 2]
+      if (!px.isFinite() || !py.isFinite() || !pz.isFinite()) return null
+      val fx = px
+      val fy = pz
+      val fz = -py
+      floatBuf.put(fx)
+      floatBuf.put(fy)
+      floatBuf.put(fz)
+
+      if (fx < minX) minX = fx
+      if (fy < minY) minY = fy
+      if (fz < minZ) minZ = fz
+      if (fx > maxX) maxX = fx
+      if (fy > maxY) maxY = fy
+      if (fz > maxZ) maxZ = fz
+    }
+    vertexData.flip()
+
+    val rawIndexData = ByteBuffer.allocateDirect(intIndices.size * Int.SIZE_BYTES).order(ByteOrder.nativeOrder())
+    val indexBuf = rawIndexData.asIntBuffer()
+    var validIndexCount = 0
+    var rejectedFaces = 0
+
+    for (t in 0 until sourceTriangleCount) {
+      val base = t * 3
+      val i0 = intIndices[base]
+      val i1 = intIndices[base + 1]
+      val i2 = intIndices[base + 2]
+      if (i0 !in 0 until vertexCount || i1 !in 0 until vertexCount || i2 !in 0 until vertexCount) {
+        rejectedFaces += 1
+        continue
+      }
+      val b0 = i0 * 3
+      val b1 = i1 * 3
+      val b2 = i2 * 3
+      val p0x = flatPositions[b0]; val p0y = flatPositions[b0 + 2]; val p0z = -flatPositions[b0 + 1]
+      val p1x = flatPositions[b1]; val p1y = flatPositions[b1 + 2]; val p1z = -flatPositions[b1 + 1]
+      val p2x = flatPositions[b2]; val p2y = flatPositions[b2 + 2]; val p2z = -flatPositions[b2 + 1]
+
+      val abX = p1x - p0x; val abY = p1y - p0y; val abZ = p1z - p0z
+      val acX = p2x - p0x; val acY = p2y - p0y; val acZ = p2z - p0z
+      val crossX = abY * acZ - abZ * acY
+      val crossY = abZ * acX - abX * acZ
+      val crossZ = abX * acY - abY * acX
+      val areaSquared = crossX * crossX + crossY * crossY + crossZ * crossZ
+      if (!areaSquared.isFinite() || areaSquared <= 1.0e-16f) {
+        rejectedFaces += 1
+      } else {
+        indexBuf.put(i0)
+        indexBuf.put(i1)
+        indexBuf.put(i2)
+        validIndexCount += 3
+      }
+    }
+    if (rejectedFaces > 0) {
+      onInvalidFacesSkipped?.invoke(rejectedFaces)
+    }
+    if (validIndexCount == 0) return null
+    rawIndexData.position(0)
+    rawIndexData.limit(validIndexCount * Int.SIZE_BYTES)
+    indexBuf.position(0)
+    indexBuf.limit(validIndexCount)
+
+    val bounds = SceneBounds(
+      min = ScenePoint(minX.toDouble(), minY.toDouble(), minZ.toDouble()),
+      max = ScenePoint(maxX.toDouble(), maxY.toDouble(), maxZ.toDouble()),
+    )
+
+    return GeometryData(
+      vertexCount = vertexCount,
+      indexCount = validIndexCount,
+      vertexData = vertexData,
+      indexData = indexBuf,
+      rawIndexBuffer = rawIndexData,
+      bounds = bounds,
+    )
+  }
+
   fun objectGeometry(
     objectData: SceneObject,
     clipPlanes: List<ClipPlane>,
     onInvalidFacesSkipped: ((Int) -> Unit)? = null,
   ): GeometryData? {
+    if (clipPlanes.isEmpty() && objectData.mesh.flatPositions != null && objectData.mesh.intIndices != null) {
+      val direct = objectGeometryDirect(objectData, onInvalidFacesSkipped)
+      if (direct != null) return direct
+    }
     val meshGeometry = meshGeometryFor(objectData, onInvalidFacesSkipped = onInvalidFacesSkipped)
     val sourcePoints = meshGeometry?.first ?: boxCorners(objectData.bounds).map(::toFilamentPoint)
     if (sourcePoints.isEmpty()) {

@@ -268,67 +268,50 @@ internal fun parseMesh(payload: Any?, warnings: MutableList<String>): SceneMesh 
   }
   val rawFlatPositions = payload["flat_positions"]
   val rawIndices = payload["indices"]
-  if (rawFlatPositions is FloatArray && rawIndices is IntArray) {
+  val flatPositions: FloatArray? = when (rawFlatPositions) {
+    is FloatArray -> rawFlatPositions
+    is DoubleArray -> {
+      val arr = FloatArray(rawFlatPositions.size)
+      for (i in rawFlatPositions.indices) arr[i] = rawFlatPositions[i].toFloat()
+      arr
+    }
+    is List<*> -> {
+      val arr = FloatArray(rawFlatPositions.size)
+      for (i in rawFlatPositions.indices) arr[i] = (toDouble(rawFlatPositions[i]) ?: 0.0).toFloat()
+      arr
+    }
+    else -> null
+  }
+  val intIndices: IntArray? = when (rawIndices) {
+    is IntArray -> rawIndices
+    is List<*> -> {
+      val arr = IntArray(rawIndices.size)
+      for (i in rawIndices.indices) arr[i] = toInt(rawIndices[i]) ?: 0
+      arr
+    }
+    else -> null
+  }
+  if (flatPositions != null && intIndices != null) {
     return SceneMesh(
-      flatPositions = rawFlatPositions,
-      intIndices = rawIndices,
+      flatPositions = flatPositions,
+      intIndices = intIndices,
     )
   }
+
   val positions = mutableListOf<ScenePoint>()
-  if (rawFlatPositions is FloatArray) {
-    val count = rawFlatPositions.size / 3
-    val list = ArrayList<ScenePoint>(count)
-    var i = 0
-    while (i <= rawFlatPositions.size - 3) {
-      list.add(ScenePoint(rawFlatPositions[i].toDouble(), rawFlatPositions[i + 1].toDouble(), rawFlatPositions[i + 2].toDouble()))
-      i += 3
-    }
-    positions.addAll(list)
-  } else if (rawFlatPositions is DoubleArray) {
-    val count = rawFlatPositions.size / 3
-    val list = ArrayList<ScenePoint>(count)
-    var i = 0
-    while (i <= rawFlatPositions.size - 3) {
-      list.add(ScenePoint(rawFlatPositions[i], rawFlatPositions[i + 1], rawFlatPositions[i + 2]))
-      i += 3
-    }
-    positions.addAll(list)
-  } else if (rawFlatPositions is List<*>) {
-    val count = rawFlatPositions.size / 3
-    val list = ArrayList<ScenePoint>(count)
-    var i = 0
-    while (i <= rawFlatPositions.size - 3) {
-      val x = toDouble(rawFlatPositions[i]) ?: 0.0
-      val y = toDouble(rawFlatPositions[i + 1]) ?: 0.0
-      val z = toDouble(rawFlatPositions[i + 2]) ?: 0.0
-      list.add(ScenePoint(x, y, z))
-      i += 3
-    }
-    positions.addAll(list)
-  } else {
-    val rawPositions = payload["positions"]
-    if (rawPositions is List<*>) {
-      for (entry in rawPositions) {
-        val point = parsePoint(entry)
-        if (point != null) {
-          positions.add(point)
-        }
+  val rawPositions = payload["positions"]
+  if (rawPositions is List<*>) {
+    for (entry in rawPositions) {
+      val point = parsePoint(entry)
+      if (point != null) {
+        positions.add(point)
       }
     }
   }
   val indices = mutableListOf<Int>()
-  if (rawIndices is IntArray) {
-    val list = ArrayList<Int>(rawIndices.size)
-    for (element in rawIndices) {
-      list.add(element)
-    }
-    indices.addAll(list)
-  } else if (rawIndices is List<*>) {
-    for (entry in rawIndices) {
-      val number = toDouble(entry)
-      if (number != null) {
-        indices.add(number.toInt())
-      }
+  if (intIndices != null) {
+    for (element in intIndices) {
+      indices.add(element)
     }
   }
   return SceneMesh(positions = positions, indices = indices)

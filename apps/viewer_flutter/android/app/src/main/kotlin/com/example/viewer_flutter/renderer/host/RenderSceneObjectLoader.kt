@@ -101,8 +101,8 @@ internal class RenderSceneObjectLoader(
     for (objectData in scene.objects) {
       hash = hash * 31L + (objectData.elementId ?: 0L)
       hash = hash * 31L + objectData.revision
-      hash = hash * 31L + objectData.mesh.positions.size
-      hash = hash * 31L + objectData.mesh.indices.size
+      hash = hash * 31L + objectData.mesh.vertexCount
+      hash = hash * 31L + objectData.mesh.indexCount
       hash = hash * 31L + objectData.bounds.hashCode()
       hash = hash * 31L + objectData.metadata.hashCode()
     }
