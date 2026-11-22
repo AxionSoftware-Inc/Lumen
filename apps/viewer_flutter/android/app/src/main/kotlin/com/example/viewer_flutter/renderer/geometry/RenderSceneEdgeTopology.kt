@@ -30,6 +30,51 @@ internal data class WallAxis(
  * the renderer host.
  */
 internal object RenderSceneEdgeTopology {
+  fun featureEdgesNative(
+    positionsBuffer: java.nio.ByteBuffer,
+    vertexCount: Int,
+    indicesBuffer: java.nio.ByteBuffer,
+    indexCount: Int,
+    creaseDotThreshold: Double = 0.90,
+    includeBoundaryEdges: Boolean = true,
+  ): List<NativeVisualEdge>? {
+    return try {
+      val raw = NativeBimCacheBridge.nativeComputeFeatureEdges(
+        positionsBuffer = positionsBuffer,
+        vertexCount = vertexCount,
+        indicesBuffer = indicesBuffer,
+        indexCount = indexCount,
+        creaseDotThreshold = creaseDotThreshold,
+        includeBoundaryEdges = includeBoundaryEdges,
+      ) ?: return null
+      if (raw.isEmpty()) return emptyList()
+      val count = raw[0]
+      val result = ArrayList<NativeVisualEdge>(count)
+      var offset = 1
+      while (offset < raw.size && result.size < count) {
+        val firstRaw = raw[offset++]
+        val secondRaw = raw[offset++]
+        val sharp = raw[offset++] == 1
+        val triCount = raw[offset++]
+        val triIndices = IntArray(triCount)
+        for (t in 0 until triCount) {
+          triIndices[t] = raw[offset++]
+        }
+        result.add(
+          NativeVisualEdge(
+            first = firstRaw,
+            second = secondRaw,
+            triangleIndices = triIndices,
+            sharp = sharp,
+          ),
+        )
+      }
+      result
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
   fun featureEdges(
     points: List<ScenePoint>,
     triangles: List<IntArray>,
@@ -37,6 +82,36 @@ internal object RenderSceneEdgeTopology {
     includeBoundaryEdges: Boolean = true,
   ): List<NativeVisualEdge> {
     if (points.isEmpty() || triangles.isEmpty()) return emptyList()
+
+    try {
+      val posBuf = java.nio.ByteBuffer.allocateDirect(points.size * 3 * 4).order(java.nio.ByteOrder.nativeOrder())
+      val fb = posBuf.asFloatBuffer()
+      for (p in points) {
+        fb.put(p.x.toFloat())
+        fb.put(p.y.toFloat())
+        fb.put(p.z.toFloat())
+      }
+      val idxBuf = java.nio.ByteBuffer.allocateDirect(triangles.size * 3 * 4).order(java.nio.ByteOrder.nativeOrder())
+      val ib = idxBuf.asIntBuffer()
+      for (t in triangles) {
+        ib.put(t[0])
+        ib.put(t[1])
+        ib.put(t[2])
+      }
+      val nativeResult = featureEdgesNative(
+        positionsBuffer = posBuf,
+        vertexCount = points.size,
+        indicesBuffer = idxBuf,
+        indexCount = triangles.size * 3,
+        creaseDotThreshold = creaseDotThreshold,
+        includeBoundaryEdges = includeBoundaryEdges,
+      )
+      if (nativeResult != null) {
+        return nativeResult
+      }
+    } catch (_: Throwable) {
+      // Fallback to Kotlin implementation
+    }
 
     data class PointKey(val x: Long, val y: Long, val z: Long)
     data class Edge(val first: Int, val second: Int)

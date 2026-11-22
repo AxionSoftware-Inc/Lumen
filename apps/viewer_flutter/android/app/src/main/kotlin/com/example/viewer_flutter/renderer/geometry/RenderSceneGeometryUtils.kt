@@ -758,37 +758,99 @@ internal object RenderSceneGeometryUtils {
       meshPoints.addAll(sourcePoints)
       triangles.addAll(sourceTriangles)
     } else {
-      for (triangle in sourceTriangles) {
-        if (triangle.any { it !in sourcePoints.indices }) continue
-        var polygon = listOf(sourcePoints[triangle[0]], sourcePoints[triangle[1]], sourcePoints[triangle[2]])
-        for (plane in clipPlanes) {
-          if (polygon.isEmpty()) break
-          val clipped = mutableListOf<ScenePoint>()
-          for (index in polygon.indices) {
-            val first = polygon[index]
-            val second = polygon[(index + 1) % polygon.size]
-            val firstDistance = plane.distance(first)
-            val secondDistance = plane.distance(second)
-            val firstInside = firstDistance >= -1.0e-6
-            val secondInside = secondDistance >= -1.0e-6
-            if (firstInside != secondInside) {
-              val denominator = firstDistance - secondDistance
-              val ratio = if (kotlin.math.abs(denominator) <= 1.0e-12) 0.0 else firstDistance / denominator
-              clipped.add(ScenePoint(
-                first.x + (second.x - first.x) * ratio,
-                first.y + (second.y - first.y) * ratio,
-                first.z + (second.z - first.z) * ratio,
-              ))
-            }
-            if (secondInside) clipped.add(second)
-          }
-          polygon = clipped
+      var nativeClipped = false
+      try {
+        val inPosBuf = ByteBuffer.allocateDirect(sourcePoints.size * 3 * 4).order(ByteOrder.nativeOrder())
+        val inFloatBuf = inPosBuf.asFloatBuffer()
+        for (pt in sourcePoints) {
+          inFloatBuf.put(pt.x.toFloat())
+          inFloatBuf.put(pt.y.toFloat())
+          inFloatBuf.put(pt.z.toFloat())
         }
-        if (polygon.size >= 3) {
-          val base = meshPoints.size
-          meshPoints.addAll(polygon)
-          for (index in 1 until polygon.size - 1) {
-            triangles.add(intArrayOf(base, base + index, base + index + 1))
+        val inIdxBuf = ByteBuffer.allocateDirect(sourceTriangles.size * 3 * 4).order(ByteOrder.nativeOrder())
+        val inIntBuf = inIdxBuf.asIntBuffer()
+        for (tri in sourceTriangles) {
+          inIntBuf.put(tri[0])
+          inIntBuf.put(tri[1])
+          inIntBuf.put(tri[2])
+        }
+        val planesData = DoubleArray(clipPlanes.size * 4)
+        for (i in clipPlanes.indices) {
+          val p = clipPlanes[i]
+          planesData[i * 4] = p.normal.x
+          planesData[i * 4 + 1] = p.normal.y
+          planesData[i * 4 + 2] = p.normal.z
+          planesData[i * 4 + 3] = p.offset
+        }
+        val maxOutVerts = sourceTriangles.size * 12
+        val maxOutIndices = sourceTriangles.size * 18
+        val outPosBuf = ByteBuffer.allocateDirect(maxOutVerts * 3 * 4).order(ByteOrder.nativeOrder())
+        val outIdxBuf = ByteBuffer.allocateDirect(maxOutIndices * 4).order(ByteOrder.nativeOrder())
+        val outCounts = IntArray(2)
+
+        val success = NativeBimCacheBridge.nativeClipTriangles(
+          inPositionsBuffer = inPosBuf,
+          inVertexCount = sourcePoints.size,
+          inIndicesBuffer = inIdxBuf,
+          inIndexCount = sourceTriangles.size * 3,
+          clipPlanesData = planesData,
+          planeCount = clipPlanes.size,
+          outPositionsBuffer = outPosBuf,
+          maxOutVertices = maxOutVerts,
+          outIndicesBuffer = outIdxBuf,
+          maxOutIndices = maxOutIndices,
+          outCounts = outCounts,
+        )
+        if (success && outCounts[0] >= 3 && outCounts[1] >= 3) {
+          val outVCount = outCounts[0]
+          val outICount = outCounts[1]
+          val fb = outPosBuf.asFloatBuffer()
+          for (v in 0 until outVCount) {
+            meshPoints.add(ScenePoint(fb.get().toDouble(), fb.get().toDouble(), fb.get().toDouble()))
+          }
+          val ib = outIdxBuf.asIntBuffer()
+          for (t in 0 until outICount step 3) {
+            triangles.add(intArrayOf(ib.get(), ib.get(), ib.get()))
+          }
+          nativeClipped = true
+        }
+      } catch (_: Throwable) {
+        nativeClipped = false
+      }
+
+      if (!nativeClipped) {
+        for (triangle in sourceTriangles) {
+          if (triangle.any { it !in sourcePoints.indices }) continue
+          var polygon = listOf(sourcePoints[triangle[0]], sourcePoints[triangle[1]], sourcePoints[triangle[2]])
+          for (plane in clipPlanes) {
+            if (polygon.isEmpty()) break
+            val clipped = mutableListOf<ScenePoint>()
+            for (index in polygon.indices) {
+              val first = polygon[index]
+              val second = polygon[(index + 1) % polygon.size]
+              val firstDistance = plane.distance(first)
+              val secondDistance = plane.distance(second)
+              val firstInside = firstDistance >= -1.0e-6
+              val secondInside = secondDistance >= -1.0e-6
+              if (firstInside != secondInside) {
+                val denominator = firstDistance - secondDistance
+                val ratio = if (kotlin.math.abs(denominator) <= 1.0e-12) 0.0 else firstDistance / denominator
+                clipped.add(ScenePoint(
+                  first.x + (second.x - first.x) * ratio,
+                  first.y + (second.y - first.y) * ratio,
+                  first.z + (second.z - first.z) * ratio,
+                ))
+              }
+              if (secondInside) clipped.add(second)
+            }
+            polygon = clipped
+          }
+          if (polygon.size >= 3) {
+            val base = meshPoints.size
+            meshPoints.addAll(polygon)
+            for (index in 1 until polygon.size - 1) {
+              triangles.add(intArrayOf(base, base + index, base + index + 1))
+            }
           }
         }
       }

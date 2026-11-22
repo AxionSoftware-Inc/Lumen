@@ -57,7 +57,10 @@ if(ANDROID)
     # chunk-local views to Filament. Do not switch this back to the legacy
     # heap-loading bridge: doing so makes the entire campus geometry resident
     # in native RAM before camera-driven streaming can make a decision.
-    list(APPEND TBE_CAPI_SHARED_SOURCES src/AndroidBimCacheMmapJni.cpp)
+    list(APPEND TBE_CAPI_SHARED_SOURCES
+        src/AndroidBimCacheMmapJni.cpp
+        src/AndroidBimGeometryJni.cpp
+    )
 endif()
 
 add_library(tbe_capi_shared SHARED ${TBE_CAPI_SHARED_SOURCES})

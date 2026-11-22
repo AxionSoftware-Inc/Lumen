@@ -65,6 +65,44 @@ internal object NativeBimCacheBridge {
     indexCount: Int,
     outVertexDataBuffer: ByteBuffer,
   ): Boolean
+  external fun nativeComputeFeatureEdges(
+    positionsBuffer: ByteBuffer,
+    vertexCount: Int,
+    indicesBuffer: ByteBuffer,
+    indexCount: Int,
+    creaseDotThreshold: Double,
+    includeBoundaryEdges: Boolean,
+  ): IntArray?
+  external fun nativeClipTriangles(
+    inPositionsBuffer: ByteBuffer,
+    inVertexCount: Int,
+    inIndicesBuffer: ByteBuffer,
+    inIndexCount: Int,
+    clipPlanesData: DoubleArray,
+    planeCount: Int,
+    outPositionsBuffer: ByteBuffer,
+    maxOutVertices: Int,
+    outIndicesBuffer: ByteBuffer,
+    maxOutIndices: Int,
+    outCounts: IntArray,
+  ): Boolean
+  external fun nativeDecideSpatialStreaming(
+    cameraPosX: Double, cameraPosY: Double, cameraPosZ: Double,
+    cameraFwdX: Double, cameraFwdY: Double, cameraFwdZ: Double,
+    chunkBoundsData: DoubleArray,
+    chunkBytesData: LongArray,
+    chunkPrioritiesData: IntArray,
+    chunkVisibilitiesData: BooleanArray,
+    chunkCount: Int,
+    residentIndicesData: IntArray?,
+    residentCount: Int,
+    maxResidentChunks: Int,
+    maxResidentBytes: Long,
+    alwaysResidentDist: Double,
+    streamDist: Double,
+    hysteresisMult: Double,
+    rearDotThreshold: Double,
+  ): IntArray?
 
   fun open(cachePath: String, sourceIfcPath: String): NativeBimCache? {
     val handle = nativeOpen(cachePath, sourceIfcPath)

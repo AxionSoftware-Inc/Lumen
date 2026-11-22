@@ -60,6 +60,71 @@ internal class NativeSpatialStreamingPolicy(
       )
     }
 
+    try {
+      val chunkCount = chunks.size
+      val boundsData = DoubleArray(chunkCount * 6)
+      val bytesData = LongArray(chunkCount)
+      val prioData = IntArray(chunkCount)
+      val visData = BooleanArray(chunkCount)
+      for (i in 0 until chunkCount) {
+        val c = chunks[i]
+        boundsData[i * 6] = c.bounds.min.x
+        boundsData[i * 6 + 1] = c.bounds.min.y
+        boundsData[i * 6 + 2] = c.bounds.min.z
+        boundsData[i * 6 + 3] = c.bounds.max.x
+        boundsData[i * 6 + 4] = c.bounds.max.y
+        boundsData[i * 6 + 5] = c.bounds.max.z
+        bytesData[i] = c.estimatedGpuBytes
+        prioData[i] = kindPriority(c.kind)
+        visData[i] = c.visible
+      }
+      val resArray = if (currentResident.isNotEmpty()) currentResident.toIntArray() else null
+      val raw = NativeBimCacheBridge.nativeDecideSpatialStreaming(
+        cameraPosX = camera.position.x,
+        cameraPosY = camera.position.y,
+        cameraPosZ = camera.position.z,
+        cameraFwdX = camera.forward.x,
+        cameraFwdY = camera.forward.y,
+        cameraFwdZ = camera.forward.z,
+        chunkBoundsData = boundsData,
+        chunkBytesData = bytesData,
+        chunkPrioritiesData = prioData,
+        chunkVisibilitiesData = visData,
+        chunkCount = chunkCount,
+        residentIndicesData = resArray,
+        residentCount = currentResident.size,
+        maxResidentChunks = config.maxResidentChunks,
+        maxResidentBytes = config.maxResidentBytes,
+        alwaysResidentDist = config.alwaysResidentDistanceMeters,
+        streamDist = config.streamDistanceMeters,
+        hysteresisMult = config.residentHysteresisMultiplier,
+        rearDotThreshold = config.rearHemisphereDotThreshold,
+      )
+      if (raw != null && raw.size >= 5) {
+        val loadCount = raw[0]
+        val keepCount = raw[1]
+        val evictCount = raw[2]
+        val targetBytesHigh = raw[3].toLong() and 0xFFFFFFFFL
+        val targetBytesLow = raw[4].toLong() and 0xFFFFFFFFL
+        val targetBytes = (targetBytesHigh shl 32) or targetBytesLow
+        var offset = 5
+        val loadOrder = ArrayList<Int>(loadCount)
+        repeat(loadCount) { loadOrder.add(raw[offset++]) }
+        val keep = LinkedHashSet<Int>(keepCount)
+        repeat(keepCount) { keep.add(raw[offset++]) }
+        val evict = LinkedHashSet<Int>(evictCount)
+        repeat(evictCount) { evict.add(raw[offset++]) }
+        return Decision(
+          loadOrder = loadOrder,
+          keepResident = keep,
+          evict = evict,
+          targetResidentBytes = targetBytes,
+        )
+      }
+    } catch (_: Throwable) {
+      // Fall back to Kotlin implementation below
+    }
+
     val forward = normalize(camera.forward)
     val ranked = ArrayList<RankedChunk>(minOf(chunks.size, config.maxResidentChunks * 4))
     var nearest: RankedChunk? = null
