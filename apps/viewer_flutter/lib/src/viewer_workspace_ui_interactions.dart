@@ -297,6 +297,29 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
             _handleBoundaryEditDragStart(point);
             return;
           }
+          final points = _draftSurfacePoints;
+          if (points.isNotEmpty) {
+            int? bestVertexIndex;
+            double bestVertexDist = 0.65;
+            final maxCheckIndex = _surfaceTool.boundaryClosed
+                ? points.length
+                : points.length - 1;
+            for (var i = 0; i < maxCheckIndex; i++) {
+              final dist = PlanSketchGeometry.planDistance(points[i], point);
+              if (dist < bestVertexDist) {
+                bestVertexDist = dist;
+                bestVertexIndex = i;
+              }
+            }
+            if (bestVertexIndex != null) {
+              _draggingSurfaceVertexIndex = bestVertexIndex;
+              _updateViewportState(() {
+                _editStatusMessage =
+                    '${bestVertexIndex! + 1}-burchak nuqtasi tanlandi. Siljitish uchun torting.';
+              });
+              return;
+            }
+          }
           _beginSurfaceBoundarySegment(point);
           return;
         }
@@ -453,7 +476,8 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
                 _interactionMode == RenderSceneInteractionMode.addCeiling ||
                 _interactionMode == RenderSceneInteractionMode.addRoof) &&
             _surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
-          if (_editingSurfaceTarget != null) {
+          if (_editingSurfaceTarget != null ||
+              _draggingSurfaceVertexIndex != null) {
             _handleBoundaryEditDragUpdate(point);
             return;
           }
@@ -532,7 +556,8 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           return;
         }
         if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
-          if (_editingSurfaceTarget != null) {
+          if (_editingSurfaceTarget != null ||
+              _draggingSurfaceVertexIndex != null) {
             _handleBoundaryEditDragEnd();
             return;
           }

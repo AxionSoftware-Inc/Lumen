@@ -113,27 +113,6 @@ class _SitePropertiesSectionState extends State<_SitePropertiesSection> {
     }
   }
 
-  Future<void> _deleteGround() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final updatedScene = RenderSceneEditor.deleteObject(
-        scene: widget.scene,
-        target: widget.object,
-      );
-      final result = RenderSceneLoadResult(
-        scene: updatedScene,
-        warnings: const <String>[],
-        errors: const <String>[],
-      );
-      await widget.onApplied(result, 'Yer tekisligi o‘chirildi');
-    } catch (_) {
-      // Ignore
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -184,11 +163,6 @@ class _SitePropertiesSectionState extends State<_SitePropertiesSection> {
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                icon: Icon(Icons.delete_outline, size: 18, color: colors.error),
-                tooltip: 'Yerni o‘chirish',
-                onPressed: _deleteGround,
               ),
             ],
           ),
@@ -308,18 +282,6 @@ class _SitePropertiesSectionState extends State<_SitePropertiesSection> {
               ],
             ),
           ],
-        ),
-        const SizedBox(height: 6),
-
-        // Action Buttons Card
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: colors.error,
-            side: BorderSide(color: colors.error.withValues(alpha: 0.5)),
-          ),
-          icon: const Icon(Icons.delete_outline, size: 16),
-          label: const Text('Yer tekisligini o‘chirib tashlash'),
-          onPressed: _deleteGround,
         ),
       ],
     );

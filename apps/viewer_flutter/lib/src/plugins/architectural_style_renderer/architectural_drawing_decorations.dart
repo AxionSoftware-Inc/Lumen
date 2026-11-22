@@ -87,7 +87,7 @@ class ArchitecturalDrawingDecorations {
 
     final tp1 = TextPainter(
       text: TextSpan(
-        text: 'ARXITEKTURA CHIZMA RENDERI',
+        text: 'TECTON • ARXITEKTURA RENDERI',
         style: titleStyle,
       ),
       textDirection: TextDirection.ltr,

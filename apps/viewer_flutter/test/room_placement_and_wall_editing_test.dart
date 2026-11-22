@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
@@ -6,8 +8,11 @@ import 'package:viewer_flutter/src/features/annotations/application/room_area_ca
 import 'package:viewer_flutter/src/features/authoring/application/geometry/wall_authoring_geometry.dart';
 import 'package:viewer_flutter/src/features/authoring/application/room/room_placement_preview_planner.dart';
 import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'package:flutter/material.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/viewport/room_plan_renderer.dart';
 
 void main() {
   group('RoomAreaCalculator', () {
@@ -423,6 +428,109 @@ void main() {
         expect(updates[branch.elementId]!.start.x, closeTo(3.0, 0.05));
         expect(updates[branch.elementId]!.start.y, closeTo(0.0, 0.05));
       }
+    });
+  });
+
+  group('RoomPlanRenderer', () {
+    test('detects rooms and resolves geometry and tag badges accurately', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'room renderer test',
+      ).scene!;
+
+      expect(RoomPlanRenderer.hasRooms(scene), isTrue);
+      final rooms = RoomPlanRenderer.effectivePlanRooms(scene, scene.objects).toList();
+      expect(rooms, isNotEmpty);
+
+      final room = rooms.first;
+      final geometry = RoomPlanRenderer.resolveRoomPlanGeometry(scene, room);
+      expect(geometry, isNotNull);
+      expect(geometry!.polygon.length, greaterThanOrEqualTo(4));
+      expect(geometry.centroid.x.isFinite, isTrue);
+      expect(geometry.centroid.y.isFinite, isTrue);
+
+      final badge = RoomPlanRenderer.resolveRoomTagBadge(room, false, 100);
+      expect(badge.namePainter.text?.toPlainText(), contains('Room'));
+      expect(badge.numberPainter.text?.toPlainText(), isNotEmpty);
+      expect(badge.badgeWidth, greaterThan(50.0));
+      expect(badge.badgeHeight, greaterThan(30.0));
+      expect(badge.isWarning, isFalse);
+    });
+
+    test('creates warning badge with warning icon for unbounded room', () {
+      final unboundedRoom = RenderSceneObject(
+        elementId: 999,
+        kind: 'Room',
+        levelId: 1,
+        selectable: true,
+        visibleByDefault: true,
+        revision: 1,
+        materialCategory: 'room',
+        bounds: const RenderSceneBounds(
+          min: RenderScenePoint(x: 0, y: 0, z: 0),
+          max: RenderScenePoint(x: 4, y: 4, z: 3),
+        ),
+        mesh: RenderSceneMesh.empty(),
+        metadata: const {
+          'name': 'Open Space',
+          'unbounded': true,
+          'valid': false,
+        },
+      );
+
+      final badge = RoomPlanRenderer.resolveRoomTagBadge(unboundedRoom, false, 100);
+      expect(badge.isWarning, isTrue);
+      expect(badge.numberPainter.text?.toPlainText(), equals('⚠️'));
+      expect(badge.areaPainter?.text?.toPlainText(), contains('Not Enclosed'));
+    });
+
+    test('drawPlanRooms and drawPlanRoomTags paint without errors onto canvas', () {
+      final scene = parseRenderSceneJson(
+        File('test/fixtures/render_scene_sample.json').readAsStringSync(),
+        source: 'canvas test',
+      ).scene!;
+
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      const canvasSize = Size(800, 600);
+      final projection = RenderSceneProjection(
+        sceneBounds: scene.bounds,
+        canvasSize: canvasSize,
+        projectionMode: RenderSceneProjectionMode.topDown,
+        orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+        planCamera: const RenderScenePlanCameraState(
+          center: RenderScenePoint(x: 3.0, y: 2.0, z: 0.0),
+          zoom: 1.0,
+        ),
+        camera: const RenderSceneCameraState(
+          yawRadians: 0.0,
+          pitchRadians: -math.pi / 2.0,
+          distance: 10.0,
+          zoomScale: 1.0,
+          center: const RenderScenePoint(x: 0, y: 0, z: 0),
+        ),
+        padding: 48.0,
+      );
+
+      // Verify drawPlanRooms executes without error
+      RoomPlanRenderer.drawPlanRooms(
+        canvas: canvas,
+        projection: projection,
+        scene: scene,
+        objects: scene.objects,
+      );
+
+      // Verify drawPlanRoomTags executes without error
+      RoomPlanRenderer.drawPlanRoomTags(
+        canvas: canvas,
+        projection: projection,
+        scene: scene,
+        objects: scene.objects,
+        scaleDenominator: 100,
+      );
+
+      final picture = recorder.endRecording();
+      expect(picture, isNotNull);
     });
   });
 }

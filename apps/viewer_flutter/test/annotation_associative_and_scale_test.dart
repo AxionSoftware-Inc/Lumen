@@ -1,9 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
+import 'package:viewer_flutter/src/app/workspace/active_view_runtime_synchronizer.dart';
 import 'package:viewer_flutter/src/features/annotations/application/annotation_document_controller.dart';
 import 'package:viewer_flutter/src/features/annotations/application/annotation_reactive_tracker.dart';
+import 'package:viewer_flutter/src/features/annotations/application/annotation_workspace_runtime.dart';
 import 'package:viewer_flutter/src/features/annotations/application/dynamic_tag_resolver.dart';
 import 'package:viewer_flutter/src/features/annotations/domain/annotative_scale.dart';
+import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
+import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
 
 const _testDiagnostics = RenderSceneDiagnostics(
   source: 'test',
@@ -456,6 +460,61 @@ void main() {
 
       expect(fontSize50, greaterThanOrEqualTo(11.0));
       expect(fontSize100, greaterThanOrEqualTo(11.0));
+    });
+
+    test('ViewWorkspaceStore updates tab scale and notifies runtime synchronizer', () {
+      OpenedViewTab? notifiedTab;
+      final store = ViewWorkspaceStore.standard(
+        onActiveViewChanged: (tab) {
+          notifiedTab = tab;
+          const ActiveViewRuntimeSynchronizer().sync(tab);
+        },
+      );
+
+      final tab = OpenedViewTab(
+        id: 'floor-plan-1',
+        label: 'Level 1 plan',
+        kind: OpenedViewKind.floorPlan,
+        levelId: 1,
+        scaleDenominator: 100,
+      );
+      store.addTab(tab);
+      store.setActiveTab(tab.id);
+
+      expect(AnnotationWorkspaceRuntime.annotativeScale, AnnotativeScale.scale1_100);
+      expect(store.activeTab?.scaleDenominator, 100);
+
+      // Now change view scale to 1:50
+      final updated = store.updateTabScale(tab.id, 50);
+      expect(updated, isTrue);
+      expect(store.activeTab?.scaleDenominator, 50);
+      expect(notifiedTab?.scaleDenominator, 50);
+      expect(AnnotationWorkspaceRuntime.annotativeScale, AnnotativeScale.scale1_50);
+
+      // Verify scale is preserved when restoring view presentation
+      final restored = store.withSavedPresentation(tab);
+      expect(restored.scaleDenominator, 50);
+    });
+
+    test('AnnotationWorkspaceRuntime.scale notifies listeners when scale changes', () {
+      var listenerCallCount = 0;
+      void onScaleChanged() {
+        listenerCallCount++;
+      }
+
+      AnnotationWorkspaceRuntime.scale.addListener(onScaleChanged);
+      try {
+        AnnotationWorkspaceRuntime.annotativeScale = AnnotativeScale.scale1_200;
+        expect(listenerCallCount, 1);
+        expect(AnnotationWorkspaceRuntime.annotativeScale.ratio, 200);
+
+        AnnotationWorkspaceRuntime.annotativeScale = AnnotativeScale.scale1_50;
+        expect(listenerCallCount, 2);
+        expect(AnnotationWorkspaceRuntime.annotativeScale.ratio, 50);
+      } finally {
+        AnnotationWorkspaceRuntime.scale.removeListener(onScaleChanged);
+        AnnotationWorkspaceRuntime.annotativeScale = AnnotativeScale.scale1_100;
+      }
     });
   });
 }

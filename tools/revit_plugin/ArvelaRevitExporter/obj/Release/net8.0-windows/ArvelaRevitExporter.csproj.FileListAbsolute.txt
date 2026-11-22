@@ -1,0 +1,13 @@
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.csproj.AssemblyReference.cache
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.GeneratedMSBuildEditorConfig.editorconfig
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.AssemblyInfoInputs.cache
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.AssemblyInfo.cs
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.csproj.CoreCompileInputs.cache
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.sourcelink.json
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.deps.json
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.pdb
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.dll
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\refint\ArvelaRevitExporter.dll
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ArvelaRevitExporter.pdb
+d:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\obj\Release\net8.0-windows\ref\ArvelaRevitExporter.dll

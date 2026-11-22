@@ -19,6 +19,7 @@ import '../../../annotations/presentation/annotation_hit_test.dart';
 import '../../../annotations/presentation/annotation_interaction_overlay.dart';
 import '../../../annotations/presentation/annotation_selection_controls.dart';
 import '../../../annotations/domain/annotation_store.dart';
+import '../../../annotations/domain/annotative_scale.dart';
 import '../../../families/presentation/runtime/family_2d_viewport_overlay.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import 'render_scene_level_overlay.dart';
@@ -217,6 +218,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
         .addListener(_handleAnnotationChanged);
     AnnotationWorkspaceRuntime.moveSelectedArmed
         .addListener(_handleAnnotationChanged);
+    AnnotationWorkspaceRuntime.scale.addListener(_handleAnnotationChanged);
     WorkspaceToolSelection.changes.addListener(_handleWorkspaceToolChanged);
   }
 
@@ -227,6 +229,13 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
       oldWidget.controller.removeListener(_handleControllerChanged);
       _rememberStructuralControllerState();
       widget.controller.addListener(_handleControllerChanged);
+    }
+    final newScale = widget.activeView?.scaleDenominator;
+    if (newScale != null &&
+        newScale != oldWidget.activeView?.scaleDenominator &&
+        newScale != AnnotationWorkspaceRuntime.annotativeScale.ratio.toInt()) {
+      AnnotationWorkspaceRuntime.annotativeScale =
+          AnnotativeScale.fromRatio(newScale);
     }
   }
 
@@ -243,6 +252,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
         .removeListener(_handleAnnotationChanged);
     AnnotationWorkspaceRuntime.moveSelectedArmed
         .removeListener(_handleAnnotationChanged);
+    AnnotationWorkspaceRuntime.scale.removeListener(_handleAnnotationChanged);
     WorkspaceToolSelection.changes.removeListener(_handleWorkspaceToolChanged);
     _lifecycleListener.dispose();
     super.dispose();
@@ -347,7 +357,10 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
             controller: widget.controller,
             activeView: widget.activeView,
           ),
-          if (AnnotationWorkspaceRuntime.activeViewId != 0)
+          if (AnnotationWorkspaceRuntime.activeViewId != 0 ||
+              (widget.controller.scene?.effectiveGrids.isNotEmpty == true &&
+                  kOrthographicProjectionModes
+                      .contains(widget.controller.projectionMode)))
             AnnotationViewportOverlay(
               controller: widget.controller,
               store: AnnotationWorkspaceRuntime.document.store,
@@ -355,7 +368,10 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
               selectedAnnotationId:
                   AnnotationWorkspaceRuntime.selectedAnnotationId.value,
               units: widget.units,
-              annotativeScale: AnnotationWorkspaceRuntime.annotativeScale,
+              annotativeScale: widget.activeView?.scaleDenominator != null
+                  ? AnnotativeScale.fromRatio(
+                      widget.activeView!.scaleDenominator)
+                  : AnnotationWorkspaceRuntime.annotativeScale,
             ),
           if (_annotationModeActive)
             AnnotationInteractionOverlay(
@@ -420,6 +436,8 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
       draftWallEditElementId: widget.draftWallEditElementId,
       showDiagnostics: widget.showDiagnostics,
       units: widget.units,
+      scaleDenominator: widget.activeView?.scaleDenominator ??
+          AnnotationWorkspaceRuntime.annotativeScale.ratio.toInt(),
       nativeRenderer: useNativeAndroidView,
       rendererChild: useNativeAndroidView
           ? IgnorePointer(

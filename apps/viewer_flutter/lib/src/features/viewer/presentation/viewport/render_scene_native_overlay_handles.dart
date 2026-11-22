@@ -324,7 +324,7 @@ void _paintDraftSurface(
         ? const Color(0xFFE11D72)
         : switch (surface.kind) {
             'room-valid' => const Color(0xFF0284C7),
-            'room-invalid' => const Color(0xFFDC2626),
+            'room-invalid' => const Color(0xFFD97706),
             'ceiling' when !nativePalette => const Color(0xFF2563EB),
             'roof' when !nativePalette => const Color(0xFFD97706),
             _ => nativePalette
@@ -356,7 +356,7 @@ void _paintDraftSurface(
         ? const Color(0xFFFFD1E4).withValues(alpha: 0.28)
         : switch (surface.kind) {
             'room-valid' => const Color(0xFF0EA5E9).withValues(alpha: 0.25),
-            'room-invalid' => const Color(0xFFEF4444).withValues(alpha: 0.22),
+            'room-invalid' => const Color(0xFFF59E0B).withValues(alpha: 0.28),
             'ceiling' when !nativePalette =>
               const Color(0xFF60A5FA).withValues(alpha: 0.18),
             'roof' when !nativePalette =>
@@ -380,7 +380,8 @@ void _paintDraftSurface(
           ..style = PaintingStyle.fill
           ..color = fillColor,
       );
-      if (surface.kind == 'room-valid') {
+      if (surface.kind == 'room-valid' || surface.kind == 'room-invalid') {
+        final isInvalid = surface.kind == 'room-invalid';
         canvas.drawPath(
           path,
           Paint()
@@ -402,38 +403,65 @@ void _paintDraftSurface(
           final crossPaint = Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5
-            ..color = strokeColor.withValues(alpha: 0.45);
+            ..color = isInvalid
+                ? strokeColor.withValues(alpha: 0.55)
+                : strokeColor.withValues(alpha: 0.45);
           canvas.drawLine(Offset(minX, minY), Offset(maxX, maxY), crossPaint);
           canvas.drawLine(Offset(minX, maxY), Offset(maxX, minY), crossPaint);
           canvas.restore();
 
           final centerX = (minX + maxX) * 0.5;
           final centerY = (minY + maxY) * 0.5;
-          final tagText = surface.label ?? 'Room';
-          final areaText = surface.areaSquareMeters != null
-              ? '${surface.areaSquareMeters!.toStringAsFixed(1)} m²'
-              : '';
-          final textSpan = TextSpan(
-            children: [
-              TextSpan(
-                text: '$tagText\n',
-                style: const TextStyle(
-                  color: Color(0xFF0F172A),
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              if (areaText.isNotEmpty)
+
+          final TextSpan textSpan;
+          if (isInvalid) {
+            textSpan = TextSpan(
+              children: [
                 TextSpan(
-                  text: areaText,
+                  text: '⚠️ ${surface.label ?? "Yopiq emas"}\n',
                   style: const TextStyle(
-                    color: Color(0xFF475569),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF92400E),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-            ],
-          );
+                const TextSpan(
+                  text: 'Xona yopiq emas (Not Enclosed)',
+                  style: TextStyle(
+                    color: Color(0xFFB45309),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            );
+          } else {
+            final tagText = surface.label ?? 'Xona';
+            final areaText = surface.areaSquareMeters != null
+                ? '${surface.areaSquareMeters!.toStringAsFixed(1)} m²'
+                : '';
+            textSpan = TextSpan(
+              children: [
+                TextSpan(
+                  text: '$tagText\n',
+                  style: const TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (areaText.isNotEmpty)
+                  TextSpan(
+                    text: areaText,
+                    style: const TextStyle(
+                      color: Color(0xFF0284C7),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            );
+          }
           final textPainter = TextPainter(
             text: textSpan,
             textAlign: TextAlign.center,
@@ -448,12 +476,21 @@ void _paintDraftSurface(
             ),
             const Radius.circular(6.0),
           );
+          // Drop shadow
+          canvas.drawRRect(
+            badgeRect.shift(const Offset(0, 1.5)),
+            Paint()..color = const Color(0x18000000),
+          );
+          // Background
           canvas.drawRRect(
             badgeRect,
             Paint()
               ..style = PaintingStyle.fill
-              ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.95),
+              ..color = isInvalid
+                  ? const Color(0xFFFEF3C7)
+                  : const Color(0xFFFFFFFF).withValues(alpha: 0.95),
           );
+          // Border
           canvas.drawRRect(
             badgeRect,
             Paint()

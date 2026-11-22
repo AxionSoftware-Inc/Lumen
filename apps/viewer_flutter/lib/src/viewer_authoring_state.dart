@@ -294,7 +294,9 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       _editStatusMessage = switch (_surfaceDrawMode) {
         RenderSceneSurfaceDrawMode.polyline => _surfaceTool.boundaryClosed
             ? 'Boundary reopened. Undo again to remove the last point.'
-            : '${_draftSurfacePoints.length} boundary points remain. Add the next corner or close the contour.',
+            : (_draftSurfacePoints.isEmpty
+                ? 'Chegara chizmasi bekor qilindi. Boshlash uchun ekranga teging.'
+                : '${_draftSurfacePoints.length} boundary points remain. Add the next corner or close the contour.'),
         RenderSceneSurfaceDrawMode.pickWalls =>
           '${_draftSurfaceWallIds.length} picked walls remain.',
         RenderSceneSurfaceDrawMode.rectangle =>
@@ -681,14 +683,15 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       return;
     }
     var nextScene = result.scene!;
-    final previousGround = _scene != null ? RenderSceneGroundHelper.findGround(_scene!) : null;
-    if (!_groundPlaneDeleted) {
-      if (previousGround != null && !RenderSceneGroundHelper.hasGround(nextScene)) {
-        nextScene = nextScene.copyWith(objects: <RenderSceneObject>[previousGround, ...nextScene.objects]);
-      } else if (!RenderSceneGroundHelper.hasGround(nextScene)) {
-        nextScene = RenderSceneEditor.ensureDefaultGround(nextScene, userDeletedGround: _groundPlaneDeleted);
-      }
+    final groundInResult = RenderSceneGroundHelper.findGround(nextScene);
+    if (groundInResult != null) {
+      _customGroundPlane = groundInResult;
+      _customGroundElevation =
+          (groundInResult.metadata['elevation'] as num?)?.toDouble();
+      _customGroundColor =
+          groundInResult.metadata['material_color']?.toString();
     }
+    nextScene = _mergeCustomizationsIntoScene(nextScene);
     await _applySceneChange(
       nextScene,
       message: message,

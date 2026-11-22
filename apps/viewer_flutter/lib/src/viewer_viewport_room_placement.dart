@@ -6,6 +6,16 @@ part of 'viewer_app.dart';
 /// never waits for a native round-trip. Release is the only point at which the
 /// authoritative engine is asked to persist the room graph.
 extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
+  List<RenderScenePoint> _buildInvalidRoomMarker(RenderScenePoint point, [double size = 0.9]) {
+    final half = size * 0.5;
+    return [
+      RenderScenePoint(x: point.x - half, y: point.y - half, z: point.z),
+      RenderScenePoint(x: point.x + half, y: point.y - half, z: point.z),
+      RenderScenePoint(x: point.x + half, y: point.y + half, z: point.z),
+      RenderScenePoint(x: point.x - half, y: point.y + half, z: point.z),
+    ];
+  }
+
   void _updateRoomPlacementPreview(RenderSceneTapDetails details) {
     if (details.pointerCount > 1) return;
     final scene = _scene;
@@ -25,22 +35,38 @@ extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
       _draftRoomPoint = point;
       _draftRoomValid = plan.valid;
       _editStatusMessage = plan.valid
-          ? 'Valid room: ${area == null ? '--' : area.toStringAsFixed(2)} m². Release to place Room.'
-          : 'Invalid room location. Move inside a closed wall boundary.';
+          ? 'Valid room: ${area == null ? '--' : area.toStringAsFixed(2)} m². Qo‘yish uchun bosing/qo‘yib yuboring (Release to place).'
+          : 'Xona joylashuvi xato: devorlar bilan to‘liq o‘ralmagan (Not Enclosed).';
       _statusMessage = _editStatusMessage;
     });
+
+    final List<RenderScenePoint> draftPoints;
+    final String draftLabel;
+    final double? draftArea;
+    final String kind;
+
+    if (plan.valid && plan.previewPoints.isNotEmpty) {
+      kind = 'room-valid';
+      draftPoints = plan.previewPoints;
+      draftLabel = plan.room?.metadata['name']?.toString() ??
+          plan.room?.metadata['room_name']?.toString() ??
+          'Xona';
+      draftArea = area;
+    } else {
+      kind = 'room-invalid';
+      draftPoints = _buildInvalidRoomMarker(point);
+      draftLabel = 'Yopiq emas';
+      draftArea = null;
+    }
+
     _viewportController.setSurfaceDraft(
-      plan.valid && plan.previewPoints.isNotEmpty
-          ? RenderSceneSurfaceDraft(
-              kind: 'room-valid',
-              points: plan.previewPoints,
-              closed: true,
-              label: plan.room?.metadata['name']?.toString() ??
-                  plan.room?.metadata['room_name']?.toString() ??
-                  'Room',
-              areaSquareMeters: area,
-            )
-          : null,
+      RenderSceneSurfaceDraft(
+        kind: kind,
+        points: draftPoints,
+        closed: true,
+        label: draftLabel,
+        areaSquareMeters: draftArea,
+      ),
     );
   }
 
@@ -52,9 +78,18 @@ extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
       if (mounted) {
         _updateViewportState(() {
           _editStatusMessage =
-              'Room qo‘yilmadi: avval yopiq, valid xona ichiga kiriting.';
+              'Xona joylashtirilmadi: hudud devorlar bilan to‘liq o‘ralmagan (Not Enclosed).';
           _statusMessage = _editStatusMessage;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              '⚠️ Xona joylashtirilmadi: Hudud devorlar bilan to‘liq o‘ralmagan (Not Enclosed). Devorlar tutashganini tekshiring.',
+            ),
+            backgroundColor: Color(0xFFD97706),
+            duration: Duration(seconds: 3),
+          ),
+        );
       }
       return;
     }
@@ -140,6 +175,24 @@ extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
         await _viewportController.highlightElement(id.toString());
       }
       await _clearDraft();
+
+      if (mounted) {
+        final roomName = committedRoom.metadata['name']?.toString() ??
+            committedRoom.metadata['room_name']?.toString() ??
+            'Xona';
+        final roomArea = committedRoom.metadata['area_m2'];
+        final areaStr =
+            roomArea is num ? '${roomArea.toStringAsFixed(1)} m²' : '';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '✓ Xona qo‘yildi: $roomName${areaStr.isNotEmpty ? " ($areaStr)" : ""}',
+            ),
+            backgroundColor: const Color(0xFF059669),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       _updateViewportState(() {

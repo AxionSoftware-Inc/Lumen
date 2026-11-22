@@ -35,7 +35,11 @@ abstract final class AnnotationWorkspaceRuntime {
   static int activeLevelId = 0;
   static String activeWorkspaceViewId = '';
   static bool activeViewAcceptsAnnotations = false;
-  static AnnotativeScale annotativeScale = AnnotativeScale.scale1_100;
+  static final ApplicationValueNotifier<AnnotativeScale> scale =
+      ApplicationValueNotifier<AnnotativeScale>(AnnotativeScale.scale1_100);
+
+  static AnnotativeScale get annotativeScale => scale.value;
+  static set annotativeScale(AnnotativeScale value) => scale.value = value;
 
   static void activateView({
     required String workspaceViewId,

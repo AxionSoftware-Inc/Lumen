@@ -7,13 +7,15 @@ import 'package:viewer_flutter/src/core/presentation/design_system/arvela_brand.
 void main() {
   group('Arvela Design System Tokens & Hierarchy', () {
     test('ArvelaColors brand & CAD precision contracts', () {
-      expect(ArvelaColors.primary, const Color(0xFF1F5D4E));
-      expect(ArvelaColors.accentDark, const Color(0xFF55C7A7));
-      expect(ArvelaColors.canvasLight, const Color(0xFFF3F6F4));
+      expect(ArvelaColors.primary, const Color(0xFF1E40AF));
+      expect(ArvelaColors.accentDark, const Color(0xFF60A5FA));
+      expect(ArvelaColors.canvasLight, const Color(0xFFF8FAFC));
       expect(ArvelaColors.bimSelect, const Color(0xFF2563EB));
       expect(ArvelaColors.bimSnap, const Color(0xFF0284C7));
       expect(ArvelaColors.borderLight, const Color(0xFFE2E8F0));
-      expect(ArvelaColors.borderDark, const Color(0xFF30373B));
+      expect(ArvelaColors.borderDark, const Color(0xFF334155));
+      expect(TectonBrand.name, 'Tecton');
+      expect(TectonColors.primary, ArvelaColors.primary);
     });
 
     test('ArvelaSpacing follows modular 4px/8px grid scale', () {
@@ -78,7 +80,7 @@ void main() {
       }
     });
 
-    test('Light theme has correct Nordic Pine & Canvas background', () {
+    test('Light theme has correct Cobalt Blue & Canvas background', () {
       final lightTheme = viewerThemeFor(AppThemeMode.light);
       expect(lightTheme.colorScheme.primary, ArvelaColors.primary);
       expect(lightTheme.scaffoldBackgroundColor, ArvelaColors.canvasLight);

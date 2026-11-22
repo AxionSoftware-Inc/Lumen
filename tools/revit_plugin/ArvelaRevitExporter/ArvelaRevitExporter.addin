@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Arvela BIM Exporter</Name>
+    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <ClientId>A8693741-5763-4C21-BD33-5A599D2D4972</ClientId>
+    <FullClassName>ArvelaRevitExporter.ArvelaApp</FullClassName>
+    <VendorId>ARVELA</VendorId>
+    <VendorDescription>Arvela BIM Systems</VendorDescription>
+  </AddIn>
+</RevitAddIns>

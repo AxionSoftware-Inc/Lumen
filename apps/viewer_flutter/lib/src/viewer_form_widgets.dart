@@ -30,6 +30,14 @@ class _NumericField extends StatelessWidget {
               const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
         ),
+        onTap: () {
+          if (controller.text.isNotEmpty) {
+            controller.selection = TextSelection(
+              baseOffset: 0,
+              extentOffset: controller.text.length,
+            );
+          }
+        },
         onChanged: onChanged,
         onEditingComplete: onEditingComplete,
         onTapOutside: onEditingComplete == null ? null : (_) => onEditingComplete!(),

@@ -241,10 +241,11 @@ extension _ViewerViewState on _ViewerHomePageState {
       }
     }
 
-    final level = authoritativeScene.levelById(levelId) ??
+    final mergedScene = _mergeCustomizationsIntoScene(authoritativeScene);
+    final level = mergedScene.levelById(levelId) ??
         initialScene.levelById(levelId);
     _updateViewportState(() {
-      _scene = authoritativeScene;
+      _scene = mergedScene;
       _activeLevelId = levelId;
       _projectionMode = effectiveMode;
       _draftFloorTopElevationMeters = level?.elevationMeters ?? 0.0;
@@ -254,11 +255,11 @@ extension _ViewerViewState on _ViewerHomePageState {
           ? 'Active level changed.'
           : '${level.name} · active level';
       if (_usesProjectionDefaultVisibility) {
-        _visibleKinds = _defaultVisibleKindsForProjection(authoritativeScene);
+        _visibleKinds = _defaultVisibleKindsForProjection(mergedScene);
       } else {
         _visibleKinds = _sanitizeVisibleKinds(
           visibleKinds: _visibleKinds,
-          scene: _sceneForViewport(authoritativeScene),
+          scene: _sceneForViewport(mergedScene),
         );
       }
       if (_usesProjectionDefaultDisplayStyle) {
@@ -271,7 +272,7 @@ extension _ViewerViewState on _ViewerHomePageState {
     // compatibility snapshot supplies only the active plan's semantic layer.
     // Non-cache projects retain the full-scene invariant above.
     await _viewportController.updateRenderScene(
-      _sceneForViewport(authoritativeScene),
+      _sceneForViewport(mergedScene),
       resetView: true,
       preserveNativeGeometry: nativeCacheActive || retainedNativeSceneActive,
       syncCompatibilitySceneWithNativeGeometry:

@@ -35,7 +35,7 @@ internal object NativeDraftSurfacePainter {
     } else {
       when (surface.kind) {
         "room-valid" -> Color.rgb(2, 132, 199)
-        "room-invalid" -> Color.rgb(220, 38, 38)
+        "room-invalid" -> Color.rgb(217, 119, 6)
         "ceiling" -> Color.rgb(37, 99, 235)
         "roof" -> Color.rgb(217, 119, 6)
         else -> Color.argb(230, 37, 99, 235)
@@ -59,7 +59,7 @@ internal object NativeDraftSurfacePainter {
     } else {
       when (surface.kind) {
         "room-valid" -> Color.argb(64, 14, 165, 233)
-        "room-invalid" -> Color.argb(56, 239, 68, 68)
+        "room-invalid" -> Color.argb(68, 245, 158, 11)
         "ceiling" -> Color.argb(46, 96, 165, 250)
         "roof" -> Color.argb(46, 245, 158, 11)
         else -> Color.argb(26, 37, 99, 235)
@@ -81,7 +81,7 @@ internal object NativeDraftSurfacePainter {
       draftFillPaint.color = fillColor
       canvas.drawPath(path, draftFillPaint)
 
-      if (surface.kind == "room-valid") {
+      if (surface.kind == "room-valid" || surface.kind == "room-invalid") {
         draftStrokePaint.color = strokeColor
         draftStrokePaint.strokeWidth = 2.5f * density
         draftStrokePaint.strokeJoin = Paint.Join.ROUND
@@ -148,7 +148,7 @@ internal object NativeDraftSurfacePainter {
         draftVertexStrokePaint.color = strokeColor
         draftVertexStrokePaint.strokeWidth = 2f * density
         canvas.drawCircle(point.x, point.y, 4.5f * density, draftVertexStrokePaint)
-      } else if (surface.kind != "room-valid") {
+      } else if (surface.kind != "room-valid" && surface.kind != "room-invalid") {
         draftVertexFillPaint.color = strokeColor
         canvas.drawCircle(point.x, point.y, (if (isBoundarySketch) 5.5f else 4.5f) * density, draftVertexFillPaint)
       }

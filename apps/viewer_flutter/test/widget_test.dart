@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:viewer_flutter/src/core/presentation/design_system/arvela_brand.dart';
 import 'package:viewer_flutter/src/features/documentation/application/document_models.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/export/document_pdf_service.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/sheet_workspace_controller.dart';

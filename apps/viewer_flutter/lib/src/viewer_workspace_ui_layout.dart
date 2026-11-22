@@ -54,9 +54,7 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           ),
           _UndoWorkspaceIntent: CallbackAction<_UndoWorkspaceIntent>(
             onInvoke: (_UndoWorkspaceIntent intent) {
-              if (_canUndo) {
-                unawaited(_undoProject());
-              }
+              _handleWorkspaceUndo();
               return null;
             },
           ),
@@ -265,9 +263,9 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           ? null
           : () => _setProjectionMode(RenderSceneProjectionMode.isometric),
       onSave: _saveCurrentProject,
-      canUndo: _canUndo,
-      canRedo: _canRedo,
-      onUndo: () => unawaited(_undoProject()),
+      canUndo: _canUndo || _canUndoDraft,
+      canRedo: _canRedo && !_canUndoDraft,
+      onUndo: _handleWorkspaceUndo,
       onRedo: () => unawaited(_redoProject()),
       onRotate: () => unawaited(_rotateSelectedObject()),
       onDeleteSelection: () => unawaited(_deleteSelectedObject()),
@@ -568,6 +566,18 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             ),
           ),
         ),
+        if (_isSurfaceAuthoring &&
+            (_draftSurfacePoints.isNotEmpty ||
+                _surfaceTool.canUndo ||
+                _editingSurfaceTarget != null))
+          Positioned(
+            top: _openedViewTabs.isNotEmpty ? 52 : 14,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: _buildSurfaceDraftActionBar(context),
+            ),
+          ),
         if (_workspaceBusy)
           Positioned.fill(
             child: ColoredBox(
@@ -594,6 +604,161 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
             ),
           ),
       ],
+    );
+  }
+
+  bool get _canUndoDraft => _isSurfaceAuthoring && _surfaceTool.canUndo;
+
+  void _handleWorkspaceUndo() {
+    if (_canUndoDraft) {
+      _undoSurfaceDraft();
+    } else if (_canUndo) {
+      unawaited(_undoProject());
+    }
+  }
+
+  Widget _buildSurfaceDraftActionBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final pointsCount = _draftSurfacePoints.length;
+    final canUndo = _canUndoDraft;
+    final canClose = pointsCount >= 3 && !_surfaceTool.boundaryClosed;
+    final canConfirm = _draftCanConfirm;
+
+    return Material(
+      elevation: 6,
+      borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+      color: isDark ? ArvelaColors.slate900 : ArvelaColors.white,
+      shadowColor: Colors.black.withValues(alpha: 0.35),
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+          border: Border.all(
+            color: isDark ? ArvelaColors.slate700 : ArvelaColors.slate300,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: isDark ? ArvelaColors.slate800 : ArvelaColors.slate100,
+                borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    _surfaceTool.boundaryClosed
+                        ? Icons.check_circle_outline
+                        : Icons.polyline_outlined,
+                    size: 15,
+                    color: isDark
+                        ? ArvelaColors.accentDark
+                        : ArvelaColors.primary,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    _surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline
+                        ? (_surfaceTool.boundaryClosed
+                            ? 'Yopiq · $pointsCount nuqta'
+                            : 'Nuqtalar: $pointsCount')
+                        : (_surfaceDrawMode ==
+                                RenderSceneSurfaceDrawMode.pickWalls
+                            ? 'Devorlar: ${_draftSurfaceWallIds.length}'
+                            : 'To‘rtburchak'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? ArvelaColors.slate200
+                          : ArvelaColors.slate800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Oxirgi nuqtani bekor qilish (Ctrl+Z)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                onTap: canUndo ? _undoSurfaceDraft : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.undo_rounded,
+                    size: 18,
+                    color: canUndo
+                        ? (isDark
+                            ? ArvelaColors.slate200
+                            : ArvelaColors.slate700)
+                        : (isDark
+                            ? ArvelaColors.slate600
+                            : ArvelaColors.slate400),
+                  ),
+                ),
+              ),
+            ),
+            if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline &&
+                !_surfaceTool.boundaryClosed) ...<Widget>[
+              const SizedBox(width: 4),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.polyline, size: 15),
+                label: const Text('Yopish', style: TextStyle(fontSize: 12)),
+                onPressed: canClose ? _toggleBoundaryClosed : null,
+              ),
+            ],
+            if (canConfirm) ...<Widget>[
+              const SizedBox(width: 6),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: ArvelaColors.primary,
+                  foregroundColor: ArvelaColors.white,
+                ),
+                icon: const Icon(Icons.check, size: 15),
+                label: const Text(
+                  'Yakunlash',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () => unawaited(_confirmDraft()),
+              ),
+            ],
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Bekor qilish (Esc)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                onTap: () => unawaited(_clearDraft()),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: isDark
+                        ? ArvelaColors.slate400
+                        : ArvelaColors.slate500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

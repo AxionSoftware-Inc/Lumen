@@ -10,6 +10,7 @@ import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import 'room_plan_renderer.dart';
 
 part 'render_scene_native_overlay_handles.dart';
 
@@ -35,6 +36,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     String? activeElementId,
     int? selectedLevelId,
     this.draftWallEditElementId,
+    this.scaleDenominator = 100,
   })  : _camera = camera,
         _planCamera = planCamera,
         _draftWallStart = draftWallStart,
@@ -64,6 +66,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
   final String? _activeElementId;
   final int? _selectedLevelId;
   final int? draftWallEditElementId;
+  final int scaleDenominator;
 
   RenderScenePlanCameraState get planCamera =>
       controller?.planCamera ?? _planCamera!;
@@ -89,9 +92,9 @@ class NativeDraftOverlayPainter extends CustomPainter {
   bool get _hasActiveOverlayContent =>
       (projectionMode.supportsPlanFootprintEditing &&
           activeElementId != null) ||
-      (draftSurface != null &&
-          draftSurface!.points.isNotEmpty &&
-          controller?.backend != RenderSceneViewportBackend.native) ||
+      (draftSurface != null && draftSurface!.points.isNotEmpty) ||
+      (projectionMode == RenderSceneProjectionMode.topDown &&
+          RoomPlanRenderer.hasRooms(scene)) ||
       pickedWallIds.isNotEmpty ||
       (draftOpening != null && draftOpening!.hostWallId != null) ||
       (draftWallArc != null && projectionMode.supportsPlanFootprintEditing) ||
@@ -112,6 +115,31 @@ class NativeDraftOverlayPainter extends CustomPainter {
       padding: 48.0,
     );
 
+    // Draw 2D plan rooms and Revit room tags on top of native renderer
+    if (projectionMode == RenderSceneProjectionMode.topDown) {
+      RoomPlanRenderer.drawPlanRooms(
+        canvas: canvas,
+        projection: projection,
+        scene: scene,
+        objects: scene.objects,
+        selectedLevelId: selectedLevelId,
+        selectedElementIds: controller?.selectedElementIds ?? const <String>{},
+        highlightedElementId: controller?.highlightedElementId,
+      );
+      if (controller?.settings.showRoomTags ?? true) {
+        RoomPlanRenderer.drawPlanRoomTags(
+          canvas: canvas,
+          projection: projection,
+          scene: scene,
+          objects: scene.objects,
+          selectedLevelId: selectedLevelId,
+          selectedElementIds: controller?.selectedElementIds ?? const <String>{},
+          highlightedElementId: controller?.highlightedElementId,
+          scaleDenominator: scaleDenominator,
+        );
+      }
+    }
+
     // The Android model is a platform view, so the regular fallback painter
     // is not above it. Keep the same two endpoint handles in this lightweight
     // overlay; selection and drag feedback therefore remain visible on the
@@ -127,8 +155,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     );
 
     final surface = draftSurface;
-    if (surface != null &&
-        controller?.backend != RenderSceneViewportBackend.native) {
+    if (surface != null && surface.points.isNotEmpty) {
       paintDraftSurface(
         canvas,
         projection,

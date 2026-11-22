@@ -11,24 +11,24 @@ import 'arvela_brand.dart';
 /// - Nordic Forest / Pine Teal primary with Architectural Slate neutrals
 /// - Precision CAD blue/cyan for selection and drafting guides
 abstract final class ArvelaColors {
-  // Brand Primary (Pine / Forest Teal)
-  static const Color primary = Color(0xFF1F5D4E);
-  static const Color primaryHover = Color(0xFF174A3E);
-  static const Color primaryContainer = Color(0xFFE2EFEA);
+  // Brand Primary (Cobalt Blue)
+  static const Color primary = Color(0xFF1E40AF);
+  static const Color primaryHover = Color(0xFF1E3A8A);
+  static const Color primaryContainer = Color(0xFFDBEAFE);
   static const Color onPrimary = Color(0xFFFFFFFF);
-  static const Color onPrimaryContainer = Color(0xFF0C2B24);
+  static const Color onPrimaryContainer = Color(0xFF172554);
 
-  // Dark Mode Accent
-  static const Color accentDark = Color(0xFF55C7A7);
-  static const Color onAccentDark = Color(0xFF092920);
+  // Dark Mode Accent (Electric Sky / Cobalt Highlight)
+  static const Color accentDark = Color(0xFF60A5FA);
+  static const Color onAccentDark = Color(0xFF0F172A);
 
   // BIM & CAD Precision Accents
   static const Color bimSelect = Color(0xFF2563EB);
   static const Color bimSelectDark = Color(0xFF1D4ED8);
   static const Color bimSnap = Color(0xFF0284C7);
   static const Color bimSnapLight = Color(0xFFE0F2FE);
-  static const Color bimBandStroke = Color(0xFF0284C7);
-  static const Color bimBandFill = Color(0x470EA5E9);
+  static const Color bimBandStroke = Color(0xFF2563EB);
+  static const Color bimBandFill = Color(0x332563EB);
 
   // 3D Gizmo Coordinate Axes
   static const Color axisX = Color(0xFFEF4444);
@@ -39,6 +39,11 @@ abstract final class ArvelaColors {
   static const Color success = Color(0xFF0F766E);
   static const Color successContainer = Color(0xFFCCFBF1);
   static const Color onSuccessContainer = Color(0xFF115E59);
+
+  // Cobalt / Architectural Pro Badge
+  static const Color proBadgeContainer = Color(0xFFEFF6FF);
+  static const Color proBadgeBorder = Color(0xFFBFDBFE);
+  static const Color proBadge = Color(0xFF1D4ED8);
 
   static const Color warning = Color(0xFFD97706);
   static const Color warningContainer = Color(0xFFFEF3C7);
@@ -66,19 +71,19 @@ abstract final class ArvelaColors {
   static const Color slate50 = Color(0xFFF8FAFC);
   static const Color white = Color(0xFFFFFFFF);
 
-  // Surfaces & Backgrounds
-  static const Color canvasLight = Color(0xFFF3F6F4);
+  // Surfaces & Backgrounds (Architectural Slate)
+  static const Color canvasLight = Color(0xFFF8FAFC);
   static const Color surfaceLight = Color(0xFFFFFFFF);
-  static const Color surfaceLightSubtle = Color(0xFFFAFCFA);
+  static const Color surfaceLightSubtle = Color(0xFFF1F5F9);
 
-  static const Color surfaceDark = Color(0xFF202427);
-  static const Color surfaceDarkContainer = Color(0xFF2A3034);
+  static const Color surfaceDark = Color(0xFF0F172A);
+  static const Color surfaceDarkContainer = Color(0xFF1E293B);
   static const Color surfaceAmoled = Color(0xFF000000);
 
   // Borders
   static const Color borderLight = Color(0xFFE2E8F0);
-  static const Color borderLightSubtle = Color(0xFFECEFF2);
-  static const Color borderDark = Color(0xFF30373B);
+  static const Color borderLightSubtle = Color(0xFFF1F5F9);
+  static const Color borderDark = Color(0xFF334155);
 }
 
 /// Strict 4px/8px modular spacing system.
@@ -255,3 +260,11 @@ abstract final class ArvelaTypography {
     letterSpacing: 0.1,
   );
 }
+
+/// Tecton design system token aliases
+typedef TectonColors = ArvelaColors;
+typedef TectonSpacing = ArvelaSpacing;
+typedef TectonRadius = ArvelaRadius;
+typedef TectonBorders = ArvelaBorders;
+typedef TectonShadows = ArvelaShadows;
+typedef TectonTypography = ArvelaTypography;

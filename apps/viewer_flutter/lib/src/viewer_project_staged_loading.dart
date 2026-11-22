@@ -129,13 +129,35 @@ extension _ViewerProjectStagedLoading on _ViewerHomePageState {
                   cachePath: cachePath,
                 );
 
+                if (!_canCommitStagedLoad(
+                  session: session,
+                  generation: generation,
+                  expectedSceneDataRevision: expectedSceneDataRevision,
+                )) {
+                  return;
+                }
+
                 final bridgeReady =
                     await _viewportController.waitForNativeBridge();
+                if (!_canCommitStagedLoad(
+                  session: session,
+                  generation: generation,
+                  expectedSceneDataRevision: expectedSceneDataRevision,
+                )) {
+                  return;
+                }
                 if (bridgeReady && mounted) {
                   final payload = await _viewportController.prepareNativeBimCache(
                     sourceIfcPath: sourceKey,
                     cachePath: cachePath,
                   );
+                  if (!_canCommitStagedLoad(
+                    session: session,
+                    generation: generation,
+                    expectedSceneDataRevision: expectedSceneDataRevision,
+                  )) {
+                    return;
+                  }
                   if (payload != null && _scene != null && mounted) {
                     await _viewportController.setActiveLevelId(_activeLevelId);
                     await _viewportController.updateRenderScene(

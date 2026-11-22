@@ -17,7 +17,7 @@ void registerWorkspaceDocumentationTests() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Arvela'), findsOneWidget);
+    expect(find.text(ArvelaBrand.name), findsOneWidget);
     expect(find.text('Level 1 plan'), findsOneWidget);
     expect(find.text('3D View'), findsWidgets);
     expect(find.byTooltip('Open 3D view'), findsOneWidget);

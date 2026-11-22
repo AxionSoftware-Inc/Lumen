@@ -1,4 +1,5 @@
 import '../../features/annotations/application/annotation_workspace_runtime.dart';
+import '../../features/annotations/domain/annotative_scale.dart';
 import '../../features/viewer/application/workspace/opened_view_tab.dart';
 
 /// Composition-owned bridge for the remaining annotation runtime.
@@ -23,6 +24,7 @@ final class ActiveViewRuntimeSynchronizer {
     AnnotationWorkspaceRuntime.activateView(
       workspaceViewId: tab.id,
       levelId: activeLevelId,
+      scale: AnnotativeScale.fromRatio(tab.scaleDenominator),
       acceptsAnnotations: switch (tab.kind) {
         OpenedViewKind.threeD ||
         OpenedViewKind.floorPlan ||

@@ -8,10 +8,8 @@ import 'package:flutter/material.dart';
 import '../../../authoring/application/authoring_command_service.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
-import '../../../../core/domain/assemblies/wall_type_catalog.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../core/presentation/design_system/arvela_tokens.dart';
-import '../../../../plugins/wall_assembly_layer_editor/wall_assembly_layer_plugin.dart';
 import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style.dart';
 import '../../../../plugins/object_pattern_style/object_style_registry.dart';
@@ -201,18 +199,6 @@ class PropertyEditor extends StatelessWidget {
           ),
         );
     }
-    if (target.kind == InspectorTargetKind.object) {
-      sections
-        ..add(const SizedBox(height: 6))
-        ..add(
-          _DeleteElementButton(
-            object: target.object!,
-            scene: scene,
-            commands: commands,
-            onApplied: onApplied,
-          ),
-        );
-    }
     if (sections.length == 1) return properties;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -234,57 +220,6 @@ class _ReadOnlyObjectSection extends StatelessWidget {
           children: <Widget>[
             for (final entry in rows.entries) _row(entry.key, entry.value),
           ]);
-}
-
-class _DeleteElementButton extends StatefulWidget {
-  const _DeleteElementButton({
-    required this.object,
-    required this.scene,
-    required this.commands,
-    required this.onApplied,
-  });
-
-  final RenderSceneObject object;
-  final RenderScene scene;
-  final AuthoringCommandService commands;
-  final ApplyInspectorResult onApplied;
-
-  @override
-  State<_DeleteElementButton> createState() => _DeleteElementButtonState();
-}
-
-class _DeleteElementButtonState extends State<_DeleteElementButton> {
-  bool _busy = false;
-
-  Future<void> _delete() async {
-    final id = widget.object.elementId;
-    if (id == null) return;
-    setState(() => _busy = true);
-    try {
-      final result = await widget.commands.deleteElement(
-        id,
-        scene: widget.scene,
-      );
-      await widget.onApplied(result, '${_label(widget.object)} deleted.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Theme.of(context).colorScheme.error,
-          minimumSize: const Size.fromHeight(34),
-          visualDensity: VisualDensity.compact,
-        ),
-        onPressed: _busy ? null : _delete,
-        icon: _busy
-            ? const SizedBox.square(
-                dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.delete_outline, size: 17),
-        label: const Text('Delete element'),
-      );
 }
 
 class _ObjectHeaderCard extends StatelessWidget {
@@ -404,23 +339,6 @@ class _ObjectHeaderCard extends StatelessWidget {
               constraints: const BoxConstraints(),
               icon: const Icon(Icons.copy_outlined, size: 16),
               onPressed: onCopy,
-            ),
-          ],
-          if (object.elementId != null) ...[
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'O‘chirish (Delete)',
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.all(4),
-              constraints: const BoxConstraints(),
-              icon: const Icon(Icons.delete_outline, size: 16, color: ArvelaColors.danger),
-              onPressed: () async {
-                final result = await commands.deleteElement(
-                  object.elementId!,
-                  scene: scene,
-                );
-                await onApplied(result, '$displayName o‘chirildi');
-              },
             ),
           ],
         ],

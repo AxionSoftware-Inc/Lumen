@@ -98,7 +98,7 @@ class _BimExportDialogState extends State<BimExportDialog> {
 
     final initialName = widget.projectName.isNotEmpty
         ? widget.projectName
-        : 'Arvela_BIM_Project';
+        : 'Tecton_BIM_Project';
     _nameController = TextEditingController(text: initialName);
   }
 
@@ -619,7 +619,7 @@ class _BimExportDialogState extends State<BimExportDialog> {
                 const ListTile(
                   dense: true,
                   leading: Icon(Icons.data_object_outlined),
-                  title: Text('Native Arvela loyihasi'),
+                  title: Text('Native Tecton loyihasi'),
                   subtitle: Text('Loyiha elementlari, qavatlar va assemblylarni to‘liq o‘z ichiga oladi'),
                 ),
               ],

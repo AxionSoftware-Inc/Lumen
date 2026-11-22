@@ -24,6 +24,7 @@ class _FallbackRenderSceneView extends StatefulWidget {
     required this.showDiagnostics,
     this.rendererChild,
     this.nativeRenderer = false,
+    this.scaleDenominator = 100,
     this.units = const ProjectUnitSettings.defaults(),
   });
 
@@ -54,6 +55,7 @@ class _FallbackRenderSceneView extends StatefulWidget {
   final bool showDiagnostics;
   final Widget? rendererChild;
   final bool nativeRenderer;
+  final int scaleDenominator;
   final ProjectUnitSettings units;
 
   @override

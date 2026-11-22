@@ -38,7 +38,9 @@ class AnnotationViewportOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (store.isEmpty || controller.scene == null) {
+    final hasGrids = controller.scene?.effectiveGrids.isNotEmpty == true &&
+        kOrthographicProjectionModes.contains(controller.projectionMode);
+    if ((store.isEmpty && !hasGrids) || controller.scene == null) {
       return const SizedBox.shrink();
     }
     final colors = Theme.of(context).colorScheme;

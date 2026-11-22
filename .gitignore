@@ -1,4 +1,5 @@
 build/
+build_desktop/
 build-*/
 cmake-build-*/
 .cache/

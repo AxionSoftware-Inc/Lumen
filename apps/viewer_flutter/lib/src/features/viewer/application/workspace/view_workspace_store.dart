@@ -164,6 +164,7 @@ class ViewWorkspaceStore {
     return tab.copyWith(
       displayStyle: saved.displayStyle,
       orbitProjectionStyle: saved.orbitProjectionStyle,
+      scaleDenominator: saved.scaleDenominator,
     );
   }
 
@@ -225,7 +226,11 @@ class ViewWorkspaceStore {
     if (current == null) return false;
     final updated = current.copyWith(scaleDenominator: scaleDenominator);
     _savedPresentations[viewId] = updated;
-    return replaceTab(updated);
+    final replaced = replaceTab(updated);
+    if (replaced && viewId == _activeTabId) {
+      _notifyActiveViewChanged();
+    }
+    return replaced;
   }
 
   void cacheSheetSource(RenderScene? scene) {

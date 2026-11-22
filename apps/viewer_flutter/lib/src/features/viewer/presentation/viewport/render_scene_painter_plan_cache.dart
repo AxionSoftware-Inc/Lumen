@@ -339,14 +339,15 @@ TextPainter _getOpeningTagTextPainter(
 }
 
 final Map<String, TextPainter> _gridTextPainters = <String, TextPainter>{};
-TextPainter _getGridTextPainter(String tag) {
-  return _gridTextPainters.putIfAbsent(tag, () {
+TextPainter _getGridTextPainter(String tag, [double fontSize = 10.0]) {
+  final key = '$tag@${fontSize.toStringAsFixed(1)}';
+  return _gridTextPainters.putIfAbsent(key, () {
     return TextPainter(
       text: TextSpan(
         text: tag,
-        style: const TextStyle(
-          color: Color(0xFF0F172A),
-          fontSize: 10.0,
+        style: TextStyle(
+          color: const Color(0xFF0F172A),
+          fontSize: fontSize,
           fontWeight: FontWeight.bold,
         ),
       ),

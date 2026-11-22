@@ -51,6 +51,7 @@ extension _ViewerProjectViews on _ViewerHomePageState {
     final activeId = _activeViewTabId;
     if (activeId == null) return;
     _viewWorkspace.updateTabScale(activeId, scale);
+    AnnotationWorkspaceRuntime.annotativeScale = AnnotativeScale.fromRatio(scale);
     _updateViewportState(() {});
   }
 

@@ -418,13 +418,18 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
             : RenderSceneEditor.normalizeSceneGeometry(rawScene);
     if (resetProjectChanges) {
       _groundPlaneDeleted = false;
+      _customGroundPlane = null;
+      _customGroundElevation = null;
+      _customGroundColor = null;
     }
     final scene = baseScene == null
         ? null
-        : RenderSceneEditor.ensureDefaultGround(
-            baseScene,
-            userDeletedGround: _groundPlaneDeleted,
-          );
+        : resetProjectChanges
+            ? RenderSceneEditor.ensureDefaultGround(
+                baseScene,
+                userDeletedGround: _groundPlaneDeleted,
+              )
+            : _mergeCustomizationsIntoScene(baseScene);
     _viewWorkspace.clearSheetCache();
     final resetViewWorkspace = resetProjectChanges && !preserveViewport;
 

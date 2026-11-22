@@ -20,6 +20,7 @@ mixin _FallbackScenePlanPainterMixin {
   RenderSceneSurfaceDraft? get draftSurface;
   RenderSceneSection? get draftSection;
   bool get shadowsEnabled;
+  int get scaleDenominator;
 
 
   List<RenderScenePoint> _authoritativeWallFootprint(

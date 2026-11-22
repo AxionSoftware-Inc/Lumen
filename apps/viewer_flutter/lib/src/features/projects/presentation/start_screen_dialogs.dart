@@ -164,7 +164,7 @@ class _LicenseStatusDialog extends StatelessWidget {
               ),
             ),
             ArvelaSpacing.vGapBase,
-            _infoRow(theme, 'Edition', 'Arvela Native BIM Client'),
+            _infoRow(theme, 'Edition', 'Tecton Native BIM Client'),
             _infoRow(theme, 'Version', '${ArvelaBrand.releaseVersion} (Release)'),
             _infoRow(theme, 'Core Engine', 'Native C++ High-Performance CSG'),
             _infoRow(theme, 'Workspace', 'Offline-First Device Storage'),
@@ -222,7 +222,7 @@ class _UserProfileDialog extends StatelessWidget {
             radius: 18,
             backgroundColor: colors.primaryContainer,
             child: Text(
-              'AR',
+              'TE',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 color: colors.onPrimaryContainer,
@@ -235,7 +235,7 @@ class _UserProfileDialog extends StatelessWidget {
             children: <Widget>[
               Text('Project Architect', style: theme.textTheme.titleMedium),
               Text(
-                'architect@arvela.local',
+                'architect@tecton.local',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -253,7 +253,7 @@ class _UserProfileDialog extends StatelessWidget {
             const Divider(height: 1),
             ArvelaSpacing.vGapSm,
             _LicenseStatusDialog._infoRow(theme, 'Role', 'Lead Modeler / Admin'),
-            _LicenseStatusDialog._infoRow(theme, 'Organization', 'Arvela Studio'),
+            _LicenseStatusDialog._infoRow(theme, 'Organization', 'Tecton Studio'),
             _LicenseStatusDialog._infoRow(theme, 'Access', 'Full Read & Write'),
             ArvelaSpacing.vGapSm,
             Container(

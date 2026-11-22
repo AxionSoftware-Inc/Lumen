@@ -221,7 +221,10 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
       ..strokeCap = StrokeCap.round
       ..color = const Color(0xFF334155);
 
-    const bubbleRadius = 12.0;
+    final annotativeScale = AnnotativeScale.fromRatio(scaleDenominator);
+    final bubbleRadius =
+        (annotativeScale.computeScreenFontSize() * 1.05).clamp(8.0, 24.0);
+    final gridFontSize = (bubbleRadius * 0.85).clamp(7.0, 18.0);
 
     final uGrids = <(RenderSceneGridAxis, Offset, Offset)>[];
     final vGrids = <(RenderSceneGridAxis, Offset, Offset)>[];
@@ -252,7 +255,7 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
         canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleFillPaint);
         canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleBorderPaint);
 
-        final textPainter = _getGridTextPainter(axis.tag);
+        final textPainter = _getGridTextPainter(axis.tag, gridFontSize);
         textPainter.paint(
           canvas,
           Offset(

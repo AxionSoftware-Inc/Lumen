@@ -41,6 +41,36 @@ class _StartHeader extends StatelessWidget {
         final isNarrow = constraints.maxWidth < 640;
         return Row(
           children: <Widget>[
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[
+                    Color(0xFF2563EB),
+                    Color(0xFF1E3A8A),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0x331E40AF),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Center(
+                child: Icon(
+                  Icons.view_in_ar_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+            ArvelaSpacing.hGapSm,
             Text(
               ArvelaBrand.name,
               style: theme.textTheme.headlineSmall?.copyWith(
@@ -78,10 +108,14 @@ class _StartHeader extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: ArvelaColors.successContainer.withValues(alpha: 0.5),
+                    color: isDark
+                        ? ArvelaColors.proBadgeContainer.withValues(alpha: 0.15)
+                        : ArvelaColors.proBadgeContainer,
                     borderRadius: ArvelaRadius.borderSm,
                     border: Border.all(
-                      color: ArvelaColors.success.withValues(alpha: 0.35),
+                      color: isDark
+                          ? ArvelaColors.proBadgeBorder.withValues(alpha: 0.3)
+                          : ArvelaColors.proBadgeBorder,
                       width: 0.8,
                     ),
                   ),
@@ -92,7 +126,7 @@ class _StartHeader extends StatelessWidget {
                         width: 6,
                         height: 6,
                         decoration: const BoxDecoration(
-                          color: ArvelaColors.success,
+                          color: ArvelaColors.proBadge,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -101,7 +135,7 @@ class _StartHeader extends StatelessWidget {
                         'Professional',
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: ArvelaColors.onSuccessContainer,
+                          color: isDark ? ArvelaColors.accentDark : ArvelaColors.proBadge,
                         ),
                       ),
                     ],

@@ -682,6 +682,12 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
     if (idx != null && idx >= 0 && idx < _draftSurfacePoints.length) {
       final snapped = _surfaceBoundarySnap(point);
       _draftSurfacePoints[idx] = snapped;
+      if (idx == 0) {
+        _draftSurfaceStart = snapped;
+      }
+      if (idx == _draftSurfacePoints.length - 1) {
+        _draftSurfaceEnd = snapped;
+      }
       _syncSurfaceDraftPreview();
       _updateViewportState(() {
         _editStatusMessage =
@@ -693,10 +699,13 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
   void _handleBoundaryEditDragEnd() {
     if (_draggingSurfaceVertexIndex != null) {
       _draggingSurfaceVertexIndex = null;
+      if (_draftSurfacePoints.isNotEmpty) {
+        _draftSurfaceEnd = _draftSurfacePoints.last;
+      }
       _syncSurfaceDraftPreview();
       _updateViewportState(() {
         _editStatusMessage =
-            'Chegara o‘zgartirildi. Yakunlash uchun Saqlash (Finish) tugmasini bosing.';
+            'Chegara o‘zgartirildi. Keyingi nuqtani chizing yoki Yakunlang.';
       });
     }
   }

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arvela BIM — Parametrik Arxitektura va SAPR Tizimi</title>
+  <meta name="description" content="Arvela — C++20 va Open CASCADE asosidagi parametrik CAD/BIM tizimi. Mobil, planshet va ishchi stansiyalar uchun muhandislik muhiti.">
+  
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="pro-theme">
+
+  <!-- ================= TOP NAVIGATION (AUTODESK / ADOBE PRO STYLE) ================= -->
+  <header class="site-header" id="navbar">
+    <div class="nav-container">
+      
+      <!-- Brand & Product Identifier -->
+      <div class="nav-brand">
+        <a href="#" class="brand-link" aria-label="Arvela BIM">
+          <svg class="brand-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7L12 12L22 7L12 2Z" />
+            <path d="M2 17L12 22L22 17" />
+            <path d="M2 12L12 17L22 12" />
+          </svg>
+          <span class="brand-title">ARVELA</span>
+          <span class="brand-version">BIM · C++20</span>
+        </a>
+      </div>
+
+      <!-- Main Navigation Menu -->
+      <nav class="nav-menu" id="navMenu">
+        <ul class="nav-links">
+          <li><a href="#overview" class="nav-link active">Umumiy ma’lumot</a></li>
+          <li><a href="#architecture" class="nav-link">Arxitektura</a></li>
+          <li><a href="#engine" class="nav-link">C++ Yadro</a></li>
+          <li><a href="#specifications" class="nav-link">Texnik parametrlar</a></li>
+          <li><a href="#docs" class="nav-link">Hujjatlar</a></li>
+        </ul>
+      </nav>
+
+      <!-- Utilities & Repository -->
+      <div class="nav-actions">
+        <a href="https://github.com/AxionSoftware-Inc/BIM-Mobile" target="_blank" rel="noopener noreferrer" class="nav-btn-secondary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="#docs" class="nav-btn-primary">
+          <span>Texnik Hujjatlar</span>
+        </a>
+
+        <!-- Mobile Menu Toggle Button -->
+        <button class="mobile-toggle" id="mobileToggle" aria-label="Menyu">
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ================= PURE PROFESSIONAL HERO SECTION ================= -->
+  <main>
+    <section class="hero-section" id="overview">
+      <div class="hero-container">
+
+        <!-- Breadcrumb / System Identifier -->
+        <div class="system-tagline">
+          <span class="mono">ARVELA ARCHITECTURE</span>
+          <span class="sep">/</span>
+          <span>PARAMETRIC BIM & CAD ENGINE</span>
+        </div>
+
+        <!-- Clean, Authoritative Title -->
+        <h1 class="hero-title">
+          Mobil va ishchi stansiyalar uchun parametrik BIM platformasi
+        </h1>
+
+        <!-- Serious Technical Lead Paragraph -->
+        <p class="hero-lead">
+          Arvela — C++20 yadrosi va Open CASCADE geometriya algoritmlari asosida qurilgan professional me’moriy loyihalash tizimi. 
+          Planshet, mobil va ishchi stansiyalarda Revit darajasidagi parametrik elementlar bog‘liqligi, real vaqt rejimidagi 2D chizmalar 
+          va apparat tezlanishli 3D ko‘rinishni ta’minlaydi.
+        </p>
+
+        <!-- Functional Action Links (No flashy buttons) -->
+        <div class="hero-actions">
+          <a href="#specifications" class="btn-action-primary">Texnik spetsifikatsiya</a>
+          <a href="https://github.com/AxionSoftware-Inc/BIM-Mobile" target="_blank" rel="noopener noreferrer" class="btn-action-secondary">
+            <span>Repozitoriy kodi</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 17L17 7M17 7H7M17 7V17"/>
+            </svg>
+          </a>
+          <a href="#architecture" class="btn-action-text">Arxitektura ma’lumotnomasi →</a>
+        </div>
+
+        <!-- Engineering Architecture Matrix (Autodesk / Adobe Pro Clean Grid) -->
+        <div class="engineering-matrix" id="specifications">
+          
+          <div class="matrix-item">
+            <div class="matrix-header">
+              <span class="matrix-num mono">01</span>
+              <span class="matrix-category">GEOMETRIYA YADROSI</span>
+            </div>
+            <h2 class="matrix-title">Open CASCADE & B-Rep</h2>
+            <p class="matrix-desc">
+              Haqiqiy chegaraviy ifoda (Boundary Representation) va analitik egriliklar. Har bir devor, orayopma va zina 0.001 mm aniqlikda hisoblanadi.
+            </p>
+            <div class="matrix-meta mono">
+              <span>B-Rep Solid Modeling</span>
+              <span>CSG Booleans</span>
+            </div>
+          </div>
+
+          <div class="matrix-item">
+            <div class="matrix-header">
+              <span class="matrix-num mono">02</span>
+              <span class="matrix-category">HISOB-KITOB MOTORIKASI</span>
+            </div>
+            <h2 class="matrix-title">ISO C++20 Standarti</h2>
+            <p class="matrix-desc">
+              Ko‘p yadroli parallel hisoblash, nol ortiqcha xotira yuki (zero-overhead abstractions) va to‘liq avtonom oflayn ishlash qobiliyati.
+            </p>
+            <div class="matrix-meta mono">
+              <span>Multi-threading</span>
+              <span>Memory: &lt; 45 MB</span>
+            </div>
+          </div>
+
+          <div class="matrix-item">
+            <div class="matrix-header">
+              <span class="matrix-num mono">03</span>
+              <span class="matrix-category">PARAMETRIK ALOQALAR</span>
+            </div>
+            <h2 class="matrix-title">Revit Tizimi Analogiyasi</h2>
+            <p class="matrix-desc">
+              Balandlik darajalari (Levels) bilan qat’iy bog‘langan devorlar, avtomatik T va L tutashmalar hamda dinamik zina geometriyasi.
+            </p>
+            <div class="matrix-meta mono">
+              <span>Auto-Join Walls</span>
+              <span>Level Elevation Lock</span>
+            </div>
+          </div>
+
+          <div class="matrix-item">
+            <div class="matrix-header">
+              <span class="matrix-num mono">04</span>
+              <span class="matrix-category">GRAFIK QUVVAT</span>
+            </div>
+            <h2 class="matrix-title">Apparat Tezlanishli Viewport</h2>
+            <p class="matrix-desc">
+              Planshet va mobil ekranlarda 60 FPS silliqlikda ishlovchi apparat drayveri. Toza 2D arxitektura rejalari va 3D fazoviy karkas.
+            </p>
+            <div class="matrix-meta mono">
+              <span>Vulkan / Metal / WebGL</span>
+              <span>60 FPS Latency-Free</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Technical Specification Data Sheet (Clean Enterprise Table) -->
+        <div class="tech-sheet" id="architecture">
+          <div class="tech-sheet-header">
+            <span class="tech-sheet-title mono">TIZIM ARXITEKTURASI VA MOSLASHUV METADATALARI</span>
+          </div>
+          <div class="tech-sheet-grid">
+            <div class="sheet-row">
+              <span class="sheet-label mono">Asosiy Dasturlash Tili</span>
+              <span class="sheet-value">C++20 (Yadro) / Dart & Flutter (Foydalanuvchi interfeysi)</span>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label mono">Geometriya Standarti</span>
+              <span class="sheet-value">Open CASCADE Technology (OCCT) analitik sirtlar va qattiq jismlar</span>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label mono">BIM Ma’lumotlar Sxemasi</span>
+              <span class="sheet-value">Parametrik ob’ektlar modeli, IFC 4x3 tayyorgarligi, qatlamlar va tiplar</span>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label mono">Qo‘llab-quvvatlanuvchi Platformalar</span>
+              <span class="sheet-value">Android (Planshet/Mobil), iOS (iPad/iPhone), Windows 10/11, macOS, Linux</span>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label mono">Autodesk Revit Muvofiqligi</span>
+              <span class="sheet-value">Darajalar ierarxiyasi (Level constraints), devor yadro chizig‘i (Location Line), T/L avto-birlashma</span>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label mono">Oflayn Xavfsizlik</span>
+              <span class="sheet-value">100% lokal qayta ishlash. Tashqi bulut xizmatlariga bog‘liqlik mavjud emas.</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= MINIMALIST ENTERPRISE FOOTER ================= -->
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-left">
+        <span class="footer-title">ARVELA BIM</span>
+        <span class="footer-sub">Parametrik arxitektura va CAD texnologiyalari.</span>
+      </div>
+      <div class="footer-right mono">
+        <span>© 2026 Arvela Systems</span>
+        <span class="sep">/</span>
+        <a href="https://github.com/AxionSoftware-Inc/BIM-Mobile" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span class="sep">/</span>
+        <a href="#docs">Hujjatlar</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/main.js"></script>
+</body>
+</html>

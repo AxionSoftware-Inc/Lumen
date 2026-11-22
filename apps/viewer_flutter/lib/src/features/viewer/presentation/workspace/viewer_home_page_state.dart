@@ -57,6 +57,9 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool _tabCloseInFlight = false;
   bool _projectHasChanges = false;
   bool _groundPlaneDeleted = false;
+  RenderSceneObject? _customGroundPlane;
+  double? _customGroundElevation;
+  String? _customGroundColor;
   // The project-card preview captures the composed viewport. Keep the
   // navigation cube out of that image; it remains visible in the live
   // viewport and continues to control the same camera.
@@ -723,6 +726,128 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         }
       }
     });
+  }
+
+  /// Merges client-side authoring mutations (custom materials, styles, ground elevation)
+  /// into an authoritative incoming scene snapshot so staged background loads or
+  /// level/view queries do not revert user modifications.
+  RenderScene _mergeCustomizationsIntoScene(RenderScene baseScene) {
+    var nextScene = baseScene;
+
+    // 1. Restore/merge custom object materials and pattern styles
+    final currentObjectsById = <int, RenderSceneObject>{
+      if (_scene != null)
+        for (final obj in _scene!.objects)
+          if (obj.elementId != null) obj.elementId!: obj,
+    };
+
+    if (currentObjectsById.isNotEmpty || _objectStyleRegistry.overrides.isNotEmpty) {
+      final updatedObjects = nextScene.objects.map((newObj) {
+        final id = newObj.elementId;
+        if (id == null) return newObj;
+
+        final oldObj = currentObjectsById[id];
+        final customStyle = _objectStyleRegistry.getStyle(id.toString());
+
+        final oldMatColor = oldObj?.metadata['material_color'];
+        final oldMatName = oldObj?.metadata['material_name'];
+        final oldMatId = oldObj?.metadata['material_id'];
+        final oldPattern = oldObj?.metadata['pattern_type'];
+
+        final hasOldMaterial = oldMatColor != null ||
+            oldMatName != null ||
+            oldMatId != null ||
+            oldPattern != null;
+
+        if (hasOldMaterial || customStyle != null) {
+          final mergedMeta = Map<String, Object?>.from(newObj.metadata);
+          if (oldMatColor != null) mergedMeta['material_color'] = oldMatColor;
+          if (oldMatName != null) mergedMeta['material_name'] = oldMatName;
+          if (oldMatId != null) mergedMeta['material_id'] = oldMatId;
+          if (oldPattern != null) mergedMeta['pattern_type'] = oldPattern;
+
+          if (customStyle != null && customStyle.fillColor != null) {
+            final hex =
+                '#${(customStyle.fillColor!.toARGB32() & 0x00FFFFFF).toRadixString(16).padLeft(6, '0')}';
+            mergedMeta['material_color'] = hex;
+          }
+
+          final effectiveCategory = (oldObj?.materialCategory != null &&
+                  oldObj!.materialCategory.isNotEmpty)
+              ? oldObj.materialCategory
+              : (oldMatName?.toString() ?? newObj.materialCategory);
+
+          return newObj.copyWith(
+            materialCategory: effectiveCategory,
+            metadata: mergedMeta,
+          );
+        }
+        return newObj;
+      }).toList(growable: false);
+
+      final combinedMaterials = <int, RenderSceneMaterial>{
+        for (final m in nextScene.materials) m.id: m,
+        if (_scene != null)
+          for (final m in _scene!.materials) m.id: m,
+      }.values.toList(growable: false);
+
+      nextScene = nextScene.copyWith(
+        objects: updatedObjects,
+        materials: combinedMaterials,
+      );
+    }
+
+    // 2. Preserve Ground Plane across reloads/staged loads
+    if (_groundPlaneDeleted) {
+      if (RenderSceneGroundHelper.hasGround(nextScene)) {
+        nextScene = nextScene.copyWith(
+          objects: nextScene.objects
+              .where((o) =>
+                  o.kindKey != RenderSceneGroundHelper.groundKind &&
+                  o.elementId != RenderSceneGroundHelper.defaultGroundElementId &&
+                  o.metadata['is_ground_plane'] != true)
+              .toList(growable: false),
+        );
+      }
+    } else {
+      final existingGroundInNext = RenderSceneGroundHelper.findGround(nextScene);
+      if (existingGroundInNext != null) {
+        if (_customGroundElevation != null) {
+          nextScene = RenderSceneGroundHelper.updateGroundElevation(
+            nextScene,
+            _customGroundElevation!,
+          );
+        }
+        _customGroundPlane = RenderSceneGroundHelper.findGround(nextScene);
+      } else {
+        final groundToRestore = _customGroundPlane ??
+            (_scene != null ? RenderSceneGroundHelper.findGround(_scene!) : null);
+        if (groundToRestore != null) {
+          nextScene = nextScene.copyWith(
+            objects: <RenderSceneObject>[groundToRestore, ...nextScene.objects],
+          );
+          if (_customGroundElevation != null) {
+            nextScene = RenderSceneGroundHelper.updateGroundElevation(
+              nextScene,
+              _customGroundElevation!,
+            );
+          }
+          _customGroundPlane = RenderSceneGroundHelper.findGround(nextScene);
+        } else {
+          final newGround = RenderSceneGroundHelper.createDefaultGroundObject(
+            nextScene,
+            elevation: _customGroundElevation,
+            materialColor: _customGroundColor,
+          );
+          _customGroundPlane = newGround;
+          nextScene = nextScene.copyWith(
+            objects: <RenderSceneObject>[newGround, ...nextScene.objects],
+          );
+        }
+      }
+    }
+
+    return nextScene;
   }
 
   @override

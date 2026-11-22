@@ -716,7 +716,9 @@ class ArchitecturalDrawingRenderer {
       }
 
       final candidateObjectIds = objectFaces.keys.toList(growable: false);
-
+      var occludedCount = 0;
+      var drawnCount = 0;
+      final kindCounts = <String, int>{};
       for (final edge in allCandidateEdges) {
         if (_isEdgeOccluded(
           edge: edge,
@@ -725,18 +727,23 @@ class ArchitecturalDrawingRenderer {
           objectScreenBounds: objectScreenBounds,
           objectFaces: objectFaces,
         )) {
+          occludedCount++;
           continue;
         }
 
+        drawnCount++;
+        kindCounts[edge.kind] = (kindCounts[edge.kind] ?? 0) + 1;
         canvas.drawLine(edge.start, edge.end, edgePaint);
       }
+      debugPrint('[DRAWING RENDERER] candidate: ${allCandidateEdges.length}, occluded: $occludedCount, drawn: $drawnCount');
+      debugPrint('[DRAWING RENDERER] drawn by kind: $kindCounts');
     }
 
     // 7. Architectural Title Block & Stamp
     decorations.drawArchitecturalTitleBlock(
       canvas: canvas,
       size: targetSize,
-      projectName: projectName ?? 'BIM Loyiha',
+      projectName: projectName ?? 'Tecton Loyiha',
       cameraLabel: cameraLabel ?? '3D Kamera',
       styleModeLabel: isBlueprint ? 'Moviy Chizma (Blueprint)' : options.mode.label,
       isDark: isBlueprint || options.mode == ArchitecturalRenderMode.clay && options.clayTone == ClayTone.graphite,
@@ -757,7 +764,7 @@ bool _isEdgeOccluded({
 
   for (final otherId in candidateObjectIds) {
     final isSelf = otherId == eObjId;
-    final depthEpsilon = isSelf ? 0.005 : 0.01;
+    final depthEpsilon = isSelf ? 0.005 : 0.001;
 
     final otherMinD = objectMinDepth[otherId];
     if (otherMinD == null || otherMinD >= eDepth - depthEpsilon) {
@@ -799,7 +806,8 @@ bool _isEdgeOccluded({
         continue;
       }
 
-      final faceDepthAtPoint = wa * face.zA + wb * face.zB + wc * face.zC;
+      final invZ = wa / face.zA + wb / face.zB + wc / face.zC;
+      final faceDepthAtPoint = invZ > 1e-8 ? 1.0 / invZ : (wa * face.zA + wb * face.zB + wc * face.zC);
       if (faceDepthAtPoint < eDepth - depthEpsilon) {
         return true;
       }

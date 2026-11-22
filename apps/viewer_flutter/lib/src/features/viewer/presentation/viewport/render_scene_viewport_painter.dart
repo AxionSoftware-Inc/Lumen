@@ -23,6 +23,7 @@ import 'render_scene_spatial_index_2d.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 import '../../../elements/domain/types/opening_type_catalog.dart';
 import '../../../annotations/domain/annotative_scale.dart';
+import 'room_plan_renderer.dart';
 
 part 'render_scene_painter_plan_cache.dart';
 part 'render_scene_painter_plan.dart';
