@@ -107,7 +107,6 @@ namespace ArvelaRevitExporter
 
                 foreach (Element elem in elementCollector)
                 {
-                    // Revit ichki elementlari yoki ko'rinmaydiganlarini o'tkazib yuborish
                     if (elem.Category == null) continue;
 
                     string kind = MapCategoryToKind(elem.Category.BuiltInCategory);
@@ -204,6 +203,13 @@ namespace ArvelaRevitExporter
 
                 string jsonString = JsonSerializer.Serialize(scene, jsonOptions);
                 File.WriteAllText(targetPath, jsonString);
+
+                // Planshet uchun avtomatik nusxa
+                try
+                {
+                    File.WriteAllText(@"D:\BIM-Mobile\latest_revit_export.json", jsonString);
+                }
+                catch { }
 
                 TaskDialog.Show(
                     "Arvela BIM",
