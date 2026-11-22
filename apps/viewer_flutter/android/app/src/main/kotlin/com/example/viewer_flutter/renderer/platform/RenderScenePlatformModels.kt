@@ -7,10 +7,64 @@ import kotlin.math.min
 
 internal data class ScenePoint(val x: Double, val y: Double, val z: Double)
 internal data class SceneBounds(val min: ScenePoint, val max: ScenePoint)
-internal data class SceneMesh(
-  val positions: List<ScenePoint>,
-  val indices: List<Int>,
-)
+internal class SceneMesh(
+  positions: List<ScenePoint> = emptyList(),
+  indices: List<Int> = emptyList(),
+  val flatPositions: FloatArray? = null,
+  val intIndices: IntArray? = null,
+) {
+  private val _positions: List<ScenePoint> = positions
+  private val _indices: List<Int> = indices
+
+  val vertexCount: Int
+    get() {
+      if (_positions.isNotEmpty()) return _positions.size
+      if (flatPositions != null) return flatPositions.size / 3
+      return 0
+    }
+
+  val indexCount: Int
+    get() {
+      if (_indices.isNotEmpty()) return _indices.size
+      if (intIndices != null) return intIndices.size
+      return 0
+    }
+
+  val positions: List<ScenePoint> by lazy {
+    if (_positions.isNotEmpty()) return@lazy _positions
+    val fp = flatPositions ?: return@lazy emptyList()
+    val count = fp.size / 3
+    val list = ArrayList<ScenePoint>(count)
+    var i = 0
+    while (i <= fp.size - 3) {
+      list.add(ScenePoint(fp[i].toDouble(), fp[i + 1].toDouble(), fp[i + 2].toDouble()))
+      i += 3
+    }
+    list
+  }
+
+  val indices: List<Int> by lazy {
+    if (_indices.isNotEmpty()) return@lazy _indices
+    val ii = intIndices ?: return@lazy emptyList()
+    val list = ArrayList<Int>(ii.size)
+    for (element in ii) {
+      list.add(element)
+    }
+    list
+  }
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is SceneMesh) return false
+    return positions == other.positions && indices == other.indices
+  }
+
+  override fun hashCode(): Int {
+    var result = positions.hashCode()
+    result = 31 * result + indices.hashCode()
+    return result
+  }
+}
 internal data class SceneFeatureEdge(
   val start: ScenePoint,
   val end: ScenePoint,
@@ -114,7 +168,9 @@ internal fun toSceneState(payload: Any?): SceneState? {
           revision = toInt(objectMap["revision"]) ?: 0,
           bounds = if (isFinite(bounds)) bounds else SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
           mesh = mesh,
-          featureEdges = parseFeatureEdges(objectMap["feature_edges"] ?: objectMap["featureEdges"]),
+          featureEdges = parseFeatureEdges(
+            objectMap["flat_feature_edges"] ?: objectMap["feature_edges"] ?: objectMap["featureEdges"]
+          ),
           materialCategory = toStringValue(objectMap["material_category"], "generic"),
           metadata = (objectMap["metadata"] as? Map<*, *>)
             ?.entries
@@ -126,12 +182,10 @@ internal fun toSceneState(payload: Any?): SceneState? {
   } else {
     errors.add("Missing object list.")
   }
-  val derivedVertexCount = objects.sumOf { it.mesh.positions.size }
-  val derivedIndexCount = objects.sumOf { it.mesh.indices.size }
   val sceneVersion = toInt(sceneRoot["scene_version"]) ?: toInt(sceneRoot["sceneVersion"]) ?: 1
   val objectCount = toInt(sceneRoot["object_count"]) ?: toInt(sceneRoot["objectCount"]) ?: objects.size
-  val vertexCount = toInt(sceneRoot["vertex_count"]) ?: toInt(sceneRoot["vertexCount"]) ?: derivedVertexCount
-  val indexCount = toInt(sceneRoot["index_count"]) ?: toInt(sceneRoot["indexCount"]) ?: derivedIndexCount
+  val vertexCount = toInt(sceneRoot["vertex_count"]) ?: toInt(sceneRoot["vertexCount"]) ?: objects.sumOf { it.mesh.vertexCount }
+  val indexCount = toInt(sceneRoot["index_count"]) ?: toInt(sceneRoot["indexCount"]) ?: objects.sumOf { it.mesh.indexCount }
   if (warnings.isNotEmpty()) {
     // Intentionally left as a debug hook for the skeleton; Dart side owns user-facing diagnostics.
   }
@@ -152,6 +206,19 @@ internal fun toSceneState(payload: Any?): SceneState? {
 }
 
 internal fun parseFeatureEdges(payload: Any?): List<SceneFeatureEdge> {
+  if (payload is FloatArray) {
+    val count = payload.size / 7
+    val list = ArrayList<SceneFeatureEdge>(count)
+    var offset = 0
+    while (offset <= payload.size - 7) {
+      val role = if (payload[offset].toInt() == 1) "opening_contour" else "silhouette"
+      val start = ScenePoint(payload[offset + 1].toDouble(), payload[offset + 2].toDouble(), payload[offset + 3].toDouble())
+      val end = ScenePoint(payload[offset + 4].toDouble(), payload[offset + 5].toDouble(), payload[offset + 6].toDouble())
+      list.add(SceneFeatureEdge(start, end, role))
+      offset += 7
+    }
+    return list
+  }
   val values = payload as? List<*> ?: return emptyList()
   return values.mapNotNull { entry ->
     val edge = entry as? Map<*, *> ?: return@mapNotNull null
@@ -199,8 +266,15 @@ internal fun parseMesh(payload: Any?, warnings: MutableList<String>): SceneMesh 
     warnings.add("Missing mesh payload.")
     return SceneMesh(emptyList(), emptyList())
   }
-  val positions = mutableListOf<ScenePoint>()
   val rawFlatPositions = payload["flat_positions"]
+  val rawIndices = payload["indices"]
+  if (rawFlatPositions is FloatArray && rawIndices is IntArray) {
+    return SceneMesh(
+      flatPositions = rawFlatPositions,
+      intIndices = rawIndices,
+    )
+  }
+  val positions = mutableListOf<ScenePoint>()
   if (rawFlatPositions is FloatArray) {
     val count = rawFlatPositions.size / 3
     val list = ArrayList<ScenePoint>(count)
@@ -243,7 +317,6 @@ internal fun parseMesh(payload: Any?, warnings: MutableList<String>): SceneMesh 
     }
   }
   val indices = mutableListOf<Int>()
-  val rawIndices = payload["indices"]
   if (rawIndices is IntArray) {
     val list = ArrayList<Int>(rawIndices.size)
     for (element in rawIndices) {

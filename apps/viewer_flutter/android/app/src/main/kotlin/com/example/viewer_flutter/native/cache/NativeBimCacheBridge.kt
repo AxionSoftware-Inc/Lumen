@@ -58,6 +58,13 @@ internal object NativeBimCacheBridge {
     sourceIfcPath: String,
     cachePath: String,
   ): LongArray?
+  external fun nativeComputeVertexDataWithTangents(
+    positionsBuffer: ByteBuffer,
+    vertexCount: Int,
+    indicesBuffer: ByteBuffer,
+    indexCount: Int,
+    outVertexDataBuffer: ByteBuffer,
+  ): Boolean
 
   fun open(cachePath: String, sourceIfcPath: String): NativeBimCache? {
     val handle = nativeOpen(cachePath, sourceIfcPath)
@@ -111,14 +118,17 @@ internal object NativeBimCacheBridge {
                 if (positions.capacity() < 12 || rawIndices.capacity() < Int.SIZE_BYTES) {
                   return@loader null
                 }
+                val rawIndicesBuf = rawIndices.duplicate()
+                  .order(ByteOrder.nativeOrder())
+                  .apply { rewind() }
                 NativeBimCacheGeometry(
                   positions = positions.duplicate()
                     .order(ByteOrder.nativeOrder())
                     .apply { rewind() },
-                  indices = rawIndices.duplicate()
-                    .order(ByteOrder.nativeOrder())
+                  indices = rawIndicesBuf.duplicate()
                     .asIntBuffer()
                     .apply { rewind() },
+                  rawIndices = rawIndicesBuf,
                 )
               },
             ),
@@ -639,9 +649,13 @@ internal object NativeBimCacheBridge {
   }
 }
 
+private val EMPTY_BYTE_BUFFER = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+private val EMPTY_INT_BUFFER = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder()).asIntBuffer()
+
 internal data class NativeBimCacheGeometry(
   val positions: ByteBuffer,
   val indices: IntBuffer,
+  val rawIndices: ByteBuffer = EMPTY_BYTE_BUFFER,
 )
 
 /**
@@ -690,6 +704,9 @@ internal class NativeBimCacheChunk(
   val indices: IntBuffer
     get() = geometry()?.indices ?: EMPTY_INT_BUFFER.duplicate()
 
+  val rawIndices: ByteBuffer
+    get() = geometry()?.rawIndices ?: EMPTY_BYTE_BUFFER.duplicate()
+
   /**
    * Drops every chunk-local Kotlin view after Filament destroys this chunk.
    *
@@ -716,12 +733,6 @@ internal class NativeBimCacheChunk(
     }
   }
 
-  companion object {
-    private val EMPTY_BYTE_BUFFER = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
-    private val EMPTY_INT_BUFFER = ByteBuffer.allocateDirect(0)
-      .order(ByteOrder.nativeOrder())
-      .asIntBuffer()
-  }
 }
 
 internal data class NativeBimCachePrimitiveRange(

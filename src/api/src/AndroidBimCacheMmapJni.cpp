@@ -416,4 +416,95 @@ Java_com_example_viewer_1flutter_NativeBimCacheBridge_nativeCompileFromIfc(
     }
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_example_viewer_1flutter_NativeBimCacheBridge_nativeComputeVertexDataWithTangents(
+    JNIEnv* environment, jclass,
+    jobject positions_buffer, jint vertex_count,
+    jobject indices_buffer, jint index_count,
+    jobject out_vertex_data_buffer
+) {
+    if (positions_buffer == nullptr || indices_buffer == nullptr || out_vertex_data_buffer == nullptr ||
+        vertex_count <= 0 || index_count < 3) {
+        return JNI_FALSE;
+    }
+    const auto* positions = static_cast<const float*>(environment->GetDirectBufferAddress(positions_buffer));
+    const auto* indices = static_cast<const int*>(environment->GetDirectBufferAddress(indices_buffer));
+    auto* out = static_cast<float*>(environment->GetDirectBufferAddress(out_vertex_data_buffer));
+    if (positions == nullptr || indices == nullptr || out == nullptr) {
+        return JNI_FALSE;
+    }
+
+    std::vector<double> normals(static_cast<std::size_t>(vertex_count) * 3, 0.0);
+    const int triangle_count = index_count / 3;
+    for (int t = 0; t < triangle_count; ++t) {
+        const int i0 = indices[t * 3];
+        const int i1 = indices[t * 3 + 1];
+        const int i2 = indices[t * 3 + 2];
+        if (i0 < 0 || i0 >= vertex_count || i1 < 0 || i1 >= vertex_count || i2 < 0 || i2 >= vertex_count) {
+            continue;
+        }
+
+        const float ax = positions[i1 * 3] - positions[i0 * 3];
+        const float ay = positions[i1 * 3 + 1] - positions[i0 * 3 + 1];
+        const float az = positions[i1 * 3 + 2] - positions[i0 * 3 + 2];
+
+        const float bx = positions[i2 * 3] - positions[i0 * 3];
+        const float by = positions[i2 * 3 + 1] - positions[i0 * 3 + 1];
+        const float bz = positions[i2 * 3 + 2] - positions[i0 * 3 + 2];
+
+        const double nx = static_cast<double>(ay * bz - az * by);
+        const double ny = static_cast<double>(az * bx - ax * bz);
+        const double nz = static_cast<double>(ax * by - ay * bx);
+
+        normals[static_cast<std::size_t>(i0) * 3] += nx;
+        normals[static_cast<std::size_t>(i0) * 3 + 1] += ny;
+        normals[static_cast<std::size_t>(i0) * 3 + 2] += nz;
+
+        normals[static_cast<std::size_t>(i1) * 3] += nx;
+        normals[static_cast<std::size_t>(i1) * 3 + 1] += ny;
+        normals[static_cast<std::size_t>(i1) * 3 + 2] += nz;
+
+        normals[static_cast<std::size_t>(i2) * 3] += nx;
+        normals[static_cast<std::size_t>(i2) * 3 + 1] += ny;
+        normals[static_cast<std::size_t>(i2) * 3 + 2] += nz;
+    }
+
+    // Output layout: 7 floats per vertex (pos.xyz, quat.xyzw = 28 bytes)
+    for (int i = 0; i < vertex_count; ++i) {
+        const int out_idx = i * 7;
+        out[out_idx] = positions[i * 3];
+        out[out_idx + 1] = positions[i * 3 + 1];
+        out[out_idx + 2] = positions[i * 3 + 2];
+
+        double nx = normals[static_cast<std::size_t>(i) * 3];
+        double ny = normals[static_cast<std::size_t>(i) * 3 + 1];
+        double nz = normals[static_cast<std::size_t>(i) * 3 + 2];
+        const double len = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (len <= 1.0e-12) {
+            nx = 0.0;
+            ny = 1.0;
+            nz = 0.0;
+        } else {
+            nx /= len;
+            ny /= len;
+            nz /= len;
+        }
+
+        const double dot = std::clamp(nz, -1.0, 1.0);
+        if (dot < -0.9999) {
+            out[out_idx + 3] = 0.0f;
+            out[out_idx + 4] = 1.0f;
+            out[out_idx + 5] = 0.0f;
+            out[out_idx + 6] = 0.0f;
+        } else {
+            const double den = std::max(std::sqrt(2.0 * (1.0 + dot)), 1.0e-8);
+            out[out_idx + 3] = static_cast<float>(-ny / den);
+            out[out_idx + 4] = static_cast<float>(nx / den);
+            out[out_idx + 5] = 0.0f;
+            out[out_idx + 6] = static_cast<float>(std::sqrt((1.0 + dot) * 0.5));
+        }
+    }
+    return JNI_TRUE;
+}
+
 } // extern "C"

@@ -191,9 +191,9 @@ internal object RenderSceneGeometryUtils {
     val indexCount = ribbons.size * 6
     val vertexData = ByteBuffer.allocateDirect(vertexCount * 12)
       .order(ByteOrder.nativeOrder())
-    val indexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
+    val rawIndexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
       .order(ByteOrder.nativeOrder())
-      .asIntBuffer()
+    val indexData = rawIndexData.asIntBuffer()
     var vertexOffset = 0
     for (ribbon in ribbons.values) {
       for (value in ribbon) vertexData.putFloat(value)
@@ -208,10 +208,29 @@ internal object RenderSceneGeometryUtils {
     vertexData.flip()
     indexData.flip()
     val bounds = geometries.map { it.bounds }.reduce(::unionBounds)
-    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds)
+    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds, rawIndexBuffer = rawIndexData)
   }
 
   fun vertexDataWithTangents(geometry: GeometryData): ByteBuffer {
+    val rawIdx = geometry.rawIndexBuffer
+    if (rawIdx != null && geometry.vertexData.isDirect && rawIdx.isDirect && geometry.indexCount >= 3) {
+      val result = ByteBuffer.allocateDirect(geometry.vertexCount * 28).order(ByteOrder.nativeOrder())
+      val ok = try {
+        NativeBimCacheBridge.nativeComputeVertexDataWithTangents(
+          geometry.vertexData,
+          geometry.vertexCount,
+          rawIdx,
+          geometry.indexCount,
+          result,
+        )
+      } catch (_: Throwable) {
+        false
+      }
+      if (ok) {
+        result.flip()
+        return result
+      }
+    }
     val positions = FloatArray(geometry.vertexCount * 3)
     val source = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
       .asFloatBuffer()
@@ -465,6 +484,26 @@ internal object RenderSceneGeometryUtils {
     filamentPositions: ByteBuffer,
   ): ByteBuffer {
     val vertexCount = filamentPositions.capacity() / 12
+    val result = ByteBuffer.allocateDirect(vertexCount * 28).order(ByteOrder.nativeOrder())
+    val rawIndices = chunk.rawIndices
+    val indexCount = rawIndices.capacity() / Int.SIZE_BYTES
+    if (filamentPositions.isDirect && rawIndices.isDirect && indexCount >= 3) {
+      val ok = try {
+        NativeBimCacheBridge.nativeComputeVertexDataWithTangents(
+          filamentPositions,
+          vertexCount,
+          rawIndices,
+          indexCount,
+          result,
+        )
+      } catch (_: Throwable) {
+        false
+      }
+      if (ok) {
+        result.flip()
+        return result
+      }
+    }
     val positions = FloatArray(vertexCount * 3)
     val posBuf = filamentPositions.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }
       .asFloatBuffer()
@@ -494,11 +533,11 @@ internal object RenderSceneGeometryUtils {
         normals[index * 3 + 2] += nz
       }
     }
-    val result = ByteBuffer.allocateDirect(vertexCount * 28).order(ByteOrder.nativeOrder())
+    val fallbackResult = ByteBuffer.allocateDirect(vertexCount * 28).order(ByteOrder.nativeOrder())
     repeat(vertexCount) { index ->
-      result.putFloat(positions[index * 3])
-      result.putFloat(positions[index * 3 + 1])
-      result.putFloat(positions[index * 3 + 2])
+      fallbackResult.putFloat(positions[index * 3])
+      fallbackResult.putFloat(positions[index * 3 + 1])
+      fallbackResult.putFloat(positions[index * 3 + 2])
       var nx = normals[index * 3]
       var ny = normals[index * 3 + 1]
       var nz = normals[index * 3 + 2]
@@ -514,21 +553,21 @@ internal object RenderSceneGeometryUtils {
       }
       val dot = nz.coerceIn(-1.0, 1.0)
       if (dot < -0.9999) {
-        result.putFloat(0.0f)
-        result.putFloat(1.0f)
-        result.putFloat(0.0f)
-        result.putFloat(0.0f)
+        fallbackResult.putFloat(0.0f)
+        fallbackResult.putFloat(1.0f)
+        fallbackResult.putFloat(0.0f)
+        fallbackResult.putFloat(0.0f)
       } else {
         val s = kotlin.math.sqrt((1.0 + dot) * 2.0)
         val invS = 1.0 / s
-        result.putFloat((-ny * invS).toFloat())
-        result.putFloat((nx * invS).toFloat())
-        result.putFloat(0.0f)
-        result.putFloat((s * 0.5).toFloat())
+        fallbackResult.putFloat((-ny * invS).toFloat())
+        fallbackResult.putFloat((nx * invS).toFloat())
+        fallbackResult.putFloat(0.0f)
+        fallbackResult.putFloat((s * 0.5).toFloat())
       }
     }
-    result.flip()
-    return result
+    fallbackResult.flip()
+    return fallbackResult
   }
 
   fun planeThrough(point: ScenePoint, normal: ScenePoint, allowance: Double = 0.0): ClipPlane =
@@ -569,6 +608,66 @@ internal object RenderSceneGeometryUtils {
     onInvalidFacesSkipped: ((Int) -> Unit)? = null,
   ): Pair<List<ScenePoint>, List<IntArray>>? {
     val mesh = objectData.mesh
+    val flatPositions = mesh.flatPositions
+    val intIndices = mesh.intIndices
+
+    if (flatPositions != null && intIndices != null) {
+      if (flatPositions.isEmpty() || intIndices.size < 3) return null
+      val vertexCount = flatPositions.size / 3
+      val points = ArrayList<ScenePoint>(vertexCount)
+      var i = 0
+      while (i <= flatPositions.size - 3) {
+        val px = flatPositions[i].toDouble()
+        val py = flatPositions[i + 1].toDouble()
+        val pz = flatPositions[i + 2].toDouble()
+        if (!px.isFinite() || !py.isFinite() || !pz.isFinite()) return null
+        points.add(ScenePoint(px, pz, -py))
+        i += 3
+      }
+      var rejectedFaces = 0
+      val sourceTriangleCount = intIndices.size / 3
+      val stride = triangleBudget
+        ?.takeIf { it > 0 && sourceTriangleCount > it }
+        ?.let { max(1, (sourceTriangleCount + it - 1) / it) }
+        ?: 1
+      val triangles = ArrayList<IntArray>(sourceTriangleCount / stride)
+      for (triangleIndex in 0 until sourceTriangleCount) {
+        if (stride > 1 && triangleIndex % stride != 0 && triangleIndex != sourceTriangleCount - 1) {
+          continue
+        }
+        val offset = triangleIndex * 3
+        val i0 = intIndices[offset]
+        val i1 = intIndices[offset + 1]
+        val i2 = intIndices[offset + 2]
+        if (i0 !in 0 until vertexCount || i1 !in 0 until vertexCount || i2 !in 0 until vertexCount) {
+          rejectedFaces += 1
+          continue
+        }
+        val first = points[i0]
+        val second = points[i1]
+        val third = points[i2]
+        val abX = second.x - first.x
+        val abY = second.y - first.y
+        val abZ = second.z - first.z
+        val acX = third.x - first.x
+        val acY = third.y - first.y
+        val acZ = third.z - first.z
+        val crossX = abY * acZ - abZ * acY
+        val crossY = abZ * acX - abX * acZ
+        val crossZ = abX * acY - abY * acX
+        val areaSquared = crossX * crossX + crossY * crossY + crossZ * crossZ
+        if (!areaSquared.isFinite() || areaSquared <= 1.0e-16) {
+          rejectedFaces += 1
+        } else {
+          triangles.add(intArrayOf(i0, i1, i2))
+        }
+      }
+      if (rejectedFaces > 0) {
+        onInvalidFacesSkipped?.invoke(rejectedFaces)
+      }
+      return if (triangles.isNotEmpty()) points to triangles else null
+    }
+
     if (mesh.positions.isEmpty() || mesh.indices.size < 3) return null
     val points = mesh.positions.map(::toFilamentPoint)
     if (points.isEmpty() || points.any { point ->
@@ -702,10 +801,10 @@ internal object RenderSceneGeometryUtils {
       vertexData.putFloat(point.z.toFloat())
     }
     vertexData.flip()
-    val indexData = ByteBuffer
+    val rawIndexData = ByteBuffer
       .allocateDirect(triangles.size * 3 * Int.SIZE_BYTES)
       .order(ByteOrder.nativeOrder())
-      .asIntBuffer()
+    val indexData = rawIndexData.asIntBuffer()
     for (triangle in triangles) {
       indexData.put(triangle[0])
       indexData.put(triangle[1])
@@ -717,6 +816,7 @@ internal object RenderSceneGeometryUtils {
       indexCount = triangles.size * 3,
       vertexData = vertexData,
       indexData = indexData,
+      rawIndexBuffer = rawIndexData,
       bounds = boundsForPoints(meshPoints),
       points = meshPoints,
       triangles = triangles,

@@ -18,6 +18,7 @@ internal data class GeometryData(
   val bounds: SceneBounds,
   val points: List<ScenePoint> = emptyList(),
   val triangles: List<IntArray> = emptyList(),
+  val rawIndexBuffer: ByteBuffer? = null,
 )
 
 internal object RenderSceneEdgeGeometry {
