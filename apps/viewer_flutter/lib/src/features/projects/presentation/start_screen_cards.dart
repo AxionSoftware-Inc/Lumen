@@ -276,18 +276,27 @@ class _SavedProjectCard extends StatelessWidget {
       preview: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (hasSavedImage)
-            Image.memory(
-              Uint8List.fromList(savedPreview.imageBytes),
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              filterQuality: FilterQuality.low,
-              cacheWidth: 640,
-              cacheHeight: 360,
-              errorBuilder: (_, __, ___) => _fallbackSavedPreview(theme, colors),
-            )
-          else
-            _fallbackSavedPreview(theme, colors),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            child: hasSavedImage
+                ? Image.memory(
+                    Uint8List.fromList(savedPreview.imageBytes),
+                    key: ValueKey<String>(
+                      'saved_${entry.id}_${savedPreview.capturedAt.millisecondsSinceEpoch}',
+                    ),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
+                    cacheWidth: 640,
+                    cacheHeight: 360,
+                    errorBuilder: (_, __, ___) =>
+                        _fallbackSavedPreview(theme, colors),
+                  )
+                : KeyedSubtree(
+                    key: ValueKey<String>('saved_fallback_${entry.id}'),
+                    child: _fallbackSavedPreview(theme, colors),
+                  ),
+          ),
           Positioned(
             bottom: 6,
             left: 6,

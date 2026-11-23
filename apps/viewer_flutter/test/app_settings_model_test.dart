@@ -12,6 +12,8 @@ void main() {
       expect(settings.largeTouchTargets, isTrue);
       expect(settings.highContrast, isFalse);
       expect(settings.textScale, 1.0);
+      expect(settings.dynamicShadows, isFalse);
+      expect(settings.ambientOcclusion, isFalse);
     });
 
     test('viewport theme serialization remains backward compatible', () {

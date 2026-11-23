@@ -102,7 +102,7 @@ class FallbackRenderScenePainter extends CustomPainter
 
   @override
   bool get shadowsEnabled =>
-      controller?.shadowsEnabled ?? _settings?.dynamicShadows ?? true;
+      controller?.shadowsEnabled ?? _settings?.dynamicShadows ?? false;
   final RenderSceneCameraState? _camera;
   final RenderScenePlanCameraState? _planCamera;
   final int scaleDenominator;

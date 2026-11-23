@@ -161,12 +161,7 @@ namespace ArvelaRevitExporter
                     long elemId = elem.Id.Value;
                     if (elemId > maxId) maxId = elemId;
 
-                    long assignedLevelId = fallbackLevelId;
-                    if (elem.LevelId != null && levelElevMap.ContainsKey(elem.LevelId.Value))
-                    {
-                        assignedLevelId = elem.LevelId.Value;
-                    }
-
+                    long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (minZ + maxZ) * 0.5, fallbackLevelId);
                     double levelElevation = levelElevMap[assignedLevelId];
 
                     double width = Math.Max(0.01, Math.Round(maxX - minX, 4));
@@ -245,7 +240,13 @@ namespace ArvelaRevitExporter
                             if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
                             {
                                 string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
-                                if (!string.IsNullOrEmpty(cleanKey))
+                                if (!string.IsNullOrEmpty(cleanKey) &&
+                                    cleanKey != "category" &&
+                                    cleanKey != "material_color" &&
+                                    cleanKey != "element_name" &&
+                                    cleanKey != "revit_id" &&
+                                    cleanKey != "family_name" &&
+                                    cleanKey != "type_name")
                                 {
                                     try
                                     {
@@ -276,6 +277,67 @@ namespace ArvelaRevitExporter
             return summary;
         }
 
+        private static long GetElementLevelId(
+            Element elem,
+            Dictionary<long, double> levelElevMap,
+            List<(long Id, string Name, double Elevation)> levelList,
+            double elemCenterZ,
+            long fallbackLevelId)
+        {
+            // 1. Elementning to'g'ridan-to'g'ri LevelId si
+            if (elem.LevelId != null && elem.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(elem.LevelId.Value))
+            {
+                return elem.LevelId.Value;
+            }
+
+            // 2. Agar FamilyInstance bo'lsa (eshik, deraza va h.k.) va uning Host'i (devor) bo'lsa
+            if (elem is FamilyInstance fi && fi.Host != null && fi.Host.LevelId != null && fi.Host.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(fi.Host.LevelId.Value))
+            {
+                return fi.Host.LevelId.Value;
+            }
+
+            // 3. Built-in parametrlar orqali darajani qidirish
+            BuiltInParameter[] levelParams = new[]
+            {
+                BuiltInParameter.FAMILY_LEVEL_PARAM,
+                BuiltInParameter.SCHEDULE_LEVEL_PARAM,
+                BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
+                BuiltInParameter.ROOM_LEVEL_ID
+            };
+
+            foreach (var bp in levelParams)
+            {
+                var param = elem.get_Parameter(bp);
+                if (param != null && param.HasValue)
+                {
+                    ElementId id = param.AsElementId();
+                    if (id != null && id != ElementId.InvalidElementId && levelElevMap.ContainsKey(id.Value))
+                    {
+                        return id.Value;
+                    }
+                }
+            }
+
+            // 4. Balandlik (Z) bo'yicha eng mos qavatni aniqlash
+            if (levelList.Count > 0)
+            {
+                long bestId = fallbackLevelId;
+                double minDiff = double.MaxValue;
+                foreach (var lvl in levelList)
+                {
+                    double diff = Math.Abs(elemCenterZ - lvl.Elevation);
+                    if (diff < minDiff)
+                    {
+                        minDiff = diff;
+                        bestId = lvl.Id;
+                    }
+                }
+                return bestId;
+            }
+
+            return fallbackLevelId;
+        }
+
         private static void ExtractSolidGeometry(
             GeometryElement geomElem,
             Transform transform,
@@ -292,11 +354,39 @@ namespace ArvelaRevitExporter
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
-                    Transform nextTransform = transform.Multiply(instance.Transform);
-                    GeometryElement instGeom = instance.GetInstanceGeometry();
+                    // Revit API muhim qoidasi:
+                    // instance.GetInstanceGeometry() qaytargan geometriya ALLAQACHON loyiha (world) koordinatalariga
+                    // transform qilingan bo'ladi (instance.Transform allaqachon qo'llangan).
+                    // Agar unga yana instance.Transform qo'llansa, DOUBLE-TRANSFORMATION yuz beradi
+                    // va eshik, deraza, mebellar koinotga/bino atrofga sochilib ketadi!
+                    GeometryElement? instGeom = null;
+                    try
+                    {
+                        instGeom = instance.GetInstanceGeometry();
+                    }
+                    catch { }
+
                     if (instGeom != null)
                     {
-                        ExtractSolidGeometry(instGeom, nextTransform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        // GetInstanceGeometry allaqachon world koordinatalarida, shuning uchun Transform.Identity ishlatiladi
+                        ExtractSolidGeometry(instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                    }
+                    else
+                    {
+                        // Agar GetInstanceGeometry mavjud bo'lmasa, GetSymbolGeometry (local koordinatalar)
+                        // olinadi va unga instance.Transform qo'llaniladi
+                        GeometryElement? symGeom = null;
+                        try
+                        {
+                            symGeom = instance.GetSymbolGeometry();
+                        }
+                        catch { }
+
+                        if (symGeom != null)
+                        {
+                            Transform nextTransform = transform.Multiply(instance.Transform);
+                            ExtractSolidGeometry(symGeom, nextTransform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        }
                     }
                 }
             }

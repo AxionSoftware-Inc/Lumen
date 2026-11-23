@@ -12,11 +12,26 @@ import '../../application/start_screen/start_screen_models.dart';
 final class FileSavedProjectsRepository implements SavedProjectsRepository {
   const FileSavedProjectsRepository();
 
+  static List<SavedProjectSummary>? _memoryCache;
+
+  /// Synchronously returns saved projects cached in memory during this session.
+  static List<SavedProjectSummary> get cachedProjects =>
+      _memoryCache == null
+          ? const <SavedProjectSummary>[]
+          : List<SavedProjectSummary>.unmodifiable(_memoryCache!);
+
+  static void invalidateMemoryCache() {
+    _memoryCache = null;
+  }
+
   @override
   Future<List<SavedProjectSummary>> list() async {
     try {
       final directory = await AppProjectStorage.projectDirectory();
-      if (!await directory.exists()) return const <SavedProjectSummary>[];
+      if (!await directory.exists()) {
+        _memoryCache = const <SavedProjectSummary>[];
+        return const <SavedProjectSummary>[];
+      }
 
       final entries = <SavedProjectSummary>[];
       final systemFiles = <String>{
@@ -45,7 +60,7 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
 
         try {
           final stat = await entity.stat();
-          final displayName = _extractDisplayName(name, entity);
+          final displayName = _extractDisplayName(name, entity, stat.size);
           entries.add(
             SavedProjectSummary(
               id: entity.path,
@@ -61,9 +76,11 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
       }
 
       entries.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
-      return List<SavedProjectSummary>.unmodifiable(entries);
+      final result = List<SavedProjectSummary>.unmodifiable(entries);
+      _memoryCache = result;
+      return result;
     } catch (_) {
-      return const <SavedProjectSummary>[];
+      return _memoryCache ?? const <SavedProjectSummary>[];
     }
   }
 
@@ -79,6 +96,7 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
     if (await file.exists()) {
       await file.delete();
     }
+    invalidateMemoryCache();
   }
 
   @override
@@ -104,6 +122,7 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
       await file.rename(targetFile.path);
     }
 
+    invalidateMemoryCache();
     final stat = await targetFile.stat();
     return SavedProjectSummary(
       id: targetFile.path,
@@ -114,26 +133,28 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
     );
   }
 
-  String _extractDisplayName(String fileName, File file) {
-    // Attempt lightweight reading of project name from JSON header if small
-    try {
-      final raw = file.readAsStringSync();
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        final doc = decoded['document'];
-        if (doc is Map<String, dynamic>) {
-          final title = doc['title'] ?? doc['name'] ?? doc['projectName'];
-          if (title is String && title.trim().isNotEmpty) {
-            return title.trim();
+  static String _extractDisplayName(String fileName, [File? file, int fileSizeBytes = 0]) {
+    // Only attempt lightweight reading for tiny files (< 32KB) so startup never blocks
+    if (file != null && fileSizeBytes > 0 && fileSizeBytes < 32 * 1024) {
+      try {
+        final raw = file.readAsStringSync();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          final doc = decoded['document'];
+          if (doc is Map<String, dynamic>) {
+            final title = doc['title'] ?? doc['name'] ?? doc['projectName'];
+            if (title is String && title.trim().isNotEmpty) {
+              return title.trim();
+            }
+          }
+          final topName = decoded['name'] ?? decoded['projectName'];
+          if (topName is String && topName.trim().isNotEmpty) {
+            return topName.trim();
           }
         }
-        final topName = decoded['name'] ?? decoded['projectName'];
-        if (topName is String && topName.trim().isNotEmpty) {
-          return topName.trim();
-        }
+      } catch (_) {
+        // Fallback to filename sanitization below
       }
-    } catch (_) {
-      // Fallback to filename sanitization below
     }
 
     var base = fileName;

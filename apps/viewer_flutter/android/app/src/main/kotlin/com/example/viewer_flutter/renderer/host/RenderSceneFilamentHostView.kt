@@ -317,7 +317,7 @@ internal class RenderSceneFilamentHostView(
   // scale; they do not switch to an unoccluded wireframe-like pass.
   internal var displayStyle = "shaded"
   internal var viewportTheme = "light"
-  internal var shadowsEnabled = true
+  internal var shadowsEnabled = false
   internal var hdriVisible = false
   internal var clipVolume: ClipVolumeState
     get() = clipController.clipVolume

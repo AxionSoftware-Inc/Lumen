@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import '../../../core/presentation/design_system/arvela_brand.dart';
 import '../application/start_screen/saved_projects_repository.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
+import '../infrastructure/persistence/file_saved_projects_repository.dart';
+import '../infrastructure/templates/file_start_screen_project_preview_repository.dart';
 import '../application/templates/start_screen_template_preferences.dart';
 import '../application/templates/start_screen_template_preferences_repository.dart';
 
@@ -66,8 +69,11 @@ class _StartScreenState extends State<StartScreen> {
   StartScreenTemplatePreferences _preferences =
       const StartScreenTemplatePreferences();
   Map<String, StartScreenProjectPreview> _projectPreviews =
-      <String, StartScreenProjectPreview>{};
-  List<SavedProjectSummary> _savedProjects = <SavedProjectSummary>[];
+      Map<String, StartScreenProjectPreview>.of(
+        FileStartScreenProjectPreviewRepository.cachedPreviews,
+      );
+  List<SavedProjectSummary> _savedProjects =
+      List<SavedProjectSummary>.of(FileSavedProjectsRepository.cachedProjects);
   bool _warmingDefaultPreviews = false;
   bool _warmingSavedProjectPreviews = false;
 
@@ -84,9 +90,29 @@ class _StartScreenState extends State<StartScreen> {
     if (repo == null) return;
     try {
       final list = await repo.list();
-      if (mounted) setState(() => _savedProjects = list);
+      if (!mounted) return;
+      if (!_sameSavedProjects(_savedProjects, list)) {
+        setState(() => _savedProjects = list);
+      }
       unawaited(_warmMissingSavedProjectPreviews());
     } catch (_) {}
+  }
+
+  static bool _sameSavedProjects(
+    List<SavedProjectSummary> a,
+    List<SavedProjectSummary> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].name != b[i].name ||
+          a[i].fileSizeBytes != b[i].fileSizeBytes ||
+          a[i].modifiedAt != b[i].modifiedAt) {
+        return false;
+      }
+    }
+    return true;
   }
 
 
@@ -121,9 +147,11 @@ class _StartScreenState extends State<StartScreen> {
     if (renderDefault == null || _warmingDefaultPreviews) return;
     _warmingDefaultPreviews = true;
     try {
+      // Yield to startup UI rendering so start screen is immediately 60 FPS
+      await Future<void>.delayed(const Duration(milliseconds: 60));
       for (final definition in _allTemplateDefinitions) {
         if (!mounted) return;
-        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await Future<void>.delayed(const Duration(milliseconds: 32));
         if (!mounted) return;
         final key = definition.template.name;
         final existing = _projectPreviews[key];
@@ -160,9 +188,13 @@ class _StartScreenState extends State<StartScreen> {
     }
     _warmingSavedProjectPreviews = true;
     try {
+      // Yield to startup UI rendering so start screen is immediately 60 FPS
+      await Future<void>.delayed(const Duration(milliseconds: 60));
       for (final entry in _savedProjects) {
         if (!mounted) return;
-        await Future<void>.delayed(const Duration(milliseconds: 60));
+        // Never attempt offscreen 3D C++ engine loading on massive files (> 4MB) during startup
+        if (entry.fileSizeBytes > 4 * 1024 * 1024) continue;
+        await Future<void>.delayed(const Duration(milliseconds: 32));
         if (!mounted) return;
         final key = 'project-path:${entry.path}';
         final existing = _projectPreviews[key] ??

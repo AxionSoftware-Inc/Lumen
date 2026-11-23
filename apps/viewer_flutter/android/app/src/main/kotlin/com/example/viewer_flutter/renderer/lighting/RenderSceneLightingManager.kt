@@ -130,37 +130,37 @@ internal class RenderSceneLightingManager(
     val sun = sunLightEntity
     val fill = fillLightEntity
 
+    val isShadowed = host.shadowsEnabled && supportsFilamentShadows(host.projectionMode)
     val hasIbl = indirectLight != null
-    if (host.shadowsEnabled && supportsFilamentShadows(host.projectionMode)) {
+
+    // Keep ambient IBL lighting balanced and stable across all modes.
+    // Overdriving IBL to 30,000 lx without directional light causes specular
+    // scintillation, dithering noise, and quantization grain during camera orbit.
+    if (hasIbl) {
       indirectLight?.intensity = BIM_IBL_INTENSITY
-      if (lm != null && sun != null) {
-        val sunInst = lm.getInstance(sun)
-        if (sunInst != 0) lm.setIntensity(sunInst, BIM_SUN_INTENSITY)
+    }
+
+    // Directional architectural sun light:
+    // Direct light (Lambertian diffuse N.L) provides clean, static facet shading
+    // in world space that is completely stable during camera orbit.
+    // Shadows are toggled via setShadowCaster and filamentView.setShadowingEnabled.
+    if (lm != null && sun != null) {
+      val sunInst = lm.getInstance(sun)
+      if (sunInst != 0) {
+        lm.setIntensity(sunInst, BIM_SUN_INTENSITY)
+        lm.setShadowCaster(sunInst, isShadowed)
       }
-      if (lm != null && fill != null) {
-        val fillInst = lm.getInstance(fill)
-        if (fillInst != 0) lm.setIntensity(fillInst, 0.0f)
-      }
-    } else {
-      if (hasIbl) {
-        indirectLight?.intensity = 30000.0f
-        if (lm != null && sun != null) {
-          val sunInst = lm.getInstance(sun)
-          if (sunInst != 0) lm.setIntensity(sunInst, 0.0f)
-        }
-        if (lm != null && fill != null) {
-          val fillInst = lm.getInstance(fill)
-          if (fillInst != 0) lm.setIntensity(fillInst, 0.0f)
-        }
-      } else {
-        if (lm != null && sun != null) {
-          val sunInst = lm.getInstance(sun)
-          if (sunInst != 0) lm.setIntensity(sunInst, 20000.0f)
-        }
-        if (lm != null && fill != null) {
-          val fillInst = lm.getInstance(fill)
-          if (fillInst != 0) lm.setIntensity(fillInst, 12000.0f)
-        }
+    }
+
+    // Balanced fill light (counter-directional):
+    // In shadowed mode, fill is reduced to preserve crisp architectural shadow contrast.
+    // In unshadowed mode, provide gentle fill (12,000 lx) so reverse facades stay readable.
+    if (lm != null && fill != null) {
+      val fillInst = lm.getInstance(fill)
+      if (fillInst != 0) {
+        val fillIntensity = if (isShadowed) (if (hasIbl) 0.0f else 8000.0f) else 12000.0f
+        lm.setIntensity(fillInst, fillIntensity)
+        lm.setShadowCaster(fillInst, false)
       }
     }
   }

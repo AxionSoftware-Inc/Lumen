@@ -43,7 +43,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     draftSurface = draft
     invalidate()
   }
-  var shadowsEnabled: Boolean = true
+  var shadowsEnabled: Boolean = false
     set(value) {
       if (field != value) {
         field = value

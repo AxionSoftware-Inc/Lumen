@@ -36,7 +36,10 @@ internal object RenderSceneEnvironmentBatches {
   ): GroundReceiverEntry? {
     val receiverMaterial = groundMaterial ?: return null
     if (sceneState.objects.isEmpty()) return null
-    if (sceneState.objects.any { normalizeKind(it.kind) == "site" || normalizeKind(it.kind) == "ground" }) {
+    if (sceneState.objects.any {
+        val norm = normalizeKind(it.kind)
+        norm == "site" || norm == "ground" || norm == "slab" || norm == "floor"
+      }) {
       return null
     }
     val allBounds = sceneState.objects

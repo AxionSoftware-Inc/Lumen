@@ -15,5 +15,10 @@ cmake-build-*/
 apps/viewer_flutter/tmp/
 sample_imports/large_ifc/
 tablet_*.png
+test_*.png
+test_*.jpg
+*.pth
+__pycache__/
+run_arch_render.py
 [Bb]in/
 [Oo]bj/

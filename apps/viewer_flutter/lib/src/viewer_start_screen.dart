@@ -45,6 +45,8 @@ class _ViewerAppState extends State<ViewerApp> {
         ViewerStartDependencies.production(
           projectLabel: '${ArvelaBrand.name} projects',
         );
+    unawaited(_startDependencies.projectPreviews.load());
+    unawaited(_startDependencies.savedProjects.list());
     _loadSettings();
   }
 

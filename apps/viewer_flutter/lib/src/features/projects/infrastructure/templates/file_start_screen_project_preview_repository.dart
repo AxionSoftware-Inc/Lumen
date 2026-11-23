@@ -18,13 +18,30 @@ final class FileStartScreenProjectPreviewRepository
   static const _maxPreviewBytes = 2 * 1024 * 1024;
   static final SerializedFileWriter _writer = SerializedFileWriter();
 
+  static Map<String, StartScreenProjectPreview>? _memoryCache;
+
+  /// Synchronously returns previews cached in memory during this session.
+  static Map<String, StartScreenProjectPreview> get cachedPreviews =>
+      _memoryCache == null
+          ? const <String, StartScreenProjectPreview>{}
+          : Map<String, StartScreenProjectPreview>.unmodifiable(_memoryCache!);
+
   @override
   Future<Map<String, StartScreenProjectPreview>> load() async {
+    if (_memoryCache != null) {
+      return Map<String, StartScreenProjectPreview>.of(_memoryCache!);
+    }
     try {
       final file = await _file();
-      if (!await file.exists()) return <String, StartScreenProjectPreview>{};
+      if (!await file.exists()) {
+        _memoryCache = <String, StartScreenProjectPreview>{};
+        return <String, StartScreenProjectPreview>{};
+      }
       final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map) return <String, StartScreenProjectPreview>{};
+      if (decoded is! Map) {
+        _memoryCache = <String, StartScreenProjectPreview>{};
+        return <String, StartScreenProjectPreview>{};
+      }
 
       final previews = <String, StartScreenProjectPreview>{};
       for (final entry in decoded.entries) {
@@ -59,7 +76,8 @@ final class FileStartScreenProjectPreviewRepository
                   : value['view_projection_mode']?.toString().trim(),
         );
       }
-      return previews;
+      _memoryCache = previews;
+      return Map<String, StartScreenProjectPreview>.of(previews);
     } catch (_) {
       return <String, StartScreenProjectPreview>{};
     }
@@ -77,8 +95,11 @@ final class FileStartScreenProjectPreviewRepository
       return;
     }
     try {
-      final previews = await load();
+      final previews = _memoryCache != null
+          ? Map<String, StartScreenProjectPreview>.of(_memoryCache!)
+          : await load();
       previews[key] = preview;
+      _memoryCache = previews;
       final file = await _file();
       await _writer.write(
         file,

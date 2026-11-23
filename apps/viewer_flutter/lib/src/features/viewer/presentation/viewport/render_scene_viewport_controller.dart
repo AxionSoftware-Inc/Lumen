@@ -168,7 +168,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   ViewerAppSettings _settings = const ViewerAppSettings.defaults();
   ViewerAppSettings get settings => _settings;
 
-  bool _shadowsEnabled = true;
+  bool _shadowsEnabled = false;
 
   bool get shadowsEnabled => _shadowsEnabled;
 

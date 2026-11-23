@@ -78,7 +78,7 @@ final class ViewerAppSettings {
     this.targetFps = 60,
     this.batterySaver = false,
     this.antiAliasing = 'msaa4x',
-    this.dynamicShadows = true,
+    this.dynamicShadows = false,
     this.ambientOcclusion = false,
     this.cacheWorkingSetMb = 512,
     // 9. Tablet & Stylus
@@ -138,7 +138,7 @@ final class ViewerAppSettings {
         targetFps = 60,
         batterySaver = false,
         antiAliasing = 'msaa4x',
-        dynamicShadows = true,
+        dynamicShadows = false,
         ambientOcclusion = false,
         cacheWorkingSetMb = 512,
         palmRejection = true,
@@ -466,7 +466,7 @@ final class ViewerAppSettings {
       targetFps: (json['targetFps'] as num?)?.toInt() ?? 60,
       batterySaver: json['batterySaver'] == true,
       antiAliasing: json['antiAliasing']?.toString() ?? 'msaa4x',
-      dynamicShadows: json['dynamicShadows'] != false,
+      dynamicShadows: json['dynamicShadows'] == true,
       // [FIX: 3D Viewport Orbit Noise / SSAO Grain]
       // Ambient occlusion must default to false (matching AppSettings.defaults).
       // Previously '!= false' caused null values to evaluate to true, activating
