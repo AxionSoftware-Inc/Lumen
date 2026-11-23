@@ -648,9 +648,9 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         source: const AssetRenderSceneSource(),
         preferEngineBackedBundledSample: true,
         initialTemplate: template,
-        initialIfcPath: _initialIfcPath,
+        initialIfcPath: template == null && !launch.createBlank && launch.projectPath == _initialIfcPath ? _initialIfcPath : null,
         initialBlankProject: launch.createBlank,
-        initialProjectJson: _initialIfcPath != null ? null : json,
+        initialProjectJson: (template != null || launch.createBlank || launch.projectPath == _initialIfcPath) ? null : json,
         initialProjectName: launch.projectName,
         initialProjectPath: launch.projectPath,
         initialSelectKind: _initialSelectKind,
@@ -722,6 +722,9 @@ class _StartScreenGateState extends State<_StartScreenGate> {
 
   Future<void> _returnToStart() async {
     if (_launch.state.busy) return;
+    _initialIfcPath = null;
+    _initialSelectKind = null;
+    _initialOpenMaterials = false;
     _launch.returnToStart();
   }
 }

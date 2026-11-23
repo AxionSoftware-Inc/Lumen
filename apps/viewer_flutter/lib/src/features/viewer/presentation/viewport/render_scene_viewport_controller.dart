@@ -136,7 +136,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderSceneProjectionMode _projectionMode = kDefaultPlanProjectionMode;
   RenderSceneOrbitProjectionStyle _orbitProjectionStyle =
       RenderSceneOrbitProjectionStyle.perspective;
-  RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.solid;
+  RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.shaded;
   RenderSceneViewportTheme _viewportTheme = RenderSceneViewportTheme.light;
   RenderSceneViewportBackend _backend;
   RenderSceneInteractionMode _interactionMode =

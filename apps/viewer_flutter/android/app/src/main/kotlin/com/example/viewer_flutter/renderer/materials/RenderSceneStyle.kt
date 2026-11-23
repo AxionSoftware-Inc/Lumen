@@ -112,30 +112,26 @@ internal object RenderSceneStyle {
     val materialName = objectData.metadata["material_name"]?.trim()?.lowercase().orEmpty()
     val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
     val cacheSurface = objectData.materialCategory.trim().lowercase()
+    val name = objectData.metadata["name"]?.trim()?.lowercase().orEmpty()
+    val elemName = objectData.metadata["element_name"]?.trim()?.lowercase().orEmpty()
+    val combined = "$typeName $name $elemName $category $layerProfile $materialName $cacheSurface"
+
     return when {
       isGlassMeta -> "glass"
       category == "glass" || category.contains("curtain") -> "glass"
-      typeName.contains("glass") || typeName.contains("shisha") || typeName.contains("oyna") ||
-        typeName.contains("curtain") || typeName.contains("vitraj") ||
-        materialName.contains("glass") || materialName.contains("shisha") || materialName.contains("oyna") -> "glass"
-      layerProfile.contains("glass") || layerProfile.contains("shisha") -> "glass"
-      patternType == "woodplank" || materialName.contains("wood") || materialName.contains("timber") ||
-        materialName.contains("yog'och") -> "wood"
-      patternType == "tilegrid" || patternType == "herringbone" || materialName.contains("tile") ||
-        materialName.contains("kafel") || materialName.contains("plitka") -> "tile"
-      typeName.contains("concrete") || typeName.contains("beton") ||
-        patternType == "concretestipple" || materialName.contains("concrete") || materialName.contains("beton") -> "concrete"
-      typeName.contains("brick") || typeName.contains("g'isht") || typeName.contains("gisht") ||
+      combined.contains("glass") || combined.contains("shisha") || combined.contains("oyna") ||
+        combined.contains("curtain") || combined.contains("vitraj") || combined.contains("glazed") -> "glass"
+      patternType == "woodplank" || combined.contains("wood") || combined.contains("timber") ||
+        combined.contains("yog'och") -> "wood"
+      patternType == "tilegrid" || patternType == "herringbone" || combined.contains("tile") ||
+        combined.contains("kafel") || combined.contains("plitka") -> "tile"
+      combined.contains("concrete") || combined.contains("beton") || patternType == "concretestipple" -> "concrete"
+      combined.contains("interior") || category == "interior" || combined.contains("partition") ||
+        combined.contains("gips") -> "plaster"
+      combined.contains("brick") || combined.contains("g'isht") || combined.contains("gisht") ||
         patternType == "brick" || patternType == "roofribbed" ||
-        materialName.contains("brick") || materialName.contains("g'isht") || materialName.contains("gisht") -> "brick"
-      typeName.contains("interior") || category == "interior" || typeName.contains("gips") -> "plaster"
-      typeName.contains("exterior") || category == "exterior" -> "brick"
-      cacheSurface.contains("glass") || cacheSurface.contains("shisha") || cacheSurface.contains("curtain") -> "glass"
-      cacheSurface.contains("concrete") || cacheSurface.contains("beton") -> "concrete"
-      cacheSurface.contains("brick") || cacheSurface.contains("g'isht") || cacheSurface.contains("gisht") -> "brick"
-      cacheSurface.contains("interior") || cacheSurface.contains("gips") -> "plaster"
-      cacheSurface.contains("exterior") -> "brick"
-      else -> "plaster"
+        combined.contains("exterior") || category == "exterior" || combined.contains("rainscreen") -> "brick"
+      else -> "brick"
     }
   }
 
@@ -238,12 +234,12 @@ internal object RenderSceneStyle {
     viewportTheme: String? = null,
   ): FloatArray {
     val base = when {
+      isGlass -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
       kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
       kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
+      kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
       kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
-      kind == "window" && isGlass -> floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
       kind == "window" -> floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
@@ -273,33 +269,60 @@ internal object RenderSceneStyle {
     )
   }
 
+  fun effectiveKind(objectData: SceneObject): String {
+    val rawKind = normalizeKind(objectData.kind)
+    if (rawKind != "proxy") return rawKind
+    val matCat = objectData.materialCategory.trim().lowercase()
+    if (matCat.startsWith("wall:")) return "wall"
+    if (matCat == "wood") return "door"
+    if (matCat == "roof") return "roof"
+    if (matCat == "floor") return "floor"
+    if (matCat == "stair") return "stair"
+    if (matCat == "glass") return "window"
+    val metaCat = (objectData.metadata["category"] ?: objectData.metadata["Category"] ?: objectData.metadata["element_name"] ?: objectData.metadata["name"] ?: "").lowercase()
+    return when {
+      metaCat.contains("glass") || metaCat.contains("glazed") || metaCat.contains("curtain") || metaCat.contains("window") -> "window"
+      metaCat.contains("door") || metaCat.contains("furniture") || metaCat.contains("table") || metaCat.contains("chair") || metaCat.contains("desk") -> "door"
+      metaCat.contains("roof") -> "roof"
+      metaCat.contains("floor") || metaCat.contains("slab") -> "floor"
+      metaCat.contains("wall") || metaCat.contains("partition") || metaCat.contains("rainscreen") -> "wall"
+      metaCat.contains("stair") -> "stair"
+      else -> "proxy"
+    }
+  }
+
   fun displayBaseColor(
     objectData: SceneObject,
     displayStyle: String,
     viewportTheme: String?,
   ): FloatArray {
-    val kind = normalizeKind(objectData.kind)
+    val kind = effectiveKind(objectData)
     val customColor = parseHexRgba(objectData.metadata["material_color"])
 
     if (customColor != null) {
       return customColor
     }
 
+    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
+      (kind == "window") ||
+      (kind == "wall" && wallSurfaceVariant(objectData) == "glass")
+
     return if (displayStyle == "solid") {
       if (kind == "wall") {
         return when (wallSurfaceVariant(objectData)) {
-          "glass" -> floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
+          "glass" -> floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
           else -> floatArrayOf(0.78f, 0.79f, 0.80f, 1.0f)
         }
       } else if (kind == "window") {
-        val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
         return if (isGlass) {
-          floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
+          floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
         } else {
           floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
         }
       } else if (kind == "door") {
         return floatArrayOf(0.86f, 0.82f, 0.76f, 1.0f)
+      } else if (kind == "roof") {
+        return floatArrayOf(0.76f, 0.72f, 0.70f, 1.0f)
       }
       val surface = when (viewportTheme) {
         "standardDark" -> 0.34f
@@ -308,7 +331,6 @@ internal object RenderSceneStyle {
       }
       floatArrayOf(surface, surface, surface, 1.0f)
     } else {
-      val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
       revitShadedColor(
         kind,
         if (kind == "wall") wallSurfaceVariant(objectData) else null,

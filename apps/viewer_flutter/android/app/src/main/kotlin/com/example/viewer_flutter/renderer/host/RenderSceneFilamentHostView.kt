@@ -315,7 +315,7 @@ internal class RenderSceneFilamentHostView(
   // intact. Faces stay filled and every scene uses the depth-tested,
   // Revit-like edge pass. Edge ribbons adapt their world width at model-fit
   // scale; they do not switch to an unoccluded wireframe-like pass.
-  internal var displayStyle = "solid"
+  internal var displayStyle = "shaded"
   internal var viewportTheme = "light"
   internal var shadowsEnabled = true
   internal var hdriVisible = false

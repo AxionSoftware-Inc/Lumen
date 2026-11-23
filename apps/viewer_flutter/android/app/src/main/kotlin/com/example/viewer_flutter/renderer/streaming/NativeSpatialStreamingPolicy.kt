@@ -46,6 +46,12 @@ internal class NativeSpatialStreamingPolicy(
     val targetResidentBytes: Long,
   )
 
+  private var cachedBoundsData = DoubleArray(0)
+  private var cachedBytesData = LongArray(0)
+  private var cachedPrioData = IntArray(0)
+  private var cachedVisData = BooleanArray(0)
+  private var cachedResidentArray = IntArray(0)
+
   fun decide(
     camera: Camera,
     chunks: List<Chunk>,
@@ -62,10 +68,23 @@ internal class NativeSpatialStreamingPolicy(
 
     try {
       val chunkCount = chunks.size
-      val boundsData = DoubleArray(chunkCount * 6)
-      val bytesData = LongArray(chunkCount)
-      val prioData = IntArray(chunkCount)
-      val visData = BooleanArray(chunkCount)
+      val neededBounds = chunkCount * 6
+      if (cachedBoundsData.size < neededBounds) {
+        cachedBoundsData = DoubleArray(neededBounds)
+      }
+      if (cachedBytesData.size < chunkCount) {
+        cachedBytesData = LongArray(chunkCount)
+      }
+      if (cachedPrioData.size < chunkCount) {
+        cachedPrioData = IntArray(chunkCount)
+      }
+      if (cachedVisData.size < chunkCount) {
+        cachedVisData = BooleanArray(chunkCount)
+      }
+      val boundsData = cachedBoundsData
+      val bytesData = cachedBytesData
+      val prioData = cachedPrioData
+      val visData = cachedVisData
       for (i in 0 until chunkCount) {
         val c = chunks[i]
         boundsData[i * 6] = c.bounds.min.x
@@ -78,7 +97,19 @@ internal class NativeSpatialStreamingPolicy(
         prioData[i] = kindPriority(c.kind)
         visData[i] = c.visible
       }
-      val resArray = if (currentResident.isNotEmpty()) currentResident.toIntArray() else null
+      val resSize = currentResident.size
+      val resArray: IntArray? = if (resSize > 0) {
+        if (cachedResidentArray.size < resSize) {
+          cachedResidentArray = IntArray(resSize)
+        }
+        var rIdx = 0
+        for (item in currentResident) {
+          cachedResidentArray[rIdx++] = item
+        }
+        cachedResidentArray
+      } else {
+        null
+      }
       val raw = NativeBimCacheBridge.nativeDecideSpatialStreaming(
         cameraPosX = camera.position.x,
         cameraPosY = camera.position.y,

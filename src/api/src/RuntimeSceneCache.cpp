@@ -479,12 +479,67 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
                            object.material_category == "glass";
         const auto category = object.metadata.find("wall_type_category");
         const auto name = object.metadata.find("wall_type_name");
+        const auto mat_it = object.metadata.find("material_category");
+        std::string mat_cat = mat_it != object.metadata.end() && !mat_it->second.empty()
+            ? mat_it->second
+            : (object.material_category.empty() ? "brick" : object.material_category);
         const std::string category_value = category == object.metadata.end() ? "Generic" : category->second;
         const std::string name_value = name == object.metadata.end() ? "Generic Wall" : name->second;
         if (glass) {
             return "wall:glass|" + name_value;
         }
-        return "wall:" + category_value + "|" + name_value;
+        return "wall:" + category_value + "|" + mat_cat + "|" + name_value;
+    }
+    if (object.kind == ApiElementKind::Door) {
+        return "wood";
+    }
+    if (object.kind == ApiElementKind::Roof) {
+        return "roof";
+    }
+    if (object.kind == ApiElementKind::Proxy) {
+        std::string search_text;
+        const auto name_it = object.metadata.find("name");
+        if (name_it != object.metadata.end()) search_text += " " + name_it->second;
+        const auto elem_name_it = object.metadata.find("element_name");
+        if (elem_name_it != object.metadata.end()) search_text += " " + elem_name_it->second;
+        const auto cat_it = object.metadata.find("category");
+        if (cat_it != object.metadata.end()) search_text += " " + cat_it->second;
+        const auto cap_cat_it = object.metadata.find("Category");
+        if (cap_cat_it != object.metadata.end()) search_text += " " + cap_cat_it->second;
+        const auto fam_it = object.metadata.find("family_name");
+        if (fam_it != object.metadata.end()) search_text += " " + fam_it->second;
+        const auto type_it = object.metadata.find("type_name");
+        if (type_it != object.metadata.end()) search_text += " " + type_it->second;
+        
+        std::string lower;
+        lower.reserve(search_text.size());
+        for (char c : search_text) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+
+        if (lower.find("glass") != std::string::npos || lower.find("glazed") != std::string::npos ||
+            lower.find("curtain") != std::string::npos || lower.find("shisha") != std::string::npos ||
+            lower.find("window") != std::string::npos) {
+            return "glass";
+        }
+        if (lower.find("door") != std::string::npos || lower.find("flush") != std::string::npos ||
+            lower.find("table") != std::string::npos || lower.find("chair") != std::string::npos ||
+            lower.find("desk") != std::string::npos || lower.find("furniture") != std::string::npos ||
+            lower.find("wood") != std::string::npos || lower.find("timber") != std::string::npos) {
+            return "wood";
+        }
+        if (lower.find("roof") != std::string::npos) {
+            return "roof";
+        }
+        if (lower.find("floor") != std::string::npos || lower.find("slab") != std::string::npos) {
+            return "floor";
+        }
+        if (lower.find("wall") != std::string::npos || lower.find("partition") != std::string::npos ||
+            lower.find("rainscreen") != std::string::npos || lower.find("brick") != std::string::npos) {
+            const auto elem_name = elem_name_it != object.metadata.end() ? elem_name_it->second : "Proxy Wall";
+            return "wall:brick|brick|" + elem_name;
+        }
+        if (lower.find("stair") != std::string::npos) {
+            return "stair";
+        }
     }
     return object.material_category.empty() ? "generic" : object.material_category;
 }

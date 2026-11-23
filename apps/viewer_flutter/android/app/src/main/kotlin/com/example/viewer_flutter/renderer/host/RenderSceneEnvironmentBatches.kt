@@ -44,7 +44,7 @@ internal object RenderSceneEnvironmentBatches {
       .reduce(RenderSceneGeometryUtils::unionBounds)
     val buildingHeight = allBounds.max.y - allBounds.min.y
     val horizontalMargin = max(35.0, buildingHeight * 2.8 + 20.0)
-    val y = allBounds.min.y - 0.005
+    val y = allBounds.min.y - 0.08
     val minX = allBounds.min.x - horizontalMargin
     val maxX = allBounds.max.x + horizontalMargin
     val minZ = allBounds.min.z - horizontalMargin

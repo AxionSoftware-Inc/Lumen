@@ -122,11 +122,11 @@ inline std::string material_category_name(ApiElementKind kind) {
     switch (kind) {
     case ApiElementKind::Window: return "glass";
     case ApiElementKind::Door: return "wood";
-    case ApiElementKind::Wall:
+    case ApiElementKind::Wall: return "brick";
+    case ApiElementKind::Roof: return "roof";
     case ApiElementKind::Slab:
     case ApiElementKind::FloorSystem:
     case ApiElementKind::CeilingSystem:
-    case ApiElementKind::Roof:
     case ApiElementKind::Column:
     case ApiElementKind::Beam:
     case ApiElementKind::Stair:

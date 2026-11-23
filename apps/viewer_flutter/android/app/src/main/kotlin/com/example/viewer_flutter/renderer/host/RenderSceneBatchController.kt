@@ -480,9 +480,9 @@ internal class RenderSceneBatchController(
     }
     val baseColor = if (isGlass) {
       if (host.displayStyle == "solid") {
-        floatArrayOf(0.65f, 0.82f, 0.95f, 0.45f)
+        floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
       } else {
-        floatArrayOf(0.18f, 0.58f, 0.88f, 0.50f)
+        floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
       }
     } else if (isWindow) {
       if (host.displayStyle == "solid") {

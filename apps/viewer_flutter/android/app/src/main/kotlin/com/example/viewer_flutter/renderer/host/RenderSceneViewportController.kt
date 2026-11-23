@@ -272,9 +272,6 @@ internal class RenderSceneViewportController(
     host.filamentView?.setShadowingEnabled(host.realShadowVisible(host.projectionMode))
     host.updateSunLightDirection(host.projectionMode)
     host.selectionOverlay.setDisplayStyle(style)
-    if (host.nativeBimCache != null) {
-      rebuildNativeBimCacheEdgeBatches()
-    }
     if (style != "wireframe") refreshFaceMaterials()
     if (style != "wireframe" && host.shadowsEnabled && host.supportsFilamentShadows(host.projectionMode) &&
       host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady
