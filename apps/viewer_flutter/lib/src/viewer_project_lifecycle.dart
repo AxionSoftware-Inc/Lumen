@@ -312,8 +312,10 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
       }
       _projectSession.activate(launch.session);
       _engineLoadDiagnostic = null;
-      final fastCachePath = await _compileNativeBimCacheIfSupported(launch.session);
-      final result = await _sceneViews.refreshPrimary();
+      final cacheCompileFuture = _compileNativeBimCacheIfSupported(launch.session);
+      final primarySceneFuture = _sceneViews.refreshPrimary();
+      final fastCachePath = await cacheCompileFuture;
+      final result = await primarySceneFuture;
       _stagedProjectLoading = fastCachePath == null && LargeProjectLoadPolicy.shouldStage(
         scene: result.scene,
       );

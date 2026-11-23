@@ -71,7 +71,9 @@ internal class RenderSceneCameraController(
     }
     edgeGeometryScaleRefreshPending = false
     if (host.hasNativeBimCache) {
-      host.rebuildNativeBimCacheEdgeBatches()
+      // BIM cache mmap streaming bilan ishlaydi; kameraning masshtabi yoki aylanishida
+      // qirralarni main UI threadda qayta hisoblash UI ni sekundlab muzlatib qo'yadi.
+      return@Runnable
     } else {
       host.rebuildEdgeBatchesForProjection()
     }
@@ -223,7 +225,7 @@ internal class RenderSceneCameraController(
       edgeGeometryPixelsPerMeter = current
       return true
     }
-    if (host.sceneObjectCount > 600) {
+    if (host.sceneObjectCount > 200 || host.hasNativeBimCache) {
       edgeGeometryPixelsPerMeter = current
       return false
     }

@@ -284,23 +284,27 @@ internal class RenderSceneCachePresenter(
     // its overlay uses a bounds box as the deterministic screen-space pick
     // fallback. Keep that box even when authoritative feature edges exist;
     // edge-only overlay data cannot answer a 3D selection query.
-    val surfacePoints = RenderSceneGeometryUtils.boxCorners(primitive.sourceBounds)
-      .map(RenderSceneGeometryUtils::toFilamentPoint)
-    val points = if (authoritativeFeatureEdges.isNotEmpty()) {
-      surfacePoints + authoritativeFeatureEdges.flatMap { edge ->
-        listOf(
-          RenderSceneGeometryUtils.toFilamentPoint(edge.start),
-          RenderSceneGeometryUtils.toFilamentPoint(edge.end),
-        )
+    val box = primitive.sourceBounds
+    val points = ArrayList<ScenePoint>(8 + authoritativeFeatureEdges.size * 2)
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.min.x, box.min.y, box.min.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.max.x, box.min.y, box.min.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.max.x, box.max.y, box.min.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.min.x, box.max.y, box.min.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.min.x, box.min.y, box.max.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.max.x, box.min.y, box.max.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.max.x, box.max.y, box.max.z)))
+    points.add(RenderSceneGeometryUtils.toFilamentPoint(ScenePoint(box.min.x, box.max.y, box.max.z)))
+    if (authoritativeFeatureEdges.isNotEmpty()) {
+      for (edge in authoritativeFeatureEdges) {
+        points.add(RenderSceneGeometryUtils.toFilamentPoint(edge.start))
+        points.add(RenderSceneGeometryUtils.toFilamentPoint(edge.end))
       }
-    } else {
-      surfacePoints
     }
     val featureEdges = if (authoritativeFeatureEdges.isNotEmpty()) {
       authoritativeFeatureEdges.indices.map { index ->
         NativeVisualEdge(
-          first = surfacePoints.size + index * 2,
-          second = surfacePoints.size + index * 2 + 1,
+          first = 8 + index * 2,
+          second = 8 + index * 2 + 1,
           triangleIndices = intArrayOf(),
           sharp = true,
           wallAxis = RenderSceneGeometryUtils.wallAxisEndpoints(primitive.metadata),
