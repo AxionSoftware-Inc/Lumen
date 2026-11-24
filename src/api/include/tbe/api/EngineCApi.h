@@ -189,6 +189,11 @@ TbeApiStatusCode tbe_get_render_scene_json_full_primary(TbeEngineHandle* handle,
 TbeApiStatusCode tbe_get_render_scene_json_primary(TbeEngineHandle* handle, uint64_t active_level_id, char** out_json);
 TbeApiStatusCode tbe_get_render_scene_json_openings(TbeEngineHandle* handle, uint64_t active_level_id, char** out_json);
 TbeApiStatusCode tbe_get_render_scene_json_near_level(TbeEngineHandle* handle, uint64_t active_level_id, int adjacent_level_count, char** out_json);
+TbeApiStatusCode tbe_get_render_scene_binary(TbeEngineHandle* handle, uint8_t** out_bytes, uint64_t* out_size);
+TbeApiStatusCode tbe_get_render_scene_binary_full_primary(TbeEngineHandle* handle, uint8_t** out_bytes, uint64_t* out_size);
+TbeApiStatusCode tbe_get_render_scene_binary_primary(TbeEngineHandle* handle, uint64_t active_level_id, uint8_t** out_bytes, uint64_t* out_size);
+TbeApiStatusCode tbe_get_render_scene_binary_openings(TbeEngineHandle* handle, uint64_t active_level_id, uint8_t** out_bytes, uint64_t* out_size);
+TbeApiStatusCode tbe_get_render_scene_binary_near_level(TbeEngineHandle* handle, uint64_t active_level_id, int adjacent_level_count, uint8_t** out_bytes, uint64_t* out_size);
 TbeApiStatusCode tbe_get_section_scene_json(TbeEngineHandle* handle, TbeVec2 start, TbeVec2 end, char** out_json);
 TbeApiStatusCode tbe_set_performance_profile(TbeEngineHandle* handle, int profile);
 TbeApiStatusCode tbe_set_compute_mode(TbeEngineHandle* handle, int mode);

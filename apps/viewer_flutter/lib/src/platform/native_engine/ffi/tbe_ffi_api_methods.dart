@@ -28,6 +28,82 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     }
   }
 
+  Uint8List _readOwnedBytes(
+    ffi.Pointer<ffi.Void> handle,
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+      ffi.Pointer<ffi.Uint64>,
+    ) fn,
+  ) {
+    final outBytes = calloc<ffi.Pointer<ffi.Uint8>>();
+    final outSize = calloc<ffi.Uint64>();
+    try {
+      _check(handle, fn(handle, outBytes, outSize));
+      final ptr = outBytes.value;
+      final size = outSize.value;
+      if (ptr == ffi.nullptr || size <= 0) {
+        if (ptr != ffi.nullptr) _freeMemory(ptr.cast());
+        return Uint8List(0);
+      }
+      final copy = Uint8List.fromList(ptr.asTypedList(size));
+      _freeMemory(ptr.cast());
+      return copy;
+    } finally {
+      calloc.free(outBytes);
+      calloc.free(outSize);
+    }
+  }
+
+  bool get supportsRenderSceneBinary => _getRenderSceneBinary != null;
+
+  Uint8List getRenderSceneBinary(ffi.Pointer<ffi.Void> handle) =>
+      _readOwnedBytes(handle, _getRenderSceneBinary!);
+
+  Uint8List getRenderSceneBinaryFullPrimary(ffi.Pointer<ffi.Void> handle) {
+    final fn = _getRenderSceneBinaryFullPrimary;
+    if (fn == null) return getRenderSceneBinary(handle);
+    return _readOwnedBytes(handle, fn);
+  }
+
+  Uint8List getRenderSceneBinaryNearLevel(
+    ffi.Pointer<ffi.Void> handle,
+    int activeLevelId, {
+    int adjacentLevelCount = 1,
+  }) {
+    final fn = _getRenderSceneBinaryNearLevel;
+    if (fn == null) return getRenderSceneBinary(handle);
+    return _readOwnedBytes(
+      handle,
+      (h, outBytes, outSize) =>
+          fn(h, activeLevelId, adjacentLevelCount, outBytes, outSize),
+    );
+  }
+
+  Uint8List getRenderSceneBinaryPrimary(
+    ffi.Pointer<ffi.Void> handle,
+    int activeLevelId,
+  ) {
+    final fn = _getRenderSceneBinaryPrimary;
+    if (fn == null) return getRenderSceneBinary(handle);
+    return _readOwnedBytes(
+      handle,
+      (h, outBytes, outSize) => fn(h, activeLevelId, outBytes, outSize),
+    );
+  }
+
+  Uint8List getRenderSceneBinaryOpenings(
+    ffi.Pointer<ffi.Void> handle,
+    int activeLevelId,
+  ) {
+    final fn = _getRenderSceneBinaryOpenings;
+    if (fn == null) return getRenderSceneBinary(handle);
+    return _readOwnedBytes(
+      handle,
+      (h, outBytes, outSize) => fn(h, activeLevelId, outBytes, outSize),
+    );
+  }
+
   String getEngineVersion(ffi.Pointer<ffi.Void> handle) =>
       _readOwnedString(handle, _getEngineVersion);
   String getApiVersion(ffi.Pointer<ffi.Void> handle) =>

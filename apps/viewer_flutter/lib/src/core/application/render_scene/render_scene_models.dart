@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
@@ -16,3 +17,4 @@ export '../../domain/render_scene/render_scene_geometry.dart';
 part 'render_scene_coordinate_contract.dart';
 part 'render_scene_element_models.dart';
 part 'render_scene_document_models.dart';
+part 'render_scene_binary_decoder.dart';

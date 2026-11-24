@@ -3,8 +3,10 @@
 #include "tbe/api/EngineApi.hpp"
 #include "tbe/core/Document.hpp"
 
+#include <cstdint>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace tbe::api::detail {
 
@@ -33,5 +35,6 @@ RenderSceneDTO build_section_scene(
 );
 
 std::string render_scene_to_json(const RenderSceneDTO& scene);
+std::vector<std::uint8_t> render_scene_to_binary(const RenderSceneDTO& scene);
 
 } // namespace tbe::api::detail

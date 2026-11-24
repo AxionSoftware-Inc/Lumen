@@ -65,6 +65,11 @@ public:
     ApiResult<std::string> get_render_scene_json_primary(std::uint64_t active_level_id) const;
     ApiResult<std::string> get_render_scene_json_openings(std::uint64_t active_level_id) const;
     ApiResult<std::string> get_render_scene_json_near_level(std::uint64_t active_level_id, int adjacent_level_count = 1) const;
+    ApiResult<std::vector<std::uint8_t>> get_render_scene_binary() const;
+    ApiResult<std::vector<std::uint8_t>> get_render_scene_binary_full_primary() const;
+    ApiResult<std::vector<std::uint8_t>> get_render_scene_binary_primary(std::uint64_t active_level_id) const;
+    ApiResult<std::vector<std::uint8_t>> get_render_scene_binary_openings(std::uint64_t active_level_id) const;
+    ApiResult<std::vector<std::uint8_t>> get_render_scene_binary_near_level(std::uint64_t active_level_id, int adjacent_level_count = 1) const;
     // Builds a vertical section along a plan line. The returned scene uses
     // section distance as X and world elevation as Z, with layer-aware cut
     // objects for walls and slabs.

@@ -44,6 +44,42 @@ typedef _OpeningsRenderSceneDart = int Function(
   int,
   ffi.Pointer<ffi.Pointer<Utf8>>,
 );
+typedef _BinaryGetterNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _BinaryGetterDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _LevelBinaryRenderSceneNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _LevelBinaryRenderSceneDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _NearbyBinaryRenderSceneNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Int32,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _NearbyBinaryRenderSceneDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  int,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Uint64>,
+);
 typedef _SectionRenderSceneNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   TbeVec2,

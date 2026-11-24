@@ -21,92 +21,105 @@ final class TbeSceneQueryRepository {
   final int Function() _activeLevelId;
   final bool Function() _fullSceneRenderScope;
 
-  Future<RenderSceneLoadResult> currentRenderScene() async {
+  Future<RenderSceneLoadResult> _loadScene({
+    required String label,
+    required Uint8List Function(ffi.Pointer<ffi.Void> handle) binaryCall,
+    required String Function(ffi.Pointer<ffi.Void> handle) jsonCall,
+  }) async {
     final handle = _requireHandle();
-    final levelId = _activeLevelId();
     final timer = Stopwatch()..start();
-    final nearby = !_fullSceneRenderScope() && levelId > 0;
-    String json;
-    var usedNearby = false;
-    if (nearby) {
-      try {
-        json = _api.getRenderSceneJsonNearLevel(handle, levelId);
-        usedNearby = true;
-      } catch (_) {
-        json = _api.getRenderSceneJson(handle);
-      }
-    } else {
-      json = _api.getRenderSceneJson(handle);
+    if (_api.supportsRenderSceneBinary) {
+      final bytes = binaryCall(handle);
+      timer.stop();
+      final source = 'engine:$label (bin) · '
+          '${timer.elapsedMilliseconds} ms · ${bytes.length ~/ 1024} KiB';
+      return parseRenderSceneBinaryAsync(bytes, source: source);
     }
+    final json = jsonCall(handle);
     timer.stop();
-    final source = usedNearby
-        ? 'engine:nearby levels active=$levelId · '
-            '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
-        : 'engine:full 3D snapshot · ${timer.elapsedMilliseconds} ms · '
-            '${json.length ~/ 1024} KiB';
-    return parseRenderSceneJsonAsync(json, source: source);
-  }
-
-  Future<RenderSceneLoadResult> currentPrimaryRenderScene() async {
-    final handle = _requireHandle();
-    final levelId = _activeLevelId();
-    final timer = Stopwatch()..start();
-    final nearby = !_fullSceneRenderScope() && levelId > 0;
-    String json;
-    var usedNearby = false;
-    if (nearby) {
-      try {
-        json = _api.getRenderSceneJsonPrimary(handle, levelId);
-        usedNearby = true;
-      } catch (_) {
-        json = _api.getRenderSceneJson(handle);
-      }
-    } else {
-      json = _api.getRenderSceneJson(handle);
-    }
-    timer.stop();
-    final source = usedNearby
-        ? 'engine:primary active=$levelId · '
-            '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
-        : 'engine:primary full fallback · '
-            '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
-    return parseRenderSceneJsonAsync(json, source: source);
-  }
-
-  Future<RenderSceneLoadResult> currentFullPrimaryRenderScene() async {
-    final handle = _requireHandle();
-    final timer = Stopwatch()..start();
-    final json = _api.getRenderSceneJsonFullPrimary(handle);
-    timer.stop();
-    final source = 'engine:full primary all-levels · '
+    final source = 'engine:$label · '
         '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
     return parseRenderSceneJsonAsync(json, source: source);
   }
 
-  Future<RenderSceneLoadResult> currentOpeningsRenderScene() async {
-    final handle = _requireHandle();
+  Future<RenderSceneLoadResult> currentRenderScene() async {
     final levelId = _activeLevelId();
-    final timer = Stopwatch()..start();
     final nearby = !_fullSceneRenderScope() && levelId > 0;
-    String json;
-    var usedNearby = false;
-    if (nearby) {
-      try {
-        json = _api.getRenderSceneJsonOpenings(handle, levelId);
-        usedNearby = true;
-      } catch (_) {
-        json = _api.getRenderSceneJson(handle);
-      }
-    } else {
-      json = _api.getRenderSceneJson(handle);
-    }
-    timer.stop();
-    final source = usedNearby
-        ? 'engine:openings active=$levelId · '
-            '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB'
-        : 'engine:openings full fallback · '
-            '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
-    return parseRenderSceneJsonAsync(json, source: source);
+    return _loadScene(
+      label: nearby ? 'nearby levels active=$levelId' : 'full 3D snapshot',
+      binaryCall: (handle) {
+        if (nearby) {
+          try {
+            return _api.getRenderSceneBinaryNearLevel(handle, levelId);
+          } catch (_) {}
+        }
+        return _api.getRenderSceneBinary(handle);
+      },
+      jsonCall: (handle) {
+        if (nearby) {
+          try {
+            return _api.getRenderSceneJsonNearLevel(handle, levelId);
+          } catch (_) {}
+        }
+        return _api.getRenderSceneJson(handle);
+      },
+    );
+  }
+
+  Future<RenderSceneLoadResult> currentPrimaryRenderScene() async {
+    final levelId = _activeLevelId();
+    final nearby = !_fullSceneRenderScope() && levelId > 0;
+    return _loadScene(
+      label: nearby ? 'primary active=$levelId' : 'primary full fallback',
+      binaryCall: (handle) {
+        if (nearby) {
+          try {
+            return _api.getRenderSceneBinaryPrimary(handle, levelId);
+          } catch (_) {}
+        }
+        return _api.getRenderSceneBinary(handle);
+      },
+      jsonCall: (handle) {
+        if (nearby) {
+          try {
+            return _api.getRenderSceneJsonPrimary(handle, levelId);
+          } catch (_) {}
+        }
+        return _api.getRenderSceneJson(handle);
+      },
+    );
+  }
+
+  Future<RenderSceneLoadResult> currentFullPrimaryRenderScene() async {
+    return _loadScene(
+      label: 'full primary all-levels',
+      binaryCall: (handle) => _api.getRenderSceneBinaryFullPrimary(handle),
+      jsonCall: (handle) => _api.getRenderSceneJsonFullPrimary(handle),
+    );
+  }
+
+  Future<RenderSceneLoadResult> currentOpeningsRenderScene() async {
+    final levelId = _activeLevelId();
+    final nearby = !_fullSceneRenderScope() && levelId > 0;
+    return _loadScene(
+      label: nearby ? 'openings active=$levelId' : 'openings full fallback',
+      binaryCall: (handle) {
+        if (nearby) {
+          try {
+            return _api.getRenderSceneBinaryOpenings(handle, levelId);
+          } catch (_) {}
+        }
+        return _api.getRenderSceneBinary(handle);
+      },
+      jsonCall: (handle) {
+        if (nearby) {
+          try {
+            return _api.getRenderSceneJsonOpenings(handle, levelId);
+          } catch (_) {}
+        }
+        return _api.getRenderSceneJson(handle);
+      },
+    );
   }
 
   Future<RenderSceneLoadResult> sectionScene(

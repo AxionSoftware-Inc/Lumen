@@ -466,6 +466,111 @@ TbeApiStatusCode tbe_get_render_scene_json_near_level(
     );
 }
 
+namespace {
+
+TbeApiStatusCode copy_binary_result(
+    TbeEngineHandle* handle,
+    const tbe::api::ApiResult<std::vector<std::uint8_t>>& result,
+    uint8_t** out_bytes,
+    uint64_t* out_size
+) {
+    *out_bytes = nullptr;
+    *out_size = 0;
+    if (!result.ok()) {
+        handle->last_error = result.message;
+        return to_c_status(result.status);
+    }
+    const auto size = result.value->size();
+    auto* buffer = static_cast<uint8_t*>(std::malloc(size == 0 ? 1 : size));
+    if (buffer == nullptr) {
+        handle->last_error = "out of memory";
+        return TBE_API_INTERNAL_ERROR;
+    }
+    if (size > 0) {
+        std::memcpy(buffer, result.value->data(), size);
+    }
+    handle->last_error.clear();
+    *out_bytes = buffer;
+    *out_size = static_cast<uint64_t>(size);
+    return TBE_API_OK;
+}
+
+} // namespace
+
+TbeApiStatusCode tbe_get_render_scene_binary(
+    TbeEngineHandle* handle,
+    uint8_t** out_bytes,
+    uint64_t* out_size
+) {
+    if (handle == nullptr || handle->session == nullptr || out_bytes == nullptr || out_size == nullptr) {
+        return null_handle_error(handle);
+    }
+    return copy_binary_result(handle, handle->session->get_render_scene_binary(), out_bytes, out_size);
+}
+
+TbeApiStatusCode tbe_get_render_scene_binary_full_primary(
+    TbeEngineHandle* handle,
+    uint8_t** out_bytes,
+    uint64_t* out_size
+) {
+    if (handle == nullptr || handle->session == nullptr || out_bytes == nullptr || out_size == nullptr) {
+        return null_handle_error(handle);
+    }
+    return copy_binary_result(handle, handle->session->get_render_scene_binary_full_primary(), out_bytes, out_size);
+}
+
+TbeApiStatusCode tbe_get_render_scene_binary_primary(
+    TbeEngineHandle* handle,
+    uint64_t active_level_id,
+    uint8_t** out_bytes,
+    uint64_t* out_size
+) {
+    if (handle == nullptr || handle->session == nullptr || out_bytes == nullptr || out_size == nullptr) {
+        return null_handle_error(handle);
+    }
+    return copy_binary_result(
+        handle,
+        handle->session->get_render_scene_binary_primary(active_level_id),
+        out_bytes,
+        out_size
+    );
+}
+
+TbeApiStatusCode tbe_get_render_scene_binary_openings(
+    TbeEngineHandle* handle,
+    uint64_t active_level_id,
+    uint8_t** out_bytes,
+    uint64_t* out_size
+) {
+    if (handle == nullptr || handle->session == nullptr || out_bytes == nullptr || out_size == nullptr) {
+        return null_handle_error(handle);
+    }
+    return copy_binary_result(
+        handle,
+        handle->session->get_render_scene_binary_openings(active_level_id),
+        out_bytes,
+        out_size
+    );
+}
+
+TbeApiStatusCode tbe_get_render_scene_binary_near_level(
+    TbeEngineHandle* handle,
+    uint64_t active_level_id,
+    int adjacent_level_count,
+    uint8_t** out_bytes,
+    uint64_t* out_size
+) {
+    if (handle == nullptr || handle->session == nullptr || out_bytes == nullptr || out_size == nullptr) {
+        return null_handle_error(handle);
+    }
+    return copy_binary_result(
+        handle,
+        handle->session->get_render_scene_binary_near_level(active_level_id, adjacent_level_count),
+        out_bytes,
+        out_size
+    );
+}
+
 TbeApiStatusCode tbe_get_section_scene_json(TbeEngineHandle* handle, TbeVec2 start, TbeVec2 end, char** out_json) {
     if (handle == nullptr || handle->session == nullptr || out_json == nullptr) {
         return null_handle_error(handle);

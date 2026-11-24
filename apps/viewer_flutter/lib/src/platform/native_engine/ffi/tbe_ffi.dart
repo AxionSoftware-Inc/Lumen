@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import '../../../core/application/concurrency/async_serial_queue.dart';
@@ -65,6 +66,34 @@ class TbeViewerApi {
                 .providesSymbol('tbe_get_render_scene_json_openings')
             ? library.lookupFunction<_OpeningsRenderSceneNative,
                 _OpeningsRenderSceneDart>('tbe_get_render_scene_json_openings')
+            : null,
+        _getRenderSceneBinary =
+            library.providesSymbol('tbe_get_render_scene_binary')
+                ? library.lookupFunction<_BinaryGetterNative, _BinaryGetterDart>(
+                    'tbe_get_render_scene_binary')
+                : null,
+        _getRenderSceneBinaryFullPrimary = library
+                .providesSymbol('tbe_get_render_scene_binary_full_primary')
+            ? library.lookupFunction<_BinaryGetterNative, _BinaryGetterDart>(
+                'tbe_get_render_scene_binary_full_primary')
+            : null,
+        _getRenderSceneBinaryNearLevel = library
+                .providesSymbol('tbe_get_render_scene_binary_near_level')
+            ? library.lookupFunction<_NearbyBinaryRenderSceneNative,
+                    _NearbyBinaryRenderSceneDart>(
+                'tbe_get_render_scene_binary_near_level')
+            : null,
+        _getRenderSceneBinaryPrimary = library
+                .providesSymbol('tbe_get_render_scene_binary_primary')
+            ? library.lookupFunction<_LevelBinaryRenderSceneNative,
+                    _LevelBinaryRenderSceneDart>(
+                'tbe_get_render_scene_binary_primary')
+            : null,
+        _getRenderSceneBinaryOpenings = library
+                .providesSymbol('tbe_get_render_scene_binary_openings')
+            ? library.lookupFunction<_LevelBinaryRenderSceneNative,
+                    _LevelBinaryRenderSceneDart>(
+                'tbe_get_render_scene_binary_openings')
             : null,
         _getSectionSceneJson = library.lookupFunction<_SectionRenderSceneNative,
             _SectionRenderSceneDart>('tbe_get_section_scene_json'),
@@ -286,6 +315,11 @@ class TbeViewerApi {
   final _NearbyRenderSceneDart _getRenderSceneJsonNearLevel;
   final _PrimaryRenderSceneDart? _getRenderSceneJsonPrimary;
   final _OpeningsRenderSceneDart? _getRenderSceneJsonOpenings;
+  final _BinaryGetterDart? _getRenderSceneBinary;
+  final _BinaryGetterDart? _getRenderSceneBinaryFullPrimary;
+  final _NearbyBinaryRenderSceneDart? _getRenderSceneBinaryNearLevel;
+  final _LevelBinaryRenderSceneDart? _getRenderSceneBinaryPrimary;
+  final _LevelBinaryRenderSceneDart? _getRenderSceneBinaryOpenings;
   final _SectionRenderSceneDart _getSectionSceneJson;
   final _SetIntOptionDart _setPerformanceProfile;
   final _SetIntOptionDart _setComputeMode;
