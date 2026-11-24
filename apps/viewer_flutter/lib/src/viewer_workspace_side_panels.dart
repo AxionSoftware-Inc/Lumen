@@ -403,8 +403,7 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                         // 1. If an object is selected, show its surface color, hatch pattern and properties.
                         // 2. If nothing is selected, keep the inspector clean without clutter or duplicate buttons.
                         if (inspectorTarget.kind == InspectorTargetKind.object &&
-                            inspectorTarget.object != null &&
-                            inspectorTarget.object!.elementId != null) ...[
+                            inspectorTarget.object != null) ...[
                           PropertyEditor(
                             scene: scene,
                             target: inspectorTarget,

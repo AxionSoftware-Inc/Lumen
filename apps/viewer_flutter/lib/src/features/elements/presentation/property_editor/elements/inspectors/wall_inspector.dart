@@ -236,12 +236,10 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
         if (widget.onAddWallOpening != null) ...[
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: OutlinedButton.icon(
+            child: FilledButton.tonalIcon(
               key: const ValueKey('wall_opening_btn'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: colors.primary,
-                side: BorderSide(color: colors.primary.withValues(alpha: 0.35)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -249,7 +247,7 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
               icon: const Icon(Icons.crop_square_outlined, size: 18),
               label: const Text(
                 'Devor o‘yig‘i (Wall Opening)',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
               ),
               onPressed: () => widget.onAddWallOpening!(widget.object),
             ),
