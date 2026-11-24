@@ -30,6 +30,7 @@ internal class RenderSceneTouchHandler(
     val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
     val visibleKinds: Set<String>
 
+    var orbitCenter: ScenePoint
     var orbitYawRadians: Double
     var orbitPitchRadians: Double
     var orbitDistance: Double
@@ -110,8 +111,24 @@ internal class RenderSceneTouchHandler(
               .coerceIn(host.minimumPlanarOrbitDistance(), 250.0)
           }
         } else {
-          val nextDistance = host.orbitDistance / detector.scaleFactor.toDouble()
-          host.orbitDistance = nextDistance.coerceIn(host.minimumOrbitDistance(), 250.0)
+          val scale = detector.scaleFactor.toDouble()
+          val nextDistance = host.orbitDistance / scale
+          if (scale > 1.0 && (nextDistance < 1.5 || host.orbitDistance < 1.5)) {
+            // Push orbitCenter forward along camera gaze vector so zoom never stalls or slows to a crawl
+            val cosPitch = kotlin.math.cos(host.orbitPitchRadians)
+            val forwardX = -cosPitch * kotlin.math.cos(host.orbitYawRadians)
+            val forwardZ = -cosPitch * kotlin.math.sin(host.orbitYawRadians)
+            val forwardY = -kotlin.math.sin(host.orbitPitchRadians)
+            val step = (scale - 1.0) * maxOf(host.orbitDistance, 0.8)
+            host.orbitCenter = ScenePoint(
+              host.orbitCenter.x + forwardX * step,
+              host.orbitCenter.y + forwardY * step,
+              host.orbitCenter.z + forwardZ * step
+            )
+            host.orbitDistance = maxOf(nextDistance, host.minimumOrbitDistance())
+          } else {
+            host.orbitDistance = nextDistance.coerceIn(host.minimumOrbitDistance(), 250.0)
+          }
         }
         host.configureCameraProjection()
         host.updateOrbitCamera()

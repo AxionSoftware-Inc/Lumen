@@ -65,7 +65,7 @@ internal class RenderSceneLightingManager(
         .intensity(BIM_SUN_INTENSITY)
         .direction(-0.577f, -0.707f, 0.408f)
         .sunAngularRadius(BIM_SUN_ANGULAR_RADIUS)
-        .castShadows(true)
+        .castShadows(host.shadowsEnabled)
         .shadowOptions(shadowOptions)
         .build(engine, entity)
       host.scene?.addEntity(entity)

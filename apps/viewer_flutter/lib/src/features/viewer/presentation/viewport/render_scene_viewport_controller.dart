@@ -184,10 +184,13 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     notifyListeners();
   }
 
-  void applySettings(ViewerAppSettings settings) {
+  void applySettings(ViewerAppSettings settings, {bool syncShadows = false}) {
     if (_settings == settings) return;
+    final oldSettings = _settings;
     _settings = settings;
-    _shadowsEnabled = settings.dynamicShadows;
+    if (syncShadows || oldSettings.dynamicShadows != settings.dynamicShadows) {
+      _shadowsEnabled = settings.dynamicShadows;
+    }
     _cachedCameraState = null;
     _scheduleNativePerformanceSync();
     notifyListeners();

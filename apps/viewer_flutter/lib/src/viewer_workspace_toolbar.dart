@@ -110,8 +110,17 @@ extension _ViewerWorkspaceToolbar on _ViewerHomePageState {
                 FilledButton.tonalIcon(
                   onPressed:
                       scene == null || _workspaceBusy ? null : _fitCamera,
-                  icon: const Icon(Icons.fit_screen, size: 18),
-                  label: const Text('Fit'),
+                  icon: Icon(
+                    _viewportController.selectedElementIds.isNotEmpty
+                        ? Icons.center_focus_strong
+                        : Icons.fit_screen,
+                    size: 18,
+                  ),
+                  label: Text(
+                    _viewportController.selectedElementIds.isNotEmpty
+                        ? 'Focus'
+                        : 'Fit',
+                  ),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(

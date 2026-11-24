@@ -39,5 +39,20 @@ void main() {
 
       expect(decoded.viewportTheme, AppViewportTheme.light);
     });
+
+    test('older persisted settings without dynamicShadowsExplicit default dynamicShadows to false', () {
+      final decoded = ViewerAppSettings.fromJson(<String, Object?>{
+        'dynamicShadows': true,
+      });
+
+      expect(decoded.dynamicShadows, isFalse);
+
+      final explicit = ViewerAppSettings.fromJson(<String, Object?>{
+        'dynamicShadows': true,
+        'dynamicShadowsExplicit': true,
+      });
+
+      expect(explicit.dynamicShadows, isTrue);
+    });
   });
 }

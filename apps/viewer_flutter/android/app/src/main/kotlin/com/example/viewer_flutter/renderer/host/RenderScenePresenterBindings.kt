@@ -117,6 +117,9 @@ internal class RenderScenePresenterBindings(
         override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = host.nativeBimCache
         override val visibleKinds: Set<String> get() = host.visibleKinds
 
+        override var orbitCenter: ScenePoint
+          get() = host.orbitCenter
+          set(value) { host.orbitCenter = value }
         override var orbitYawRadians: Double
           get() = host.orbitYawRadians
           set(value) { host.orbitYawRadians = value }

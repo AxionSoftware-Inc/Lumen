@@ -480,6 +480,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     }
     _viewportController.styleRegistry = _objectStyleRegistry;
     unawaited(_viewportController.setViewportTheme(widget.viewportTheme));
+    unawaited(_viewportController.setShadowsEnabled(false));
     _selectionController = SelectionController(_viewportController);
     _selectionController.addListener(_onSelectionChangedForWorkspace);
     _inspectorController = InspectorController(_selectionController);

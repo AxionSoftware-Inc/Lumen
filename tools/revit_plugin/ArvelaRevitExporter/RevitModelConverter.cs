@@ -70,9 +70,24 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_GenericModel,
                 BuiltInCategory.OST_CurtainWallPanels,
                 BuiltInCategory.OST_CurtainWallMullions,
+                BuiltInCategory.OST_CurtaSystem,
                 BuiltInCategory.OST_StairsRailing,
+                BuiltInCategory.OST_StairsRailingBaluster,
+                BuiltInCategory.OST_Railings,
                 BuiltInCategory.OST_Planting,
-                BuiltInCategory.OST_Ceilings
+                BuiltInCategory.OST_Ceilings,
+                BuiltInCategory.OST_Toposolid,
+                BuiltInCategory.OST_Topography,
+                BuiltInCategory.OST_Site,
+                BuiltInCategory.OST_SiteProperty,
+                BuiltInCategory.OST_Roads,
+                BuiltInCategory.OST_Ramps,
+                BuiltInCategory.OST_Fascia,
+                BuiltInCategory.OST_Gutter,
+                BuiltInCategory.OST_Cornices,
+                BuiltInCategory.OST_Reveals,
+                BuiltInCategory.OST_SpecialityEquipment,
+                BuiltInCategory.OST_Entourage
             };
 
             var catFilters = new List<ElementFilter>();
@@ -348,17 +363,21 @@ namespace ArvelaRevitExporter
         {
             foreach (GeometryObject geomObj in geomElem)
             {
-                if (geomObj is Solid solid && solid.Volume > 1e-6)
+                if (geomObj is Solid solid && !solid.Faces.IsEmpty)
                 {
                     ExtractFaces(solid, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                }
+                else if (geomObj is Mesh mesh && mesh.NumTriangles > 0)
+                {
+                    // TopographySurface va to'g'ridan-to'g'ri to'r (Mesh) elementlari uchun
+                    ExtractMesh(mesh, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
                     // Revit API muhim qoidasi:
                     // instance.GetInstanceGeometry() qaytargan geometriya ALLAQACHON loyiha (world) koordinatalariga
                     // transform qilingan bo'ladi (instance.Transform allaqachon qo'llangan).
-                    // Agar unga yana instance.Transform qo'llansa, DOUBLE-TRANSFORMATION yuz beradi
-                    // va eshik, deraza, mebellar koinotga/bino atrofga sochilib ketadi!
+                    int countBefore = positions.Count;
                     GeometryElement? instGeom = null;
                     try
                     {
@@ -368,13 +387,13 @@ namespace ArvelaRevitExporter
 
                     if (instGeom != null)
                     {
-                        // GetInstanceGeometry allaqachon world koordinatalarida, shuning uchun Transform.Identity ishlatiladi
                         ExtractSolidGeometry(instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                     }
-                    else
+
+                    // Agar GetInstanceGeometry() bo'sh qaytgan bo'lsa (masalan, arkali derazalar yoki murakkab oilalarda),
+                    // GetSymbolGeometry() ga tushib unga instance.Transform qo'llaymiz
+                    if (positions.Count == countBefore)
                     {
-                        // Agar GetInstanceGeometry mavjud bo'lmasa, GetSymbolGeometry (local koordinatalar)
-                        // olinadi va unga instance.Transform qo'llaniladi
                         GeometryElement? symGeom = null;
                         try
                         {
@@ -402,38 +421,66 @@ namespace ArvelaRevitExporter
         {
             foreach (Face face in solid.Faces)
             {
-                Mesh revitMesh = face.Triangulate();
-                if (revitMesh == null) continue;
-
-                int baseIndex = positions.Count / 3;
-
-                for (int i = 0; i < revitMesh.Vertices.Count; i++)
+                Mesh? revitMesh = null;
+                try
                 {
-                    XYZ origPt = revitMesh.Vertices[i];
-                    XYZ pt = transform.OfPoint(origPt);
-                    double mx = pt.X * FeetToMeters;
-                    double my = pt.Y * FeetToMeters;
-                    double mz = pt.Z * FeetToMeters;
+                    revitMesh = face.Triangulate();
+                }
+                catch { }
 
-                    positions.Add(mx);
-                    positions.Add(my);
-                    positions.Add(mz);
-
-                    if (mx < minX) minX = mx;
-                    if (my < minY) minY = my;
-                    if (mz < minZ) minZ = mz;
-                    if (mx > maxX) maxX = mx;
-                    if (my > maxY) maxY = my;
-                    if (mz > maxZ) maxZ = mz;
+                // Arkali yoki egri yuzalarda (arched windows/sweeps) standart triangulyatsiya
+                // bo'sh qaytsa, 0.5 darajali aniqroq triangulyatsiya ishlatamiz
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try
+                    {
+                        revitMesh = face.Triangulate(0.5);
+                    }
+                    catch { }
                 }
 
-                for (int i = 0; i < revitMesh.NumTriangles; i++)
-                {
-                    MeshTriangle tri = revitMesh.get_Triangle(i);
-                    indices.Add(baseIndex + (int)tri.get_Index(0));
-                    indices.Add(baseIndex + (int)tri.get_Index(1));
-                    indices.Add(baseIndex + (int)tri.get_Index(2));
-                }
+                if (revitMesh == null || revitMesh.NumTriangles == 0) continue;
+
+                ExtractMesh(revitMesh, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+            }
+        }
+
+        private static void ExtractMesh(
+            Mesh revitMesh,
+            Transform transform,
+            List<double> positions,
+            List<int> indices,
+            ref double minX, ref double minY, ref double minZ,
+            ref double maxX, ref double maxY, ref double maxZ)
+        {
+            int baseIndex = positions.Count / 3;
+
+            for (int i = 0; i < revitMesh.Vertices.Count; i++)
+            {
+                XYZ origPt = revitMesh.Vertices[i];
+                XYZ pt = transform.OfPoint(origPt);
+                double mx = pt.X * FeetToMeters;
+                double my = pt.Y * FeetToMeters;
+                double mz = pt.Z * FeetToMeters;
+
+                positions.Add(mx);
+                positions.Add(my);
+                positions.Add(mz);
+
+                if (mx < minX) minX = mx;
+                if (my < minY) minY = my;
+                if (mz < minZ) minZ = mz;
+                if (mx > maxX) maxX = mx;
+                if (my > maxY) maxY = my;
+                if (mz > maxZ) maxZ = mz;
+            }
+
+            for (int i = 0; i < revitMesh.NumTriangles; i++)
+            {
+                MeshTriangle tri = revitMesh.get_Triangle(i);
+                indices.Add(baseIndex + (int)tri.get_Index(0));
+                indices.Add(baseIndex + (int)tri.get_Index(1));
+                indices.Add(baseIndex + (int)tri.get_Index(2));
             }
         }
 
@@ -451,10 +498,16 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Furniture or BuiltInCategory.OST_FurnitureSystems => "#A78BFA",
                 BuiltInCategory.OST_PlumbingFixtures => "#38BDF8",
                 BuiltInCategory.OST_Casework => "#F59E0B",
-                BuiltInCategory.OST_Stairs => "#94A3B8",
+                BuiltInCategory.OST_Stairs or BuiltInCategory.OST_Ramps => "#94A3B8",
                 BuiltInCategory.OST_CurtainWallPanels => "#60A5FA",
                 BuiltInCategory.OST_CurtainWallMullions => "#475569",
                 BuiltInCategory.OST_Planting => "#4ADE80",
+                BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty => "#7C9082",
+                BuiltInCategory.OST_Roads => "#475569",
+                BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter => "#CBD5E1",
+                BuiltInCategory.OST_SpecialityEquipment => "#60A5FA",
+                BuiltInCategory.OST_Entourage => "#F472B6",
+                BuiltInCategory.OST_StairsRailing or BuiltInCategory.OST_StairsRailingBaluster or BuiltInCategory.OST_Railings => "#94A3B8",
                 _ => "#CBD5E1"
             };
         }

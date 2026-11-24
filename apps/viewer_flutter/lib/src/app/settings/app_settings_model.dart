@@ -390,6 +390,7 @@ final class ViewerAppSettings {
         'batterySaver': batterySaver,
         'antiAliasing': antiAliasing,
         'dynamicShadows': dynamicShadows,
+        'dynamicShadowsExplicit': true,
         'ambientOcclusion': ambientOcclusion,
         'cacheWorkingSetMb': cacheWorkingSetMb,
         'palmRejection': palmRejection,
@@ -466,7 +467,9 @@ final class ViewerAppSettings {
       targetFps: (json['targetFps'] as num?)?.toInt() ?? 60,
       batterySaver: json['batterySaver'] == true,
       antiAliasing: json['antiAliasing']?.toString() ?? 'msaa4x',
-      dynamicShadows: json['dynamicShadows'] == true,
+      // Dynamic sun shadows default to false. To migrate existing installations that
+      // persisted dynamicShadows: true from older defaults, we require dynamicShadowsExplicit == true.
+      dynamicShadows: json['dynamicShadowsExplicit'] == true && json['dynamicShadows'] == true,
       // [FIX: 3D Viewport Orbit Noise / SSAO Grain]
       // Ambient occlusion must default to false (matching AppSettings.defaults).
       // Previously '!= false' caused null values to evaluate to true, activating

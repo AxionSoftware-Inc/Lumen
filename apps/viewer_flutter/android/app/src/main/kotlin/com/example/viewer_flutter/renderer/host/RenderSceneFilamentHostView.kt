@@ -556,9 +556,15 @@ internal class RenderSceneFilamentHostView(
     if (camera == null) return
     // An explicit fit is a new camera authority boundary. The next Flutter
     // sync may safely apply its freshly reset fit snapshot.
+    val selectedIds = authoringPresenter.selectedElementIds
+    val selBounds = if (selectedIds.isNotEmpty()) {
+      selectionOverlay.boundsForSelection(selectedIds)
+    } else null
     val metrics = sceneMetrics
     val cacheBounds = nativeCacheFullBounds
-    val boundsToFit = if (nativeBimCache != null && cacheBounds != null &&
+    val boundsToFit = if (selBounds != null && selBounds.max.x > selBounds.min.x) {
+      selBounds
+    } else if (nativeBimCache != null && cacheBounds != null &&
       cacheBounds.max.x > cacheBounds.min.x) {
       cacheBounds
     } else {
@@ -573,7 +579,7 @@ internal class RenderSceneFilamentHostView(
     interactiveUntilMs = SystemClock.uptimeMillis() + 500L
     syncVisualOverlay()
     requestRender(500L)
-    updateStatus("Camera fitted to ${metrics.objectCount} objects.")
+    updateStatus(if (selBounds != null) "Focused on selection (${selectedIds.size} objects)." else "Camera fitted to ${metrics.objectCount} objects.")
     invalidate()
   }
 
