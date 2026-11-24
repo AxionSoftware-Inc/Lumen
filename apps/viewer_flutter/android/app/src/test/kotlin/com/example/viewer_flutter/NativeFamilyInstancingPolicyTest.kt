@@ -34,6 +34,40 @@ class NativeFamilyInstancingPolicyTest {
   }
 
   @Test
+  fun acceptsRevitFamilyBackedProxyWithFamilyAndTypeName() {
+    assertTrue(
+      NativeFamilyInstancingPolicy.isCandidate(
+        normalizedKind = "proxy",
+        metadata = mapOf(
+          "category" to "Furniture",
+          "family_name" to "Chair-Breuer",
+          "type_name" to "Standard",
+        ),
+        groupingEnabled = true,
+        clipActive = false,
+      ),
+    )
+  }
+
+  @Test
+  fun rejectsRevitSystemCategoryProxyEvenWithFamilyAndTypeName() {
+    for (category in listOf("Walls", "Floors", "Roofs", "Ceilings", "Stairs")) {
+      assertFalse(
+        NativeFamilyInstancingPolicy.isCandidate(
+          normalizedKind = "proxy",
+          metadata = mapOf(
+            "category" to category,
+            "family_name" to "Basic Wall",
+            "type_name" to "Generic - 200mm",
+          ),
+          groupingEnabled = true,
+          clipActive = false,
+        ),
+      )
+    }
+  }
+
+  @Test
   fun rejectsGenericImportedProxyWithoutFamilyIdentity() {
     assertFalse(
       NativeFamilyInstancingPolicy.isCandidate(

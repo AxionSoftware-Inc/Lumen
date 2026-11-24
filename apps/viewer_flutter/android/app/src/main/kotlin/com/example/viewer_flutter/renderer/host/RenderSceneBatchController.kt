@@ -204,18 +204,13 @@ internal class RenderSceneBatchController(
     }
   }
 
-  fun isInstanceCandidate(objectData: SceneObject): Boolean {
-    if (host.clipVolume.active || !host.instanceGroupingEnabled) return false
-    val kind = normalizeKind(objectData.kind)
-    if (kind in setOf("wall", "floor", "slab", "roof", "ceiling", "stair")) {
-      return false
-    }
-    if (kind == "proxy" && objectData.metadata["family_asset_id"].isNullOrBlank() &&
-        objectData.metadata["property.family_asset_id"].isNullOrBlank()) {
-      return false
-    }
-    return true
-  }
+  fun isInstanceCandidate(objectData: SceneObject): Boolean =
+    NativeFamilyInstancingPolicy.isCandidate(
+      normalizedKind = normalizeKind(objectData.kind),
+      metadata = objectData.metadata,
+      groupingEnabled = host.instanceGroupingEnabled,
+      clipActive = host.clipVolume.active,
+    )
 
   fun normalizedInstanceGeometry(
     objectData: SceneObject,

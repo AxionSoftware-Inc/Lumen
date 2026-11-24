@@ -487,7 +487,10 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
           scene: scene,
           kind: activeTab?.scheduleKind ?? ProjectScheduleKind.rooms,
           csvExportService: _dependencies.scheduleCsvExport,
-          selectedElementIds: _viewportController.selectedElementIds,
+          selectedElementIds: _viewportController.selectedElementIds
+              .map(int.tryParse)
+              .whereType<int>()
+              .toSet(),
         ),
       );
     }

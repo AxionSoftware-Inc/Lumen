@@ -39,6 +39,19 @@ internal object NativeFamilyInstancingPolicy {
     "room",
   )
 
+  private val systemCategoryNames = setOf(
+    "walls",
+    "floors",
+    "slabs",
+    "ceilings",
+    "roofs",
+    "stairs",
+    "railings",
+    "ramps",
+    "toposolid",
+    "topography",
+  )
+
   fun isCandidate(
     normalizedKind: String,
     metadata: Map<String, String>,
@@ -51,12 +64,20 @@ internal object NativeFamilyInstancingPolicy {
     if (kind in systemGeometryKinds) return false
     if (kind !in familyInstanceKinds) return false
 
-    // A proxy/category alone is not enough. Only explicit family-backed
-    // objects may enter the shared-family path; imported IFC/CAD proxy meshes
-    // remain ordinary streamed/batched geometry.
-    return metadata["family_asset_id"]?.isNotBlank() == true ||
+    if (metadata["family_asset_id"]?.isNotBlank() == true ||
       metadata["property.family_asset_id"]?.isNotBlank() == true ||
       metadata["familyAssetId"]?.isNotBlank() == true ||
       metadata["family_asset_key"]?.isNotBlank() == true
+    ) {
+      return true
+    }
+
+    // Revit-exported FamilyInstance proxies carry family_name + type_name.
+    // Exclude system categories (walls, floors, roofs, etc.) so unique host
+    // geometry stays in the batched/streamed path.
+    val category = metadata["category"]?.trim()?.lowercase() ?: ""
+    if (category in systemCategoryNames) return false
+    return metadata["family_name"]?.isNotBlank() == true &&
+      metadata["type_name"]?.isNotBlank() == true
   }
 }

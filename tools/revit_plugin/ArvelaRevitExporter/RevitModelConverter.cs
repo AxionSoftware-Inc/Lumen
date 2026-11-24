@@ -253,7 +253,6 @@ namespace ArvelaRevitExporter
             Options? fallbackViewOptions = default3D != null
                 ? new Options
                 {
-                    DetailLevel = ViewDetailLevel.Fine,
                     ComputeReferences = false,
                     View = default3D
                 }
