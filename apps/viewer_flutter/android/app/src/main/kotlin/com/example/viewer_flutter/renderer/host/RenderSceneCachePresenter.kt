@@ -239,6 +239,7 @@ internal class RenderSceneCachePresenter(
 
   fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState {
     val objects = cache.chunks.mapIndexed { index, chunk ->
+      val firstRange = chunk.primitiveRanges.firstOrNull()
       SceneObject(
         elementId = -(index.toLong() + 1L),
         kind = chunk.kind,
@@ -250,7 +251,7 @@ internal class RenderSceneCachePresenter(
         mesh = SceneMesh(emptyList(), emptyList()),
         featureEdges = emptyList(),
         materialCategory = chunk.materialCategory,
-        metadata = emptyMap(),
+        metadata = firstRange?.metadata ?: emptyMap(),
       )
     }
     val levels = objects

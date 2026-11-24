@@ -29,21 +29,23 @@ namespace ArvelaRevitExporter
         public const ushort KindProxy = 10;
         public const ushort KindCeiling = 11;
 
-        public static ushort StringToKind(string kind) => kind?.ToLowerInvariant() switch
+        public static ushort StringToKind(string kind)
         {
-            "level" => KindLevel,
-            "wall" => KindWall,
-            "door" => KindDoor,
-            "window" => KindWindow,
-            "floor" or "slab" => KindFloor,
-            "roof" => KindRoof,
-            "column" => KindColumn,
-            "beam" => KindBeam,
-            "stair" => KindStair,
-            "room" => KindRoom,
-            "ceiling" => KindCeiling,
-            _ => KindProxy
-        };
+            if (string.IsNullOrWhiteSpace(kind)) return KindProxy;
+            string k = kind.Trim().ToLowerInvariant();
+            if (k == "level" || k == "levels") return KindLevel;
+            if (k.Contains("wall") || k == "walls") return KindWall;
+            if (k.Contains("door") || k == "doors") return KindDoor;
+            if (k.Contains("window") || k == "windows") return KindWindow;
+            if (k.Contains("floor") || k == "floors" || k.Contains("slab")) return KindFloor;
+            if (k.Contains("roof") || k == "roofs" || k.Contains("fascia") || k.Contains("gutter") || k.Contains("soffit")) return KindRoof;
+            if (k.Contains("column") || k == "columns") return KindColumn;
+            if (k.Contains("beam") || k.Contains("framing")) return KindBeam;
+            if (k.Contains("stair") || k == "stairs" || k.Contains("railing") || k.Contains("baluster")) return KindStair;
+            if (k.Contains("ceiling") || k == "ceilings") return KindCeiling;
+            if (k.Contains("room") || k == "rooms") return KindRoom;
+            return KindProxy;
+        }
 
         public static string KindToString(ushort kind) => kind switch
         {

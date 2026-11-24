@@ -279,6 +279,7 @@ internal object RenderSceneStyle {
     if (matCat == "floor") return "floor"
     if (matCat == "stair") return "stair"
     if (matCat == "glass") return "window"
+    if (matCat == "grass" || matCat == "earth" || matCat == "soil" || matCat == "water") return "site"
     val metaCat = (objectData.metadata["category"] ?: objectData.metadata["Category"] ?: objectData.metadata["element_name"] ?: objectData.metadata["name"] ?: "").lowercase()
     return when {
       metaCat.contains("glass") || metaCat.contains("glazed") || metaCat.contains("curtain") || metaCat.contains("window") -> "window"
@@ -287,6 +288,7 @@ internal object RenderSceneStyle {
       metaCat.contains("floor") || metaCat.contains("slab") -> "floor"
       metaCat.contains("wall") || metaCat.contains("partition") || metaCat.contains("rainscreen") -> "wall"
       metaCat.contains("stair") -> "stair"
+      metaCat.contains("site") || metaCat.contains("topo") || metaCat.contains("grass") || metaCat.contains("water") -> "site"
       else -> "proxy"
     }
   }
@@ -298,9 +300,37 @@ internal object RenderSceneStyle {
   ): FloatArray {
     val kind = effectiveKind(objectData)
     val customColor = parseHexRgba(objectData.metadata["material_color"])
+      ?: parseHexRgba(objectData.metadata["materialColor"])
+      ?: parseHexRgba(objectData.materialCategory)
 
     if (customColor != null) {
       return customColor
+    }
+
+    val matCat = objectData.materialCategory.trim().lowercase()
+    val metaName = (objectData.metadata["material_name"] ?: objectData.metadata["name"] ?: objectData.metadata["element_name"] ?: "").lowercase()
+
+    // Material toifalari va nomlari bo'yicha tabiiy ranglar:
+    if (matCat == "grass" || metaName.contains("grass") || metaName.contains("maysazor") || metaName.contains("lawn")) {
+      return floatArrayOf(0.41f, 0.54f, 0.26f, 1.0f) // Yashil maysazor (#688942)
+    }
+    if (matCat == "water" || metaName.contains("water") || metaName.contains("suv") || metaName.contains("pool") || metaName.contains("lake") || metaName.contains("pond")) {
+      return floatArrayOf(0.42f, 0.76f, 0.85f, 0.50f) // Moviy suv (#6CC3D9)
+    }
+    if (matCat == "earth" || matCat == "soil" || metaName.contains("earth") || metaName.contains("soil") || metaName.contains("yer") || metaName.contains("tuproq")) {
+      return floatArrayOf(0.31f, 0.23f, 0.15f, 1.0f) // Tabiiy tuproq/yer (#503A26)
+    }
+    if (matCat == "asphalt" || metaName.contains("asphalt") || metaName.contains("bitumen")) {
+      return floatArrayOf(0.25f, 0.25f, 0.25f, 1.0f) // To'q kulrang asfalt
+    }
+    if (matCat == "brick" || metaName.contains("brick") || metaName.contains("g'isht")) {
+      return floatArrayOf(0.72f, 0.44f, 0.32f, 1.0f) // G'isht
+    }
+    if (matCat == "wood" || metaName.contains("wood") || metaName.contains("timber") || metaName.contains("yog'och")) {
+      return floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f) // Yog'och
+    }
+    if (matCat == "concrete" || metaName.contains("concrete") || metaName.contains("beton")) {
+      return floatArrayOf(0.65f, 0.65f, 0.64f, 1.0f) // Beton
     }
 
     val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
