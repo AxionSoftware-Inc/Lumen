@@ -112,8 +112,8 @@ abstract final class FamilyAuthoringSceneBuilder {
       'sections': const <Object?>[],
       'objects': objects.map((object) => object.toJson()).toList(),
     };
-    final parsed = parseRenderSceneJson(
-      jsonEncode(payload),
+    final parsed = parseRenderSceneMap(
+      payload,
       source: 'family-authoring:${document.id}',
     );
     final scene = parsed.scene;

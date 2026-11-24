@@ -244,36 +244,70 @@ RenderSceneDTO build_render_scene(
         scene.sections.push_back(RenderSceneSectionDTO{.name = "Section B", .start = {.x = center_x, .y = min_y - margin}, .end = {.x = center_x, .y = max_y + margin}});
     }
 
+    std::unordered_map<ElementId, std::string> wall_type_layer_profiles;
+    std::unordered_map<ElementId, bool> wall_type_glass_flags;
+    std::unordered_map<ElementId, std::string> assembly_layer_profiles;
+    std::unordered_map<ElementId, bool> assembly_glass_flags;
+
+    auto check_is_glass_name = [](std::string name) {
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return (name.find("glass") != std::string::npos || name.find("shisha") != std::string::npos ||
+                name.find("curtain") != std::string::npos || name.find("vitraj") != std::string::npos ||
+                name.find("oyna") != std::string::npos);
+    };
+
+    for (const auto& [id, wt] : document.wall_types()) {
+        wall_type_layer_profiles[id] = layer_profile(wt.layers);
+        const auto& lp = wall_type_layer_profiles[id];
+        bool glass = check_is_glass_name(wt.name) ||
+                     (lp.find("Glass") != std::string::npos || lp.find("glass") != std::string::npos ||
+                      lp.find("Shisha") != std::string::npos || lp.find("shisha") != std::string::npos);
+        wall_type_glass_flags[id] = glass;
+    }
+
+    for (const auto& [id, asmb] : document.layered_assemblies()) {
+        assembly_layer_profiles[id] = layer_profile(asmb.layers);
+        const auto& lp = assembly_layer_profiles[id];
+        bool glass = check_is_glass_name(asmb.name) ||
+                     (lp.find("Glass") != std::string::npos || lp.find("glass") != std::string::npos ||
+                      lp.find("Shisha") != std::string::npos || lp.find("shisha") != std::string::npos);
+        assembly_glass_flags[id] = glass;
+    }
+
     for (const auto& element : document.elements()) {
         if (const auto* wall = element.wall(); wall != nullptr) {
             const auto base_elevation = resolved_wall_base_elevation(*wall, elevations);
-            const auto layer_profile = wall_layer_profile(document, *wall);
             const auto* wall_type = wall->wall_type_id == 0 ? nullptr : document.get_wall_type(wall->wall_type_id);
             const auto* wall_assembly = wall->assembly_id == 0
                 ? nullptr
                 : document.get_layered_assembly(wall->assembly_id);
+
+            std::string layer_profile_str;
             bool is_glass = document.wall_uses_glass(*wall);
-            if (!is_glass && wall_type != nullptr) {
-                std::string tn = wall_type->name;
-                for (char& c : tn) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if (tn.find("glass") != std::string::npos || tn.find("shisha") != std::string::npos ||
-                    tn.find("curtain") != std::string::npos || tn.find("vitraj") != std::string::npos ||
-                    tn.find("oyna") != std::string::npos) {
-                    is_glass = true;
+            if (wall->wall_type_id != 0) {
+                if (const auto it = wall_type_layer_profiles.find(wall->wall_type_id); it != wall_type_layer_profiles.end()) {
+                    layer_profile_str = it->second;
+                } else {
+                    layer_profile_str = wall_layer_profile(document, *wall);
                 }
-            }
-            if (!is_glass && wall_assembly != nullptr) {
-                std::string an = wall_assembly->name;
-                for (char& c : an) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if (an.find("glass") != std::string::npos || an.find("shisha") != std::string::npos ||
-                    an.find("curtain") != std::string::npos || an.find("vitraj") != std::string::npos ||
-                    an.find("oyna") != std::string::npos) {
-                    is_glass = true;
+                if (!is_glass) {
+                    if (const auto it = wall_type_glass_flags.find(wall->wall_type_id); it != wall_type_glass_flags.end()) {
+                        is_glass = it->second;
+                    }
                 }
-            }
-            if (!is_glass && (layer_profile.find("Glass") != std::string::npos || layer_profile.find("glass") != std::string::npos ||
-                              layer_profile.find("Shisha") != std::string::npos || layer_profile.find("shisha") != std::string::npos)) {
-                is_glass = true;
+            } else if (wall->assembly_id != 0) {
+                if (const auto it = assembly_layer_profiles.find(wall->assembly_id); it != assembly_layer_profiles.end()) {
+                    layer_profile_str = it->second;
+                } else {
+                    layer_profile_str = wall_layer_profile(document, *wall);
+                }
+                if (!is_glass) {
+                    if (const auto it = assembly_glass_flags.find(wall->assembly_id); it != assembly_glass_flags.end()) {
+                        is_glass = it->second;
+                    }
+                }
+            } else {
+                layer_profile_str = wall_layer_profile(document, *wall);
             }
             auto wall_object = make_object_dto(
                 element.id(),
@@ -312,7 +346,7 @@ RenderSceneDTO build_render_scene(
                     {"height_mode", wall->height_mode == tbe::core::WallHeightMode::TopLevel ? "TopLevel" : "Unconnected"},
                     {"level_locked", "true"},
                     {"is_glass", is_glass ? "true" : "false"},
-                    {"layer_profile", layer_profile},
+                    {"layer_profile", layer_profile_str},
                     {"profile_corners", wall_profile_corners(*wall)},
                     {"curve_kind", wall->arc.has_value() ? "arc" : "straight"},
                     {"curve_points", wall_centerline_points_string(*wall)},
@@ -646,22 +680,6 @@ RenderSceneDTO build_render_scene(
             if (!render_scene_stage_includes_kind(stage, ApiElementKind::Proxy)) continue;
             if (is_runtime_hidden_ifc_proxy(element, detail)) continue;
             const auto elevation = level_elevation(elevations, proxy->level_id, 0.0);
-            double z_offset = elevation;
-            const bool is_revit_element = element.metadata().find("revit_id") != element.metadata().end() ||
-                                          element.metadata().find("property.revit_id") != element.metadata().end();
-            if (!is_revit_element && !proxy->mesh.vertices.empty() && std::abs(elevation) > 0.1) {
-                double min_z = std::numeric_limits<double>::max();
-                for (const auto& v : proxy->mesh.vertices) {
-                    if (v.z < min_z) min_z = v.z;
-                }
-                // If the mesh vertices are already in project world coordinates
-                // (closer to the level's world elevation than to the local level base 0.0),
-                // do not add elevation again. Adding elevation on top of world coordinates
-                // results in double elevation lift (floating elements in the sky).
-                if (std::abs(min_z - elevation) < std::abs(min_z)) {
-                    z_offset = 0.0;
-                }
-            }
             // Small exact IFC detail stays visually faithful. The interactive
             // mesh_for_render path applies the deterministic triangle budget;
             // replacing it with a generic box was cheap but made furniture and
@@ -676,7 +694,7 @@ RenderSceneDTO build_render_scene(
                     elevation,
                     elevation + proxy->height_meters,
                     0)
-                : mesh_for_render(proxy->mesh, z_offset, element);
+                : mesh_for_render(proxy->mesh, elevation, element);
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Proxy,

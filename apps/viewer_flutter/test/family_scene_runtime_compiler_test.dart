@@ -7,7 +7,7 @@ import 'package:viewer_flutter/src/core/application/render_scene/render_scene_mo
 
 void main() {
   test('scene family metadata compiles to shared runtime variants', () {
-    final scene = parseRenderSceneJson(jsonEncode(<String, Object?>{
+    final scene = parseRenderSceneMap(<String, Object?>{
       'bounds': <String, Object?>{
         'min': <String, Object?>{'x': 0, 'y': 0, 'z': 0},
         'max': <String, Object?>{'x': 4, 'y': 2, 'z': 1},
@@ -35,7 +35,7 @@ void main() {
           parameters: '{"depth":0.8,"width":0.8}',
         ),
       ],
-    })).scene!;
+    }).scene!;
 
     final store = FamilySceneRuntimeCompiler.compile(scene);
 
@@ -55,7 +55,7 @@ void main() {
   });
 
   test('objects without family reference do not enter family runtime', () {
-    final scene = parseRenderSceneJson(jsonEncode(<String, Object?>{
+    final scene = parseRenderSceneMap(<String, Object?>{
       'bounds': <String, Object?>{
         'min': <String, Object?>{'x': 0, 'y': 0, 'z': 0},
         'max': <String, Object?>{'x': 1, 'y': 1, 'z': 1},
@@ -74,7 +74,7 @@ void main() {
           'material_category': 'wall',
         },
       ],
-    })).scene!;
+    }).scene!;
 
     expect(FamilySceneRuntimeCompiler.compile(scene).isEmpty, isTrue);
   });

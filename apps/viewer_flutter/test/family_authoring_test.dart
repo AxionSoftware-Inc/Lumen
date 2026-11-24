@@ -139,7 +139,7 @@ void main() {
       category: FamilyCategory.column,
     );
     final svg = FamilyPlanSymbolGenerator.svgFor(family, family.types.single);
-    final loaded = parseRenderSceneJson(jsonEncode(<String, Object?>{
+    final loaded = parseRenderSceneMap(<String, Object?>{
       'scene_version': 1,
       'units': 'meters',
       'coordinate_system': 'X/Y plan, Z up',
@@ -177,7 +177,7 @@ void main() {
           },
         },
       ],
-    }));
+    });
     final source = loaded.scene!;
     final plan = const ViewerViewportScenePolicy(
       projectionMode: RenderSceneProjectionMode.topDown,

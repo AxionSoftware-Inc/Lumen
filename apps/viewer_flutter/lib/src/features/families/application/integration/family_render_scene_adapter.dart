@@ -77,8 +77,8 @@ abstract final class FamilyRenderSceneAdapter {
       ],
     };
 
-    final parsed = parseRenderSceneJson(
-      jsonEncode(payload),
+    final parsed = parseRenderSceneMap(
+      payload,
       source: 'family:${document.id}',
     );
     final scene = parsed.scene;

@@ -216,15 +216,11 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
         'index_count': 0,
         'bounds': scene.bounds.toJson(),
         'levels': scene.levels.map((level) => level.toJson()).toList(),
-        'materials':
-            scene.materials.map((material) => material.toJson()).toList(),
-        'wall_types':
-            scene.wallTypes.map((wallType) => wallType.toJson()).toList(),
-        'floor_types':
-            scene.floorTypes.map((floorType) => floorType.toJson()).toList(),
-        'roof_types':
-            scene.roofTypes.map((roofType) => roofType.toJson()).toList(),
-        'sections': scene.sections.map((section) => section.toJson()).toList(),
+        'materials': const <Object?>[],
+        'wall_types': const <Object?>[],
+        'floor_types': const <Object?>[],
+        'roof_types': const <Object?>[],
+        'sections': const <Object?>[],
         'objects': objects,
         'proxy_geometry': true,
         'projectionMode': effectiveProjectionMode.name,
@@ -304,15 +300,11 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
       'index_count': indexCount,
       'bounds': scene.bounds.toJson(),
       'levels': scene.levels.map((level) => level.toJson()).toList(),
-      'materials':
-          scene.materials.map((material) => material.toJson()).toList(),
-      'wall_types':
-          scene.wallTypes.map((wallType) => wallType.toJson()).toList(),
-      'floor_types':
-          scene.floorTypes.map((floorType) => floorType.toJson()).toList(),
-      'roof_types':
-          scene.roofTypes.map((roofType) => roofType.toJson()).toList(),
-      'sections': scene.sections.map((section) => section.toJson()).toList(),
+      'materials': const <Object?>[],
+      'wall_types': const <Object?>[],
+      'floor_types': const <Object?>[],
+      'roof_types': const <Object?>[],
+      'sections': const <Object?>[],
       'objects': objects,
       'projectionMode': effectiveProjectionMode.name,
       if (preserveCamera != null) 'preserveCamera': preserveCamera,

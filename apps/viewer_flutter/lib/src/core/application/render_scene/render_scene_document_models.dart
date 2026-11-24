@@ -372,8 +372,6 @@ RenderSceneLoadResult parseRenderSceneJson(
   String text, {
   String source = 'render_scene.json',
 }) {
-  final warnings = <String>[];
-  final errors = <String>[];
   if (text.length > kMaxRenderScenePayloadBytes) {
     return RenderSceneLoadResult(
       scene: null,
@@ -393,6 +391,15 @@ RenderSceneLoadResult parseRenderSceneJson(
       errors: <String>['Unable to parse RenderScene JSON from $source: $error'],
     );
   }
+  return parseRenderSceneMap(decoded, source: source);
+}
+
+RenderSceneLoadResult parseRenderSceneMap(
+  dynamic decoded, {
+  String source = 'render_scene.json',
+}) {
+  final warnings = <String>[];
+  final errors = <String>[];
   if (decoded is! Map) {
     return RenderSceneLoadResult(
       scene: null,

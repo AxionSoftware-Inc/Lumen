@@ -142,7 +142,7 @@ double _levelDefaultWallHeightMeters(RenderScene scene, int? levelId) {
 }
 
 RenderScene _parseSceneMap(Map<String, Object?> map, {required String source}) {
-  final result = parseRenderSceneJson(jsonEncode(map), source: source);
+  final result = parseRenderSceneMap(map, source: source);
   return result.scene ??
       RenderScene(
         sceneVersion: RenderSceneCoordinateContract.currentSceneVersion,

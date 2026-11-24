@@ -1,4 +1,5 @@
 #include "EngineApiTemplatesCommon.hpp"
+#include <array>
 
 namespace tbe::api {
 

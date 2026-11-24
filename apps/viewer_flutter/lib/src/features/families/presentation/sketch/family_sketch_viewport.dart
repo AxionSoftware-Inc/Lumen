@@ -380,8 +380,8 @@ class _FamilySketchViewportState extends State<FamilySketchViewport> {
       'sections': const <Object?>[],
       'objects': objects.map((object) => object.toJson()).toList(),
     };
-    final parsed = parseRenderSceneJson(
-      jsonEncode(payload),
+    final parsed = parseRenderSceneMap(
+      payload,
       source: 'family-sketch:${sketch.id}',
     );
     return parsed.scene!;

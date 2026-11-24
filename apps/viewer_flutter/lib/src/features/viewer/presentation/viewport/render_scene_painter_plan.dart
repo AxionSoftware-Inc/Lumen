@@ -140,7 +140,7 @@ mixin _FallbackScenePlanPainterMixin {
     final profile = _parseLayerProfile(wall.metadata['layer_profile']);
 
     final layerBands = <(_PlanLayerBandKey, List<RenderScenePoint>)>[];
-    if (!curved && profile.isNotEmpty) {
+    if (settings.wallCutPattern == 'layers' && !curved && profile.isNotEmpty) {
       final profileThickness = profile.fold<double>(
         0.0,
         (sum, layer) => sum + layer.thicknessMeters,
@@ -383,7 +383,7 @@ mixin _FallbackScenePlanPainterMixin {
     // through corners instead of drawing a rectangular cap for every wall.
     // Skip expensive multi-pass layer hatch fills unless zoomed in close enough (> 16px screen thickness)
     final zoom = projection.planCamera.zoom;
-    if (footprints.length <= 1500) {
+    if (settings.wallCutPattern == 'layers' && footprints.length <= 1500) {
       final layerBands = <_PlanLayerBandKey, List<Path>>{};
       for (final footprint in footprints) {
         if (footprint.elementId != null &&
