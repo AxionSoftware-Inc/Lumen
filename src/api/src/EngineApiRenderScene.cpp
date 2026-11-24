@@ -646,6 +646,20 @@ RenderSceneDTO build_render_scene(
             if (!render_scene_stage_includes_kind(stage, ApiElementKind::Proxy)) continue;
             if (is_runtime_hidden_ifc_proxy(element, detail)) continue;
             const auto elevation = level_elevation(elevations, proxy->level_id, 0.0);
+            double z_offset = elevation;
+            if (!proxy->mesh.vertices.empty() && std::abs(elevation) > 0.1) {
+                double min_z = std::numeric_limits<double>::max();
+                for (const auto& v : proxy->mesh.vertices) {
+                    if (v.z < min_z) min_z = v.z;
+                }
+                // If the mesh vertices are already in project world coordinates
+                // (closer to the level's world elevation than to the local level base 0.0),
+                // do not add elevation again. Adding elevation on top of world coordinates
+                // results in double elevation lift (floating elements in the sky).
+                if (std::abs(min_z - elevation) < std::abs(min_z)) {
+                    z_offset = 0.0;
+                }
+            }
             // Small exact IFC detail stays visually faithful. The interactive
             // mesh_for_render path applies the deterministic triangle budget;
             // replacing it with a generic box was cheap but made furniture and
@@ -660,7 +674,7 @@ RenderSceneDTO build_render_scene(
                     elevation,
                     elevation + proxy->height_meters,
                     0)
-                : mesh_for_render(proxy->mesh, elevation, element);
+                : mesh_for_render(proxy->mesh, z_offset, element);
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Proxy,

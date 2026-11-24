@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Autodesk.Revit.DB;
@@ -101,10 +102,16 @@ namespace ArvelaRevitExporter
                 .WherePasses(multiFilter)
                 .WhereElementIsNotElementType();
 
+            View3D? default3D = new FilteredElementCollector(doc)
+                .OfClass(typeof(View3D))
+                .Cast<View3D>()
+                .FirstOrDefault(v => !v.IsTemplate);
+
             var geomOptions = new Options
             {
                 DetailLevel = ViewDetailLevel.Fine,
-                ComputeReferences = false
+                ComputeReferences = false,
+                View = default3D
             };
 
             long maxId = 100000;
@@ -374,24 +381,25 @@ namespace ArvelaRevitExporter
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
-                    // Revit API muhim qoidasi:
-                    // instance.GetInstanceGeometry() qaytargan geometriya ALLAQACHON loyiha (world) koordinatalariga
-                    // transform qilingan bo'ladi (instance.Transform allaqachon qo'llangan).
                     int countBefore = positions.Count;
-                    GeometryElement? instGeom = null;
-                    try
+                    // Agar transform Identity bo'lsa (ildiz qavat), GetInstanceGeometry to'g'ridan-to'g'ri world koordinatalarini beradi
+                    if (transform.IsIdentity)
                     {
-                        instGeom = instance.GetInstanceGeometry();
-                    }
-                    catch { }
+                        GeometryElement? instGeom = null;
+                        try
+                        {
+                            instGeom = instance.GetInstanceGeometry();
+                        }
+                        catch { }
 
-                    if (instGeom != null)
-                    {
-                        ExtractSolidGeometry(instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        if (instGeom != null)
+                        {
+                            ExtractSolidGeometry(instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        }
                     }
 
-                    // Agar GetInstanceGeometry() bo'sh qaytgan bo'lsa (masalan, arkali derazalar yoki murakkab oilalarda),
-                    // GetSymbolGeometry() ga tushib unga instance.Transform qo'llaymiz
+                    // Agar GetInstanceGeometry bo'sh qaytgan bo'lsa yoki ichki qavatdagi (nested) instance bo'lsa,
+                    // GetSymbolGeometry() ga tushib unga transform.Multiply(instance.Transform) qo'llaymiz
                     if (positions.Count == countBefore)
                     {
                         GeometryElement? symGeom = null;

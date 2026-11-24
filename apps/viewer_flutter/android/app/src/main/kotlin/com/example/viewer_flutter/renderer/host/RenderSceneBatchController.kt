@@ -210,6 +210,10 @@ internal class RenderSceneBatchController(
     if (kind in setOf("wall", "floor", "slab", "roof", "ceiling", "stair")) {
       return false
     }
+    if (kind == "proxy" && objectData.metadata["family_asset_id"].isNullOrBlank() &&
+        objectData.metadata["property.family_asset_id"].isNullOrBlank()) {
+      return false
+    }
     return true
   }
 
