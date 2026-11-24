@@ -88,7 +88,16 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Cornices,
                 BuiltInCategory.OST_Reveals,
                 BuiltInCategory.OST_SpecialityEquipment,
-                BuiltInCategory.OST_Entourage
+                BuiltInCategory.OST_Entourage,
+                BuiltInCategory.OST_BuildingPad,
+                BuiltInCategory.OST_Parking,
+                BuiltInCategory.OST_RoofSoffit,
+                BuiltInCategory.OST_EdgeSlab,
+                BuiltInCategory.OST_LightingFixtures,
+                BuiltInCategory.OST_ElectricalFixtures,
+                BuiltInCategory.OST_MechanicalEquipment,
+                BuiltInCategory.OST_Parts,
+                BuiltInCategory.OST_ModelText
             };
 
             var catFilters = new List<ElementFilter>();
@@ -98,9 +107,6 @@ namespace ArvelaRevitExporter
             }
 
             var multiFilter = new LogicalOrFilter(catFilters);
-            var elementCollector = new FilteredElementCollector(doc)
-                .WherePasses(multiFilter)
-                .WhereElementIsNotElementType();
 
             View3D? default3D = new FilteredElementCollector(doc)
                 .OfClass(typeof(View3D))
@@ -160,143 +166,57 @@ namespace ArvelaRevitExporter
                     writer.WriteEndObject(); // element
                 }
 
-                // Elementlarni yozish
                 var posList = new List<double>();
                 var indList = new List<int>();
+                var usedIds = new HashSet<long>(levelElevMap.Keys);
 
-                foreach (Element elem in elementCollector)
+                // 2a. Asosiy loyiha elementlarini yozish
+                WriteElementsFromDocument(
+                    doc,
+                    multiFilter,
+                    Transform.Identity,
+                    geomOptions,
+                    default3D,
+                    levelElevMap,
+                    levelList,
+                    fallbackLevelId,
+                    usedIds,
+                    ref maxId,
+                    posList,
+                    indList,
+                    writer,
+                    summary,
+                    isLinked: false);
+
+                // 2b. Bog'langan (Linked) Revit modellardagi topos, sayt, dekoratsiya va bino qismlarini yozish
+                var linkCollector = new FilteredElementCollector(doc)
+                    .OfClass(typeof(RevitLinkInstance));
+
+                foreach (RevitLinkInstance linkInst in linkCollector)
                 {
-                    if (elem.Category == null) continue;
+                    Document? linkDoc = null;
+                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                    if (linkDoc == null) continue;
 
-                    GeometryElement geomElem = elem.get_Geometry(geomOptions);
-                    if (geomElem == null && default3D != null)
-                    {
-                        var fallbackViewOptions = new Options
-                        {
-                            DetailLevel = ViewDetailLevel.Fine,
-                            ComputeReferences = false,
-                            View = default3D
-                        };
-                        geomElem = elem.get_Geometry(fallbackViewOptions);
-                    }
-                    if (geomElem == null) continue;
+                    Transform linkTransform = Transform.Identity;
+                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
 
-                    posList.Clear();
-                    indList.Clear();
-                    double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
-                    double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
-
-                    ExtractSolidGeometry(elem, geomElem, Transform.Identity, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
-                    if (posList.Count == 0 || indList.Count == 0) continue;
-
-                    long elemId = elem.Id.Value;
-                    if (elemId > maxId) maxId = elemId;
-
-                    long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (minZ + maxZ) * 0.5, fallbackLevelId);
-                    double levelElevation = levelElevMap[assignedLevelId];
-
-                    double width = Math.Max(0.01, Math.Round(maxX - minX, 4));
-                    double depth = Math.Max(0.01, Math.Round(maxY - minY, 4));
-                    double height = Math.Max(0.01, Math.Round(maxZ - minZ, 4));
-                    double posX = Math.Round((minX + maxX) * 0.5, 4);
-                    double posY = Math.Round((minY + maxY) * 0.5, 4);
-
-                    string catName = elem.Category.Name;
-                    string catColor = GetCategoryColor(elem.Category.BuiltInCategory);
-
-                    writer.WriteStartObject();
-                    writer.WriteNumber("id", elemId);
-                    writer.WriteString("kind", "Proxy");
-                    writer.WriteString("name", elem.Name);
-                    writer.WriteNumber("revision", 0);
-
-                    // Proxy obyekti
-                    writer.WriteStartObject("proxy");
-                    writer.WriteNumber("level_id", assignedLevelId);
-
-                    writer.WriteStartObject("position");
-                    writer.WriteNumber("x", posX);
-                    writer.WriteNumber("y", posY);
-                    writer.WriteEndObject(); // position
-
-                    writer.WriteNumber("width", width);
-                    writer.WriteNumber("depth", depth);
-                    writer.WriteNumber("height", height);
-
-                    // Mesh buferi
-                    writer.WriteStartObject("mesh");
-                    writer.WriteStartArray("vertices");
-                    int vertCount = posList.Count / 3;
-                    for (int i = 0; i < posList.Count; i += 3)
-                    {
-                        writer.WriteStartObject();
-                        writer.WriteNumber("x", Math.Round(posList[i], 4));
-                        writer.WriteNumber("y", Math.Round(posList[i + 1], 4));
-                        writer.WriteNumber("z", Math.Round(posList[i + 2] - levelElevation, 4));
-                        writer.WriteEndObject();
-                    }
-                    writer.WriteEndArray(); // vertices
-
-                    writer.WriteStartArray("indices");
-                    foreach (int index in indList)
-                    {
-                        writer.WriteNumberValue(index);
-                    }
-                    writer.WriteEndArray(); // indices
-                    writer.WriteEndObject(); // mesh
-
-                    writer.WriteEndObject(); // proxy
-
-                    // Metadata
-                    writer.WriteStartObject("metadata");
-                    writer.WriteString("category", catName);
-                    writer.WriteString("material_color", catColor);
-                    writer.WriteString("element_name", elem.Name);
-                    writer.WriteString("revit_id", elemId.ToString());
-
-                    ElementType? elemType = doc.GetElement(elem.GetTypeId()) as ElementType;
-                    if (elemType != null)
-                    {
-                        if (!string.IsNullOrEmpty(elemType.FamilyName))
-                            writer.WriteString("family_name", elemType.FamilyName);
-                        if (!string.IsNullOrEmpty(elemType.Name))
-                            writer.WriteString("type_name", elemType.Name);
-                    }
-
-                    foreach (Parameter param in elem.Parameters)
-                    {
-                        if (param.HasValue && !string.IsNullOrWhiteSpace(param.Definition.Name))
-                        {
-                            string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
-                            val = val.Replace("°", " deg");
-                            if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
-                            {
-                                string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
-                                if (!string.IsNullOrEmpty(cleanKey) &&
-                                    cleanKey != "category" &&
-                                    cleanKey != "material_color" &&
-                                    cleanKey != "element_name" &&
-                                    cleanKey != "revit_id" &&
-                                    cleanKey != "family_name" &&
-                                    cleanKey != "type_name")
-                                {
-                                    try
-                                    {
-                                        writer.WriteString(cleanKey, val);
-                                    }
-                                    catch { }
-                                }
-                            }
-                        }
-                    }
-
-                    writer.WriteEndObject(); // metadata
-
-                    writer.WriteEndObject(); // element
-
-                    summary.ObjectCount++;
-                    summary.TotalVertices += vertCount;
-                    summary.TotalTriangles += indList.Count / 3;
+                    WriteElementsFromDocument(
+                        linkDoc,
+                        multiFilter,
+                        linkTransform,
+                        geomOptions,
+                        default3D: null,
+                        levelElevMap,
+                        levelList,
+                        fallbackLevelId,
+                        usedIds,
+                        ref maxId,
+                        posList,
+                        indList,
+                        writer,
+                        summary,
+                        isLinked: true);
                 }
 
                 writer.WriteEndArray(); // elements
@@ -307,6 +227,185 @@ namespace ArvelaRevitExporter
             }
 
             return summary;
+        }
+
+        private static void WriteElementsFromDocument(
+            Document sourceDoc,
+            ElementFilter multiFilter,
+            Transform rootTransform,
+            Options geomOptions,
+            View3D? default3D,
+            Dictionary<long, double> levelElevMap,
+            List<(long Id, string Name, double Elevation)> levelList,
+            long fallbackLevelId,
+            HashSet<long> usedIds,
+            ref long maxId,
+            List<double> posList,
+            List<int> indList,
+            Utf8JsonWriter writer,
+            ConversionSummary summary,
+            bool isLinked)
+        {
+            var elementCollector = new FilteredElementCollector(sourceDoc)
+                .WherePasses(multiFilter)
+                .WhereElementIsNotElementType();
+
+            Options? fallbackViewOptions = default3D != null
+                ? new Options
+                {
+                    DetailLevel = ViewDetailLevel.Fine,
+                    ComputeReferences = false,
+                    View = default3D
+                }
+                : null;
+
+            foreach (Element elem in elementCollector)
+            {
+                if (elem.Category == null) continue;
+
+                posList.Clear();
+                indList.Clear();
+                double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+                double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+
+                GeometryElement? geomElem = null;
+                try { geomElem = elem.get_Geometry(geomOptions); } catch { }
+                if (geomElem != null)
+                {
+                    ExtractSolidGeometry(elem, geomElem, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                }
+
+                // Agar standart options bilan geometriya chiqmagan bo'lsa (masalan arkali deraza/dekoratsiya), 3D view orqali sinab ko'ramiz
+                if ((posList.Count == 0 || indList.Count == 0) && fallbackViewOptions != null)
+                {
+                    posList.Clear();
+                    indList.Clear();
+                    minX = double.MaxValue; minY = double.MaxValue; minZ = double.MaxValue;
+                    maxX = double.MinValue; maxY = double.MinValue; maxZ = double.MinValue;
+                    try
+                    {
+                        GeometryElement? viewGeom = elem.get_Geometry(fallbackViewOptions);
+                        if (viewGeom != null)
+                        {
+                            ExtractSolidGeometry(elem, viewGeom, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        }
+                    }
+                    catch { }
+                }
+
+                if (posList.Count == 0 || indList.Count == 0) continue;
+
+                long rawElemId = elem.Id.Value;
+                long elemId = isLinked || usedIds.Contains(rawElemId) ? ++maxId : rawElemId;
+                if (elemId > maxId) maxId = elemId;
+                usedIds.Add(elemId);
+
+                long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (minZ + maxZ) * 0.5, fallbackLevelId);
+                double levelElevation = levelElevMap[assignedLevelId];
+
+                double width = Math.Max(0.01, Math.Round(maxX - minX, 4));
+                double depth = Math.Max(0.01, Math.Round(maxY - minY, 4));
+                double height = Math.Max(0.01, Math.Round(maxZ - minZ, 4));
+                double posX = Math.Round((minX + maxX) * 0.5, 4);
+                double posY = Math.Round((minY + maxY) * 0.5, 4);
+
+                string catName = elem.Category.Name;
+                string catColor = GetCategoryColor(elem.Category.BuiltInCategory);
+
+                writer.WriteStartObject();
+                writer.WriteNumber("id", elemId);
+                writer.WriteString("kind", "Proxy");
+                writer.WriteString("name", elem.Name);
+                writer.WriteNumber("revision", 0);
+
+                // Proxy obyekti
+                writer.WriteStartObject("proxy");
+                writer.WriteNumber("level_id", assignedLevelId);
+
+                writer.WriteStartObject("position");
+                writer.WriteNumber("x", posX);
+                writer.WriteNumber("y", posY);
+                writer.WriteEndObject(); // position
+
+                writer.WriteNumber("width", width);
+                writer.WriteNumber("depth", depth);
+                writer.WriteNumber("height", height);
+
+                // Mesh buferi
+                writer.WriteStartObject("mesh");
+                writer.WriteStartArray("vertices");
+                int vertCount = posList.Count / 3;
+                for (int i = 0; i < posList.Count; i += 3)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("x", Math.Round(posList[i], 4));
+                    writer.WriteNumber("y", Math.Round(posList[i + 1], 4));
+                    writer.WriteNumber("z", Math.Round(posList[i + 2] - levelElevation, 4));
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray(); // vertices
+
+                writer.WriteStartArray("indices");
+                foreach (int index in indList)
+                {
+                    writer.WriteNumberValue(index);
+                }
+                writer.WriteEndArray(); // indices
+                writer.WriteEndObject(); // mesh
+
+                writer.WriteEndObject(); // proxy
+
+                // Metadata
+                writer.WriteStartObject("metadata");
+                writer.WriteString("category", catName);
+                writer.WriteString("material_color", catColor);
+                writer.WriteString("element_name", elem.Name);
+                writer.WriteString("revit_id", rawElemId.ToString());
+
+                ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
+                if (elemType != null)
+                {
+                    if (!string.IsNullOrEmpty(elemType.FamilyName))
+                        writer.WriteString("family_name", elemType.FamilyName);
+                    if (!string.IsNullOrEmpty(elemType.Name))
+                        writer.WriteString("type_name", elemType.Name);
+                }
+
+                foreach (Parameter param in elem.Parameters)
+                {
+                    if (param.HasValue && !string.IsNullOrWhiteSpace(param.Definition.Name))
+                    {
+                        string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
+                        val = val.Replace("°", " deg");
+                        if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
+                        {
+                            string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
+                            if (!string.IsNullOrEmpty(cleanKey) &&
+                                cleanKey != "category" &&
+                                cleanKey != "material_color" &&
+                                cleanKey != "element_name" &&
+                                cleanKey != "revit_id" &&
+                                cleanKey != "family_name" &&
+                                cleanKey != "type_name")
+                            {
+                                try
+                                {
+                                    writer.WriteString(cleanKey, val);
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                }
+
+                writer.WriteEndObject(); // metadata
+
+                writer.WriteEndObject(); // element
+
+                summary.ObjectCount++;
+                summary.TotalVertices += vertCount;
+                summary.TotalTriangles += indList.Count / 3;
+            }
         }
 
         private static long GetElementLevelId(
@@ -444,6 +543,7 @@ namespace ArvelaRevitExporter
             ref double minX, ref double minY, ref double minZ,
             ref double maxX, ref double maxY, ref double maxZ)
         {
+            int countBefore = positions.Count;
             foreach (Face face in solid.Faces)
             {
                 Mesh? revitMesh = null;
@@ -454,7 +554,7 @@ namespace ArvelaRevitExporter
                 catch { }
 
                 // Arkali yoki egri yuzalarda (arched windows/sweeps) standart triangulyatsiya
-                // bo'sh qaytsa, 0.5, 0.1, 0.0 darajali aniqroq triangulyatsiya ishlatamiz
+                // bo'sh qaytsa, 0.5, 0.1, 0.0, 1.0 darajali triangulyatsiya ishlatamiz
                 if (revitMesh == null || revitMesh.NumTriangles == 0)
                 {
                     try { revitMesh = face.Triangulate(0.5); } catch { }
@@ -467,10 +567,69 @@ namespace ArvelaRevitExporter
                 {
                     try { revitMesh = face.Triangulate(0.0); } catch { }
                 }
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(1.0); } catch { }
+                }
 
                 if (revitMesh == null || revitMesh.NumTriangles == 0) continue;
 
                 ExtractMesh(revitMesh, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+            }
+
+            // Agar face.Triangulate arkali yoki murakkab solidni triangulyatsiya qila olmasa,
+            // butun solidni TessellateSolidOrShell orqali yechamiz
+            if (positions.Count == countBefore)
+            {
+                try
+                {
+                    var controls = new SolidOrShellTessellationControls
+                    {
+                        LevelOfDetail = 0.5,
+                        MinAngleInTriangle = 0.05,
+                        MinExternalAngleBetweenTriangles = 0.1
+                    };
+                    TriangulatedSolidOrShell tessellated = SolidUtils.TessellateSolidOrShell(solid, controls);
+                    bool isFlipped = transform.Determinant < 0;
+                    for (int c = 0; c < tessellated.ShellComponentCount; c++)
+                    {
+                        TriangulatedShellComponent comp = tessellated.GetShellComponent(c);
+                        int baseIndex = positions.Count / 3;
+                        for (int v = 0; v < comp.VertexCount; v++)
+                        {
+                            XYZ pt = transform.OfPoint(comp.GetVertex(v));
+                            double mx = pt.X * FeetToMeters;
+                            double my = pt.Y * FeetToMeters;
+                            double mz = pt.Z * FeetToMeters;
+                            positions.Add(mx);
+                            positions.Add(my);
+                            positions.Add(mz);
+                            if (mx < minX) minX = mx;
+                            if (my < minY) minY = my;
+                            if (mz < minZ) minZ = mz;
+                            if (mx > maxX) maxX = mx;
+                            if (my > maxY) maxY = my;
+                            if (mz > maxZ) maxZ = mz;
+                        }
+                        for (int t = 0; t < comp.TriangleCount; t++)
+                        {
+                            TriangleInShellComponent tri = comp.GetTriangle(t);
+                            if (isFlipped)
+                            {
+                                indices.Add(baseIndex + tri.VertexIndex0);
+                                indices.Add(baseIndex + tri.VertexIndex2);
+                                indices.Add(baseIndex + tri.VertexIndex1);
+                            }
+                            else
+                            {
+                                indices.Add(baseIndex + tri.VertexIndex0);
+                                indices.Add(baseIndex + tri.VertexIndex1);
+                                indices.Add(baseIndex + tri.VertexIndex2);
+                            }
+                        }
+                    }
+                }
+                catch { }
             }
         }
 
@@ -541,9 +700,11 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_CurtainWallPanels => "#60A5FA",
                 BuiltInCategory.OST_CurtainWallMullions => "#475569",
                 BuiltInCategory.OST_Planting => "#4ADE80",
-                BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty => "#7C9082",
-                BuiltInCategory.OST_Roads => "#475569",
-                BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter => "#CBD5E1",
+                BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#7C9082",
+                BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#475569",
+                BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter or BuiltInCategory.OST_RoofSoffit or BuiltInCategory.OST_EdgeSlab => "#CBD5E1",
+                BuiltInCategory.OST_LightingFixtures or BuiltInCategory.OST_ElectricalFixtures => "#FBBF24",
+                BuiltInCategory.OST_MechanicalEquipment => "#94A3B8",
                 BuiltInCategory.OST_SpecialityEquipment => "#60A5FA",
                 BuiltInCategory.OST_Entourage => "#F472B6",
                 BuiltInCategory.OST_StairsRailing or BuiltInCategory.OST_StairsRailingBaluster or BuiltInCategory.OST_Railings => "#94A3B8",
