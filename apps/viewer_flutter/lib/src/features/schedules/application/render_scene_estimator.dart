@@ -44,6 +44,10 @@ class RenderSceneEstimateSummary {
     required this.openingArea,
     required this.lineItems,
     required this.totalCost,
+    this.excludedRoomCount = 0,
+    this.excludedRoomArea = 0.0,
+    this.excludedWallCount = 0,
+    this.excludedWallArea = 0.0,
   });
 
   final int roomCount;
@@ -65,6 +69,10 @@ class RenderSceneEstimateSummary {
   final double openingArea;
   final List<EstimateLineItem> lineItems;
   final double totalCost;
+  final int excludedRoomCount;
+  final double excludedRoomArea;
+  final int excludedWallCount;
+  final double excludedWallArea;
 }
 
 class RenderSceneEstimateCatalog {
@@ -116,15 +124,22 @@ class RenderSceneEstimator {
   static RenderSceneEstimateSummary summarize(
     RenderScene scene, {
     RenderSceneEstimateCatalog catalog = const RenderSceneEstimateCatalog(),
+    Set<int>? excludedElementIds,
+    Set<int>? includedElementIds,
+    int? filterLevelId,
   }) {
     var roomCount = 0;
     var totalRoomArea = 0.0;
     var totalRoomPerimeter = 0.0;
+    var excludedRoomCount = 0;
+    var excludedRoomArea = 0.0;
     var wallCount = 0;
     var wallGrossVolume = 0.0;
     var wallNetVolume = 0.0;
     var wallGrossArea = 0.0;
     var wallNetArea = 0.0;
+    var excludedWallCount = 0;
+    var excludedWallArea = 0.0;
     var floorCount = 0;
     var floorArea = 0.0;
     var floorConcreteVolume = 0.0;
@@ -149,17 +164,37 @@ class RenderSceneEstimator {
     }
 
     for (final object in scene.objects) {
+      if (filterLevelId != null &&
+          object.levelId != null &&
+          object.levelId != filterLevelId) {
+        continue;
+      }
+      final elementId = object.elementId;
+      if (includedElementIds != null && includedElementIds.isNotEmpty) {
+        if (elementId != null && !includedElementIds.contains(elementId)) {
+          continue;
+        }
+      }
+      final isExcluded =
+          elementId != null && (excludedElementIds?.contains(elementId) ?? false);
+
       switch (object.kindKey) {
         case 'room':
-          roomCount += 1;
           final roomParameters = RoomElementParameters.fromObject(object);
-          totalRoomArea += roomParameters.areaSquareMeters ??
+          final area = roomParameters.areaSquareMeters ??
               (object.bounds.width * object.bounds.depth);
-          totalRoomPerimeter += roomParameters.perimeterMeters ??
+          final perimeter = roomParameters.perimeterMeters ??
               ((object.bounds.width + object.bounds.depth) * 2.0);
+          if (isExcluded) {
+            excludedRoomCount += 1;
+            excludedRoomArea += area;
+          } else {
+            roomCount += 1;
+            totalRoomArea += area;
+            totalRoomPerimeter += perimeter;
+          }
           break;
         case 'wall':
-          wallCount += 1;
           final wallParameters = WallElementParameters.fromObject(object);
           final length =
               RenderSceneEditor.wallLength(object) ?? object.bounds.width;
@@ -168,11 +203,21 @@ class RenderSceneEstimator {
           final height = wallParameters.heightMeters ?? object.bounds.height;
           final grossVolume = length * thickness * height;
           final grossArea = length * height;
+          if (isExcluded) {
+            excludedWallCount += 1;
+            excludedWallArea += grossArea;
+            break;
+          }
+          wallCount += 1;
           final attachedOpenings =
               openingsByWall[object.elementId] ?? const <RenderSceneObject>[];
           var wallOpeningVolume = 0.0;
           var wallOpeningArea = 0.0;
           for (final opening in attachedOpenings) {
+            if (opening.elementId != null &&
+                (excludedElementIds?.contains(opening.elementId!) ?? false)) {
+              continue;
+            }
             final openingParameters =
                 OpeningElementParameters.fromObject(opening);
             final width = openingParameters.widthMeters ?? opening.bounds.width;
@@ -188,6 +233,7 @@ class RenderSceneEstimator {
           break;
         case 'floor':
         case 'slab':
+          if (isExcluded) break;
           floorCount += 1;
           final surfaceParameters = SurfaceElementParameters.fromObject(object);
           final area = surfaceParameters.areaSquareMeters ??
@@ -198,18 +244,21 @@ class RenderSceneEstimator {
           floorConcreteVolume += area * thickness;
           break;
         case 'ceiling':
+          if (isExcluded) break;
           ceilingCount += 1;
           final surfaceParameters = SurfaceElementParameters.fromObject(object);
           ceilingArea += surfaceParameters.areaSquareMeters ??
               (object.bounds.width * object.bounds.depth);
           break;
         case 'door':
+          if (isExcluded) break;
           doorCount += 1;
           final doorParameters = OpeningElementParameters.fromObject(object);
           openingArea += (doorParameters.widthMeters ?? object.bounds.width) *
               (doorParameters.heightMeters ?? object.bounds.height);
           break;
         case 'window':
+          if (isExcluded) break;
           windowCount += 1;
           final windowParameters = OpeningElementParameters.fromObject(object);
           openingArea += (windowParameters.widthMeters ?? object.bounds.width) *
@@ -298,6 +347,10 @@ class RenderSceneEstimator {
       openingArea: openingArea,
       lineItems: lineItems,
       totalCost: totalCost,
+      excludedRoomCount: excludedRoomCount,
+      excludedRoomArea: excludedRoomArea,
+      excludedWallCount: excludedWallCount,
+      excludedWallArea: excludedWallArea,
     );
   }
 }
