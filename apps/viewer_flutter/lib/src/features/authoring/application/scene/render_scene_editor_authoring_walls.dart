@@ -324,7 +324,7 @@ void _rebuildAllWallObjects(List<Map<String, Object?>> objects) {
   final openingSpecs = <int, _ResolvedOpeningSpec>{};
   for (final object in objects) {
     final kind = (object['kind']?.toString() ?? '').toLowerCase();
-    if (kind != 'door' && kind != 'window') {
+    if (kind != 'door' && kind != 'window' && kind != 'opening') {
       continue;
     }
     final objectId =

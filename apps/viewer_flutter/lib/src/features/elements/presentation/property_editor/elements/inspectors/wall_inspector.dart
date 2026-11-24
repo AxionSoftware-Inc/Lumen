@@ -8,6 +8,7 @@ class _WallPropertiesSection extends StatefulWidget {
     required this.units,
     required this.commands,
     this.styleRegistry,
+    this.onAddWallOpening,
     required this.onApplied,
   });
   final RenderSceneObject object;
@@ -16,6 +17,7 @@ class _WallPropertiesSection extends StatefulWidget {
   final ProjectUnitSettings units;
   final AuthoringCommandService commands;
   final ObjectStyleRegistry? styleRegistry;
+  final ValueChanged<RenderSceneObject>? onAddWallOpening;
   final ApplyInspectorResult onApplied;
   @override
   State<_WallPropertiesSection> createState() => _WallPropertiesSectionState();
@@ -229,6 +231,30 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
             ],
           ),
         ),
+
+        // Wall Opening action button
+        if (widget.onAddWallOpening != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              key: const ValueKey('wall_opening_btn'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: colors.primary,
+                side: BorderSide(color: colors.primary.withValues(alpha: 0.35)),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(Icons.crop_square_outlined, size: 18),
+              label: const Text(
+                'Devor o‘yig‘i (Wall Opening)',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              onPressed: () => widget.onAddWallOpening!(widget.object),
+            ),
+          ),
+        ],
 
         // Section 1: Level & Constraints
         _InspectorCollapsibleSection(

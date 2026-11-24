@@ -89,6 +89,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
         return;
       case RenderSceneInteractionMode.addDoor:
       case RenderSceneInteractionMode.addWindow:
+      case RenderSceneInteractionMode.addWallOpening:
         await _handleOpeningTap(scene, tappedObject, modelPoint);
         return;
       case RenderSceneInteractionMode.moveWall:
@@ -182,6 +183,7 @@ extension _ViewerViewportInput on _ViewerHomePageState {
         return;
       case RenderSceneInteractionMode.addDoor:
       case RenderSceneInteractionMode.addWindow:
+      case RenderSceneInteractionMode.addWallOpening:
         final scene = _scene;
         if (scene == null) {
           return;
@@ -380,7 +382,9 @@ extension _ViewerViewportInput on _ViewerHomePageState {
     );
 
     final openingDraft = _viewportController.draftOpening;
-    if (openingDraft != null && openingDraft.valid) {
+    if (_interactionMode != RenderSceneInteractionMode.addWallOpening &&
+        openingDraft != null &&
+        openingDraft.valid) {
       await _commitOpeningDraft(scene, hostWall);
     }
   }

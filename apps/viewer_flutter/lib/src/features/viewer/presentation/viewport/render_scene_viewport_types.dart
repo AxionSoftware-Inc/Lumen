@@ -81,6 +81,7 @@ enum RenderSceneInteractionMode {
   addRoof,
   addStair,
   addSection,
+  addWallOpening,
 }
 
 extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
@@ -100,6 +101,7 @@ extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
         RenderSceneInteractionMode.addRoof => 'Roof',
         RenderSceneInteractionMode.addStair => 'Stair',
         RenderSceneInteractionMode.addSection => 'Section',
+        RenderSceneInteractionMode.addWallOpening => 'Wall opening',
       };
 
   bool get requiresPlanProjection => switch (this) {
@@ -115,6 +117,7 @@ extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
         RenderSceneInteractionMode.addRoof => true,
         RenderSceneInteractionMode.addStair => true,
         RenderSceneInteractionMode.addSection => true,
+        RenderSceneInteractionMode.addWallOpening => true,
         RenderSceneInteractionMode.select => false,
         RenderSceneInteractionMode.addLevel => false,
         RenderSceneInteractionMode.moveLevel => false,

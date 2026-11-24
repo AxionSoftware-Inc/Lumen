@@ -283,6 +283,28 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
           announce: true,
         );
         return;
+      case RenderSceneInteractionMode.addWallOpening:
+        final point = details.modelPoint;
+        final hostWall = details.pickedObject?.kindKey == 'wall'
+            ? details.pickedObject
+            : (point == null
+                ? _draftHostWall
+                : _findWallNearPlanPoint(scene, point) ?? _draftHostWall);
+        if (hostWall == null || point == null) {
+          _updateViewportState(() {
+            _editStatusMessage = 'Devorda o‘yiq chizish uchun devorni tanlang.';
+          });
+          return;
+        }
+        _draftHostWall = hostWall;
+        _openingGestureActive = true;
+        final rawOffset = RenderSceneEditor.wallOffsetMeters(hostWall, point);
+        if (rawOffset != null && rawOffset.isFinite) {
+          _wallOpeningDragStartOffset = rawOffset;
+          _draftOpeningOffsetMeters = rawOffset;
+          _syncOpeningDraft();
+        }
+        return;
       case RenderSceneInteractionMode.addRoom:
         _updateRoomPlacementPreview(details);
         return;
@@ -464,6 +486,49 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
       case RenderSceneInteractionMode.addWindow:
         _handleSceneHover(details);
         return;
+      case RenderSceneInteractionMode.addWallOpening:
+        final hostWall = _draftHostWall;
+        if (hostWall != null) {
+          final currentOffset = RenderSceneEditor.wallOffsetMeters(hostWall, point);
+          if (currentOffset != null && currentOffset.isFinite) {
+            final startOffset = _wallOpeningDragStartOffset;
+            if (startOffset != null) {
+              final minOff = math.min(startOffset, currentOffset);
+              final maxOff = math.max(startOffset, currentOffset);
+              final span = maxOff - minOff;
+              if (span >= 0.15) {
+                _draftOpeningWidthMeters = WallAuthoringGeometry.snapDouble(
+                  span,
+                  enabled: _snapDraftToGrid,
+                  step: 0.1,
+                );
+                _draftOpeningOffsetMeters = WallAuthoringGeometry.snapDouble(
+                  (minOff + maxOff) * 0.5,
+                  enabled: _snapDraftToGrid,
+                  step: 0.05,
+                );
+              } else {
+                _draftOpeningOffsetMeters = WallAuthoringGeometry.snapDouble(
+                  currentOffset,
+                  enabled: _snapDraftToGrid,
+                  step: 0.1,
+                );
+              }
+            } else {
+              _draftOpeningOffsetMeters = WallAuthoringGeometry.snapDouble(
+                currentOffset,
+                enabled: _snapDraftToGrid,
+                step: 0.1,
+              );
+            }
+            _syncOpeningDraft();
+            _updateViewportState(() {
+              _editStatusMessage =
+                  'O‘yiq: ${_projectUnitSettings.formatLength(_draftOpeningWidthMeters)} × ${_projectUnitSettings.formatLength(_draftOpeningHeightMeters)}. Finish tugmasini bosing.';
+            });
+          }
+        }
+        return;
       case RenderSceneInteractionMode.addRoom:
         _updateRoomPlacementPreview(details);
         return;
@@ -542,6 +607,16 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
         } else if (mounted) {
           _updateViewportState(() {
             _editStatusMessage = draft.message;
+          });
+        }
+        return;
+      case RenderSceneInteractionMode.addWallOpening:
+        _openingGestureActive = false;
+        _wallOpeningDragStartOffset = null;
+        if (mounted) {
+          _updateViewportState(() {
+            _editStatusMessage =
+                'O‘yiq uzunligi: ${_projectUnitSettings.formatLength(_draftOpeningWidthMeters)}. Balandlikni sozlang va Yakunlash (Finish) tugmasini bosing.';
           });
         }
         return;

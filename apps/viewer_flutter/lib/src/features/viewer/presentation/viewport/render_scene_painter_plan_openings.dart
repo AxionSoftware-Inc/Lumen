@@ -14,7 +14,7 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
       ..color = const Color(0xFF111827);
     final visibleBounds = (Offset.zero & projection.canvasSize).inflate(60.0);
     for (final opening in objects) {
-      if (opening.kindKey != 'door' && opening.kindKey != 'window') continue;
+      if (opening.kindKey != 'door' && opening.kindKey != 'window' && opening.kindKey != 'opening') continue;
       if (selectedLevelId != null &&
           opening.levelId != null &&
           opening.levelId != selectedLevelId) {

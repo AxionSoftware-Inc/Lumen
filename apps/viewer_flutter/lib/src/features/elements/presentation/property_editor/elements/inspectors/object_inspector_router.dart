@@ -12,6 +12,7 @@ class _ObjectInspectorContext {
     required this.onApplied,
     this.styleRegistry,
     this.onEditBoundary,
+    this.onAddWallOpening,
   });
   final RenderSceneObject object;
   final RenderScene scene;
@@ -23,6 +24,7 @@ class _ObjectInspectorContext {
   final ApplyInspectorResult onApplied;
   final ObjectStyleRegistry? styleRegistry;
   final ValueChanged<RenderSceneObject>? onEditBoundary;
+  final ValueChanged<RenderSceneObject>? onAddWallOpening;
 }
 
 typedef _ObjectInspectorBuilder = Widget Function(_ObjectInspectorContext);
@@ -39,6 +41,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
     required this.onApplied,
     this.styleRegistry,
     this.onEditBoundary,
+    this.onAddWallOpening,
   });
 
   final RenderSceneObject object;
@@ -51,6 +54,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
   final ApplyInspectorResult onApplied;
   final ObjectStyleRegistry? styleRegistry;
   final ValueChanged<RenderSceneObject>? onEditBoundary;
+  final ValueChanged<RenderSceneObject>? onAddWallOpening;
 
   static final BimElementInspectorAdapterRegistry _standaloneAdapters =
       BimElementInspectorAdapterRegistry(
@@ -77,6 +81,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
         units: context.units,
         commands: context.commands,
         styleRegistry: context.styleRegistry,
+        onAddWallOpening: context.onAddWallOpening,
         onApplied: context.onApplied,
       );
     },
@@ -136,6 +141,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           styleRegistry: styleRegistry,
           onApplied: onApplied,
           onEditBoundary: onEditBoundary,
+          onAddWallOpening: onAddWallOpening,
         ),
       );
     }
@@ -181,6 +187,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
           styleRegistry: styleRegistry,
           onApplied: onApplied,
           onEditBoundary: onEditBoundary,
+          onAddWallOpening: onAddWallOpening,
         ),
       );
     }

@@ -140,6 +140,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   // neighbouring/overlapping wall from changing the host or mirroring the
   // wall-local offset just before commit.
   bool _openingGestureActive = false;
+  double? _wallOpeningDragStartOffset;
   final List<String> _androidMutationTrace = <String>[];
   // Wall gestures can arrive before the previous engine mutation has
   // finished. Keep the commits ordered instead of dropping the next segment.

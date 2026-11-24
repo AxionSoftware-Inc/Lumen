@@ -409,11 +409,18 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     required RenderScenePoint point,
     required bool announce,
   }) {
-    final kind = _interactionMode == RenderSceneInteractionMode.addDoor ||
-            (_interactionMode == RenderSceneInteractionMode.moveOpening &&
-                _draftMoveTarget?.kindKey == 'door')
-        ? 'Door'
-        : 'Window';
+    final isWallOpening =
+        _interactionMode == RenderSceneInteractionMode.addWallOpening;
+    final kind = isWallOpening
+        ? 'Opening'
+        : (_interactionMode == RenderSceneInteractionMode.addDoor ||
+                (_interactionMode == RenderSceneInteractionMode.moveOpening &&
+                    _draftMoveTarget?.kindKey == 'door')
+            ? 'Door'
+            : 'Window');
+    final effectiveSill = (isWallOpening || kind == 'Window')
+        ? _draftOpeningSillHeightMeters
+        : 0.0;
     if (RenderSceneEditor.isGlassWall(scene, hostWall)) {
       if (announce) {
         _updateViewportState(() {
@@ -430,8 +437,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
           offsetMeters: 0.0,
           widthMeters: _draftOpeningWidthMeters,
           heightMeters: _draftOpeningHeightMeters,
-          sillHeightMeters:
-              kind == 'Window' ? _draftOpeningSillHeightMeters : 0.0,
+          sillHeightMeters: effectiveSill,
           valid: false,
           message: RenderSceneQueries.glassWallOpeningMessage,
         ),
@@ -446,7 +452,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
       point: point,
       widthMeters: _draftOpeningWidthMeters,
       heightMeters: _draftOpeningHeightMeters,
-      sillHeightMeters: kind == 'Window' ? _draftOpeningSillHeightMeters : 0.0,
+      sillHeightMeters: effectiveSill,
       snapToGrid: _snapDraftToGrid,
     );
     if (placement == null) {
@@ -465,7 +471,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
       offsetMeters: snappedOffset,
       widthMeters: _draftOpeningWidthMeters,
       heightMeters: _draftOpeningHeightMeters,
-      sillHeightMeters: kind == 'Window' ? _draftOpeningSillHeightMeters : 0.0,
+      sillHeightMeters: effectiveSill,
     );
     final sameWall = _draftHostWall?.elementId == hostWall.elementId;
     final sameOffset = (_draftOpeningOffsetMeters - snappedOffset).abs() < 1e-6;
@@ -496,8 +502,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         offsetMeters: snappedOffset,
         widthMeters: _draftOpeningWidthMeters,
         heightMeters: _draftOpeningHeightMeters,
-        sillHeightMeters:
-            kind == 'Window' ? _draftOpeningSillHeightMeters : 0.0,
+        sillHeightMeters: effectiveSill,
         valid: valid,
         message: valid
             ? 'Ready to create $kind.'

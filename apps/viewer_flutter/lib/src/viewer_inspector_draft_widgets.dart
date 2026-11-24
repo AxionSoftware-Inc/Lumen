@@ -46,6 +46,9 @@ class _DraftEditorCard extends StatefulWidget {
     required this.openingWidthMeters,
     required this.openingHeightMeters,
     required this.openingSillHeightMeters,
+    this.onOpeningWidthChanged,
+    this.onOpeningHeightChanged,
+    this.onOpeningSillHeightChanged,
     required this.trimFirstWall,
     required this.trimSecondWall,
     required this.trimPreview,
@@ -136,6 +139,9 @@ class _DraftEditorCard extends StatefulWidget {
   final double openingWidthMeters;
   final double openingHeightMeters;
   final double openingSillHeightMeters;
+  final ValueChanged<double>? onOpeningWidthChanged;
+  final ValueChanged<double>? onOpeningHeightChanged;
+  final ValueChanged<double>? onOpeningSillHeightChanged;
   final TrimExtendWallSelection? trimFirstWall;
   final TrimExtendWallSelection? trimSecondWall;
   final PlanSketchTrimResult? trimPreview;
@@ -453,6 +459,128 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
               ),
             ],
           )
+        else if (mode == RenderSceneInteractionMode.addWallOpening)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _InfoRow(
+                label: 'Asosiy devor',
+                value: wall?.elementId != null
+                    ? 'Element #${wall!.elementId}'
+                    : 'Devor tanlanmagan',
+              ),
+              const SizedBox(height: 8),
+              // Uzunlik (Width / Length)
+              Row(
+                children: [
+                  Expanded(
+                    child: _InfoRow(
+                      label: 'Uzunlik (Length)',
+                      value: widget.units
+                          .formatLength(widget.openingWidthMeters),
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.remove, size: 16),
+                    onPressed: widget.onOpeningWidthChanged != null &&
+                            widget.openingWidthMeters > 0.2
+                        ? () => widget.onOpeningWidthChanged!(
+                              (widget.openingWidthMeters - 0.1)
+                                  .clamp(0.2, 20.0),
+                            )
+                        : null,
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add, size: 16),
+                    onPressed: widget.onOpeningWidthChanged != null
+                        ? () => widget.onOpeningWidthChanged!(
+                              (widget.openingWidthMeters + 0.1)
+                                  .clamp(0.2, 20.0),
+                            )
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // Balandlik (Height)
+              Row(
+                children: [
+                  Expanded(
+                    child: _InfoRow(
+                      label: 'Balandlik (Height)',
+                      value: widget.units
+                          .formatLength(widget.openingHeightMeters),
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.remove, size: 16),
+                    onPressed: widget.onOpeningHeightChanged != null &&
+                            widget.openingHeightMeters > 0.3
+                        ? () => widget.onOpeningHeightChanged!(
+                              (widget.openingHeightMeters - 0.1)
+                                  .clamp(0.3, 10.0),
+                            )
+                        : null,
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add, size: 16),
+                    onPressed: widget.onOpeningHeightChanged != null
+                        ? () => widget.onOpeningHeightChanged!(
+                              (widget.openingHeightMeters + 0.1)
+                                  .clamp(0.3, 10.0),
+                            )
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // Pastki chekinish (Sill height)
+              Row(
+                children: [
+                  Expanded(
+                    child: _InfoRow(
+                      label: 'Pastki masofa (Sill)',
+                      value: widget.units
+                          .formatLength(widget.openingSillHeightMeters),
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.remove, size: 16),
+                    onPressed: widget.onOpeningSillHeightChanged != null &&
+                            widget.openingSillHeightMeters > 0.05
+                        ? () => widget.onOpeningSillHeightChanged!(
+                              (widget.openingSillHeightMeters - 0.1)
+                                  .clamp(0.0, 5.0),
+                            )
+                        : null,
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add, size: 16),
+                    onPressed: widget.onOpeningSillHeightChanged != null
+                        ? () => widget.onOpeningSillHeightChanged!(
+                              (widget.openingSillHeightMeters + 0.1)
+                                  .clamp(0.0, 5.0),
+                            )
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const _InfoRow(
+                label: 'Chizish',
+                value: 'Devorda suring yoki nuqtani bosing',
+              ),
+            ],
+          )
         else
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -493,7 +621,8 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
                       ? 'Trim / Extend'
                       : mode == RenderSceneInteractionMode.addFloor ||
                               mode == RenderSceneInteractionMode.addCeiling ||
-                              mode == RenderSceneInteractionMode.addRoof
+                              mode == RenderSceneInteractionMode.addRoof ||
+                              mode == RenderSceneInteractionMode.addWallOpening
                           ? 'Finish'
                           : mode == RenderSceneInteractionMode.addSection
                               ? 'Qirqimni saqlash'
@@ -526,6 +655,7 @@ class _DraftEditorCardState extends State<_DraftEditorCard> {
         RenderSceneInteractionMode.addCeiling => Icons.layers_clear_outlined,
         RenderSceneInteractionMode.addRoof => Icons.roofing_outlined,
         RenderSceneInteractionMode.addRoom => Icons.meeting_room_outlined,
+        RenderSceneInteractionMode.addWallOpening => Icons.crop_square_outlined,
         RenderSceneInteractionMode.addDoor ||
         RenderSceneInteractionMode.addWindow ||
         RenderSceneInteractionMode.moveOpening =>

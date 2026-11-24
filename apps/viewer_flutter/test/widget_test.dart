@@ -125,6 +125,13 @@ class _RecordingProjectGateway implements ViewerProjectGateway {
   String? receivedJson;
 
   @override
+  Future<ViewerLoadResult> loadFromFile({
+    required String projectName,
+    required String filePath,
+  }) async =>
+      _emptyLoadResult();
+
+  @override
   Future<ViewerLoadResult> loadFromJson({
     required String projectName,
     required String json,

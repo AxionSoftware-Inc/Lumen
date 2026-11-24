@@ -430,6 +430,28 @@ class RenderSceneEditor {
     );
   }
 
+  static RenderScene addWallOpening({
+    required RenderScene scene,
+    required RenderSceneObject hostWall,
+    required double offsetMeters,
+    required double widthMeters,
+    required double heightMeters,
+    double sillHeightMeters = 0.0,
+    int? levelId,
+  }) {
+    return _addOpening(
+      scene: scene,
+      hostWall: hostWall,
+      offsetMeters: offsetMeters,
+      widthMeters: widthMeters,
+      heightMeters: heightMeters,
+      sillHeightMeters: sillHeightMeters,
+      levelId: levelId,
+      kind: 'Opening',
+      materialCategory: 'generic',
+    );
+  }
+
   static RenderScene addFloorForRoom({
     required RenderScene scene,
     required RenderSceneObject room,
@@ -800,6 +822,9 @@ class RenderSceneEditor {
 
   static double? wallLength(RenderSceneObject wall) =>
       RenderSceneQueries.wallLength(wall);
+
+  static double? wallHeight(RenderSceneObject wall) =>
+      RenderSceneQueries.wallHeight(wall);
 
   static int? wallLevelId(RenderSceneObject wall) =>
       RenderSceneQueries.wallLevelId(wall);

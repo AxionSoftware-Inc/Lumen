@@ -578,6 +578,16 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
               child: _buildSurfaceDraftActionBar(context),
             ),
           ),
+        if (_interactionMode == RenderSceneInteractionMode.addWallOpening &&
+            _draftHostWall != null)
+          Positioned(
+            top: _openedViewTabs.isNotEmpty ? 52 : 14,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: _buildWallOpeningDraftActionBar(context),
+            ),
+          ),
         if (_workspaceBusy)
           Positioned.fill(
             child: ColoredBox(
@@ -719,6 +729,102 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                 onPressed: canClose ? _toggleBoundaryClosed : null,
               ),
             ],
+            if (canConfirm) ...<Widget>[
+              const SizedBox(width: 6),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: ArvelaColors.primary,
+                  foregroundColor: ArvelaColors.white,
+                ),
+                icon: const Icon(Icons.check, size: 15),
+                label: const Text(
+                  'Yakunlash',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () => unawaited(_confirmDraft()),
+              ),
+            ],
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Bekor qilish (Esc)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                onTap: () => unawaited(_clearDraft()),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: isDark
+                        ? ArvelaColors.slate400
+                        : ArvelaColors.slate500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWallOpeningDraftActionBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final canConfirm = _draftCanConfirm;
+
+    return Material(
+      elevation: 6,
+      borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+      color: isDark ? ArvelaColors.slate900 : ArvelaColors.white,
+      shadowColor: Colors.black.withValues(alpha: 0.35),
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+          border: Border.all(
+            color: isDark ? ArvelaColors.slate700 : ArvelaColors.slate300,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: isDark ? ArvelaColors.slate800 : ArvelaColors.slate100,
+                borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    Icons.crop_square_outlined,
+                    size: 16,
+                    color: isDark
+                        ? ArvelaColors.accentDark
+                        : ArvelaColors.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Devor o‘yig‘i · L: ${_projectUnitSettings.formatLength(_draftOpeningWidthMeters)} | H: ${_projectUnitSettings.formatLength(_draftOpeningHeightMeters)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? ArvelaColors.slate200
+                          : ArvelaColors.slate800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             if (canConfirm) ...<Widget>[
               const SizedBox(width: 6),
               FilledButton.icon(

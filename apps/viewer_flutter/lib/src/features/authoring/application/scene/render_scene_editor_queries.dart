@@ -188,6 +188,18 @@ class RenderSceneQueries {
     return _wallGeometry(wall)?.length;
   }
 
+  static double? wallHeight(RenderSceneObject wall) {
+    final metadataHeight =
+        double.tryParse(wall.metadata['height_meters']?.toString() ?? '');
+    if (metadataHeight != null &&
+        metadataHeight.isFinite &&
+        metadataHeight > 0) {
+      return metadataHeight;
+    }
+    final boundsHeight = wall.bounds.height;
+    return boundsHeight.isFinite && boundsHeight > 0 ? boundsHeight : null;
+  }
+
   /// Returns the authored wall centerline point at a distance from its start.
   /// Both straight and curved walls use the same arc samples, so hosted
   /// families can resolve their position without duplicating wall geometry.

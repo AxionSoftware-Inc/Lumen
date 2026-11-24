@@ -407,28 +407,51 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
 
     final offset = _draftOpeningOffsetMeters;
     final repository = _engineRepository;
+    final isWallOpening =
+        _interactionMode == RenderSceneInteractionMode.addWallOpening;
+    final isDoor = _interactionMode == RenderSceneInteractionMode.addDoor;
+    final kindName = isWallOpening
+        ? 'Wall opening'
+        : (isDoor ? 'Door' : 'Window');
+
     if (_engineBackedMode && repository != null && hostWall.elementId != null) {
       try {
-        final result = _interactionMode == RenderSceneInteractionMode.addDoor
-            ? await _authoringCommands.createDoor(
-                name: 'Door',
-                hostWallId: hostWall.elementId!,
-                offsetMeters: offset,
-                widthMeters: _draftOpeningWidthMeters,
-                heightMeters: _draftOpeningHeightMeters,
-              )
-            : await _authoringCommands.createWindow(
-                name: 'Window',
-                hostWallId: hostWall.elementId!,
-                offsetMeters: offset,
-                widthMeters: _draftOpeningWidthMeters,
-                heightMeters: _draftOpeningHeightMeters,
-                sillHeightMeters: _draftOpeningSillHeightMeters,
-              );
+        final result = isWallOpening
+            ? (_draftOpeningSillHeightMeters > 0
+                ? await _authoringCommands.createWindow(
+                    name: 'Wall Opening',
+                    hostWallId: hostWall.elementId!,
+                    offsetMeters: offset,
+                    widthMeters: _draftOpeningWidthMeters,
+                    heightMeters: _draftOpeningHeightMeters,
+                    sillHeightMeters: _draftOpeningSillHeightMeters,
+                  )
+                : await _authoringCommands.createDoor(
+                    name: 'Wall Opening',
+                    hostWallId: hostWall.elementId!,
+                    offsetMeters: offset,
+                    widthMeters: _draftOpeningWidthMeters,
+                    heightMeters: _draftOpeningHeightMeters,
+                  ))
+            : (isDoor
+                ? await _authoringCommands.createDoor(
+                    name: 'Door',
+                    hostWallId: hostWall.elementId!,
+                    offsetMeters: offset,
+                    widthMeters: _draftOpeningWidthMeters,
+                    heightMeters: _draftOpeningHeightMeters,
+                  )
+                : await _authoringCommands.createWindow(
+                    name: 'Window',
+                    hostWallId: hostWall.elementId!,
+                    offsetMeters: offset,
+                    widthMeters: _draftOpeningWidthMeters,
+                    heightMeters: _draftOpeningHeightMeters,
+                    sillHeightMeters: _draftOpeningSillHeightMeters,
+                  ));
         await _applyEngineSceneResult(
           result,
-          message:
-              '${_interactionMode == RenderSceneInteractionMode.addDoor ? 'Door' : 'Window'} created.',
+          message: '$kindName created.',
         );
         await _clearDraft();
       } catch (error) {
@@ -438,22 +461,14 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
         if (mounted) {
           _updateViewportState(() {
             _editStatusMessage =
-                '${_interactionMode == RenderSceneInteractionMode.addDoor ? 'Door' : 'Window'} could not be created: $error';
+                '$kindName could not be created: $error';
           });
         }
       }
       return;
     }
-    final nextScene = _interactionMode == RenderSceneInteractionMode.addDoor
-        ? RenderSceneEditor.addDoor(
-            scene: scene,
-            hostWall: hostWall,
-            offsetMeters: offset,
-            widthMeters: _draftOpeningWidthMeters,
-            heightMeters: _draftOpeningHeightMeters,
-            levelId: hostWall.levelId ?? _activeLevelId,
-          )
-        : RenderSceneEditor.addWindow(
+    final nextScene = isWallOpening
+        ? RenderSceneEditor.addWallOpening(
             scene: scene,
             hostWall: hostWall,
             offsetMeters: offset,
@@ -461,11 +476,28 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
             heightMeters: _draftOpeningHeightMeters,
             sillHeightMeters: _draftOpeningSillHeightMeters,
             levelId: hostWall.levelId ?? _activeLevelId,
-          );
+          )
+        : (isDoor
+            ? RenderSceneEditor.addDoor(
+                scene: scene,
+                hostWall: hostWall,
+                offsetMeters: offset,
+                widthMeters: _draftOpeningWidthMeters,
+                heightMeters: _draftOpeningHeightMeters,
+                levelId: hostWall.levelId ?? _activeLevelId,
+              )
+            : RenderSceneEditor.addWindow(
+                scene: scene,
+                hostWall: hostWall,
+                offsetMeters: offset,
+                widthMeters: _draftOpeningWidthMeters,
+                heightMeters: _draftOpeningHeightMeters,
+                sillHeightMeters: _draftOpeningSillHeightMeters,
+                levelId: hostWall.levelId ?? _activeLevelId,
+              ));
     await _applySceneChange(
       nextScene,
-      message:
-          '${_interactionMode == RenderSceneInteractionMode.addDoor ? 'Door' : 'Window'} created.',
+      message: '$kindName created.',
     );
     final created =
         nextScene.objects.isNotEmpty ? nextScene.objects.last : null;
@@ -628,6 +660,55 @@ extension _ViewerViewportSurfaceEditing on _ViewerHomePageState {
     });
 
     _syncSurfaceDraftPreview();
+  }
+
+  /// Activates opening drawing mode on a selected host wall.
+  Future<void> _startWallOpeningAuthoring(RenderSceneObject hostWall) async {
+    final scene = _scene;
+    if (scene != null && RenderSceneQueries.isGlassWall(scene, hostWall)) {
+      _updateViewportState(() {
+        _editStatusMessage = RenderSceneQueries.glassWallOpeningMessage;
+      });
+      return;
+    }
+
+    if (_projectionMode != RenderSceneProjectionMode.topDown) {
+      await _setProjectionMode(RenderSceneProjectionMode.topDown);
+    }
+
+    if (hostWall.levelId != null && scene != null) {
+      final lvl = scene.levelById(hostWall.levelId!);
+      if (lvl != null) {
+        await _selectLevel(lvl);
+      }
+    }
+
+    final wallLength = RenderSceneEditor.wallLength(hostWall) ?? 3.0;
+    final wallHeight = RenderSceneEditor.wallHeight(hostWall) ?? 2.7;
+    final initialWidth = math.min(1.2, math.max(0.6, wallLength * 0.4));
+    final initialHeight = math.min(2.1, wallHeight);
+    final initialOffset = wallLength * 0.5;
+
+    _draftOpeningWidthMeters = initialWidth;
+    _draftOpeningHeightMeters = initialHeight;
+    _draftOpeningSillHeightMeters = 0.0;
+    _draftOpeningOffsetMeters = initialOffset;
+    _draftHostWall = hostWall;
+
+    await _setInteractionMode(RenderSceneInteractionMode.addWallOpening);
+
+    _updateViewportState(() {
+      _draftHostWall = hostWall;
+      _draftOpeningWidthMeters = initialWidth;
+      _draftOpeningHeightMeters = initialHeight;
+      _draftOpeningSillHeightMeters = 0.0;
+      _draftOpeningOffsetMeters = initialOffset;
+      _editStatusMessage =
+          'Devorda o‘yiq uzunligini chizing yoki sozlang va Yakunlash (Finish) tugmasini bosing.';
+      _statusMessage = _editStatusMessage;
+    });
+
+    _syncOpeningDraft();
   }
 
   void _handleBoundaryEditDragStart(RenderScenePoint point) {

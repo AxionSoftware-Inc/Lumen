@@ -15,6 +15,7 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
             _draftWallEnd != null;
       case RenderSceneInteractionMode.addDoor:
       case RenderSceneInteractionMode.addWindow:
+      case RenderSceneInteractionMode.addWallOpening:
       case RenderSceneInteractionMode.moveOpening:
         final openingDraft = _viewportController.draftOpening;
         final selectedWall = _selectedObject(_scene)?.kindKey == 'wall';
@@ -131,6 +132,7 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
         return;
       case RenderSceneInteractionMode.addDoor:
       case RenderSceneInteractionMode.addWindow:
+      case RenderSceneInteractionMode.addWallOpening:
         final hostWall = _draftHostWall ?? _selectedObject(scene);
         if (hostWall == null || hostWall.kindKey != 'wall') {
           _updateViewportState(() {
@@ -139,6 +141,9 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
           return;
         }
         await _commitOpeningDraft(scene, hostWall);
+        if (_interactionMode == RenderSceneInteractionMode.addWallOpening) {
+          await _setInteractionMode(RenderSceneInteractionMode.select);
+        }
         return;
       case RenderSceneInteractionMode.moveWall:
         final wall = _draftMoveTarget ?? _selectedObject(scene);

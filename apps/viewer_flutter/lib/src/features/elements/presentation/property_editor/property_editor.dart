@@ -74,6 +74,7 @@ class PropertyEditor extends StatelessWidget {
     this.onSelectKind,
     this.onOpenSelectCategory,
     this.onEditBoundary,
+    this.onAddWallOpening,
   });
 
   final RenderScene scene;
@@ -88,6 +89,7 @@ class PropertyEditor extends StatelessWidget {
   final ValueChanged<String>? onSelectKind;
   final VoidCallback? onOpenSelectCategory;
   final ValueChanged<RenderSceneObject>? onEditBoundary;
+  final ValueChanged<RenderSceneObject>? onAddWallOpening;
   final ProjectUnitSettings units;
   final double viewRangeMeters;
   final Future<void> Function(double value) onViewRangeChanged;
@@ -180,6 +182,7 @@ class PropertyEditor extends StatelessWidget {
               styleRegistry: styleRegistry,
               onApplied: onApplied,
               onEditBoundary: onEditBoundary,
+              onAddWallOpening: onAddWallOpening,
             ),
           ],
         ),

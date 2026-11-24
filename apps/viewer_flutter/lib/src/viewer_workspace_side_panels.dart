@@ -230,17 +230,38 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                           roofLevelId: _surfaceTool.roofLevelId,
                           draftHostWall: _draftHostWall,
                           openingKind: _interactionMode ==
-                                      RenderSceneInteractionMode.addWindow ||
-                                  (_interactionMode ==
-                                          RenderSceneInteractionMode
-                                              .moveOpening &&
-                                      _draftMoveTarget?.kindKey == 'window')
-                              ? 'window'
-                              : 'door',
+                                  RenderSceneInteractionMode.addWallOpening
+                              ? 'opening'
+                              : (_interactionMode ==
+                                          RenderSceneInteractionMode.addWindow ||
+                                      (_interactionMode ==
+                                              RenderSceneInteractionMode
+                                                  .moveOpening &&
+                                          _draftMoveTarget?.kindKey == 'window')
+                                  ? 'window'
+                                  : 'door'),
                           openingWidthMeters: _draftOpeningWidthMeters,
                           openingHeightMeters: _draftOpeningHeightMeters,
                           openingSillHeightMeters:
                               _draftOpeningSillHeightMeters,
+                          onOpeningWidthChanged: (value) {
+                            _updateViewportState(() {
+                              _draftOpeningWidthMeters = value;
+                            });
+                            _syncOpeningDraft();
+                          },
+                          onOpeningHeightChanged: (value) {
+                            _updateViewportState(() {
+                              _draftOpeningHeightMeters = value;
+                            });
+                            _syncOpeningDraft();
+                          },
+                          onOpeningSillHeightChanged: (value) {
+                            _updateViewportState(() {
+                              _draftOpeningSillHeightMeters = value;
+                            });
+                            _syncOpeningDraft();
+                          },
                           trimFirstWall: _trimTool.first,
                           trimSecondWall: _trimTool.second,
                           trimPreview: _trimTool.preview,
@@ -404,6 +425,7 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                             onSelectKind: (kind) => _selectElementsByKind(kind),
                             onOpenSelectCategory: _showSelectByCategoryDialog,
                             onEditBoundary: _startEditingSurfaceBoundary,
+                            onAddWallOpening: _startWallOpeningAuthoring,
                           ),
                         ] else if (inspectorTarget.kind ==
                             InspectorTargetKind.multiple) ...[
