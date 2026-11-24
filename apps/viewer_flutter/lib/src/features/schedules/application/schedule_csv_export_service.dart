@@ -27,8 +27,20 @@ final class ScheduleCsvExportService {
   Future<String?> export({
     required RenderScene scene,
     required ProjectScheduleKind kind,
+    Set<int>? excludedElementIds,
+    Set<int>? includedElementIds,
+    int? filterLevelId,
+    RenderSceneEstimateCatalog? catalog,
   }) async {
     final result = await QuantityScheduleService.forScene(scene);
+    final activeScene = result.detectedScene;
+    final summary = RenderSceneEstimator.summarize(
+      activeScene,
+      catalog: catalog ?? const RenderSceneEstimateCatalog(),
+      excludedElementIds: excludedElementIds,
+      includedElementIds: includedElementIds,
+      filterLevelId: filterLevelId,
+    );
     final suggestedName = switch (kind) {
       ProjectScheduleKind.rooms => 'room_schedule.csv',
       ProjectScheduleKind.quantities => 'quantity_takeoff.csv',
@@ -37,11 +49,31 @@ final class ScheduleCsvExportService {
       ProjectScheduleKind.walls => 'wall_schedule.csv',
     };
     final contents = switch (kind) {
-      ProjectScheduleKind.rooms => _roomScheduleCsv(result.detectedScene),
-      ProjectScheduleKind.quantities => _quantityScheduleCsv(result.summary),
-      ProjectScheduleKind.doors => _doorScheduleCsv(scene),
-      ProjectScheduleKind.windows => _windowScheduleCsv(scene),
-      ProjectScheduleKind.walls => _wallScheduleCsv(scene),
+      ProjectScheduleKind.rooms => _roomScheduleCsv(
+          activeScene,
+          excludedElementIds: excludedElementIds,
+          includedElementIds: includedElementIds,
+          filterLevelId: filterLevelId,
+        ),
+      ProjectScheduleKind.quantities => _quantityScheduleCsv(summary),
+      ProjectScheduleKind.doors => _doorScheduleCsv(
+          scene,
+          excludedElementIds: excludedElementIds,
+          includedElementIds: includedElementIds,
+          filterLevelId: filterLevelId,
+        ),
+      ProjectScheduleKind.windows => _windowScheduleCsv(
+          scene,
+          excludedElementIds: excludedElementIds,
+          includedElementIds: includedElementIds,
+          filterLevelId: filterLevelId,
+        ),
+      ProjectScheduleKind.walls => _wallScheduleCsv(
+          scene,
+          excludedElementIds: excludedElementIds,
+          includedElementIds: includedElementIds,
+          filterLevelId: filterLevelId,
+        ),
     };
     return _exportPort.saveTextFile(
       suggestedName: suggestedName,
@@ -55,18 +87,35 @@ String _csvCell(Object? value) {
   return '"${text.replaceAll('"', '""')}"';
 }
 
-String _doorScheduleCsv(RenderScene scene) {
+String _doorScheduleCsv(
+  RenderScene scene, {
+  Set<int>? excludedElementIds,
+  Set<int>? includedElementIds,
+  int? filterLevelId,
+}) {
   final doors = scene.objects
-      .where((object) => object.kindKey == 'door')
+      .where((object) {
+        if (object.kindKey != 'door') return false;
+        if (filterLevelId != null && object.levelId != null && object.levelId != filterLevelId) {
+          return false;
+        }
+        if (includedElementIds != null && includedElementIds.isNotEmpty) {
+          if (object.elementId != null && !includedElementIds.contains(object.elementId)) {
+            return false;
+          }
+        }
+        return true;
+      })
       .toList()
     ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
   final lines = <String>[
-    <String>['Mark', 'Level', 'Width (mm)', 'Height (mm)', 'Area (m2)', 'Fire Rating', 'Host Wall']
+    <String>['Mark', 'Level', 'Width (mm)', 'Height (mm)', 'Area (m2)', 'Fire Rating', 'Host Wall', 'Status']
         .map(_csvCell)
         .join(','),
   ];
   for (var index = 0; index < doors.length; index += 1) {
     final door = doors[index];
+    final isExcluded = door.elementId != null && (excludedElementIds?.contains(door.elementId) ?? false);
     final params = OpeningElementParameters.fromObject(door);
     final w = (params.widthMeters ?? door.bounds.width) * 1000;
     final h = (params.heightMeters ?? door.bounds.height) * 1000;
@@ -80,23 +129,41 @@ String _doorScheduleCsv(RenderScene scene) {
       area.toStringAsFixed(2),
       fire,
       params.hostWallId?.toString() ?? '-',
+      isExcluded ? 'Excluded' : 'Included',
     ].map(_csvCell).join(','));
   }
   return '${lines.join('\r\n')}\r\n';
 }
 
-String _windowScheduleCsv(RenderScene scene) {
+String _windowScheduleCsv(
+  RenderScene scene, {
+  Set<int>? excludedElementIds,
+  Set<int>? includedElementIds,
+  int? filterLevelId,
+}) {
   final windows = scene.objects
-      .where((object) => object.kindKey == 'window')
+      .where((object) {
+        if (object.kindKey != 'window') return false;
+        if (filterLevelId != null && object.levelId != null && object.levelId != filterLevelId) {
+          return false;
+        }
+        if (includedElementIds != null && includedElementIds.isNotEmpty) {
+          if (object.elementId != null && !includedElementIds.contains(object.elementId)) {
+            return false;
+          }
+        }
+        return true;
+      })
       .toList()
     ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
   final lines = <String>[
-    <String>['Mark', 'Level', 'Width (mm)', 'Height (mm)', 'Sill Height (mm)', 'Area (m2)', 'Host Wall']
+    <String>['Mark', 'Level', 'Width (mm)', 'Height (mm)', 'Sill Height (mm)', 'Area (m2)', 'Host Wall', 'Status']
         .map(_csvCell)
         .join(','),
   ];
   for (var index = 0; index < windows.length; index += 1) {
     final win = windows[index];
+    final isExcluded = win.elementId != null && (excludedElementIds?.contains(win.elementId) ?? false);
     final params = OpeningElementParameters.fromObject(win);
     final w = (params.widthMeters ?? win.bounds.width) * 1000;
     final h = (params.heightMeters ?? win.bounds.height) * 1000;
@@ -110,23 +177,41 @@ String _windowScheduleCsv(RenderScene scene) {
       sill.toStringAsFixed(0),
       area.toStringAsFixed(2),
       params.hostWallId?.toString() ?? '-',
+      isExcluded ? 'Excluded' : 'Included',
     ].map(_csvCell).join(','));
   }
   return '${lines.join('\r\n')}\r\n';
 }
 
-String _wallScheduleCsv(RenderScene scene) {
+String _wallScheduleCsv(
+  RenderScene scene, {
+  Set<int>? excludedElementIds,
+  Set<int>? includedElementIds,
+  int? filterLevelId,
+}) {
   final walls = scene.objects
-      .where((object) => object.kindKey == 'wall')
+      .where((object) {
+        if (object.kindKey != 'wall') return false;
+        if (filterLevelId != null && object.levelId != null && object.levelId != filterLevelId) {
+          return false;
+        }
+        if (includedElementIds != null && includedElementIds.isNotEmpty) {
+          if (object.elementId != null && !includedElementIds.contains(object.elementId)) {
+            return false;
+          }
+        }
+        return true;
+      })
       .toList()
     ..sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
   final lines = <String>[
-    <String>['Wall #', 'Type', 'Level', 'Thickness (mm)', 'Length (m)', 'Height (m)', 'Gross Area (m2)', 'Volume (m3)', 'Structural']
+    <String>['Wall #', 'Type', 'Level', 'Thickness (mm)', 'Length (m)', 'Height (m)', 'Gross Area (m2)', 'Volume (m3)', 'Structural', 'Status']
         .map(_csvCell)
         .join(','),
   ];
   for (var index = 0; index < walls.length; index += 1) {
     final wall = walls[index];
+    final isExcluded = wall.elementId != null && (excludedElementIds?.contains(wall.elementId) ?? false);
     final params = WallElementParameters.fromObject(wall);
     final th = params.thicknessMeters * 1000;
     final l = params.lengthMeters;
@@ -144,12 +229,18 @@ String _wallScheduleCsv(RenderScene scene) {
       area.toStringAsFixed(2),
       vol.toStringAsFixed(2),
       'Yes',
+      isExcluded ? 'Excluded' : 'Included',
     ].map(_csvCell).join(','));
   }
   return '${lines.join('\r\n')}\r\n';
 }
 
-String _roomScheduleCsv(RenderScene scene) {
+String _roomScheduleCsv(
+  RenderScene scene, {
+  Set<int>? excludedElementIds,
+  Set<int>? includedElementIds,
+  int? filterLevelId,
+}) {
   var rooms = scene.objects
       .where((object) => object.kindKey == 'room')
       .toList();
@@ -159,14 +250,28 @@ String _roomScheduleCsv(RenderScene scene) {
         .where((object) => object.kindKey == 'room')
         .toList();
   }
+  rooms = rooms.where((object) {
+    if (filterLevelId != null && object.levelId != null && object.levelId != filterLevelId) {
+      return false;
+    }
+    if (includedElementIds != null && includedElementIds.isNotEmpty) {
+      if (object.elementId != null && !includedElementIds.contains(object.elementId)) {
+        return false;
+      }
+    }
+    return true;
+  }).toList();
   rooms.sort((a, b) => (a.levelId ?? 0).compareTo(b.levelId ?? 0));
   final lines = <String>[
-    <String>['No.', 'Name', 'Level', 'Area (m2)', 'Perimeter (m)', 'Boundary walls']
+    <String>['No.', 'Name', 'Level', 'Area (m2)', 'Perimeter (m)', 'Boundary walls', 'Status']
         .map(_csvCell)
         .join(','),
   ];
+  var totalIncludedArea = 0.0;
+  var totalExcludedArea = 0.0;
   for (var index = 0; index < rooms.length; index += 1) {
     final room = rooms[index];
+    final isExcluded = room.elementId != null && (excludedElementIds?.contains(room.elementId) ?? false);
     final parameters = RoomElementParameters.fromObject(room);
     final name = parameters.name.isNotEmpty ? parameters.name : 'Room ${index + 1}';
     final number = parameters.number.isNotEmpty ? parameters.number : '${index + 1}';
@@ -174,6 +279,11 @@ String _roomScheduleCsv(RenderScene scene) {
         parameters.areaSquareMeters ?? (room.bounds.width * room.bounds.depth);
     final perimeter = parameters.perimeterMeters ??
         ((room.bounds.width + room.bounds.depth) * 2.0);
+    if (isExcluded) {
+      totalExcludedArea += area;
+    } else {
+      totalIncludedArea += area;
+    }
     lines.add(<Object?>[
       number,
       name,
@@ -181,6 +291,27 @@ String _roomScheduleCsv(RenderScene scene) {
       area.toStringAsFixed(2),
       perimeter.toStringAsFixed(2),
       RenderSceneEditor.roomBoundaryWallIds(room).length,
+      isExcluded ? 'Excluded' : 'Included',
+    ].map(_csvCell).join(','));
+  }
+  lines.add(<Object?>[
+    'Total Included Area',
+    '',
+    '',
+    totalIncludedArea.toStringAsFixed(2),
+    '',
+    '',
+    '',
+  ].map(_csvCell).join(','));
+  if (totalExcludedArea > 0.0) {
+    lines.add(<Object?>[
+      'Total Excluded Area',
+      '',
+      '',
+      totalExcludedArea.toStringAsFixed(2),
+      '',
+      '',
+      '',
     ].map(_csvCell).join(','));
   }
   return '${lines.join('\r\n')}\r\n';
