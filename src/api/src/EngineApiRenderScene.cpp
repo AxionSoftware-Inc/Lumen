@@ -647,7 +647,9 @@ RenderSceneDTO build_render_scene(
             if (is_runtime_hidden_ifc_proxy(element, detail)) continue;
             const auto elevation = level_elevation(elevations, proxy->level_id, 0.0);
             double z_offset = elevation;
-            if (!proxy->mesh.vertices.empty() && std::abs(elevation) > 0.1) {
+            const bool is_revit_element = element.metadata().find("revit_id") != element.metadata().end() ||
+                                          element.metadata().find("property.revit_id") != element.metadata().end();
+            if (!is_revit_element && !proxy->mesh.vertices.empty() && std::abs(elevation) > 0.1) {
                 double min_z = std::numeric_limits<double>::max();
                 for (const auto& v : proxy->mesh.vertices) {
                     if (v.z < min_z) min_z = v.z;

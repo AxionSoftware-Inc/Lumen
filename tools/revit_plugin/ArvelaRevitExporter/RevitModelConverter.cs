@@ -110,8 +110,7 @@ namespace ArvelaRevitExporter
             var geomOptions = new Options
             {
                 DetailLevel = ViewDetailLevel.Fine,
-                ComputeReferences = false,
-                View = default3D
+                ComputeReferences = false
             };
 
             long maxId = 100000;
@@ -170,6 +169,16 @@ namespace ArvelaRevitExporter
                     if (elem.Category == null) continue;
 
                     GeometryElement geomElem = elem.get_Geometry(geomOptions);
+                    if (geomElem == null && default3D != null)
+                    {
+                        var fallbackViewOptions = new Options
+                        {
+                            DetailLevel = ViewDetailLevel.Fine,
+                            ComputeReferences = false,
+                            View = default3D
+                        };
+                        geomElem = elem.get_Geometry(fallbackViewOptions);
+                    }
                     if (geomElem == null) continue;
 
                     posList.Clear();
@@ -177,7 +186,7 @@ namespace ArvelaRevitExporter
                     double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
                     double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
 
-                    ExtractSolidGeometry(geomElem, Transform.Identity, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                    ExtractSolidGeometry(elem, geomElem, Transform.Identity, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                     if (posList.Count == 0 || indList.Count == 0) continue;
 
                     long elemId = elem.Id.Value;
@@ -259,6 +268,7 @@ namespace ArvelaRevitExporter
                         if (param.HasValue && !string.IsNullOrWhiteSpace(param.Definition.Name))
                         {
                             string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
+                            val = val.Replace("°", " deg");
                             if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
                             {
                                 string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
@@ -361,6 +371,7 @@ namespace ArvelaRevitExporter
         }
 
         private static void ExtractSolidGeometry(
+            Element elem,
             GeometryElement geomElem,
             Transform transform,
             List<double> positions,
@@ -382,7 +393,11 @@ namespace ArvelaRevitExporter
                 else if (geomObj is GeometryInstance instance)
                 {
                     int countBefore = positions.Count;
-                    // Agar transform Identity bo'lsa (ildiz qavat), GetInstanceGeometry to'g'ridan-to'g'ri world koordinatalarini beradi
+
+                    // 1. Agar ildiz darajasida bo'lsak (transform.IsIdentity):
+                    // instance.GetInstanceGeometry() Revit tomonidan butun elementni (eshik, deraza, mebel va h.k.)
+                    // barcha qirqishlar, flip va devorga birikishlar bilan birga
+                    // to'g'ridan-to'g'ri loyiha (world) koordinatalarida beradi.
                     if (transform.IsIdentity)
                     {
                         GeometryElement? instGeom = null;
@@ -394,12 +409,14 @@ namespace ArvelaRevitExporter
 
                         if (instGeom != null)
                         {
-                            ExtractSolidGeometry(instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                            ExtractSolidGeometry(elem, instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                         }
                     }
 
-                    // Agar GetInstanceGeometry bo'sh qaytgan bo'lsa yoki ichki qavatdagi (nested) instance bo'lsa,
-                    // GetSymbolGeometry() ga tushib unga transform.Multiply(instance.Transform) qo'llaymiz
+                    // 2. Agar GetInstanceGeometry() bo'sh qaytgan bo'lsa yoki ichki (nested) instance bo'lsa:
+                    // SymbolGeometry olinib, unga transform.Multiply(instance.Transform) qo'llaniladi.
+                    // DIQQAT: fi.GetTotalTransform() ISHLATILMAYDI! Chunki SymbolGeometry aynan instance.Transform
+                    // orqali to'g'ri loyiha koordinatalariga o'tadi.
                     if (positions.Count == countBefore)
                     {
                         GeometryElement? symGeom = null;
@@ -412,7 +429,7 @@ namespace ArvelaRevitExporter
                         if (symGeom != null)
                         {
                             Transform nextTransform = transform.Multiply(instance.Transform);
-                            ExtractSolidGeometry(symGeom, nextTransform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                            ExtractSolidGeometry(elem, symGeom, nextTransform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                         }
                     }
                 }
@@ -437,14 +454,18 @@ namespace ArvelaRevitExporter
                 catch { }
 
                 // Arkali yoki egri yuzalarda (arched windows/sweeps) standart triangulyatsiya
-                // bo'sh qaytsa, 0.5 darajali aniqroq triangulyatsiya ishlatamiz
+                // bo'sh qaytsa, 0.5, 0.1, 0.0 darajali aniqroq triangulyatsiya ishlatamiz
                 if (revitMesh == null || revitMesh.NumTriangles == 0)
                 {
-                    try
-                    {
-                        revitMesh = face.Triangulate(0.5);
-                    }
-                    catch { }
+                    try { revitMesh = face.Triangulate(0.5); } catch { }
+                }
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(0.1); } catch { }
+                }
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(0.0); } catch { }
                 }
 
                 if (revitMesh == null || revitMesh.NumTriangles == 0) continue;
@@ -483,12 +504,22 @@ namespace ArvelaRevitExporter
                 if (mz > maxZ) maxZ = mz;
             }
 
+            bool isFlipped = transform.Determinant < 0;
             for (int i = 0; i < revitMesh.NumTriangles; i++)
             {
                 MeshTriangle tri = revitMesh.get_Triangle(i);
-                indices.Add(baseIndex + (int)tri.get_Index(0));
-                indices.Add(baseIndex + (int)tri.get_Index(1));
-                indices.Add(baseIndex + (int)tri.get_Index(2));
+                if (isFlipped)
+                {
+                    indices.Add(baseIndex + (int)tri.get_Index(0));
+                    indices.Add(baseIndex + (int)tri.get_Index(2));
+                    indices.Add(baseIndex + (int)tri.get_Index(1));
+                }
+                else
+                {
+                    indices.Add(baseIndex + (int)tri.get_Index(0));
+                    indices.Add(baseIndex + (int)tri.get_Index(1));
+                    indices.Add(baseIndex + (int)tri.get_Index(2));
+                }
             }
         }
 

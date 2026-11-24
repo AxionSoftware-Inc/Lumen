@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #include "EngineApiTemplates.hpp"
 #include "tbe/api/EngineApi.hpp"
 #include "BuiltinFamilyMeshes.hpp"
@@ -10,7 +14,11 @@
 #include "tbe/core/Units.hpp"
 
 #include <algorithm>
+#define _USE_MATH_DEFINES
 #include <cmath>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>

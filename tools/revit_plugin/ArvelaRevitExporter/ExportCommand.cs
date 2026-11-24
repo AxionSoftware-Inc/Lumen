@@ -20,21 +20,32 @@ namespace ArvelaRevitExporter
 
             Document doc = uiDoc.Document;
 
-            var saveDialog = new Microsoft.Win32.SaveFileDialog
-            {
-                Title = "Arvela BIM loyihasini saqlash",
-                Filter = "Arvela BIM loyihasi (*.tbe.json)|*.tbe.json|BIM JSON (*.json)|*.json",
-                FileName = Path.GetFileNameWithoutExtension(doc.Title) + ".tbe.json",
-                DefaultExt = ".tbe.json"
-            };
+            string? autoPath = Environment.GetEnvironmentVariable("ARVELA_EXPORT_PATH");
+            string targetPath;
+            bool isAuto = !string.IsNullOrWhiteSpace(autoPath);
 
-            bool? dialogResult = saveDialog.ShowDialog();
-            if (dialogResult != true)
+            if (isAuto)
             {
-                return Result.Cancelled;
+                targetPath = autoPath!;
             }
+            else
+            {
+                var saveDialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "Arvela BIM loyihasini saqlash",
+                    Filter = "Arvela BIM loyihasi (*.tbe.json)|*.tbe.json|BIM JSON (*.json)|*.json",
+                    FileName = Path.GetFileNameWithoutExtension(doc.Title) + ".tbe.json",
+                    DefaultExt = ".tbe.json"
+                };
 
-            string targetPath = saveDialog.FileName;
+                bool? dialogResult = saveDialog.ShowDialog();
+                if (dialogResult != true)
+                {
+                    return Result.Cancelled;
+                }
+
+                targetPath = saveDialog.FileName;
+            }
 
             try
             {
@@ -47,16 +58,19 @@ namespace ArvelaRevitExporter
                 long fileSizeBytes = new FileInfo(targetPath).Length;
                 double sizeMb = Math.Round(fileSizeBytes / (1024.0 * 1024.0), 2);
 
-                TaskDialog.Show(
-                    "Arvela BIM",
-                    $"Muvaffaqiyatli eksport qilindi!\n\n" +
-                    $"• Obyektlar soni: {summary.ObjectCount}\n" +
-                    $"• 3D Poligonlar (Triangles): {summary.TotalTriangles:N0}\n" +
-                    $"• Qavatlar/Darajalar: {summary.LevelCount}\n" +
-                    $"• Fayl hajmi: {sizeMb} MB\n" +
-                    $"• Saqlangan joy: {targetPath}\n\n" +
-                    "Ushbu fayl planshet ilovasida to'liq ochiladi."
-                );
+                if (!isAuto)
+                {
+                    TaskDialog.Show(
+                        "Arvela BIM",
+                        $"Muvaffaqiyatli eksport qilindi!\n\n" +
+                        $"• Obyektlar soni: {summary.ObjectCount}\n" +
+                        $"• 3D Poligonlar (Triangles): {summary.TotalTriangles:N0}\n" +
+                        $"• Qavatlar/Darajalar: {summary.LevelCount}\n" +
+                        $"• Fayl hajmi: {sizeMb} MB\n" +
+                        $"• Saqlangan joy: {targetPath}\n\n" +
+                        "Ushbu fayl planshet ilovasida to'liq ochiladi."
+                    );
+                }
 
                 return Result.Succeeded;
             }
