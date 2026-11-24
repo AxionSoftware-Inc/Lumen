@@ -335,9 +335,9 @@ class RenderSceneLoadResult {
 /// Nearby-level streaming should be used before a scene approaches these
 /// limits; rejecting a pathological payload is safer than allocating until
 /// Android kills the process.
-const int kMaxRenderScenePayloadBytes = 64 * 1024 * 1024;
-const int kMaxRenderSceneObjects = 150000;
-const int kMaxRenderSceneIndices = 15 * 1000 * 1000;
+const int kMaxRenderScenePayloadBytes = 256 * 1024 * 1024;
+const int kMaxRenderSceneObjects = 500000;
+const int kMaxRenderSceneIndices = 50 * 1000 * 1000;
 
 /// When true, [parseRenderSceneJsonAsync] parses synchronously. Useful in test suites.
 bool renderSceneForceSyncParsing = false;

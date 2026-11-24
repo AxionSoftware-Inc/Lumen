@@ -215,12 +215,11 @@ extension _ViewerViewState on _ViewerHomePageState {
         final detail = levelResult.errors.isEmpty
             ? 'The engine returned an empty RenderScene.'
             : levelResult.errors.join('\n');
-        throw StateError('Level $levelId activation failed: $detail');
-      }
-
-      if (nativeCacheActive ||
-          (levelResult.scene != null &&
-              levelResult.scene!.objects.length >= initialScene.objects.length)) {
+        debugPrint('[Viewer] Level $levelId activation warning: $detail');
+        _engineLoadDiagnostic = detail;
+        authoritativeScene = initialScene;
+      } else if (nativeCacheActive ||
+          levelResult.scene!.objects.length >= initialScene.objects.length) {
         authoritativeScene = levelResult.scene!;
       } else {
         // Restore render scope immediately after the engine has accepted the
