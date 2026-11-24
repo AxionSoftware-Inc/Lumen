@@ -188,7 +188,27 @@ namespace ArvelaRevitExporter
                     summary,
                     isLinked: false);
 
-                // 2b. Bog'langan (Linked) Revit modellardagi topos, sayt, dekoratsiya va bino qismlarini yozish
+                // 2b. Bog'langan (Linked) Revit modellardan faqat topos, sayt, yo'l, ko'kalamzorlashtirish va dekoratsiyalarni yozish
+                // (butun MEP/konstruktiv linklarni tortib faylni 200+ MB ga shishirmaslik uchun)
+                var linkCategories = new List<BuiltInCategory>
+                {
+                    BuiltInCategory.OST_Toposolid,
+                    BuiltInCategory.OST_Topography,
+                    BuiltInCategory.OST_Site,
+                    BuiltInCategory.OST_SiteProperty,
+                    BuiltInCategory.OST_BuildingPad,
+                    BuiltInCategory.OST_Roads,
+                    BuiltInCategory.OST_Parking,
+                    BuiltInCategory.OST_Planting,
+                    BuiltInCategory.OST_Entourage
+                };
+                var linkCatFilters = new List<ElementFilter>();
+                foreach (var lcat in linkCategories)
+                {
+                    linkCatFilters.Add(new ElementCategoryFilter(lcat));
+                }
+                var linkMultiFilter = new LogicalOrFilter(linkCatFilters);
+
                 var linkCollector = new FilteredElementCollector(doc)
                     .OfClass(typeof(RevitLinkInstance));
 
@@ -203,7 +223,7 @@ namespace ArvelaRevitExporter
 
                     WriteElementsFromDocument(
                         linkDoc,
-                        multiFilter,
+                        linkMultiFilter,
                         linkTransform,
                         geomOptions,
                         default3D: null,
@@ -584,9 +604,9 @@ namespace ArvelaRevitExporter
                 {
                     var controls = new SolidOrShellTessellationControls
                     {
-                        LevelOfDetail = 0.5,
-                        MinAngleInTriangle = 0.05,
-                        MinExternalAngleBetweenTriangles = 0.1
+                        LevelOfDetail = 0.25,
+                        MinAngleInTriangle = 0.1,
+                        MinExternalAngleBetweenTriangles = 0.25
                     };
                     TriangulatedSolidOrShell tessellated = SolidUtils.TessellateSolidOrShell(solid, controls);
                     bool isFlipped = transform.Determinant < 0;
