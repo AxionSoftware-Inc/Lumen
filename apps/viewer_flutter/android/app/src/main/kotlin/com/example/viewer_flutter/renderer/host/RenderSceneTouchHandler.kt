@@ -51,6 +51,7 @@ internal class RenderSceneTouchHandler(
     fun onObjectTapped(elementId: Long?)
     fun requestDisallowInterceptTouchEvent(disallow: Boolean)
     fun markRenderDirty()
+    fun emitLiveCameraStateIfNeeded(force: Boolean = false)
   }
 
   var touching = false
@@ -223,6 +224,7 @@ internal class RenderSceneTouchHandler(
         if (touching) {
           val dx = event.x - lastTouchX
           val dy = event.y - lastTouchY
+          if (dx == 0f && dy == 0f) return true
           val nowMs = SystemClock.uptimeMillis()
           if (host.projectionMode == "isometric" && activeSectionHandle == null && lastOrbitMotionTimeMs > 0L) {
             val deltaSeconds = ((nowMs - lastOrbitMotionTimeMs).coerceIn(1L, 50L)).toDouble() / 1000.0
@@ -250,7 +252,6 @@ internal class RenderSceneTouchHandler(
           }
           host.configureCameraProjection()
           host.updateOrbitCamera()
-          host.syncVisualOverlay()
           host.requestRender(250L)
           host.invalidate()
         }
@@ -301,6 +302,8 @@ internal class RenderSceneTouchHandler(
         multiTouchFocusValid = false
         lastOrbitMotionTimeMs = 0L
         touching = false
+        host.syncVisualOverlay()
+        host.emitLiveCameraStateIfNeeded(force = true)
         host.requestRender()
         return true
       }
@@ -369,6 +372,9 @@ internal class RenderSceneTouchHandler(
   }
 
   fun cancelOrbitInertia() {
+    if (orbitInertiaActive) {
+      host.emitLiveCameraStateIfNeeded(force = true)
+    }
     orbitInertiaActive = false
     lastInertiaFrameNanos = 0L
     orbitYawVelocity = 0.0

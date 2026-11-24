@@ -150,6 +150,7 @@ internal class RenderScenePresenterBindings(
           host.parent?.requestDisallowInterceptTouchEvent(disallow)
         }
         override fun markRenderDirty() { frameRenderer.renderDirty = true }
+        override fun emitLiveCameraStateIfNeeded(force: Boolean) = cameraController.emitLiveCameraStateIfNeeded(force)
       }
     )
   }

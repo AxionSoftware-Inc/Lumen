@@ -1,5 +1,6 @@
 package com.example.viewer_flutter
 
+import android.os.SystemClock
 import com.google.android.filament.Camera
 import kotlin.math.cos
 import kotlin.math.max
@@ -186,12 +187,19 @@ internal class RenderSceneCameraController(
     )
   }
 
+  private var lastCameraEmitUptimeMs: Long = 0L
+
   fun markLiveCameraStateDirty() {
     if (host.projectionMode == "isometric") liveCameraStateDirty = true
   }
 
-  fun emitLiveCameraStateIfNeeded() {
+  fun emitLiveCameraStateIfNeeded(force: Boolean = false) {
     if (!liveCameraStateDirty || host.projectionMode != "isometric") return
+    val now = SystemClock.uptimeMillis()
+    if (!force && host.isInteracting && now - lastCameraEmitUptimeMs < 75L) {
+      return
+    }
+    lastCameraEmitUptimeMs = now
     liveCameraStateDirty = false
     val sourceCenter = RenderSceneGeometryUtils.fromFilamentPoint(orbitCenter)
     host.onCameraChanged(

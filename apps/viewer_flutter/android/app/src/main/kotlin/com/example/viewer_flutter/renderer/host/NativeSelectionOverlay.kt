@@ -332,14 +332,16 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     // Keep coverage across every building at city scale. Sampling avoids line
     // soup but never makes a campus fall back to an unannotated old view.
     val stride = max(1, (value.size + 649) / 650)
-    hasExternalMeshEdges = value.any {
+    val isLargeScene = value.size > 200
+    hasExternalMeshEdges = !isLargeScene && value.any {
       it.metadata["external_mesh"] == "true" && it.metadata["native_cache"] != "true"
     }
     allObjects = value
     val sampledObjects = value.filterIndexed { index, _ -> index % stride == 0 }
-    val externalObjects = value.filter { it.metadata["external_mesh"] == "true" }
+    val externalObjects = if (isLargeScene) emptyList() else value.filter { it.metadata["external_mesh"] == "true" }
     // A large scene may be sampled for the lightweight Canvas overlay. Never
-    // let that sampling omit the imported mesh that the user is inspecting.
+    // let that sampling omit the imported mesh that the user is inspecting in small scenes.
+    // In large scenes, Filament already renders all edge batches directly on GPU.
     objects = (sampledObjects + externalObjects).distinctBy { it.elementId ?: it.hashCode().toLong() }
     planOpeningSpecs = buildPlanOpeningSpecs(value)
     levels = levelValues
@@ -604,8 +606,26 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       // In 2D floor plan mode, architectural walls, openings, stairs and symbols are
       // rendered via dedicated 2D paths. Bypassing 3D object edge loops stops CPU lag.
       if (selectedIds.isEmpty()) return
+    } else {
+      drawNativeLevels(canvas)
+      // In 3D isometric/perspective, Filament already renders all architectural and mesh
+      // edges via hardware batched draw calls on the GPU. The 2D Canvas overlay should only draw
+      // outline feedback for selected objects or explicit wireframe mode.
+      if (!wireframe && selectedIds.isEmpty()) return
     }
-    for (objectData in objects) {
+
+    val targets = if (!wireframe && selectedIds.isNotEmpty()) {
+      // Fast path: only process the explicitly selected objects (typically 1 to 5),
+      // completely skipping thousands of unselected objects.
+      objects.filter { objectData ->
+        objectData.elementId != null && (selectedIds.contains(objectData.elementId) ||
+          NativeBimCacheBridge.virtualIfcPartSourceId(objectData.elementId)?.let { selectedIds.contains(it) } == true)
+      }
+    } else {
+      objects
+    }
+
+    for (objectData in targets) {
       if (visibleKinds.isNotEmpty() &&
         !visibleKinds.contains(normalizeKind(objectData.kind))
       ) continue
@@ -627,7 +647,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       // deterministic feature-edge fallback is the only lightweight way to
       // preserve a readable model outline on tablet GPUs. Keep that fallback
       // enabled only for explicitly identified external meshes.
-      if (!wireframe && !selected && (!externalMesh || !showObjectEdges)) continue
+      if (!wireframe && !selected && (!externalMesh || !showObjectEdges || allObjects.size > 200)) continue
       // Do not project sampled geometry for the normal path. Filament already
       // owns the batched architectural edges; this Android overlay is only
       // needed for wireframe or selected-object feedback.
@@ -646,20 +666,22 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
         }
       }
     }
-    if (showNativeLevels && !topDown) {
-      val widthSpan = max(sceneBounds.max.x - sceneBounds.min.x, 1.0)
-      val backZ = sceneBounds.max.z
-      for ((name, elevation) in levels) {
-        // Level annotation is documentation, not geometry. Keep it in a
-        // dedicated exterior gutter instead of drawing through the model;
-        // Canvas has no Filament depth buffer and otherwise appears on the
-        // far side of a building while orbiting.
-        val first = project(ScenePoint(sceneBounds.min.x - widthSpan * 0.30, elevation, backZ))
-        val second = project(ScenePoint(sceneBounds.min.x - widthSpan * 0.06, elevation, backZ))
-        if (first != null && second != null) {
-          canvas.drawLine(first.x, first.y, second.x, second.y, levelPaint)
-          canvas.drawText(name, first.x + 6f, first.y - 5f, levelText)
-        }
+  }
+
+  private fun drawNativeLevels(canvas: Canvas) {
+    if (!showNativeLevels || topDown || levels.isEmpty()) return
+    val widthSpan = max(sceneBounds.max.x - sceneBounds.min.x, 1.0)
+    val backZ = sceneBounds.max.z
+    for ((name, elevation) in levels) {
+      // Level annotation is documentation, not geometry. Keep it in a
+      // dedicated exterior gutter instead of drawing through the model;
+      // Canvas has no Filament depth buffer and otherwise appears on the
+      // far side of a building while orbiting.
+      val first = project(ScenePoint(sceneBounds.min.x - widthSpan * 0.30, elevation, backZ))
+      val second = project(ScenePoint(sceneBounds.min.x - widthSpan * 0.06, elevation, backZ))
+      if (first != null && second != null) {
+        canvas.drawLine(first.x, first.y, second.x, second.y, levelPaint)
+        canvas.drawText(name, first.x + 6f, first.y - 5f, levelText)
       }
     }
   }

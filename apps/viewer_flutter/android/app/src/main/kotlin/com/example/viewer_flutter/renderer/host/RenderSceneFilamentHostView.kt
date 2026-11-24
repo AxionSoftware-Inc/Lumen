@@ -856,7 +856,7 @@ internal class RenderSceneFilamentHostView(
 
   fun getLiveCameraMap(): Map<String, Any?> = cameraController.getLiveCameraMap()
 
-  internal fun emitLiveCameraStateIfNeeded(): Unit = cameraController.emitLiveCameraStateIfNeeded()
+  internal fun emitLiveCameraStateIfNeeded(force: Boolean = false): Unit = cameraController.emitLiveCameraStateIfNeeded(force)
 
   internal fun isPlanarProjection(mode: String = projectionMode): Boolean = cameraController.isPlanarProjection(mode)
 
