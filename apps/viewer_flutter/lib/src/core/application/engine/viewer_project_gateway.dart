@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../render_scene/render_scene_models.dart';
 import 'viewer_engine_contracts.dart';
 
@@ -35,6 +37,7 @@ abstract interface class ViewerProjectGateway {
   Future<ViewerLoadResult> reloadCurrent();
 
   Future<String> saveProjectJson();
+  Future<Uint8List> saveProjectBinary() async => Uint8List(0);
 
   /// Legacy native adapters may still return a platform save artifact (for
   /// example dart:io File). Application code must not inspect that artifact;

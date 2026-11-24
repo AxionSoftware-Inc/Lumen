@@ -8,10 +8,12 @@ import '../../core/infrastructure/storage/app_project_storage.dart';
 class ArvelaWifiSyncServer {
   ArvelaWifiSyncServer({
     required this.onProjectReceived,
+    this.onExportBinaryRequested,
     this.port = 48888,
   });
 
-  final Future<void> Function(String json, String projectName) onProjectReceived;
+  final Future<void> Function(String json, String projectName, {String? filePath}) onProjectReceived;
+  final Future<Uint8List?> Function()? onExportBinaryRequested;
   final int port;
 
   HttpServer? _server;
@@ -72,6 +74,53 @@ class ArvelaWifiSyncServer {
       return;
     }
 
+    if (request.method == 'GET' && (path == '/export/binary' || path == '/export/project' || path == '/export')) {
+      try {
+        Uint8List? bytes;
+        if (onExportBinaryRequested != null) {
+          bytes = await onExportBinaryRequested!();
+        }
+        if (bytes == null || bytes.isEmpty) {
+          final dir = await AppProjectStorage.projectDirectory();
+          final entities = dir.listSync();
+          File? latestFile;
+          DateTime? latestTime;
+          for (final entity in entities) {
+            if (entity is File && (entity.path.endsWith('.tbe.bin') || entity.path.endsWith('.bin'))) {
+              final mod = entity.lastModifiedSync();
+              if (latestTime == null || mod.isAfter(latestTime)) {
+                latestTime = mod;
+                latestFile = entity;
+              }
+            }
+          }
+          if (latestFile != null) {
+            bytes = await latestFile.readAsBytes();
+          }
+        }
+
+        if (bytes != null && bytes.isNotEmpty) {
+          response.statusCode = HttpStatus.ok;
+          response.headers.contentType = ContentType('application', 'octet-stream');
+          response.headers.set('Content-Disposition', 'attachment; filename="project.tbe.bin"');
+          response.add(bytes);
+          await response.close();
+          return;
+        } else {
+          response.statusCode = HttpStatus.notFound;
+          response.write('No project available for export');
+          await response.close();
+          return;
+        }
+      } catch (e) {
+        debugPrint('[ArvelaSync] Error handling project export: $e');
+        response.statusCode = HttpStatus.internalServerError;
+        response.write('Export error: $e');
+        await response.close();
+        return;
+      }
+    }
+
     if (request.method == 'POST' && (path == '/project' || path == '/sync')) {
       try {
         final queryName = request.uri.queryParameters['name'] ?? 'Revit Project';
@@ -85,21 +134,38 @@ class ArvelaWifiSyncServer {
             debugPrint('[ArvelaSync] Gzip decode failed, falling back to raw bytes: $e');
           }
         }
-        final bodyString = utf8.decode(bodyBytes);
 
-        if (bodyString.isEmpty) {
+        if (bodyBytes.isEmpty) {
           response.statusCode = HttpStatus.badRequest;
           response.write('Empty body');
           await response.close();
           return;
         }
 
-        // Save to app canonical projects folder
+        final isBinary = (bodyBytes.length >= 4 &&
+            bodyBytes[0] == 0x54 && // 'T'
+            bodyBytes[1] == 0x42 && // 'B'
+            bodyBytes[2] == 0x45 && // 'E'
+            bodyBytes[3] == 0x42);   // 'B'
+
+        String? savedFilePath;
+        String jsonPayload = '';
+
         try {
           final dir = await AppProjectStorage.projectDirectory();
           final sanitized = queryName.replaceAll(RegExp(r'[^\w\s\.-]'), '_');
-          final file = File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.json');
-          await file.writeAsString(bodyString);
+          if (isBinary) {
+            final file = File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.bin');
+            await file.writeAsBytes(bodyBytes);
+            savedFilePath = file.path;
+            debugPrint('[ArvelaSync] Binary project saved: ${file.path} (${bodyBytes.length} bytes)');
+          } else {
+            jsonPayload = utf8.decode(bodyBytes);
+            final file = File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.json');
+            await file.writeAsString(jsonPayload);
+            savedFilePath = file.path;
+            debugPrint('[ArvelaSync] JSON project saved: ${file.path} (${bodyBytes.length} bytes)');
+          }
         } catch (e) {
           debugPrint('[ArvelaSync] Could not save project file: $e');
         }
@@ -108,13 +174,18 @@ class ArvelaWifiSyncServer {
         response.headers.contentType = ContentType.json;
         response.write(jsonEncode(<String, Object?>{
           'success': true,
+          'format': isBinary ? 'binary' : 'json',
           'message': 'Project received successfully',
           'bytes': bodyBytes.length,
         }));
         await response.close();
 
         // Trigger opening in app
-        unawaited(onProjectReceived(bodyString, queryName));
+        unawaited(onProjectReceived(
+          jsonPayload,
+          queryName,
+          filePath: savedFilePath,
+        ));
       } catch (e) {
         debugPrint('[ArvelaSync] Error handling project upload: $e');
         response.statusCode = HttpStatus.internalServerError;

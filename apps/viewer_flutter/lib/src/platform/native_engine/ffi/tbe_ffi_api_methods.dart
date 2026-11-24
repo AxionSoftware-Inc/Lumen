@@ -290,6 +290,36 @@ extension _TbeViewerApiMethods on TbeViewerApi {
     }
   }
 
+  void loadProjectBinary(ffi.Pointer<ffi.Void> handle, Uint8List bytes) {
+    final ptr = calloc<ffi.Uint8>(bytes.length);
+    final byteList = ptr.asTypedList(bytes.length);
+    byteList.setAll(0, bytes);
+    try {
+      _check(handle, _projectLoadBinary(handle, ptr, bytes.length));
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  Uint8List saveProjectBinary(ffi.Pointer<ffi.Void> handle) {
+    final outPtr = calloc<ffi.Pointer<ffi.Uint8>>();
+    final outSize = calloc<ffi.Size>();
+    try {
+      _check(handle, _projectSaveBinary(handle, outPtr, outSize));
+      final size = outSize.value;
+      final ptr = outPtr.value;
+      if (size == 0 || ptr.address == 0) {
+        return Uint8List(0);
+      }
+      final copied = Uint8List.fromList(ptr.asTypedList(size));
+      _freeBinaryBuffer(ptr);
+      return copied;
+    } finally {
+      calloc.free(outPtr);
+      calloc.free(outSize);
+    }
+  }
+
   void newProject(ffi.Pointer<ffi.Void> handle, String projectName) {
     final namePtr = projectName.toNativeUtf8();
     try {

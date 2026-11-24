@@ -127,6 +127,32 @@ typedef _ProjectLoadJsonDart = int Function(
   ffi.Pointer<ffi.Void>,
   ffi.Pointer<Utf8>,
 );
+typedef _ProjectLoadBinaryNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _ProjectLoadBinaryDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
+typedef _ProjectSaveBinaryNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Size>,
+);
+typedef _ProjectSaveBinaryDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
+  ffi.Pointer<ffi.Size>,
+);
+typedef _FreeBinaryBufferNative = ffi.Void Function(
+  ffi.Pointer<ffi.Uint8>,
+);
+typedef _FreeBinaryBufferDart = void Function(
+  ffi.Pointer<ffi.Uint8>,
+);
 typedef _PrimaryLevelIdNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Pointer<ffi.Uint64>,

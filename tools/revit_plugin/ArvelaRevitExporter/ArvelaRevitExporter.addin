@@ -30,4 +30,26 @@
     <VendorId>ARVELA</VendorId>
     <VendorDescription>Arvela BIM Systems</VendorDescription>
   </AddIn>
+  <AddIn Type="Command">
+    <Name>Planshetdan Qabul Qilish (Wi-Fi)</Name>
+    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <ClientId>B76295CD-5C73-4554-A6A4-77A919830501</ClientId>
+    <FullClassName>ArvelaRevitExporter.WiFiPullCommand</FullClassName>
+    <Text>Planshetdan Qabul Qilish (Wi-Fi)</Text>
+    <Description>Planshetdagi loyihani Wi-Fi orqali Revit modeliga qabul qilish</Description>
+    <VisibilityMode>AlwaysVisible</VisibilityMode>
+    <VendorId>ARVELA</VendorId>
+    <VendorDescription>Arvela BIM Systems</VendorDescription>
+  </AddIn>
+  <AddIn Type="Command">
+    <Name>Arvela Binarydan Import</Name>
+    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <ClientId>F31464B8-6F39-44F4-98F1-5F84AE8B0434</ClientId>
+    <FullClassName>ArvelaRevitExporter.ImportFileCommand</FullClassName>
+    <Text>Arvela Binarydan Import</Text>
+    <Description>Arvela Binary (*.tbe.bin) faylini Revitga yuklash</Description>
+    <VisibilityMode>AlwaysVisible</VisibilityMode>
+    <VendorId>ARVELA</VendorId>
+    <VendorDescription>Arvela BIM Systems</VendorDescription>
+  </AddIn>
 </RevitAddIns>

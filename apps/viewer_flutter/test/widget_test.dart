@@ -124,7 +124,6 @@ class _RecordingProjectGateway implements ViewerProjectGateway {
   String? receivedProjectName;
   String? receivedJson;
 
-  @override
   Future<ViewerLoadResult> loadFromFile({
     required String projectName,
     required String filePath,
@@ -174,6 +173,9 @@ class _RecordingProjectGateway implements ViewerProjectGateway {
 
   @override
   Future<String> saveProjectJson() async => '{"schema_version": 1}';
+
+  @override
+  Future<Uint8List> saveProjectBinary() async => Uint8List(0);
 
   @override
   Future<String> snapshotImportedProjectJson() async => '{"schema_version": 1}';

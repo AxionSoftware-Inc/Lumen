@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,8 @@ public:
     ApiVoidResult clear_project();
     ApiVoidResult load_project_json(std::string_view json);
     ApiVoidResult load_project_json_with_mode(std::string_view json, LoadMode mode);
+    ApiVoidResult load_project_binary(std::span<const std::uint8_t> bytes);
+    ApiResult<std::vector<std::uint8_t>> save_project_binary() const;
     // Returns the first level in document order without serializing the
     // project.  Viewer startup uses this to avoid building a second Dart JSON
     // object graph just to select the initial scene.

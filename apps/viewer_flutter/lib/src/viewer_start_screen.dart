@@ -186,11 +186,12 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     _recoveryRepository = widget.dependencies.recovery;
     _projectPicker = widget.dependencies.projectPicker;
     _wifiSyncServer = ArvelaWifiSyncServer(
-      onProjectReceived: (jsonStr, projectName) async {
+      onProjectReceived: (jsonStr, projectName, {filePath}) async {
         if (!mounted) return;
         _launch.openProject(
           json: jsonStr,
           projectName: projectName,
+          projectPath: filePath,
         );
       },
     );

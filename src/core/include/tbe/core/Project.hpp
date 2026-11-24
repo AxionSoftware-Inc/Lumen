@@ -2,8 +2,11 @@
 
 #include "tbe/core/Document.hpp"
 
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace tbe::core {
 
@@ -23,6 +26,8 @@ public:
     [[nodiscard]] const Document& active_document() const noexcept;
     [[nodiscard]] std::string to_json() const;
     [[nodiscard]] static Project from_json(std::string_view json);
+    [[nodiscard]] std::vector<std::uint8_t> to_binary() const;
+    [[nodiscard]] static Project from_binary(std::span<const std::uint8_t> bytes);
 
 private:
     std::string name_;

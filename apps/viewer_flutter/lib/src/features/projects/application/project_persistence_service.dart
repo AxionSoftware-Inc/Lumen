@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../core/application/engine/viewer_project_gateway.dart';
 import 'project_companion_document.dart';
@@ -38,6 +40,7 @@ final class ProjectPersistenceService {
   final ProjectCompanionDocuments _companions;
 
   Future<String> exportJson() => _requireRepository().saveProjectJson();
+  Future<Uint8List> exportBinary() => _requireRepository().saveProjectBinary();
 
   Future<SavedProjectLocation> saveToDefaultLocation({
     String? customProjectName,

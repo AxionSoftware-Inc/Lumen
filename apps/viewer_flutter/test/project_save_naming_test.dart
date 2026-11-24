@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/engine/viewer_engine_contracts.dart';
@@ -23,6 +24,9 @@ class _MockViewerProjectGateway implements ViewerProjectGateway {
 
   @override
   Future<String> saveProjectJson() async => '{"schema_version": 1}';
+
+  @override
+  Future<Uint8List> saveProjectBinary() async => Uint8List(0);
 
   @override
   Future<ViewerLoadResult> loadFromJson({

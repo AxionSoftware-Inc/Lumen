@@ -17,6 +17,8 @@ sample_imports/large_ifc/
 tablet_*.png
 test_*.png
 test_*.jpg
+test_*.bin
+*.tbe.bin
 *.pth
 __pycache__/
 run_arch_render.py

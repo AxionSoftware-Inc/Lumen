@@ -10,6 +10,7 @@ add_library(tbe_core_analysis OBJECT
 add_library(tbe_core_persistence OBJECT
     src/DocumentJsonRead.cpp
     src/DocumentJsonWrite.cpp
+    src/DocumentBinaryRead.cpp
 )
 
 add_library(tbe_core

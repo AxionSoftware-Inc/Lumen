@@ -171,7 +171,7 @@ namespace ArvelaRevitExporter
                     }
                 }
 
-                // 2. Modelni siqilgan (GZip) ko'rinishda RAMda hosil qilish
+                // 2. Modelni siqilgan Binary (GZip) ko'rinishda RAMda hosil qilish
                 ConversionSummary summary;
                 byte[] compressedBytes;
 
@@ -179,19 +179,18 @@ namespace ArvelaRevitExporter
                 {
                     using (var gzipStream = new GZipStream(memoryStream, CompressionLevel.Fastest, leaveOpen: true))
                     {
-                        summary = RevitModelConverter.ExportDocument(doc, gzipStream);
+                        summary = RevitModelConverter.ExportBinaryDocument(doc, gzipStream);
                     }
                     compressedBytes = memoryStream.ToArray();
                 }
 
-                double rawMb = Math.Round(summary.TotalVertices * 0.0001, 1); // Taxminiy raw hajmi
                 double compMb = Math.Round(compressedBytes.Length / (1024.0 * 1024.0), 2);
 
-                // 3. Planshetga HTTP POST orqali uzatish
-                string uploadUrl = $"http://{targetIp}:{DefaultPort}/project?name={Uri.EscapeDataString(doc.Title)}";
+                // 3. Planshetga HTTP POST orqali uzatish (Binary format)
+                string uploadUrl = $"http://{targetIp}:{DefaultPort}/project?name={Uri.EscapeDataString(doc.Title)}&format=binary";
                 using var content = new ByteArrayContent(compressedBytes);
                 content.Headers.Add("Content-Encoding", "gzip");
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
 
                 var postResponse = client.PostAsync(uploadUrl, content).GetAwaiter().GetResult();
                 if (!postResponse.IsSuccessStatusCode)
@@ -205,13 +204,14 @@ namespace ArvelaRevitExporter
 
                 TaskDialog.Show(
                     "Arvela Wi-Fi Uzatish",
-                    $"Loyiha planshetga muvaffaqiyatli uzatildi! 🚀\n\n" +
+                    $"Loyiha planshetga Binary formatda muvaffaqiyatli uzatildi! 🚀\n\n" +
                     $"• Qurilma: {targetIp}\n" +
+                    $"• Format: Arvela High-Speed Binary (TBEB)\n" +
                     $"• Obyektlar soni: {summary.ObjectCount}\n" +
                     $"• 3D Poligonlar: {summary.TotalTriangles:N0}\n" +
                     $"• Qavatlar: {summary.LevelCount}\n" +
-                    $"• Uzatilgan hajm (GZip): {compMb} MB\n\n" +
-                    "Planshet ekranida loyiha avtomatik ochildi!"
+                    $"• Siqilgan hajm (GZip): {compMb} MB\n\n" +
+                    "Planshet ekranida loyiha bir lahzada ochildi!"
                 );
 
                 return Result.Succeeded;
@@ -223,6 +223,9 @@ namespace ArvelaRevitExporter
                 return Result.Failed;
             }
         }
+
+        public static string LoadLastIpHelper() => LoadLastIp();
+        public static void SaveLastIpHelper(string ip) => SaveLastIp(ip);
 
         private static string GetConfigPath()
         {

@@ -93,6 +93,21 @@ class ViewerRepository
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
+
+    if (sourcePath != null && (sourcePath.endsWith('.bin') || sourcePath.endsWith('.tbe.bin'))) {
+      final file = File(sourcePath);
+      if (file.existsSync()) {
+        final bytes = await file.readAsBytes();
+        _api.loadProjectBinary(handle, bytes);
+        _activeLevelId = _api.primaryLevelId(handle);
+        final snapshot = await _buildSnapshot(handle, projectName);
+        return ViewerLoadResult(
+          snapshot: snapshot,
+          hitCandidates: const <HitCandidateView>[],
+        );
+      }
+    }
+
     _api.loadProjectJson(handle, json);
     _activeLevelId = _api.primaryLevelId(handle);
     final snapshot = await _buildSnapshot(handle, projectName);
@@ -259,6 +274,15 @@ class ViewerRepository
   @override
   Future<String> saveProjectJson() async {
     return _authoringQueue.run(_saveProjectJsonNow);
+  }
+
+  @override
+  Future<Uint8List> saveProjectBinary() async {
+    return _authoringQueue.run(() async {
+      final handle = _handle;
+      if (handle == null) throw TbeApiException('No loaded project');
+      return _api.saveProjectBinary(handle);
+    });
   }
 
   Future<String> _saveProjectJsonNow() async {

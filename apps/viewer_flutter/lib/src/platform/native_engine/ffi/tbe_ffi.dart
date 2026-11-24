@@ -114,6 +114,12 @@ class TbeViewerApi {
                 'tbe_get_schema_version'),
         _projectLoadJson = library.lookupFunction<_ProjectLoadJsonNative,
             _ProjectLoadJsonDart>('tbe_project_load_json'),
+        _projectLoadBinary = library.lookupFunction<_ProjectLoadBinaryNative,
+            _ProjectLoadBinaryDart>('tbe_project_load_binary'),
+        _projectSaveBinary = library.lookupFunction<_ProjectSaveBinaryNative,
+            _ProjectSaveBinaryDart>('tbe_project_save_binary'),
+        _freeBinaryBuffer = library.lookupFunction<_FreeBinaryBufferNative,
+            _FreeBinaryBufferDart>('tbe_free_binary_buffer'),
         _primaryLevelId =
             library.lookupFunction<_PrimaryLevelIdNative, _PrimaryLevelIdDart>(
                 'tbe_get_primary_level_id'),
@@ -327,6 +333,9 @@ class TbeViewerApi {
   final _CreateShowcaseTemplateDart _createShowcaseTemplate;
   final _SchemaVersionDart _getSchemaVersion;
   final _ProjectLoadJsonDart _projectLoadJson;
+  final _ProjectLoadBinaryDart _projectLoadBinary;
+  final _ProjectSaveBinaryDart _projectSaveBinary;
+  final _FreeBinaryBufferDart _freeBinaryBuffer;
   final _PrimaryLevelIdDart _primaryLevelId;
   final _ProjectNewDart _projectNew;
   final _StringGetterDart _projectSaveJson;

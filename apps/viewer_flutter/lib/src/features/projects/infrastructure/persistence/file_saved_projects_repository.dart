@@ -46,6 +46,8 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
 
         final isProjectJson = name.endsWith('.tbe.json') ||
             name.endsWith('.bim.json') ||
+            name.endsWith('.tbe.bin') ||
+            name.endsWith('.bin') ||
             name.endsWith('.json');
         if (!isProjectJson) continue;
 
@@ -158,7 +160,11 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
     }
 
     var base = fileName;
-    if (base.endsWith('.tbe.json')) {
+    if (base.endsWith('.tbe.bin')) {
+      base = base.substring(0, base.length - '.tbe.bin'.length);
+    } else if (base.endsWith('.bin')) {
+      base = base.substring(0, base.length - '.bin'.length);
+    } else if (base.endsWith('.tbe.json')) {
       base = base.substring(0, base.length - '.tbe.json'.length);
     } else if (base.endsWith('.bim.json')) {
       base = base.substring(0, base.length - '.bim.json'.length);

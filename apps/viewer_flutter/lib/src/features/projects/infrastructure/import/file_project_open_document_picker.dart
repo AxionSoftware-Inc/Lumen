@@ -12,13 +12,15 @@ final class FileProjectOpenDocumentPicker implements ProjectOpenDocumentPicker {
   Future<ProjectOpenDocument?> pick() async {
     final typeGroup = XTypeGroup(
       label: label,
-      extensions: const <String>['json', 'tbe.json', 'arvela'],
+      extensions: const <String>['json', 'tbe.json', 'bin', 'tbe.bin', 'arvela'],
       mimeTypes: const <String>['*/*'],
     );
     final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
     if (file == null) return null;
+    final isBin = file.name.endsWith('.bin') || file.name.endsWith('.tbe.bin');
+    final jsonContent = isBin ? '' : await file.readAsString();
     return ProjectOpenDocument(
-      json: await file.readAsString(),
+      json: jsonContent,
       projectName: file.name,
       projectPath: file.path,
     );

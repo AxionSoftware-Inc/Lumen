@@ -442,6 +442,15 @@ ApiVoidResult EngineSession::load_project_json(std::string_view json) {
 
 ApiVoidResult EngineSession::load_project_json_with_mode(std::string_view json, LoadMode mode) {
     try {
+        if (json.size() >= 4 &&
+            static_cast<std::uint8_t>(json[0]) == 'T' &&
+            static_cast<std::uint8_t>(json[1]) == 'B' &&
+            static_cast<std::uint8_t>(json[2]) == 'E' &&
+            static_cast<std::uint8_t>(json[3]) == 'B') {
+            std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(json.data()), json.size());
+            return load_project_binary(bytes);
+        }
+
         std::string migrated_json;
         const auto detected_version = detect_schema_version_value(json);
         impl_->last_migration_report = migrate_json_to_current(json, migrated_json, detected_version, tbe::core::TBE_SCHEMA_VERSION);
@@ -569,6 +578,30 @@ ApiVoidResult EngineSession::import_project_package(const std::string& path, Loa
         return load_project_json_with_mode(buffer.str(), mode);
     } catch (const std::exception& error) {
         return error_void(status_from_exception(error), error.what());
+    }
+}
+
+ApiVoidResult EngineSession::load_project_binary(std::span<const std::uint8_t> bytes) {
+    try {
+        impl_->project = Project::from_binary(bytes);
+        impl_->undo_stack.clear();
+        impl_->redo_stack.clear();
+        impl_->clear_caches();
+        impl_->freshness = FreshnessSummaryDTO{};
+        impl_->last_repair_report = RepairReportDTO{};
+        impl_->mark_all_derived_dirty();
+        rebuild_spatial_index_impl(*impl_);
+        return success_void();
+    } catch (const std::exception& error) {
+        return error_void(status_from_exception(error), error.what());
+    }
+}
+
+ApiResult<std::vector<std::uint8_t>> EngineSession::save_project_binary() const {
+    try {
+        return success_result(impl_->project.to_binary());
+    } catch (const std::exception& error) {
+        return error_result<std::vector<std::uint8_t>>(status_from_exception(error), error.what());
     }
 }
 

@@ -249,6 +249,342 @@ namespace ArvelaRevitExporter
             return summary;
         }
 
+        public static ConversionSummary ExportBinaryDocument(Document doc, Stream outputStream)
+        {
+            var summary = new ConversionSummary();
+            var project = new BinaryProjectDocument
+            {
+                ProjectName = doc.Title
+            };
+
+            // 1. Darajalar (Levels) yig'ish
+            var levelCollector = new FilteredElementCollector(doc).OfClass(typeof(Level));
+            var levelElevMap = new Dictionary<long, double>();
+            var levelList = new List<(long Id, string Name, double Elevation)>();
+
+            foreach (Level lvl in levelCollector)
+            {
+                long lvlId = lvl.Id.Value;
+                double elevMeters = Math.Round(lvl.Elevation * FeetToMeters, 4);
+                levelElevMap[lvlId] = elevMeters;
+                levelList.Add((lvlId, lvl.Name, elevMeters));
+                project.Levels.Add((lvlId, lvl.Name, elevMeters));
+            }
+
+            long fallbackLevelId = 1;
+            if (levelList.Count > 0)
+            {
+                fallbackLevelId = levelList[0].Id;
+            }
+            else
+            {
+                fallbackLevelId = 1;
+                levelElevMap[fallbackLevelId] = 0.0;
+                levelList.Add((fallbackLevelId, "Ground Level", 0.0));
+                project.Levels.Add((fallbackLevelId, "Ground Level", 0.0));
+            }
+
+            summary.LevelCount = levelList.Count;
+
+            // 2. Modeldagi elementlarni yig'ish
+            var categories = new List<BuiltInCategory>
+            {
+                BuiltInCategory.OST_Walls,
+                BuiltInCategory.OST_Doors,
+                BuiltInCategory.OST_Windows,
+                BuiltInCategory.OST_Floors,
+                BuiltInCategory.OST_Roofs,
+                BuiltInCategory.OST_Columns,
+                BuiltInCategory.OST_StructuralColumns,
+                BuiltInCategory.OST_StructuralFraming,
+                BuiltInCategory.OST_Furniture,
+                BuiltInCategory.OST_FurnitureSystems,
+                BuiltInCategory.OST_PlumbingFixtures,
+                BuiltInCategory.OST_Casework,
+                BuiltInCategory.OST_Stairs,
+                BuiltInCategory.OST_GenericModel,
+                BuiltInCategory.OST_CurtainWallPanels,
+                BuiltInCategory.OST_CurtainWallMullions,
+                BuiltInCategory.OST_CurtaSystem,
+                BuiltInCategory.OST_StairsRailing,
+                BuiltInCategory.OST_StairsRailingBaluster,
+                BuiltInCategory.OST_Railings,
+                BuiltInCategory.OST_Planting,
+                BuiltInCategory.OST_Ceilings,
+                BuiltInCategory.OST_Toposolid,
+                BuiltInCategory.OST_Topography,
+                BuiltInCategory.OST_Site,
+                BuiltInCategory.OST_SiteProperty,
+                BuiltInCategory.OST_Roads,
+                BuiltInCategory.OST_Ramps,
+                BuiltInCategory.OST_Fascia,
+                BuiltInCategory.OST_Gutter,
+                BuiltInCategory.OST_Cornices,
+                BuiltInCategory.OST_Reveals,
+                BuiltInCategory.OST_SpecialityEquipment,
+                BuiltInCategory.OST_Entourage,
+                BuiltInCategory.OST_BuildingPad,
+                BuiltInCategory.OST_Parking,
+                BuiltInCategory.OST_RoofSoffit,
+                BuiltInCategory.OST_EdgeSlab,
+                BuiltInCategory.OST_LightingFixtures,
+                BuiltInCategory.OST_ElectricalFixtures,
+                BuiltInCategory.OST_MechanicalEquipment,
+                BuiltInCategory.OST_Parts,
+                BuiltInCategory.OST_ModelText
+            };
+
+            var catFilters = new List<ElementFilter>();
+            foreach (var cat in categories)
+            {
+                catFilters.Add(new ElementCategoryFilter(cat));
+            }
+
+            var multiFilter = new LogicalOrFilter(catFilters);
+
+            View3D? default3D = new FilteredElementCollector(doc)
+                .OfClass(typeof(View3D))
+                .Cast<View3D>()
+                .FirstOrDefault(v => !v.IsTemplate);
+
+            var geomOptions = new Options
+            {
+                DetailLevel = ViewDetailLevel.Fine,
+                ComputeReferences = false
+            };
+
+            long maxId = 100000;
+            foreach (var lvl in levelList)
+            {
+                if (lvl.Id > maxId) maxId = lvl.Id;
+            }
+
+            var posList = new List<double>();
+            var indList = new List<int>();
+            var usedIds = new HashSet<long>(levelElevMap.Keys);
+
+            // 2a. Asosiy loyiha elementlarini yig'ish
+            CollectBinaryElements(
+                doc,
+                multiFilter,
+                Transform.Identity,
+                geomOptions,
+                default3D,
+                levelElevMap,
+                levelList,
+                fallbackLevelId,
+                usedIds,
+                ref maxId,
+                posList,
+                indList,
+                project,
+                summary,
+                isLinked: false);
+
+            // 2b. Bog'langan (Linked) modellar
+            var linkCategories = new List<BuiltInCategory>
+            {
+                BuiltInCategory.OST_Toposolid,
+                BuiltInCategory.OST_Topography,
+                BuiltInCategory.OST_Site,
+                BuiltInCategory.OST_SiteProperty,
+                BuiltInCategory.OST_BuildingPad,
+                BuiltInCategory.OST_Roads,
+                BuiltInCategory.OST_Parking,
+                BuiltInCategory.OST_Planting,
+                BuiltInCategory.OST_Entourage
+            };
+            var linkCatFilters = new List<ElementFilter>();
+            foreach (var lcat in linkCategories)
+            {
+                linkCatFilters.Add(new ElementCategoryFilter(lcat));
+            }
+            var linkMultiFilter = new LogicalOrFilter(linkCatFilters);
+
+            var linkCollector = new FilteredElementCollector(doc)
+                .OfClass(typeof(RevitLinkInstance));
+
+            foreach (RevitLinkInstance linkInst in linkCollector)
+            {
+                Document? linkDoc = null;
+                try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                if (linkDoc == null) continue;
+
+                Transform linkTransform = Transform.Identity;
+                try { linkTransform = linkInst.GetTotalTransform(); } catch { }
+
+                CollectBinaryElements(
+                    linkDoc,
+                    linkMultiFilter,
+                    linkTransform,
+                    geomOptions,
+                    default3D: null,
+                    levelElevMap,
+                    levelList,
+                    fallbackLevelId,
+                    usedIds,
+                    ref maxId,
+                    posList,
+                    indList,
+                    project,
+                    summary,
+                    isLinked: true);
+            }
+
+            // Write compact binary format
+            ArvelaBinaryWriter.Write(outputStream, project);
+
+            return summary;
+        }
+
+        private static void CollectBinaryElements(
+            Document sourceDoc,
+            ElementFilter multiFilter,
+            Transform rootTransform,
+            Options geomOptions,
+            View3D? default3D,
+            Dictionary<long, double> levelElevMap,
+            List<(long Id, string Name, double Elevation)> levelList,
+            long fallbackLevelId,
+            HashSet<long> usedIds,
+            ref long maxId,
+            List<double> posList,
+            List<int> indList,
+            BinaryProjectDocument project,
+            ConversionSummary summary,
+            bool isLinked)
+        {
+            var elementCollector = new FilteredElementCollector(sourceDoc)
+                .WherePasses(multiFilter)
+                .WhereElementIsNotElementType();
+
+            Options? fallbackViewOptions = default3D != null
+                ? new Options
+                {
+                    ComputeReferences = false,
+                    View = default3D
+                }
+                : null;
+
+            foreach (Element elem in elementCollector)
+            {
+                if (elem.Category == null) continue;
+
+                posList.Clear();
+                indList.Clear();
+                double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+                double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+
+                GeometryElement? geomElem = null;
+                try { geomElem = elem.get_Geometry(geomOptions); } catch { }
+                if (geomElem != null)
+                {
+                    ExtractSolidGeometry(elem, geomElem, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                }
+
+                if ((posList.Count == 0 || indList.Count == 0) && fallbackViewOptions != null)
+                {
+                    posList.Clear();
+                    indList.Clear();
+                    minX = double.MaxValue; minY = double.MaxValue; minZ = double.MaxValue;
+                    maxX = double.MinValue; maxY = double.MinValue; maxZ = double.MinValue;
+                    try
+                    {
+                        GeometryElement? viewGeom = elem.get_Geometry(fallbackViewOptions);
+                        if (viewGeom != null)
+                        {
+                            ExtractSolidGeometry(elem, viewGeom, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        }
+                    }
+                    catch { }
+                }
+
+                if (posList.Count == 0 || indList.Count == 0) continue;
+
+                long rawElemId = elem.Id.Value;
+                long elemId = isLinked || usedIds.Contains(rawElemId) ? ++maxId : rawElemId;
+                if (elemId > maxId) maxId = elemId;
+                usedIds.Add(elemId);
+
+                long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (minZ + maxZ) * 0.5, fallbackLevelId);
+                double levelElevation = levelElevMap[assignedLevelId];
+
+                double width = Math.Max(0.01, Math.Round(maxX - minX, 4));
+                double depth = Math.Max(0.01, Math.Round(maxY - minY, 4));
+                double height = Math.Max(0.01, Math.Round(maxZ - minZ, 4));
+                double posX = Math.Round((minX + maxX) * 0.5, 4);
+                double posY = Math.Round((minY + maxY) * 0.5, 4);
+
+                string catName = elem.Category.Name;
+                string catColor = GetCategoryColor(elem.Category.BuiltInCategory);
+
+                int vertCount = posList.Count / 3;
+                float[] vertArray = new float[posList.Count];
+                for (int i = 0; i < posList.Count; i += 3)
+                {
+                    vertArray[i] = (float)Math.Round(posList[i], 4);
+                    vertArray[i + 1] = (float)Math.Round(posList[i + 1], 4);
+                    vertArray[i + 2] = (float)Math.Round(posList[i + 2] - levelElevation, 4);
+                }
+
+                var record = new BinaryElementRecord
+                {
+                    Id = elemId,
+                    Kind = ArvelaBinaryConstants.StringToKind(catName),
+                    Name = elem.Name,
+                    Revision = 0,
+                    LevelId = assignedLevelId,
+                    PosX = posX,
+                    PosY = posY,
+                    PosZ = 0.0,
+                    Width = width,
+                    Depth = depth,
+                    Height = height,
+                    Vertices = vertArray,
+                    Indices = indList.ToArray(),
+                    Metadata = new Dictionary<string, string>
+                    {
+                        { "category", catName },
+                        { "material_color", catColor },
+                        { "element_name", elem.Name },
+                        { "revit_id", rawElemId.ToString() }
+                    }
+                };
+
+                ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
+                if (elemType != null)
+                {
+                    if (!string.IsNullOrEmpty(elemType.FamilyName))
+                        record.Metadata["family_name"] = elemType.FamilyName;
+                    if (!string.IsNullOrEmpty(elemType.Name))
+                        record.Metadata["type_name"] = elemType.Name;
+                }
+
+                foreach (Parameter param in elem.Parameters)
+                {
+                    if (param.HasValue && !string.IsNullOrWhiteSpace(param.Definition.Name))
+                    {
+                        string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
+                        val = val.Replace("°", " deg");
+                        if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
+                        {
+                            string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
+                            if (!string.IsNullOrEmpty(cleanKey) && !record.Metadata.ContainsKey(cleanKey))
+                            {
+                                record.Metadata[cleanKey] = val;
+                            }
+                        }
+                    }
+                }
+
+                project.Elements.Add(record);
+
+                summary.ObjectCount++;
+                summary.TotalVertices += vertCount;
+                summary.TotalTriangles += indList.Count / 3;
+            }
+        }
+
         private static void WriteElementsFromDocument(
             Document sourceDoc,
             ElementFilter multiFilter,

@@ -119,4 +119,16 @@ Project Project::from_json(std::string_view json) {
     return project;
 }
 
+std::vector<std::uint8_t> Project::to_binary() const {
+    return document_.to_binary();
+}
+
+Project Project::from_binary(std::span<const std::uint8_t> bytes) {
+    auto doc = Document::from_binary(bytes);
+    Project project{std::string(doc.name())};
+    project.document_ = std::move(doc);
+    ensure_default_project_catalog(project.document_);
+    return project;
+}
+
 } // namespace tbe::core

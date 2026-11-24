@@ -104,6 +104,14 @@ class BimExportService {
             content: json,
           );
 
+        case BimExportFormat.binary:
+          final binBytes = await projectPersistence.exportBinary();
+          return await _saveBinaryFile(
+            fileName: fileName,
+            mimeType: config.format.mimeType,
+            bytes: binBytes,
+          );
+
         case BimExportFormat.pdf:
           if (pdfBytes == null || pdfBytes.isEmpty) {
             return const BimExportResult(

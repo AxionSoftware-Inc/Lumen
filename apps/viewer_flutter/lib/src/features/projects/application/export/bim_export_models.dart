@@ -42,6 +42,14 @@ enum BimExportFormat {
     mimeType: 'application/json',
     icon: Icons.data_object_outlined,
   ),
+  binary(
+    extension: 'tbe.bin',
+    displayName: 'Arvela Ikkilik (Revit Fast Sync)',
+    shortLabel: 'BINARY',
+    description: 'Revit va boshqa qurilmalar bilan o‘ta tezkor va ixcham ikkilik almashinuv formati.',
+    mimeType: 'application/octet-stream',
+    icon: Icons.speed_outlined,
+  ),
   png(
     extension: 'png',
     displayName: 'Tasvir (Render)',

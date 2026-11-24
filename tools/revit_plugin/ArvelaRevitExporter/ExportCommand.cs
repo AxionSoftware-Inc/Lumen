@@ -33,9 +33,9 @@ namespace ArvelaRevitExporter
                 var saveDialog = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = "Arvela BIM loyihasini saqlash",
-                    Filter = "Arvela BIM loyihasi (*.tbe.json)|*.tbe.json|BIM JSON (*.json)|*.json",
-                    FileName = Path.GetFileNameWithoutExtension(doc.Title) + ".tbe.json",
-                    DefaultExt = ".tbe.json"
+                    Filter = "Arvela Binary (*.tbe.bin)|*.tbe.bin|Arvela BIM JSON (*.tbe.json)|*.tbe.json|BIM JSON (*.json)|*.json",
+                    FileName = Path.GetFileNameWithoutExtension(doc.Title) + ".tbe.bin",
+                    DefaultExt = ".tbe.bin"
                 };
 
                 bool? dialogResult = saveDialog.ShowDialog();
@@ -52,7 +52,14 @@ namespace ArvelaRevitExporter
                 ConversionSummary summary;
                 using (var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
                 {
-                    summary = RevitModelConverter.ExportDocument(doc, fs);
+                    if (targetPath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        summary = RevitModelConverter.ExportBinaryDocument(doc, fs);
+                    }
+                    else
+                    {
+                        summary = RevitModelConverter.ExportDocument(doc, fs);
+                    }
                 }
 
                 long fileSizeBytes = new FileInfo(targetPath).Length;

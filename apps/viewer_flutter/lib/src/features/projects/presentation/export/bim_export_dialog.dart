@@ -623,6 +623,14 @@ class _BimExportDialogState extends State<BimExportDialog> {
                   subtitle: Text('Loyiha elementlari, qavatlar va assemblylarni to‘liq o‘z ichiga oladi'),
                 ),
               ],
+              if (_selectedFormat == BimExportFormat.binary) ...<Widget>[
+                const ListTile(
+                  dense: true,
+                  leading: Icon(Icons.speed_outlined),
+                  title: Text('Arvela Ikkilik formati (.tbe.bin)'),
+                  subtitle: Text('Revit va boshqa qurilmalar bilan xotirani tejovchi va o‘ta tezkor sinxronlash'),
+                ),
+              ],
               if (_selectedFormat == BimExportFormat.png) ...<Widget>[
                 const ListTile(
                   dense: true,

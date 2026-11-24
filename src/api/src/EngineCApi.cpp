@@ -38,6 +38,43 @@ TbeApiStatusCode tbe_project_load_json_with_mode(TbeEngineHandle* handle, const 
     return apply_result(handle, handle->session->load_project_json_with_mode(json, static_cast<tbe::api::LoadMode>(load_mode)));
 }
 
+TbeApiStatusCode tbe_project_load_binary(TbeEngineHandle* handle, const uint8_t* data, size_t size) {
+    if (handle == nullptr || handle->session == nullptr || data == nullptr || size == 0) {
+        return null_handle_error(handle);
+    }
+    return apply_result(handle, handle->session->load_project_binary(std::span<const uint8_t>(data, size)));
+}
+
+TbeApiStatusCode tbe_project_save_binary(TbeEngineHandle* handle, uint8_t** out_data, size_t* out_size) {
+    if (handle == nullptr || handle->session == nullptr || out_data == nullptr || out_size == nullptr) {
+        return null_handle_error(handle);
+    }
+    const auto result = handle->session->save_project_binary();
+    if (!result.ok() || !result.value.has_value()) {
+        return apply_result(handle, result);
+    }
+    const auto& bytes = *result.value;
+    *out_size = bytes.size();
+    if (bytes.empty()) {
+        *out_data = nullptr;
+        handle->last_error.clear();
+        return TBE_API_OK;
+    }
+    auto* buffer = static_cast<uint8_t*>(std::malloc(bytes.size()));
+    if (buffer == nullptr) {
+        handle->last_error = "failed to allocate binary buffer";
+        return TBE_API_INTERNAL_ERROR;
+    }
+    std::memcpy(buffer, bytes.data(), bytes.size());
+    *out_data = buffer;
+    handle->last_error.clear();
+    return TBE_API_OK;
+}
+
+void tbe_free_binary_buffer(uint8_t* buffer) {
+    std::free(buffer);
+}
+
 TbeApiStatusCode tbe_get_primary_level_id(TbeEngineHandle* handle, uint64_t* out_level_id) {
     if (handle == nullptr || handle->session == nullptr || out_level_id == nullptr) {
         return null_handle_error(handle);

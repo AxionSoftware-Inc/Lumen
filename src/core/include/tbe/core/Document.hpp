@@ -3,9 +3,11 @@
 #include "tbe/core/Element.hpp"
 #include "tbe/core/Plan2dBinary.hpp"
 
+#include <cstdint>
 #include <filesystem>
-#include <set>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -360,6 +362,8 @@ public:
 
     [[nodiscard]] std::string to_json() const;
     [[nodiscard]] static Document from_json(std::string_view json);
+    [[nodiscard]] std::vector<std::uint8_t> to_binary() const;
+    [[nodiscard]] static Document from_binary(std::span<const std::uint8_t> bytes);
 
     [[nodiscard]] const std::vector<Element>& elements() const noexcept;
     [[nodiscard]] const std::map<ElementId, MaterialDefinition>& materials() const noexcept;
