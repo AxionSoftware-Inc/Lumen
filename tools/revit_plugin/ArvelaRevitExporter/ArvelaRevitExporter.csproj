@@ -25,6 +25,9 @@
     <DefineConstants>$(DefineConstants);REVIT$(RevitVersion)</DefineConstants>
     <DefineConstants Condition="$(RevitVersion) &gt;= 2024">$(DefineConstants);REVIT2024_OR_GREATER</DefineConstants>
     <DefineConstants Condition="$(RevitVersion) &gt;= 2025">$(DefineConstants);REVIT2025_OR_GREATER</DefineConstants>
+
+    <!-- Auto-fallback: if local Revit is not installed at standard path, automatically use NuGet packages -->
+    <UseRevitNuGet Condition="'$(UseRevitNuGet)' == '' and !Exists('C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPI.dll')">true</UseRevitNuGet>
   </PropertyGroup>
 
   <!-- Embed Resources (Ribbon and UI icons) into the assembly -->

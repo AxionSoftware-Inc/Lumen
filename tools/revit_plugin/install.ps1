@@ -1,82 +1,159 @@
-﻿# Arvela BIM Revit Connector - Bir bosqichli O'rnatuvchi (Installer)
-# Ushbu skript plaginni Autodesk Revit standart ApplicationPlugins papkasiga o'rnatadi.
-# Administrator huquqlari TALAB QILINMAYDI (%APPDATA% ga yoziladi).
+﻿# Arvela BIM Revit Connector - Universal Installer
+# Ushbu skript plaginni istalgan Windows kompyuteriga (Revit 2021-2026) o'rnatadi.
+# Standart rejimda Administrator huquqlari TALAB QILINMAYDI (%APPDATA% ga o'rnatiladi).
 
 param(
+    [switch]$AllUsers = $false,
+    [switch]$Uninstall = $false,
     [int]$SingleVersion = 0,
-    [switch]$Uninstall = $false
+    [switch]$ForceBuild = $false
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $bundleSource = Join-Path $scriptDir "ArvelaBIM.bundle"
-$pluginsDir = Join-Path $env:APPDATA "Autodesk\ApplicationPlugins"
-$targetBundle = Join-Path $pluginsDir "ArvelaBIM.bundle"
 
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " Arvela BIM Revit Connector - O'rnatish Dasturi          " -ForegroundColor Cyan
-Write-Host "==========================================================" -ForegroundColor Cyan
+# O'rnatish manzili:
+# - Barcha foydalanuvchilar (All Users): %PROGRAMDATA%\Autodesk\ApplicationPlugins
+# - Joriy foydalanuvchi (Current User): %APPDATA%\Autodesk\ApplicationPlugins (Standart)
+$targetBaseDir = if ($AllUsers) {
+    Join-Path $env:ProgramData "Autodesk\ApplicationPlugins"
+} else {
+    Join-Path $env:APPDATA "Autodesk\ApplicationPlugins"
+}
+$targetBundle = Join-Path $targetBaseDir "ArvelaBIM.bundle"
 
-# 1. Revit ochiqligini tekshirish
+Write-Host ""
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "       Arvela BIM Connector - Universal O'rnatuvchi       " -ForegroundColor Cyan
+Write-Host "  Autodesk Revit 2021, 2022, 2023, 2024, 2025, 2026      " -ForegroundColor DarkCyan
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host ""
+
+# 1. O'chirish (Uninstall) jarayoni
+if ($Uninstall) {
+    Write-Host "[-] Arvela BIM plagini tizimdan o'chirilmoqda..." -ForegroundColor Yellow
+    $removed = $false
+
+    # Current User bundle
+    $userBundle = Join-Path $env:APPDATA "Autodesk\ApplicationPlugins\ArvelaBIM.bundle"
+    if (Test-Path $userBundle) {
+        Remove-Item -Path $userBundle -Recurse -Force
+        Write-Host "  ✓ Foydalanuvchi paketi o'chirildi: $userBundle" -ForegroundColor Green
+        $removed = $true
+    }
+
+    # All Users bundle
+    $allUsersBundle = Join-Path $env:ProgramData "Autodesk\ApplicationPlugins\ArvelaBIM.bundle"
+    if (Test-Path $allUsersBundle) {
+        Remove-Item -Path $allUsersBundle -Recurse -Force
+        Write-Host "  ✓ Umumiy paket o'chirildi: $allUsersBundle" -ForegroundColor Green
+        $removed = $true
+    }
+
+    # Legacy Addins kataloglari
+    2021..2026 | ForEach-Object {
+        $legacyAddin = Join-Path $env:APPDATA "Autodesk\Revit\Addins\$_\ArvelaRevitExporter.addin"
+        if (Test-Path $legacyAddin) {
+            Remove-Item -Path $legacyAddin -Force
+            Write-Host "  ✓ Revit $_ addin o'chirildi: $legacyAddin" -ForegroundColor Green
+            $removed = $true
+        }
+    }
+
+    if ($removed) {
+        Write-Host "`n✓ Arvela BIM plagini to'liq muvaffaqiyatli o'chirildi!" -ForegroundColor Green
+    } else {
+        Write-Host "Tizimda o'rnatilgan Arvela BIM plagini topilmadi." -ForegroundColor Gray
+    }
+    exit 0
+}
+
+# 2. Ishlab turgan Revit jarayonini tekshirish
 $revitProc = Get-Process -Name "Revit" -ErrorAction SilentlyContinue
 if ($revitProc) {
-    Write-Warning "Autodesk Revit hozirda ishlab turibdi! Plagin to'liq yangilanishi uchun o'rnatishdan so'ng Revitni qayta ishga tushiring."
+    Write-Warning "DIQQAT: Autodesk Revit hozirda ochiq turibdi!"
+    Write-Warning "Fayllar to'g'ri yangilanishi uchun o'rnatish tugagach Revitni qayta ishga tushiring.`n"
 }
 
-# 2. O'chirish (Uninstall)
-if ($Uninstall) {
-    Write-Host "Arvela BIM plagini o'chirilmoqda..." -ForegroundColor Yellow
+# 3. Kompyuterda o'rnatilgan Revit versiyalarini aniqlash
+Write-Host "[1/3] Kompyuterda o'rnatilgan Revit versiyalari aniqlanmoqda..." -ForegroundColor Cyan
+$detectedVersions = @()
+2021..2026 | ForEach-Object {
+    $ver = $_
+    $regPath = "HKLM:\SOFTWARE\Autodesk\Revit\$ver"
+    $progPath = "C:\Program Files\Autodesk\Revit $ver\Revit.exe"
+    if ((Test-Path $regPath) -or (Test-Path $progPath)) {
+        $detectedVersions += $ver
+        Write-Host "  ✓ Autodesk Revit $ver aniqlandi!" -ForegroundColor Green
+    }
+}
+
+if ($detectedVersions.Count -eq 0) {
+    Write-Host "  ! Revit standart katalogda aniqlanmadi (yoki boshqa papkaga o'rnatilgan)." -ForegroundColor Yellow
+    Write-Host "  Paket barcha versiyalar (2021-2026) uchun tayyorlanadi." -ForegroundColor Gray
+    $detectedVersions = @(2021, 2022, 2023, 2024, 2025, 2026)
+}
+
+# 4. DLL fayllar mavjudligini tekshirish yoki avtomatik kompilyatsiya qilish
+Write-Host "`n[2/3] Plagin binar modullari (DLL) tekshirilmoqda..." -ForegroundColor Cyan
+$needBuild = $ForceBuild
+$missingDlls = @()
+
+foreach ($ver in $detectedVersions) {
+    $dllPath = Join-Path $bundleSource "Contents\$ver\ArvelaRevitExporter.dll"
+    if (-not (Test-Path $dllPath)) {
+        $missingDlls += $ver
+    }
+}
+
+if ($missingDlls.Count -gt 0 -or $needBuild) {
+    Write-Host "  Binar fayllar tayyorlanmagan versiyalar: $($missingDlls -join ', ')" -ForegroundColor Yellow
+    Write-Host "  Avtomatik kompilyatsiya tekshirilmoqda (.NET SDK)..." -ForegroundColor Gray
+
+    $dotnetCmd = Get-Command "dotnet" -ErrorAction SilentlyContinue
+    if ($dotnetCmd) {
+        Write-Host "  .NET SDK topildi! Barcha versiyalar uchun kompilyatsiya boshlanmoqda..." -ForegroundColor Green
+        $buildScript = Join-Path $scriptDir "build_all.ps1"
+        if (Test-Path $buildScript) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $buildScript -Versions $detectedVersions -UseNuGet
+        }
+    } else {
+        Write-Host "  [!] Ushbu kompyuterda .NET SDK topilmadi." -ForegroundColor Yellow
+        Write-Host "  Agar siz dasturchi bo'lsangiz, .NET 8.0 SDK o'rnating yoki oldindan" -ForegroundColor Yellow
+        Write-Host "  kompilyatsiya qilingan 'ArvelaBIM.bundle' paketidan foydalaning." -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "  ✓ Barcha kerakli versiyalar uchun DLL fayllar tayyor!" -ForegroundColor Green
+}
+
+# 5. Autodesk ApplicationPlugins katalogiga o'rnatish
+Write-Host "`n[3/3] Plagin Autodesk ApplicationPlugins katalogiga joylashtirilmoqda..." -ForegroundColor Cyan
+
+if (-not (Test-Path $targetBaseDir)) {
+    New-Item -ItemType Directory -Path $targetBaseDir -Force | Out-Null
+}
+
+try {
     if (Test-Path $targetBundle) {
-        Remove-Item -Path $targetBundle -Recurse -Force
-        Write-Host "✓ ArvelaBIM.bundle o'chirildi: $targetBundle" -ForegroundColor Green
-    } else {
-        Write-Host "O'chirish uchun o'rnatilgan paket topilmadi." -ForegroundColor Gray
+        Remove-Item -Path $targetBundle -Recurse -Force -ErrorAction SilentlyContinue
     }
-    exit 0
+    Copy-Item -Path $bundleSource -Destination $targetBundle -Recurse -Force
+    Write-Host "  ✓ Paket nusxalandi: $targetBundle" -ForegroundColor Green
+} catch {
+    Write-Error "Fayllarni nusxalashda xatolik: $_"
+    exit 1
 }
 
-# 3. Yagona versiyaga o'rnatish rejimi (Single Version Fallback)
-if ($SingleVersion -gt 0) {
-    Write-Host "Yagona Revit $SingleVersion versiyasiga o'rnatilmoqda..." -ForegroundColor Cyan
-    $versionAddinsDir = Join-Path $env:APPDATA "Autodesk\Revit\Addins\$SingleVersion"
-    if (-not (Test-Path $versionAddinsDir)) {
-        New-Item -ItemType Directory -Path $versionAddinsDir -Force | Out-Null
-    }
-
-    $sourceDll = Join-Path $scriptDir "ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll"
-    if (-not (Test-Path $sourceDll)) {
-        $sourceDll = Join-Path $scriptDir "ArvelaRevitExporter\bin\Release\net48\ArvelaRevitExporter.dll"
-    }
-
-    $sourceAddin = Join-Path $scriptDir "ArvelaRevitExporter\ArvelaRevitExporter.addin"
-
-    if (Test-Path $sourceDll) {
-        Copy-Item $sourceDll -Destination (Join-Path $versionAddinsDir "ArvelaRevitExporter.dll") -Force
-        Copy-Item $sourceAddin -Destination (Join-Path $versionAddinsDir "ArvelaRevitExporter.addin") -Force
-        Write-Host "✓ Revit $SingleVersion uchun muvaffaqiyatli o'rnatildi: $versionAddinsDir" -ForegroundColor Green
-    } else {
-        Write-Error "Kompilyatsiya qilingan DLL topilmadi! Iltimos, avval 'build_all.ps1' ni bajaring."
-    }
-    exit 0
-}
-
-# 4. Standart Autodesk Bundle o'rnatish (Tavsiya etilgan: 2021-2026 barcha versiyalar uchun)
-if (-not (Test-Path $bundleSource)) {
-    Write-Error "ArvelaBIM.bundle papkasi topilmadi: $bundleSource"
-}
-
-if (-not (Test-Path $pluginsDir)) {
-    New-Item -ItemType Directory -Path $pluginsDir -Force | Out-Null
-}
-
-Write-Host "Autodesk ApplicationPlugins papkasiga nusxalanmoqda..." -ForegroundColor Cyan
-if (Test-Path $targetBundle) {
-    Remove-Item -Path $targetBundle -Recurse -Force
-}
-
-Copy-Item -Path $bundleSource -Destination $targetBundle -Recurse -Force
-
-Write-Host "`n✓ Arvela BIM Connector muvaffaqiyatli o'rnatildi! 🎉" -ForegroundColor Green
-Write-Host "O'rnatilgan joy: $targetBundle" -ForegroundColor Gray
-Write-Host "Qo'llab-quvvatlanadigan versiyalar: Autodesk Revit 2021, 2022, 2023, 2024, 2025, 2026" -ForegroundColor Gray
-Write-Host "`nEndi Revitni oching: 'Arvela BIM' yangi ribbon paneli avtomatik paydo bo'ladi!" -ForegroundColor Cyan
+# 6. Muvaffaqiyatli yakunlash xabari
+Write-Host ""
+Write-Host "==========================================================" -ForegroundColor Green
+Write-Host "    ✓ ARVELA BIM CONNECTOR MUVAFFAQIYATLI O'RNATILDI! 🎉   " -ForegroundColor Green
+Write-Host "==========================================================" -ForegroundColor Green
+Write-Host "O'rnatilgan manzil: $targetBundle" -ForegroundColor Gray
+Write-Host "Qo'llab-quvvatlanadi: Autodesk Revit 2021, 2022, 2023, 2024, 2025, 2026" -ForegroundColor Gray
+Write-Host "`nFOYDALANISH UCHUN:" -ForegroundColor Cyan
+Write-Host "1. Autodesk Revit dasturini oching."
+Write-Host "2. Yuqoridagi asosiy tasmada (Ribbon) yangi 'Arvela BIM' bo'limi paydo bo'ladi."
+Write-Host "3. 'Planshetga Uzatish' tugmasini bosing va planshetingiz IP manziliga bir zumda modelni yuboring!"
+Write-Host "==========================================================`n"
