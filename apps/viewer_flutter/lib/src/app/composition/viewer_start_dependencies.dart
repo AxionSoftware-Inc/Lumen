@@ -9,6 +9,7 @@ import '../../features/projects/infrastructure/persistence/file_saved_projects_r
 import '../../features/projects/infrastructure/recovery/file_start_screen_recovery_repository.dart';
 import '../../features/projects/infrastructure/templates/file_start_screen_project_preview_repository.dart';
 import '../../features/projects/infrastructure/templates/start_screen_template_store.dart';
+import '../../features/sync/application/sync_coordinator_service.dart';
 import '../../platform/native_engine/native_viewer_session_factory.dart';
 
 /// Composition-owned adapters used before a workspace is opened.
@@ -23,9 +24,13 @@ final class ViewerStartDependencies {
     required this.templatePreferences,
     this.savedProjects = const FileSavedProjectsRepository(),
     this.sessionFactory,
+    this.syncCoordinator,
   });
 
-  factory ViewerStartDependencies.production({required String projectLabel}) =>
+  factory ViewerStartDependencies.production({
+    required String projectLabel,
+    SyncCoordinatorService? syncCoordinator,
+  }) =>
       ViewerStartDependencies(
         projectPicker: FileProjectOpenDocumentPicker(label: projectLabel),
         recovery: FileStartScreenRecoveryRepository(),
@@ -34,6 +39,7 @@ final class ViewerStartDependencies {
             const FileStartScreenTemplatePreferencesRepository(),
         savedProjects: const FileSavedProjectsRepository(),
         sessionFactory: NativeViewerSessionFactory(),
+        syncCoordinator: syncCoordinator ?? SyncCoordinatorService(),
       );
 
   final ProjectOpenDocumentPicker projectPicker;
@@ -42,5 +48,6 @@ final class ViewerStartDependencies {
   final StartScreenTemplatePreferencesRepository templatePreferences;
   final SavedProjectsRepository savedProjects;
   final ViewerSessionFactory<ViewerEngineSession>? sessionFactory;
+  final SyncCoordinatorService? syncCoordinator;
 }
 

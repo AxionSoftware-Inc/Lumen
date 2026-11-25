@@ -58,6 +58,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   bool _projectHasChanges = false;
   bool _groundPlaneDeleted = false;
   RenderSceneObject? _customGroundPlane;
+  StreamSubscription<SyncIncomingProject>? _incomingProjectSubscription;
   double? _customGroundElevation;
   String? _customGroundColor;
   // The project-card preview captures the composed viewport. Keep the
@@ -570,6 +571,35 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         });
       }
     });
+    _initSyncCoordinator();
+  }
+
+  void _initSyncCoordinator() {
+    final sync = widget.syncCoordinator;
+    if (sync == null) return;
+    sync.setWorkspaceActive(true);
+    sync.registerActiveProjectExporter(() async {
+      if (_engineBackedMode && _dependencies.projectSession.session != null) {
+        try {
+          return await _projectPersistence.exportBinary();
+        } catch (e) {
+          debugPrint('[ViewerHomePage] Error exporting live binary project: $e');
+        }
+      }
+      return null;
+    });
+
+    _incomingProjectSubscription = sync.incomingProjects.listen((project) async {
+      if (!mounted) return;
+      final accepted = await SyncIncomingDialog.show(context, project: project);
+      if (accepted == true && mounted) {
+        unawaited(_loadProjectJson(
+          project.jsonPayload,
+          projectName: project.projectName,
+          sourcePath: project.filePath,
+        ));
+      }
+    });
   }
 
   Future<void> _selectElementByKindAndOpenInspector(String kind) async {
@@ -636,6 +666,9 @@ class _ViewerHomePageState extends State<ViewerHomePage>
 
   @override
   void dispose() {
+    _incomingProjectSubscription?.cancel();
+    widget.syncCoordinator?.unregisterActiveProjectExporter();
+    widget.syncCoordinator?.setWorkspaceActive(false);
     WidgetsBinding.instance.removeObserver(this);
     _recoveryAutosaveTimer?.cancel();
     _sheetWorkspace.removeListener(_onSheetWorkspaceChanged);

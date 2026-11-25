@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage
+    SchemaVersion="1.0"
+    AppVersion="1.1.0"
+    Author="Arvela BIM Systems"
+    ProductCode="{A8693741-5763-4C21-BD33-5A599D2D4972}"
+    UpgradeCode="{88FE239A-7CB1-4D90-80D7-90924A14BD91}"
+    Name="Arvela BIM Connector for Revit"
+    Description="High-speed wireless synchronization between Autodesk Revit and Arvela Mobile/Tablet CAD."
+    Icon="./Contents/Resources/arvela_logo_32.png">
+
+  <CompanyDetails
+      Name="Arvela BIM Systems"
+      Url="https://arvelabim.com"
+      Email="support@arvelabim.com" />
+
+  <Components Description="Revit 2021">
+    <RuntimeRequirements OS="Win64" Platform="Revit" SeriesMin="R2021" SeriesMax="R2021" />
+    <ComponentEntry AppName="Arvela BIM Connector 2021" Version="1.1.0" ModuleName="./Contents/2021/ArvelaRevitExporter.addin" />
+  </Components>
+
+  <Components Description="Revit 2022">
+    <RuntimeRequirements OS="Win64" Platform="Revit" SeriesMin="R2022" SeriesMax="R2022" />
+    <ComponentEntry AppName="Arvela BIM Connector 2022" Version="1.1.0" ModuleName="./Contents/2022/ArvelaRevitExporter.addin" />
+  </Components>
+
+  <Components Description="Revit 2023">
+    <RuntimeRequirements OS="Win64" Platform="Revit" SeriesMin="R2023" SeriesMax="R2023" />
+    <ComponentEntry AppName="Arvela BIM Connector 2023" Version="1.1.0" ModuleName="./Contents/2023/ArvelaRevitExporter.addin" />
+  </Components>
+
+  <Components Description="Revit 2024">
+    <RuntimeRequirements OS="Win64" Platform="Revit" SeriesMin="R2024" SeriesMax="R2024" />
+    <ComponentEntry AppName="Arvela BIM Connector 2024" Version="1.1.0" ModuleName="./Contents/2024/ArvelaRevitExporter.addin" />
+  </Components>
+
+  <Components Description="Revit 2025">
+    <RuntimeRequirements OS="Win64" Platform="Revit" SeriesMin="R2025" SeriesMax="R2025" />
+    <ComponentEntry AppName="Arvela BIM Connector 2025" Version="1.1.0" ModuleName="./Contents/2025/ArvelaRevitExporter.addin" />
+  </Components>
+
+  <Components Description="Revit 2026">
+    <RuntimeRequirements OS="Win64" Platform="Revit" SeriesMin="R2026" SeriesMax="R2026" />
+    <ComponentEntry AppName="Arvela BIM Connector 2026" Version="1.1.0" ModuleName="./Contents/2026/ArvelaRevitExporter.addin" />
+  </Components>
+</ApplicationPackage>

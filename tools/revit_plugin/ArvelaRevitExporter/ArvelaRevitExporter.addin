@@ -2,15 +2,15 @@
 <RevitAddIns>
   <AddIn Type="Application">
     <Name>Arvela BIM Integrator</Name>
-    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <Assembly>ArvelaRevitExporter.dll</Assembly>
     <ClientId>A8693741-5763-4C21-BD33-5A599D2D4972</ClientId>
     <FullClassName>ArvelaRevitExporter.ArvelaApp</FullClassName>
     <VendorId>ARVELA</VendorId>
-    <VendorDescription>Arvela BIM Systems</VendorDescription>
+    <VendorDescription>Arvela BIM Systems - https://arvelabim.com</VendorDescription>
   </AddIn>
   <AddIn Type="Command">
     <Name>Planshetga Uzatish (Wi-Fi)</Name>
-    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <Assembly>ArvelaRevitExporter.dll</Assembly>
     <ClientId>E489C921-682A-4D4B-A6E5-534E9A284610</ClientId>
     <FullClassName>ArvelaRevitExporter.WiFiSyncCommand</FullClassName>
     <Text>Planshetga Uzatish (Wi-Fi)</Text>
@@ -20,19 +20,8 @@
     <VendorDescription>Arvela BIM Systems</VendorDescription>
   </AddIn>
   <AddIn Type="Command">
-    <Name>Arvela BIMga Eksport</Name>
-    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
-    <ClientId>975B0C8D-9154-4C78-9B41-C6843477197A</ClientId>
-    <FullClassName>ArvelaRevitExporter.ExportCommand</FullClassName>
-    <Text>Arvela BIMga Eksport</Text>
-    <Description>Revit modelini diskka saqlash</Description>
-    <VisibilityMode>AlwaysVisible</VisibilityMode>
-    <VendorId>ARVELA</VendorId>
-    <VendorDescription>Arvela BIM Systems</VendorDescription>
-  </AddIn>
-  <AddIn Type="Command">
     <Name>Planshetdan Qabul Qilish (Wi-Fi)</Name>
-    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <Assembly>ArvelaRevitExporter.dll</Assembly>
     <ClientId>B76295CD-5C73-4554-A6A4-77A919830501</ClientId>
     <FullClassName>ArvelaRevitExporter.WiFiPullCommand</FullClassName>
     <Text>Planshetdan Qabul Qilish (Wi-Fi)</Text>
@@ -42,8 +31,19 @@
     <VendorDescription>Arvela BIM Systems</VendorDescription>
   </AddIn>
   <AddIn Type="Command">
+    <Name>Arvela BIMga Eksport</Name>
+    <Assembly>ArvelaRevitExporter.dll</Assembly>
+    <ClientId>975B0C8D-9154-4C78-9B41-C6843477197A</ClientId>
+    <FullClassName>ArvelaRevitExporter.ExportCommand</FullClassName>
+    <Text>Arvela BIMga Eksport</Text>
+    <Description>Revit modelini diskka Arvela Binary (*.tbe.bin) formatida saqlash</Description>
+    <VisibilityMode>AlwaysVisible</VisibilityMode>
+    <VendorId>ARVELA</VendorId>
+    <VendorDescription>Arvela BIM Systems</VendorDescription>
+  </AddIn>
+  <AddIn Type="Command">
     <Name>Arvela Binarydan Import</Name>
-    <Assembly>D:\BIM-Mobile\tools\revit_plugin\ArvelaRevitExporter\bin\Release\net8.0-windows\ArvelaRevitExporter.dll</Assembly>
+    <Assembly>ArvelaRevitExporter.dll</Assembly>
     <ClientId>F31464B8-6F39-44F4-98F1-5F84AE8B0434</ClientId>
     <FullClassName>ArvelaRevitExporter.ImportFileCommand</FullClassName>
     <Text>Arvela Binarydan Import</Text>

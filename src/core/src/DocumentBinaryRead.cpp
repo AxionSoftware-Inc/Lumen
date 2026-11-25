@@ -310,7 +310,15 @@ std::vector<std::uint8_t> Document::to_binary() const {
         }
 
         // Metadata
-        const auto& meta = elem->metadata();
+        auto meta = elem->metadata();
+        if (const auto* w = elem->wall(); w != nullptr) {
+            meta["axis_start_x"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(w->axis.start.x)};
+            meta["axis_start_y"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(w->axis.start.y)};
+            meta["axis_end_x"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(w->axis.end.x)};
+            meta["axis_end_y"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(w->axis.end.y)};
+            meta["thickness"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(w->thickness_meters)};
+            meta["height"] = MetadataValue{.kind = MetadataValueKind::Text, .value = std::to_string(w->height_meters)};
+        }
         writer.write_u16(static_cast<std::uint16_t>(std::min<std::size_t>(meta.size(), 65535)));
         for (const auto& [k, v] : meta) {
             writer.write_string(k);

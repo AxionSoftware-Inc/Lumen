@@ -62,6 +62,12 @@ class _ViewerAppState extends State<ViewerApp> {
   }
 
   @override
+  void dispose() {
+    _startDependencies.syncCoordinator?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final baseTheme = viewerThemeFor(_settings.appTheme);
     return MaterialApp(
@@ -177,7 +183,6 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   String? _initialSelectKind;
   bool _initialOpenMaterials = false;
   String? _initialIfcPath;
-  ArvelaWifiSyncServer? _wifiSyncServer;
 
   @override
   void initState() {
@@ -185,17 +190,18 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     _launch = ProjectLaunchController()..addListener(_handleLaunchChanged);
     _recoveryRepository = widget.dependencies.recovery;
     _projectPicker = widget.dependencies.projectPicker;
-    _wifiSyncServer = ArvelaWifiSyncServer(
-      onProjectReceived: (jsonStr, projectName, {filePath}) async {
+    final syncCoordinator = widget.dependencies.syncCoordinator;
+    if (syncCoordinator != null) {
+      unawaited(syncCoordinator.start());
+      syncCoordinator.onAutoOpenRequested = (incoming) {
         if (!mounted) return;
         _launch.openProject(
-          json: jsonStr,
-          projectName: projectName,
-          projectPath: filePath,
+          json: incoming.jsonPayload,
+          projectName: incoming.projectName,
+          projectPath: incoming.filePath,
         );
-      },
-    );
-    unawaited(_wifiSyncServer?.start());
+      };
+    }
     unawaited(_loadRecoveryEntry());
     unawaited(_loadInitialLaunchFromIntent());
   }
@@ -245,8 +251,6 @@ class _StartScreenGateState extends State<_StartScreenGate> {
 
   @override
   void dispose() {
-    unawaited(_wifiSyncServer?.stop());
-    _wifiSyncServer = null;
     _disposePreviewSession();
     _launch
       ..removeListener(_handleLaunchChanged)
@@ -645,10 +649,12 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         : WorkspaceTemplate.values.byName(launch.selectedTemplate!.name);
     final json = launch.projectJson;
     if (launch.hasLaunchTarget) {
-      final Object gateKey = template ?? json ?? 'blank-project';
+      final Object gateKey =
+          '${launch.generation}_${template ?? (json != null && json.isNotEmpty ? json : launch.projectPath) ?? 'blank-project'}';
       return ViewerHomePage(
         key: ValueKey<Object>(gateKey),
         source: const AssetRenderSceneSource(),
+        syncCoordinator: widget.dependencies.syncCoordinator,
         preferEngineBackedBundledSample: true,
         initialTemplate: template,
         initialIfcPath: template == null && !launch.createBlank && launch.projectPath == _initialIfcPath ? _initialIfcPath : null,
@@ -737,6 +743,7 @@ class ViewerHomePage extends StatefulWidget {
     super.key,
     required this.source,
     this.dependencies,
+    this.syncCoordinator,
     this.preferEngineBackedBundledSample = false,
     this.initialTemplate,
     this.initialIfcPath,
@@ -765,6 +772,7 @@ class ViewerHomePage extends StatefulWidget {
 
   final RenderSceneSource source;
   final ViewerAppDependencies? dependencies;
+  final SyncCoordinatorService? syncCoordinator;
   final bool preferEngineBackedBundledSample;
   final WorkspaceTemplate? initialTemplate;
   final String? initialIfcPath;

@@ -8,6 +8,7 @@ import 'start_screen_models.dart';
 /// shell cannot maintain competing template/project/blank flags.
 final class ProjectLaunchController extends ApplicationChangeNotifier {
   ProjectLaunchState _state = const ProjectLaunchState();
+  int _generation = 0;
 
   ProjectLaunchState get state => _state;
 
@@ -16,11 +17,13 @@ final class ProjectLaunchController extends ApplicationChangeNotifier {
     required String projectName,
     String? projectPath,
   }) {
+    _generation++;
     _setState(
       ProjectLaunchState(
         projectJson: json,
         projectName: projectName,
         projectPath: projectPath,
+        generation: _generation,
       ),
     );
   }
@@ -74,6 +77,7 @@ final class ProjectLaunchState {
     this.createBlank = false,
     this.busy = false,
     this.errorMessage,
+    this.generation = 0,
   });
 
   final ProjectTemplate? selectedTemplate;
@@ -83,6 +87,7 @@ final class ProjectLaunchState {
   final bool createBlank;
   final bool busy;
   final String? errorMessage;
+  final int generation;
 
   bool get hasLaunchTarget =>
       selectedTemplate != null || projectJson != null || createBlank;
@@ -96,6 +101,7 @@ final class ProjectLaunchState {
     bool? busy,
     String? errorMessage,
     bool clearError = false,
+    int? generation,
   }) {
     return ProjectLaunchState(
       selectedTemplate: selectedTemplate ?? this.selectedTemplate,
@@ -105,6 +111,7 @@ final class ProjectLaunchState {
       createBlank: createBlank ?? this.createBlank,
       busy: busy ?? this.busy,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      generation: generation ?? this.generation,
     );
   }
 
@@ -118,7 +125,8 @@ final class ProjectLaunchState {
           other.projectPath == projectPath &&
           other.createBlank == createBlank &&
           other.busy == busy &&
-          other.errorMessage == errorMessage;
+          other.errorMessage == errorMessage &&
+          other.generation == generation;
 
   @override
   int get hashCode => Object.hash(
@@ -129,5 +137,6 @@ final class ProjectLaunchState {
         createBlank,
         busy,
         errorMessage,
+        generation,
       );
 }

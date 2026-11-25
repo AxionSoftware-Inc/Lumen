@@ -50,7 +50,7 @@ namespace ArvelaRevitExporter
 
             foreach (Level lvl in levelCollector)
             {
-                long lvlId = lvl.Id.Value;
+                long lvlId = lvl.Id.GetId();
                 double elevMeters = Math.Round(lvl.Elevation * FeetToMeters, 4);
                 levelElevMap[lvlId] = elevMeters;
                 levelList.Add((lvlId, lvl.Name, elevMeters));
@@ -201,7 +201,7 @@ namespace ArvelaRevitExporter
 
             foreach (Level lvl in levelCollector)
             {
-                long lvlId = lvl.Id.Value;
+                long lvlId = lvl.Id.GetId();
                 double elevMeters = Math.Round(lvl.Elevation * FeetToMeters, 4);
                 levelElevMap[lvlId] = elevMeters;
                 levelList.Add((lvlId, lvl.Name, elevMeters));
@@ -400,7 +400,7 @@ namespace ArvelaRevitExporter
                 .ToElements();
 
             var result = new List<Element>(baseList);
-            var seenIds = new HashSet<long>(baseList.Select(e => e.Id.Value));
+            var seenIds = new HashSet<long>(baseList.Select(e => e.Id.GetId()));
 
             // WallSweep (karnizlar, profillar) ni sinf darajasida ham kafolatli yig'ish
             try
@@ -412,7 +412,7 @@ namespace ArvelaRevitExporter
 
                 foreach (var sw in sweeps)
                 {
-                    if (seenIds.Add(sw.Id.Value))
+                    if (seenIds.Add(sw.Id.GetId()))
                     {
                         result.Add(sw);
                     }
@@ -466,7 +466,7 @@ namespace ArvelaRevitExporter
 
                 if (!hasOpaque && !hasGlass) continue;
 
-                long rawElemId = elem.Id.Value;
+                long rawElemId = elem.Id.GetId();
                 string catName = elem.Category.Name;
                 BuiltInCategory bic = elem.Category.BuiltInCategory;
 
@@ -649,7 +649,7 @@ namespace ArvelaRevitExporter
 
                 if (!hasOpaque && !hasGlass) continue;
 
-                long rawElemId = elem.Id.Value;
+                long rawElemId = elem.Id.GetId();
                 string catName = elem.Category.Name;
                 BuiltInCategory bic = elem.Category.BuiltInCategory;
 
@@ -1523,15 +1523,15 @@ namespace ArvelaRevitExporter
             long fallbackLevelId)
         {
             // 1. Elementning to'g'ridan-to'g'ri LevelId si
-            if (elem.LevelId != null && elem.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(elem.LevelId.Value))
+            if (elem.LevelId != null && elem.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(elem.LevelId.GetId()))
             {
-                return elem.LevelId.Value;
+                return elem.LevelId.GetId();
             }
 
             // 2. Agar FamilyInstance bo'lsa va uning Host'i bo'lsa
-            if (elem is FamilyInstance fi && fi.Host != null && fi.Host.LevelId != null && fi.Host.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(fi.Host.LevelId.Value))
+            if (elem is FamilyInstance fi && fi.Host != null && fi.Host.LevelId != null && fi.Host.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(fi.Host.LevelId.GetId()))
             {
-                return fi.Host.LevelId.Value;
+                return fi.Host.LevelId.GetId();
             }
 
             // 3. Agar WallSweep bo'lsa va hosti bo'lsa
@@ -1547,9 +1547,9 @@ namespace ArvelaRevitExporter
                             if (hostId != null && hostId != ElementId.InvalidElementId)
                             {
                                 Element host = elem.Document.GetElement(hostId);
-                                if (host != null && host.LevelId != null && levelElevMap.ContainsKey(host.LevelId.Value))
+                                if (host != null && host.LevelId != null && levelElevMap.ContainsKey(host.LevelId.GetId()))
                                 {
-                                    return host.LevelId.Value;
+                                    return host.LevelId.GetId();
                                 }
                             }
                         }

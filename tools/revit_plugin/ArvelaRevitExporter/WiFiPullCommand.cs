@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net.Http;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
@@ -11,9 +12,6 @@ namespace ArvelaRevitExporter
     [Transaction(TransactionMode.Manual)]
     public class WiFiPullCommand : IExternalCommand
     {
-        private const int DefaultPort = 48888;
-        private const string DefaultIp = "192.168.8.100";
-
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             UIDocument uiDoc = commandData.Application.ActiveUIDocument;
@@ -24,44 +22,32 @@ namespace ArvelaRevitExporter
             }
 
             Document doc = uiDoc.Document;
-            string targetIp = WiFiSyncCommand.LoadLastIpHelper();
 
-            var dialog = new TaskDialog("Arvela Wi-Fi Qabul Qilish")
+            // 1. Oxirgi ishlatilgan IP manzilni olish
+            string lastIp = ArvelaNetworkManager.LoadDeviceHistory().FirstOrDefault() ?? ArvelaNetworkManager.DefaultIp;
+
+            // 2. Zamonaviy WPF ulanish dialogini ochish (Pull rejimida)
+            var dialog = new ArvelaConnectDialog(ConnectDialogMode.PullFromTablet, lastIp, doc.Title);
+            bool? dialogResult = dialog.ShowDialog();
+
+            if (dialogResult != true || !dialog.IsConfirmed)
             {
-                MainInstruction = "Planshetdagi loyihani Revitga yuklash (Pull)",
-                MainContent = $"Planshet manzili: {targetIp}:{DefaultPort}\n\n" +
-                              "Planshetda loyiha ochiq bo'lishi kerak.",
-                CommonButtons = TaskDialogCommonButtons.Ok | TaskDialogCommonButtons.Cancel
-            };
-
-            dialog.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, $"Planshetdan yuklash ({targetIp})");
-            dialog.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Boshqa IP manzil kiritish...");
-
-            var choice = dialog.Show();
-            if (choice == TaskDialogResult.Cancel) return Result.Cancelled;
-
-            if (choice == TaskDialogResult.CommandLink2)
-            {
-                string inputIp = Microsoft.VisualBasic.Interaction.InputBox(
-                    "Planshetning Wi-Fi IP manzilini kiriting:",
-                    "Arvela Qurilma Manzili",
-                    targetIp
-                );
-                if (string.IsNullOrWhiteSpace(inputIp)) return Result.Cancelled;
-                targetIp = inputIp.Trim();
-                WiFiSyncCommand.SaveLastIpHelper(targetIp);
+                return Result.Cancelled;
             }
+
+            string targetIp = dialog.SelectedIp;
+            int targetPort = dialog.SelectedPort;
 
             try
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-                string pullUrl = $"http://{targetIp}:{DefaultPort}/export/binary";
+                string pullUrl = $"http://{targetIp}:{targetPort}/export/binary";
 
                 var response = client.GetAsync(pullUrl).GetAwaiter().GetResult();
                 if (!response.IsSuccessStatusCode)
                 {
-                    // Fallback to json if binary not yet on device
-                    pullUrl = $"http://{targetIp}:{DefaultPort}/export/project";
+                    // Fallback to /export/project if binary endpoint is alternative
+                    pullUrl = $"http://{targetIp}:{targetPort}/export/project";
                     response = client.GetAsync(pullUrl).GetAwaiter().GetResult();
                 }
 
@@ -78,7 +64,7 @@ namespace ArvelaRevitExporter
                     return Result.Failed;
                 }
 
-                // Gzip tekshirish
+                // Gzip tekshirish va dekompressiya
                 if (data.Length >= 2 && data[0] == 0x1f && data[1] == 0x8b)
                 {
                     using var ms = new MemoryStream(data);
@@ -96,11 +82,15 @@ namespace ArvelaRevitExporter
 
                 var importSummary = RevitModelImporter.ImportProject(doc, project);
 
+                ArvelaNetworkManager.SaveDeviceToHistory(targetIp);
+
                 TaskDialog.Show(
-                    "Arvela BIM",
+                    "Arvela BIM — Ikki Tomonlama Sinxronizatsiya",
                     $"Planshetdan loyiha muvaffaqiyatli qabul qilindi! 🎉\n\n" +
-                    $"• Qabul qilingan elementlar: {importSummary.CreatedCount}\n" +
-                    $"• Yangilangan qavatlar: {importSummary.LevelCount}\n" +
+                    $"• Yangi parametrik devorlar (Revit Wall): {importSummary.CreatedNativeWalls} ta\n" +
+                    $"• 3D elementlar (DirectShape): {importSummary.CreatedDirectShapes} ta\n" +
+                    $"• Mavjud elementlar (Dublikatsiz moslandi): {importSummary.ExistingMatched} ta\n" +
+                    $"• Qavatlar: {importSummary.LevelCount} ta\n" +
                     $"• Loyiha nomi: {project.ProjectName}"
                 );
 

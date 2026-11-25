@@ -1,0 +1,287 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import '../../../core/infrastructure/storage/app_project_storage.dart';
+import '../domain/sync_models.dart';
+
+/// Wi-Fi orqali Revit (va boshqa BIM dasturlar) bilan simsiz ma'lumot
+/// almashuvchi past darajali HTTP server infrastruktura qatlami.
+class WifiSyncHttpServer {
+  WifiSyncHttpServer({
+    this.port = 48888,
+  });
+
+  final int port;
+
+  HttpServer? _server;
+  bool _running = false;
+  SyncExportBinaryCallback? _exportProvider;
+
+  final StreamController<SyncIncomingProject> _incomingProjectController =
+      StreamController<SyncIncomingProject>.broadcast();
+
+  final StreamController<SyncServerStatus> _statusController =
+      StreamController<SyncServerStatus>.broadcast();
+
+  bool get isRunning => _running;
+  int? get actualPort => _server?.port;
+  Stream<SyncIncomingProject> get incomingProjects =>
+      _incomingProjectController.stream;
+  Stream<SyncServerStatus> get statusStream => _statusController.stream;
+
+  void setExportBinaryProvider(SyncExportBinaryCallback? provider) {
+    _exportProvider = provider;
+  }
+
+  Future<void> start() async {
+    if (_running) return;
+    try {
+      _server = await HttpServer.bind(
+        InternetAddress.anyIPv4,
+        port,
+        shared: true,
+      );
+      _running = true;
+      debugPrint('[WifiSyncHttpServer] Server listening on port ${_server?.port}');
+      _notifyStatus();
+      _server?.listen(_handleRequest, onError: (Object error) {
+        debugPrint('[WifiSyncHttpServer] Server error: $error');
+      });
+    } catch (e) {
+      debugPrint('[WifiSyncHttpServer] Failed to bind sync server: $e');
+      _running = false;
+      _notifyStatus();
+    }
+  }
+
+  Future<void> stop() async {
+    _running = false;
+    await _server?.close(force: true);
+    _server = null;
+    debugPrint('[WifiSyncHttpServer] Server stopped');
+    _notifyStatus();
+  }
+
+  void dispose() {
+    _running = false;
+    _server?.close(force: true);
+    _server = null;
+    if (!_incomingProjectController.isClosed) {
+      _incomingProjectController.close();
+    }
+    if (!_statusController.isClosed) {
+      _statusController.close();
+    }
+  }
+
+  void _notifyStatus() {
+    if (_statusController.isClosed) return;
+    _statusController.add(
+      SyncServerStatus(
+        isRunning: _running,
+        port: _server?.port,
+        address: _server?.address.address,
+      ),
+    );
+  }
+
+  Future<void> _handleRequest(HttpRequest request) async {
+    final response = request.response;
+    response.headers.set('Access-Control-Allow-Origin', '*');
+    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    response.headers.set('Access-Control-Allow-Headers', '*');
+
+    if (request.method == 'OPTIONS') {
+      response.statusCode = HttpStatus.ok;
+      await response.close();
+      return;
+    }
+
+    final path = request.uri.path;
+
+    // 1. Status va Ping
+    if (request.method == 'GET' &&
+        (path == '/' || path == '/status' || path == '/ping')) {
+      response.statusCode = HttpStatus.ok;
+      response.headers.contentType = ContentType.json;
+      response.write(jsonEncode(<String, Object?>{
+        'app': 'Arvela BIM',
+        'status': 'ready',
+        'device': Platform.operatingSystem,
+        'port': _server?.port,
+        'timestamp': DateTime.now().toIso8601String(),
+      }));
+      await response.close();
+      return;
+    }
+
+    // 2. Eksport qilish (Revit planshetdan yuklab olishi - Pull)
+    if (request.method == 'GET' &&
+        (path == '/export/binary' ||
+            path == '/export/project' ||
+            path == '/export')) {
+      await _handleExportRequest(request, response);
+      return;
+    }
+
+    // 3. Qabul qilish (Revit planshetga yuborishi - Push)
+    if (request.method == 'POST' && (path == '/project' || path == '/sync')) {
+      await _handleIncomingProject(request, response);
+      return;
+    }
+
+    response.statusCode = HttpStatus.notFound;
+    await response.close();
+  }
+
+  Future<void> _handleExportRequest(
+    HttpRequest request,
+    HttpResponse response,
+  ) async {
+    try {
+      Uint8List? bytes;
+      if (_exportProvider != null) {
+        bytes = await _exportProvider!();
+      }
+
+      // Agar provayder xotiradan bermasa, diskdagi eng so'nggi .tbe.bin faylni topish
+      if (bytes == null || bytes.isEmpty) {
+        final dir = await AppProjectStorage.projectDirectory();
+        final entities = dir.listSync();
+        File? latestFile;
+        DateTime? latestTime;
+        for (final entity in entities) {
+          if (entity is File &&
+              (entity.path.endsWith('.tbe.bin') ||
+                  entity.path.endsWith('.bin'))) {
+            final mod = entity.lastModifiedSync();
+            if (latestTime == null || mod.isAfter(latestTime)) {
+              latestTime = mod;
+              latestFile = entity;
+            }
+          }
+        }
+        if (latestFile != null) {
+          bytes = await latestFile.readAsBytes();
+        }
+      }
+
+      if (bytes != null && bytes.isNotEmpty) {
+        response.statusCode = HttpStatus.ok;
+        response.headers.contentType =
+            ContentType('application', 'octet-stream');
+        response.headers.set(
+          'Content-Disposition',
+          'attachment; filename="project.tbe.bin"',
+        );
+        response.add(bytes);
+        await response.close();
+        return;
+      } else {
+        response.statusCode = HttpStatus.notFound;
+        response.write('No active or saved project available for export');
+        await response.close();
+        return;
+      }
+    } catch (e) {
+      debugPrint('[WifiSyncHttpServer] Error exporting project: $e');
+      response.statusCode = HttpStatus.internalServerError;
+      response.write('Export error: $e');
+      await response.close();
+    }
+  }
+
+  Future<void> _handleIncomingProject(
+    HttpRequest request,
+    HttpResponse response,
+  ) async {
+    try {
+      final queryName =
+          request.uri.queryParameters['name'] ?? 'Revit Project';
+      final rawBytes = await request.fold<List<int>>(
+        <int>[],
+        (prev, chunk) => prev..addAll(chunk),
+      );
+      List<int> bodyBytes = rawBytes;
+
+      // Gzip dekompressiya
+      final encoding =
+          request.headers.value(HttpHeaders.contentEncodingHeader);
+      if (encoding == 'gzip' ||
+          (rawBytes.length >= 2 &&
+              rawBytes[0] == 0x1f &&
+              rawBytes[1] == 0x8b)) {
+        try {
+          bodyBytes = gzip.decode(rawBytes);
+        } catch (e) {
+          debugPrint(
+            '[WifiSyncHttpServer] Gzip decode failed, falling back to raw: $e',
+          );
+        }
+      }
+
+      if (bodyBytes.isEmpty) {
+        response.statusCode = HttpStatus.badRequest;
+        response.write('Empty body');
+        await response.close();
+        return;
+      }
+
+      // Formatni aniqlash (TBEB binary magic: 'T','B','E','B')
+      final isBinary = (bodyBytes.length >= 4 &&
+          bodyBytes[0] == 0x54 &&
+          bodyBytes[1] == 0x42 &&
+          bodyBytes[2] == 0x45 &&
+          bodyBytes[3] == 0x42);
+
+      final dir = await AppProjectStorage.projectDirectory();
+      final sanitized = queryName.replaceAll(RegExp(r'[^\w\s\.-]'), '_');
+
+      String savedFilePath;
+      String jsonPayload = '';
+
+      if (isBinary) {
+        final file =
+            File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.bin');
+        await file.writeAsBytes(bodyBytes);
+        savedFilePath = file.path;
+      } else {
+        jsonPayload = utf8.decode(bodyBytes);
+        final file =
+            File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.json');
+        await file.writeAsString(jsonPayload);
+        savedFilePath = file.path;
+      }
+
+      final incoming = SyncIncomingProject(
+        projectName: queryName,
+        format: isBinary ? SyncIncomingFormat.binary : SyncIncomingFormat.json,
+        filePath: savedFilePath,
+        jsonPayload: jsonPayload,
+        byteCount: bodyBytes.length,
+        receivedAt: DateTime.now(),
+        sourceAddress: request.connectionInfo?.remoteAddress.address,
+      );
+
+      response.statusCode = HttpStatus.ok;
+      response.headers.contentType = ContentType.json;
+      response.write(jsonEncode(<String, Object?>{
+        'success': true,
+        'format': isBinary ? 'binary' : 'json',
+        'message': 'Project received successfully',
+        'bytes': bodyBytes.length,
+      }));
+      await response.close();
+
+      // Loyihani oqimga (stream) uzatish
+      _incomingProjectController.add(incoming);
+    } catch (e) {
+      debugPrint('[WifiSyncHttpServer] Error handling incoming project: $e');
+      response.statusCode = HttpStatus.internalServerError;
+      response.write('Error: $e');
+      await response.close();
+    }
+  }
+}

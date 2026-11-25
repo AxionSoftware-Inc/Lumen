@@ -1,26 +1,59 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- Default Revit version to build if not specified via command line (-p:RevitVersion=...) -->
+    <RevitVersion Condition="'$(RevitVersion)' == ''">2025</RevitVersion>
+
+    <!-- Target Framework selection: Revit 2025+ uses .NET 8; Revit 2021-2024 uses .NET Framework 4.8 -->
+    <TargetFramework Condition="$(RevitVersion) &gt;= 2025">net8.0-windows</TargetFramework>
+    <TargetFramework Condition="$(RevitVersion) &lt; 2025">net48</TargetFramework>
+
     <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
+    <UseWindowsForms>false</UseWindowsForms>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>ArvelaRevitExporter</AssemblyName>
-    <AssemblyTitle>Arvela BIM Revit Exporter</AssemblyTitle>
-    <Company>Arvela BIM</Company>
-    <Product>Arvela Revit Connector</Product>
-    <Version>1.0.0</Version>
+    <AssemblyTitle>Arvela BIM Revit Connector</AssemblyTitle>
+    <Company>Arvela BIM Systems</Company>
+    <Product>Arvela BIM Connector for Autodesk Revit</Product>
+    <Version>1.1.0</Version>
+    <Authors>Arvela BIM Systems</Authors>
+    <Description>High-speed wireless synchronization between Autodesk Revit and Arvela Mobile/Tablet CAD.</Description>
+    <Copyright>Copyright © 2026 Arvela BIM</Copyright>
+
+    <!-- Preprocessor constants for multi-version conditional compilation -->
+    <DefineConstants>$(DefineConstants);REVIT$(RevitVersion)</DefineConstants>
+    <DefineConstants Condition="$(RevitVersion) &gt;= 2024">$(DefineConstants);REVIT2024_OR_GREATER</DefineConstants>
+    <DefineConstants Condition="$(RevitVersion) &gt;= 2025">$(DefineConstants);REVIT2025_OR_GREATER</DefineConstants>
   </PropertyGroup>
 
+  <!-- Embed Resources (Ribbon and UI icons) into the assembly -->
   <ItemGroup>
+    <EmbeddedResource Include="Resources\Icons\*.png" />
+  </ItemGroup>
+
+  <!-- Revit API References: Supports both NuGet-based build (CI/CD) and local Revit installation -->
+  <ItemGroup Condition="'$(UseRevitNuGet)' == 'true'">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseRevitNuGet)' != 'true'">
     <Reference Include="RevitAPI">
-      <HintPath>C:\Program Files\Autodesk\Revit 2025\RevitAPI.dll</HintPath>
+      <HintPath Condition="Exists('C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPI.dll')">C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPI.dll</HintPath>
+      <HintPath Condition="!Exists('C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPI.dll')">$(ProgramW6432)\Autodesk\Revit $(RevitVersion)\RevitAPI.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="RevitAPIUI">
-      <HintPath>C:\Program Files\Autodesk\Revit 2025\RevitAPIUI.dll</HintPath>
+      <HintPath Condition="Exists('C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPIUI.dll')">C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPIUI.dll</HintPath>
+      <HintPath Condition="!Exists('C:\Program Files\Autodesk\Revit $(RevitVersion)\RevitAPIUI.dll')">$(ProgramW6432)\Autodesk\Revit $(RevitVersion)\RevitAPIUI.dll</HintPath>
       <Private>false</Private>
     </Reference>
+  </ItemGroup>
+
+  <!-- Additional .NET Framework 4.8 packages for modern JSON & HTTP support -->
+  <ItemGroup Condition="$(RevitVersion) &lt; 2025">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="System.Net.Http" Version="4.3.4" />
   </ItemGroup>
 </Project>

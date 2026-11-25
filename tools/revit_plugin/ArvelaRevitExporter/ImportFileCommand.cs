@@ -57,10 +57,12 @@ namespace ArvelaRevitExporter
                 var importSummary = RevitModelImporter.ImportProject(doc, project);
 
                 TaskDialog.Show(
-                    "Arvela BIM",
+                    "Arvela BIM — Ikki Tomonlama Import",
                     $"Fayldan loyiha muvaffaqiyatli import qilindi! 🎉\n\n" +
-                    $"• Elementlar soni: {importSummary.CreatedCount}\n" +
-                    $"• Yangilangan qavatlar: {importSummary.LevelCount}\n" +
+                    $"• Yangi parametrik devorlar (Revit Wall): {importSummary.CreatedNativeWalls} ta\n" +
+                    $"• 3D elementlar (DirectShape): {importSummary.CreatedDirectShapes} ta\n" +
+                    $"• Mavjud elementlar (Dublikatsiz moslandi): {importSummary.ExistingMatched} ta\n" +
+                    $"• Qavatlar: {importSummary.LevelCount} ta\n" +
                     $"• Loyiha nomi: {project.ProjectName}\n" +
                     $"• Fayl: {targetPath}"
                 );
