@@ -105,29 +105,20 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
           });
           return;
         }
-        final repository = _engineRepository;
-        if (_engineBackedMode && repository != null) {
-          final result = await _authoringCommands.moveLevelElevation(
+        await _mutationCoordinator.execute(
+          scene: sceneLevel,
+          message:
+              'Level elevation updated to ${_projectUnitSettings.formatLength(end.z)}.',
+          engineAction: (commands) => commands.moveLevelElevation(
             levelId: levelId,
             elevationMeters: end.z,
-          );
-          await _applyEngineSceneResult(
-            result,
-            message:
-                'Level elevation updated to ${_projectUnitSettings.formatLength(end.z)}.',
-          );
-        } else {
-          final nextScene = RenderSceneEditor.setLevelElevation(
-            scene: sceneLevel,
+          ),
+          fallbackAction: (current) => RenderSceneEditor.setLevelElevation(
+            scene: current,
             levelId: levelId,
             elevationMeters: end.z,
-          );
-          await _applySceneChange(
-            nextScene,
-            message:
-                'Level elevation updated to ${_projectUnitSettings.formatLength(end.z)}.',
-          );
-        }
+          ),
+        );
         await _clearDraft();
         return;
       case RenderSceneInteractionMode.addDoor:
@@ -158,14 +149,22 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
           });
           return;
         }
-        final repository = _engineRepository;
-        if (_engineBackedMode && repository != null && wall.elementId != null) {
-          final result = await _setWallAxisKeepingJoins(
-            wall: wall,
-            start: start,
-            end: end,
+        if (wall.elementId != null) {
+          await _mutationCoordinator.execute(
+            scene: scene,
+            message: 'Wall moved.',
+            engineAction: (_) => _setWallAxisKeepingJoins(
+              wall: wall,
+              start: start,
+              end: end,
+            ),
+            fallbackAction: (current) => RenderSceneEditor.setWallAxis(
+              scene: current,
+              wall: wall,
+              start: start,
+              end: end,
+            ),
           );
-          await _applyEngineSceneResult(result, message: 'Wall moved.');
         } else {
           final nextScene = RenderSceneEditor.setWallAxis(
             scene: scene,
@@ -186,20 +185,22 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
           });
           return;
         }
-        final repository = _engineRepository;
-        if (_engineBackedMode &&
-            repository != null &&
-            opening.elementId != null) {
-          final result = await _authoringCommands.updateOpening(
-            object: opening,
-            offsetMeters: _draftOpeningOffsetMeters,
-            widthMeters: _draftOpeningWidthMeters,
-            heightMeters: _draftOpeningHeightMeters,
-            sillHeightMeters: _draftOpeningSillHeightMeters,
-          );
-          await _applyEngineSceneResult(
-            result,
+        if (opening.elementId != null) {
+          await _mutationCoordinator.execute(
+            scene: scene,
             message: '${prettySceneKind(opening.kind)} moved.',
+            engineAction: (commands) => commands.updateOpening(
+              object: opening,
+              offsetMeters: _draftOpeningOffsetMeters,
+              widthMeters: _draftOpeningWidthMeters,
+              heightMeters: _draftOpeningHeightMeters,
+              sillHeightMeters: _draftOpeningSillHeightMeters,
+            ),
+            fallbackAction: (current) => RenderSceneEditor.moveOpening(
+              scene: current,
+              opening: opening,
+              offsetMeters: _draftOpeningOffsetMeters,
+            ),
           );
         } else {
           final nextScene = RenderSceneEditor.moveOpening(

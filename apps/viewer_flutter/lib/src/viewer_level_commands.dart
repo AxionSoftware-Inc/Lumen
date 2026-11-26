@@ -48,12 +48,12 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _NumericField(
+                NumericField(
                   label: 'Elevation (${_projectUnitSettings.lengthSymbol})',
                   controller: elevationController,
                   onChanged: (_) {},
                 ),
-                _NumericField(
+                NumericField(
                   label:
                       'Default wall height (${_projectUnitSettings.lengthSymbol})',
                   controller: heightController,
@@ -103,23 +103,21 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       return;
     }
 
-    final repository = _engineRepository;
-    if (_engineBackedMode && repository != null) {
-      final result = await _authoringCommands.createLevel(
+    await _mutationCoordinator.execute(
+      scene: scene,
+      message: 'Level created.',
+      engineAction: (commands) => commands.createLevel(
         name: payload.name,
         elevationMeters: payload.elevation,
         defaultWallHeightMeters: payload.wallHeight,
-      );
-      await _applyEngineSceneResult(result, message: 'Level created.');
-      return;
-    }
-    final nextScene = RenderSceneEditor.createLevel(
-      scene: scene,
-      name: payload.name,
-      elevationMeters: payload.elevation,
-      defaultWallHeightMeters: payload.wallHeight,
+      ),
+      fallbackAction: (current) => RenderSceneEditor.createLevel(
+        scene: current,
+        name: payload.name,
+        elevationMeters: payload.elevation,
+        defaultWallHeightMeters: payload.wallHeight,
+      ),
     );
-    await _applySceneChange(nextScene, message: 'Level created.');
   }
 
   Future<void> _showWallLevelConstraintsDialog(RenderSceneObject object) async {
@@ -245,13 +243,13 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                             },
                     ),
                     const SizedBox(height: 8),
-                    _NumericField(
+                    NumericField(
                       label:
                           'Base offset (${_projectUnitSettings.lengthSymbol})',
                       controller: baseOffsetController,
                       onChanged: (_) {},
                     ),
-                    _NumericField(
+                    NumericField(
                       label:
                           'Top offset (${_projectUnitSettings.lengthSymbol})',
                       controller: topOffsetController,
@@ -455,12 +453,12 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _NumericField(
+                NumericField(
                   label: 'Elevation (${_projectUnitSettings.lengthSymbol})',
                   controller: elevationController,
                   onChanged: (_) {},
                 ),
-                _NumericField(
+                NumericField(
                   label:
                       'Default wall height (${_projectUnitSettings.lengthSymbol})',
                   controller: heightController,
@@ -536,8 +534,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
     if ((elevation - level.elevationMeters).abs() < 0.0001) {
       return;
     }
-    final repository = _engineRepository;
-    if (_engineBackedMode && repository != null) {
+    if (_engineBackedMode && _engineRepository != null) {
       final result = await _authoringCommands.moveLevelElevation(
         levelId: level.levelId,
         elevationMeters: elevation,
@@ -559,22 +556,20 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       return;
     }
 
-    // Mac development fallback must remain editable when the native dylib is
-    // unavailable; otherwise the UI accepts input but the scene can never move.
-    final scene = _scene;
-    if (scene == null) {
-      return;
-    }
-    final nextScene = RenderSceneEditor.setLevelElevation(
-      scene: scene,
-      levelId: level.levelId,
-      elevationMeters: elevation,
-    );
-    await _applySceneChange(
-      nextScene,
+    await _mutationCoordinator.execute(
+      scene: _scene,
       message:
           '${level.name} elevation: ${_projectUnitSettings.formatLength(elevation)}.',
-      authoritative: true,
+      engineAction: (commands) => commands.moveLevelElevation(
+        levelId: level.levelId,
+        elevationMeters: elevation,
+      ),
+      fallbackAction: (current) => RenderSceneEditor.setLevelElevation(
+        scene: current,
+        levelId: level.levelId,
+        elevationMeters: elevation,
+      ),
+      authoritativeFallback: true,
     );
   }
 

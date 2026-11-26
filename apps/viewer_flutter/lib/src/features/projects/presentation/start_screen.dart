@@ -8,8 +8,6 @@ import '../../../core/presentation/design_system/arvela_brand.dart';
 import '../application/start_screen/saved_projects_repository.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
-import '../infrastructure/persistence/file_saved_projects_repository.dart';
-import '../infrastructure/templates/file_start_screen_project_preview_repository.dart';
 import '../application/templates/start_screen_template_preferences.dart';
 import '../application/templates/start_screen_template_preferences_repository.dart';
 
@@ -68,12 +66,14 @@ class StartScreen extends StatefulWidget {
 class _StartScreenState extends State<StartScreen> {
   StartScreenTemplatePreferences _preferences =
       const StartScreenTemplatePreferences();
-  Map<String, StartScreenProjectPreview> _projectPreviews =
+  late Map<String, StartScreenProjectPreview> _projectPreviews =
       Map<String, StartScreenProjectPreview>.of(
-        FileStartScreenProjectPreviewRepository.cachedPreviews,
+        widget.projectPreviewRepository.initialCachedPreviews,
       );
-  List<SavedProjectSummary> _savedProjects =
-      List<SavedProjectSummary>.of(FileSavedProjectsRepository.cachedProjects);
+  late List<SavedProjectSummary> _savedProjects = List<SavedProjectSummary>.of(
+    widget.savedProjectsRepository?.initialCachedProjects ??
+        const <SavedProjectSummary>[],
+  );
   bool _warmingDefaultPreviews = false;
   bool _warmingSavedProjectPreviews = false;
 

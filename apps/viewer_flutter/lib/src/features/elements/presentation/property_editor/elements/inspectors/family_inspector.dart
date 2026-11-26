@@ -675,102 +675,41 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
             _row('Turi (Type)', typeName),
             _row('Kategoriya', _familyInspectorCategoryLabel(category)),
             _row('Qavat (Level)', levelName),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: _row(
-                    'Material',
-                    object.metadata['material_name']?.toString().isNotEmpty == true
-                        ? object.metadata['material_name']!.toString()
-                        : (object.materialCategory.isNotEmpty
-                            ? object.materialCategory
-                            : 'Standart'),
-                  ),
-                ),
-                if (object.elementId != null)
-                  TextButton.icon(
-                    onPressed: () => BimMaterialManagerDialog.show(
-                      context,
-                      selectedObjectId: object.elementId,
-                      selectedObjectKind: object.kind,
-                      selectedObjectName: title,
-                      onApplyToElement: (material) async {
-                        final service = BimMaterialService(
-                          commands: widget.commands,
-                          registry: BimMaterialRegistry.instance,
-                          styleRegistry: widget.styleRegistry,
-                        );
-                        final result = await service.applyMaterialToElement(
-                          elementId: object.elementId!,
-                          material: material,
-                          currentScene: widget.scene,
-                        );
-                        await widget.onApplied(
-                          result,
-                          'Material "${material.name}" obyektga qo‘llandi',
-                        );
-                      },
-                    ),
-                    icon: const Icon(Icons.palette_outlined, size: 14),
-                    label: const Text('O‘zgartirish', style: TextStyle(fontSize: 11)),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    ),
-                  ),
-              ],
-            ),
             if (_loading) const LinearProgressIndicator(minHeight: 2),
           ],
         ),
-        const SizedBox(height: 8),
-        _InspectorCollapsibleSection(
-          title: 'Geometriya va o\'lchamlar',
-          icon: Icons.straighten_outlined,
-          children: <Widget>[
-            _row('Eni (Width)', widthText),
-            _row('Chuqurligi (Depth)', depthText),
-            _row('Balandligi (Height)', heightText),
-            _row('Maydoni (Footprint)', areaText),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _InspectorCollapsibleSection(
-          title: 'Joylashuv (Koordinatalar)',
-          icon: Icons.place_outlined,
-          children: <Widget>[
-            _row('X markaz', centerXText),
-            _row('Y markaz', centerYText),
-            _row('Z balandlik', elevationText),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _InspectorCollapsibleSection(
-          title: 'Parametrlar',
-          icon: Icons.tune_outlined,
-          children: <Widget>[
-            if (definitions.isNotEmpty) ...<Widget>[
+        if (isFurniture) ...<Widget>[
+          const SizedBox(height: 8),
+          _InspectorCard(
+            title: "GEOMETRIYA VA O'LCHAMLAR",
+            icon: Icons.straighten_outlined,
+            children: <Widget>[
+              _row('Kengligi (Width)', widthText),
+              _row('Chuqurligi (Depth)', depthText),
+              _row('Balandligi (Height)', heightText),
+              _row('Maydoni (Area)', areaText),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _InspectorCard(
+            title: 'BIM / IFC IDENTIFIKATSIYASI',
+            icon: Icons.fingerprint,
+            children: <Widget>[
+              _row('IFC Entity', 'IfcFurnishingElement'),
+              _row('Element ID', '#${object.elementId}'),
+            ],
+          ),
+        ],
+        if (definitions.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          _InspectorCard(
+            title: 'Parametrlar',
+            icon: Icons.tune_outlined,
+            children: <Widget>[
               for (final parameter in definitions) _parameterField(parameter),
-            ] else
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  'Standart o\'lchamlar ishlatilmoqda.',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _InspectorCollapsibleSection(
-          title: 'BIM / IFC Identifikatsiyasi',
-          icon: Icons.info_outline,
-          children: <Widget>[
-            _row('IFC Entity', isFurniture ? 'IfcFurnishingElement' : 'IfcProxy'),
-            _row('Element ID', '#${object.elementId ?? "-"}'),
-            _row('Status', 'Aktiv va tanlangan'),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }

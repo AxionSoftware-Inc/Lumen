@@ -214,23 +214,16 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
   Widget build(BuildContext context) {
     final parameters = StairElementParameters.fromObject(widget.object);
     final hasEditablePath = _pathPoints.isNotEmpty;
+    final baseLevel = widget.scene.levelById(parameters.baseLevelId)?.name ??
+        (parameters.baseLevelId != null ? 'Qavat ${parameters.baseLevelId}' : '-');
+    final topLevel = widget.scene.levelById(parameters.topLevelId)?.name ??
+        (parameters.topLevelId != null ? 'Qavat ${parameters.topLevelId}' : '-');
+
     return _InspectorCard(
-      title: 'Stair properties',
+      title: 'Zina sozlamalari',
       icon: _icon(widget.object.kindKey),
       children: <Widget>[
         if (widget.scene.stairTypes.isNotEmpty) ...<Widget>[
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Stair family / type',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF94A3B8),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<int>(
@@ -266,14 +259,14 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
                     },
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
-        _row('Base level', parameters.baseLevelId?.toString() ?? '-'),
-        _row('Top level', parameters.topLevelId?.toString() ?? '-'),
+        _row('Asosiy qavat (Base)', baseLevel),
+        _row('Yuqori qavat (Top)', topLevel),
         _fieldPair(
-          'Width (${widget.units.lengthSymbol})',
+          'Kengligi (${widget.units.lengthSymbol})',
           _width,
-          'Landing (${widget.units.lengthSymbol})',
+          'Maydoncha (${widget.units.lengthSymbol})',
           _landing,
           numeric: true,
           onEditingComplete: _save,
@@ -281,18 +274,18 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
         DropdownButtonFormField<int>(
           isExpanded: true,
           initialValue: _layoutKind,
-          decoration: _dropdownDecoration('Layout'),
+          decoration: _dropdownDecoration('Shakli (Layout)'),
           items: <DropdownMenuItem<int>>[
-            const DropdownMenuItem(value: 0, child: Text('Straight')),
+            const DropdownMenuItem(value: 0, child: Text('To‘g‘ri (Straight)')),
             if (!hasEditablePath || _pathPoints.length >= 3)
-              const DropdownMenuItem(value: 1, child: Text('L-shaped')),
+              const DropdownMenuItem(value: 1, child: Text('G-simon (L-shaped)')),
             if (!hasEditablePath || _pathPoints.length >= 4)
-              const DropdownMenuItem(value: 2, child: Text('U-shaped')),
+              const DropdownMenuItem(value: 2, child: Text('P-simon (U-shaped)')),
           ],
           onChanged: _selectLayout,
         ),
         _compactSwitch(
-          label: 'Railing',
+          label: 'Panjara (Railing)',
           value: _railingEnabled,
           onChanged: _busy
               ? null
@@ -301,17 +294,6 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
                   unawaited(_save());
                 },
         ),
-        _row(
-          'Flights / path points',
-          '${_pathPoints.isEmpty ? parameters.pathPointCount : _pathPoints.length - 1} / ${_pathPoints.length}',
-        ),
-        if (!hasEditablePath)
-          const Text(
-            'Legacy stair path is preserved; edit its layout path in the 2D view.',
-            style: TextStyle(fontSize: 11),
-          ),
-        if (_layoutKind != 0)
-          _row('Selected layout', _layoutLabel(_layoutKind)),
       ],
     );
   }

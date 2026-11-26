@@ -98,40 +98,28 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
   Widget build(BuildContext context) {
     final parameters = RoomElementParameters.fromObject(widget.object);
     final level =
-        widget.scene.levelById(widget.object.levelId)?.name ?? 'Unassigned';
+        widget.scene.levelById(widget.object.levelId)?.name ?? 'Belgilanmagan';
     final areaText = parameters.areaSquareMeters != null
         ? '${parameters.areaSquareMeters!.round()} m²'
         : '-';
     final perimeterText = parameters.perimeterMeters != null
         ? '${parameters.perimeterMeters!.toStringAsFixed(2)} m'
         : '-';
-    final heightText = parameters.heightMeters != null
-        ? '${parameters.heightMeters!.toStringAsFixed(2)} m'
-        : '-';
-    final volumeText = parameters.volumeCubicMeters != null
-        ? '${parameters.volumeCubicMeters!.toStringAsFixed(2)} m³'
-        : '-';
 
     return _InspectorCard(
-      title: 'Room properties',
+      title: 'Xona sozlamalari',
       icon: Icons.meeting_room_outlined,
       children: <Widget>[
-        _row('Level', level),
+        _row('Qavat (Level)', level),
         _fieldPair(
-          'Room Name',
+          'Xona nomi',
           _name,
-          'Number',
+          'Raqami',
           _number,
           onEditingComplete: _save,
         ),
-        _row('Area', areaText),
-        _row('Perimeter', perimeterText),
-        _row('Unbounded Height', heightText),
-        _row('Volume', volumeText),
-        _row('Boundary walls', '${parameters.boundaryWallCount}'),
-        _sectionLabel('BIM & openBIM (IFC)'),
-        _row('IFC Entity', 'IfcSpace'),
-        _row('Quantity Set', 'Qto_SpaceBaseQuantities'),
+        _row('Maydoni (Area)', areaText),
+        _row('Perimetri', perimeterText),
       ],
     );
   }

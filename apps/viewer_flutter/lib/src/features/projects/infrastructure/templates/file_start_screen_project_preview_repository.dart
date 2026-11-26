@@ -27,6 +27,10 @@ final class FileStartScreenProjectPreviewRepository
           : Map<String, StartScreenProjectPreview>.unmodifiable(_memoryCache!);
 
   @override
+  Map<String, StartScreenProjectPreview> get initialCachedPreviews =>
+      cachedPreviews;
+
+  @override
   Future<Map<String, StartScreenProjectPreview>> load() async {
     if (_memoryCache != null) {
       return Map<String, StartScreenProjectPreview>.of(_memoryCache!);

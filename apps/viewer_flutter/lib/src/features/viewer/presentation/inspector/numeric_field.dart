@@ -1,7 +1,9 @@
-part of 'viewer_app.dart';
+import 'package:flutter/material.dart';
 
-class _NumericField extends StatelessWidget {
-  const _NumericField({
+/// Compact numeric text input with auto-select on tap and commit on focus loss.
+class NumericField extends StatelessWidget {
+  const NumericField({
+    super.key,
     required this.label,
     required this.controller,
     required this.onChanged,
@@ -21,7 +23,10 @@ class _NumericField extends StatelessWidget {
         controller: controller,
         maxLines: 1,
         textInputAction: TextInputAction.done,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
         decoration: InputDecoration(
           labelText: label,
           labelStyle: const TextStyle(fontSize: 13),
@@ -40,7 +45,8 @@ class _NumericField extends StatelessWidget {
         },
         onChanged: onChanged,
         onEditingComplete: onEditingComplete,
-        onTapOutside: onEditingComplete == null ? null : (_) => onEditingComplete!(),
+        onTapOutside:
+            onEditingComplete == null ? null : (_) => onEditingComplete!(),
       ),
     );
   }

@@ -1,9 +1,13 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'package:flutter/material.dart';
 
-part of 'viewer_app.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../elements/application/wall_element_parameters.dart';
 
-class _LevelToolbarControl extends StatelessWidget {
-  const _LevelToolbarControl({
+/// Toolbar selector and quick actions for the active building level.
+class LevelToolbarControl extends StatelessWidget {
+  const LevelToolbarControl({
+    super.key,
     required this.levels,
     required this.activeLevelId,
     required this.onChanged,
@@ -75,7 +79,8 @@ class _LevelToolbarControl extends StatelessWidget {
           if (onDuplicateLevel != null) ...<Widget>[
             const SizedBox(width: 2),
             IconButton(
-              tooltip: 'Qavatni nusxalab yangi qavat ochish (1-bosishda dublikat)',
+              tooltip:
+                  'Qavatni nusxalab yangi qavat ochish (1-bosishda dublikat)',
               onPressed: onDuplicateLevel,
               icon: const Icon(Icons.copy_all_rounded, size: 19),
               visualDensity: VisualDensity.compact,
@@ -104,8 +109,10 @@ class _LevelToolbarControl extends StatelessWidget {
   }
 }
 
-class _SelectedWallLevelToolbarControl extends StatelessWidget {
-  const _SelectedWallLevelToolbarControl({
+/// Quick level-constraint and join actions shown when a wall is selected.
+class SelectedWallLevelToolbarControl extends StatelessWidget {
+  const SelectedWallLevelToolbarControl({
+    super.key,
     required this.wall,
     required this.scene,
     required this.activeLevelId,
@@ -193,4 +200,3 @@ class _SelectedWallLevelToolbarControl extends StatelessWidget {
     );
   }
 }
-

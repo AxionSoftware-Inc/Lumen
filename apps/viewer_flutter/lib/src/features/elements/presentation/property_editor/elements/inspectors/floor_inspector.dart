@@ -72,90 +72,17 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
   @override
   Widget build(BuildContext context) {
     final parameters = SurfaceElementParameters.fromObject(widget.object);
-    final current = widget.scene.floorTypes
-        .where((floorType) => floorType.id == _assemblyId)
-        .firstOrNull;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final level = widget.scene.levelById(parameters.levelId)?.name ??
+        (parameters.levelId != null ? 'Qavat ${parameters.levelId}' : '-');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // Header Identity Bar
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          margin: const EdgeInsets.only(bottom: 8),
-          decoration: BoxDecoration(
-            color: colors.primaryContainer.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: colors.primary.withValues(alpha: 0.2),
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: colors.primary,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  _icon(widget.object.kindKey),
-                  size: 16,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Pol / Plita xususiyatlari',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    Text(
-                      'Element #${widget.object.elementId ?? '-'} · ${current?.name ?? parameters.typeName ?? 'Standart'}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (current != null)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    _number(current.totalThicknessMeters, units: widget.units),
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: colors.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-
-        // Section 1: Konstruksiya va Turlar (Floor Type)
-        _InspectorCollapsibleSection(
-          title: 'KONSTRUKSIYA VA TURLAR',
+        _InspectorCard(
+          title: 'Pol sozlamalari',
           icon: Icons.layers_outlined,
-          initiallyExpanded: true,
           children: [
             if (widget.scene.floorTypes.isNotEmpty) ...<Widget>[
               DropdownButtonFormField<int>(
@@ -185,42 +112,18 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
                   }
                 },
               ),
-              if (current != null) ...[
-                const SizedBox(height: 6),
-                _propertyRow('Qatlamlar soni', '${current.layers.length} ta'),
-                _propertyRow('Konstruktsiya turi', current.surfaceLabel),
-                _propertyRow(
-                  'Umumiy qalinlik',
-                  _number(current.totalThicknessMeters, units: widget.units),
-                ),
-              ],
-            ] else
-              _propertyRow('Pol turi', parameters.typeName ?? '-'),
-          ],
-        ),
-        const SizedBox(height: 6),
-
-        // Section 2: Geometriya va Joylashuv
-        _InspectorCollapsibleSection(
-          title: 'GEOMETRIYA VA JOYLASHUV',
-          icon: Icons.square_foot_outlined,
-          initiallyExpanded: true,
-          children: [
-            _propertyRow('Qavat (Level)', parameters.levelId?.toString() ?? '-'),
-            _propertyRow(
-              'Maydoni (${widget.units.areaSymbol})',
-              parameters.areaSquareMeters == null
-                  ? '-'
-                  : widget.units.formatArea(parameters.areaSquareMeters!),
-            ),
-            _propertyRow(
-              'Vertikal siljish (${widget.units.lengthSymbol})',
-              parameters.verticalOffsetMeters == null
-                  ? '-'
-                  : widget.units.formatLength(parameters.verticalOffsetMeters!),
-            ),
+              const SizedBox(height: 6),
+            ] else if (parameters.typeName != null) ...[
+              _propertyRow('Pol turi', parameters.typeName!),
+            ],
+            _propertyRow('Qavat (Level)', level),
+            if (parameters.areaSquareMeters != null)
+              _propertyRow(
+                'Maydoni (${widget.units.areaSymbol})',
+                widget.units.formatArea(parameters.areaSquareMeters!),
+              ),
             if (widget.onEditBoundary != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(

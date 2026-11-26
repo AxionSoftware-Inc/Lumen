@@ -322,7 +322,7 @@ class _DraftStairEditorControls extends StatelessWidget {
           units: units,
         ),
         const SizedBox(height: 8),
-        _NumericField(
+        NumericField(
           label: 'Width (${units.lengthSymbol})',
           controller: stairWidthController,
           onChanged: (value) {
@@ -340,7 +340,7 @@ class _DraftStairEditorControls extends StatelessWidget {
         ),
         if (stairLayoutKind != 0) ...<Widget>[
           const SizedBox(height: 6),
-          _NumericField(
+          NumericField(
             label: 'Landing (${units.lengthSymbol})',
             controller: stairLandingController,
             onChanged: (value) {
@@ -523,7 +523,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
           onTrimExtend: onSurfaceTrimExtend,
         ),
         const SizedBox(height: 8),
-        _NumericField(
+        NumericField(
           label: 'Thickness (${units.lengthSymbol})',
           controller: surfaceThicknessController,
           onChanged: (value) {
@@ -551,7 +551,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
                 floorAssemblyId: floorAssemblyId,
                 onFloorAssemblyChanged: onFloorAssemblyChanged,
               ),
-              _NumericField(
+              NumericField(
                 label: 'Top elevation (${units.lengthSymbol})',
                 controller: floorTopController,
                 onChanged: (value) {
@@ -573,7 +573,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
             ],
           )
         else if (mode == RenderSceneInteractionMode.addCeiling)
-          _NumericField(
+          NumericField(
             label: 'Height offset (${units.lengthSymbol})',
             controller: surfaceHeightController,
             onChanged: (value) {
@@ -610,7 +610,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
             onRoofTypeChanged: onRoofTypeChanged,
           ),
           if (roofType != 0)
-            _NumericField(
+            NumericField(
               label: 'Slope (degrees)',
               controller: roofSlopeController,
               onChanged: (value) {
@@ -633,7 +633,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
                 }
               },
             ),
-          _NumericField(
+          NumericField(
             label: 'Overhang (${units.lengthSymbol})',
             controller: roofOverhangController,
             onChanged: (value) {

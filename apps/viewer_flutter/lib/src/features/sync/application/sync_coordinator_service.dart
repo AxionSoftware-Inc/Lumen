@@ -1,12 +1,12 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import '../../../core/application/signals/application_notifier.dart';
 import '../domain/sync_models.dart';
 import '../infrastructure/wifi_sync_http_server.dart';
 
 /// Ilova darajasidagi sinxronizatsiya koordinatori (Application Service).
 /// StartScreen va Viewer Workspace hayotiy davrlari (Lifecycle) o'rtasida
 /// mustaqil turadi va doimiy Wi-Fi ulanishini ta'minlaydi.
-final class SyncCoordinatorService extends ChangeNotifier {
+final class SyncCoordinatorService extends ApplicationChangeNotifier {
   SyncCoordinatorService({
     WifiSyncHttpServer? server,
   }) : _server = server ?? WifiSyncHttpServer() {

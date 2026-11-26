@@ -78,32 +78,21 @@ extension _ViewerViewportMoveHandlers on _ViewerHomePageState {
     }
 
     final elevation = start.z;
-    final repository = _engineRepository;
-    if (_engineBackedMode && repository != null) {
-      final result = await _authoringCommands.createLevel(
+    await _mutationCoordinator.execute(
+      scene: scene,
+      message:
+          'Level created at ${_projectUnitSettings.formatLength(elevation)}.',
+      engineAction: (commands) => commands.createLevel(
         name: 'Level ${scene.levels.length + 1}',
         elevationMeters: elevation,
         defaultWallHeightMeters: _activeLevelDefaultWallHeight(scene),
-      );
-      await _applyEngineSceneResult(
-        result,
-        message:
-            'Level created at ${_projectUnitSettings.formatLength(elevation)}.',
-      );
-      await _clearDraft();
-      return;
-    }
-    final nextIndex = scene.levels.length + 1;
-    final nextScene = RenderSceneEditor.createLevel(
-      scene: scene,
-      name: 'Level $nextIndex',
-      elevationMeters: elevation,
-      defaultWallHeightMeters: _activeLevelDefaultWallHeight(scene),
-    );
-    await _applySceneChange(
-      nextScene,
-      message:
-          'Level created at ${_projectUnitSettings.formatLength(elevation)}.',
+      ),
+      fallbackAction: (current) => RenderSceneEditor.createLevel(
+        scene: current,
+        name: 'Level ${current.levels.length + 1}',
+        elevationMeters: elevation,
+        defaultWallHeightMeters: _activeLevelDefaultWallHeight(current),
+      ),
     );
     await _clearDraft();
   }

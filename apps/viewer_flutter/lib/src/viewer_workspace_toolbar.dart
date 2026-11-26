@@ -191,7 +191,7 @@ extension _ViewerWorkspaceToolbar on _ViewerHomePageState {
                 ),
                 if (scene != null) ...<Widget>[
                   const SizedBox(width: 10),
-                  _LevelToolbarControl(
+                  LevelToolbarControl(
                     levels: scene.levels,
                     activeLevelId: _activeLevelId,
                     units: _projectUnitSettings,
@@ -389,7 +389,7 @@ extension _ViewerWorkspaceToolbar on _ViewerHomePageState {
                 ),
                 if (scene != null && selectedWall != null) ...<Widget>[
                   const SizedBox(width: 12),
-                  _SelectedWallLevelToolbarControl(
+                  SelectedWallLevelToolbarControl(
                     wall: selectedWall,
                     scene: scene,
                     activeLevelId: _activeLevelId,

@@ -5,6 +5,19 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../application/export/bim_export_models.dart';
 import '../../application/export/bim_export_service.dart';
 import '../../application/project_persistence_service.dart';
+import '../../infrastructure/export/platform_bim_export_file_saver.dart';
+
+extension _BimExportFormatPresentation on BimExportFormat {
+  IconData get icon => switch (this) {
+        BimExportFormat.ifc => Icons.apartment_outlined,
+        BimExportFormat.obj => Icons.view_in_ar_outlined,
+        BimExportFormat.dxf => Icons.architecture_outlined,
+        BimExportFormat.pdf => Icons.picture_as_pdf_outlined,
+        BimExportFormat.json => Icons.data_object_outlined,
+        BimExportFormat.binary => Icons.speed_outlined,
+        BimExportFormat.png => Icons.image_outlined,
+      };
+}
 
 /// Tablet-optimized modal dialog for configuring multi-format project exports.
 class BimExportDialog extends StatefulWidget {
@@ -18,7 +31,9 @@ class BimExportDialog extends StatefulWidget {
     this.activeLevelName,
     this.onCaptureViewportImage,
     this.onGeneratePdfBytes,
-    this.exportService = const BimExportService(),
+    this.exportService = const BimExportService(
+      fileSaver: PlatformBimExportFileSaver(),
+    ),
   });
 
   final String projectName;

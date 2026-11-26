@@ -29,6 +29,9 @@ class _InMemoryPreviewRepository
   final Map<String, StartScreenProjectPreview> _previews = {};
 
   @override
+  Map<String, StartScreenProjectPreview> get initialCachedPreviews => _previews;
+
+  @override
   Future<Map<String, StartScreenProjectPreview>> load() async => _previews;
 
   @override
@@ -39,6 +42,9 @@ class _InMemoryPreviewRepository
 
 class _InMemorySavedProjectsRepository implements SavedProjectsRepository {
   final List<SavedProjectSummary> _list = [];
+
+  @override
+  List<SavedProjectSummary> get initialCachedProjects => _list;
 
   @override
   Future<List<SavedProjectSummary>> list() async => _list;

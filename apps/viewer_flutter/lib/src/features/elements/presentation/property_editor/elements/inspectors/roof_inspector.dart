@@ -160,7 +160,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
 
   @override
   Widget build(BuildContext context) => _InspectorCard(
-        title: 'Roof properties',
+        title: 'Tom sozlamalari',
         icon: _icon(widget.object.kindKey),
         children: <Widget>[
           if (widget.scene.levels.isNotEmpty)
@@ -169,8 +169,8 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
               initialValue: widget.scene.levels.any((l) => l.levelId == _levelId)
                   ? _levelId
                   : null,
-              decoration: _dropdownDecoration('Level'),
-              hint: const Text('Select level'),
+              decoration: _dropdownDecoration('Qavat (Level)'),
+              hint: const Text('Qavatni tanlang'),
               items: <DropdownMenuItem<int>>[
                 for (final level in widget.scene.levels)
                   DropdownMenuItem<int>(
@@ -197,8 +197,8 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
               )
                   ? _assemblyId
                   : null,
-              decoration: _dropdownDecoration('Material / roof system'),
-              hint: const Text('Select roof material'),
+              decoration: _dropdownDecoration('Tom turi (Roof type)'),
+              hint: const Text('Tom turini tanlang'),
               items: <DropdownMenuItem<int>>[
                 for (final roofType in widget.scene.roofTypes)
                   DropdownMenuItem<int>(
@@ -219,11 +219,11 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
             ),
           DropdownButtonFormField<int>(
             initialValue: _roofType,
-            decoration: _dropdownDecoration('Roof shape'),
+            decoration: _dropdownDecoration('Tom shakli (Shape)'),
             items: const <DropdownMenuItem<int>>[
-              DropdownMenuItem(value: 0, child: Text('Flat')),
-              DropdownMenuItem(value: 1, child: Text('Simple gable')),
-              DropdownMenuItem(value: 2, child: Text('Auto footprint (L/U)')),
+              DropdownMenuItem(value: 0, child: Text('Yassi (Flat)')),
+              DropdownMenuItem(value: 1, child: Text('Ikki nishabli (Gable)')),
+              DropdownMenuItem(value: 2, child: Text('Murakkab (L/U footprint)')),
             ],
             onChanged: (value) {
               if (value != null && !_busy) {
@@ -234,18 +234,18 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
           ),
           if (_roofType != 0)
             _fieldPair(
-              'Slope (degrees)',
+              'Nishab (Slope, °)',
               _slope,
-              'Overhang (${widget.units.lengthSymbol})',
+              'Chiqish (${widget.units.lengthSymbol})',
               _overhang,
               numeric: true,
               onEditingComplete: _saveGeometry,
             )
           else
-            _field('Overhang (${widget.units.lengthSymbol})', _overhang,
+            _field('Chiqish (${widget.units.lengthSymbol})', _overhang,
                 numeric: true, onEditingComplete: _saveGeometry),
           if (widget.onEditBoundary != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(

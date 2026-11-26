@@ -182,18 +182,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // Opening Inspector elements should be present
-    expect(find.text('Eshik xususiyatlari'), findsOneWidget);
-    expect(find.text('JOYLASHTIRISH VA QAVAT'), findsOneWidget);
-    expect(find.text('O‘LCHAMLAR VA TURLAR'), findsOneWidget);
+    expect(find.text('Eshik sozlamalari'), findsOneWidget);
     expect(find.text('Asosiy devor (Host)'), findsOneWidget);
-
-    // Expand BIM / IFC section
-    final ifcSectionHeader = find.text('BIM / IFC STANDART');
-    await tester.ensureVisible(ifcSectionHeader);
-    await tester.tap(ifcSectionHeader);
-    await tester.pumpAndSettle();
-
-    expect(find.text('IfcDoor'), findsOneWidget);
+    expect(find.text('Qavatga bog‘lash (Lock to level)'), findsOneWidget);
 
     // Wall specific items MUST NOT exist
     expect(find.text('Qatlamlar va Materiallar (To‘liq oyna)'), findsNothing);

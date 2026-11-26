@@ -20,6 +20,9 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
           ? const <SavedProjectSummary>[]
           : List<SavedProjectSummary>.unmodifiable(_memoryCache!);
 
+  @override
+  List<SavedProjectSummary> get initialCachedProjects => cachedProjects;
+
   static void invalidateMemoryCache() {
     _memoryCache = null;
   }

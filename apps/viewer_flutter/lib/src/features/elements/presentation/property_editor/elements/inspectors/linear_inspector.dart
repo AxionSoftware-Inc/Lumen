@@ -23,52 +23,27 @@ Widget _buildLinearInspectorFromParameters(
   final rows = <String, String>{
     if (familyName != null) 'Family': familyName,
     if (familyType != null) 'Type': familyType,
-    'Level': level?.name ?? context.object.levelId?.toString() ?? '-',
+    'Qavat (Level)': level?.name ??
+        (context.object.levelId != null ? 'Qavat ${context.object.levelId}' : '-'),
     if (isColumn) ...<String, String>{
-      'Width (${context.units.lengthSymbol})': parameters.widthMeters == null
+      'Kengligi (${context.units.lengthSymbol})': parameters.widthMeters == null
           ? '-'
           : context.units.formatLength(parameters.widthMeters!),
-      'Depth (${context.units.lengthSymbol})': parameters.depthMeters == null
+      'Chuqurligi (${context.units.lengthSymbol})': parameters.depthMeters == null
           ? '-'
           : context.units.formatLength(parameters.depthMeters!),
     },
-    'Height (${context.units.lengthSymbol})': parameters.heightMeters == null
+    'Balandligi (${context.units.lengthSymbol})': parameters.heightMeters == null
         ? '-'
         : context.units.formatLength(parameters.heightMeters!),
     if (!isColumn)
-      'Length (${context.units.lengthSymbol})': parameters.lengthMeters == null
+      'Uzunligi (${context.units.lengthSymbol})': parameters.lengthMeters == null
           ? '-'
           : context.units.formatLength(parameters.lengthMeters!),
-    'Material': context.object.materialCategory,
   };
-  final card = _ReadOnlyObjectSection(
+  return _ReadOnlyObjectSection(
     object: context.object,
-    title: '${_label(context.object)} properties',
+    title: isColumn ? 'Ustun sozlamalari' : 'Balka sozlamalari',
     rows: rows,
-  );
-  final familyAssetId =
-      elementParameterText(context.object, 'property.family_asset_id') ??
-          elementParameterText(context.object, 'family_asset_id');
-  if (familyAssetId == null) {
-    return card;
-  }
-  final familyCommands = context.familyCommands;
-  if (familyCommands == null) return card;
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[
-      card,
-      const SizedBox(height: 6),
-      _FamilyPropertiesSection(
-        object: context.object,
-        scene: context.scene,
-        levels: context.levels,
-        units: context.units,
-        commands: context.commands,
-        familyCommands: familyCommands,
-        familyAssets: context.familyAssets,
-        onApplied: context.onApplied,
-      ),
-    ],
   );
 }

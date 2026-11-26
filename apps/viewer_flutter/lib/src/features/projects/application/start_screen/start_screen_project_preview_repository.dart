@@ -33,6 +33,8 @@ final class StartScreenProjectPreview {
 /// The start flow depends on this semantic contract only; file naming and
 /// storage details stay in the projects infrastructure layer.
 abstract interface class StartScreenProjectPreviewRepository {
+  Map<String, StartScreenProjectPreview> get initialCachedPreviews;
+
   Future<Map<String, StartScreenProjectPreview>> load();
 
   Future<void> save(

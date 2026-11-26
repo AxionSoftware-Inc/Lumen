@@ -25,6 +25,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   late final SelectionController _selectionController;
   late final InspectorController _inspectorController;
   late final AuthoringCommandService _authoringCommands;
+  late final UnifiedSceneMutationCoordinator _mutationCoordinator;
+  late final ViewportAuthoringToolRouter _toolRouter = _buildToolRouter();
   late final FamilyCommandService _familyCommands;
   late final ViewerAppDependencies _dependencies;
   late final ProjectLifecycleService<ViewerEngineSession> _projectLifecycle;
@@ -36,13 +38,21 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   ViewerEngineSession? get _engineRepository => _projectSession.session;
   bool get _engineBackedMode => _projectSession.isEngineBacked;
 
+  final ViewerWorkspaceUiController _uiController =
+      ViewerWorkspaceUiController();
+  final ViewerDraftSessionController _draftSession =
+      ViewerDraftSessionController();
+
   RenderScene? _scene;
   ViewerAppSettings _settings = const ViewerAppSettings.defaults();
   ProjectUnitSettings _projectUnitSettings =
       const ProjectUnitSettings.defaults();
-  String? _statusMessage;
-  String? _loadError;
-  bool _isBusy = false;
+  String? get _statusMessage => _uiController.statusMessage;
+  set _statusMessage(String? value) => _uiController.statusMessage = value;
+  String? get _loadError => _uiController.loadError;
+  set _loadError(String? value) => _uiController.loadError = value;
+  bool get _isBusy => _uiController.isBusy;
+  set _isBusy(bool value) => _uiController.isBusy = value;
   int _sceneLoadGeneration = 0;
   // Large imports expose a useful structural scene first. The rest of the
   // semantic envelope stays available from the engine and is requested only
@@ -53,7 +63,9 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   // Deferred reads must never be allowed to commit after an edit, undo or
   // reload has advanced this token.
   int _sceneDataRevision = 0;
-  bool _isViewNavigationBusy = false;
+  bool get _isViewNavigationBusy => _uiController.isViewNavigationBusy;
+  set _isViewNavigationBusy(bool value) =>
+      _uiController.isViewNavigationBusy = value;
   bool _tabCloseInFlight = false;
   bool _projectHasChanges = false;
   bool _groundPlaneDeleted = false;
@@ -76,11 +88,20 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   final ProjectRecoveryStore _recoveryStore = ProjectRecoveryStore();
   Timer? _recoveryAutosaveTimer;
   bool _recoveryWriteInFlight = false;
-  bool _showSidePanel = true;
-  AuthoringToolDockSide _authoringToolDockSide = AuthoringToolDockSide.left;
-  WorkspaceSidePanelTab _sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
-  bool _showDiagnostics = false;
-  String? _engineLoadDiagnostic;
+  bool get _showSidePanel => _uiController.showSidePanel;
+  set _showSidePanel(bool value) => _uiController.showSidePanel = value;
+  AuthoringToolDockSide get _authoringToolDockSide =>
+      _uiController.authoringToolDockSide;
+  set _authoringToolDockSide(AuthoringToolDockSide value) =>
+      _uiController.authoringToolDockSide = value;
+  WorkspaceSidePanelTab get _sidePanelTab => _uiController.sidePanelTab;
+  set _sidePanelTab(WorkspaceSidePanelTab value) =>
+      _uiController.sidePanelTab = value;
+  bool get _showDiagnostics => _uiController.showDiagnostics;
+  set _showDiagnostics(bool value) => _uiController.showDiagnostics = value;
+  String? get _engineLoadDiagnostic => _uiController.engineLoadDiagnostic;
+  set _engineLoadDiagnostic(String? value) =>
+      _uiController.engineLoadDiagnostic = value;
   // Camera deltas are emitted for every gesture sample. Keep the workspace
   // rebuild reserved for semantic viewport changes such as selection and
   // level highlighting; pan/zoom is painted by the viewport itself.
@@ -113,36 +134,87 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   RenderSceneOrbitProjectionStyle _orbitProjectionStyle =
       RenderSceneOrbitProjectionStyle.perspective;
   RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.solid;
-  RenderSceneInteractionMode _interactionMode =
-      RenderSceneInteractionMode.select;
-  RenderScenePoint? _draftWallStart;
-  RenderScenePoint? _draftWallEnd;
-  RenderScenePoint? _draftSectionStart;
-  RenderScenePoint? _draftSectionEnd;
-  RenderSceneObject? _draftMoveTarget;
-  RenderSceneObject? _draftRoom;
-  RenderScenePoint? _draftRoomPoint;
-  bool _draftRoomValid = false;
-  RenderScenePoint? _moveAnchorPoint;
-  RenderScenePoint? _moveWallOriginalStart;
-  RenderScenePoint? _moveWallOriginalEnd;
-  WallArcGeometry? _draftWallArcGeometry;
-  RenderScenePoint? _draftMoveElementPoint;
-  int? _draftMoveLevelId;
-  double? _moveLevelOriginalElevation;
-  WallMoveMode _wallMoveMode = WallMoveMode.translate;
-  String? _editStatusMessage;
-  RenderSceneObject? _editingSurfaceTarget;
-  int? _draggingSurfaceVertexIndex;
+  RenderSceneInteractionMode get _interactionMode =>
+      _draftSession.interactionMode;
+  set _interactionMode(RenderSceneInteractionMode value) =>
+      _draftSession.interactionMode = value;
+  RenderScenePoint? get _draftWallStart => _draftSession.draftWallStart;
+  set _draftWallStart(RenderScenePoint? value) =>
+      _draftSession.draftWallStart = value;
+  RenderScenePoint? get _draftWallEnd => _draftSession.draftWallEnd;
+  set _draftWallEnd(RenderScenePoint? value) =>
+      _draftSession.draftWallEnd = value;
+  RenderScenePoint? get _draftSectionStart => _draftSession.draftSectionStart;
+  set _draftSectionStart(RenderScenePoint? value) =>
+      _draftSession.draftSectionStart = value;
+  RenderScenePoint? get _draftSectionEnd => _draftSession.draftSectionEnd;
+  set _draftSectionEnd(RenderScenePoint? value) =>
+      _draftSession.draftSectionEnd = value;
+  RenderSceneObject? get _draftMoveTarget => _draftSession.draftMoveTarget;
+  set _draftMoveTarget(RenderSceneObject? value) =>
+      _draftSession.draftMoveTarget = value;
+  RenderSceneObject? get _draftRoom => _draftSession.draftRoom;
+  set _draftRoom(RenderSceneObject? value) => _draftSession.draftRoom = value;
+  RenderScenePoint? get _draftRoomPoint => _draftSession.draftRoomPoint;
+  set _draftRoomPoint(RenderScenePoint? value) =>
+      _draftSession.draftRoomPoint = value;
+  bool get _draftRoomValid => _draftSession.draftRoomValid;
+  set _draftRoomValid(bool value) => _draftSession.draftRoomValid = value;
+  RenderScenePoint? get _moveAnchorPoint => _draftSession.moveAnchorPoint;
+  set _moveAnchorPoint(RenderScenePoint? value) =>
+      _draftSession.moveAnchorPoint = value;
+  RenderScenePoint? get _moveWallOriginalStart =>
+      _draftSession.moveWallOriginalStart;
+  set _moveWallOriginalStart(RenderScenePoint? value) =>
+      _draftSession.moveWallOriginalStart = value;
+  RenderScenePoint? get _moveWallOriginalEnd =>
+      _draftSession.moveWallOriginalEnd;
+  set _moveWallOriginalEnd(RenderScenePoint? value) =>
+      _draftSession.moveWallOriginalEnd = value;
+  WallArcGeometry? get _draftWallArcGeometry =>
+      _draftSession.draftWallArcGeometry;
+  set _draftWallArcGeometry(WallArcGeometry? value) =>
+      _draftSession.draftWallArcGeometry = value;
+  RenderScenePoint? get _draftMoveElementPoint =>
+      _draftSession.draftMoveElementPoint;
+  set _draftMoveElementPoint(RenderScenePoint? value) =>
+      _draftSession.draftMoveElementPoint = value;
+  int? get _draftMoveLevelId => _draftSession.draftMoveLevelId;
+  set _draftMoveLevelId(int? value) => _draftSession.draftMoveLevelId = value;
+  double? get _moveLevelOriginalElevation =>
+      _draftSession.moveLevelOriginalElevation;
+  set _moveLevelOriginalElevation(double? value) =>
+      _draftSession.moveLevelOriginalElevation = value;
+  WallMoveMode get _wallMoveMode => _draftSession.wallMoveMode;
+  set _wallMoveMode(WallMoveMode value) => _draftSession.wallMoveMode = value;
+  String? get _editStatusMessage => _uiController.editStatusMessage;
+  set _editStatusMessage(String? value) =>
+      _uiController.editStatusMessage = value;
+  RenderSceneObject? get _editingSurfaceTarget =>
+      _draftSession.editingSurfaceTarget;
+  set _editingSurfaceTarget(RenderSceneObject? value) =>
+      _draftSession.editingSurfaceTarget = value;
+  int? get _draggingSurfaceVertexIndex =>
+      _draftSession.draggingSurfaceVertexIndex;
+  set _draggingSurfaceVertexIndex(int? value) =>
+      _draftSession.draggingSurfaceVertexIndex = value;
   bool get _snapDraftToGrid => _settings.snappingEnabled && _settings.gridSnap;
   double get _gridStepMeters => _settings.gridSpacing;
-  bool _surfaceBoundaryMultiTouch = false;
+  bool get _surfaceBoundaryMultiTouch =>
+      _draftSession.surfaceBoundaryMultiTouch;
+  set _surfaceBoundaryMultiTouch(bool value) =>
+      _draftSession.surfaceBoundaryMultiTouch = value;
   // A hosted opening belongs to the wall touched at gesture start.  Keeping
   // this separate from the hover preview prevents a release hit-test on a
   // neighbouring/overlapping wall from changing the host or mirroring the
   // wall-local offset just before commit.
-  bool _openingGestureActive = false;
-  double? _wallOpeningDragStartOffset;
+  bool get _openingGestureActive => _draftSession.openingGestureActive;
+  set _openingGestureActive(bool value) =>
+      _draftSession.openingGestureActive = value;
+  double? get _wallOpeningDragStartOffset =>
+      _draftSession.wallOpeningDragStartOffset;
+  set _wallOpeningDragStartOffset(double? value) =>
+      _draftSession.wallOpeningDragStartOffset = value;
   final List<String> _androidMutationTrace = <String>[];
   // Wall gestures can arrive before the previous engine mutation has
   // finished. Keep the commits ordered instead of dropping the next segment.
@@ -496,6 +568,36 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       creationGateway: () => _engineRepository,
       engineEnabled: () => _engineBackedMode,
     );
+    _mutationCoordinator = UnifiedSceneMutationCoordinator(
+      isEngineBacked: () => _engineBackedMode && _engineRepository != null,
+      commands: _authoringCommands,
+      applyEngineResult: (
+        result, {
+        required String message,
+        int? revealElementId,
+        int? selectElementId,
+      }) =>
+          _applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      ),
+      applyFallbackScene: (
+        scene, {
+        required String message,
+        bool authoritative = false,
+        int? revealElementId,
+        int? selectElementId,
+      }) =>
+          _applySceneChange(
+        scene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      ),
+    );
     _familyCommands = FamilyCommandService(
       gateway: () {
         final session = _engineRepository;
@@ -690,6 +792,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _objectStyleRegistry.dispose();
     _inspectorController.dispose();
     _selectionController.dispose();
+    _uiController.dispose();
+    _draftSession.dispose();
     if (widget.dependencies == null) {
       _dependencies.dispose();
     }

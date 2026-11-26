@@ -1,5 +1,3 @@
-import 'package:flutter/material.dart';
-
 /// Supported BIM and CAD export formats in Arvela.
 enum BimExportFormat {
   ifc(
@@ -8,7 +6,6 @@ enum BimExportFormat {
     shortLabel: 'IFC',
     description: 'Xalqaro ochiq BIM standarti (Revit, Archicad, Tekla, Blender BIM).',
     mimeType: 'application/x-step',
-    icon: Icons.apartment_outlined,
   ),
   obj(
     extension: 'obj',
@@ -16,7 +13,6 @@ enum BimExportFormat {
     shortLabel: 'OBJ',
     description: 'Universal 3D format (Blender, 3ds Max, Maya, SketchUp, Game engines).',
     mimeType: 'model/obj',
-    icon: Icons.view_in_ar_outlined,
   ),
   dxf(
     extension: 'dxf',
@@ -24,7 +20,6 @@ enum BimExportFormat {
     shortLabel: 'DXF',
     description: 'AutoCAD va barcha muhandislik CAD tizimlari uchun vektor chizma.',
     mimeType: 'application/dxf',
-    icon: Icons.architecture_outlined,
   ),
   pdf(
     extension: 'pdf',
@@ -32,7 +27,6 @@ enum BimExportFormat {
     shortLabel: 'PDF',
     description: 'Chop etish va taqdimotlar uchun arxitektura rejasi va spetsifikatsiyalar.',
     mimeType: 'application/pdf',
-    icon: Icons.picture_as_pdf_outlined,
   ),
   json(
     extension: 'tbe.json',
@@ -40,7 +34,6 @@ enum BimExportFormat {
     shortLabel: 'JSON',
     description: 'To‘liq parametrik BIM ma’lumotlar bazasi va zaxira nusxasi.',
     mimeType: 'application/json',
-    icon: Icons.data_object_outlined,
   ),
   binary(
     extension: 'tbe.bin',
@@ -48,7 +41,6 @@ enum BimExportFormat {
     shortLabel: 'BINARY',
     description: 'Revit va boshqa qurilmalar bilan o‘ta tezkor va ixcham ikkilik almashinuv formati.',
     mimeType: 'application/octet-stream',
-    icon: Icons.speed_outlined,
   ),
   png(
     extension: 'png',
@@ -56,7 +48,6 @@ enum BimExportFormat {
     shortLabel: 'PNG',
     description: 'Joriy kamera ko‘rinishining yuqori aniqlikdagi tasviri.',
     mimeType: 'image/png',
-    icon: Icons.image_outlined,
   );
 
   const BimExportFormat({
@@ -65,7 +56,6 @@ enum BimExportFormat {
     required this.shortLabel,
     required this.description,
     required this.mimeType,
-    required this.icon,
   });
 
   final String extension;
@@ -73,7 +63,6 @@ enum BimExportFormat {
   final String shortLabel;
   final String description;
   final String mimeType;
-  final IconData icon;
 }
 
 /// Scope of elements to include in export.
@@ -81,28 +70,23 @@ enum BimExportScope {
   wholeProject(
     label: 'Butun loyiha',
     description: 'Barcha qavatlar va elementlar to‘liq eksport qilinadi',
-    icon: Icons.public_outlined,
   ),
   activeLevel(
     label: 'Joriy qavat',
     description: 'Faqat tanlangan qavat elementlari eksport qilinadi',
-    icon: Icons.layers_outlined,
   ),
   selectedOnly(
     label: 'Faqat tanlanganlar',
     description: 'Ekranda tanlangan elementlargina eksport qilinadi',
-    icon: Icons.highlight_alt_outlined,
   );
 
   const BimExportScope({
     required this.label,
     required this.description,
-    required this.icon,
   });
 
   final String label;
   final String description;
-  final IconData icon;
 }
 
 /// Unit scale for coordinate output.

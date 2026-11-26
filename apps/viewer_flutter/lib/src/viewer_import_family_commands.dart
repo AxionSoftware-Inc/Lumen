@@ -204,7 +204,7 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
                       hostWall != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: _NumericField(
+                      child: NumericField(
                         label: 'Along wall (m)',
                         controller: offsetController,
                         onChanged: (_) {},
@@ -214,7 +214,7 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
                     Row(
                       children: <Widget>[
                         Expanded(
-                          child: _NumericField(
+                          child: NumericField(
                             label: 'X (m)',
                             controller: xController,
                             onChanged: (_) {},
@@ -222,7 +222,7 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: _NumericField(
+                          child: NumericField(
                             label: 'Y (m)',
                             controller: yController,
                             onChanged: (_) {},

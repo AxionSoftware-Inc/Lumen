@@ -16,28 +16,20 @@ final class CeilingElementInspectorAdapter
   Widget build(BuildContext context, BimInspectorContext inspector) {
     final object = inspector.object;
     final parameters = SurfaceElementParameters.fromObject(object);
+    final level = inspector.scene.levelById(parameters.levelId)?.name ??
+        (parameters.levelId != null ? 'Qavat ${parameters.levelId}' : '-');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         BimReadOnlyObjectSection(
           object: object,
-          title: '${bimInspectorLabel(object)} properties',
+          title: 'Shift sozlamalari',
           rows: <String, String>{
-            'Level': parameters.levelId?.toString() ?? '-',
-            'Area (${inspector.units.areaSymbol})':
-                parameters.areaSquareMeters == null
-                    ? '-'
-                    : inspector.units.formatArea(parameters.areaSquareMeters!),
-            'Thickness (${inspector.units.lengthSymbol})':
-                parameters.thicknessMeters == null
-                    ? '-'
-                    : inspector.units.formatLength(parameters.thicknessMeters!),
-            'Vertical offset (${inspector.units.lengthSymbol})':
-                parameters.verticalOffsetMeters == null
-                    ? '-'
-                    : inspector.units
-                        .formatLength(parameters.verticalOffsetMeters!),
+            'Qavat (Level)': level,
+            if (parameters.areaSquareMeters != null)
+              'Maydoni (${inspector.units.areaSymbol})':
+                  inspector.units.formatArea(parameters.areaSquareMeters!),
           },
         ),
         if (inspector.onEditBoundary != null) ...[

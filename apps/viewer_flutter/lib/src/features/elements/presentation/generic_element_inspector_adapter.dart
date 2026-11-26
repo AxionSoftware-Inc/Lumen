@@ -15,12 +15,13 @@ final class GenericElementInspectorAdapter
   @override
   Widget build(BuildContext context, BimInspectorContext inspector) {
     final object = inspector.object;
+    final level = inspector.scene.levelById(object.levelId)?.name ??
+        (object.levelId != null ? 'Qavat ${object.levelId}' : '-');
     return BimReadOnlyObjectSection(
       object: object,
-      title: '${bimInspectorLabel(object)} properties',
+      title: '${bimInspectorLabel(object)} sozlamalari',
       rows: <String, String>{
-        'Level': object.levelId?.toString() ?? '-',
-        'Material': object.materialCategory,
+        'Qavat (Level)': level,
       },
     );
   }
