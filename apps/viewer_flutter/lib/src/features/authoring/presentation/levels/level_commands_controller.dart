@@ -10,6 +10,7 @@ import '../../../elements/application/opening_element_parameters.dart';
 import '../../../elements/application/wall_element_parameters.dart';
 import '../../../viewer/presentation/inspector/numeric_field.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/authoring_command_service.dart';
 import '../../application/scene/render_scene_editor.dart';
 import '../../application/unified_scene_mutation_coordinator.dart';
@@ -21,14 +22,12 @@ import 'level_management.dart';
 class LevelCommandsController {
   const LevelCommandsController({
     required this.uiController,
+    required this.sessionState,
     required this.authoringCommands,
     required this.mutationCoordinator,
     required this.clipboard,
     required this.getContext,
     required this.isMounted,
-    required this.getScene,
-    required this.getActiveLevelId,
-    required this.getUnits,
     required this.isEngineBacked,
     required this.getEngineRepository,
     required this.activeLevel,
@@ -39,14 +38,12 @@ class LevelCommandsController {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final AuthoringCommandService authoringCommands;
   final UnifiedSceneMutationCoordinator mutationCoordinator;
   final BimClipboardService clipboard;
   final BuildContext Function() getContext;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final int? Function() getActiveLevelId;
-  final ProjectUnitSettings Function() getUnits;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
   final RenderSceneLevel? Function(RenderScene scene) activeLevel;
@@ -56,7 +53,7 @@ class LevelCommandsController {
   final void Function(VoidCallback fn) notifyState;
 
   Future<void> showCreateLevelDialog() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) {
       return;
     }
@@ -67,13 +64,13 @@ class LevelCommandsController {
         : currentLevel.elevationMeters + currentLevel.defaultWallHeightMeters;
     final nameController = TextEditingController(text: 'Level $suggestedIndex');
     final elevationController = TextEditingController(
-      text: getUnits().formatLength(
+      text: sessionState.units.formatLength(
         defaultElevation,
         withUnit: false,
       ),
     );
     final heightController = TextEditingController(
-      text: getUnits().formatLength(
+      text: sessionState.units.formatLength(
         currentLevel?.defaultWallHeightMeters ??
             RenderSceneEditor.defaultWallHeightMeters,
         withUnit: false,
@@ -101,13 +98,13 @@ class LevelCommandsController {
                 ),
                 const SizedBox(height: 8),
                 NumericField(
-                  label: 'Elevation (${getUnits().lengthSymbol})',
+                  label: 'Elevation (${sessionState.units.lengthSymbol})',
                   controller: elevationController,
                   onChanged: (_) {},
                 ),
                 NumericField(
                   label:
-                      'Default wall height (${getUnits().lengthSymbol})',
+                      'Default wall height (${sessionState.units.lengthSymbol})',
                   controller: heightController,
                   onChanged: (_) {},
                 ),
@@ -128,10 +125,10 @@ class LevelCommandsController {
                     double.tryParse(heightController.text.trim());
                 final elevation = elevationDisplay == null
                     ? null
-                    : getUnits().toMeters(elevationDisplay);
+                    : sessionState.units.toMeters(elevationDisplay);
                 final wallHeight = wallHeightDisplay == null
                     ? null
-                    : getUnits().toMeters(wallHeightDisplay);
+                    : sessionState.units.toMeters(wallHeightDisplay);
                 if (name.isEmpty ||
                     elevation == null ||
                     wallHeight == null ||
@@ -174,7 +171,7 @@ class LevelCommandsController {
 
   Future<void> showWallLevelConstraintsDialog(RenderSceneObject object) async {
     final repository = getEngineRepository();
-    final scene = getScene();
+    final scene = sessionState.scene;
     final wallId = object.elementId;
     if (!isEngineBacked() ||
         repository == null ||
@@ -197,13 +194,13 @@ class LevelCommandsController {
     int topLevelId = wallParameters.topLevelId ?? 0;
     int heightMode = wallParameters.isTopConnected ? 1 : 0;
     final baseOffsetController = TextEditingController(
-      text: getUnits().formatLength(
+      text: sessionState.units.formatLength(
         wallParameters.baseOffsetMeters,
         withUnit: false,
       ),
     );
     final topOffsetController = TextEditingController(
-      text: getUnits().formatLength(
+      text: sessionState.units.formatLength(
         wallParameters.topOffsetMeters,
         withUnit: false,
       ),
@@ -297,13 +294,13 @@ class LevelCommandsController {
                     const SizedBox(height: 8),
                     NumericField(
                       label:
-                          'Base offset (${getUnits().lengthSymbol})',
+                          'Base offset (${sessionState.units.lengthSymbol})',
                       controller: baseOffsetController,
                       onChanged: (_) {},
                     ),
                     NumericField(
                       label:
-                          'Top offset (${getUnits().lengthSymbol})',
+                          'Top offset (${sessionState.units.lengthSymbol})',
                       controller: topOffsetController,
                       onChanged: (_) {},
                     ),
@@ -323,10 +320,10 @@ class LevelCommandsController {
                         double.tryParse(topOffsetController.text.trim());
                     final baseOffset = baseOffsetDisplay == null
                         ? null
-                        : getUnits().toMeters(baseOffsetDisplay);
+                        : sessionState.units.toMeters(baseOffsetDisplay);
                     final topOffset = topOffsetDisplay == null
                         ? null
-                        : getUnits().toMeters(topOffsetDisplay);
+                        : sessionState.units.toMeters(topOffsetDisplay);
                     if (baseOffset == null ||
                         topOffset == null ||
                         (heightMode == 1 && topLevelId == 0)) {
@@ -366,7 +363,7 @@ class LevelCommandsController {
   }
 
   Future<void> showOpeningLevelDialog(RenderSceneObject object) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final repository = getEngineRepository();
     final openingId = object.elementId;
     if (scene == null ||
@@ -385,9 +382,9 @@ class LevelCommandsController {
       return;
     }
     int selectedLevelId =
-        object.levelId ?? getActiveLevelId() ?? levels.first.levelId;
+        object.levelId ?? sessionState.activeLevelId ?? levels.first.levelId;
     final levelOffsetController = TextEditingController(
-      text: getUnits().formatLength(
+      text: sessionState.units.formatLength(
         OpeningElementParameters.fromObject(object).levelOffsetMeters,
         withUnit: false,
       ),
@@ -413,7 +410,7 @@ class LevelCommandsController {
                         .map((level) => DropdownMenuItem<int>(
                               value: level.levelId,
                               child: Text(
-                                '${level.name} (${getUnits().formatLength(level.elevationMeters)})',
+                                '${level.name} (${sessionState.units.formatLength(level.elevationMeters)})',
                               ),
                             ))
                         .toList(growable: false),
@@ -432,9 +429,9 @@ class LevelCommandsController {
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                       labelText:
-                          'Offset from level (${getUnits().lengthSymbol})',
+                          'Offset from level (${sessionState.units.lengthSymbol})',
                       helperText:
-                          'Enter the offset in ${getUnits().lengthSymbol}.',
+                          'Enter the offset in ${sessionState.units.lengthSymbol}.',
                       border: const OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -460,12 +457,12 @@ class LevelCommandsController {
     await applyEngineSceneResult(
       result,
       message:
-          '${prettySceneKind(object.kind)} ${scene.levelById(resultConstraint.levelId)?.name ?? 'level'} + ${getUnits().formatLength(resultConstraint.offset)} ga biriktirildi.',
+          '${prettySceneKind(object.kind)} ${scene.levelById(resultConstraint.levelId)?.name ?? 'level'} + ${sessionState.units.formatLength(resultConstraint.offset)} ga biriktirildi.',
     );
   }
 
   Future<void> showEditLevelDialog(RenderSceneLevel level) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final repository = getEngineRepository();
     if (scene == null || !isEngineBacked() || repository == null) {
       notifyState(() {
@@ -476,10 +473,10 @@ class LevelCommandsController {
 
     final nameController = TextEditingController(text: level.name);
     final elevationController = TextEditingController(
-        text: getUnits().formatLength(level.elevationMeters,
+        text: sessionState.units.formatLength(level.elevationMeters,
             withUnit: false));
     final heightController = TextEditingController(
-      text: getUnits().formatLength(
+      text: sessionState.units.formatLength(
         level.defaultWallHeightMeters,
         withUnit: false,
       ),
@@ -506,13 +503,13 @@ class LevelCommandsController {
                 ),
                 const SizedBox(height: 8),
                 NumericField(
-                  label: 'Elevation (${getUnits().lengthSymbol})',
+                  label: 'Elevation (${sessionState.units.lengthSymbol})',
                   controller: elevationController,
                   onChanged: (_) {},
                 ),
                 NumericField(
                   label:
-                      'Default wall height (${getUnits().lengthSymbol})',
+                      'Default wall height (${sessionState.units.lengthSymbol})',
                   controller: heightController,
                   onChanged: (_) {},
                 ),
@@ -533,10 +530,10 @@ class LevelCommandsController {
                     double.tryParse(heightController.text.trim());
                 final elevation = elevationDisplay == null
                     ? null
-                    : getUnits().toMeters(elevationDisplay);
+                    : sessionState.units.toMeters(elevationDisplay);
                 final wallHeight = wallHeightDisplay == null
                     ? null
-                    : getUnits().toMeters(wallHeightDisplay);
+                    : sessionState.units.toMeters(wallHeightDisplay);
                 if (name.isEmpty ||
                     elevation == null ||
                     wallHeight == null ||
@@ -586,36 +583,30 @@ class LevelCommandsController {
     if ((elevation - level.elevationMeters).abs() < 0.0001) {
       return;
     }
-    if (isEngineBacked() && getEngineRepository() != null) {
-      final result = await authoringCommands.moveLevelElevation(
-        levelId: level.levelId,
-        elevationMeters: elevation,
-      );
-      final updated = result.scene?.levelById(level.levelId);
-      if (updated == null ||
-          (updated.elevationMeters - elevation).abs() > 0.0001) {
-        notifyState(() {
-          uiController.editStatusMessage =
-              'The engine did not return the level elevation: ${result.errors.join(' ')}';
-        });
-        return;
-      }
-      await applyEngineSceneResult(
-        result,
-        message:
-            '${level.name} elevation: ${getUnits().formatLength(elevation)}.',
-      );
-      return;
-    }
-
     await mutationCoordinator.execute(
-      scene: getScene(),
+      scene: sessionState.scene,
       message:
-          '${level.name} elevation: ${getUnits().formatLength(elevation)}.',
-      engineAction: (commands) => commands.moveLevelElevation(
-        levelId: level.levelId,
-        elevationMeters: elevation,
-      ),
+          '${level.name} elevation: ${sessionState.units.formatLength(elevation)}.',
+      engineAction: (commands) async {
+        final result = await commands.moveLevelElevation(
+          levelId: level.levelId,
+          elevationMeters: elevation,
+        );
+        final updated = result.scene?.levelById(level.levelId);
+        if (updated == null ||
+            (updated.elevationMeters - elevation).abs() > 0.0001) {
+          notifyState(() {
+            uiController.editStatusMessage =
+                'The engine did not return the level elevation: ${result.errors.join(' ')}';
+          });
+          return const RenderSceneLoadResult(
+            scene: null,
+            errors: <String>[],
+            warnings: <String>[],
+          );
+        }
+        return result;
+      },
       fallbackAction: (current) => RenderSceneEditor.setLevelElevation(
         scene: current,
         levelId: level.levelId,
@@ -629,28 +620,10 @@ class LevelCommandsController {
     RenderSceneObject object,
     bool locked,
   ) async {
-    final scene = getScene();
-    if (scene == null) {
-      return;
-    }
+    final scene = sessionState.scene;
+    if (scene == null) return;
     final repository = getEngineRepository();
     final elementId = object.elementId;
-    if (isEngineBacked() &&
-        repository != null &&
-        elementId != null &&
-        (object.kindKey == 'door' || object.kindKey == 'window')) {
-      final result = await repository.setOpeningLevelLock(
-        openingId: elementId,
-        locked: locked,
-      );
-      await applyEngineSceneResult(
-        result,
-        message: locked
-            ? '${prettySceneKind(object.kind)} levelga lock qilindi.'
-            : '${prettySceneKind(object.kind)} leveldan unlock qilindi.',
-      );
-      return;
-    }
     if (isEngineBacked() && repository != null && object.kindKey == 'wall') {
       notifyState(() {
         uiController.editStatusMessage =
@@ -658,28 +631,44 @@ class LevelCommandsController {
       });
       return;
     }
-    final nextScene = RenderSceneEditor.setElementLevelLock(
+    final statusMsg = locked
+        ? '${prettySceneKind(object.kind)} levelga lock qilindi.'
+        : '${prettySceneKind(object.kind)} leveldan unlock qilindi.';
+    await mutationCoordinator.execute(
       scene: scene,
-      object: object,
-      locked: locked,
-    );
-    await applySceneChange(
-      nextScene,
-      message: locked
-          ? '${prettySceneKind(object.kind)} levelga lock qilindi.'
-          : '${prettySceneKind(object.kind)} leveldan unlock qilindi.',
+      message: statusMsg,
+      engineAction: (_) async {
+        if (repository == null ||
+            elementId == null ||
+            (object.kindKey != 'door' && object.kindKey != 'window')) {
+          return const RenderSceneLoadResult(
+            scene: null,
+            errors: <String>[],
+            warnings: <String>[],
+          );
+        }
+        return repository.setOpeningLevelLock(
+          openingId: elementId,
+          locked: locked,
+        );
+      },
+      fallbackAction: (current) => RenderSceneEditor.setElementLevelLock(
+        scene: current,
+        object: object,
+        locked: locked,
+      ),
     );
   }
 
   Future<void> showLevelManagerDialog() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
     await LevelManagerDialog.show(
       context: getContext(),
       scene: scene,
-      activeLevelId: getActiveLevelId(),
+      activeLevelId: sessionState.activeLevelId,
       commands: authoringCommands,
-      units: getUnits(),
+      units: sessionState.units,
       onSceneUpdated: (result, message) async {
         await applyEngineSceneResult(result, message: message);
       },
@@ -688,8 +677,8 @@ class LevelCommandsController {
   }
 
   Future<void> duplicateActiveLevelWithContents({int? sourceLevelId}) async {
-    final scene = getScene();
-    final levelId = sourceLevelId ?? getActiveLevelId();
+    final scene = sessionState.scene;
+    final levelId = sourceLevelId ?? sessionState.activeLevelId;
     if (scene == null || levelId == null) return;
     final srcLevel = scene.levelById(levelId);
     if (srcLevel == null) return;
@@ -724,8 +713,8 @@ class LevelCommandsController {
   }
 
   Future<void> copyActiveLevel() async {
-    final scene = getScene();
-    final levelId = getActiveLevelId();
+    final scene = sessionState.scene;
+    final levelId = sessionState.activeLevelId;
     if (scene == null || levelId == null) return;
 
     clipboard.copyEntireLevel(levelId: levelId, scene: scene);

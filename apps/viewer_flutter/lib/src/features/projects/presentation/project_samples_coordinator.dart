@@ -9,6 +9,7 @@ import '../../viewer/application/scene_view_service.dart';
 import '../../viewer/infrastructure/render_scene_source.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/import/large_project_load_policy.dart';
 import '../application/project_lifecycle_service.dart';
 import '../application/project_persistence_service.dart';
@@ -19,6 +20,7 @@ import '../application/project_session_controller.dart';
 class ProjectSamplesCoordinator {
   const ProjectSamplesCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.projectLifecycle,
     required this.projectPersistence,
     required this.projectSession,
@@ -27,17 +29,11 @@ class ProjectSamplesCoordinator {
     required this.source,
     required this.preferEngineBackedBundledSample,
     required this.isMounted,
-    required this.getSettings,
     required this.setProjectUnitSettings,
     required this.getEngineRepository,
     required this.isEngineBacked,
     required this.nextLoadGeneration,
     required this.getLoadGeneration,
-    required this.setStagedProjectLoading,
-    required this.setInteriorDetailsLoaded,
-    required this.setActiveSectionView,
-    required this.setCurrentProjectName,
-    required this.setHasUserNamedProject,
     required this.compileNativeBimCacheIfSupported,
     required this.applyLoadResult,
     required this.scheduleStagedProjectLoading,
@@ -46,6 +42,7 @@ class ProjectSamplesCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ProjectLifecycleService<ViewerEngineSession> projectLifecycle;
   final ProjectPersistenceService projectPersistence;
   final ProjectSessionController<ViewerEngineSession> projectSession;
@@ -54,17 +51,11 @@ class ProjectSamplesCoordinator {
   final RenderSceneSource source;
   final bool preferEngineBackedBundledSample;
   final bool Function() isMounted;
-  final ViewerAppSettings Function() getSettings;
   final void Function(ProjectUnitSettings settings) setProjectUnitSettings;
   final ViewerEngineSession? Function() getEngineRepository;
   final bool Function() isEngineBacked;
   final int Function() nextLoadGeneration;
   final int Function() getLoadGeneration;
-  final void Function(bool staged) setStagedProjectLoading;
-  final void Function(bool loaded) setInteriorDetailsLoaded;
-  final void Function(RenderSceneSection? section) setActiveSectionView;
-  final void Function(String name) setCurrentProjectName;
-  final void Function(bool named) setHasUserNamedProject;
   final Future<String?> Function(ViewerEngineSession session)
       compileNativeBimCacheIfSupported;
   final Future<void> Function(
@@ -115,13 +106,13 @@ class ProjectSamplesCoordinator {
   Future<void> loadBundledSample() async {
     if (uiController.isBusy) return;
     nextLoadGeneration();
-    setStagedProjectLoading(false);
-    setInteriorDetailsLoaded(false);
+    sessionState.stagedProjectLoading = false;
+    sessionState.interiorDetailsLoaded = false;
 
     notifyState(() {
       uiController.isBusy = true;
       uiController.loadError = null;
-      setActiveSectionView(null);
+      sessionState.activeSectionView = null;
       uiController.statusMessage = 'Loading bundled RenderScene sample...';
     });
 
@@ -167,12 +158,12 @@ class ProjectSamplesCoordinator {
     final storyCount = templateName == 'default3' ? 3 : 9;
     final label = _templateLabels[templateName] ?? templateName;
 
-    setCurrentProjectName(label);
-    setHasUserNamedProject(false);
+    sessionState.currentProjectName = label;
+    sessionState.hasUserNamedProject = false;
     notifyState(() {
       uiController.isBusy = true;
       uiController.loadError = null;
-      setActiveSectionView(null);
+      sessionState.activeSectionView = null;
       uiController.statusMessage = 'Creating $label in the engine...';
     });
 
@@ -224,7 +215,7 @@ class ProjectSamplesCoordinator {
     required String sourceLabel,
   }) async {
     projectSession.activate(launch.session);
-    final settings = getSettings();
+    final settings = sessionState.settings;
     final isImperial =
         settings.lengthUnit == 'foot' || settings.lengthUnit == 'inch';
     await projectPersistence.setUnitSettings(
@@ -246,8 +237,8 @@ class ProjectSamplesCoordinator {
     }
     final staged = fastCachePath == null &&
         LargeProjectLoadPolicy.shouldStage(scene: initialRenderScene.scene);
-    setStagedProjectLoading(staged);
-    setInteriorDetailsLoaded(false);
+    sessionState.stagedProjectLoading = staged;
+    sessionState.interiorDetailsLoaded = false;
     uiController.engineLoadDiagnostic = null;
 
     await applyLoadResult(

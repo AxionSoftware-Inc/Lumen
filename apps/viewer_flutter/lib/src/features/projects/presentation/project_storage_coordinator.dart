@@ -33,6 +33,7 @@ import '../../viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/project_persistence_service.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
 import '../infrastructure/project_recovery_store.dart';
@@ -43,6 +44,7 @@ import 'export/bim_export_dialog.dart';
 class ProjectStorageCoordinator {
   ProjectStorageCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.viewportController,
     required this.authoringCommands,
     required this.projectPersistence,
@@ -55,32 +57,8 @@ class ProjectStorageCoordinator {
     required this.getContext,
     required this.getWidget,
     required this.isMounted,
-    required this.getScene,
-    required this.getVisibleKinds,
-    required this.getActiveLevelId,
-    required this.getProjectionMode,
-    required this.getOrbitProjectionStyle,
-    required this.getDisplayStyle,
-    required this.getUnits,
-    required this.setUnitsState,
     required this.isEngineBacked,
     required this.getEngineRepository,
-    required this.getCurrentProjectName,
-    required this.setCurrentProjectNameState,
-    required this.getHasUserNamedProject,
-    required this.setHasUserNamedProjectState,
-    required this.getProjectHasChanges,
-    required this.setProjectHasChangesState,
-    required this.isCapturingProjectPreview,
-    required this.setCapturingProjectPreviewState,
-    required this.getRecoveryAutosaveTimer,
-    required this.setRecoveryAutosaveTimerState,
-    required this.isRecoveryWriteInFlight,
-    required this.setRecoveryWriteInFlightState,
-    required this.canUndo,
-    required this.setCanUndoState,
-    required this.canRedo,
-    required this.setCanRedoState,
     required this.getSheetSourceScene,
     required this.getSheetViewScenes,
     required this.sceneForViewport,
@@ -90,6 +68,7 @@ class ProjectStorageCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final RenderSceneViewportController viewportController;
   final AuthoringCommandService authoringCommands;
   final ProjectPersistenceService projectPersistence;
@@ -102,32 +81,8 @@ class ProjectStorageCoordinator {
   final BuildContext Function() getContext;
   final ViewerHomePage Function() getWidget;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final Set<String> Function() getVisibleKinds;
-  final int? Function() getActiveLevelId;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final ProjectUnitSettings Function() getUnits;
-  final void Function(ProjectUnitSettings units) setUnitsState;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
-  final String Function() getCurrentProjectName;
-  final void Function(String name) setCurrentProjectNameState;
-  final bool Function() getHasUserNamedProject;
-  final void Function(bool value) setHasUserNamedProjectState;
-  final bool Function() getProjectHasChanges;
-  final void Function(bool value) setProjectHasChangesState;
-  final bool Function() isCapturingProjectPreview;
-  final void Function(bool value) setCapturingProjectPreviewState;
-  final Timer? Function() getRecoveryAutosaveTimer;
-  final void Function(Timer? timer) setRecoveryAutosaveTimerState;
-  final bool Function() isRecoveryWriteInFlight;
-  final void Function(bool value) setRecoveryWriteInFlightState;
-  final bool Function() canUndo;
-  final void Function(bool value) setCanUndoState;
-  final bool Function() canRedo;
-  final void Function(bool value) setCanRedoState;
   final RenderScene? Function() getSheetSourceScene;
   final Map<String, RenderScene> Function() getSheetViewScenes;
   final RenderScene Function(RenderScene scene) sceneForViewport;
@@ -136,8 +91,8 @@ class ProjectStorageCoordinator {
   final void Function(VoidCallback fn) notifyState;
 
   Future<void> saveCurrentProject() async {
-    var projectName = getCurrentProjectName();
-    final needsPrompt = !getHasUserNamedProject() &&
+    var projectName = sessionState.currentProjectName;
+    final needsPrompt = !sessionState.hasUserNamedProject &&
         (projectName.isEmpty ||
             projectName == 'New Project' ||
             projectName == 'tablet_bim_project' ||
@@ -150,12 +105,12 @@ class ProjectStorageCoordinator {
         builder: (ctx) => _SaveProjectNameDialog(initialName: projectName),
       );
       if (confirmedName == null || confirmedName.trim().isEmpty) return;
-      setCurrentProjectNameState(confirmedName.trim());
-      setHasUserNamedProjectState(true);
+      sessionState.currentProjectName = confirmedName.trim();
+      sessionState.hasUserNamedProject = true;
     }
 
     final saved = await saveProjectForExit(
-      customProjectName: getHasUserNamedProject() ? getCurrentProjectName() : null,
+      customProjectName: sessionState.hasUserNamedProject ? sessionState.currentProjectName : null,
     );
     if (saved) {
       await saveStartScreenProjectPreview();
@@ -176,20 +131,20 @@ class ProjectStorageCoordinator {
       if (parsed != null) selectedIds.add(parsed);
     }
 
-    final levelName = getActiveLevelId() != null
-        ? getScene()?.levels
-            .where((lvl) => lvl.levelId == getActiveLevelId())
+    final levelName = sessionState.activeLevelId != null
+        ? sessionState.scene?.levels
+            .where((lvl) => lvl.levelId == sessionState.activeLevelId)
             .firstOrNull
             ?.name
         : null;
 
     final result = await BimExportDialog.show(
       context: getContext(),
-      projectName: getCurrentProjectName(),
-      scene: getScene(),
+      projectName: sessionState.currentProjectName,
+      scene: sessionState.scene,
       projectPersistence: projectPersistence,
       selectedElementIds: selectedIds,
-      activeLevelId: getActiveLevelId(),
+      activeLevelId: sessionState.activeLevelId,
       activeLevelName: levelName,
       onCaptureViewportImage: () async {
         try {
@@ -203,20 +158,20 @@ class ProjectStorageCoordinator {
             if (byteData != null) return byteData.buffer.asUint8List();
           }
         } catch (_) {}
-        if (getScene() != null) {
-          final bytes = await renderSemanticStartScreenPreview(getScene()!);
+        if (sessionState.scene != null) {
+          final bytes = await renderSemanticStartScreenPreview(sessionState.scene!);
           if (bytes != null) return Uint8List.fromList(bytes);
         }
         return null;
       },
       onGeneratePdfBytes: () async {
-        final scene = getSheetSourceScene() ?? getScene();
+        final scene = getSheetSourceScene() ?? sessionState.scene;
         final sheet = sheetWorkspace.activeSheet;
         if (scene == null || sheet == null) return null;
         const service = DocumentPdfService();
         final settings = SheetDocumentSettings(
-          projectName: getCurrentProjectName().isNotEmpty
-              ? getCurrentProjectName()
+          projectName: sessionState.currentProjectName.isNotEmpty
+              ? sessionState.currentProjectName
               : ArvelaBrand.projectName,
           author: 'Project Team',
           sheetPrefix: sheet.number,
@@ -254,7 +209,7 @@ class ProjectStorageCoordinator {
     final selectedId = viewportController.selectedElementId ??
         viewportController.selectedElementIds.firstOrNull;
     final parsedId = selectedId != null ? int.tryParse(selectedId) : null;
-    final selectedObj = parsedId != null ? getScene()?.objectById(parsedId) : null;
+    final selectedObj = parsedId != null ? sessionState.scene?.objectById(parsedId) : null;
     final pickedMaterial = await BimMaterialManagerDialog.show(
       getContext(),
       selectedObjectId: selectedObj?.elementId,
@@ -273,7 +228,7 @@ class ProjectStorageCoordinator {
               final result = await service.applyMaterialToElement(
                 elementId: selectedObj!.elementId!,
                 material: material,
-                currentScene: getScene(),
+                currentScene: sessionState.scene,
               );
               await applyEngineSceneResult(
                 result,
@@ -364,8 +319,8 @@ class ProjectStorageCoordinator {
         preserveViewport: true,
       );
       notifyState(() {
-        setProjectHasChangesState(true);
-        uiController.statusMessage = 'Project units: ${getUnits().lengthSymbol}';
+        sessionState.projectHasChanges = true;
+        uiController.statusMessage = 'Project units: ${sessionState.units.lengthSymbol}';
       });
     } catch (error) {
       if (!isMounted()) return;
@@ -391,24 +346,24 @@ class ProjectStorageCoordinator {
     });
     try {
       final resolvedName = customProjectName ??
-          (getHasUserNamedProject() ? getCurrentProjectName() : null);
+          (sessionState.hasUserNamedProject ? sessionState.currentProjectName : null);
       final file = await projectPersistence.saveToDefaultLocation(
         customProjectName: resolvedName,
       );
       if (resolvedName != null && resolvedName.isNotEmpty) {
-        setHasUserNamedProjectState(true);
+        sessionState.hasUserNamedProject = true;
       }
       try {
-        await recoveryStore.deleteForProject(getCurrentProjectName());
+        await recoveryStore.deleteForProject(sessionState.currentProjectName);
       } catch (_) {
         // Explicit save is already durable; recovery cleanup is best-effort.
       }
       if (!isMounted()) return false;
       notifyState(() {
         uiController.isBusy = false;
-        setProjectHasChangesState(false);
+        sessionState.projectHasChanges = false;
         uiController.statusMessage =
-            'Saved: ${getCurrentProjectName().isNotEmpty ? getCurrentProjectName() : file.path}';
+            'Saved: ${sessionState.currentProjectName.isNotEmpty ? sessionState.currentProjectName : file.path}';
       });
       await saveStartScreenProjectPreview(targetFile: file.path);
       return true;
@@ -429,15 +384,15 @@ class ProjectStorageCoordinator {
     if (returnToStart == null || !isMounted() || uiController.isBusy) {
       return;
     }
-    if (getScene() == null) {
+    if (sessionState.scene == null) {
       await returnToStart();
       return;
     }
 
-    if (!getProjectHasChanges()) {
+    if (!sessionState.projectHasChanges) {
       await saveStartScreenProjectPreview();
       try {
-        await recoveryStore.deleteForProject(getCurrentProjectName());
+        await recoveryStore.deleteForProject(sessionState.currentProjectName);
       } catch (_) {}
       await returnToStart();
       return;
@@ -476,8 +431,8 @@ class ProjectStorageCoordinator {
 
     if (!isMounted() || choice == null) return;
     if (choice == _WorkspaceExitChoice.save) {
-      var projectName = getCurrentProjectName();
-      final needsPrompt = !getHasUserNamedProject() &&
+      var projectName = sessionState.currentProjectName;
+      final needsPrompt = !sessionState.hasUserNamedProject &&
           (projectName.isEmpty ||
               projectName == 'New Project' ||
               projectName == 'tablet_bim_project' ||
@@ -490,18 +445,18 @@ class ProjectStorageCoordinator {
           builder: (ctx) => _SaveProjectNameDialog(initialName: projectName),
         );
         if (confirmedName == null || confirmedName.trim().isEmpty) return;
-        setCurrentProjectNameState(confirmedName.trim());
-        setHasUserNamedProjectState(true);
+        sessionState.currentProjectName = confirmedName.trim();
+        sessionState.hasUserNamedProject = true;
       }
 
       final saved = await saveProjectForExit(
-        customProjectName: getHasUserNamedProject() ? getCurrentProjectName() : null,
+        customProjectName: sessionState.hasUserNamedProject ? sessionState.currentProjectName : null,
       );
       if (!saved || !isMounted()) return;
     }
     if (choice == _WorkspaceExitChoice.discard) {
       try {
-        await recoveryStore.deleteForProject(getCurrentProjectName());
+        await recoveryStore.deleteForProject(sessionState.currentProjectName);
       } catch (_) {}
     }
     await saveStartScreenProjectPreview();
@@ -517,12 +472,12 @@ class ProjectStorageCoordinator {
   Future<void> saveStartScreenProjectPreview({String? targetFile}) async {
     final repository = getWidget().projectPreviewRepository;
     final projectKey = getWidget().projectPreviewKey?.trim();
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (repository == null || scene == null) {
       return;
     }
 
-    notifyState(() => setCapturingProjectPreviewState(true));
+    notifyState(() => sessionState.isCapturingProjectPreview = true);
     try {
       await WidgetsBinding.instance.endOfFrame;
       List<int>? imageBytes;
@@ -560,7 +515,7 @@ class ProjectStorageCoordinator {
       final tab = viewWorkspace.activeTab;
       final tabLabel = tab?.label.trim();
       final label = tabLabel == null || tabLabel.isEmpty
-          ? getProjectionMode().modeLabel
+          ? sessionState.projectionMode.modeLabel
           : tabLabel;
       final preview = StartScreenProjectPreview(
         imageBytes: bytes,
@@ -578,14 +533,14 @@ class ProjectStorageCoordinator {
       if (targetFile != null && targetFile.isNotEmpty) {
         await repository.save('project-path:$targetFile', preview);
       }
-      if (getCurrentProjectName().isNotEmpty) {
-        await repository.save('project-name:$getCurrentProjectName()', preview);
+      if (sessionState.currentProjectName.isNotEmpty) {
+        await repository.save('project-name:$sessionState.currentProjectName', preview);
       }
     } catch (_) {
       // Preview capture is an optional UX cache. Closing a project must never
       // fail because PlatformView or bitmap capture is unavailable.
     } finally {
-      notifyState(() => setCapturingProjectPreviewState(false));
+      notifyState(() => sessionState.isCapturingProjectPreview = false);
     }
   }
 
@@ -633,15 +588,15 @@ class ProjectStorageCoordinator {
     final canvas = ui.Canvas(recorder);
     final painter = FallbackRenderScenePainter(
       scene: viewportScene,
-      visibleKinds: getVisibleKinds(),
+      visibleKinds: sessionState.visibleKinds,
       selectedElementIds: const <String>{},
       activeElementId: null,
       selectedLevelId: null,
       highlightedElementId: null,
-      projectionMode: getProjectionMode(),
+      projectionMode: sessionState.projectionMode,
       interactionMode: RenderSceneInteractionMode.select,
-      orbitProjectionStyle: getOrbitProjectionStyle(),
-      displayStyle: getDisplayStyle(),
+      orbitProjectionStyle: sessionState.orbitProjectionStyle,
+      displayStyle: sessionState.displayStyle,
       viewportTheme: getWidget().viewportTheme,
       camera: viewportController.camera,
       planCamera: viewportController.planCamera,
@@ -654,7 +609,7 @@ class ProjectStorageCoordinator {
       draftWallHeightMeters: RenderSceneEditor.defaultWallHeightMeters,
       showObjectLabels: false,
       showReferenceGrid: false,
-      units: getUnits(),
+      units: sessionState.units,
     );
     painter.paint(canvas, const Size(640.0, 360.0));
     final image = await recorder.endRecording().toImage(width, height);
@@ -667,15 +622,15 @@ class ProjectStorageCoordinator {
   }
 
   void scheduleRecoveryAutosave() {
-    getRecoveryAutosaveTimer()?.cancel();
-    if (!getProjectHasChanges() || !isEngineBacked()) return;
-    setRecoveryAutosaveTimerState(Timer(const Duration(seconds: 2), () {
+    sessionState.recoveryAutosaveTimer?.cancel();
+    if (!sessionState.projectHasChanges || !isEngineBacked()) return;
+    sessionState.recoveryAutosaveTimer = Timer(const Duration(seconds: 2), () {
       unawaited(writeRecoveryAutosave());
-    }));
+    });
   }
 
   Future<void> writeRecoveryAutosave({bool ignoreBusy = false}) async {
-    if (!getProjectHasChanges() || !isEngineBacked() || isRecoveryWriteInFlight()) {
+    if (!sessionState.projectHasChanges || !isEngineBacked() || sessionState.recoveryWriteInFlight) {
       return;
     }
     if (uiController.isBusy && !ignoreBusy) {
@@ -684,17 +639,17 @@ class ProjectStorageCoordinator {
     }
     final repository = getEngineRepository();
     if (repository == null) return;
-    setRecoveryWriteInFlightState(true);
+    sessionState.recoveryWriteInFlight = true;
     try {
       final json = await repository.snapshotProjectJson();
       await recoveryStore.write(
-        projectName: getCurrentProjectName(),
+        projectName: sessionState.currentProjectName,
         json: json,
       );
     } catch (_) {
       // Recovery must never interrupt authoring or explicit saving.
     } finally {
-      setRecoveryWriteInFlightState(false);
+      sessionState.recoveryWriteInFlight = false;
     }
   }
 
@@ -702,8 +657,8 @@ class ProjectStorageCoordinator {
     final repository = getEngineRepository();
     if (!isEngineBacked() || repository == null) {
       notifyState(() {
-        setCanUndoState(false);
-        setCanRedoState(false);
+        sessionState.canUndo = false;
+        sessionState.canRedo = false;
       });
       return;
     }
@@ -711,14 +666,14 @@ class ProjectStorageCoordinator {
       final counts = await repository.historyCounts();
       if (!isMounted()) return;
       notifyState(() {
-        setCanUndoState(counts.undoCount > 0);
-        setCanRedoState(counts.redoCount > 0);
+        sessionState.canUndo = counts.undoCount > 0;
+        sessionState.canRedo = counts.redoCount > 0;
       });
     } catch (_) {
       if (isMounted()) {
         notifyState(() {
-          setCanUndoState(false);
-          setCanRedoState(false);
+          sessionState.canUndo = false;
+          sessionState.canRedo = false;
         });
       }
     }
@@ -726,7 +681,7 @@ class ProjectStorageCoordinator {
 
   Future<void> undoProject() async {
     final repository = getEngineRepository();
-    if (!isEngineBacked() || repository == null || uiController.isBusy || !canUndo()) {
+    if (!isEngineBacked() || repository == null || uiController.isBusy || !sessionState.canUndo) {
       return;
     }
     notifyState(() {
@@ -738,7 +693,7 @@ class ProjectStorageCoordinator {
       final result = await repository.undo();
       await applyLoadResult(result, sourceLabel: 'Undo');
       notifyState(() {
-        setProjectHasChangesState(true);
+        sessionState.projectHasChanges = true;
         uiController.statusMessage = 'Undo applied.';
       });
       scheduleRecoveryAutosave();
@@ -755,7 +710,7 @@ class ProjectStorageCoordinator {
 
   Future<void> redoProject() async {
     final repository = getEngineRepository();
-    if (!isEngineBacked() || repository == null || uiController.isBusy || !canRedo()) {
+    if (!isEngineBacked() || repository == null || uiController.isBusy || !sessionState.canRedo) {
       return;
     }
     notifyState(() {
@@ -767,7 +722,7 @@ class ProjectStorageCoordinator {
       final result = await repository.redo();
       await applyLoadResult(result, sourceLabel: 'Redo');
       notifyState(() {
-        setProjectHasChangesState(true);
+        sessionState.projectHasChanges = true;
         uiController.statusMessage = 'Redo applied.';
       });
       scheduleRecoveryAutosave();
@@ -783,7 +738,7 @@ class ProjectStorageCoordinator {
   }
 
   Future<void> exportActiveSheetPdf() async {
-    final scene = getSheetSourceScene() ?? getScene();
+    final scene = getSheetSourceScene() ?? sessionState.scene;
     final sheet = sheetWorkspace.activeSheet;
     if (scene == null || sheet == null || !isMounted()) return;
     try {
@@ -791,8 +746,8 @@ class ProjectStorageCoordinator {
       final settings = SheetDocumentSettings(
         projectName: sheet.projectName.isNotEmpty
             ? sheet.projectName
-            : (getCurrentProjectName().isNotEmpty
-                ? getCurrentProjectName()
+            : (sessionState.currentProjectName.isNotEmpty
+                ? sessionState.currentProjectName
                 : ArvelaBrand.projectName),
         author: sheet.designer.isNotEmpty ? sheet.designer : 'Project Team',
         sheetPrefix: sheet.number,

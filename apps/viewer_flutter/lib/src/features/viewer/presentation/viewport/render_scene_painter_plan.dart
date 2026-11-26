@@ -521,14 +521,40 @@ mixin _FallbackScenePlanPainterMixin {
             : 0.9);
     if (width <= 1e-8) return null;
 
-    final offset = rawOffset ??
-        (opening.bounds.isFinite && length > 1e-6
-            ? (((opening.bounds.center.x - start.x) * axis.x +
-                        (opening.bounds.center.y - start.y) * axis.y) /
-                    (length * length) *
-                    length)
-                .clamp(0.0, length)
-            : length * 0.5);
+    double? projectedBoundsOffset() {
+      if (!opening.bounds.isFinite || centerline.length < 2) return null;
+      final target = opening.bounds.center;
+      var bestDistSq = double.infinity;
+      var bestAlong = 0.0;
+      var cursor = 0.0;
+      for (var index = 0; index + 1 < centerline.length; index += 1) {
+        final a = centerline[index];
+        final b = centerline[index + 1];
+        final seg = b - a;
+        final segLen = seg.distanceTo(RenderScenePoint.zero());
+        if (segLen > 1e-8) {
+          final t = (((target.x - a.x) * seg.x + (target.y - a.y) * seg.y) /
+                  (segLen * segLen))
+              .clamp(0.0, 1.0);
+          final px = a.x + seg.x * t;
+          final py = a.y + seg.y * t;
+          final dx = target.x - px;
+          final dy = target.y - py;
+          final dSq = dx * dx + dy * dy;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestAlong = cursor + segLen * t;
+          }
+        }
+        cursor += segLen;
+      }
+      return bestDistSq.isFinite ? bestAlong.clamp(0.0, length) : null;
+    }
+
+    // Prefer the authoritative 3D bounds center projected onto the host
+    // centerline so 2D openings never drift from 3D mesh positions when
+    // metadata offset_meters uses a different origin or direction.
+    final offset = projectedBoundsOffset() ?? rawOffset ?? (length * 0.5);
 
     RenderScenePoint pointAt(double distance) {
       if (centerline.length < 2) return start + axis.scale(distance / length);

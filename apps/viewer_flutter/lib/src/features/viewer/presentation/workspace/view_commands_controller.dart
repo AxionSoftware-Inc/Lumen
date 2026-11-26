@@ -24,12 +24,14 @@ import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import '../viewport/render_scene_viewport_widget.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 
 /// Coordinates camera fitting, projection/display style changes, section box,
 /// clipboard copy/paste across levels, and category selection.
 class ViewCommandsController {
   ViewCommandsController({
     required this.uiController,
+    required this.sessionState,
     required this.viewportController,
     required this.authoringCommands,
     required this.viewWorkspace,
@@ -38,36 +40,16 @@ class ViewCommandsController {
     required this.sceneViews,
     required this.getContext,
     required this.isMounted,
-    required this.getUnits,
     required this.isEngineBacked,
     required this.getEngineRepository,
     required this.isWorkspaceBusy,
-    required this.hasDeferredProjectDetails,
-    required this.isInteriorDetailsLoaded,
-    required this.setInteriorDetailsLoadedState,
-    required this.getScene,
-    required this.getVisibleKinds,
-    required this.setVisibleKindsState,
-    required this.getActiveLevelId,
-    required this.getActiveSectionView,
-    required this.setActiveSectionViewState,
-    required this.getProjectionMode,
-    required this.setProjectionModeState,
-    required this.getOrbitProjectionStyle,
-    required this.setOrbitProjectionStyleState,
-    required this.getDisplayStyle,
-    required this.setDisplayStyleState,
     required this.getActiveViewTabId,
     required this.runViewNavigation,
     required this.openedViewTabById,
     required this.sceneForViewport,
-    required this.usesProjectionDefaultVisibility,
-    required this.setUsesProjectionDefaultVisibility,
     required this.defaultVisibleKindsForProjection,
     required this.sanitizeVisibleKinds,
     required this.ensurePlanCoreVisibility,
-    required this.usesProjectionDefaultDisplayStyle,
-    required this.setUsesProjectionDefaultDisplayStyleState,
     required this.defaultDisplayStyleForProjection,
     required this.updateViewPresentation,
     required this.applyLoadResult,
@@ -76,6 +58,7 @@ class ViewCommandsController {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final RenderSceneViewportController viewportController;
   final AuthoringCommandService authoringCommands;
   final ViewWorkspaceStore viewWorkspace;
@@ -84,36 +67,16 @@ class ViewCommandsController {
   final SceneViewService sceneViews;
   final BuildContext Function() getContext;
   final bool Function() isMounted;
-  final ProjectUnitSettings Function() getUnits;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
   final bool Function() isWorkspaceBusy;
-  final bool Function() hasDeferredProjectDetails;
-  final bool Function() isInteriorDetailsLoaded;
-  final void Function(bool value) setInteriorDetailsLoadedState;
-  final RenderScene? Function() getScene;
-  final Set<String> Function() getVisibleKinds;
-  final void Function(Set<String> kinds) setVisibleKindsState;
-  final int? Function() getActiveLevelId;
-  final RenderSceneSection? Function() getActiveSectionView;
-  final void Function(RenderSceneSection? section) setActiveSectionViewState;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final void Function(RenderSceneProjectionMode mode) setProjectionModeState;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final void Function(RenderSceneOrbitProjectionStyle style) setOrbitProjectionStyleState;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final void Function(RenderSceneDisplayStyle style) setDisplayStyleState;
   final String? Function() getActiveViewTabId;
   final Future<void> Function(Future<void> Function() operation) runViewNavigation;
   final OpenedViewTab? Function(String id) openedViewTabById;
   final RenderScene Function(RenderScene scene) sceneForViewport;
-  final bool Function() usesProjectionDefaultVisibility;
-  final void Function(bool value) setUsesProjectionDefaultVisibility;
   final Set<String> Function(RenderScene scene) defaultVisibleKindsForProjection;
   final Set<String> Function({required RenderScene scene, required Set<String> visibleKinds}) sanitizeVisibleKinds;
   final Set<String> Function(Set<String> kinds, RenderScene scene) ensurePlanCoreVisibility;
-  final bool Function() usesProjectionDefaultDisplayStyle;
-  final void Function(bool value) setUsesProjectionDefaultDisplayStyleState;
   final RenderSceneDisplayStyle Function() defaultDisplayStyleForProjection;
   final void Function(String viewId, {RenderSceneOrbitProjectionStyle? orbitProjectionStyle, RenderSceneDisplayStyle? displayStyle}) updateViewPresentation;
   final Future<void> Function(RenderSceneLoadResult result, {required String sourceLabel, bool resetProjectChanges, bool preserveViewport, bool nativeGeometryAlreadyLoaded}) applyLoadResult;
@@ -132,13 +95,13 @@ class ViewCommandsController {
   }
 
   Future<void> fitCamera() async {
-    final requestedMode = getProjectionMode();
+    final requestedMode = sessionState.projectionMode;
     notifyState(() {
       uiController.statusMessage = requestedMode.fitLabel;
     });
 
     await viewportController.fitCamera();
-    if (!isMounted() || getProjectionMode() != requestedMode) return;
+    if (!isMounted() || sessionState.projectionMode != requestedMode) return;
     notifyState(() {
       uiController.statusMessage = requestedMode.statusLabel;
     });
@@ -162,8 +125,8 @@ class ViewCommandsController {
     // already resident in the native renderer.
     return viewNavigation.runLatest((isCurrent) async {
       notifyState(() {
-        setActiveSectionViewState(null);
-        setProjectionModeState(RenderSceneProjectionMode.isometric);
+        sessionState.activeSectionView = null;
+        sessionState.projectionMode = RenderSceneProjectionMode.isometric;
         uiController.statusMessage = '3D ${view.label} view';
       });
       if (viewportController.projectionMode !=
@@ -211,10 +174,10 @@ class ViewCommandsController {
         activeTab?.kind != OpenedViewKind.threeD) {
       return;
     }
-    if (getProjectionMode() != RenderSceneProjectionMode.isometric) {
+    if (sessionState.projectionMode != RenderSceneProjectionMode.isometric) {
       notifyState(() {
-        setActiveSectionViewState(null);
-        setProjectionModeState(RenderSceneProjectionMode.isometric);
+        sessionState.activeSectionView = null;
+        sessionState.projectionMode = RenderSceneProjectionMode.isometric;
         uiController.statusMessage = '3D orbit';
       });
       unawaited(
@@ -230,12 +193,12 @@ class ViewCommandsController {
   }
 
   Future<void> setProjectionModeNow(RenderSceneProjectionMode mode) async {
-    final wasGeneratedSection = getActiveSectionView() != null;
-    final previousProjectionMode = getProjectionMode();
+    final wasGeneratedSection = sessionState.activeSectionView != null;
+    final previousProjectionMode = sessionState.projectionMode;
     if (wasGeneratedSection) {
       await viewportController.setSectionView(null);
     }
-    final scene = getScene();
+    final scene = sessionState.scene;
     final navigationScope = ViewNavigationPolicy.scopeFor(
       mode: mode,
       objectCount: scene?.objectCount ?? 0,
@@ -253,7 +216,7 @@ class ViewCommandsController {
     final standardTabId = standardTab?.id;
     final shouldActivateStandardTab =
         standardTabId != null && standardTabId != getActiveViewTabId();
-    if (getProjectionMode() == mode && !wasGeneratedSection) {
+    if (sessionState.projectionMode == mode && !wasGeneratedSection) {
       if (shouldActivateStandardTab) {
         notifyState(() {
           if (viewWorkspace.tabById(standardTabId) == null) {
@@ -266,18 +229,18 @@ class ViewCommandsController {
       // selected tab is already 3D/elevation. Re-fetch the intended scope so
       // the roof is not lost when the user returns to the same view tab.
       if (viewportController.hasNativeGeometry) {
-        if (!hasDeferredProjectDetails() || !navigationScope.refreshSceneScope) {
+        if (!sessionState.hasDeferredProjectDetails || !navigationScope.refreshSceneScope) {
           if (mode != RenderSceneProjectionMode.topDown &&
-              !getVisibleKinds().contains('roof')) {
-            setVisibleKindsState({
-              ...getVisibleKinds(),
+              !sessionState.visibleKinds.contains('roof')) {
+            sessionState.visibleKinds = {
+              ...sessionState.visibleKinds,
               ...BimElementRegistry.standard.architecturalKinds,
-            });
+            };
           }
           await viewportController.restoreNativeBimCachePresentation();
-          await viewportController.setVisibleKinds(getVisibleKinds());
+          await viewportController.setVisibleKinds(sessionState.visibleKinds);
           await viewportController.setProjectionMode(mode);
-          await viewportController.setDisplayStyle(getDisplayStyle());
+          await viewportController.setDisplayStyle(sessionState.displayStyle);
           await viewportController.fitCamera();
           return;
         }
@@ -291,7 +254,7 @@ class ViewCommandsController {
           navigationScope.useFullScene,
         );
         if (navigationScope.useFullScene) {
-          setInteriorDetailsLoadedState(true);
+          sessionState.interiorDetailsLoaded = true;
         }
         await applyLoadResult(
           result,
@@ -309,8 +272,8 @@ class ViewCommandsController {
     notifyState(() {
       // A normal plan, elevation, or 3D navigation intentionally leaves the
       // generated section snapshot and reloads the authoritative model view.
-      setActiveSectionViewState(null);
-      setProjectionModeState(mode);
+      sessionState.activeSectionView = null;
+      sessionState.projectionMode = mode;
       if (shouldActivateStandardTab) {
         if (viewWorkspace.tabById(standardTabId) == null) {
           viewWorkspace.addTab(standardTab!);
@@ -325,34 +288,34 @@ class ViewCommandsController {
       if (mode != RenderSceneProjectionMode.topDown) {
         // Transitioning back to 3D / Elevation: restore full architectural
         // visibility so that roofs and 3D elements are immediately shown.
-        if (usesProjectionDefaultVisibility() || !getVisibleKinds().contains('roof')) {
-          setVisibleKindsState({
-            ...getVisibleKinds(),
+        if (sessionState.usesProjectionDefaultVisibility || !sessionState.visibleKinds.contains('roof')) {
+          sessionState.visibleKinds = {
+            ...sessionState.visibleKinds,
             ...BimElementRegistry.standard.architecturalKinds,
-          });
-          setUsesProjectionDefaultVisibility(true);
+          };
+          sessionState.usesProjectionDefaultVisibility = true;
         }
       }
-      if (scene != null && usesProjectionDefaultVisibility()) {
-        setVisibleKindsState(defaultVisibleKindsForProjection(scene));
+      if (scene != null && sessionState.usesProjectionDefaultVisibility) {
+        sessionState.visibleKinds = defaultVisibleKindsForProjection(scene);
         if (mode != RenderSceneProjectionMode.topDown &&
-            !getVisibleKinds().contains('roof')) {
-          setVisibleKindsState({
-            ...getVisibleKinds(),
+            !sessionState.visibleKinds.contains('roof')) {
+          sessionState.visibleKinds = {
+            ...sessionState.visibleKinds,
             ...BimElementRegistry.standard.architecturalKinds,
-          });
+          };
         }
       } else if (scene != null) {
-        setVisibleKindsState(sanitizeVisibleKinds(
-          visibleKinds: getVisibleKinds(),
+        sessionState.visibleKinds = sanitizeVisibleKinds(
+          visibleKinds: sessionState.visibleKinds,
           scene: sceneForViewport(scene),
-        ));
+        );
       }
       if (scene != null) {
-        setVisibleKindsState(ensurePlanCoreVisibility(getVisibleKinds(), scene));
+        sessionState.visibleKinds = ensurePlanCoreVisibility(sessionState.visibleKinds, scene);
       }
-      if (usesProjectionDefaultDisplayStyle()) {
-        setDisplayStyleState(defaultDisplayStyleForProjection());
+      if (sessionState.usesProjectionDefaultDisplayStyle) {
+        sessionState.displayStyle = defaultDisplayStyleForProjection();
       }
     });
 
@@ -361,8 +324,8 @@ class ViewCommandsController {
         viewportController.hasNativeGeometry) {
       if (viewportController.projectionMode != mode) {
         await viewportController.setProjectionMode(mode);
-        if (getActiveLevelId() != null) {
-          await viewportController.setActiveLevelId(getActiveLevelId());
+        if (sessionState.activeLevelId != null) {
+          await viewportController.setActiveLevelId(sessionState.activeLevelId);
         }
       }
       if (mode != RenderSceneProjectionMode.topDown) {
@@ -371,8 +334,8 @@ class ViewCommandsController {
           unawaited(() async {
             try {
               final fullResult = await sceneViews.setFullSceneRenderScope(true);
-              if (isMounted() && getProjectionMode().is3D) {
-                setInteriorDetailsLoadedState(true);
+              if (isMounted() && sessionState.projectionMode.is3D) {
+                sessionState.interiorDetailsLoaded = true;
                 await applyLoadResult(
                   fullResult,
                   sourceLabel: 'Full 3D scene',
@@ -385,9 +348,9 @@ class ViewCommandsController {
         }
       }
       if (scene != null) {
-        await viewportController.setVisibleKinds(getVisibleKinds());
+        await viewportController.setVisibleKinds(sessionState.visibleKinds);
       }
-      await viewportController.setDisplayStyle(getDisplayStyle());
+      await viewportController.setDisplayStyle(sessionState.displayStyle);
       await viewportController.fitCamera();
       return;
     }
@@ -396,16 +359,16 @@ class ViewCommandsController {
       // The full JSON scene is already resident in Filament from the last
       // 3D view. Restore its semantic overlay and switch projection without
       // asking the engine or rebuilding thousands of renderables.
-      if (!getVisibleKinds().contains('roof')) {
-        setVisibleKindsState({
-          ...getVisibleKinds(),
+      if (!sessionState.visibleKinds.contains('roof')) {
+        sessionState.visibleKinds = {
+          ...sessionState.visibleKinds,
           ...BimElementRegistry.standard.architecturalKinds,
-        });
+        };
       }
       await viewportController.setProjectionMode(mode);
       await viewportController.restoreRetainedNativeScenePresentation();
-      await viewportController.setVisibleKinds(getVisibleKinds());
-      await viewportController.setDisplayStyle(getDisplayStyle());
+      await viewportController.setVisibleKinds(sessionState.visibleKinds);
+      await viewportController.setDisplayStyle(sessionState.displayStyle);
       await viewportController.fitCamera();
       return;
     }
@@ -425,28 +388,28 @@ class ViewCommandsController {
               sceneForViewport(scene),
               preserveNativeGeometry: true,
               syncCompatibilitySceneWithNativeGeometry: true,
-              visibleKinds: getVisibleKinds(),
+              visibleKinds: sessionState.visibleKinds,
               payloadProjectionMode: mode,
             );
             await viewportController.setProjectionMode(mode);
-            if (getActiveLevelId() != null) {
-              await viewportController.setActiveLevelId(getActiveLevelId());
+            if (sessionState.activeLevelId != null) {
+              await viewportController.setActiveLevelId(sessionState.activeLevelId);
             }
-            await viewportController.setVisibleKinds(getVisibleKinds());
+            await viewportController.setVisibleKinds(sessionState.visibleKinds);
           } else {
             await viewportController.updateRenderScene(
               sceneForViewport(scene),
               preserveNativeGeometry: retainNativeScene,
               syncCompatibilitySceneWithNativeGeometry: false,
-              visibleKinds: getVisibleKinds(),
+              visibleKinds: sessionState.visibleKinds,
               payloadProjectionMode: mode,
             );
           }
         } else {
-          await viewportController.setVisibleKinds(getVisibleKinds());
+          await viewportController.setVisibleKinds(sessionState.visibleKinds);
         }
         await viewportController.setProjectionMode(mode);
-        await viewportController.setDisplayStyle(getDisplayStyle());
+        await viewportController.setDisplayStyle(sessionState.displayStyle);
         await viewportController.fitCamera();
         return;
       }
@@ -463,10 +426,10 @@ class ViewCommandsController {
 
     if (scene != null) {
       await viewportController.updateRenderScene(sceneForViewport(scene));
-      await viewportController.setVisibleKinds(getVisibleKinds());
+      await viewportController.setVisibleKinds(sessionState.visibleKinds);
     }
     await viewportController.setProjectionMode(mode);
-    await viewportController.setDisplayStyle(getDisplayStyle());
+    await viewportController.setDisplayStyle(sessionState.displayStyle);
     await viewportController.fitCamera();
   }
 
@@ -475,9 +438,9 @@ class ViewCommandsController {
   ) {
     switch (mode) {
       case RenderSceneProjectionMode.topDown:
-        final levelId = getActiveLevelId();
+        final levelId = sessionState.activeLevelId;
         if (levelId == null) return null;
-        final level = getScene()?.levelById(levelId);
+        final level = sessionState.scene?.levelById(levelId);
         return OpenedViewTab(
           id: ViewWorkspaceStore.floorPlanId(levelId),
           label: '${level?.name ?? 'Level $levelId'} plan',
@@ -506,7 +469,7 @@ class ViewCommandsController {
   ) async {
     if (result.scene == null) {
       notifyState(() {
-        setActiveSectionViewState(null);
+        sessionState.activeSectionView = null;
       });
       await applyLoadResult(result, sourceLabel: section.name);
       ensureNavigationScene(result, label: section.name);
@@ -519,11 +482,11 @@ class ViewCommandsController {
     // overwrite this cut view.
     final sectionProjection = projectionModeForSection(section);
     notifyState(() {
-      setActiveSectionViewState(section);
-      setProjectionModeState(sectionProjection);
+      sessionState.activeSectionView = section;
+      sessionState.projectionMode = sectionProjection;
       uiController.statusMessage = 'Opening ${section.name} cut...';
-      if (usesProjectionDefaultDisplayStyle()) {
-        setDisplayStyleState(defaultDisplayStyleForProjection());
+      if (sessionState.usesProjectionDefaultDisplayStyle) {
+        sessionState.displayStyle = defaultDisplayStyleForProjection();
       }
     });
     await applyLoadResult(result, sourceLabel: '${section.name} cut');
@@ -533,13 +496,13 @@ class ViewCommandsController {
   Future<void> setOrbitProjectionStyle(
     RenderSceneOrbitProjectionStyle style,
   ) async {
-    if (getOrbitProjectionStyle() == style) {
+    if (sessionState.orbitProjectionStyle == style) {
       return;
     }
 
     final viewId = getActiveViewTabId();
     notifyState(() {
-      setOrbitProjectionStyleState(style);
+      sessionState.orbitProjectionStyle = style;
       uiController.statusMessage = style == RenderSceneOrbitProjectionStyle.perspective
           ? '3D perspective view'
           : '3D orthographic view';
@@ -553,14 +516,14 @@ class ViewCommandsController {
   }
 
   Future<void> setDisplayStyle(RenderSceneDisplayStyle style) async {
-    if (getDisplayStyle() == style) {
+    if (sessionState.displayStyle == style) {
       return;
     }
 
     final viewId = getActiveViewTabId();
     notifyState(() {
-      setDisplayStyleState(style);
-      setUsesProjectionDefaultDisplayStyleState(false);
+      sessionState.displayStyle = style;
+      sessionState.usesProjectionDefaultDisplayStyle = false;
       uiController.statusMessage = switch (style) {
         RenderSceneDisplayStyle.shaded => 'Shaded display',
         RenderSceneDisplayStyle.solid => 'Solid display',
@@ -576,7 +539,7 @@ class ViewCommandsController {
 
   Future<void> showSectionBoxDialog() async {
     final bounds = viewportController.sceneBounds;
-    if (!bounds.isFinite || getProjectionMode().is3D == false) return;
+    if (!bounds.isFinite || sessionState.projectionMode.is3D == false) return;
     // Keep the box visibly outside the model, like Revit's Section Box, while
     // padding each axis independently so a tall building does not make the
     // whole cube unnecessarily huge in orbit.
@@ -606,7 +569,7 @@ class ViewCommandsController {
   }
 
   Future<void> copySelectedElements() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
     final selectedIds = viewportController.selectedElementIds
         .map((id) => int.tryParse(id))
@@ -617,7 +580,7 @@ class ViewCommandsController {
     clipboard.copySelection(
       elementIds: selectedIds,
       scene: scene,
-      activeLevelId: getActiveLevelId(),
+      activeLevelId: sessionState.activeLevelId,
     );
 
     if (isMounted()) {
@@ -631,7 +594,7 @@ class ViewCommandsController {
   }
 
   Future<void> pasteToSelectedLevels() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final clipData = clipboard.data;
     if (scene == null || clipData == null || !clipData.hasData || scene.levels.isEmpty) {
       return;
@@ -641,7 +604,7 @@ class ViewCommandsController {
       context: getContext(),
       clipboardData: clipData,
       levels: scene.levels,
-      units: getUnits(),
+      units: sessionState.units,
     );
 
     if (targetLevels == null || targetLevels.isEmpty) return;
@@ -689,13 +652,13 @@ class ViewCommandsController {
   }
 
   Future<void> showSelectByCategoryDialog() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
 
     final selectedIds = await SelectByCategoryDialog.show(
       context: getContext(),
       scene: scene,
-      activeLevelId: getActiveLevelId(),
+      activeLevelId: sessionState.activeLevelId,
       currentSelectedIds: viewportController.selectedElementIds,
     );
 
@@ -713,14 +676,14 @@ class ViewCommandsController {
   }
 
   Future<void> selectElementsByKind(String kind) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
     final matching = <String>{};
     for (final obj in scene.objects) {
       if (obj.selectable &&
           obj.elementId != null &&
           obj.kind.toLowerCase() == kind.toLowerCase()) {
-        if (getActiveLevelId() != null || obj.levelId == getActiveLevelId()) {
+        if (sessionState.activeLevelId != null || obj.levelId == sessionState.activeLevelId) {
           matching.add(obj.elementId.toString());
         }
       }

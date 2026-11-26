@@ -14,6 +14,7 @@ import '../application/templates/start_screen_template_preferences_repository.da
 part 'start_screen_dialogs.dart';
 part 'start_screen_hero.dart';
 part 'start_screen_templates.dart';
+part 'start_screen_template_painter.dart';
 part 'start_screen_cards.dart';
 
 /// Revit-style launch page shown before a project is opened.

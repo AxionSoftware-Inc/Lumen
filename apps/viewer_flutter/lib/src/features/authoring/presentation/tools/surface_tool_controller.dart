@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../features/viewer/presentation/viewport/render_scene_viewport_types.dart';
+import '../../application/authoring_command_service.dart';
 
 /// Draft state for floor, ceiling and roof profile tools.
 class SurfaceToolController extends ChangeNotifier {
@@ -172,6 +173,25 @@ class SurfaceToolController extends ChangeNotifier {
     _roofLevelId = null;
     _floorAssemblyId = 0;
     notifyListeners();
+  }
+
+  /// Resolves the active surface assembly ID for [mode], falling back to the
+  /// engine's default category assembly when none was explicitly chosen.
+  Future<int> resolveDefaultAssemblyId(
+    RenderSceneInteractionMode mode,
+    AuthoringCommandService commands,
+  ) async {
+    if (mode == RenderSceneInteractionMode.addRoof) {
+      return _roofAssemblyId != 0
+          ? _roofAssemblyId
+          : (await commands.defaultAssemblyId('Roof') ?? 0);
+    }
+    if (mode == RenderSceneInteractionMode.addFloor) {
+      return _floorAssemblyId != 0
+          ? _floorAssemblyId
+          : (await commands.defaultAssemblyId('Floor') ?? 0);
+    }
+    return await commands.defaultAssemblyId('Ceiling') ?? 0;
   }
 
   void _setPoint(

@@ -35,6 +35,7 @@ import '../viewport/render_scene_viewport_widget.dart';
 import '../../../../plugins/architectural_style_renderer/architectural_style_plugin.dart';
 import 'opened_view_tab_bar.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 import 'workspace_chrome.dart';
 import 'workspace_draft_action_bars.dart';
 import 'workspace_error_banner.dart';
@@ -45,6 +46,7 @@ import 'workspace_side_panel_host.dart';
 class WorkspaceLayoutBuilder {
   const WorkspaceLayoutBuilder({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.openingTool,
     required this.surfaceTool,
@@ -61,24 +63,14 @@ class WorkspaceLayoutBuilder {
     required this.getContext,
     required this.getWidget,
     required this.isMounted,
-    required this.getScene,
     required this.getActiveViewTabId,
     required this.getOpenedViewTabs,
-    required this.getActiveSectionView,
-    required this.getCurrentProjectName,
-    required this.getUnits,
-    required this.getProjectionMode,
-    required this.getDisplayStyle,
-    required this.getOrbitProjectionStyle,
     required this.isEngineBacked,
-    required this.isCapturingProjectPreview,
     required this.isWorkspaceBusy,
     required this.isSurfaceAuthoring,
     required this.getAuthoringPickKinds,
     required this.getSheetViewScenes,
     required this.getSheetSourceScene,
-    required this.canUndo,
-    required this.canRedo,
     required this.canUndoDraft,
     required this.draftCanConfirm,
     required this.sceneForViewport,
@@ -125,6 +117,7 @@ class WorkspaceLayoutBuilder {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final OpeningToolController openingTool;
   final SurfaceToolController surfaceTool;
@@ -141,24 +134,14 @@ class WorkspaceLayoutBuilder {
   final BuildContext Function() getContext;
   final ViewerHomePage Function() getWidget;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
   final String? Function() getActiveViewTabId;
   final List<OpenedViewTab> Function() getOpenedViewTabs;
-  final RenderSceneSection? Function() getActiveSectionView;
-  final String Function() getCurrentProjectName;
-  final ProjectUnitSettings Function() getUnits;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
   final bool Function() isEngineBacked;
-  final bool Function() isCapturingProjectPreview;
   final bool Function() isWorkspaceBusy;
   final bool Function() isSurfaceAuthoring;
   final Set<String> Function() getAuthoringPickKinds;
   final Map<String, RenderScene> Function() getSheetViewScenes;
   final RenderScene? Function() getSheetSourceScene;
-  final bool Function() canUndo;
-  final bool Function() canRedo;
   final bool Function() canUndoDraft;
   final bool Function() draftCanConfirm;
   final RenderScene Function(RenderScene scene) sceneForViewport;
@@ -216,7 +199,7 @@ class WorkspaceLayoutBuilder {
   }
 
   Widget buildWorkspace(BuildContext context) {
-    final fullScene = getScene();
+    final fullScene = sessionState.scene;
     final scene = fullScene == null ? null : sceneForViewport(fullScene);
     final inspectorTarget = inspectorController.targetFor(fullScene);
 
@@ -265,7 +248,7 @@ class WorkspaceLayoutBuilder {
           ),
           _RedoWorkspaceIntent: CallbackAction<_RedoWorkspaceIntent>(
             onInvoke: (_RedoWorkspaceIntent intent) {
-              if (canRedo()) {
+              if (sessionState.canRedo) {
                 unawaited(redoProject());
               }
               return null;
@@ -468,20 +451,20 @@ class WorkspaceLayoutBuilder {
           uiController.sidePanelTab == WorkspaceSidePanelTab.projectBrowser,
       inspectorVisible:
           uiController.showSidePanel && uiController.sidePanelTab == WorkspaceSidePanelTab.inspector,
-      activeSectionName: getActiveSectionView()?.name,
-      onExitSection: getActiveSectionView() == null
+      activeSectionName: sessionState.activeSectionView?.name,
+      onExitSection: sessionState.activeSectionView == null
           ? null
           : () => setProjectionMode(RenderSceneProjectionMode.isometric),
       onSave: saveCurrentProject,
-      canUndo: canUndo() || canUndoDraft(),
-      canRedo: canRedo() && !canUndoDraft(),
+      canUndo: sessionState.canUndo || canUndoDraft(),
+      canRedo: sessionState.canRedo && !canUndoDraft(),
       onUndo: _handleWorkspaceUndo,
       onRedo: () => unawaited(redoProject()),
       onRotate: () => unawaited(rotateSelectedObject()),
       onDeleteSelection: () => unawaited(deleteSelectedObject()),
       onToggleRender: _toggleRenderMode,
       isRenderActive: styleController.isEnabled,
-      is3D: getProjectionMode().is3D,
+      is3D: sessionState.projectionMode.is3D,
       onImport: showImportModal,
       onImportIfc: importIfc,
       onLoadFamily: loadFamilyIntoProject,
@@ -527,8 +510,8 @@ class WorkspaceLayoutBuilder {
         onSettingsChanged: (updated) async {
           getWidget().onSettingsChanged?.call(updated);
           applySettingsToWorkspace(updated);
-          if (updated.lengthUnit != getUnits().length ||
-              updated.angleUnit != getUnits().angle) {
+          if (updated.lengthUnit != sessionState.units.length ||
+              updated.angleUnit != sessionState.units.angle) {
             final isImperial = updated.lengthUnit == 'foot' || updated.lengthUnit == 'inch';
             await projectPersistence.setUnitSettings(
               system: isImperial ? 'imperial' : 'metric',
@@ -581,7 +564,7 @@ class WorkspaceLayoutBuilder {
 
   Future<void> openRenderDialog() async {
     final context = getContext();
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
 
     final currentCamera = await viewportController.getLiveCamera();
@@ -595,7 +578,7 @@ class WorkspaceLayoutBuilder {
         center: RenderScenePoint(
           x: planCenter.x,
           y: planCenter.y,
-          z: getScene()?.bounds.center.z ?? planCenter.z,
+          z: sessionState.scene?.bounds.center.z ?? planCenter.z,
         ),
         distance: math.max(currentCamera.distance, 15.0),
         yawRadians: currentCamera.yawRadians,
@@ -621,8 +604,8 @@ class WorkspaceLayoutBuilder {
         label: cameraLabel,
         kind: OpenedViewKind.threeD,
         projectionMode: RenderSceneProjectionMode.isometric,
-        orbitProjectionStyle: getOrbitProjectionStyle(),
-        displayStyle: getDisplayStyle(),
+        orbitProjectionStyle: sessionState.orbitProjectionStyle,
+        displayStyle: sessionState.displayStyle,
         cameraState: renderCamera,
       );
       viewWorkspace.registerCameraView(tab);
@@ -636,13 +619,13 @@ class WorkspaceLayoutBuilder {
       scene: scene,
       camera: renderCamera,
       controller: styleController,
-      projectName: getCurrentProjectName(),
+      projectName: sessionState.currentProjectName,
       cameraLabel: cameraLabel,
-      orbitProjectionStyle: getOrbitProjectionStyle(),
+      orbitProjectionStyle: sessionState.orbitProjectionStyle,
       viewportSize: viewportSize.width > 50 && viewportSize.height > 50
           ? viewportSize
           : null,
-      displayStyle: getDisplayStyle(),
+      displayStyle: sessionState.displayStyle,
     );
   }
 
@@ -692,7 +675,7 @@ class WorkspaceLayoutBuilder {
 
   Widget _buildViewportPanel(BuildContext context) {
     final sheet = sheetWorkspace.activeSheet;
-    final scene = getScene();
+    final scene = sessionState.scene;
     final activeTab =
         getActiveViewTabId() == null ? null : openedViewTabById(getActiveViewTabId()!);
     if (scene != null && activeTab?.kind == OpenedViewKind.schedule) {
@@ -733,7 +716,7 @@ class WorkspaceLayoutBuilder {
             child: RenderSceneViewport(
               controller: viewportController,
               activeView: activeTab,
-              showViewCube: !isCapturingProjectPreview(),
+              showViewCube: !sessionState.isCapturingProjectPreview,
               interactionMode: draftSession.interactionMode,
               onViewCubeChanged: setViewCubeView,
               onViewCubeOrbitChanged: previewViewCubeOrbit,
@@ -760,7 +743,7 @@ class WorkspaceLayoutBuilder {
                   ? draftSession.draftMoveTarget?.elementId
                   : null,
               showDiagnostics: uiController.showDiagnostics,
-              units: getUnits(),
+              units: sessionState.units,
             ),
           ),
         ),
@@ -772,9 +755,9 @@ class WorkspaceLayoutBuilder {
           child: ListenableBuilder(
             listenable: Listenable.merge(<Listenable>[styleController, viewportController]),
             builder: (context, _) => ViewportControlDeck(
-              hasScene: getScene() != null && !isWorkspaceBusy(),
-              projectionMode: getProjectionMode(),
-              displayStyle: getDisplayStyle(),
+              hasScene: sessionState.scene != null && !isWorkspaceBusy(),
+              projectionMode: sessionState.projectionMode,
+              displayStyle: sessionState.displayStyle,
               shadowsEnabled: viewportController.shadowsEnabled,
               onToggleShadows: () => viewportController.setShadowsEnabled(!viewportController.shadowsEnabled),
               onProjectionChanged: setProjectionMode,
@@ -839,7 +822,7 @@ class WorkspaceLayoutBuilder {
   void _handleWorkspaceUndo() {
     if (canUndoDraft()) {
       undoSurfaceDraft();
-    } else if (canUndo()) {
+    } else if (sessionState.canUndo) {
       unawaited(undoProject());
     }
   }
@@ -865,7 +848,7 @@ class WorkspaceLayoutBuilder {
     return WorkspaceDraftActionBarShell(
       icon: Icons.crop_square_outlined,
       statusLabel:
-          'Devor o‘yig‘i · L: ${getUnits().formatLength(openingTool.widthMeters)} | H: ${getUnits().formatLength(openingTool.heightMeters)}',
+          'Devor o‘yig‘i · L: ${sessionState.units.formatLength(openingTool.widthMeters)} | H: ${sessionState.units.formatLength(openingTool.heightMeters)}',
       canConfirm: draftCanConfirm(),
       onConfirm: () => unawaited(confirmDraft()),
       onCancel: () => unawaited(clearDraft()),

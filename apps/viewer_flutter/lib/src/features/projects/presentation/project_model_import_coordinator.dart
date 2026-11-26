@@ -12,6 +12,7 @@ import '../../viewer/application/workspace/view_workspace_store.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/import/large_project_load_policy.dart';
 import '../application/import/model_import_models.dart';
 import '../application/project_lifecycle_service.dart';
@@ -23,26 +24,16 @@ import '../infrastructure/import/model_import_service.dart';
 class ProjectModelImportCoordinator {
   const ProjectModelImportCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.projectLifecycle,
     required this.projectSession,
     required this.viewportController,
     required this.viewWorkspace,
     required this.nativeFirstIfcThresholdBytes,
     required this.isMounted,
-    required this.getScene,
-    required this.setScene,
     required this.getEngineRepository,
     required this.nextLoadGeneration,
     required this.getLoadGeneration,
-    required this.setStagedProjectLoading,
-    required this.setInteriorDetailsLoaded,
-    required this.setActiveSectionView,
-    required this.setCurrentProjectName,
-    required this.getActiveLevelId,
-    required this.getProjectionMode,
-    required this.getOrbitProjectionStyle,
-    required this.getDisplayStyle,
-    required this.getVisibleKinds,
     required this.sceneForViewport,
     required this.writeRecoveryAutosave,
     required this.applyLoadResult,
@@ -52,26 +43,16 @@ class ProjectModelImportCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ProjectLifecycleService<ViewerEngineSession> projectLifecycle;
   final ProjectSessionController<ViewerEngineSession> projectSession;
   final RenderSceneViewportController viewportController;
   final ViewWorkspaceStore viewWorkspace;
   final int nativeFirstIfcThresholdBytes;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final void Function(RenderScene? scene) setScene;
   final ViewerEngineSession? Function() getEngineRepository;
   final int Function() nextLoadGeneration;
   final int Function() getLoadGeneration;
-  final void Function(bool staged) setStagedProjectLoading;
-  final void Function(bool loaded) setInteriorDetailsLoaded;
-  final void Function(RenderSceneSection? section) setActiveSectionView;
-  final void Function(String name) setCurrentProjectName;
-  final int? Function() getActiveLevelId;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final Set<String> Function() getVisibleKinds;
   final RenderScene Function(RenderScene scene) sceneForViewport;
   final Future<void> Function({bool ignoreBusy}) writeRecoveryAutosave;
   final Future<void> Function(
@@ -132,7 +113,7 @@ class ProjectModelImportCoordinator {
       notifyState(() {
         uiController.isBusy = true;
         uiController.loadError = null;
-        setActiveSectionView(null);
+        sessionState.activeSectionView = null;
         uiController.statusMessage = 'Reading $projectName...';
       });
 
@@ -140,17 +121,17 @@ class ProjectModelImportCoordinator {
       final staged = LargeProjectLoadPolicy.shouldStage(
         sourceBytes: sourceStat.size,
       );
-      setStagedProjectLoading(staged);
-      setInteriorDetailsLoaded(false);
+      sessionState.stagedProjectLoading = staged;
+      sessionState.interiorDetailsLoaded = false;
       final releaseActiveWorkspace =
           sourceStat.type == FileSystemEntityType.file &&
               sourceStat.size >= nativeFirstIfcThresholdBytes &&
-              (getScene() != null || getEngineRepository() != null);
+              (sessionState.scene != null || getEngineRepository() != null);
       if (releaseActiveWorkspace) {
         await writeRecoveryAutosave(ignoreBusy: true);
         notifyState(() {
           uiController.statusMessage = 'Freeing tablet memory for $projectName...';
-          setScene(null);
+          sessionState.scene = null;
         });
         await viewportController.clearScene();
         projectSession.dispose();
@@ -174,7 +155,7 @@ class ProjectModelImportCoordinator {
 
       projectSession.activate(importedSession);
       committed = true;
-      setCurrentProjectName(projectName);
+      sessionState.currentProjectName = projectName;
       uiController.engineLoadDiagnostic = null;
 
       await applyLoadResult(
@@ -255,22 +236,22 @@ class ProjectModelImportCoordinator {
           return;
         }
 
-        final semanticScene = getScene();
+        final semanticScene = sessionState.scene;
         if (semanticScene != null) {
-          await viewportController.setActiveLevelId(getActiveLevelId());
+          await viewportController.setActiveLevelId(sessionState.activeLevelId);
           await viewportController.updateRenderScene(
             sceneForViewport(semanticScene),
             resetView: false,
             preserveNativeGeometry: true,
             syncCompatibilitySceneWithNativeGeometry:
-                getProjectionMode() == RenderSceneProjectionMode.topDown,
-            visibleKinds: getVisibleKinds(),
+                sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+            visibleKinds: sessionState.visibleKinds,
           );
-          await viewportController.setProjectionMode(getProjectionMode());
+          await viewportController.setProjectionMode(sessionState.projectionMode);
           await viewportController.setOrbitProjectionStyle(
-            getOrbitProjectionStyle(),
+            sessionState.orbitProjectionStyle,
           );
-          await viewportController.setDisplayStyle(getDisplayStyle());
+          await viewportController.setDisplayStyle(sessionState.displayStyle);
         }
         if (isMounted() && generation == getLoadGeneration()) {
           notifyState(() {

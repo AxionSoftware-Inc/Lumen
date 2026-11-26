@@ -8,6 +8,7 @@ import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/authoring_command_service.dart';
 import '../../application/geometry/wall_authoring_geometry.dart';
 import '../../application/scene_mutation_service.dart';
@@ -17,12 +18,12 @@ import 'wall_tool_controller.dart';
 class WallDraftingViewportHandler {
   WallDraftingViewportHandler({
     required this.uiController,
+    required this.sessionState,
     required this.wallTool,
     required this.viewportController,
     required this.authoringCommands,
     required this.defaultWallThicknessMeters,
     required this.isMounted,
-    required this.getScene,
     required this.isEngineBacked,
     required this.getEngineRepository,
     required this.activeLevel,
@@ -30,19 +31,18 @@ class WallDraftingViewportHandler {
     required this.activeLevelDefaultWallHeight,
     required this.nextHigherLevel,
     required this.wallDraftPoint,
-    required this.getUnits,
     required this.traceAndroidMutation,
     required this.applySceneChange,
     required this.notifyState,
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final WallToolController wallTool;
   final RenderSceneViewportController viewportController;
   final AuthoringCommandService authoringCommands;
   final double defaultWallThicknessMeters;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
   final RenderSceneLevel? Function(RenderScene scene) activeLevel;
@@ -54,7 +54,6 @@ class WallDraftingViewportHandler {
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
   }) wallDraftPoint;
-  final ProjectUnitSettings Function() getUnits;
   final void Function(String message) traceAndroidMutation;
   final Future<void> Function(
     RenderScene scene, {
@@ -112,7 +111,7 @@ class WallDraftingViewportHandler {
     }
     notifyState(() {
       uiController.editStatusMessage =
-          'Wall segment: ${getUnits().formatLength(wallTool.start!.distanceTo(snappedPoint))}. Creating...';
+          'Wall segment: ${sessionState.units.formatLength(wallTool.start!.distanceTo(snappedPoint))}. Creating...';
     });
     viewportController.setWallDraft(wallTool.start, snappedPoint);
     await commitWallDraft(autoContinue: true);
@@ -270,7 +269,7 @@ class WallDraftingViewportHandler {
       return;
     }
 
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
     final activeLevelId = activeLevel(scene)?.levelId;
     if (activeLevelId == null) {
@@ -339,7 +338,7 @@ class WallDraftingViewportHandler {
     RenderScenePoint end, {
     int? wallTypeId,
   }) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
 
     if (start.distanceTo(end) < 0.1) {

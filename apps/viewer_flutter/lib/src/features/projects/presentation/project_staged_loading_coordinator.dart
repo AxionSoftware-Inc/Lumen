@@ -13,6 +13,7 @@ import '../../viewer/application/scene_view_service.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/import/large_project_load_policy.dart';
 import '../application/project_session_controller.dart';
 
@@ -21,21 +22,15 @@ import '../application/project_session_controller.dart';
 class ProjectStagedLoadingCoordinator {
   const ProjectStagedLoadingCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.projectSession,
     required this.sceneViews,
     required this.viewportController,
     required this.sceneCommitQueue,
     required this.isMounted,
-    required this.getScene,
     required this.getSceneDataRevision,
     required this.getLoadGeneration,
-    required this.hasDeferredProjectDetails,
     required this.isEngineBacked,
-    required this.setInteriorDetailsLoaded,
-    required this.getActiveLevelId,
-    required this.getProjectionMode,
-    required this.getVisibleKinds,
-    required this.setVisibleKindsState,
     required this.usesProjectionDefaultVisibility,
     required this.defaultVisibleKindsForProjection,
     required this.sanitizeVisibleKinds,
@@ -46,21 +41,15 @@ class ProjectStagedLoadingCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ProjectSessionController<ViewerEngineSession> projectSession;
   final SceneViewService sceneViews;
   final RenderSceneViewportController viewportController;
   final AsyncSerialQueue sceneCommitQueue;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
   final int Function() getSceneDataRevision;
   final int Function() getLoadGeneration;
-  final bool Function() hasDeferredProjectDetails;
   final bool Function() isEngineBacked;
-  final void Function(bool loaded) setInteriorDetailsLoaded;
-  final int? Function() getActiveLevelId;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final Set<String> Function() getVisibleKinds;
-  final void Function(Set<String> kinds) setVisibleKindsState;
   final bool Function() usesProjectionDefaultVisibility;
   final Set<String> Function(RenderScene scene) defaultVisibleKindsForProjection;
   final Set<String> Function({
@@ -97,7 +86,7 @@ class ProjectStagedLoadingCoordinator {
         uiController.statusMessage = '$sourceLabel · loading details...';
       });
       try {
-        final result = getProjectionMode() == RenderSceneProjectionMode.topDown
+        final result = sessionState.projectionMode == RenderSceneProjectionMode.topDown
             ? await sceneViews.refresh()
             : await sceneViews.setFullSceneRenderScope(true);
         if (!_canCommitStagedLoad(
@@ -174,9 +163,9 @@ class ProjectStagedLoadingCoordinator {
       )) {
         return;
       }
-      if (getProjectionMode() != RenderSceneProjectionMode.topDown) {
+      if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
         final alreadyFullPrimary =
-            getScene()?.source.contains('full primary') ?? false;
+            sessionState.scene?.source.contains('full primary') ?? false;
         if (!alreadyFullPrimary) {
           try {
             final cachePath = await compileNativeBimCacheIfSupported(session);
@@ -208,9 +197,9 @@ class ProjectStagedLoadingCoordinator {
                 )) {
                   return;
                 }
-                final currentScene = getScene();
+                final currentScene = sessionState.scene;
                 if (payload != null && currentScene != null && isMounted()) {
-                  await viewportController.setActiveLevelId(getActiveLevelId());
+                  await viewportController.setActiveLevelId(sessionState.activeLevelId);
                   await viewportController.updateRenderScene(
                     sceneForViewport(currentScene),
                     preserveNativeGeometry: true,
@@ -242,7 +231,7 @@ class ProjectStagedLoadingCoordinator {
       }
 
       try {
-        final existingScene = getScene();
+        final existingScene = sessionState.scene;
         final alreadyHasOpenings = existingScene != null &&
             existingScene.kindCounts.keys.any(
               LargeProjectLoadPolicy.openingKinds.contains,
@@ -272,14 +261,14 @@ class ProjectStagedLoadingCoordinator {
             return;
           }
         }
-        final scene = getScene();
+        final scene = sessionState.scene;
         if (scene == null) return;
         final openingKinds = LargeProjectLoadPolicy.openingKindsFor(
           scene,
-          getVisibleKinds(),
+          sessionState.visibleKinds,
         );
         notifyState(() {
-          setVisibleKindsState(openingKinds);
+          sessionState.visibleKinds = openingKinds;
           uiController.statusMessage = '$sourceLabel · walls and openings ready';
         });
         await viewportController.setVisibleKinds(openingKinds);
@@ -311,7 +300,7 @@ class ProjectStagedLoadingCoordinator {
   }
 
   Future<void> loadInteriorProjectDetails({bool background = false}) async {
-    if (!hasDeferredProjectDetails() ||
+    if (!sessionState.hasDeferredProjectDetails ||
         (!background && uiController.isBusy) ||
         !isMounted()) {
       return;
@@ -340,7 +329,7 @@ class ProjectStagedLoadingCoordinator {
         preserveViewport: true,
         expectedSceneDataRevision: expectedSceneDataRevision,
       );
-      final scene = getScene();
+      final scene = sessionState.scene;
       if (scene == null ||
           !_canCommitStagedLoad(
             session: session,
@@ -351,17 +340,17 @@ class ProjectStagedLoadingCoordinator {
       }
       notifyState(() {
         uiController.isBusy = false;
-        setInteriorDetailsLoaded(true);
+        sessionState.interiorDetailsLoaded = true;
         final detailKinds = usesProjectionDefaultVisibility()
             ? defaultVisibleKindsForProjection(scene)
             : sanitizeVisibleKinds(
-                visibleKinds: getVisibleKinds(),
+                visibleKinds: sessionState.visibleKinds,
                 scene: sceneForViewport(scene),
               );
-        setVisibleKindsState(ensurePlanCoreVisibility(detailKinds, scene));
+        sessionState.visibleKinds = ensurePlanCoreVisibility(detailKinds, scene);
         uiController.statusMessage = 'Interior elements and families ready';
       });
-      await viewportController.setVisibleKinds(getVisibleKinds());
+      await viewportController.setVisibleKinds(sessionState.visibleKinds);
     } catch (error) {
       if (!isMounted() || generation != getLoadGeneration()) return;
       notifyState(() {

@@ -5,6 +5,7 @@ import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/authoring_command_service.dart';
 import '../../application/geometry/stair_authoring_geometry.dart';
 import '../../application/room/room_placement_preview_planner.dart';
@@ -17,25 +18,24 @@ import 'stair_tool_controller.dart';
 class StairViewportHandler {
   const StairViewportHandler({
     required this.uiController,
+    required this.sessionState,
     required this.stairTool,
     required this.viewportController,
     required this.authoringCommands,
-    required this.getScene,
     required this.isEngineBacked,
     required this.activeLevel,
     required this.nextHigherLevel,
     required this.draftLinePoint,
-    required this.getUnits,
     required this.applyEngineSceneResult,
     required this.clearDraft,
     required this.notifyState,
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final StairToolController stairTool;
   final RenderSceneViewportController viewportController;
   final AuthoringCommandService authoringCommands;
-  final RenderScene? Function() getScene;
   final bool Function() isEngineBacked;
   final RenderSceneLevel? Function(RenderScene scene) activeLevel;
   final RenderSceneLevel? Function(RenderScene scene, int baseLevelId)
@@ -44,7 +44,6 @@ class StairViewportHandler {
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
   }) draftLinePoint;
-  final ProjectUnitSettings Function() getUnits;
   final Future<void> Function(
     dynamic result, {
     required String message,
@@ -53,7 +52,7 @@ class StairViewportHandler {
   final void Function(VoidCallback fn) notifyState;
 
   Future<void> handleTap(RenderScenePoint? modelPoint) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null || modelPoint == null) {
       notifyState(() => uiController.editStatusMessage =
           'Place the stair path points on the 2D plan.');
@@ -104,7 +103,7 @@ class StairViewportHandler {
         stairTool.canAutoGenerateLayout) {
       stairTool.applyGuidedLayout();
     }
-    final scene = getScene();
+    final scene = sessionState.scene;
     final start = stairTool.start;
     final end = stairTool.end;
     final pathPoints = stairTool.pathPoints;
@@ -128,7 +127,7 @@ class StairViewportHandler {
       return;
     }
 
-    final units = getUnits();
+    final units = sessionState.units;
     late final dynamic result;
     late final int treadCount;
     late final double riseMeters;
@@ -210,21 +209,19 @@ class StairViewportHandler {
 class RoomViewportHandler {
   const RoomViewportHandler({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.viewportController,
     required this.mutationCoordinator,
-    required this.getScene,
-    required this.getActiveLevelId,
     required this.clearDraft,
     required this.notifyState,
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final RenderSceneViewportController viewportController;
   final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final RenderScene? Function() getScene;
-  final int? Function() getActiveLevelId;
   final Future<void> Function() clearDraft;
   final void Function(VoidCallback fn) notifyState;
 
@@ -243,14 +240,14 @@ class RoomViewportHandler {
 
   void updatePreview(RenderSceneTapDetails details) {
     if (details.pointerCount > 1) return;
-    final scene = getScene();
+    final scene = sessionState.scene;
     final point = details.modelPoint;
     if (scene == null || point == null) return;
 
     final plan = RoomPlacementPreviewPlanner.plan(
       scene: scene,
       point: point,
-      activeLevelId: getActiveLevelId(),
+      activeLevelId: sessionState.activeLevelId,
       pickedObject: details.pickedObject,
     );
     final area = plan.areaSquareMeters;
@@ -300,7 +297,7 @@ class RoomViewportHandler {
     RenderSceneObject roomPreview,
     RenderScenePoint? targetPoint,
   ) {
-    final activeLevelId = getActiveLevelId();
+    final activeLevelId = sessionState.activeLevelId;
     return (targetPoint != null
             ? RenderSceneEditor.roomContainingPoint(
                 resultScene,
@@ -328,7 +325,7 @@ class RoomViewportHandler {
     RenderScenePoint? point,
     BuildContext? context,
   }) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final roomPreview = draftSession.draftRoom;
     final targetPoint = point ?? draftSession.draftRoomPoint;
     if (scene == null || !draftSession.draftRoomValid || roomPreview == null) {
@@ -358,7 +355,7 @@ class RoomViewportHandler {
         engineAction: (commands) => commands.detectRooms(),
         fallbackAction: (s) => RenderSceneEditor.detectRooms(s),
       );
-      final updatedScene = getScene() ?? scene;
+      final updatedScene = sessionState.scene ?? scene;
       final committedRoom =
           _resolveCommittedRoom(updatedScene, roomPreview, targetPoint);
 

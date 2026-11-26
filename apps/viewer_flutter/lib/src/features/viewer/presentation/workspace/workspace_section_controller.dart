@@ -9,26 +9,19 @@ import '../../../authoring/presentation/viewer_draft_session_controller.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 
 /// Coordinates section-cut drafting, creation, deletion, and plan view-range
 /// updates outside `_ViewerHomePageState`.
 class WorkspaceSectionController {
   const WorkspaceSectionController({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.viewportController,
-    required this.getScene,
-    required this.setScene,
-    required this.getActiveSectionView,
-    required this.setActiveSectionView,
-    required this.getProjectionMode,
-    required this.getPlanViewRangeMeters,
-    required this.setPlanViewRangeMetersState,
-    required this.getVisibleKinds,
     required this.getSnapDraftToGrid,
     required this.snapPoint,
     required this.sceneForViewport,
-    required this.getUnits,
     required this.setProjectionMode,
     required this.setInteractionMode,
     required this.openSectionViewTab,
@@ -38,20 +31,12 @@ class WorkspaceSectionController {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final RenderSceneViewportController viewportController;
-  final RenderScene? Function() getScene;
-  final void Function(RenderScene scene) setScene;
-  final RenderSceneSection? Function() getActiveSectionView;
-  final void Function(RenderSceneSection? section) setActiveSectionView;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final double Function() getPlanViewRangeMeters;
-  final void Function(double value) setPlanViewRangeMetersState;
-  final Set<String> Function() getVisibleKinds;
   final bool Function() getSnapDraftToGrid;
   final RenderScenePoint Function(RenderScenePoint point) snapPoint;
   final RenderScene Function(RenderScene scene) sceneForViewport;
-  final ProjectUnitSettings Function() getUnits;
   final Future<void> Function(RenderSceneProjectionMode mode) setProjectionMode;
   final Future<void> Function(RenderSceneInteractionMode mode) setInteractionMode;
   final Future<void> Function(RenderSceneSection section) openSectionViewTab;
@@ -63,22 +48,22 @@ class WorkspaceSectionController {
     if (!value.isFinite || value <= 0.05) return;
     final clamped = value.clamp(0.1, 20.0);
     notifyState(() {
-      setPlanViewRangeMetersState(clamped);
+      sessionState.planViewRangeMeters = clamped;
       uiController.statusMessage =
-          'Plan view range: ${getUnits().formatLength(clamped)}';
+          'Plan view range: ${sessionState.units.formatLength(clamped)}';
     });
-    final scene = getScene();
-    if (scene != null && getProjectionMode() == RenderSceneProjectionMode.topDown) {
+    final scene = sessionState.scene;
+    if (scene != null && sessionState.projectionMode == RenderSceneProjectionMode.topDown) {
       await viewportController.updateRenderScene(sceneForViewport(scene));
-      await viewportController.setVisibleKinds(getVisibleKinds());
+      await viewportController.setVisibleKinds(sessionState.visibleKinds);
     }
   }
 
   Future<void> startSectionDrafting() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null || uiController.workspaceBusy) return;
 
-    if (getProjectionMode() != RenderSceneProjectionMode.topDown) {
+    if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
       await setProjectionMode(RenderSceneProjectionMode.topDown);
     }
 
@@ -94,7 +79,7 @@ class WorkspaceSectionController {
   }
 
   String nextAvailableSectionName() {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final existingNames =
         scene?.sections.map((s) => s.name.trim().toLowerCase()).toSet() ??
             <String>{};
@@ -117,7 +102,7 @@ class WorkspaceSectionController {
     notifyState(() {
       final dist = start.distanceTo(end);
       uiController.editStatusMessage =
-          'Qirqim ($name): ${getUnits().formatLength(dist)}';
+          'Qirqim ($name): ${sessionState.units.formatLength(dist)}';
       uiController.statusMessage = uiController.editStatusMessage;
     });
   }
@@ -158,7 +143,7 @@ class WorkspaceSectionController {
     RenderScenePoint end, {
     BuildContext? context,
   }) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
 
     final name = nextAvailableSectionName();
@@ -170,7 +155,7 @@ class WorkspaceSectionController {
 
     viewportController.setSectionDraft(null);
     notifyState(() {
-      setScene(nextScene);
+      sessionState.scene = nextScene;
       draftSession.draftSectionStart = null;
       draftSession.draftSectionEnd = null;
       draftSession.interactionMode = RenderSceneInteractionMode.select;
@@ -200,7 +185,7 @@ class WorkspaceSectionController {
     BuildContext context,
     RenderSceneSection section,
   ) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null || uiController.workspaceBusy || !context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -231,14 +216,14 @@ class WorkspaceSectionController {
       sectionName: section.name,
     );
     notifyState(() {
-      setScene(nextScene);
-      if (getActiveSectionView()?.name == section.name) {
-        setActiveSectionView(null);
+      sessionState.scene = nextScene;
+      if (sessionState.activeSectionView?.name == section.name) {
+        sessionState.activeSectionView = null;
       }
       markProjectDirty();
       uiController.statusMessage = "${section.name} o'chirildi";
     });
-    if (getActiveSectionView() == null) {
+    if (sessionState.activeSectionView == null) {
       await viewportController.setSectionView(null);
     }
     await viewportController.updateRenderScene(sceneForViewport(nextScene));

@@ -128,6 +128,7 @@ import 'workspace_side_panel_host.dart';
 import 'viewer_view_state_coordinator.dart';
 import 'project_views_coordinator.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 import 'view_commands_controller.dart';
 import 'workspace_layout_builder.dart';
 import 'workspace_scene_interaction_coordinator.dart';
@@ -292,52 +293,94 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       ViewerWorkspaceUiController();
   final ViewerDraftSessionController _draftSession =
       ViewerDraftSessionController();
+  final WorkspaceSessionState _sessionState = WorkspaceSessionState(
+    settings: const ViewerAppSettings.defaults(),
+    projectionMode: kDefaultPlanProjectionMode,
+  );
 
-  RenderScene? _scene;
-  ViewerAppSettings _settings = const ViewerAppSettings.defaults();
-  ProjectUnitSettings _projectUnitSettings =
-      const ProjectUnitSettings.defaults();
+  RenderScene? get _scene => _sessionState.scene;
+  set _scene(RenderScene? value) => _sessionState.scene = value;
+  ViewerAppSettings get _settings => _sessionState.settings;
+  set _settings(ViewerAppSettings value) => _sessionState.settings = value;
+  ProjectUnitSettings get _projectUnitSettings => _sessionState.units;
+  set _projectUnitSettings(ProjectUnitSettings value) =>
+      _sessionState.units = value;
   String? get _statusMessage => _uiController.statusMessage;
   set _statusMessage(String? value) => _uiController.statusMessage = value;
   String? get _loadError => _uiController.loadError;
   set _loadError(String? value) => _uiController.loadError = value;
   bool get _isBusy => _uiController.isBusy;
   set _isBusy(bool value) => _uiController.isBusy = value;
-  int _sceneLoadGeneration = 0;
+  int get _sceneLoadGeneration => _sessionState.sceneLoadGeneration;
+  set _sceneLoadGeneration(int value) =>
+      _sessionState.sceneLoadGeneration = value;
   // Large imports expose a useful structural scene first. The rest of the
   // semantic envelope stays available from the engine and is requested only
   // after the opening stage or an explicit interior-details action.
-  bool _stagedProjectLoading = false;
-  bool _interiorDetailsLoaded = false;
+  bool get _stagedProjectLoading => _sessionState.stagedProjectLoading;
+  set _stagedProjectLoading(bool value) =>
+      _sessionState.stagedProjectLoading = value;
+  bool get _interiorDetailsLoaded => _sessionState.interiorDetailsLoaded;
+  set _interiorDetailsLoaded(bool value) =>
+      _sessionState.interiorDetailsLoaded = value;
   // Monotonic presentation token for the authoritative document snapshot.
   // Deferred reads must never be allowed to commit after an edit, undo or
   // reload has advanced this token.
-  int _sceneDataRevision = 0;
+  int get _sceneDataRevision => _sessionState.sceneDataRevision;
+  set _sceneDataRevision(int value) =>
+      _sessionState.sceneDataRevision = value;
   bool get _isViewNavigationBusy => _uiController.isViewNavigationBusy;
   set _isViewNavigationBusy(bool value) =>
       _uiController.isViewNavigationBusy = value;
-  bool _tabCloseInFlight = false;
-  bool _projectHasChanges = false;
-  bool _groundPlaneDeleted = false;
-  RenderSceneObject? _customGroundPlane;
+  bool get _tabCloseInFlight => _sessionState.tabCloseInFlight;
+  set _tabCloseInFlight(bool value) =>
+      _sessionState.tabCloseInFlight = value;
+  bool get _projectHasChanges => _sessionState.projectHasChanges;
+  set _projectHasChanges(bool value) =>
+      _sessionState.projectHasChanges = value;
+  bool get _groundPlaneDeleted => _sessionState.groundPlaneDeleted;
+  set _groundPlaneDeleted(bool value) =>
+      _sessionState.groundPlaneDeleted = value;
+  RenderSceneObject? get _customGroundPlane => _sessionState.customGroundPlane;
+  set _customGroundPlane(RenderSceneObject? value) =>
+      _sessionState.customGroundPlane = value;
   StreamSubscription<SyncIncomingProject>? _incomingProjectSubscription;
-  double? _customGroundElevation;
-  String? _customGroundColor;
+  double? get _customGroundElevation => _sessionState.customGroundElevation;
+  set _customGroundElevation(double? value) =>
+      _sessionState.customGroundElevation = value;
+  String? get _customGroundColor => _sessionState.customGroundColor;
+  set _customGroundColor(String? value) =>
+      _sessionState.customGroundColor = value;
   // The project-card preview captures the composed viewport. Keep the
   // navigation cube out of that image; it remains visible in the live
   // viewport and continues to control the same camera.
-  bool _isCapturingProjectPreview = false;
+  bool get _isCapturingProjectPreview =>
+      _sessionState.isCapturingProjectPreview;
+  set _isCapturingProjectPreview(bool value) =>
+      _sessionState.isCapturingProjectPreview = value;
   // Loaded before the first project scene is committed. Project entry uses
   // this lightweight preference to restore the last active view without
   // recreating the old plan + 3D tab pair.
-  OpenedViewTab? _restoredInitialView;
-  bool _canUndo = false;
-  bool _canRedo = false;
-  String _currentProjectName = ArvelaBrand.projectName;
-  bool _hasUserNamedProject = false;
+  OpenedViewTab? get _restoredInitialView => _sessionState.restoredInitialView;
+  set _restoredInitialView(OpenedViewTab? value) =>
+      _sessionState.restoredInitialView = value;
+  bool get _canUndo => _sessionState.canUndo;
+  set _canUndo(bool value) => _sessionState.canUndo = value;
+  bool get _canRedo => _sessionState.canRedo;
+  set _canRedo(bool value) => _sessionState.canRedo = value;
+  String get _currentProjectName => _sessionState.currentProjectName;
+  set _currentProjectName(String value) =>
+      _sessionState.currentProjectName = value;
+  bool get _hasUserNamedProject => _sessionState.hasUserNamedProject;
+  set _hasUserNamedProject(bool value) =>
+      _sessionState.hasUserNamedProject = value;
   final ProjectRecoveryStore _recoveryStore = ProjectRecoveryStore();
-  Timer? _recoveryAutosaveTimer;
-  bool _recoveryWriteInFlight = false;
+  Timer? get _recoveryAutosaveTimer => _sessionState.recoveryAutosaveTimer;
+  set _recoveryAutosaveTimer(Timer? value) =>
+      _sessionState.recoveryAutosaveTimer = value;
+  bool get _recoveryWriteInFlight => _sessionState.recoveryWriteInFlight;
+  set _recoveryWriteInFlight(bool value) =>
+      _sessionState.recoveryWriteInFlight = value;
   bool get _showSidePanel => _uiController.showSidePanel;
   set _showSidePanel(bool value) => _uiController.showSidePanel = value;
   AuthoringToolDockSide get _authoringToolDockSide =>
@@ -355,10 +398,19 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   // Camera deltas are emitted for every gesture sample. Keep the workspace
   // rebuild reserved for semantic viewport changes such as selection and
   // level highlighting; pan/zoom is painted by the viewport itself.
-  String? _lastViewportUiSignature;
-  String? _lastObservedSheetWorkspaceSignature;
-  int? _activeLevelId;
-  RenderSceneSection? _activeSectionView;
+  String? get _lastViewportUiSignature =>
+      _sessionState.lastViewportUiSignature;
+  set _lastViewportUiSignature(String? value) =>
+      _sessionState.lastViewportUiSignature = value;
+  String? get _lastObservedSheetWorkspaceSignature =>
+      _sessionState.lastObservedSheetWorkspaceSignature;
+  set _lastObservedSheetWorkspaceSignature(String? value) =>
+      _sessionState.lastObservedSheetWorkspaceSignature = value;
+  int? get _activeLevelId => _sessionState.activeLevelId;
+  set _activeLevelId(int? value) => _sessionState.activeLevelId = value;
+  RenderSceneSection? get _activeSectionView => _sessionState.activeSectionView;
+  set _activeSectionView(RenderSceneSection? value) =>
+      _sessionState.activeSectionView = value;
   final ViewWorkspaceStore _viewWorkspace = ViewWorkspaceStore.standard(
     onActiveViewChanged: const ActiveViewRuntimeSynchronizer().sync,
   );
@@ -380,10 +432,16 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       _stagedProjectLoading && !_interiorDetailsLoaded;
   double _planViewRangeMeters = 2.0;
 
-  RenderSceneProjectionMode _projectionMode = kDefaultPlanProjectionMode;
-  RenderSceneOrbitProjectionStyle _orbitProjectionStyle =
-      RenderSceneOrbitProjectionStyle.perspective;
-  RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.solid;
+  RenderSceneProjectionMode get _projectionMode => _sessionState.projectionMode;
+  set _projectionMode(RenderSceneProjectionMode value) =>
+      _sessionState.projectionMode = value;
+  RenderSceneOrbitProjectionStyle get _orbitProjectionStyle =>
+      _sessionState.orbitProjectionStyle;
+  set _orbitProjectionStyle(RenderSceneOrbitProjectionStyle value) =>
+      _sessionState.orbitProjectionStyle = value;
+  RenderSceneDisplayStyle get _displayStyle => _sessionState.displayStyle;
+  set _displayStyle(RenderSceneDisplayStyle value) =>
+      _sessionState.displayStyle = value;
   RenderSceneInteractionMode get _interactionMode =>
       _draftSession.interactionMode;
   set _interactionMode(RenderSceneInteractionMode value) =>
@@ -778,9 +836,16 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   }
 
   /// Empty means “show all” in RenderSceneViewportController.
-  Set<String> _visibleKinds = <String>{};
-  bool _usesProjectionDefaultVisibility = true;
-  bool _usesProjectionDefaultDisplayStyle = true;
+  Set<String> get _visibleKinds => _sessionState.visibleKinds;
+  set _visibleKinds(Set<String> value) => _sessionState.visibleKinds = value;
+  bool get _usesProjectionDefaultVisibility =>
+      _sessionState.usesProjectionDefaultVisibility;
+  set _usesProjectionDefaultVisibility(bool value) =>
+      _sessionState.usesProjectionDefaultVisibility = value;
+  bool get _usesProjectionDefaultDisplayStyle =>
+      _sessionState.usesProjectionDefaultDisplayStyle;
+  set _usesProjectionDefaultDisplayStyle(bool value) =>
+      _sessionState.usesProjectionDefaultDisplayStyle = value;
 
   @override
   void initState() {
@@ -865,15 +930,14 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _sceneViews = _dependencies.createSceneViewService();
     _stairHandler = StairViewportHandler(
       uiController: _uiController,
+      sessionState: _sessionState,
       stairTool: _stairTool,
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
-      getScene: () => _scene,
       isEngineBacked: () => _engineBackedMode && _engineRepository != null,
       activeLevel: _activeLevel,
       nextHigherLevel: _nextHigherLevel,
       draftLinePoint: _draftLinePoint,
-      getUnits: () => _projectUnitSettings,
       applyEngineSceneResult: (result, {required String message}) =>
           _applyEngineSceneResult(result as RenderSceneLoadResult, message: message),
       clearDraft: _clearDraft,
@@ -881,22 +945,21 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _roomHandler = RoomViewportHandler(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       viewportController: _viewportController,
       mutationCoordinator: _mutationCoordinator,
-      getScene: () => _scene,
-      getActiveLevelId: () => _activeLevelId,
       clearDraft: _clearDraft,
       notifyState: _updateViewportState,
     );
     _wallDraftingHandler = WallDraftingViewportHandler(
       uiController: _uiController,
+      sessionState: _sessionState,
       wallTool: _wallTool,
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
       defaultWallThicknessMeters: _defaultWallThicknessMeters,
       isMounted: () => mounted,
-      getScene: () => _scene,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
       activeLevel: _activeLevel,
@@ -904,20 +967,17 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       activeLevelDefaultWallHeight: _activeLevelDefaultWallHeight,
       nextHigherLevel: _nextHigherLevel,
       wallDraftPoint: _wallDraftPoint,
-      getUnits: () => _projectUnitSettings,
       traceAndroidMutation: _traceAndroidMutation,
       applySceneChange: _applySceneChange,
       notifyState: _updateViewportState,
     );
     _moveStartHandlers = ViewportMoveStartHandlers(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       levelTool: _levelTool,
       viewportController: _viewportController,
       mutationCoordinator: _mutationCoordinator,
-      getScene: () => _scene,
-      getProjectionMode: () => _projectionMode,
-      getUnits: () => _projectUnitSettings,
       selectedObject: _selectedObject,
       activeLevel: _activeLevel,
       activeLevelDefaultWallHeight: _activeLevelDefaultWallHeight,
@@ -932,6 +992,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _draftConfirmCoordinator = DraftConfirmCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       levelTool: _levelTool,
@@ -943,11 +1004,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       authoringCommands: _authoringCommands,
       mutationCoordinator: _mutationCoordinator,
       isMounted: () => mounted,
-      getScene: () => _scene,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
-      getActiveLevelId: () => _activeLevelId,
-      getUnits: () => _projectUnitSettings,
       selectedObject: _selectedObject,
       setInteractionMode: _setInteractionMode,
       clearDraft: _clearDraft,
@@ -970,6 +1028,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _inputCoordinator = ViewportInputCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       levelTool: _levelTool,
@@ -977,9 +1036,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       surfaceTool: _surfaceTool,
       stairTool: _stairTool,
       viewportController: _viewportController,
-      getScene: () => _scene,
-      getProjectionMode: () => _projectionMode,
-      getUnits: () => _projectUnitSettings,
       getSnapDraftToGrid: () => _snapDraftToGrid,
       snapPoint: _snapPoint,
       selectedObject: _selectedObject,
@@ -1017,6 +1073,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _sidePanelBuilder = WorkspaceSidePanelBuilder(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       levelTool: _levelTool,
@@ -1031,14 +1088,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       familyCommands: _familyCommands,
       familyAssets: _dependencies.familyAssets,
       objectStyleRegistry: _objectStyleRegistry,
-      getUnits: () => _projectUnitSettings,
-      getProjectionMode: () => _projectionMode,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      getDisplayStyle: () => _displayStyle,
-      getPlanViewRangeMeters: () => _planViewRangeMeters,
-      getVisibleKinds: () => _visibleKinds,
-      getActiveLevelId: () => _activeLevelId,
-      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
       availableKinds: _availableKinds,
       activeLevel: _activeLevel,
       draftCanConfirm: () => _draftCanConfirm,
@@ -1087,6 +1136,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _sceneInteractionCoordinator = WorkspaceSceneInteractionCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       openingTool: _openingTool,
@@ -1096,12 +1146,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       mutationCoordinator: _mutationCoordinator,
       getContext: () => context,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      getActiveLevelId: () => _activeLevelId,
-      getProjectionMode: () => _projectionMode,
       getSnapDraftToGrid: () => _snapDraftToGrid,
       isSurfaceAuthoring: () => _isSurfaceAuthoring,
-      getUnits: () => _projectUnitSettings,
       draftCanConfirm: () => _draftCanConfirm,
       selectedObject: _selectedObject,
       selectLevel: _selectLevel,
@@ -1151,6 +1197,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _authoringStateCoordinator = AuthoringStateCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       levelTool: _levelTool,
@@ -1164,31 +1211,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       viewWorkspace: _viewWorkspace,
       sceneCommitQueue: _sceneCommitQueue,
       isMounted: () => mounted,
-      getUnits: () => _projectUnitSettings,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
-      getScene: () => _scene,
-      setScene: (s) => _scene = s,
-      getVisibleKinds: () => _visibleKinds,
-      setVisibleKindsState: (k) => _visibleKinds = k,
-      getActiveLevelId: () => _activeLevelId,
-      setActiveLevelIdState: (id) => _activeLevelId = id,
-      getActiveSectionView: () => _activeSectionView,
-      setActiveSectionViewState: (s) => _activeSectionView = s,
-      getProjectionMode: () => _projectionMode,
-      setProjectionModeState: (m) => _projectionMode = m,
-      getSceneDataRevision: () => _sceneDataRevision,
-      incrementSceneDataRevision: () => _sceneDataRevision++,
-      getProjectHasChanges: () => _projectHasChanges,
-      setProjectHasChangesState: (v) => _projectHasChanges = v,
-      getCustomGroundPlane: () => _customGroundPlane,
-      setCustomGroundPlaneState: (p) => _customGroundPlane = p,
-      getCustomGroundElevation: () => _customGroundElevation,
-      setCustomGroundElevationState: (e) => _customGroundElevation = e,
-      getCustomGroundColor: () => _customGroundColor,
-      setCustomGroundColorState: (c) => _customGroundColor = c,
-      getGroundPlaneDeleted: () => _groundPlaneDeleted,
-      setGroundPlaneDeletedState: (d) => _groundPlaneDeleted = d,
       activeLevel: _activeLevel,
       nextHigherLevel: _nextHigherLevel,
       setActiveLevel: _setActiveLevel,
@@ -1197,9 +1221,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       syncSurfaceDraftFromWalls: _syncSurfaceDraftFromWalls,
       syncWallArcDraft: _syncWallArcDraft,
       resolveInitialLevelId: _resolveInitialLevelId,
-      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
-      setUsesProjectionDefaultVisibility: (v) =>
-          _usesProjectionDefaultVisibility = v,
       defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
       sanitizeVisibleKinds: _sanitizeVisibleKinds,
       ensurePlanCoreVisibility: _ensurePlanCoreVisibility,
@@ -1210,6 +1231,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _viewCommandsController = ViewCommandsController(
       uiController: _uiController,
+      sessionState: _sessionState,
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
       viewWorkspace: _viewWorkspace,
@@ -1218,39 +1240,16 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       sceneViews: _sceneViews,
       getContext: () => context,
       isMounted: () => mounted,
-      getUnits: () => _projectUnitSettings,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
       isWorkspaceBusy: () => _workspaceBusy,
-      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
-      isInteriorDetailsLoaded: () => _interiorDetailsLoaded,
-      setInteriorDetailsLoadedState: (v) => _interiorDetailsLoaded = v,
-      getScene: () => _scene,
-      getVisibleKinds: () => _visibleKinds,
-      setVisibleKindsState: (k) => _visibleKinds = k,
-      getActiveLevelId: () => _activeLevelId,
-      getActiveSectionView: () => _activeSectionView,
-      setActiveSectionViewState: (s) => _activeSectionView = s,
-      getProjectionMode: () => _projectionMode,
-      setProjectionModeState: (m) => _projectionMode = m,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      setOrbitProjectionStyleState: (s) => _orbitProjectionStyle = s,
-      getDisplayStyle: () => _displayStyle,
-      setDisplayStyleState: (s) => _displayStyle = s,
       getActiveViewTabId: () => _activeViewTabId,
       runViewNavigation: _runViewNavigation,
       openedViewTabById: _openedViewTabById,
       sceneForViewport: _sceneForViewport,
-      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
-      setUsesProjectionDefaultVisibility: (v) =>
-          _usesProjectionDefaultVisibility = v,
       defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
       sanitizeVisibleKinds: _sanitizeVisibleKinds,
       ensurePlanCoreVisibility: _ensurePlanCoreVisibility,
-      usesProjectionDefaultDisplayStyle: () =>
-          _usesProjectionDefaultDisplayStyle,
-      setUsesProjectionDefaultDisplayStyleState: (v) =>
-          _usesProjectionDefaultDisplayStyle = v,
       defaultDisplayStyleForProjection: _defaultDisplayStyleForProjection,
       updateViewPresentation: _updateViewPresentation,
       applyLoadResult: _applyLoadResult,
@@ -1259,14 +1258,12 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _levelCommandsController = LevelCommandsController(
       uiController: _uiController,
+      sessionState: _sessionState,
       authoringCommands: _authoringCommands,
       mutationCoordinator: _mutationCoordinator,
       clipboard: _clipboard,
       getContext: () => context,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      getActiveLevelId: () => _activeLevelId,
-      getUnits: () => _projectUnitSettings,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
       activeLevel: _activeLevel,
@@ -1277,6 +1274,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _projectStorageCoordinator = ProjectStorageCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
       projectPersistence: _projectPersistence,
@@ -1289,32 +1287,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       getContext: () => context,
       getWidget: () => widget,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      getVisibleKinds: () => _visibleKinds,
-      getActiveLevelId: () => _activeLevelId,
-      getProjectionMode: () => _projectionMode,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      getDisplayStyle: () => _displayStyle,
-      getUnits: () => _projectUnitSettings,
-      setUnitsState: (u) => _projectUnitSettings = u,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
-      getCurrentProjectName: () => _currentProjectName,
-      setCurrentProjectNameState: (n) => _currentProjectName = n,
-      getHasUserNamedProject: () => _hasUserNamedProject,
-      setHasUserNamedProjectState: (v) => _hasUserNamedProject = v,
-      getProjectHasChanges: () => _projectHasChanges,
-      setProjectHasChangesState: (v) => _projectHasChanges = v,
-      isCapturingProjectPreview: () => _isCapturingProjectPreview,
-      setCapturingProjectPreviewState: (v) => _isCapturingProjectPreview = v,
-      getRecoveryAutosaveTimer: () => _recoveryAutosaveTimer,
-      setRecoveryAutosaveTimerState: (t) => _recoveryAutosaveTimer = t,
-      isRecoveryWriteInFlight: () => _recoveryWriteInFlight,
-      setRecoveryWriteInFlightState: (v) => _recoveryWriteInFlight = v,
-      canUndo: () => _canUndo,
-      setCanUndoState: (v) => _canUndo = v,
-      canRedo: () => _canRedo,
-      setCanRedoState: (v) => _canRedo = v,
       getSheetSourceScene: () => _sheetSourceScene,
       getSheetViewScenes: () => _sheetViewScenes,
       sceneForViewport: _sceneForViewport,
@@ -1324,6 +1298,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _projectLifecycleCoordinator = ProjectLifecycleCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       levelTool: _levelTool,
@@ -1342,57 +1317,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       getWidget: () => widget,
       getSource: () => widget.source,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      setScene: (s) => _scene = s,
-      getVisibleKinds: () => _visibleKinds,
-      setVisibleKindsState: (k) => _visibleKinds = k,
-      getActiveLevelId: () => _activeLevelId,
-      setActiveLevelIdState: (id) => _activeLevelId = id,
-      getActiveSectionView: () => _activeSectionView,
-      setActiveSectionViewState: (s) => _activeSectionView = s,
-      getProjectionMode: () => _projectionMode,
-      setProjectionModeState: (m) => _projectionMode = m,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      setOrbitProjectionStyleState: (s) => _orbitProjectionStyle = s,
-      getDisplayStyle: () => _displayStyle,
-      setDisplayStyleState: (s) => _displayStyle = s,
-      getSettings: () => _settings,
-      getUnits: () => _projectUnitSettings,
-      setUnitsState: (u) => _projectUnitSettings = u,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
-      getCurrentProjectName: () => _currentProjectName,
-      setCurrentProjectNameState: (n) => _currentProjectName = n,
-      getHasUserNamedProject: () => _hasUserNamedProject,
-      setHasUserNamedProjectState: (v) => _hasUserNamedProject = v,
-      setProjectHasChangesState: (v) => _projectHasChanges = v,
-      incrementSceneDataRevision: () => _sceneDataRevision++,
-      getSceneLoadGeneration: () => _sceneLoadGeneration,
-      incrementSceneLoadGeneration: () => _sceneLoadGeneration++,
-      isStagedProjectLoading: () => _stagedProjectLoading,
-      setStagedProjectLoadingState: (v) => _stagedProjectLoading = v,
-      setInteriorDetailsLoadedState: (v) => _interiorDetailsLoaded = v,
-      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
-      setUsesProjectionDefaultVisibilityState: (v) =>
-          _usesProjectionDefaultVisibility = v,
-      usesProjectionDefaultDisplayStyle: () =>
-          _usesProjectionDefaultDisplayStyle,
-      setUsesProjectionDefaultDisplayStyleState: (v) =>
-          _usesProjectionDefaultDisplayStyle = v,
-      setCustomGroundPlaneState: (p) => _customGroundPlane = p,
-      setCustomGroundElevationState: (e) => _customGroundElevation = e,
-      setCustomGroundColorState: (c) => _customGroundColor = c,
-      setGroundPlaneDeletedState: (v) => _groundPlaneDeleted = v,
-      getGroundPlaneDeleted: () => _groundPlaneDeleted,
-      getSceneDataRevision: () => _sceneDataRevision,
-      getRestoredInitialView: () => _restoredInitialView,
-      setRestoredInitialViewState: (t) => _restoredInitialView = t,
-      getLastViewportUiSignature: () => _lastViewportUiSignature,
-      setLastViewportUiSignatureState: (s) => _lastViewportUiSignature = s,
-      getLastObservedSheetWorkspaceSignature: () =>
-          _lastObservedSheetWorkspaceSignature,
-      setLastObservedSheetWorkspaceSignatureState: (s) =>
-          _lastObservedSheetWorkspaceSignature = s,
       loadIfc: (path, {required projectName}) =>
           _loadIfcPath(path, projectName: projectName),
       createTemplate: (template) =>
@@ -1420,26 +1346,16 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _projectViewsCoordinator = ProjectViewsCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       viewportController: _viewportController,
       sceneViews: _sceneViews,
       viewWorkspace: _viewWorkspace,
       sheetWorkspace: _sheetWorkspace,
       getContext: () => context,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      getActiveSectionView: () => _activeSectionView,
-      getProjectionMode: () => _projectionMode,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      setOrbitProjectionStyleState: (s) => _orbitProjectionStyle = s,
-      getDisplayStyle: () => _displayStyle,
-      setDisplayStyleState: (s) => _displayStyle = s,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
       isWorkspaceBusy: () => _workspaceBusy,
-      isTabCloseInFlight: () => _tabCloseInFlight,
-      setTabCloseInFlightState: (v) => _tabCloseInFlight = v,
-      setUsesProjectionDefaultDisplayStyleState: (v) =>
-          _usesProjectionDefaultDisplayStyle = v,
       runViewNavigation: _runViewNavigation,
       runStrictViewNavigation: _runStrictViewNavigation,
       setActiveLevelNow: _setActiveLevelNow,
@@ -1450,6 +1366,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _wallEditingHandler = WallEditingViewportHandler(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       openingTool: _openingTool,
       surfaceTool: _surfaceTool,
@@ -1457,9 +1374,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      getActiveLevelId: () => _activeLevelId,
-      getUnits: () => _projectUnitSettings,
       getSnapDraftToGrid: () => _snapDraftToGrid,
       isEngineBacked: () => _engineBackedMode,
       getEngineRepository: () => _engineRepository,
@@ -1489,6 +1403,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _surfaceEditingHandler = SurfaceEditingViewportHandler(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       wallTool: _wallTool,
       openingTool: _openingTool,
@@ -1496,11 +1411,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      getActiveLevelId: () => _activeLevelId,
-      getProjectionMode: () => _projectionMode,
-      getUnits: () => _projectUnitSettings,
-      getSettings: () => _settings,
       getSnapDraftToGrid: () => _snapDraftToGrid,
       getGridStepMeters: () => _gridStepMeters,
       isEngineBacked: () => _engineBackedMode,
@@ -1533,6 +1443,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _layoutBuilder = WorkspaceLayoutBuilder(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       openingTool: _openingTool,
       surfaceTool: _surfaceTool,
@@ -1549,24 +1460,14 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       getContext: () => context,
       getWidget: () => widget,
       isMounted: () => mounted,
-      getScene: () => _scene,
       getActiveViewTabId: () => _activeViewTabId,
       getOpenedViewTabs: () => _openedViewTabs,
-      getActiveSectionView: () => _activeSectionView,
-      getCurrentProjectName: () => _currentProjectName,
-      getUnits: () => _projectUnitSettings,
-      getProjectionMode: () => _projectionMode,
-      getDisplayStyle: () => _displayStyle,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
       isEngineBacked: () => _engineBackedMode,
-      isCapturingProjectPreview: () => _isCapturingProjectPreview,
       isWorkspaceBusy: () => _workspaceBusy,
       isSurfaceAuthoring: () => _isSurfaceAuthoring,
       getAuthoringPickKinds: () => _authoringPickKinds,
       getSheetViewScenes: () => _sheetViewScenes,
       getSheetSourceScene: () => _sheetSourceScene,
-      canUndo: () => _canUndo,
-      canRedo: () => _canRedo,
       canUndoDraft: () => _surfaceTool.canUndo,
       draftCanConfirm: () => _draftCanConfirm,
       sceneForViewport: _sceneForViewport,
@@ -1613,20 +1514,12 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _sectionController = WorkspaceSectionController(
       uiController: _uiController,
+      sessionState: _sessionState,
       draftSession: _draftSession,
       viewportController: _viewportController,
-      getScene: () => _scene,
-      setScene: (s) => _scene = s,
-      getActiveSectionView: () => _activeSectionView,
-      setActiveSectionView: (s) => _activeSectionView = s,
-      getProjectionMode: () => _projectionMode,
-      getPlanViewRangeMeters: () => _planViewRangeMeters,
-      setPlanViewRangeMetersState: (v) => _planViewRangeMeters = v,
-      getVisibleKinds: () => _visibleKinds,
       getSnapDraftToGrid: () => _snapDraftToGrid,
       snapPoint: _snapPoint,
       sceneForViewport: _sceneForViewport,
-      getUnits: () => _projectUnitSettings,
       setProjectionMode: _setProjectionMode,
       setInteractionMode: _setInteractionMode,
       openSectionViewTab: _openSectionViewTab,
@@ -1636,26 +1529,16 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _modelImportCoordinator = ProjectModelImportCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       projectLifecycle: _projectLifecycle,
       projectSession: _projectSession,
       viewportController: _viewportController,
       viewWorkspace: _viewWorkspace,
       nativeFirstIfcThresholdBytes: _nativeFirstIfcThresholdBytes,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      setScene: (s) => _scene = s,
       getEngineRepository: () => _engineRepository,
       nextLoadGeneration: () => ++_sceneLoadGeneration,
       getLoadGeneration: () => _sceneLoadGeneration,
-      setStagedProjectLoading: (v) => _stagedProjectLoading = v,
-      setInteriorDetailsLoaded: (v) => _interiorDetailsLoaded = v,
-      setActiveSectionView: (s) => _activeSectionView = s,
-      setCurrentProjectName: (n) => _currentProjectName = n,
-      getActiveLevelId: () => _activeLevelId,
-      getProjectionMode: () => _projectionMode,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      getDisplayStyle: () => _displayStyle,
-      getVisibleKinds: () => _visibleKinds,
       sceneForViewport: _sceneForViewport,
       writeRecoveryAutosave: _writeRecoveryAutosave,
       applyLoadResult: _applyLoadResult,
@@ -1665,6 +1548,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _samplesCoordinator = ProjectSamplesCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       projectLifecycle: _projectLifecycle,
       projectPersistence: _projectPersistence,
       projectSession: _projectSession,
@@ -1673,17 +1557,11 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       source: widget.source,
       preferEngineBackedBundledSample: widget.preferEngineBackedBundledSample,
       isMounted: () => mounted,
-      getSettings: () => _settings,
       setProjectUnitSettings: (u) => _projectUnitSettings = u,
       getEngineRepository: () => _engineRepository,
       isEngineBacked: () => _engineBackedMode,
       nextLoadGeneration: () => ++_sceneLoadGeneration,
       getLoadGeneration: () => _sceneLoadGeneration,
-      setStagedProjectLoading: (v) => _stagedProjectLoading = v,
-      setInteriorDetailsLoaded: (v) => _interiorDetailsLoaded = v,
-      setActiveSectionView: (s) => _activeSectionView = s,
-      setCurrentProjectName: (n) => _currentProjectName = n,
-      setHasUserNamedProject: (v) => _hasUserNamedProject = v,
       compileNativeBimCacheIfSupported: _compileNativeBimCacheIfSupported,
       applyLoadResult: _applyLoadResult,
       scheduleStagedProjectLoading: _scheduleStagedProjectLoading,
@@ -1692,21 +1570,15 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _stagedLoadingCoordinator = ProjectStagedLoadingCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       projectSession: _projectSession,
       sceneViews: _sceneViews,
       viewportController: _viewportController,
       sceneCommitQueue: _sceneCommitQueue,
       isMounted: () => mounted,
-      getScene: () => _scene,
       getSceneDataRevision: () => _sceneDataRevision,
       getLoadGeneration: () => _sceneLoadGeneration,
-      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
       isEngineBacked: () => _engineBackedMode,
-      setInteriorDetailsLoaded: (v) => _interiorDetailsLoaded = v,
-      getActiveLevelId: () => _activeLevelId,
-      getProjectionMode: () => _projectionMode,
-      getVisibleKinds: () => _visibleKinds,
-      setVisibleKindsState: (k) => _visibleKinds = k,
       usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
       defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
       sanitizeVisibleKinds: _sanitizeVisibleKinds,
@@ -1717,32 +1589,20 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _viewStateCoordinator = ViewerViewStateCoordinator(
       uiController: _uiController,
+      sessionState: _sessionState,
       viewportController: _viewportController,
       authoringCommands: _authoringCommands,
       mutationCoordinator: _mutationCoordinator,
       sceneViews: _sceneViews,
       defaultWallHeightMeters: _defaultWallHeightMeters,
       isMounted: () => mounted,
-      getScene: () => _scene,
-      setScene: (s) => _scene = s,
       getEngineRepository: () => _engineRepository,
       isEngineBacked: () => _engineBackedMode,
-      getActiveLevelId: () => _activeLevelId,
-      setActiveLevelIdState: (id) => _activeLevelId = id,
-      getActiveSectionView: () => _activeSectionView,
-      setActiveSectionView: (s) => _activeSectionView = s,
-      getProjectionMode: () => _projectionMode,
       setProjectionModeState: (m) => _projectionMode = m,
-      getOrbitProjectionStyle: () => _orbitProjectionStyle,
-      getDisplayStyle: () => _displayStyle,
       setDisplayStyleState: (s) => _displayStyle = s,
-      getPlanViewRangeMeters: () => _planViewRangeMeters,
-      getVisibleKinds: () => _visibleKinds,
-      setVisibleKindsState: (k) => _visibleKinds = k,
       usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
       usesProjectionDefaultDisplayStyle: () =>
           _usesProjectionDefaultDisplayStyle,
-      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
       stagedProjectLoading: () => _stagedProjectLoading,
       interiorDetailsLoaded: () => _interiorDetailsLoaded,
       filterLargeProjectKinds: LargeProjectLoadPolicy.initialKinds,
@@ -1756,10 +1616,9 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     );
     _familyImportCommands = FamilyImportCommandsController(
       uiController: _uiController,
-      getScene: () => _scene,
+      sessionState: _sessionState,
       getEngineRepository: () => _engineRepository,
       isEngineBacked: () => _engineBackedMode,
-      getActiveLevelId: () => _activeLevelId,
       selectedObject: _selectedObject,
       importIfc: _importIfc,
       loadIfcPath: _loadIfcPath,

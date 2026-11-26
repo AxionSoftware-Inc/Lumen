@@ -31,6 +31,7 @@ import '../inspector/inspector_info_widgets.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 import 'viewport_settings_inspector_card.dart';
 import 'workspace_chrome.dart';
 
@@ -129,6 +130,7 @@ class WorkspaceInspectorScrollHost extends StatelessWidget {
 class WorkspaceSidePanelBuilder {
   const WorkspaceSidePanelBuilder({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.wallTool,
     required this.levelTool,
@@ -143,14 +145,6 @@ class WorkspaceSidePanelBuilder {
     required this.familyCommands,
     required this.familyAssets,
     required this.objectStyleRegistry,
-    required this.getUnits,
-    required this.getProjectionMode,
-    required this.getOrbitProjectionStyle,
-    required this.getDisplayStyle,
-    required this.getPlanViewRangeMeters,
-    required this.getVisibleKinds,
-    required this.getActiveLevelId,
-    required this.hasDeferredProjectDetails,
     required this.availableKinds,
     required this.activeLevel,
     required this.draftCanConfirm,
@@ -199,6 +193,7 @@ class WorkspaceSidePanelBuilder {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final WallToolController wallTool;
   final LevelToolController levelTool;
@@ -213,14 +208,6 @@ class WorkspaceSidePanelBuilder {
   final FamilyCommandService familyCommands;
   final FamilyAssetRepository familyAssets;
   final ObjectStyleRegistry objectStyleRegistry;
-  final ProjectUnitSettings Function() getUnits;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final double Function() getPlanViewRangeMeters;
-  final Set<String> Function() getVisibleKinds;
-  final int? Function() getActiveLevelId;
-  final bool Function() hasDeferredProjectDetails;
   final List<String> Function(RenderScene? scene) availableKinds;
   final RenderSceneLevel? Function(RenderScene scene) activeLevel;
   final bool Function() draftCanConfirm;
@@ -298,7 +285,7 @@ class WorkspaceSidePanelBuilder {
     return ProjectBrowserPanel(
       scene: scene,
       availableKinds: availableKinds(scene),
-      visibleKinds: getVisibleKinds(),
+      visibleKinds: sessionState.visibleKinds,
       activeViewTabId: viewWorkspace.activeTabId,
       sheets: sheetWorkspace.sheets,
       activeSheetId: sheetWorkspace.activeSheetId,
@@ -332,7 +319,7 @@ class WorkspaceSidePanelBuilder {
       onDeleteSheet: onDeleteSheet,
       onDuplicateSheet: onDuplicateSheet,
       onOpenSchedule: (kind) => unawaited(onOpenSchedule(kind)),
-      showDeferredInteriorAction: hasDeferredProjectDetails(),
+      showDeferredInteriorAction: sessionState.hasDeferredProjectDetails,
       onLoadInterior: onLoadInterior,
     );
   }
@@ -343,8 +330,8 @@ class WorkspaceSidePanelBuilder {
     required InspectorTarget inspectorTarget,
   }) {
     final mode = draftSession.interactionMode;
-    final units = getUnits();
-    final projectionMode = getProjectionMode();
+    final units = sessionState.units;
+    final projectionMode = sessionState.projectionMode;
     return WorkspaceInspectorScrollHost(
       scene: scene,
       children: scene == null
@@ -533,7 +520,7 @@ class WorkspaceSidePanelBuilder {
                     familyCommands: familyCommands,
                     familyAssets: familyAssets,
                     units: units,
-                    viewRangeMeters: getPlanViewRangeMeters(),
+                    viewRangeMeters: sessionState.planViewRangeMeters,
                     onViewRangeChanged: onSetPlanViewRangeMeters,
                     showPlanViewRange:
                         projectionMode == RenderSceneProjectionMode.topDown,
@@ -555,14 +542,14 @@ class WorkspaceSidePanelBuilder {
                   )
                 else
                   ViewportSettingsInspectorCard(
-                    orbitProjectionStyle: getOrbitProjectionStyle(),
+                    orbitProjectionStyle: sessionState.orbitProjectionStyle,
                     onOrbitProjectionStyleChanged: onSetOrbitProjectionStyle,
                     onFitCamera: onFitCamera,
                     hasSectionBox: viewportController.hasSectionBox,
                     onSectionBox: onShowSectionBoxDialog,
                     onOpenRender: onOpenRenderDialog,
                     onHumanEyeHeight: onApplyHumanEyeHeight,
-                    displayStyle: getDisplayStyle(),
+                    displayStyle: sessionState.displayStyle,
                     onDisplayStyleChanged: onSetDisplayStyle,
                   ),
               ],

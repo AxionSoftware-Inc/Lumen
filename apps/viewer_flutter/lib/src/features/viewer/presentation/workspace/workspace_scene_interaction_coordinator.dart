@@ -21,12 +21,14 @@ import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 
 /// Coordinates scene secondary-tap context menus, multi-touch surface guard,
 /// and pointer drag gestures across authoring and selection modes.
 class WorkspaceSceneInteractionCoordinator {
   const WorkspaceSceneInteractionCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.wallTool,
     required this.openingTool,
@@ -36,12 +38,8 @@ class WorkspaceSceneInteractionCoordinator {
     required this.mutationCoordinator,
     required this.getContext,
     required this.isMounted,
-    required this.getScene,
-    required this.getActiveLevelId,
-    required this.getProjectionMode,
     required this.getSnapDraftToGrid,
     required this.isSurfaceAuthoring,
-    required this.getUnits,
     required this.draftCanConfirm,
     required this.selectedObject,
     required this.selectLevel,
@@ -91,6 +89,7 @@ class WorkspaceSceneInteractionCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final WallToolController wallTool;
   final OpeningToolController openingTool;
@@ -100,12 +99,8 @@ class WorkspaceSceneInteractionCoordinator {
   final UnifiedSceneMutationCoordinator mutationCoordinator;
   final BuildContext Function() getContext;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final int? Function() getActiveLevelId;
-  final RenderSceneProjectionMode Function() getProjectionMode;
   final bool Function() getSnapDraftToGrid;
   final bool Function() isSurfaceAuthoring;
-  final ProjectUnitSettings Function() getUnits;
   final bool Function() draftCanConfirm;
   final RenderSceneObject? Function(RenderScene? scene) selectedObject;
   final Future<void> Function(RenderSceneLevel level) selectLevel;
@@ -168,6 +163,24 @@ class WorkspaceSceneInteractionCoordinator {
     );
   }
 
+  Future<void> _promptAndEditLevel(
+    Offset globalPosition,
+    RenderBox? overlay,
+    RenderSceneLevel level,
+  ) async {
+    if (!isMounted()) return;
+    final action = await _showContextActionMenu(
+      globalPosition,
+      overlay,
+      const <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(value: 'edit_level', child: Text('Edit level')),
+      ],
+    );
+    if (isMounted() && action == 'edit_level') {
+      await showEditLevelDialog(level);
+    }
+  }
+
   Future<void> handleSceneSecondaryTap(RenderSceneTapDetails details) async {
     if (!isMounted()) return;
 
@@ -176,51 +189,28 @@ class WorkspaceSceneInteractionCoordinator {
 
     final pickedLevel = details.pickedLevel;
     final tappedObject = details.pickedObject;
-    if (pickedLevel != null && getProjectionMode().isElevation) {
+    if (pickedLevel != null && sessionState.projectionMode.isElevation) {
       await selectLevel(pickedLevel);
-      if (!isMounted()) return;
-      final action = await _showContextActionMenu(
-        details.globalPosition,
-        overlay,
-        const <PopupMenuEntry<String>>[
-          PopupMenuItem<String>(value: 'edit_level', child: Text('Edit level')),
-        ],
-      );
-      if (isMounted() && action == 'edit_level') {
-        await showEditLevelDialog(pickedLevel);
-      }
+      await _promptAndEditLevel(details.globalPosition, overlay, pickedLevel);
       return;
     }
     if (tappedObject != null) {
       await selectObject(tappedObject);
     }
-    if (tappedObject == null && getProjectionMode().isElevation) {
-      final scene = getScene();
+    if (tappedObject == null && sessionState.projectionMode.isElevation) {
+      final scene = sessionState.scene;
       final level = scene == null
           ? null
           : pickLevelAtElevation(scene, details.modelPoint!);
       if (level != null) {
         await setActiveLevel(level.levelId);
-        if (!isMounted()) return;
-        final action = await _showContextActionMenu(
-          details.globalPosition,
-          overlay,
-          const <PopupMenuEntry<String>>[
-            PopupMenuItem<String>(
-              value: 'edit_level',
-              child: Text('Edit level'),
-            ),
-          ],
-        );
-        if (isMounted() && action == 'edit_level') {
-          await showEditLevelDialog(level);
-        }
+        await _promptAndEditLevel(details.globalPosition, overlay, level);
         return;
       }
     }
     if (!isMounted()) return;
 
-    final selected = tappedObject ?? selectedObject(getScene());
+    final selected = tappedObject ?? selectedObject(sessionState.scene);
     if (selected == null || overlay == null) return;
 
     final action = await _showContextActionMenu(
@@ -268,7 +258,7 @@ class WorkspaceSceneInteractionCoordinator {
   }
 
   void handleSceneDragStart(RenderSceneTapDetails details) {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) {
       return;
     }
@@ -531,7 +521,7 @@ class WorkspaceSceneInteractionCoordinator {
   }
 
   void handleSceneDragUpdate(RenderSceneTapDetails details) {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final point = details.modelPoint;
     if (scene == null || point == null) {
       return;
@@ -558,7 +548,7 @@ class WorkspaceSceneInteractionCoordinator {
                 target: target!,
                 rawPoint: point,
                 anchorPoint: anchor,
-                activeLevelId: getActiveLevelId(),
+                activeLevelId: sessionState.activeLevelId,
               );
               draftSession.draftMoveElementPoint = snapResult.snappedPoint;
               viewportController.setObjectMoveDraft(
@@ -639,7 +629,7 @@ class WorkspaceSceneInteractionCoordinator {
             syncOpeningDraft();
             notifyState(() {
               uiController.editStatusMessage =
-                  'O‘yiq: ${getUnits().formatLength(openingTool.widthMeters)} × ${getUnits().formatLength(openingTool.heightMeters)}. Finish tugmasini bosing.';
+                  'O‘yiq: ${sessionState.units.formatLength(openingTool.widthMeters)} × ${sessionState.units.formatLength(openingTool.heightMeters)}. Finish tugmasini bosing.';
             });
           }
         }
@@ -707,7 +697,7 @@ class WorkspaceSceneInteractionCoordinator {
         return;
       case RenderSceneInteractionMode.addDoor:
       case RenderSceneInteractionMode.addWindow:
-        final scene = getScene();
+        final scene = sessionState.scene;
         final hostWall = openingTool.hostWall;
         final draft = viewportController.draftOpening;
         // The draft already contains the last previewed wall-local offset.
@@ -731,7 +721,7 @@ class WorkspaceSceneInteractionCoordinator {
         if (isMounted()) {
           notifyState(() {
             uiController.editStatusMessage =
-                'O‘yiq uzunligi: ${getUnits().formatLength(openingTool.widthMeters)}. Balandlikni sozlang va Yakunlash (Finish) tugmasini bosing.';
+                'O‘yiq uzunligi: ${sessionState.units.formatLength(openingTool.widthMeters)}. Balandlikni sozlang va Yakunlash (Finish) tugmasini bosing.';
           });
         }
         return;
@@ -809,9 +799,9 @@ class WorkspaceSceneInteractionCoordinator {
       final levelId = draftSession.draftMoveLevelId!;
       final elevation = draftSession.draftWallEnd!.z;
       await mutationCoordinator.execute(
-        scene: getScene(),
+        scene: sessionState.scene,
         message:
-            'Level elevation updated to ${getUnits().formatLength(elevation)}.',
+            'Level elevation updated to ${sessionState.units.formatLength(elevation)}.',
         engineAction: (commands) => commands.moveLevelElevation(
           levelId: levelId,
           elevationMeters: elevation,
@@ -831,7 +821,7 @@ class WorkspaceSceneInteractionCoordinator {
       final wall = draftSession.draftMoveTarget!;
       final geometry = draftSession.draftWallArcGeometry!;
       await mutationCoordinator.execute(
-        scene: getScene(),
+        scene: sessionState.scene,
         message: 'Curved wall updated.',
         engineAction: (commands) => commands.setCurvedWallGeometry(
           wallId: wall.elementId!,
@@ -853,7 +843,7 @@ class WorkspaceSceneInteractionCoordinator {
       final wall = draftSession.draftMoveTarget!;
       if (wall.elementId != null) {
         await mutationCoordinator.execute(
-          scene: getScene(),
+          scene: sessionState.scene,
           message: 'Wall moved.',
           engineAction: (_) => setWallAxisKeepingJoins(
             wall: wall,
@@ -867,9 +857,9 @@ class WorkspaceSceneInteractionCoordinator {
             end: draftSession.draftWallEnd!,
           ),
         );
-      } else if (getScene() != null) {
+      } else if (sessionState.scene != null) {
         final nextScene = RenderSceneEditor.setWallAxis(
-          scene: getScene()!,
+          scene: sessionState.scene!,
           wall: wall,
           start: draftSession.draftWallStart!,
           end: draftSession.draftWallEnd!,
@@ -884,7 +874,7 @@ class WorkspaceSceneInteractionCoordinator {
         draftSession.draftMoveTarget?.elementId != null) {
       final opening = draftSession.draftMoveTarget!;
       await mutationCoordinator.execute(
-        scene: getScene(),
+        scene: sessionState.scene,
         message: '${prettySceneKind(opening.kind)} moved.',
         engineAction: (commands) => commands.updateOpening(
           object: opening,
@@ -905,7 +895,7 @@ class WorkspaceSceneInteractionCoordinator {
       final delta = draftSession.draftMoveElementPoint! - draftSession.moveAnchorPoint!;
       if (delta.x.abs() > 1e-6 || delta.y.abs() > 1e-6) {
         await mutationCoordinator.execute(
-          scene: getScene(),
+          scene: sessionState.scene,
           message: '${prettySceneKind(target.kind)} moved.',
           engineAction: (commands) => commands.moveElement(
             elementId: target.elementId!,

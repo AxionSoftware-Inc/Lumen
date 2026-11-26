@@ -10,6 +10,7 @@ import '../../../viewer/presentation/viewport/render_scene_viewport_controller.d
 import '../../../viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/geometry/plan_sketch_geometry.dart';
 import '../../application/geometry/surface_authoring_geometry.dart';
 import '../../application/scene/render_scene_editor.dart';
@@ -26,6 +27,7 @@ import 'wall_tool_controller.dart';
 class ViewportInputCoordinator {
   ViewportInputCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.wallTool,
     required this.levelTool,
@@ -33,9 +35,6 @@ class ViewportInputCoordinator {
     required this.surfaceTool,
     required this.stairTool,
     required this.viewportController,
-    required this.getScene,
-    required this.getProjectionMode,
-    required this.getUnits,
     required this.getSnapDraftToGrid,
     required this.snapPoint,
     required this.selectedObject,
@@ -73,6 +72,7 @@ class ViewportInputCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final WallToolController wallTool;
   final LevelToolController levelTool;
@@ -80,9 +80,6 @@ class ViewportInputCoordinator {
   final SurfaceToolController surfaceTool;
   final StairToolController stairTool;
   final RenderSceneViewportController viewportController;
-  final RenderScene? Function() getScene;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final ProjectUnitSettings Function() getUnits;
   final bool Function() getSnapDraftToGrid;
   final RenderScenePoint Function(RenderScenePoint point) snapPoint;
   final RenderSceneObject? Function(RenderScene? scene) selectedObject;
@@ -258,7 +255,7 @@ class ViewportInputCoordinator {
   }
 
   Future<void> handleSceneTap(RenderSceneTapDetails details) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
     await _router
         .handlerFor(draftSession.interactionMode)
@@ -278,7 +275,7 @@ class ViewportInputCoordinator {
     final tappedObject = details.pickedObject;
     final pickedLevel = details.pickedLevel;
     final modelPoint = details.modelPoint;
-    final projectionMode = getProjectionMode();
+    final projectionMode = sessionState.projectionMode;
 
     if (pickedLevel != null && projectionMode.isElevation) {
       await selectLevel(pickedLevel);
@@ -380,13 +377,13 @@ class ViewportInputCoordinator {
     levelTool.preview(snappedPoint);
     notifyState(() {
       uiController.editStatusMessage =
-          'Level draft: ${getUnits().formatLength(start.z)}';
+          'Level draft: ${sessionState.units.formatLength(start.z)}';
     });
     viewportController.setWallDraft(start, snappedPoint);
   }
 
   void _handleOpeningHover(RenderSceneTapDetails details) {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final modelPoint = details.modelPoint;
     if (scene == null || modelPoint == null) return;
     final hostWall =
@@ -403,7 +400,7 @@ class ViewportInputCoordinator {
   }
 
   void _handleMoveWallHover(RenderSceneTapDetails details) {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final modelPoint = details.modelPoint;
     final target = draftSession.draftMoveTarget ?? selectedObject(scene);
     if (scene == null ||
@@ -419,7 +416,7 @@ class ViewportInputCoordinator {
   }
 
   void _handleMoveOpeningHover(RenderSceneTapDetails details) {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final modelPoint = details.modelPoint;
     final target = draftSession.draftMoveTarget ?? selectedObject(scene);
     if (scene == null ||
@@ -517,7 +514,7 @@ class ViewportInputCoordinator {
     );
     notifyState(() {
       uiController.editStatusMessage =
-          'Stair run: ${getUnits().formatLength(referencePoint.distanceTo(snapped))}';
+          'Stair run: ${sessionState.units.formatLength(referencePoint.distanceTo(snapped))}';
     });
   }
 

@@ -34,6 +34,33 @@ mixin _FallbackScenePlanStairsMixin on _FallbackScenePlanPainterMixin {
         }
       }
     }
+    if (pathPoints.length >= 2 && stair.bounds.isFinite) {
+      var minPx = double.infinity;
+      var maxPx = -double.infinity;
+      var minPy = double.infinity;
+      var maxPy = -double.infinity;
+      for (final p in pathPoints) {
+        if (p.x < minPx) minPx = p.x;
+        if (p.x > maxPx) maxPx = p.x;
+        if (p.y < minPy) minPy = p.y;
+        if (p.y > maxPy) maxPy = p.y;
+      }
+      final pathCx = (minPx + maxPx) * 0.5;
+      final pathCy = (minPy + maxPy) * 0.5;
+      final b = stair.bounds;
+      final outsideBounds = pathCx < b.min.x - 0.35 ||
+          pathCx > b.max.x + 0.35 ||
+          pathCy < b.min.y - 0.35 ||
+          pathCy > b.max.y + 0.35;
+      if (outsideBounds) {
+        final dx = b.center.x - pathCx;
+        final dy = b.center.y - pathCy;
+        for (var i = 0; i < pathPoints.length; i++) {
+          final p = pathPoints[i];
+          pathPoints[i] = RenderScenePoint(x: p.x + dx, y: p.y + dy, z: p.z);
+        }
+      }
+    }
 
     final flights = <_CachedStairFlightPlanGeometry>[];
     final landings = <List<RenderScenePoint>>[];

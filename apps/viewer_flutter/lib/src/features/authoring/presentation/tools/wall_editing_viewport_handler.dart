@@ -11,6 +11,7 @@ import '../../../elements/application/opening_element_parameters.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/authoring_command_service.dart';
 import '../../application/geometry/opening_authoring_geometry.dart';
 import '../../application/geometry/plan_sketch_geometry.dart';
@@ -27,6 +28,7 @@ import 'wall_tool_controller.dart';
 class WallEditingViewportHandler {
   const WallEditingViewportHandler({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.openingTool,
     required this.surfaceTool,
@@ -34,9 +36,6 @@ class WallEditingViewportHandler {
     required this.viewportController,
     required this.authoringCommands,
     required this.isMounted,
-    required this.getScene,
-    required this.getActiveLevelId,
-    required this.getUnits,
     required this.getSnapDraftToGrid,
     required this.isEngineBacked,
     required this.getEngineRepository,
@@ -66,6 +65,7 @@ class WallEditingViewportHandler {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final OpeningToolController openingTool;
   final SurfaceToolController surfaceTool;
@@ -73,9 +73,6 @@ class WallEditingViewportHandler {
   final RenderSceneViewportController viewportController;
   final AuthoringCommandService authoringCommands;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final int? Function() getActiveLevelId;
-  final ProjectUnitSettings Function() getUnits;
   final bool Function() getSnapDraftToGrid;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
@@ -118,7 +115,7 @@ class WallEditingViewportHandler {
       draftSession.draftWallStart = preview.$1;
       draftSession.draftWallEnd = preview.$2;
       uiController.editStatusMessage =
-          'Level move preview: ${getUnits().formatLength(nextElevation)}';
+          'Level move preview: ${sessionState.units.formatLength(nextElevation)}';
     });
     viewportController.setWallDraft(preview.$1, preview.$2);
   }
@@ -721,7 +718,7 @@ class WallEditingViewportHandler {
               : RenderSceneEditor.roomContainingPoint(
                   detectedScene,
                   modelPoint,
-                  levelId: getActiveLevelId(),
+                  levelId: sessionState.activeLevelId,
                 ));
       if (room != null &&
           RenderSceneEditor.roomBoundaryWallIds(room).length < 3 &&
@@ -729,7 +726,7 @@ class WallEditingViewportHandler {
         room = RenderSceneEditor.roomContainingPoint(
           detectedScene,
           modelPoint,
-          levelId: getActiveLevelId(),
+          levelId: sessionState.activeLevelId,
         );
       }
       if (room == null) {
@@ -746,7 +743,7 @@ class WallEditingViewportHandler {
       );
       if (isEngineBacked() &&
           repository != null &&
-          getActiveLevelId() != null &&
+          sessionState.activeLevelId != null &&
           boundaryWallIds.length >= 3 &&
           polygon != null &&
           polygon.length >= 3) {
@@ -754,21 +751,15 @@ class WallEditingViewportHandler {
         // native document supports assemblyId=0 and creates a valid plain
         // slab in that case; do not make Finish a no-op when that optional
         // catalog entry is absent.
-        final assemblyId =
-            draftSession.interactionMode == RenderSceneInteractionMode.addFloor &&
-                    surfaceTool.floorAssemblyId != 0
-                ? surfaceTool.floorAssemblyId
-                : await authoringCommands.defaultAssemblyId(
-                      draftSession.interactionMode == RenderSceneInteractionMode.addFloor
-                          ? 'Floor'
-                          : 'Ceiling',
-                    ) ??
-                    0;
+        final assemblyId = await surfaceTool.resolveDefaultAssemblyId(
+          draftSession.interactionMode,
+          authoringCommands,
+        );
         try {
           final result = await authoringCommands.createProfile(
             targetKind: surfaceTargetKind(),
             draftMode: 3,
-            levelId: getActiveLevelId()!,
+            levelId: sessionState.activeLevelId!,
             points: polygon,
             wallIds: const <int>[],
             closed: true,
@@ -817,14 +808,14 @@ class WallEditingViewportHandler {
                     polygon: polygon,
                     thicknessMeters: surfaceTool.thicknessMeters,
                     topElevationMeters: surfaceTool.floorTopMeters,
-                    levelId: room.levelId ?? getActiveLevelId(),
+                    levelId: room.levelId ?? sessionState.activeLevelId,
                   )
                 : RenderSceneEditor.addCeilingFromPolygon(
                     scene: scene,
                     polygon: polygon,
                     thicknessMeters: surfaceTool.thicknessMeters,
                     heightMeters: surfaceTool.ceilingOffsetMeters,
-                    levelId: room.levelId ?? getActiveLevelId(),
+                    levelId: room.levelId ?? sessionState.activeLevelId,
                   );
         await applySceneChange(
           nextScene,

@@ -12,37 +12,26 @@ import '../../application/viewport/viewer_viewport_scene_policy.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 
 /// Coordinates viewport scene policy queries, wall level/join quick actions,
 /// and active level transitions.
 class ViewerViewStateCoordinator {
   const ViewerViewStateCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.viewportController,
     required this.authoringCommands,
     required this.mutationCoordinator,
     required this.sceneViews,
     required this.defaultWallHeightMeters,
     required this.isMounted,
-    required this.getScene,
-    required this.setScene,
     required this.getEngineRepository,
     required this.isEngineBacked,
-    required this.getActiveLevelId,
-    required this.setActiveLevelIdState,
-    required this.getActiveSectionView,
-    required this.setActiveSectionView,
-    required this.getProjectionMode,
     required this.setProjectionModeState,
-    required this.getOrbitProjectionStyle,
-    required this.getDisplayStyle,
     required this.setDisplayStyleState,
-    required this.getPlanViewRangeMeters,
-    required this.getVisibleKinds,
-    required this.setVisibleKindsState,
     required this.usesProjectionDefaultVisibility,
     required this.usesProjectionDefaultDisplayStyle,
-    required this.hasDeferredProjectDetails,
     required this.stagedProjectLoading,
     required this.interiorDetailsLoaded,
     required this.filterLargeProjectKinds,
@@ -55,31 +44,19 @@ class ViewerViewStateCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final RenderSceneViewportController viewportController;
   final AuthoringCommandService authoringCommands;
   final UnifiedSceneMutationCoordinator mutationCoordinator;
   final SceneViewService sceneViews;
   final double defaultWallHeightMeters;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final void Function(RenderScene scene) setScene;
   final ViewerEngineSession? Function() getEngineRepository;
   final bool Function() isEngineBacked;
-  final int? Function() getActiveLevelId;
-  final void Function(int? id) setActiveLevelIdState;
-  final RenderSceneSection? Function() getActiveSectionView;
-  final void Function(RenderSceneSection? section) setActiveSectionView;
-  final RenderSceneProjectionMode Function() getProjectionMode;
   final void Function(RenderSceneProjectionMode mode) setProjectionModeState;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
   final void Function(RenderSceneDisplayStyle style) setDisplayStyleState;
-  final double Function() getPlanViewRangeMeters;
-  final Set<String> Function() getVisibleKinds;
-  final void Function(Set<String> kinds) setVisibleKindsState;
   final bool Function() usesProjectionDefaultVisibility;
   final bool Function() usesProjectionDefaultDisplayStyle;
-  final bool Function() hasDeferredProjectDetails;
   final bool Function() stagedProjectLoading;
   final bool Function() interiorDetailsLoaded;
   final Set<String> Function(RenderScene scene, Set<String> defaults)
@@ -95,9 +72,9 @@ class ViewerViewStateCoordinator {
   final void Function(VoidCallback fn) notifyState;
 
   ViewerViewportScenePolicy get policy => ViewerViewportScenePolicy(
-        projectionMode: getProjectionMode(),
-        activeLevelId: getActiveLevelId(),
-        planViewRangeMeters: getPlanViewRangeMeters(),
+        projectionMode: sessionState.projectionMode,
+        activeLevelId: sessionState.activeLevelId,
+        planViewRangeMeters: sessionState.planViewRangeMeters,
       );
 
   Set<String> defaultVisibleKindsForProjection(RenderScene scene) {
@@ -110,10 +87,10 @@ class ViewerViewStateCoordinator {
     RenderSceneObject object, {
     required bool constrainToNextLevel,
   }) async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final repository = getEngineRepository();
     final wallId = object.elementId;
-    final activeLevelId = getActiveLevelId();
+    final activeLevelId = sessionState.activeLevelId;
     if (scene == null ||
         repository == null ||
         !isEngineBacked() ||
@@ -159,7 +136,7 @@ class ViewerViewStateCoordinator {
     if (wallId == null || object.kindKey != 'wall') return;
     try {
       await mutationCoordinator.execute(
-        scene: getScene(),
+        scene: sessionState.scene,
         message: 'Wall orientation flipped.',
         engineAction: (commands) => commands.flipWall(wallId: wallId),
         fallbackAction: (scene) {
@@ -219,23 +196,23 @@ class ViewerViewStateCoordinator {
     int? levelId, {
     RenderSceneProjectionMode? targetProjectionMode,
   }) async {
-    final initialScene = getScene();
-    final effectiveMode = targetProjectionMode ?? getProjectionMode();
+    final initialScene = sessionState.scene;
+    final effectiveMode = targetProjectionMode ?? sessionState.projectionMode;
     final nativeCacheActive = viewportController.hasNativeGeometry;
     final retainedNativeSceneActive =
         viewportController.hasRetainableNativeScene;
-    final wasGeneratedSection = getActiveSectionView() != null;
+    final wasGeneratedSection = sessionState.activeSectionView != null;
     if (initialScene == null ||
         levelId == null ||
-        (getActiveLevelId() == levelId &&
+        (sessionState.activeLevelId == levelId &&
             !wasGeneratedSection &&
-            getProjectionMode() == effectiveMode)) {
+            sessionState.projectionMode == effectiveMode)) {
       return;
     }
 
     var authoritativeScene = initialScene;
     if (wasGeneratedSection) {
-      notifyState(() => setActiveSectionView(null));
+      notifyState(() => sessionState.activeSectionView = null);
       await viewportController.setSectionView(null);
     }
 
@@ -271,8 +248,8 @@ class ViewerViewStateCoordinator {
     final level =
         mergedScene.levelById(levelId) ?? initialScene.levelById(levelId);
     notifyState(() {
-      setScene(mergedScene);
-      setActiveLevelIdState(levelId);
+      sessionState.scene = mergedScene;
+      sessionState.activeLevelId = levelId;
       setProjectionModeState(effectiveMode);
       setDraftFloorTopElevationMeters(level?.elevationMeters ?? 0.0);
       setDraftSurfaceHeightMeters(
@@ -282,13 +259,11 @@ class ViewerViewStateCoordinator {
           ? 'Active level changed.'
           : '${level.name} · active level';
       if (usesProjectionDefaultVisibility()) {
-        setVisibleKindsState(defaultVisibleKindsForProjection(mergedScene));
+        sessionState.visibleKinds = defaultVisibleKindsForProjection(mergedScene);
       } else {
-        setVisibleKindsState(
-          policy.sanitizeVisibleKinds(
-            visibleKinds: getVisibleKinds(),
-            scene: policy.sceneForViewport(mergedScene),
-          ),
+        sessionState.visibleKinds = policy.sanitizeVisibleKinds(
+          visibleKinds: sessionState.visibleKinds,
+          scene: policy.sceneForViewport(mergedScene),
         );
       }
       if (usesProjectionDefaultDisplayStyle()) {
@@ -301,7 +276,7 @@ class ViewerViewStateCoordinator {
       ViewerViewportScenePolicy(
         projectionMode: effectiveMode,
         activeLevelId: levelId,
-        planViewRangeMeters: getPlanViewRangeMeters(),
+        planViewRangeMeters: sessionState.planViewRangeMeters,
       ).sceneForViewport(mergedScene),
       resetView: true,
       preserveNativeGeometry: nativeCacheActive || retainedNativeSceneActive,
@@ -309,10 +284,10 @@ class ViewerViewStateCoordinator {
           nativeCacheActive || retainedNativeSceneActive,
       payloadProjectionMode: effectiveMode,
     );
-    await viewportController.setVisibleKinds(getVisibleKinds());
+    await viewportController.setVisibleKinds(sessionState.visibleKinds);
     await viewportController.setProjectionMode(effectiveMode);
-    await viewportController.setOrbitProjectionStyle(getOrbitProjectionStyle());
-    await viewportController.setDisplayStyle(getDisplayStyle());
+    await viewportController.setOrbitProjectionStyle(sessionState.orbitProjectionStyle);
+    await viewportController.setDisplayStyle(sessionState.displayStyle);
     await viewportController.selectElement(null);
     await viewportController.highlightElement(null);
     await viewportController.fitCamera();

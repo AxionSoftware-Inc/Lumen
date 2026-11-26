@@ -17,16 +17,16 @@ import '../../../projects/presentation/import/import_action_modal.dart';
 import '../inspector/numeric_field.dart';
 import '../viewport/underlay_image_cache.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 
 /// Coordinates family library placement, CAD DWG/DXF import, and image
 /// underlay placement in the active workspace.
 class FamilyImportCommandsController {
   const FamilyImportCommandsController({
     required this.uiController,
-    required this.getScene,
+    required this.sessionState,
     required this.getEngineRepository,
     required this.isEngineBacked,
-    required this.getActiveLevelId,
     required this.selectedObject,
     required this.importIfc,
     required this.loadIfcPath,
@@ -35,10 +35,9 @@ class FamilyImportCommandsController {
   });
 
   final ViewerWorkspaceUiController uiController;
-  final RenderScene? Function() getScene;
+  final WorkspaceSessionState sessionState;
   final ViewerEngineSession? Function() getEngineRepository;
   final bool Function() isEngineBacked;
-  final int? Function() getActiveLevelId;
   final RenderSceneObject? Function(RenderScene scene) selectedObject;
   final Future<void> Function() importIfc;
   final Future<void> Function(String path, {required String projectName})
@@ -65,7 +64,7 @@ class FamilyImportCommandsController {
 
   Future<void> loadFamilyIntoProject(BuildContext context) async {
     final session = getEngineRepository();
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (!isEngineBacked() ||
         session == null ||
         scene == null ||
@@ -150,7 +149,7 @@ class FamilyImportCommandsController {
         isHostedOpening || family.category == FamilyCategory.wallSweep;
     var selectedType = family.types.first;
     var selectedLevelId = hostWall?.levelId ??
-        scene.levelById(getActiveLevelId())?.levelId ??
+        scene.levelById(sessionState.activeLevelId)?.levelId ??
         levels.first.levelId;
     final bounds =
         scene.bounds.isFinite ? scene.bounds : RenderSceneBounds.zero();
@@ -363,7 +362,7 @@ class FamilyImportCommandsController {
   Future<void> showImportModal(BuildContext context) async {
     final choice = await ImportActionModal.show(
       context,
-      hasActiveProject: getScene() != null,
+      hasActiveProject: sessionState.scene != null,
     );
     if (!context.mounted || choice == null) return;
 
@@ -426,7 +425,7 @@ class FamilyImportCommandsController {
         Function(XFile file, List<int> bytes) buildProxy,
   }) async {
     final session = getEngineRepository();
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (!isEngineBacked() ||
         session == null ||
         scene == null ||
@@ -446,7 +445,7 @@ class FamilyImportCommandsController {
 
       final bytes = await File(file.path).readAsBytes();
       final spec = await buildProxy(file, bytes);
-      final activeLevelId = getActiveLevelId() ??
+      final activeLevelId = sessionState.activeLevelId ??
           (scene.levels.isNotEmpty ? scene.levels.first.levelId : 1);
 
       final result = await session.createFamilyProxy(

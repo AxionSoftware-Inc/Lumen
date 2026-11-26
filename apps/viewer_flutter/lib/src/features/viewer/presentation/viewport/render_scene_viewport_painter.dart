@@ -9,6 +9,7 @@ import '../../../families/presentation/runtime/family_runtime_scene_cache.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import 'render_scene_level_overlay.dart';
 import 'render_scene_native_overlay_painter.dart';
+import 'plan_scene_picture_cache.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../app/settings/app_settings_model.dart';
@@ -389,7 +390,8 @@ class FallbackRenderScenePainter extends CustomPainter
   }
 
     final List<RenderSceneObject> planVisibleObjects;
-    if (projectionMode == RenderSceneProjectionMode.topDown) {
+    if (projectionMode == RenderSceneProjectionMode.topDown &&
+        draftObjectMove != null) {
       final zoom = math.max(planCamera.zoom, 0.001);
       final center = planCamera.center;
       // Generous frustum margin (120 logical px) so line caps and tags don't pop
@@ -434,41 +436,88 @@ class FallbackRenderScenePainter extends CustomPainter
       planVisibleObjects = filteredObjects;
     }
 
-    if (projectionMode == RenderSceneProjectionMode.topDown) {
+    void paintPlanLayers(
+      Canvas targetCanvas,
+      RenderSceneProjection targetProjection,
+      List<RenderSceneObject> objects,
+    ) {
+      _drawPlanUnderlays(targetCanvas, targetProjection, objects);
+      _drawFloorSurfacePatterns(targetCanvas, targetProjection, objects);
+      _drawCustomElementPatterns(targetCanvas, targetProjection, objects);
+      _drawPlanRooms(targetCanvas, targetProjection, objects);
+      _drawPlanStairs(targetCanvas, targetProjection, objects);
+      _drawPlanWallFootprints(targetCanvas, targetProjection, objects);
+      _drawPlanOpeningSymbols(targetCanvas, targetProjection, objects);
+      _drawPlanFamilySymbols(targetCanvas, targetProjection, objects);
+      _drawPlanBuildingGrids(targetCanvas, targetProjection);
+      if (settings.showRoomTags) {
+        _drawPlanRoomTags(targetCanvas, targetProjection, objects);
+      }
+      _drawPlanOpeningTags(targetCanvas, targetProjection, objects);
+      if (displayStyle == RenderSceneDisplayStyle.solid) {
+        _drawRoofSlopeLines(targetCanvas, targetProjection, objects);
+      }
+      if (showObjectLabels) {
+        _drawLabels(targetCanvas, targetProjection, objects);
+      }
+    }
+
+    if (projectionMode == RenderSceneProjectionMode.topDown &&
+        draftObjectMove == null) {
       if (settings.showGrid) {
         _drawPlanBackgroundGrid(canvas, projection, size);
       }
-      _drawPlanUnderlays(canvas, projection, planVisibleObjects);
-      _drawFloorSurfacePatterns(canvas, projection, planVisibleObjects);
-      _drawCustomElementPatterns(canvas, projection, planVisibleObjects);
-      _drawPlanRooms(canvas, projection, planVisibleObjects);
-      _drawPlanStairs(canvas, projection, planVisibleObjects);
-      _drawPlanWallFootprints(canvas, projection, planVisibleObjects);
-      _drawPlanOpeningSymbols(canvas, projection, planVisibleObjects);
-      _drawPlanFamilySymbols(canvas, projection, planVisibleObjects);
-      _drawPlanBuildingGrids(canvas, projection);
-      if (settings.showRoomTags) {
-        _drawPlanRoomTags(canvas, projection, planVisibleObjects);
+      PlanScenePictureCache.instance.paintCachedPlan(
+        canvas: canvas,
+        viewportSize: size,
+        scene: scene,
+        visibleKinds: visibleKinds,
+        selectedLevelId: selectedLevelId,
+        selectedElementIds: selectedElementIds,
+        highlightedElementId: highlightedElementId,
+        displayStyle: displayStyle,
+        viewportTheme: viewportTheme,
+        scaleDenominator: scaleDenominator,
+        showRoomTags: settings.showRoomTags,
+        showObjectLabels: showObjectLabels,
+        planCamera: planCamera,
+        recordCallback:
+            (recordCanvas, recordSize, refCenter, refZoom, coveredRect) {
+          final recProjection = RenderSceneProjection(
+            sceneBounds: scene.bounds,
+            canvasSize: recordSize,
+            projectionMode: projectionMode,
+            orbitProjectionStyle: orbitProjectionStyle,
+            planCamera: RenderScenePlanCameraState(
+              center: refCenter,
+              zoom: refZoom,
+            ),
+            camera: camera,
+            padding: padding,
+          );
+          final spatialIndex = BimSpatialIndex2D.forScene(scene);
+          final recVisible = spatialIndex.queryVisible(
+            minX: coveredRect.left,
+            minY: coveredRect.top,
+            maxX: coveredRect.right,
+            maxY: coveredRect.bottom,
+            visibleKinds: visibleKinds,
+          );
+          paintPlanLayers(recordCanvas, recProjection, recVisible);
+        },
+      );
+    } else if (projectionMode == RenderSceneProjectionMode.topDown) {
+      if (settings.showGrid) {
+        _drawPlanBackgroundGrid(canvas, projection, size);
       }
-      _drawPlanOpeningTags(canvas, projection, planVisibleObjects);
+      paintPlanLayers(canvas, projection, planVisibleObjects);
     }
 
     if (projectionMode.isElevation) {
       _drawSectionLayerSeparators(canvas, projection, filteredObjects);
-    }
-    if (projectionMode == RenderSceneProjectionMode.topDown &&
-        displayStyle == RenderSceneDisplayStyle.solid) {
-      _drawRoofSlopeLines(canvas, projection, planVisibleObjects);
-    }
-
-    if (showObjectLabels) {
-      _drawLabels(
-        canvas,
-        projection,
-        projectionMode == RenderSceneProjectionMode.topDown
-            ? planVisibleObjects
-            : filteredObjects,
-      );
+      if (showObjectLabels) {
+        _drawLabels(canvas, projection, filteredObjects);
+      }
     }
     _drawActiveObjectGizmo(canvas, projection);
     _drawSelectedWallHandles(canvas, projection);

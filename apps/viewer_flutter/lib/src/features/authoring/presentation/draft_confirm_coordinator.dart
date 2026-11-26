@@ -7,6 +7,7 @@ import '../../../core/domain/units/project_unit_settings.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/authoring_command_service.dart';
 import '../application/geometry/surface_authoring_geometry.dart';
 import '../application/scene/render_scene_editor.dart';
@@ -24,6 +25,7 @@ import 'viewer_draft_session_controller.dart';
 class DraftConfirmCoordinator {
   const DraftConfirmCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.wallTool,
     required this.levelTool,
@@ -35,11 +37,8 @@ class DraftConfirmCoordinator {
     required this.authoringCommands,
     required this.mutationCoordinator,
     required this.isMounted,
-    required this.getScene,
     required this.isEngineBacked,
     required this.getEngineRepository,
-    required this.getActiveLevelId,
-    required this.getUnits,
     required this.selectedObject,
     required this.setInteractionMode,
     required this.clearDraft,
@@ -62,6 +61,7 @@ class DraftConfirmCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final WallToolController wallTool;
   final LevelToolController levelTool;
@@ -73,11 +73,8 @@ class DraftConfirmCoordinator {
   final AuthoringCommandService authoringCommands;
   final UnifiedSceneMutationCoordinator mutationCoordinator;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
-  final int? Function() getActiveLevelId;
-  final ProjectUnitSettings Function() getUnits;
   final RenderSceneObject? Function(RenderScene? scene) selectedObject;
   final Future<void> Function(RenderSceneInteractionMode mode) setInteractionMode;
   final Future<void> Function() clearDraft;
@@ -112,7 +109,7 @@ class DraftConfirmCoordinator {
   final void Function(VoidCallback fn) notifyState;
 
   bool get canConfirm {
-    final scene = getScene();
+    final scene = sessionState.scene;
     switch (draftSession.interactionMode) {
       case RenderSceneInteractionMode.select:
         return false;
@@ -183,7 +180,7 @@ class DraftConfirmCoordinator {
   }
 
   Future<void> confirmDraft() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     if (scene == null) return;
 
     switch (draftSession.interactionMode) {
@@ -214,7 +211,7 @@ class DraftConfirmCoordinator {
         await mutationCoordinator.execute(
           scene: scene,
           message:
-              'Level elevation updated to ${getUnits().formatLength(end.z)}.',
+              'Level elevation updated to ${sessionState.units.formatLength(end.z)}.',
           engineAction: (commands) => commands.moveLevelElevation(
             levelId: levelId,
             elevationMeters: end.z,
@@ -361,7 +358,7 @@ class DraftConfirmCoordinator {
     RenderScene scene,
     List<RenderScenePoint> polygon,
   ) {
-    final activeLevelId = getActiveLevelId();
+    final activeLevelId = sessionState.activeLevelId;
     switch (draftSession.interactionMode) {
       case RenderSceneInteractionMode.addFloor:
         return RenderSceneEditor.addFloorFromPolygon(
@@ -401,7 +398,7 @@ class DraftConfirmCoordinator {
     RenderScene scene,
     RenderSceneBounds bounds,
   ) {
-    final activeLevelId = getActiveLevelId();
+    final activeLevelId = sessionState.activeLevelId;
     switch (draftSession.interactionMode) {
       case RenderSceneInteractionMode.addFloor:
         return RenderSceneEditor.addFloorFromBounds(
@@ -442,25 +439,16 @@ class DraftConfirmCoordinator {
       await commitEditingSurfaceBoundary();
       return;
     }
-    final activeLevelId = getActiveLevelId();
+    final activeLevelId = sessionState.activeLevelId;
     if (isEngineBacked() &&
         getEngineRepository() != null &&
         activeLevelId != null) {
       final mode = draftSession.interactionMode;
       final targetKind = surfaceTargetKind();
-      final assemblyId = mode == RenderSceneInteractionMode.addRoof
-          ? (surfaceTool.roofAssemblyId != 0
-              ? surfaceTool.roofAssemblyId
-              : (await authoringCommands.defaultAssemblyId('Roof') ?? 0))
-          : mode == RenderSceneInteractionMode.addFloor &&
-                  surfaceTool.floorAssemblyId != 0
-              ? surfaceTool.floorAssemblyId
-              : (await authoringCommands.defaultAssemblyId(
-                    mode == RenderSceneInteractionMode.addFloor
-                        ? 'Floor'
-                        : 'Ceiling',
-                  ) ??
-                  0);
+      final assemblyId = await surfaceTool.resolveDefaultAssemblyId(
+        mode,
+        authoringCommands,
+      );
       if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.autoRoom) {
         notifyState(() {
           uiController.editStatusMessage =

@@ -11,6 +11,7 @@ import '../../../viewer/presentation/viewport/render_scene_viewport_planar.dart'
 import '../../../viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/scene/render_scene_editor.dart';
 import '../../application/unified_scene_mutation_coordinator.dart';
 import '../viewer_draft_session_controller.dart';
@@ -22,13 +23,11 @@ import 'wall_tool_controller.dart';
 class ViewportMoveStartHandlers {
   const ViewportMoveStartHandlers({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.levelTool,
     required this.viewportController,
     required this.mutationCoordinator,
-    required this.getScene,
-    required this.getProjectionMode,
-    required this.getUnits,
     required this.selectedObject,
     required this.activeLevel,
     required this.activeLevelDefaultWallHeight,
@@ -43,13 +42,11 @@ class ViewportMoveStartHandlers {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final LevelToolController levelTool;
   final RenderSceneViewportController viewportController;
   final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final RenderScene? Function() getScene;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final ProjectUnitSettings Function() getUnits;
   final RenderSceneObject? Function(RenderScene scene) selectedObject;
   final RenderSceneLevel? Function(RenderScene scene) activeLevel;
   final double Function(RenderScene scene) activeLevelDefaultWallHeight;
@@ -76,7 +73,7 @@ class ViewportMoveStartHandlers {
       rawPoint: rawPoint,
       referenceStart: referenceStart,
     );
-    final scene = getScene();
+    final scene = sessionState.scene;
     var z = (pt.z * 10).round() / 10.0;
     if (scene != null) {
       for (final lvl in scene.levels) {
@@ -94,7 +91,7 @@ class ViewportMoveStartHandlers {
   }
 
   Future<void> handleAddLevelTap(RenderScenePoint? modelPoint) async {
-    if (!getProjectionMode().isElevation) {
+    if (!sessionState.projectionMode.isElevation) {
       notifyState(() {
         uiController.editStatusMessage = 'Fasad ko\'rinishiga o\'tilmoqda...';
       });
@@ -119,7 +116,7 @@ class ViewportMoveStartHandlers {
       levelTool.begin(snappedPoint);
       notifyState(() {
         uiController.editStatusMessage =
-            'Level elevation set at ${getUnits().formatLength(snappedPoint.z)}. Tap again to define line length.';
+            'Level elevation set at ${sessionState.units.formatLength(snappedPoint.z)}. Tap again to define line length.';
       });
       viewportController.setWallDraft(snappedPoint, snappedPoint);
       return;
@@ -128,14 +125,14 @@ class ViewportMoveStartHandlers {
     levelTool.preview(snappedPoint);
     notifyState(() {
       uiController.editStatusMessage =
-          'Level line ready at ${getUnits().formatLength(levelTool.start!.z)}. Creating level...';
+          'Level line ready at ${sessionState.units.formatLength(levelTool.start!.z)}. Creating level...';
     });
     viewportController.setWallDraft(levelTool.start, snappedPoint);
     await commitLevelDraft();
   }
 
   Future<void> commitLevelDraft() async {
-    final scene = getScene();
+    final scene = sessionState.scene;
     final start = levelTool.start;
     final end = levelTool.end;
     if (scene == null || start == null || end == null) return;
@@ -143,7 +140,7 @@ class ViewportMoveStartHandlers {
     final elevation = start.z;
     await mutationCoordinator.execute(
       scene: scene,
-      message: 'Level created at ${getUnits().formatLength(elevation)}.',
+      message: 'Level created at ${sessionState.units.formatLength(elevation)}.',
       engineAction: (commands) => commands.createLevel(
         name: 'Level ${scene.levels.length + 1}',
         elevationMeters: elevation,
@@ -301,7 +298,7 @@ class ViewportMoveStartHandlers {
     RenderScenePoint? modelPoint, {
     RenderSceneLevel? pickedLevel,
   }) {
-    if (!getProjectionMode().isElevation) {
+    if (!sessionState.projectionMode.isElevation) {
       notifyState(() {
         uiController.editStatusMessage =
             'Move level works only in an elevation view.';
@@ -328,7 +325,7 @@ class ViewportMoveStartHandlers {
       draftSession.draftWallStart = preview.$1;
       draftSession.draftWallEnd = preview.$2;
       uiController.editStatusMessage =
-          '${level.name} move preview started (${getUnits().formatLength(level.elevationMeters)}).';
+          '${level.name} move preview started (${sessionState.units.formatLength(level.elevationMeters)}).';
     });
     viewportController.setWallDraft(preview.$1, preview.$2);
   }
@@ -338,7 +335,7 @@ class ViewportMoveStartHandlers {
     double elevation,
   ) {
     final bounds = scene.bounds;
-    final descriptor = getProjectionMode().planarDescriptor;
+    final descriptor = sessionState.projectionMode.planarDescriptor;
     if (descriptor == null || !descriptor.isElevation) {
       return (
         RenderScenePoint(

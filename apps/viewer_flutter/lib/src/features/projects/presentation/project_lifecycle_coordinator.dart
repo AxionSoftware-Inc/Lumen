@@ -32,6 +32,7 @@ import '../../viewer/presentation/workspace/workspace_chrome.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/import/large_project_load_policy.dart';
 import '../application/project_lifecycle_service.dart';
 import '../application/project_persistence_service.dart';
@@ -44,6 +45,7 @@ import '../application/start_screen/start_screen_project_preview_repository.dart
 class ProjectLifecycleCoordinator {
   ProjectLifecycleCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.draftSession,
     required this.wallTool,
     required this.levelTool,
@@ -62,52 +64,8 @@ class ProjectLifecycleCoordinator {
     required this.getWidget,
     required this.getSource,
     required this.isMounted,
-    required this.getScene,
-    required this.setScene,
-    required this.getVisibleKinds,
-    required this.setVisibleKindsState,
-    required this.getActiveLevelId,
-    required this.setActiveLevelIdState,
-    required this.getActiveSectionView,
-    required this.setActiveSectionViewState,
-    required this.getProjectionMode,
-    required this.setProjectionModeState,
-    required this.getOrbitProjectionStyle,
-    required this.setOrbitProjectionStyleState,
-    required this.getDisplayStyle,
-    required this.setDisplayStyleState,
-    required this.getSettings,
-    required this.getUnits,
-    required this.setUnitsState,
     required this.isEngineBacked,
     required this.getEngineRepository,
-    required this.getCurrentProjectName,
-    required this.setCurrentProjectNameState,
-    required this.getHasUserNamedProject,
-    required this.setHasUserNamedProjectState,
-    required this.setProjectHasChangesState,
-    required this.incrementSceneDataRevision,
-    required this.getSceneLoadGeneration,
-    required this.incrementSceneLoadGeneration,
-    required this.isStagedProjectLoading,
-    required this.setStagedProjectLoadingState,
-    required this.setInteriorDetailsLoadedState,
-    required this.usesProjectionDefaultVisibility,
-    required this.setUsesProjectionDefaultVisibilityState,
-    required this.usesProjectionDefaultDisplayStyle,
-    required this.setUsesProjectionDefaultDisplayStyleState,
-    required this.setCustomGroundPlaneState,
-    required this.setCustomGroundElevationState,
-    required this.setCustomGroundColorState,
-    required this.setGroundPlaneDeletedState,
-    required this.getGroundPlaneDeleted,
-    required this.getSceneDataRevision,
-    required this.getRestoredInitialView,
-    required this.setRestoredInitialViewState,
-    required this.getLastViewportUiSignature,
-    required this.setLastViewportUiSignatureState,
-    required this.getLastObservedSheetWorkspaceSignature,
-    required this.setLastObservedSheetWorkspaceSignatureState,
     required this.loadIfc,
     required this.createTemplate,
     required this.loadBundledSample,
@@ -133,6 +91,7 @@ class ProjectLifecycleCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final ViewerDraftSessionController draftSession;
   final WallToolController wallTool;
   final LevelToolController levelTool;
@@ -151,52 +110,8 @@ class ProjectLifecycleCoordinator {
   final ViewerHomePage Function() getWidget;
   final RenderSceneSource Function() getSource;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final void Function(RenderScene? scene) setScene;
-  final Set<String> Function() getVisibleKinds;
-  final void Function(Set<String> kinds) setVisibleKindsState;
-  final int? Function() getActiveLevelId;
-  final void Function(int? id) setActiveLevelIdState;
-  final RenderSceneSection? Function() getActiveSectionView;
-  final void Function(RenderSceneSection? section) setActiveSectionViewState;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final void Function(RenderSceneProjectionMode mode) setProjectionModeState;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final void Function(RenderSceneOrbitProjectionStyle style) setOrbitProjectionStyleState;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final void Function(RenderSceneDisplayStyle style) setDisplayStyleState;
-  final ViewerAppSettings Function() getSettings;
-  final ProjectUnitSettings Function() getUnits;
-  final void Function(ProjectUnitSettings units) setUnitsState;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
-  final String Function() getCurrentProjectName;
-  final void Function(String name) setCurrentProjectNameState;
-  final bool Function() getHasUserNamedProject;
-  final void Function(bool value) setHasUserNamedProjectState;
-  final void Function(bool value) setProjectHasChangesState;
-  final void Function() incrementSceneDataRevision;
-  final int Function() getSceneLoadGeneration;
-  final void Function() incrementSceneLoadGeneration;
-  final bool Function() isStagedProjectLoading;
-  final void Function(bool value) setStagedProjectLoadingState;
-  final void Function(bool value) setInteriorDetailsLoadedState;
-  final bool Function() usesProjectionDefaultVisibility;
-  final void Function(bool value) setUsesProjectionDefaultVisibilityState;
-  final bool Function() usesProjectionDefaultDisplayStyle;
-  final void Function(bool value) setUsesProjectionDefaultDisplayStyleState;
-  final void Function(RenderSceneObject? plane) setCustomGroundPlaneState;
-  final void Function(double? elevation) setCustomGroundElevationState;
-  final void Function(String? color) setCustomGroundColorState;
-  final void Function(bool value) setGroundPlaneDeletedState;
-  final bool Function() getGroundPlaneDeleted;
-  final int Function() getSceneDataRevision;
-  final OpenedViewTab? Function() getRestoredInitialView;
-  final void Function(OpenedViewTab? tab) setRestoredInitialViewState;
-  final String? Function() getLastViewportUiSignature;
-  final void Function(String? sig) setLastViewportUiSignatureState;
-  final String? Function() getLastObservedSheetWorkspaceSignature;
-  final void Function(String? sig) setLastObservedSheetWorkspaceSignatureState;
   final Future<void> Function(String path, {required String projectName}) loadIfc;
   final Future<void> Function(WorkspaceTemplate template) createTemplate;
   final Future<void> Function() loadBundledSample;
@@ -259,10 +174,10 @@ class ProjectLifecycleCoordinator {
     if (repository == null || projectKey == null || projectKey.isEmpty) return;
     try {
       final previews = await repository.load();
-      setRestoredInitialViewState(viewFromStartScreenPreview(previews[projectKey]));
+      sessionState.restoredInitialView = viewFromStartScreenPreview(previews[projectKey]);
     } catch (_) {
       // A missing/corrupt UX cache must never delay or prevent project entry.
-      setRestoredInitialViewState(null);
+      sessionState.restoredInitialView = null;
     }
   }
 
@@ -339,15 +254,15 @@ class ProjectLifecycleCoordinator {
 
   Future<void> createBlankProject() async {
     if (uiController.isBusy) return;
-    incrementSceneLoadGeneration();
-    setStagedProjectLoadingState(false);
-    setInteriorDetailsLoadedState(false);
-    setCurrentProjectNameState('New Project');
-    setHasUserNamedProjectState(false);
+    sessionState.sceneLoadGeneration++;
+    sessionState.stagedProjectLoading = false;
+    sessionState.interiorDetailsLoaded = false;
+    sessionState.currentProjectName = 'New Project';
+    sessionState.hasUserNamedProject = false;
     notifyState(() {
       uiController.isBusy = true;
       uiController.loadError = null;
-      setActiveSectionViewState(null);
+      sessionState.activeSectionView = null;
       uiController.statusMessage = 'Creating a new project...';
     });
     try {
@@ -359,23 +274,23 @@ class ProjectLifecycleCoordinator {
         if (launch.createdSession) launch.session.dispose();
         return;
       }
-      setStagedProjectLoadingState(false);
-      setInteriorDetailsLoadedState(false);
+      sessionState.stagedProjectLoading = false;
+      sessionState.interiorDetailsLoaded = false;
       projectSession.activate(launch.session);
       uiController.engineLoadDiagnostic = null;
 
       final isImperial =
-          getSettings().lengthUnit == 'foot' || getSettings().lengthUnit == 'inch';
+          sessionState.settings.lengthUnit == 'foot' || sessionState.settings.lengthUnit == 'inch';
       await projectPersistence.setUnitSettings(
         system: isImperial ? 'imperial' : 'metric',
-        length: getSettings().lengthUnit,
-        angle: getSettings().angleUnit,
+        length: sessionState.settings.lengthUnit,
+        angle: sessionState.settings.angleUnit,
       );
-      setUnitsState(ProjectUnitSettings(
+      sessionState.units = ProjectUnitSettings(
         system: isImperial ? 'imperial' : 'metric',
-        length: getSettings().lengthUnit,
-        angle: getSettings().angleUnit,
-      ));
+        length: sessionState.settings.lengthUnit,
+        angle: sessionState.settings.angleUnit,
+      );
 
       await applyLoadResult(
         launch.renderScene!,
@@ -401,8 +316,8 @@ class ProjectLifecycleCoordinator {
       viewportController.highlightedElementId ?? '',
       viewportController.nativeBridgeError ?? '',
     ].join('\u001f');
-    if (getLastViewportUiSignature() == nextSignature) return;
-    setLastViewportUiSignatureState(nextSignature);
+    if (sessionState.lastViewportUiSignature == nextSignature) return;
+    sessionState.lastViewportUiSignature = nextSignature;
     if (isMounted()) {
       notifyState(() {
         final bridgeError = viewportController.nativeBridgeError;
@@ -415,7 +330,7 @@ class ProjectLifecycleCoordinator {
   }
 
   void onStyleControllerChanged() {
-    if (!getProjectionMode().is3D) return;
+    if (!sessionState.projectionMode.is3D) return;
     if (styleController.isEnabled) {
       final targetStyle = switch (styleController.options.mode) {
         ArchitecturalRenderMode.clay => RenderSceneDisplayStyle.solid,
@@ -423,7 +338,7 @@ class ProjectLifecycleCoordinator {
           RenderSceneDisplayStyle.shaded,
         ArchitecturalRenderMode.hiddenLine => RenderSceneDisplayStyle.wireframe,
       };
-      if (getDisplayStyle() != targetStyle) {
+      if (sessionState.displayStyle != targetStyle) {
         setDisplayStyle(targetStyle);
       }
     }
@@ -463,8 +378,8 @@ class ProjectLifecycleCoordinator {
     // itself. Rebuilding root HomePage on every gesture frame causes jank;
     // only trigger app-level rebuilds on semantic sheet changes (open/close, add/remove, rename).
     final signature = '$activeId:$count:${active?.number}:${active?.title}:${active?.placements.length}';
-    if (getLastObservedSheetWorkspaceSignature() != signature) {
-      setLastObservedSheetWorkspaceSignatureState(signature);
+    if (sessionState.lastObservedSheetWorkspaceSignature != signature) {
+      sessionState.lastObservedSheetWorkspaceSignature = signature;
       if (isMounted()) notifyState(() {});
     }
   }
@@ -507,18 +422,18 @@ class ProjectLifecycleCoordinator {
     String? sourcePath,
   }) async {
     if (uiController.isBusy) return;
-    incrementSceneLoadGeneration();
-    final generation = getSceneLoadGeneration();
-    setStagedProjectLoadingState(LargeProjectLoadPolicy.shouldStage(
+    sessionState.sceneLoadGeneration++;
+    final generation = sessionState.sceneLoadGeneration;
+    sessionState.stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
       sourceBytes: json.length,
-    ));
-    setInteriorDetailsLoadedState(false);
-    setCurrentProjectNameState(projectName);
-    setHasUserNamedProjectState(sourcePath != null && sourcePath.trim().isNotEmpty);
+    );
+    sessionState.interiorDetailsLoaded = false;
+    sessionState.currentProjectName = projectName;
+    sessionState.hasUserNamedProject = sourcePath != null && sourcePath.trim().isNotEmpty;
     notifyState(() {
       uiController.isBusy = true;
       uiController.loadError = null;
-      setActiveSectionViewState(null);
+      sessionState.activeSectionView = null;
       uiController.statusMessage = 'Opening $projectName...';
     });
 
@@ -538,9 +453,9 @@ class ProjectLifecycleCoordinator {
       final primarySceneFuture = sceneViews.refreshPrimary();
       final fastCachePath = await cacheCompileFuture;
       final result = await primarySceneFuture;
-      setStagedProjectLoadingState(fastCachePath == null && LargeProjectLoadPolicy.shouldStage(
+      sessionState.stagedProjectLoading = fastCachePath == null && LargeProjectLoadPolicy.shouldStage(
         scene: result.scene,
-      ));
+      );
       await applyLoadResult(
         result,
         sourceLabel: projectName,
@@ -561,7 +476,7 @@ class ProjectLifecycleCoordinator {
           generation: generation,
           sourceLabel: projectName,
         );
-      } else if (isStagedProjectLoading()) {
+      } else if (sessionState.stagedProjectLoading) {
         scheduleStagedProjectLoading(
           session: launch.session,
           generation: generation,
@@ -587,16 +502,16 @@ class ProjectLifecycleCoordinator {
 
   Future<void> reloadCurrentScene() async {
     if (isEngineBacked() && getEngineRepository() != null) {
-      incrementSceneLoadGeneration();
+      sessionState.sceneLoadGeneration++;
       notifyState(() {
         uiController.isBusy = true;
         uiController.loadError = null;
-        uiController.statusMessage = getActiveSectionView() == null
+        uiController.statusMessage = sessionState.activeSectionView == null
             ? 'Refreshing engine-backed scene...'
-            : 'Refreshing ${getActiveSectionView()!.name}...';
+            : 'Refreshing ${sessionState.activeSectionView!.name}...';
       });
       try {
-        final activeSection = getActiveSectionView();
+        final activeSection = sessionState.activeSectionView;
         if (activeSection != null) {
           final result = await sceneViews.setFullSceneRenderScope(true);
           await activateSectionView(activeSection, result);
@@ -628,11 +543,11 @@ class ProjectLifecycleCoordinator {
     int? expectedSceneDataRevision,
   }) async {
     if (expectedSceneDataRevision != null &&
-        expectedSceneDataRevision != getSceneDataRevision()) {
+        expectedSceneDataRevision != sessionState.sceneDataRevision) {
       return;
     }
     if (!preserveViewport) {
-      incrementSceneDataRevision();
+      sessionState.sceneDataRevision++;
     }
     final rawScene = result.scene;
     final baseScene = rawScene == null
@@ -641,17 +556,17 @@ class ProjectLifecycleCoordinator {
             ? rawScene
             : RenderSceneEditor.normalizeSceneGeometry(rawScene);
     if (resetProjectChanges) {
-      setGroundPlaneDeletedState(false);
-      setCustomGroundPlaneState(null);
-      setCustomGroundElevationState(null);
-      setCustomGroundColorState(null);
+      sessionState.groundPlaneDeleted = false;
+      sessionState.customGroundPlane = null;
+      sessionState.customGroundElevation = null;
+      sessionState.customGroundColor = null;
     }
     final scene = baseScene == null
         ? null
         : resetProjectChanges
             ? RenderSceneEditor.ensureDefaultGround(
                 baseScene,
-                userDeletedGround: getGroundPlaneDeleted(),
+                userDeletedGround: sessionState.groundPlaneDeleted,
               )
             : mergeCustomizationsIntoScene(baseScene);
     viewWorkspace.clearSheetCache();
@@ -659,10 +574,10 @@ class ProjectLifecycleCoordinator {
 
     notifyState(() {
       if (scene != null || !preserveViewport) {
-        setScene(scene);
+        sessionState.scene = scene;
       }
       if (resetProjectChanges) {
-        setProjectHasChangesState(false);
+        sessionState.projectHasChanges = false;
       }
       if (scene == null && preserveViewport) {
         uiController.engineLoadDiagnostic =
@@ -684,42 +599,42 @@ class ProjectLifecycleCoordinator {
           // the user's opened tabs and camera mode intact.
           viewWorkspace.resetForScene(
             scene,
-            preferredView: getRestoredInitialView(),
+            preferredView: sessionState.restoredInitialView,
           );
-          setRestoredInitialViewState(null);
+          sessionState.restoredInitialView = null;
           viewWorkspace.setActiveTab(viewWorkspace.activeTabId);
-          setProjectionModeState(openedViewTabById(viewWorkspace.activeTabId ?? '')?.projectionMode ??
-                  RenderSceneProjectionMode.topDown);
-          setUsesProjectionDefaultVisibilityState(true);
-          setUsesProjectionDefaultDisplayStyleState(true);
+          sessionState.projectionMode = openedViewTabById(viewWorkspace.activeTabId ?? '')?.projectionMode ??
+                  RenderSceneProjectionMode.topDown;
+          sessionState.usesProjectionDefaultVisibility = true;
+          sessionState.usesProjectionDefaultDisplayStyle = true;
         }
-        if (usesProjectionDefaultDisplayStyle()) {
-          setDisplayStyleState(defaultDisplayStyleForProjection());
+        if (sessionState.usesProjectionDefaultDisplayStyle) {
+          sessionState.displayStyle = defaultDisplayStyleForProjection();
         }
-        setActiveLevelIdState(resolveInitialLevelId(
+        sessionState.activeLevelId = resolveInitialLevelId(
           scene,
           // A new project gets a clean view context. Existing scene refreshes
           // retain the user's current level, including after an edit or
           // undo/redo.
           preferred: resetViewWorkspace
               ? viewWorkspace.activeTab?.levelId
-              : getActiveLevelId(),
-        ));
-        final activeLevel = scene.levelById(getActiveLevelId()) ??
+              : sessionState.activeLevelId,
+        );
+        final activeLevel = scene.levelById(sessionState.activeLevelId) ??
             (scene.levels.isNotEmpty ? scene.levels.first : null);
         surfaceTool.floorTopMeters = activeLevel?.elevationMeters ?? 0.0;
         surfaceTool.heightMeters = activeLevel?.defaultWallHeightMeters ??
             RenderSceneEditor.defaultWallHeightMeters;
-        if (usesProjectionDefaultVisibility() || getVisibleKinds().isEmpty) {
-          setVisibleKindsState(defaultVisibleKindsForProjection(scene));
-          setUsesProjectionDefaultVisibilityState(true);
+        if (sessionState.usesProjectionDefaultVisibility || sessionState.visibleKinds.isEmpty) {
+          sessionState.visibleKinds = defaultVisibleKindsForProjection(scene);
+          sessionState.usesProjectionDefaultVisibility = true;
         } else {
-          setVisibleKindsState(sanitizeVisibleKinds(
-            visibleKinds: getVisibleKinds(),
+          sessionState.visibleKinds = sanitizeVisibleKinds(
+            visibleKinds: sessionState.visibleKinds,
             scene: sceneForViewport(scene),
-          ));
+          );
         }
-        setVisibleKindsState(ensurePlanCoreVisibility(getVisibleKinds(), scene));
+        sessionState.visibleKinds = ensurePlanCoreVisibility(sessionState.visibleKinds, scene);
       }
     });
 
@@ -732,12 +647,12 @@ class ProjectLifecycleCoordinator {
       return;
     }
 
-    await viewportController.setActiveLevelId(getActiveLevelId());
+    await viewportController.setActiveLevelId(sessionState.activeLevelId);
     if (preserveViewport || nativeGeometryAlreadyLoaded) {
-      await viewportController.setProjectionMode(getProjectionMode());
+      await viewportController.setProjectionMode(sessionState.projectionMode);
     }
-    await viewportController.setOrbitProjectionStyle(getOrbitProjectionStyle());
-    await viewportController.setDisplayStyle(getDisplayStyle());
+    await viewportController.setOrbitProjectionStyle(sessionState.orbitProjectionStyle);
+    await viewportController.setDisplayStyle(sessionState.displayStyle);
     if (!preserveViewport) {
       draftSession.interactionMode = RenderSceneInteractionMode.select;
       await viewportController.setInteractionMode(draftSession.interactionMode);
@@ -747,7 +662,7 @@ class ProjectLifecycleCoordinator {
     if (nativeGeometryAlreadyLoaded) {
       await viewportController.loadNativeSceneSummary(
         sceneForViewport(scene),
-        visibleKinds: getVisibleKinds(),
+        visibleKinds: sessionState.visibleKinds,
       );
     } else if (preserveViewport) {
       final preserveNativeScene = viewportController.hasNativeGeometry ||
@@ -757,16 +672,16 @@ class ProjectLifecycleCoordinator {
         resetView: false,
         preserveNativeGeometry: preserveNativeScene,
         syncCompatibilitySceneWithNativeGeometry: preserveNativeScene &&
-            getProjectionMode() == RenderSceneProjectionMode.topDown,
-        visibleKinds: getVisibleKinds(),
+            sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+        visibleKinds: sessionState.visibleKinds,
       );
     } else {
       await viewportController.loadRenderScene(
         sceneForViewport(scene),
-        visibleKinds: getVisibleKinds(),
-        payloadProjectionMode: getProjectionMode(),
+        visibleKinds: sessionState.visibleKinds,
+        payloadProjectionMode: sessionState.projectionMode,
       );
-      await viewportController.setProjectionMode(getProjectionMode());
+      await viewportController.setProjectionMode(sessionState.projectionMode);
       await viewportController.fitCamera();
     }
     if (kDebugMode &&
@@ -798,18 +713,18 @@ class ProjectLifecycleCoordinator {
 
   Future<void> refreshProjectUnitSettings() async {
     final isImperial =
-        getSettings().lengthUnit == 'foot' || getSettings().lengthUnit == 'inch';
+        sessionState.settings.lengthUnit == 'foot' || sessionState.settings.lengthUnit == 'inch';
     final userPreferredSettings = ProjectUnitSettings(
       system: isImperial ? 'imperial' : 'metric',
-      length: getSettings().lengthUnit,
-      angle: getSettings().angleUnit,
+      length: sessionState.settings.lengthUnit,
+      angle: sessionState.settings.angleUnit,
     );
 
     final repository = getEngineRepository();
     if (!isEngineBacked() || repository == null) {
-      if (isMounted() && getUnits() != userPreferredSettings) {
+      if (isMounted() && sessionState.units != userPreferredSettings) {
         notifyState(() {
-          setUnitsState(userPreferredSettings);
+          sessionState.units = userPreferredSettings;
         });
       }
       return;
@@ -819,7 +734,7 @@ class ProjectLifecycleCoordinator {
       var settings = ProjectUnitSettings.fromMap(raw);
       final rawLength = raw['length']?.toString();
       final hasCustomLength = rawLength != null && rawLength.isNotEmpty && rawLength != 'meter';
-      if ((raw.isEmpty || !hasCustomLength) && getSettings().lengthUnit != 'meter') {
+      if ((raw.isEmpty || !hasCustomLength) && sessionState.settings.lengthUnit != 'meter') {
         settings = userPreferredSettings;
         await projectPersistence.setUnitSettings(
           system: settings.system,
@@ -828,9 +743,9 @@ class ProjectLifecycleCoordinator {
         );
       }
       if (!isMounted()) return;
-      if (getUnits() != settings) {
+      if (sessionState.units != settings) {
         notifyState(() {
-          setUnitsState(settings);
+          sessionState.units = settings;
         });
       }
     } catch (_) {

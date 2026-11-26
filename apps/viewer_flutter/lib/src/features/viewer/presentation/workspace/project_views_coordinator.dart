@@ -18,6 +18,7 @@ import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_session_state.dart';
 import 'workspace_chrome.dart';
 
 /// Coordinates opened view tabs, camera/schedule/sheet tabs, view presentation
@@ -25,25 +26,16 @@ import 'workspace_chrome.dart';
 class ProjectViewsCoordinator {
   ProjectViewsCoordinator({
     required this.uiController,
+    required this.sessionState,
     required this.viewportController,
     required this.sceneViews,
     required this.viewWorkspace,
     required this.sheetWorkspace,
     required this.getContext,
     required this.isMounted,
-    required this.getScene,
-    required this.getActiveSectionView,
-    required this.getProjectionMode,
-    required this.getOrbitProjectionStyle,
-    required this.setOrbitProjectionStyleState,
-    required this.getDisplayStyle,
-    required this.setDisplayStyleState,
     required this.isEngineBacked,
     required this.getEngineRepository,
     required this.isWorkspaceBusy,
-    required this.isTabCloseInFlight,
-    required this.setTabCloseInFlightState,
-    required this.setUsesProjectionDefaultDisplayStyleState,
     required this.runViewNavigation,
     required this.runStrictViewNavigation,
     required this.setActiveLevelNow,
@@ -54,25 +46,16 @@ class ProjectViewsCoordinator {
   });
 
   final ViewerWorkspaceUiController uiController;
+  final WorkspaceSessionState sessionState;
   final RenderSceneViewportController viewportController;
   final SceneViewService sceneViews;
   final ViewWorkspaceStore viewWorkspace;
   final SheetWorkspaceController sheetWorkspace;
   final BuildContext Function() getContext;
   final bool Function() isMounted;
-  final RenderScene? Function() getScene;
-  final RenderSceneSection? Function() getActiveSectionView;
-  final RenderSceneProjectionMode Function() getProjectionMode;
-  final RenderSceneOrbitProjectionStyle Function() getOrbitProjectionStyle;
-  final void Function(RenderSceneOrbitProjectionStyle style) setOrbitProjectionStyleState;
-  final RenderSceneDisplayStyle Function() getDisplayStyle;
-  final void Function(RenderSceneDisplayStyle style) setDisplayStyleState;
   final bool Function() isEngineBacked;
   final ViewerEngineSession? Function() getEngineRepository;
   final bool Function() isWorkspaceBusy;
-  final bool Function() isTabCloseInFlight;
-  final void Function(bool value) setTabCloseInFlightState;
-  final void Function(bool value) setUsesProjectionDefaultDisplayStyleState;
   final Future<void> Function(Future<void> Function() operation) runViewNavigation;
   final Future<void> Function(Future<void> Function() operation) runStrictViewNavigation;
   final Future<void> Function(int levelId, {RenderSceneProjectionMode? targetProjectionMode}) setActiveLevelNow;
@@ -158,19 +141,19 @@ class ProjectViewsCoordinator {
 
   void saveActiveViewPresentation() {
     updateActiveViewPresentation(
-      displayStyle: getDisplayStyle(),
-      orbitProjectionStyle: getOrbitProjectionStyle(),
+      displayStyle: sessionState.displayStyle,
+      orbitProjectionStyle: sessionState.orbitProjectionStyle,
     );
     final activeId = viewWorkspace.activeTabId;
     if (activeId != null) {
       final currentTab = viewWorkspace.tabById(activeId);
       if (currentTab != null &&
           currentTab.kind == OpenedViewKind.threeD &&
-          getProjectionMode() == RenderSceneProjectionMode.isometric) {
+          sessionState.projectionMode == RenderSceneProjectionMode.isometric) {
         final updatedTab = currentTab.copyWith(
           cameraState: viewportController.camera,
-          displayStyle: getDisplayStyle(),
-          orbitProjectionStyle: getOrbitProjectionStyle(),
+          displayStyle: sessionState.displayStyle,
+          orbitProjectionStyle: sessionState.orbitProjectionStyle,
         );
         viewWorkspace.replaceTab(updatedTab);
       }
@@ -191,9 +174,9 @@ class ProjectViewsCoordinator {
 
   Future<void> restoreViewPresentation(OpenedViewTab tab) async {
     notifyState(() {
-      setDisplayStyleState(tab.displayStyle);
-      setUsesProjectionDefaultDisplayStyleState(false);
-      setOrbitProjectionStyleState(tab.orbitProjectionStyle);
+      sessionState.displayStyle = tab.displayStyle;
+      sessionState.usesProjectionDefaultDisplayStyle = false;
+      sessionState.orbitProjectionStyle = tab.orbitProjectionStyle;
     });
     await viewportController.setOrbitProjectionStyle(
       tab.orbitProjectionStyle,
@@ -216,7 +199,7 @@ class ProjectViewsCoordinator {
         center: RenderScenePoint(
           x: planCenter.x,
           y: planCenter.y,
-          z: getScene()?.bounds.center.z ?? planCenter.z,
+          z: sessionState.scene?.bounds.center.z ?? planCenter.z,
         ),
         distance: currentCamera.distance,
         yawRadians: currentCamera.yawRadians,
@@ -230,8 +213,8 @@ class ProjectViewsCoordinator {
       label: 'Kamera $cameraCount',
       kind: OpenedViewKind.threeD,
       projectionMode: RenderSceneProjectionMode.isometric,
-      orbitProjectionStyle: getOrbitProjectionStyle(),
-      displayStyle: getDisplayStyle(),
+      orbitProjectionStyle: sessionState.orbitProjectionStyle,
+      displayStyle: sessionState.displayStyle,
       cameraState: currentCamera,
     );
     viewWorkspace.registerCameraView(tab);
@@ -363,7 +346,7 @@ class ProjectViewsCoordinator {
   }
 
   Future<void> openFloorPlanViewTab(int levelId) async {
-    final level = getScene()?.levelById(levelId);
+    final level = sessionState.scene?.levelById(levelId);
     if (level == null) return;
     await openViewTab(OpenedViewTab(
       id: ViewWorkspaceStore.floorPlanId(levelId),
@@ -435,12 +418,12 @@ class ProjectViewsCoordinator {
   }
 
   Future<void> closeOpenedViewTab(String tabId) async {
-    if (!isMounted() || isWorkspaceBusy() || isTabCloseInFlight()) return;
-    setTabCloseInFlightState(true);
+    if (!isMounted() || isWorkspaceBusy() || sessionState.tabCloseInFlight) return;
+    sessionState.tabCloseInFlight = true;
     try {
       await runStrictViewNavigation(() => closeOpenedViewTabNow(tabId));
     } finally {
-      setTabCloseInFlightState(false);
+      sessionState.tabCloseInFlight = false;
     }
   }
 
@@ -539,7 +522,7 @@ class ProjectViewsCoordinator {
     double normalizedX,
     double normalizedY,
   ) async {
-    final currentScene = getScene();
+    final currentScene = sessionState.scene;
     if (currentScene == null || sheetWorkspace.activeSheet == null) {
       return false;
     }
@@ -603,7 +586,7 @@ class ProjectViewsCoordinator {
   }
 
   Future<void> openProjectSection(RenderSceneSection section) async {
-    final currentScene = getScene();
+    final currentScene = sessionState.scene;
     if (!isMounted() || currentScene == null) {
       throw StateError('Section view requires an active project scene.');
     }
