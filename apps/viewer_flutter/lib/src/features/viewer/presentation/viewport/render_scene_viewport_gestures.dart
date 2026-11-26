@@ -13,14 +13,13 @@ extension _RenderSceneViewportGestures on RenderSceneViewportController {
     );
     _cameraChanges.value++;
     if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // In native Android backend, native Filament & NativeSelectionOverlay
-      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
-      // on every sample.
-    } else {
+        _backend == RenderSceneViewportBackend.native &&
+        _projectionMode != RenderSceneProjectionMode.topDown) {
+      // In native Android 3D/elevation modes, native Filament owns live scene rendering.
+      _scheduleNativeCameraSync();
+    } else if (_projectionMode != RenderSceneProjectionMode.topDown) {
       _scheduleCameraNotification();
     }
-    _scheduleNativeCameraSync();
   }
 
   void _zoomPlanBy(
@@ -73,14 +72,13 @@ extension _RenderSceneViewportGestures on RenderSceneViewportController {
     );
     _cameraChanges.value++;
     if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // In native Android backend, native Filament & NativeSelectionOverlay
-      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
-      // on every sample.
-    } else {
+        _backend == RenderSceneViewportBackend.native &&
+        _projectionMode != RenderSceneProjectionMode.topDown) {
+      // In native Android 3D/elevation modes, native Filament owns live scene rendering.
+      _scheduleNativeCameraSync();
+    } else if (_projectionMode != RenderSceneProjectionMode.topDown) {
       _scheduleCameraNotification();
     }
-    _scheduleNativeCameraSync();
   }
 
   void _panAndZoomPlanBy({
@@ -140,14 +138,13 @@ extension _RenderSceneViewportGestures on RenderSceneViewportController {
     );
     _cameraChanges.value++;
     if (defaultTargetPlatform == TargetPlatform.android &&
-        _backend == RenderSceneViewportBackend.native) {
-      // In native Android backend, native Filament & NativeSelectionOverlay
-      // own live scene rendering. Do not dirty and rebuild Flutter widget trees
-      // on every sample.
-    } else {
+        _backend == RenderSceneViewportBackend.native &&
+        _projectionMode != RenderSceneProjectionMode.topDown) {
+      // In native Android 3D/elevation modes, native Filament owns live scene rendering.
+      _scheduleNativeCameraSync();
+    } else if (_projectionMode != RenderSceneProjectionMode.topDown) {
       _scheduleCameraNotification();
     }
-    _scheduleNativeCameraSync();
   }
 
   void _orbitBy(Offset delta, Size viewportSize) {

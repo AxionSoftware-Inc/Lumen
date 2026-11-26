@@ -284,7 +284,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   late final ProjectPersistenceService _projectPersistence;
   late final ProjectSessionController<ViewerEngineSession> _projectSession;
   late final SceneViewService _sceneViews;
-  late final SheetWorkspaceController _sheetWorkspace;
+  final SheetWorkspaceController _sheetWorkspace = SheetWorkspaceController();
 
   ViewerEngineSession? get _engineRepository => _projectSession.session;
   bool get _engineBackedMode => _projectSession.isEngineBacked;
@@ -1625,7 +1625,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       applyEngineSceneResult: _applyEngineSceneResult,
       notifyState: _updateViewportState,
     );
-    _sheetWorkspace = SheetWorkspaceController();
     _sheetWorkspace.addListener(_onSheetWorkspaceChanged);
     _viewportController.addListener(_onViewportChanged);
     _viewportController.cameraChanges.addListener(_onCameraChangedForActiveTab);

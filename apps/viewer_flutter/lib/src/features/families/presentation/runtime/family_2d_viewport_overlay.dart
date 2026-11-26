@@ -43,15 +43,6 @@ class Family2dViewportOverlay extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    // The Android native top-down renderer already owns family plan symbols
-    // and deliberately suppresses their 3D mesh. Drawing this Flutter overlay
-    // on top would double strokes and double per-frame projection work. Keep
-    // Flutter as the fallback renderer and as the elevation/section path.
-    final nativeAndroidPlan = defaultTargetPlatform == TargetPlatform.android &&
-        controller.backend == RenderSceneViewportBackend.native &&
-        view.kind == OpenedViewKind.floorPlan;
-    if (nativeAndroidPlan) return const SizedBox.shrink();
-
     final runtime = FamilyRuntimeSceneCache.forScene(scene);
     if (runtime.store.isEmpty) return const SizedBox.shrink();
 

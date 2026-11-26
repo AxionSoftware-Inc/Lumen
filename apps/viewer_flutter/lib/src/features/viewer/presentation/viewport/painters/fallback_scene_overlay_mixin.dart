@@ -1,6 +1,29 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackSceneOverlayMixin {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin FallbackSceneOverlayMixin {
   RenderScene get scene;
   Set<String> get selectedElementIds;
   String? get activeElementId;
@@ -23,7 +46,7 @@ mixin _FallbackSceneOverlayMixin {
   double get draftWallHeightMeters;
   int? get draftWallEditElementId;
 
-  void _drawDraftOverlay(Canvas canvas, RenderSceneProjection projection) {
+  void drawDraftOverlay(Canvas canvas, RenderSceneProjection projection) {
     final objectMove = draftObjectMove;
     if (objectMove != null) {
       _drawObjectMovePreview(canvas, projection, objectMove);
@@ -530,7 +553,7 @@ mixin _FallbackSceneOverlayMixin {
     ];
   }
 
-  void _drawLabels(
+  void drawLabels(
     Canvas canvas,
     RenderSceneProjection projection,
     List<RenderSceneObject> objects,
@@ -576,7 +599,7 @@ mixin _FallbackSceneOverlayMixin {
     }
   }
 
-  void _drawGrid(Canvas canvas, RenderSceneProjection projection) {
+  void drawGrid(Canvas canvas, RenderSceneProjection projection) {
     if (!projectionMode.showGrid) {
       return;
     }
@@ -590,7 +613,7 @@ mixin _FallbackSceneOverlayMixin {
         : math.max(bounds.depth, 0.001);
     final maxExtent = math.max(primaryExtent, secondaryExtent);
 
-    final spacing = _niceGridSpacing(maxExtent);
+    final spacing = niceGridSpacing(maxExtent);
 
     final paint = Paint()
       ..color = (viewportTheme == RenderSceneViewportTheme.light
@@ -688,7 +711,7 @@ mixin _FallbackSceneOverlayMixin {
     }
   }
 
-  void _drawSelectedWallHandles(
+  void drawSelectedWallHandles(
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
@@ -711,7 +734,7 @@ mixin _FallbackSceneOverlayMixin {
     );
   }
 
-  void _drawActiveObjectGizmo(
+  void drawActiveObjectGizmo(
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
@@ -740,7 +763,7 @@ mixin _FallbackSceneOverlayMixin {
         center + const Offset(0, -16), center + const Offset(0, 16), stroke);
   }
 
-  void _drawAxes(Canvas canvas, RenderSceneProjection projection) {
+  void drawAxes(Canvas canvas, RenderSceneProjection projection) {
     if (!projectionMode.showAxes) {
       return;
     }
@@ -772,7 +795,7 @@ mixin _FallbackSceneOverlayMixin {
     );
   }
 
-  void _drawLevels(Canvas canvas, RenderSceneProjection projection) {
+  void drawLevels(Canvas canvas, RenderSceneProjection projection) {
     paintLevelOverlayEntries(
       canvas: canvas,
       scene: scene,
@@ -783,7 +806,7 @@ mixin _FallbackSceneOverlayMixin {
     );
   }
 
-  double _niceGridSpacing(double maxExtent) {
+  double niceGridSpacing(double maxExtent) {
     if (maxExtent <= 10) return 1;
     if (maxExtent <= 30) return 2;
     if (maxExtent <= 80) return 5;
@@ -792,7 +815,7 @@ mixin _FallbackSceneOverlayMixin {
     return 50;
   }
 
-  Color _materialColor(String value) {
+  Color materialColor(String value) {
     final normalized = value.trim().replaceFirst('#', '');
     final parsed = int.tryParse(normalized, radix: 16);
     if (parsed == null) return const Color(0xFFB0B7C3);
@@ -801,7 +824,7 @@ mixin _FallbackSceneOverlayMixin {
     return const Color(0xFFB0B7C3);
   }
 
-  Color _floorSurfaceColor(RenderSceneObject object) {
+  Color floorSurfaceColor(RenderSceneObject object) {
     final custom = effectiveStyleRegistry?.getEffectiveStyle(
       elementId: object.elementId?.toString(),
       kindKey: object.kindKey,
@@ -840,7 +863,7 @@ mixin _FallbackSceneOverlayMixin {
     return const Color(0xFFD1BFA3);
   }
 
-  Color _kindColor(String kind) {
+  Color kindColor(String kind) {
     switch (kind) {
       case 'wall':
         return const Color(0xFF9CA3AF);

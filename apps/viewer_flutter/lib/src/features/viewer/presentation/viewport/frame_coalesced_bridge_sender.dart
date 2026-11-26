@@ -1,9 +1,12 @@
-part of 'render_scene_viewport_controller.dart';
+import 'dart:async';
+
+import 'package:flutter/scheduler.dart';
+
 
 /// Frame-coalesced single-in-flight sender for high-frequency MethodChannel
 /// preview updates (e.g., object-move drag preview and selection marquee).
-class _FrameCoalescedBridgeSender<T> {
-  _FrameCoalescedBridgeSender(this._send);
+class FrameCoalescedBridgeSender<T> {
+  FrameCoalescedBridgeSender(this._send);
 
   final Future<void> Function(T payload) _send;
   bool _scheduled = false;

@@ -1,18 +1,37 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanPainterMixin {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanSceneMixin {
   RenderScene get scene;
   Set<String> get selectedElementIds;
   String? get highlightedElementId;
   int? get selectedLevelId;
   RenderSceneDisplayStyle get displayStyle;
   ObjectStyleRegistry? get effectiveStyleRegistry;
-  List<_OutlineSegment> _buildProjectedBoundsRectOutlineSegments(
-    RenderSceneBounds bounds,
-    RenderSceneProjection projection,
-  );
-  Color _materialColor(String value);
-  Color _floorSurfaceColor(RenderSceneObject object);
+  Color materialColor(String value);
+  Color floorSurfaceColor(RenderSceneObject object);
   RenderSceneObjectMoveDraft? get draftObjectMove;
   ProjectUnitSettings get units;
   ViewerAppSettings get settings;
@@ -26,7 +45,7 @@ mixin _FallbackScenePlanPainterMixin {
   List<RenderScenePoint> _authoritativeWallFootprint(
     RenderSceneObject wall,
   ) {
-    final cached = _authoritativeWallFootprintCache[wall];
+    final cached = authoritativeWallFootprintCache[wall];
     if (cached != null) return cached;
 
     final raw =
@@ -38,7 +57,7 @@ mixin _FallbackScenePlanPainterMixin {
           .where((point) => point.x.isFinite && point.y.isFinite)
           .toList(growable: false);
       if (points.length >= 3) {
-        _authoritativeWallFootprintCache[wall] = points;
+        authoritativeWallFootprintCache[wall] = points;
         return points;
       }
     }
@@ -58,19 +77,19 @@ mixin _FallbackScenePlanPainterMixin {
           .whereType<RenderScenePoint>()
           .toList(growable: false);
       if (points.length >= 3) {
-        _authoritativeWallFootprintCache[wall] = points;
+        authoritativeWallFootprintCache[wall] = points;
         return points;
       }
     }
     const empty = <RenderScenePoint>[];
-    _authoritativeWallFootprintCache[wall] = empty;
+    authoritativeWallFootprintCache[wall] = empty;
     return empty;
   }
 
 
 
-  _CachedWallPlanGeometry? _resolveWallPlanGeometry(RenderSceneObject wall) {
-    final cached = _wallPlanGeometryCache[wall];
+  CachedWallPlanGeometry? resolveWallPlanGeometry(RenderSceneObject wall) {
+    final cached = wallPlanGeometryCache[wall];
     if (cached != null) return cached;
 
     final start = RenderSceneEditor.wallStartPoint(wall);
@@ -139,7 +158,7 @@ mixin _FallbackScenePlanPainterMixin {
 
     final profile = _parseLayerProfile(wall.metadata['layer_profile']);
 
-    final layerBands = <(_PlanLayerBandKey, List<RenderScenePoint>)>[];
+    final layerBands = <(PlanLayerBandKey, List<RenderScenePoint>)>[];
     if (settings.wallCutPattern == 'layers' && !curved && profile.isNotEmpty) {
       final profileThickness = profile.fold<double>(
         0.0,
@@ -181,7 +200,7 @@ mixin _FallbackScenePlanPainterMixin {
                 y: normalUnit.y * offset,
                 z: 0,
               );
-          final key = _PlanLayerBandKey(
+          final key = PlanLayerBandKey(
             materialId: layer.materialId,
             layerIndex: layerIndex,
             layerCount: profile.length,
@@ -219,7 +238,7 @@ mixin _FallbackScenePlanPainterMixin {
       }
     }
 
-    final result = _CachedWallPlanGeometry(
+    final result = CachedWallPlanGeometry(
       start: start,
       end: end,
       axis: axis,
@@ -231,16 +250,16 @@ mixin _FallbackScenePlanPainterMixin {
       sideLines: sideLines,
       layerBands: layerBands,
     );
-    _wallPlanGeometryCache[wall] = result;
+    wallPlanGeometryCache[wall] = result;
     return result;
   }
 
-  void _drawPlanWallFootprints(
+  void drawPlanWallFootprints(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
   ) {
-    final footprints = <_PlanWallFootprint>[];
+    final footprints = <PlanWallFootprint>[];
     for (final wall in objects) {
       if (wall.kindKey != 'wall') continue;
       if (selectedLevelId != null &&
@@ -248,7 +267,7 @@ mixin _FallbackScenePlanPainterMixin {
           wall.levelId != selectedLevelId) {
         continue;
       }
-      final geom = _resolveWallPlanGeometry(wall);
+      final geom = resolveWallPlanGeometry(wall);
       if (geom == null || geom.corners.isEmpty) continue;
 
       final screen = geom.corners
@@ -265,7 +284,7 @@ mixin _FallbackScenePlanPainterMixin {
       }
       path.close();
       footprints.add(
-        _PlanWallFootprint(
+        PlanWallFootprint(
           path: path,
           geometry: geom,
           selected: selected,
@@ -326,7 +345,7 @@ mixin _FallbackScenePlanPainterMixin {
     if (settings.wallCutPattern == 'diagonal') {
       canvas.save();
       canvas.clipPath(joinedWallPath);
-      _drawHatchPattern(
+      drawHatchPattern(
         canvas,
         joinedWallPath,
         joinedWallPath.getBounds(),
@@ -384,7 +403,7 @@ mixin _FallbackScenePlanPainterMixin {
     // Skip expensive multi-pass layer hatch fills unless zoomed in close enough (> 16px screen thickness)
     final zoom = projection.planCamera.zoom;
     if (settings.wallCutPattern == 'layers' && footprints.length <= 1500) {
-      final layerBands = <_PlanLayerBandKey, List<Path>>{};
+      final layerBands = <PlanLayerBandKey, List<Path>>{};
       for (final footprint in footprints) {
         if (footprint.elementId != null &&
             ((effectiveStyleRegistry?.hasCustomStyle(footprint.elementId!) ?? false) ||
@@ -417,7 +436,7 @@ mixin _FallbackScenePlanPainterMixin {
         for (final entry in orderedBands) {
           final bandPath = _unionPaths(entry.value);
           final layerColor =
-              _materialColorForId(entry.key.materialId) ?? wallColor;
+              materialColorForId(entry.key.materialId) ?? wallColor;
           canvas.save();
           canvas.clipPath(joinedWallPath);
           canvas.drawPath(
@@ -426,7 +445,7 @@ mixin _FallbackScenePlanPainterMixin {
               ..style = PaintingStyle.fill
               ..color = layerColor.withValues(alpha: 0.34),
           );
-          _drawHatchPattern(
+          drawHatchPattern(
             canvas,
             bandPath,
             bandPath.getBounds(),
@@ -485,21 +504,21 @@ mixin _FallbackScenePlanPainterMixin {
     }
   }
 
-  _CachedOpeningPlanGeometry? _resolveOpeningPlanGeometry(
+  CachedOpeningPlanGeometry? resolveOpeningPlanGeometry(
     RenderSceneObject opening,
     RenderSceneObject host,
   ) {
-    final cached = _openingPlanGeometryCache[opening];
+    final cached = openingPlanGeometryCache[opening];
     if (cached != null) return cached;
 
     final start = RenderSceneEditor.wallStartPoint(host);
     final end = RenderSceneEditor.wallEndPoint(host);
-    final rawOffset = _metadataDouble(opening, 'offset_meters') ??
-        _metadataDouble(opening, 'offsetMeters') ??
-        _metadataDouble(opening, 'offset');
-    final rawWidth = _metadataDouble(opening, 'width_meters') ??
-        _metadataDouble(opening, 'widthMeters') ??
-        _metadataDouble(opening, 'width');
+    final rawOffset = metadataDouble(opening, 'offset_meters') ??
+        metadataDouble(opening, 'offsetMeters') ??
+        metadataDouble(opening, 'offset');
+    final rawWidth = metadataDouble(opening, 'width_meters') ??
+        metadataDouble(opening, 'widthMeters') ??
+        metadataDouble(opening, 'width');
     if (start == null || end == null) {
       return null;
     }
@@ -812,7 +831,7 @@ mixin _FallbackScenePlanPainterMixin {
       }
     }
 
-    final result = _CachedOpeningPlanGeometry(
+    final result = CachedOpeningPlanGeometry(
       cutCorners: cutCorners,
       firstOuter: firstOuter,
       firstInner: firstInner,
@@ -838,12 +857,12 @@ mixin _FallbackScenePlanPainterMixin {
       mullionLines: mullionLines,
       glassPolygon: glassPolygon,
     );
-    _openingPlanGeometryCache[opening] = result;
+    openingPlanGeometryCache[opening] = result;
     return result;
   }
 
 
-  double? _metadataDouble(RenderSceneObject object, String key) {
+  double? metadataDouble(RenderSceneObject object, String key) {
     final value = object.metadata[key];
     if (value is num) return value.toDouble();
     return double.tryParse('$value');
@@ -863,7 +882,7 @@ mixin _FallbackScenePlanPainterMixin {
     return result;
   }
 
-  void _drawHatchPattern(
+  void drawHatchPattern(
     Canvas canvas,
     Path clipPath,
     Rect bounds,
@@ -910,9 +929,9 @@ mixin _FallbackScenePlanPainterMixin {
     canvas.restore();
   }
 
-  List<_LayerProfileEntry> _parseLayerProfile(Object? raw) {
-    if (raw is! String || raw.isEmpty) return const <_LayerProfileEntry>[];
-    final result = <_LayerProfileEntry>[];
+  List<LayerProfileEntry> _parseLayerProfile(Object? raw) {
+    if (raw is! String || raw.isEmpty) return const <LayerProfileEntry>[];
+    final result = <LayerProfileEntry>[];
     for (final entry in raw.split(';')) {
       final parts = entry.split(':');
       if (parts.length != 2) continue;
@@ -920,14 +939,14 @@ mixin _FallbackScenePlanPainterMixin {
       final thickness = double.tryParse(parts[1]);
       if (materialId == null || thickness == null || thickness <= 0) continue;
       result.add(
-        _LayerProfileEntry(materialId: materialId, thicknessMeters: thickness),
+        LayerProfileEntry(materialId: materialId, thicknessMeters: thickness),
       );
     }
     return result;
   }
 
-  Color? _materialColorForId(int materialId) {
+  Color? materialColorForId(int materialId) {
     final material = scene.materialById(materialId);
-    return material == null ? null : _materialColor(material.displayColor);
+    return material == null ? null : materialColor(material.displayColor);
   }
 }

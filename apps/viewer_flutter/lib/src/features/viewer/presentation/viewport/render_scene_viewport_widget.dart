@@ -35,12 +35,14 @@ import 'render_scene_viewport_types.dart';
 import 'render_scene_touch_predictor.dart';
 import 'viewport_interaction.dart';
 import 'viewport_gesture_controller.dart';
+import 'render_scene_viewport_fallback.dart';
+import 'render_scene_viewport_fallback_canvas.dart';
+import 'viewport_view_cube.dart';
+
+export 'viewport_view_cube.dart';
 import '../workspace/workspace_chrome.dart';
 import '../../application/workspace/opened_view_tab.dart';
 
-part 'render_scene_viewport_support_widgets.dart';
-part 'render_scene_viewport_fallback_canvas.dart';
-part 'render_scene_viewport_fallback.dart';
 part 'render_scene_viewport_annotation_host.dart';
 part 'render_scene_viewport_annotation_snapping.dart';
 part 'render_scene_viewport_annotation_gestures.dart';
@@ -414,8 +416,10 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     }
 
     final useNativeAndroidView = _shouldUseNativeAndroidView;
+    final useNativeForCurrentProjection = useNativeAndroidView &&
+        widget.controller.projectionMode != RenderSceneProjectionMode.topDown;
     final nativeClipOwnsInteraction = widget.controller.nativeOwnsClipGestures;
-    return _FallbackRenderSceneView(
+    return FallbackRenderSceneView(
       controller: widget.controller,
       interactionMode: widget.interactionMode,
       annotationGestureMode: _annotationModeActive,
@@ -439,17 +443,17 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
       units: widget.units,
       scaleDenominator: widget.activeView?.scaleDenominator ??
           AnnotationWorkspaceRuntime.annotativeScale.ratio.toInt(),
-      nativeRenderer: useNativeAndroidView,
+      nativeRenderer: useNativeForCurrentProjection,
       rendererChild: useNativeAndroidView
           ? IgnorePointer(
               // Native Filament owns gestures only for the 3D Section Box.
-              // Planar section views use the shared Flutter camera/gesture
-              // path so the model, levels and authoring hit tests cannot drift
-              // apart.
-              ignoring: _annotationModeActive ||
+              // Planar 2D topDown views use Flutter's cached 2D canvas path
+              // while keeping the PlatformView mounted for instant 2D<->3D switch.
+              ignoring: !useNativeForCurrentProjection ||
+                  _annotationModeActive ||
                   (!nativeClipOwnsInteraction &&
                       !widget.controller.projectionMode.is3D),
-              child: _AndroidRenderSceneView(controller: widget.controller),
+              child: AndroidRenderSceneView(controller: widget.controller),
             )
           : null,
     );

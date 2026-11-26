@@ -1,6 +1,17 @@
-part of 'render_scene_native_overlay_painter.dart';
+import 'dart:math' as math;
 
-void _paintSelectedWallHandles(
+import 'package:flutter/material.dart';
+
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../authoring/application/scene/render_scene_editor.dart';
+import 'render_scene_native_overlay_painter.dart';
+import 'render_scene_viewport_projection.dart';
+import 'render_scene_viewport_types.dart';
+import 'room_plan_renderer.dart';
+
+void paintSelectedWallHandles(
     Canvas canvas,
     RenderSceneProjection projection, {
     required RenderScene scene,
@@ -69,7 +80,7 @@ void _paintSelectedWallHandles(
     }
   }
 
-void _paintSelectedWallDimensions(
+void paintSelectedWallDimensions(
     Canvas canvas,
     RenderSceneProjection projection, {
     required RenderScene scene,
@@ -257,7 +268,7 @@ void _paintSelectedWallDimensions(
     }
   }
 
-void _paintDraftWallArc(
+void paintDraftWallArc(
     Canvas canvas,
     RenderSceneProjection projection, {
     required RenderSceneProjectionMode projectionMode,
@@ -307,7 +318,7 @@ void _paintDraftWallArc(
     }
   }
 
-void _paintDraftSurface(
+void paintDraftSurface(
     Canvas canvas,
     RenderSceneProjection projection,
     RenderSceneSurfaceDraft surface, {

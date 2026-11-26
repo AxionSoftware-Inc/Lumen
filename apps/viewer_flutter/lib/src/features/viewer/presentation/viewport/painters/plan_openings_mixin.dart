@@ -1,7 +1,31 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
-  void _drawPlanOpeningSymbols(
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanOpeningsMixin on PlanSceneMixin {
+  void drawPlanOpeningSymbols(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -44,7 +68,7 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
         }
       }
       if (host == null) continue;
-      final geom = _resolveOpeningPlanGeometry(opening, host);
+      final geom = resolveOpeningPlanGeometry(opening, host);
       if (geom == null) continue;
 
       final cutScreen = geom.cutCorners
@@ -337,7 +361,7 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
     }
   }
 
-  void _drawPlanOpeningTags(
+  void drawPlanOpeningTags(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -374,7 +398,7 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
         }
       }
       if (host == null) continue;
-      final geom = _resolveOpeningPlanGeometry(opening, host);
+      final geom = resolveOpeningPlanGeometry(opening, host);
       if (geom == null) continue;
 
       final p0 = projection.project(geom.first).screen;
@@ -388,11 +412,16 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
       final isHighlighted = idStr != null && idStr == highlightedElementId;
 
       final customMark = opening.metadata['mark']?.toString().trim();
+      final fallbackNum = opening.elementId != null
+          ? (opening.elementId!.abs() > 9999
+              ? opening.elementId!.abs() % 1000
+              : opening.elementId!)
+          : 1;
       final tagText = (customMark != null && customMark.isNotEmpty)
           ? customMark
-          : (isDoor ? 'D-${opening.elementId ?? 1}' : 'W-${opening.elementId ?? 1}');
+          : (isDoor ? 'D-$fallbackNum' : 'W-$fallbackNum');
 
-      final textPainter = _getOpeningTagTextPainter(
+      final textPainter = getOpeningTagTextPainter(
         tagText,
         isDoor: isDoor,
         isSelected: isSelected || isHighlighted,

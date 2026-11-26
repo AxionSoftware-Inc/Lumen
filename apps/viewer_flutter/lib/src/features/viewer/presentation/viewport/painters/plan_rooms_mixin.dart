@@ -1,10 +1,34 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanRoomsMixin on _FallbackScenePlanPainterMixin {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanRoomsMixin on PlanSceneMixin {
   Iterable<RenderSceneObject> _effectivePlanRooms(Iterable<RenderSceneObject> objects) =>
       RoomPlanRenderer.effectivePlanRooms(scene, objects);
 
-  void _drawPlanRooms(
+  void drawPlanRooms(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -20,7 +44,7 @@ mixin _FallbackScenePlanRoomsMixin on _FallbackScenePlanPainterMixin {
     );
   }
 
-  void _drawPlanRoomTags(
+  void drawPlanRoomTags(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -37,7 +61,7 @@ mixin _FallbackScenePlanRoomsMixin on _FallbackScenePlanPainterMixin {
     );
   }
 
-  void _drawPlanUnderlays(
+  void drawPlanUnderlays(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,

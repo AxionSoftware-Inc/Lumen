@@ -1,7 +1,31 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
-  void _drawSectionGuides(
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanAnnotationsMixin on PlanSceneMixin {
+  void drawSectionGuides(
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
@@ -133,7 +157,7 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
 
     // Symbol text inside bubble (e.g. "A", "B", "1")
     final labelSymbol = _sectionSymbol(section.name);
-    final textPainter = _getSectionGuideTextPainter(labelSymbol);
+    final textPainter = getSectionGuideTextPainter(labelSymbol);
     textPainter.paint(
       canvas,
       bubbleCenter -
@@ -182,7 +206,7 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
     return trimmed.length > 3 ? trimmed.substring(0, 2) : trimmed;
   }
 
-  void _drawElevationCallouts(
+  void drawElevationCallouts(
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
@@ -261,7 +285,7 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
       );
 
       // Letter text
-      final textPainter = _getElevationCalloutTextPainter(label);
+      final textPainter = getElevationCalloutTextPainter(label);
       textPainter.paint(
         canvas,
         center - Offset(textPainter.width * 0.5, textPainter.height * 0.5),

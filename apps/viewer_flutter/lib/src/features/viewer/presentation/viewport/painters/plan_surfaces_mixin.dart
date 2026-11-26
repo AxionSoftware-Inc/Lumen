@@ -1,8 +1,32 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanSurfacesMixin on PlanSceneMixin {
   List<RenderScenePoint> _surfaceFootprint(RenderSceneObject object) {
-    final cached = _floorFootprintCache[object];
+    final cached = floorFootprintCache[object];
     if (cached != null) return cached;
 
     final raw = object.metadata['footprint_points'];
@@ -12,7 +36,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
           .whereType<RenderScenePoint>()
           .toList(growable: false);
       if (points.length >= 3) {
-        _floorFootprintCache[object] = points;
+        floorFootprintCache[object] = points;
         return points;
       }
     }
@@ -32,7 +56,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
           .whereType<RenderScenePoint>()
           .toList(growable: false);
       if (points.length >= 3) {
-        _floorFootprintCache[object] = points;
+        floorFootprintCache[object] = points;
         return points;
       }
     }
@@ -42,7 +66,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
       RenderScenePoint(x: object.bounds.max.x, y: object.bounds.max.y, z: 0.0),
       RenderScenePoint(x: object.bounds.min.x, y: object.bounds.max.y, z: 0.0),
     ];
-    _floorFootprintCache[object] = fallback;
+    floorFootprintCache[object] = fallback;
     return fallback;
   }
 
@@ -63,7 +87,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
     return path;
   }
 
-  void _drawFloorSurfacePatterns(
+  void drawFloorSurfacePatterns(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -139,7 +163,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
           key.contains('paver');
       final lineColor = displayStyle == RenderSceneDisplayStyle.solid
           ? const Color(0x66515B66)
-          : _floorSurfaceColor(floor).withValues(alpha: 0.34);
+          : floorSurfaceColor(floor).withValues(alpha: 0.34);
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth =
@@ -237,7 +261,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
     }
   }
 
-  void _drawCustomElementPatterns(
+  void drawCustomElementPatterns(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -304,7 +328,7 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
     }
   }
 
-  void _drawSectionLayerSeparators(
+  void drawSectionLayerSeparators(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -328,23 +352,20 @@ mixin _FallbackScenePlanSurfacesMixin on _FallbackScenePlanPainterMixin {
             '${wall.metadata['section_layer_index'] ?? 0}',
           ) ??
           0;
-      _drawHatchPattern(
+      drawHatchPattern(
         canvas,
         Path()..addRect(rect),
         rect,
         layerIndex,
         const Color(0xFF475569).withValues(alpha: 0.18),
       );
-      for (final segment in _buildProjectedBoundsRectOutlineSegments(
-        wall.bounds,
-        projection,
-      )) {
-        canvas.drawLine(segment.a, segment.b, paint);
+      if (rect.width > 0.01 && rect.height > 0.01) {
+        canvas.drawRect(rect, paint);
       }
     }
   }
 
-  void _drawRoofSlopeLines(
+  void drawRoofSlopeLines(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,

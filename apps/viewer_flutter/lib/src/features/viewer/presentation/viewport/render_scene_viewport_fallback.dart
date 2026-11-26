@@ -1,7 +1,27 @@
-part of 'render_scene_viewport_widget.dart';
+import 'dart:async';
+import 'dart:math' as math;
 
-class _FallbackRenderSceneView extends StatefulWidget {
-  const _FallbackRenderSceneView({
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../authoring/application/scene/render_scene_editor.dart';
+import 'render_scene_level_overlay.dart';
+import 'render_scene_touch_predictor.dart';
+import 'render_scene_viewport_controller.dart';
+import 'render_scene_viewport_fallback_canvas.dart';
+import 'render_scene_viewport_hit_test.dart';
+import 'render_scene_viewport_painter.dart';
+import 'render_scene_viewport_planar.dart';
+import 'render_scene_viewport_projection.dart';
+import 'render_scene_viewport_types.dart';
+import 'viewport_gesture_controller.dart';
+import 'viewport_interaction.dart';
+
+class FallbackRenderSceneView extends StatefulWidget {
+  const FallbackRenderSceneView({
     required this.controller,
     required this.interactionMode,
     required this.onSceneTap,
@@ -59,11 +79,11 @@ class _FallbackRenderSceneView extends StatefulWidget {
   final ProjectUnitSettings units;
 
   @override
-  State<_FallbackRenderSceneView> createState() =>
-      _FallbackRenderSceneViewState();
+  State<FallbackRenderSceneView> createState() =>
+      FallbackRenderSceneViewState();
 }
 
-class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
+class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
   Offset? _lastPointerPosition;
   Offset? _pointerDownPosition;
   RenderSceneObject? _pointerDownObject;
@@ -864,7 +884,7 @@ class _FallbackRenderSceneViewState extends State<_FallbackRenderSceneView> {
                 _clearPointerState();
               }
             },
-            child: _FallbackRenderSceneCanvasStack(
+            child: FallbackRenderSceneCanvasStack(
               controller: controller,
               scene: scene,
               widget: widget,

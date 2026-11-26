@@ -1,4 +1,11 @@
-part of 'render_scene_viewport_widget.dart';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import 'render_scene_viewport_types.dart';
+
 
 enum _ViewCubeFace { top, bottom, front, back, right, left }
 
@@ -627,8 +634,8 @@ class _ViewCubePainter extends CustomPainter {
       oldDelegate.colors != colors;
 }
 
-class _InlineLevelElevationField extends StatefulWidget {
-  const _InlineLevelElevationField({
+class InlineLevelElevationField extends StatefulWidget {
+  const InlineLevelElevationField({
     super.key,
     required this.level,
     required this.units,
@@ -641,12 +648,12 @@ class _InlineLevelElevationField extends StatefulWidget {
       onSubmitted;
 
   @override
-  State<_InlineLevelElevationField> createState() =>
+  State<InlineLevelElevationField> createState() =>
       _InlineLevelElevationFieldState();
 }
 
 class _InlineLevelElevationFieldState
-    extends State<_InlineLevelElevationField> {
+    extends State<InlineLevelElevationField> {
   late final TextEditingController _controller;
   bool _isCommitting = false;
 
@@ -667,7 +674,7 @@ class _InlineLevelElevationFieldState
   }
 
   @override
-  void didUpdateWidget(covariant _InlineLevelElevationField oldWidget) {
+  void didUpdateWidget(covariant InlineLevelElevationField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.units != widget.units ||
         (oldWidget.level.elevationMeters - widget.level.elevationMeters).abs() >
@@ -742,8 +749,9 @@ class _InlineLevelElevationFieldState
   }
 }
 
-class _ViewportStatsCard extends StatelessWidget {
-  const _ViewportStatsCard({
+class ViewportStatsCard extends StatelessWidget {
+  const ViewportStatsCard({
+    super.key,
     required this.scene,
     required this.native,
     required this.units,

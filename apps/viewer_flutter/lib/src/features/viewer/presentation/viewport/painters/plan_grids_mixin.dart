@@ -1,6 +1,30 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanGridsMixin on PlanSceneMixin {
   void _drawDashedGridLine(
     Canvas canvas,
     Offset p1,
@@ -131,7 +155,7 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
     );
   }
 
-  void _drawPlanBackgroundGrid(
+  void drawPlanBackgroundGrid(
     Canvas canvas,
     RenderSceneProjection projection,
     Size size,
@@ -187,7 +211,7 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
     }
   }
 
-  void _drawPlanBuildingGrids(
+  void drawPlanBuildingGrids(
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
@@ -255,7 +279,7 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
         canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleFillPaint);
         canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleBorderPaint);
 
-        final textPainter = _getGridTextPainter(axis.tag, gridFontSize);
+        final textPainter = getGridTextPainter(axis.tag, gridFontSize);
         textPainter.paint(
           canvas,
           Offset(
@@ -282,7 +306,7 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
             _drawGridDimTick(canvas, pB, tickPaint);
 
             final text = units.formatLength(distWorld);
-            final lp = _getGridDimTextPainter(text);
+            final lp = getGridDimTextPainter(text);
             final badgeRect = Rect.fromCenter(
               center: (pA + pB) * 0.5,
               width: lp.width + 8,
@@ -314,7 +338,7 @@ mixin _FallbackScenePlanGridsMixin on _FallbackScenePlanPainterMixin {
             _drawGridDimTick(canvas, pB, tickPaint);
 
             final text = units.formatLength(distWorld);
-            final lp = _getGridDimTextPainter(text);
+            final lp = getGridDimTextPainter(text);
             final badgeRect = Rect.fromCenter(
               center: (pA + pB) * 0.5,
               width: lp.width + 8,

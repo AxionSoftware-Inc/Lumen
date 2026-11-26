@@ -1,8 +1,20 @@
-part of 'render_scene_viewport_widget.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import 'render_scene_level_overlay.dart';
+import 'render_scene_native_overlay_painter.dart';
+import 'render_scene_viewport_controller.dart';
+import 'render_scene_viewport_fallback.dart';
+import 'render_scene_viewport_painter.dart';
+import 'render_scene_viewport_planar.dart';
+import 'viewport_view_cube.dart';
 
 /// Android PlatformView wrapper and fallback gesture/authoring surface.
-class _AndroidRenderSceneView extends StatelessWidget {
-  const _AndroidRenderSceneView({
+class AndroidRenderSceneView extends StatelessWidget {
+  const AndroidRenderSceneView({
     required this.controller,
   });
 
@@ -38,8 +50,8 @@ class _AndroidRenderSceneView extends StatelessWidget {
 
 
 
-class _FallbackRenderSceneCanvasStack extends StatelessWidget {
-  const _FallbackRenderSceneCanvasStack({
+class FallbackRenderSceneCanvasStack extends StatelessWidget {
+  const FallbackRenderSceneCanvasStack({
     required this.controller,
     required this.scene,
     required this.widget,
@@ -50,7 +62,7 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
 
   final RenderSceneViewportController controller;
   final RenderScene scene;
-  final _FallbackRenderSceneView widget;
+  final FallbackRenderSceneView widget;
   final Size size;
   final RenderSceneLevel? inlineLevel;
   final Offset? inlineLevelOrigin;
@@ -62,10 +74,11 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
     return Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                widget.rendererChild ??
-                    RepaintBoundary(
-                      child: CustomPaint(
-                        painter: FallbackRenderScenePainter(
+                if (widget.rendererChild != null) widget.rendererChild!,
+                if (!widget.nativeRenderer)
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: FallbackRenderScenePainter(
                           controller: controller,
                           repaint: Listenable.merge(<Listenable>[
                             controller,
@@ -134,7 +147,7 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
                   Positioned(
                     left: inlineLevelOrigin.dx.clamp(8.0, size.width - 132.0),
                     top: inlineLevelOrigin.dy.clamp(8.0, size.height - 42.0),
-                    child: _InlineLevelElevationField(
+                    child: InlineLevelElevationField(
                       key: ValueKey<int>(inlineLevel.levelId),
                       level: inlineLevel,
                       units: widget.units,
@@ -191,7 +204,7 @@ class _FallbackRenderSceneCanvasStack extends StatelessWidget {
                   Positioned(
                     right: 12,
                     top: 12,
-                    child: _ViewportStatsCard(
+                    child: ViewportStatsCard(
                       scene: scene,
                       native: widget.nativeRenderer,
                       units: widget.units,

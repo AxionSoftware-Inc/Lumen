@@ -10,13 +10,13 @@ import '../../../../core/application/concurrency/async_serial_queue.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
+import 'frame_coalesced_bridge_sender.dart';
 import 'render_scene_viewport_types.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 import '../../../../app/settings/app_settings_model.dart';
 
 part 'render_scene_viewport_camera.dart';
 part 'render_scene_viewport_display_modes.dart';
-part 'render_scene_viewport_frame_sender.dart';
 part 'render_scene_viewport_gestures.dart';
 part 'render_scene_viewport_native.dart';
 part 'render_scene_viewport_selection.dart';
@@ -77,23 +77,23 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   bool _cameraNotificationScheduled = false;
   final ValueNotifier<int> _cameraChanges = ValueNotifier<int>(0);
   bool _draftNotificationScheduled = false;
-  late final _FrameCoalescedBridgeSender<RenderSceneObjectMoveDraft?>
+  late final FrameCoalescedBridgeSender<RenderSceneObjectMoveDraft?>
       _objectMoveBridge =
-      _FrameCoalescedBridgeSender<RenderSceneObjectMoveDraft?>(
+      FrameCoalescedBridgeSender<RenderSceneObjectMoveDraft?>(
     (pending) => _invoke('setObjectMovePreview', <String, Object?>{
       'elementId': pending?.object.elementId,
       'deltaX': pending?.delta.x ?? 0.0,
       'deltaY': pending?.delta.y ?? 0.0,
     }),
   );
-  late final _FrameCoalescedBridgeSender<Map<String, Object?>?>
+  late final FrameCoalescedBridgeSender<Map<String, Object?>?>
       _selectionRectangleBridge =
-      _FrameCoalescedBridgeSender<Map<String, Object?>?>(
+      FrameCoalescedBridgeSender<Map<String, Object?>?>(
     (payload) => _invoke('setSelectionRectangle', payload),
   );
-  late final _FrameCoalescedBridgeSender<RenderSceneSurfaceDraft?>
+  late final FrameCoalescedBridgeSender<RenderSceneSurfaceDraft?>
       _surfaceDraftBridge =
-      _FrameCoalescedBridgeSender<RenderSceneSurfaceDraft?>(
+      FrameCoalescedBridgeSender<RenderSceneSurfaceDraft?>(
     (draft) => _invoke('setDraftSurface', _surfaceDraftToPayload(draft)),
   );
 

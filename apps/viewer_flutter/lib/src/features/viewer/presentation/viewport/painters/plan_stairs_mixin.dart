@@ -1,12 +1,36 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanStairsMixin on _FallbackScenePlanPainterMixin {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanStairsMixin on PlanSceneMixin {
   @visibleForTesting
-  _CachedStairPlanGeometry? resolveStairPlanGeometryForTest(RenderSceneObject stair) =>
+  CachedStairPlanGeometry? resolveStairPlanGeometryForTest(RenderSceneObject stair) =>
       _resolveStairPlanGeometry(stair);
 
-  _CachedStairPlanGeometry? _resolveStairPlanGeometry(RenderSceneObject stair) {
-    final cached = _stairPlanGeometryCache[stair];
+  CachedStairPlanGeometry? _resolveStairPlanGeometry(RenderSceneObject stair) {
+    final cached = stairPlanGeometryCache[stair];
     if (cached != null) return cached;
 
     final width = double.tryParse(stair.metadata['width_meters']?.toString() ?? '') ??
@@ -62,7 +86,7 @@ mixin _FallbackScenePlanStairsMixin on _FallbackScenePlanPainterMixin {
       }
     }
 
-    final flights = <_CachedStairFlightPlanGeometry>[];
+    final flights = <CachedStairFlightPlanGeometry>[];
     final landings = <List<RenderScenePoint>>[];
     final halfWidth = width * 0.5;
     final cutBreakSegments = <(RenderScenePoint, RenderScenePoint)>[];
@@ -253,17 +277,17 @@ mixin _FallbackScenePlanStairsMixin on _FallbackScenePlanPainterMixin {
       }
     }
 
-    final result = _CachedStairPlanGeometry(
+    final result = CachedStairPlanGeometry(
       flights: flights,
       landings: landings,
       fullWalkline: fullWalkline,
       cutBreakSegments: cutBreakSegments,
     );
-    _stairPlanGeometryCache[stair] = result;
+    stairPlanGeometryCache[stair] = result;
     return result;
   }
 
-  _CachedStairFlightPlanGeometry _buildFlightPlanGeometry({
+  CachedStairFlightPlanGeometry _buildFlightPlanGeometry({
     required RenderScenePoint start,
     required RenderScenePoint end,
     required double run,
@@ -301,7 +325,7 @@ mixin _FallbackScenePlanStairsMixin on _FallbackScenePlanPainterMixin {
     final walklineStart = RenderScenePoint(x: start.x, y: start.y, z: start.z);
     final walklineEnd = RenderScenePoint(x: end.x, y: end.y, z: end.z);
 
-    return _CachedStairFlightPlanGeometry(
+    return CachedStairFlightPlanGeometry(
       start: start,
       end: end,
       runMeters: run,
@@ -407,7 +431,7 @@ mixin _FallbackScenePlanStairsMixin on _FallbackScenePlanPainterMixin {
     }
   }
 
-  void _drawPlanStairs(
+  void drawPlanStairs(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,

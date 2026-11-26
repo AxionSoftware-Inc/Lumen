@@ -1,7 +1,31 @@
-part of 'render_scene_viewport_painter.dart';
+import 'dart:math' as math;
 
-mixin _FallbackScenePlanSymbolsMixin on _FallbackScenePlanPainterMixin {
-  bool _isFamilyPlanObject(RenderSceneObject object) {
+import 'package:flutter/material.dart';
+
+import '../../../../../app/settings/app_settings_model.dart';
+import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../../annotations/domain/annotative_scale.dart';
+import '../../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../../families/application/representation/family_plan_symbol.dart';
+import '../../../../families/domain/document/family_document.dart';
+import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../render_scene_level_overlay.dart';
+import '../render_scene_native_overlay_painter.dart';
+import '../render_scene_viewport_planar.dart';
+import '../render_scene_viewport_projection.dart';
+import '../render_scene_viewport_types.dart';
+import '../room_plan_renderer.dart';
+import '../underlay_image_cache.dart';
+import 'plan_scene_mixin.dart';
+import 'viewport_painter_models.dart';
+
+
+mixin PlanSymbolsMixin on PlanSceneMixin {
+  bool isFamilyPlanObject(RenderSceneObject object) {
     if (object.kindKey != 'column' &&
         object.kindKey != 'proxy' &&
         object.kindKey != 'furniture' &&
@@ -26,7 +50,7 @@ mixin _FallbackScenePlanSymbolsMixin on _FallbackScenePlanPainterMixin {
         object.kindKey == 'equipment';
   }
 
-  void _drawPlanFamilySymbols(
+  void drawPlanFamilySymbols(
     Canvas canvas,
     RenderSceneProjection projection,
     Iterable<RenderSceneObject> objects,
@@ -47,7 +71,7 @@ mixin _FallbackScenePlanSymbolsMixin on _FallbackScenePlanPainterMixin {
       final screenAabb = Rect.fromPoints(pMin, pMax);
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
-      if (_isFamilyPlanObject(object)) {
+      if (isFamilyPlanObject(object)) {
         final runtimeStore = FamilyRuntimeSceneCache.forScene(scene).store;
         if (!runtimeStore.isEmpty) continue;
         _drawPlanFamilySymbol(canvas, projection, object);
@@ -136,12 +160,19 @@ mixin _FallbackScenePlanSymbolsMixin on _FallbackScenePlanPainterMixin {
           object.kindKey;
       final width = (object.bounds.max.x - object.bounds.min.x).abs();
       final depth = (object.bounds.max.y - object.bounds.min.y).abs();
+      final rawRad = double.tryParse(
+          '${object.metadata['rotation_radians'] ?? object.metadata['rotationRadians'] ?? ''}');
+      final rawDeg = double.tryParse(
+          '${object.metadata['rotation_degrees'] ?? object.metadata['rotationDegrees'] ?? ''}');
+      final rotationRadians = rawRad ??
+          (rawDeg != null ? rawDeg * math.pi / 180.0 : 0.0);
       if (width > 0.05 && depth > 0.05) {
         svg = FamilyPlanSymbolGenerator.svgForDimensions(
           width: width,
           depth: depth,
           name: name,
           category: _familyCategoryForKind(object.kindKey),
+          rotationRadians: rotationRadians,
           detailLevel: isCoarseLod
               ? FamilyPlanDetailLevel.coarse
               : FamilyPlanDetailLevel.fine,
@@ -150,7 +181,7 @@ mixin _FallbackScenePlanSymbolsMixin on _FallbackScenePlanPainterMixin {
     }
 
     final symbols = svg is String && svg.isNotEmpty
-        ? (_familyPlanSymbolCache[object] ??= FamilyPlanSymbolPath.parse(svg))
+        ? (familyPlanSymbolCache[object] ??= FamilyPlanSymbolPath.parse(svg))
         : const <FamilyPlanSymbolPath>[];
     if (symbols.isNotEmpty) {
       final symbolList = isCoarseLod && symbols.length > 1
