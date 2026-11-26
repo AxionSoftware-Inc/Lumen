@@ -151,7 +151,20 @@ bool is_compound_ifc_proxy(const RenderSceneObjectDTO& object) {
 }
 
 std::map<std::string, std::string> cache_primitive_metadata(const RenderSceneObjectDTO& object) {
-    if (object.kind != ApiElementKind::Wall) return {};
+    if (object.kind != ApiElementKind::Wall && object.kind != ApiElementKind::Slab && object.kind != ApiElementKind::FloorSystem) return {};
+    if (object.kind == ApiElementKind::Slab || object.kind == ApiElementKind::FloorSystem) {
+        static constexpr std::array<std::string_view, 5> floor_keys{
+            "floor_type", "floor_type_name", "material_name", "material_color", "assembly_id",
+        };
+        std::map<std::string, std::string> metadata;
+        for (const auto key : floor_keys) {
+            const auto found = object.metadata.find(std::string(key));
+            if (found != object.metadata.end() && !found->second.empty()) {
+                metadata.emplace(found->first, found->second);
+            }
+        }
+        return metadata;
+    }
     static constexpr std::array<std::string_view, 8> keys{
         "start_x", "start_y", "end_x", "end_y", "thickness_meters",
         "height_meters", "profile_corners", "layer_profile",
@@ -495,6 +508,20 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
     }
     if (object.kind == ApiElementKind::Roof) {
         return "roof";
+    }
+    if (object.kind == ApiElementKind::Slab || object.kind == ApiElementKind::FloorSystem) {
+        const auto floor_type_it = object.metadata.find("floor_type");
+        if (floor_type_it != object.metadata.end() && !floor_type_it->second.empty() && floor_type_it->second != "generic") {
+            return floor_type_it->second;
+        }
+        const auto mat_name_it = object.metadata.find("material_name");
+        if (mat_name_it != object.metadata.end() && !mat_name_it->second.empty()) {
+            return mat_name_it->second;
+        }
+        if (!object.material_category.empty() && object.material_category != "structural") {
+            return object.material_category;
+        }
+        return "floor";
     }
     if (object.kind == ApiElementKind::Proxy) {
         std::string search_text;

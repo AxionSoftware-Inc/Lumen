@@ -515,18 +515,28 @@ RenderSceneDTO build_render_scene(
             const auto* assembly = slab->assembly_id == 0
                 ? nullptr
                 : document.get_layered_assembly(slab->assembly_id);
+            const auto surface_key = floor_surface_key(document, assembly, slab->material_id);
+            const auto resolved_material_id = slab->material_id != 0
+                ? slab->material_id
+                : (assembly != nullptr && !assembly->layers.empty() ? assembly->layers.front().material_id : 0);
+            const auto* resolved_mat = resolved_material_id != 0 ? document.get_material(resolved_material_id) : nullptr;
+            const std::string mat_cat = !surface_key.empty() && surface_key != "generic"
+                ? surface_key
+                : (resolved_mat != nullptr ? resolved_mat->name : material_category_name(ApiElementKind::Slab));
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Slab,
                 slab->level_id,
                 element.revision(),
                 mesh_for_render(slab->mesh, level_elevation(elevations, slab->level_id, 0.0), element),
-                material_category_name(ApiElementKind::Slab),
+                mat_cat,
                 {
                     {"elevation_offset_meters", std::to_string(slab->elevation_offset_meters)},
                     {"assembly_id", std::to_string(slab->assembly_id)},
-                    {"floor_type", floor_surface_key(document, assembly, slab->material_id)},
+                    {"floor_type", surface_key},
                     {"floor_type_name", assembly == nullptr ? "Generic Floor" : assembly->name},
+                    {"material_name", resolved_mat != nullptr ? resolved_mat->name : ""},
+                    {"material_color", resolved_mat != nullptr ? resolved_mat->display_color : ""},
                     {"footprint_points", polygon_points_string(slab->boundary_polygon)},
                 }
             ), &element);
