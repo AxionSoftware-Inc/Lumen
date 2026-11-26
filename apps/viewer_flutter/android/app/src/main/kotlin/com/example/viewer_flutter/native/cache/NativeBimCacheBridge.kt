@@ -291,10 +291,7 @@ internal object NativeBimCacheBridge {
         "primary_kind_chunk_counts" to primaryKindChunkCounts,
         "bounds" to bounds.toMap(),
         "levels" to levels,
-        "sections" to listOf(
-          sectionMap("Section A", bounds.min.x - margin, centerY(bounds), bounds.max.x + margin, centerY(bounds)),
-          sectionMap("Section B", centerX(bounds), bounds.min.y - margin, centerX(bounds), bounds.max.y + margin),
-        ),
+        "sections" to emptyList<Map<String, Any?>>(),
       )
     } catch (_: Throwable) {
       null
@@ -346,10 +343,7 @@ internal object NativeBimCacheBridge {
         "bounds" to bounds.toMap(),
         "levels" to levels,
         "materials" to emptyList<Map<String, Any?>>(),
-        "sections" to listOf(
-          sectionMap("Section A", bounds.min.x - margin, centerY(bounds), bounds.max.x + margin, centerY(bounds)),
-          sectionMap("Section B", centerX(bounds), bounds.min.y - margin, centerX(bounds), bounds.max.y + margin),
-        ),
+        "sections" to emptyList<Map<String, Any?>>(),
         "objects" to primitives.map { primitive ->
           val sourceElementId = virtualIfcPartSourceId(primitive.elementId)
           val metadata = linkedMapOf<String, Any?>("native_cache" to true)

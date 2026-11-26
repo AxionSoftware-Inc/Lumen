@@ -215,35 +215,6 @@ RenderSceneDTO build_render_scene(
         scene.stair_types.push_back(std::move(dto));
     }
 
-    // Default template guidance: two perpendicular cuts through the model
-    // center are visible immediately in plan. The actual section scene is
-    // generated only when the user requests one.
-    double min_x = std::numeric_limits<double>::max();
-    double min_y = std::numeric_limits<double>::max();
-    double max_x = std::numeric_limits<double>::lowest();
-    double max_y = std::numeric_limits<double>::lowest();
-    for (const auto& element : document.elements()) {
-        if (const auto* wall = element.wall()) {
-            for (const auto& point : wall_centerline_points(*wall)) {
-                min_x = std::min(min_x, point.x);
-                min_y = std::min(min_y, point.y);
-                max_x = std::max(max_x, point.x);
-                max_y = std::max(max_y, point.y);
-            }
-        }
-    }
-    if (min_x <= max_x && min_y <= max_y) {
-        const auto center_x = (min_x + max_x) * 0.5;
-        const auto center_y = (min_y + max_y) * 0.5;
-        // Let every default cut overrun the building shell. Besides matching
-        // Revit's readable section-marker convention, this keeps exterior
-        // wall intersections safely inside the finite section segment.
-        const auto span = std::max(max_x - min_x, max_y - min_y);
-        const auto margin = std::max(1.0, span * 0.08);
-        scene.sections.push_back(RenderSceneSectionDTO{.name = "Section A", .start = {.x = min_x - margin, .y = center_y}, .end = {.x = max_x + margin, .y = center_y}});
-        scene.sections.push_back(RenderSceneSectionDTO{.name = "Section B", .start = {.x = center_x, .y = min_y - margin}, .end = {.x = center_x, .y = max_y + margin}});
-    }
-
     std::unordered_map<ElementId, std::string> wall_type_layer_profiles;
     std::unordered_map<ElementId, bool> wall_type_glass_flags;
     std::unordered_map<ElementId, std::string> assembly_layer_profiles;

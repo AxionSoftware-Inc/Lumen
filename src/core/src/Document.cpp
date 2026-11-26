@@ -427,7 +427,14 @@ void Document::set_wall_level_constraints(
     wall->top_offset_meters = top_offset_meters;
     wall->height_mode = height_mode;
     for (const auto& opening : wall->openings) {
-        const auto* opening_element = find_ptr(opening.element_id);
+        auto* opening_element = find_ptr(opening.element_id);
+        if (opening_element != nullptr) {
+            if (auto* d = opening_element->door(); d != nullptr && d->level_locked) {
+                d->level_id = base_level_id;
+            } else if (auto* w = opening_element->window(); w != nullptr && w->level_locked) {
+                w->level_id = base_level_id;
+            }
+        }
         const auto follows_level = opening_element != nullptr &&
             ((opening_element->door() != nullptr && opening_element->door()->level_locked) ||
              (opening_element->window() != nullptr && opening_element->window()->level_locked));

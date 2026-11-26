@@ -71,19 +71,36 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
   Future<bool> _runSave({
     required Future<RenderSceneLoadResult> Function() operation,
     required VoidCallback restore,
+    String? errorMessage,
   }) async {
     if (_busy) return false;
     setState(() => _busy = true);
     try {
       final result = await operation();
       if (result.scene == null) {
-        if (mounted) restore();
+        if (mounted) {
+          restore();
+          if (errorMessage != null) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text(errorMessage)),
+            );
+          }
+        }
         return false;
       }
       await widget.onApplied(result, '${_label(widget.object)} updated.');
       return true;
-    } catch (_) {
-      if (mounted) restore();
+    } catch (e) {
+      if (mounted) {
+        restore();
+        final displayMsg = errorMessage ??
+            (e.toString().contains('taller than host wall')
+                ? 'Eshik/deraza devor balandligidan oshib ketdi yoki mos devor topilmadi.'
+                : 'O‘zgartirishni saqlab bo‘lmadi: $e');
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(displayMsg)),
+        );
+      }
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);

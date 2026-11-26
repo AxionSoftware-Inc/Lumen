@@ -218,21 +218,20 @@ extension _ViewerViewState on _ViewerHomePageState {
         debugPrint('[Viewer] Level $levelId activation warning: $detail');
         _engineLoadDiagnostic = detail;
         authoritativeScene = initialScene;
-      } else if (nativeCacheActive ||
+      } else if (levelResult.scene != null &&
           levelResult.scene!.objects.length >= initialScene.objects.length) {
         authoritativeScene = levelResult.scene!;
       } else {
         // Restore render scope immediately after the engine has accepted the
-        // active authoring level. Without the native cache, `_scene` must stay
-        // complete so a later 3D transition cannot lose distant floors.
+        // active authoring level. `_scene` must stay complete so a later 3D
+        // transition or Sheet view cannot lose distant floors or roofs.
         final fullResult = await _sceneViews.setFullSceneRenderScope(true);
         if (!mounted) return;
-        if (fullResult.scene != null) {
+        if (fullResult.scene != null &&
+            fullResult.scene!.objects.length >= initialScene.objects.length) {
           authoritativeScene = fullResult.scene!;
         } else {
-          // Preserve the previous known-full scene rather than promoting the
-          // temporary level snapshot. Surface the engine warning without
-          // corrupting presentation state.
+          authoritativeScene = initialScene;
           _engineLoadDiagnostic = fullResult.errors.isEmpty
               ? 'Full-building render scope returned no scene.'
               : fullResult.errors.join('\n');

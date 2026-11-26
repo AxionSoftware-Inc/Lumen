@@ -456,26 +456,5 @@ class _ProjectBrowserGroup extends StatelessWidget {
 }
 
 List<RenderSceneSection> projectBrowserSections(RenderScene scene) {
-  if (scene.sections.isNotEmpty) return scene.sections;
-  final bounds = scene.bounds;
-  final centerX = (bounds.min.x + bounds.max.x) * 0.5;
-  final centerY = (bounds.min.y + bounds.max.y) * 0.5;
-  final width = (bounds.max.x - bounds.min.x).abs();
-  final depth = (bounds.max.y - bounds.min.y).abs();
-  final span = width > depth ? width : depth;
-  // Run beyond the shell so exterior wall cuts are never lost to numerical
-  // endpoint tolerances. This matches the generated native default sections.
-  final margin = span * 0.08 < 1.0 ? 1.0 : span * 0.08;
-  return <RenderSceneSection>[
-    RenderSceneSection(
-      name: 'Section A',
-      start: RenderScenePoint(x: bounds.min.x - margin, y: centerY, z: 0),
-      end: RenderScenePoint(x: bounds.max.x + margin, y: centerY, z: 0),
-    ),
-    RenderSceneSection(
-      name: 'Section B',
-      start: RenderScenePoint(x: centerX, y: bounds.min.y - margin, z: 0),
-      end: RenderScenePoint(x: centerX, y: bounds.max.y + margin, z: 0),
-    ),
-  ];
+  return scene.sections;
 }

@@ -111,6 +111,10 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     if (_backend != RenderSceneViewportBackend.native || _channel == null) {
       return;
     }
+    await _invokeNow('setProjectionMode', _projectionMode.name);
+    await _invokeNow('setDisplayStyle', _displayStyle.name);
+    await _invokeNow('setViewportTheme', _viewportTheme.name);
+    await _invokeNow('setOrbitProjectionStyle', _orbitProjectionStyle.name);
     await _invokeNow('setActiveLevelId', _activeLevelId);
     final currentScene = _scene;
     if (includeScene &&
@@ -135,10 +139,6 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
       if (sectionBox != null) 'min': sectionBox.min.toJson(),
       if (sectionBox != null) 'max': sectionBox.max.toJson(),
     });
-    await _invokeNow('setDisplayStyle', _displayStyle.name);
-    await _invokeNow('setViewportTheme', _viewportTheme.name);
-    await _invokeNow('setProjectionMode', _projectionMode.name);
-    await _invokeNow('setOrbitProjectionStyle', _orbitProjectionStyle.name);
     await _invokeNow('setCamera', _nativeCameraPayload());
     final sectionView = _sectionView;
     await _invokeNow('setSectionView', <String, Object?>{
@@ -163,6 +163,11 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     if (draftSurface != null) {
       await _invokeNow('setDraftSurface',
           RenderSceneViewportController._surfaceDraftToPayload(draftSurface));
+    }
+    if (_nativeGeometryActive) {
+      await _invokeNow('restoreNativeBimCachePresentation', null);
+    } else if (_nativeSceneRetained) {
+      await _invokeNow('restoreRetainedNativeScenePresentation', null);
     }
   }
 

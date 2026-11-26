@@ -737,7 +737,7 @@ void registerEditorProjectionTests() {
       sectionName: 'Section Custom',
     );
     expect(withoutSection.sections.any((s) => s.name == 'Section Custom'), isFalse);
-    expect(withoutSection.sections.isNotEmpty, isTrue); // Fallback preserved
+    expect(withoutSection.sections.isEmpty, isTrue);
   });
 
   test('buildLevelOverlayEntries returns empty list in 3D modes and populates in elevation modes', () {

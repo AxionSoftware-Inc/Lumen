@@ -1765,7 +1765,7 @@ int main() {
         assert(template_scene.ok() && template_scene.value.has_value());
         assert(template_scene.value->levels.size() == 4);
         assert(template_scene.value->levels.back().name == "Level 4 (Roof)");
-        assert(template_scene.value->sections.size() == 2);
+        assert(template_scene.value->sections.empty());
         const auto template_door_count = std::count_if(
             template_scene.value->objects.begin(),
             template_scene.value->objects.end(),

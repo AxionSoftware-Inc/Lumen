@@ -157,6 +157,7 @@ extension _ViewerViewCommands on _ViewerHomePageState {
               ...BimElementRegistry.standard.architecturalKinds,
             };
           }
+          await _viewportController.restoreNativeBimCachePresentation();
           await _viewportController.setVisibleKinds(_visibleKinds);
           await _viewportController.setProjectionMode(mode);
           await _viewportController.setDisplayStyle(_displayStyle);
@@ -204,9 +205,8 @@ extension _ViewerViewCommands on _ViewerHomePageState {
         'view_changed',
         properties: <String, Object?>{'view': mode.name},
       );
-      if (mode != RenderSceneProjectionMode.topDown &&
-          previousProjectionMode == RenderSceneProjectionMode.topDown) {
-        // Transitioning from 2D Plan back to 3D / Elevation: restore full architectural
+      if (mode != RenderSceneProjectionMode.topDown) {
+        // Transitioning back to 3D / Elevation: restore full architectural
         // visibility so that roofs and 3D elements are immediately shown.
         if (_usesProjectionDefaultVisibility || !_visibleKinds.contains('roof')) {
           _visibleKinds = {
@@ -218,6 +218,13 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       }
       if (scene != null && _usesProjectionDefaultVisibility) {
         _visibleKinds = _defaultVisibleKindsForProjection(scene);
+        if (mode != RenderSceneProjectionMode.topDown &&
+            !_visibleKinds.contains('roof')) {
+          _visibleKinds = {
+            ..._visibleKinds,
+            ...BimElementRegistry.standard.architecturalKinds,
+          };
+        }
       } else if (scene != null) {
         _visibleKinds = _sanitizeVisibleKinds(
           visibleKinds: _visibleKinds,
@@ -235,19 +242,15 @@ extension _ViewerViewCommands on _ViewerHomePageState {
     final repository = _engineRepository;
     if (_viewportController.backend == RenderSceneViewportBackend.native &&
         _viewportController.hasNativeGeometry) {
-      // Native rendering owns projection changes even when the current scene
-      // has already been replaced by an engine-owned BIM cache. Do not ask
-      // the repository for a JSON scope refresh in that case: the cache owns
-      // the full 3D geometry and Flutter only changes projection/visibility.
-      // Compatibility RenderScene payloads must fall through to the engine
-      // scope reload below. On Android they use the same native PlatformView,
-      // but their current scene may still be the nearby +/-1-level snapshot;
-      // short-circuiting here made 3D show only two or three floors while all
-      // levels remained present in the browser.
-      if (mode != RenderSceneProjectionMode.topDown &&
-          previousProjectionMode == RenderSceneProjectionMode.topDown) {
+      if (_viewportController.projectionMode != mode) {
+        await _viewportController.setProjectionMode(mode);
+        if (_activeLevelId != null) {
+          await _viewportController.setActiveLevelId(_activeLevelId);
+        }
+      }
+      if (mode != RenderSceneProjectionMode.topDown) {
         await _viewportController.restoreNativeBimCachePresentation();
-        if (_engineBackedMode && repository != null && !_interiorDetailsLoaded) {
+        if (_engineBackedMode && repository != null) {
           unawaited(() async {
             try {
               final fullResult = await _sceneViews.setFullSceneRenderScope(true);
@@ -267,19 +270,12 @@ extension _ViewerViewCommands on _ViewerHomePageState {
       if (scene != null) {
         await _viewportController.setVisibleKinds(_visibleKinds);
       }
-      if (_viewportController.projectionMode != mode) {
-        await _viewportController.setProjectionMode(mode);
-        if (_activeLevelId != null) {
-          await _viewportController.setActiveLevelId(_activeLevelId);
-        }
-      }
       await _viewportController.setDisplayStyle(_displayStyle);
       await _viewportController.fitCamera();
       return;
     }
     if (_viewportController.hasRetainedNativeScene &&
-        mode == RenderSceneProjectionMode.isometric &&
-        previousProjectionMode == RenderSceneProjectionMode.topDown) {
+        mode == RenderSceneProjectionMode.isometric) {
       // The full JSON scene is already resident in Filament from the last
       // 3D view. Restore its semantic overlay and switch projection without
       // asking the engine or rebuilding thousands of renderables.
@@ -289,9 +285,9 @@ extension _ViewerViewCommands on _ViewerHomePageState {
           ...BimElementRegistry.standard.architecturalKinds,
         };
       }
+      await _viewportController.setProjectionMode(mode);
       await _viewportController.restoreRetainedNativeScenePresentation();
       await _viewportController.setVisibleKinds(_visibleKinds);
-      await _viewportController.setProjectionMode(mode);
       await _viewportController.setDisplayStyle(_displayStyle);
       await _viewportController.fitCamera();
       return;

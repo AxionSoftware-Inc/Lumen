@@ -6,38 +6,7 @@ mixin _FallbackScenePlanAnnotationsMixin on _FallbackScenePlanPainterMixin {
     RenderSceneProjection projection,
   ) {
     final z = scene.levelById(selectedLevelId)?.elevationMeters ?? 0.0;
-    final sections = scene.sections.isNotEmpty
-        ? scene.sections
-        : (draftSection == null
-            ? <RenderSceneSection>[
-                RenderSceneSection(
-                  name: 'Section A',
-                  start: RenderScenePoint(
-                    x: scene.bounds.min.x - 1.0,
-                    y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
-                    z: 0,
-                  ),
-                  end: RenderScenePoint(
-                    x: scene.bounds.max.x + 1.0,
-                    y: (scene.bounds.min.y + scene.bounds.max.y) * 0.5,
-                    z: 0,
-                  ),
-                ),
-                RenderSceneSection(
-                  name: 'Section B',
-                  start: RenderScenePoint(
-                    x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
-                    y: scene.bounds.min.y - 1.0,
-                    z: 0,
-                  ),
-                  end: RenderScenePoint(
-                    x: (scene.bounds.min.x + scene.bounds.max.x) * 0.5,
-                    y: scene.bounds.max.y + 1.0,
-                    z: 0,
-                  ),
-                ),
-              ]
-            : const <RenderSceneSection>[]);
+    final sections = scene.sections;
 
     for (final section in sections) {
       _drawSingleSectionGuide(canvas, projection, section, z, isDraft: false);

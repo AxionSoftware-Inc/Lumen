@@ -246,6 +246,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
       textEditorCompleter.complete(null);
     }
     widget.controller.removeListener(_handleControllerChanged);
+    widget.controller.detachNativeBridge();
     AnnotationWorkspaceRuntime.document
         .removeListener(_handleAnnotationChanged);
     AnnotationWorkspaceRuntime.selectedAnnotationId

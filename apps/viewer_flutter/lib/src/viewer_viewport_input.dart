@@ -425,7 +425,8 @@ extension _ViewerViewportInput on _ViewerHomePageState {
     RenderScenePoint modelPoint, {
     double tolerance = 0.65,
   }) {
-    final sections = projectBrowserSections(scene);
+    if (scene.sections.isEmpty) return null;
+    final sections = scene.sections;
     RenderSceneSection? best;
     var bestDist = tolerance;
     for (final section in sections) {

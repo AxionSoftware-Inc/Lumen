@@ -269,68 +269,200 @@ void Document::set_opening_level_constraint(
         throw std::invalid_argument("opening does not exist");
     }
 
+    // Helper: find candidate wall on target level that aligns with the current host wall.
+    // If the opening no longer fits the current wall after level change (or target wall is on target level),
+    // we rehost the opening to that wall.
+    auto find_target_wall = [&](const WallData& current_host, double opening_offset, ElementId current_host_id) -> const Element* {
+        // Calculate world 2D center of the opening on the current host wall
+        const auto dx = current_host.axis.end.x - current_host.axis.start.x;
+        const auto dy = current_host.axis.end.y - current_host.axis.start.y;
+        const auto len = std::sqrt(dx * dx + dy * dy);
+        Point2 world_pos = current_host.axis.start;
+        if (len > epsilon) {
+            world_pos.x += (dx / len) * opening_offset;
+            world_pos.y += (dy / len) * opening_offset;
+        }
+
+        const Element* best_wall_elem = nullptr;
+        double best_dist = 1.0; // max 1m perpendicular tolerance
+
+        for (const auto& el : elements_) {
+            if (el.kind() != ElementKind::Wall || el.id() == current_host_id) continue;
+            const auto* w = el.wall();
+            if (w == nullptr || wall_uses_glass(*w)) continue;
+            if (w->level_id != level_id && w->base_level_id != level_id) continue;
+
+            const auto wdx = w->axis.end.x - w->axis.start.x;
+            const auto wdy = w->axis.end.y - w->axis.start.y;
+            const auto wlen = std::sqrt(wdx * wdx + wdy * wdy);
+            if (wlen <= epsilon) continue;
+
+            // Project world_pos onto w->axis
+            const auto u = ((world_pos.x - w->axis.start.x) * wdx + (world_pos.y - w->axis.start.y) * wdy) / (wlen * wlen);
+            if (u < -0.05 || u > 1.05) continue; // must be along the wall length
+
+            const auto proj_x = w->axis.start.x + u * wdx;
+            const auto proj_y = w->axis.start.y + u * wdy;
+            const auto perp_dist = std::hypot(world_pos.x - proj_x, world_pos.y - proj_y);
+            if (perp_dist < best_dist) {
+                best_dist = perp_dist;
+                best_wall_elem = &el;
+            }
+        }
+        return best_wall_elem;
+    };
+
     if (auto* door_data = element->door(); door_data != nullptr) {
-        const auto* host = find_ptr(door_data->host_wall_id);
-        const auto* host_wall = host == nullptr ? nullptr : host->wall();
+        auto* host = find_ptr(door_data->host_wall_id);
+        auto* host_wall = host == nullptr ? nullptr : host->wall();
         if (host_wall == nullptr) {
             throw std::invalid_argument("opening host wall does not exist");
         }
-        const auto offset = level_elevation(level_id) + level_offset_meters - resolved_wall_base_elevation(*host_wall);
+
+        auto offset = level_elevation(level_id) + level_offset_meters - resolved_wall_base_elevation(*host_wall);
+        bool fits_current = (offset >= -epsilon) &&
+            ((door_data->height_meters + offset) <= resolved_wall_height(*host_wall) + epsilon);
+
+        ElementId target_host_id = door_data->host_wall_id;
+        double target_wall_offset = door_data->offset_meters;
+
+        if (!fits_current) {
+            const auto* new_host_elem = find_target_wall(*host_wall, door_data->offset_meters, door_data->host_wall_id);
+            if (new_host_elem != nullptr && new_host_elem->wall() != nullptr) {
+                target_host_id = new_host_elem->id();
+                host = const_cast<Element*>(new_host_elem);
+                host_wall = const_cast<WallData*>(new_host_elem->wall());
+
+                // Recompute offset along new host wall axis
+                const auto wdx = host_wall->axis.end.x - host_wall->axis.start.x;
+                const auto wdy = host_wall->axis.end.y - host_wall->axis.start.y;
+                const auto wlen = std::sqrt(wdx * wdx + wdy * wdy);
+                // World position of door
+                const auto old_host = find_ptr(door_data->host_wall_id)->wall();
+                const auto old_dx = old_host->axis.end.x - old_host->axis.start.x;
+                const auto old_dy = old_host->axis.end.y - old_host->axis.start.y;
+                const auto old_len = std::sqrt(old_dx * old_dx + old_dy * old_dy);
+                const auto wx = old_host->axis.start.x + (old_dx / old_len) * door_data->offset_meters;
+                const auto wy = old_host->axis.start.y + (old_dy / old_len) * door_data->offset_meters;
+
+                target_wall_offset = std::clamp(
+                    ((wx - host_wall->axis.start.x) * wdx + (wy - host_wall->axis.start.y) * wdy) / wlen,
+                    door_data->width_meters / 2.0,
+                    wlen - door_data->width_meters / 2.0
+                );
+                offset = level_elevation(level_id) + level_offset_meters - resolved_wall_base_elevation(*host_wall);
+            }
+        }
+
         auto updated = HostedOpening{
             .element_id = opening_id,
             .kind = OpeningKind::Door,
-            .offset_meters = door_data->offset_meters,
+            .offset_meters = target_wall_offset,
             .width_meters = door_data->width_meters,
             .height_meters = door_data->height_meters,
             .sill_height_meters = 0.0,
             .vertical_offset_meters = offset,
         };
-        auto wall_copy = *host_wall;
-        for (auto& opening : wall_copy.openings) {
-            if (opening.element_id == opening_id) {
-                opening = updated;
+
+        if (target_host_id != door_data->host_wall_id) {
+            // Remove from old host
+            remove_hosted_opening(door_data->host_wall_id, opening_id);
+            // Add to new host
+            add_opening_to_wall(target_host_id, updated);
+            door_data->host_wall_id = target_host_id;
+            door_data->offset_meters = target_wall_offset;
+        } else {
+            auto wall_copy = *host_wall;
+            for (auto& opening : wall_copy.openings) {
+                if (opening.element_id == opening_id) {
+                    opening = updated;
+                }
             }
+            validate_wall_openings(wall_copy);
+            update_wall_opening(door_data->host_wall_id, updated);
         }
-        validate_wall_openings(wall_copy);
+
         door_data->level_id = level_id;
         door_data->level_offset_meters = level_offset_meters;
         door_data->level_locked = true;
         door_data->vertical_offset_meters = offset;
         element->touch();
-        update_wall_opening(door_data->host_wall_id, updated);
         invalidate_dependency_graph_cache();
         return;
     }
 
     if (auto* window_data = element->window(); window_data != nullptr) {
-        const auto* host = find_ptr(window_data->host_wall_id);
-        const auto* host_wall = host == nullptr ? nullptr : host->wall();
+        auto* host = find_ptr(window_data->host_wall_id);
+        auto* host_wall = host == nullptr ? nullptr : host->wall();
         if (host_wall == nullptr) {
             throw std::invalid_argument("opening host wall does not exist");
         }
-        const auto offset = level_elevation(level_id) + level_offset_meters - resolved_wall_base_elevation(*host_wall);
+
+        auto offset = level_elevation(level_id) + level_offset_meters - resolved_wall_base_elevation(*host_wall);
+        bool fits_current = (offset >= -epsilon) &&
+            ((window_data->height_meters + window_data->sill_height_meters + offset) <= resolved_wall_height(*host_wall) + epsilon);
+
+        ElementId target_host_id = window_data->host_wall_id;
+        double target_wall_offset = window_data->offset_meters;
+
+        if (!fits_current) {
+            const auto* new_host_elem = find_target_wall(*host_wall, window_data->offset_meters, window_data->host_wall_id);
+            if (new_host_elem != nullptr && new_host_elem->wall() != nullptr) {
+                target_host_id = new_host_elem->id();
+                host = const_cast<Element*>(new_host_elem);
+                host_wall = const_cast<WallData*>(new_host_elem->wall());
+
+                const auto wdx = host_wall->axis.end.x - host_wall->axis.start.x;
+                const auto wdy = host_wall->axis.end.y - host_wall->axis.start.y;
+                const auto wlen = std::sqrt(wdx * wdx + wdy * wdy);
+
+                const auto old_host = find_ptr(window_data->host_wall_id)->wall();
+                const auto old_dx = old_host->axis.end.x - old_host->axis.start.x;
+                const auto old_dy = old_host->axis.end.y - old_host->axis.start.y;
+                const auto old_len = std::sqrt(old_dx * old_dx + old_dy * old_dy);
+                const auto wx = old_host->axis.start.x + (old_dx / old_len) * window_data->offset_meters;
+                const auto wy = old_host->axis.start.y + (old_dy / old_len) * window_data->offset_meters;
+
+                target_wall_offset = std::clamp(
+                    ((wx - host_wall->axis.start.x) * wdx + (wy - host_wall->axis.start.y) * wdy) / wlen,
+                    window_data->width_meters / 2.0,
+                    wlen - window_data->width_meters / 2.0
+                );
+                offset = level_elevation(level_id) + level_offset_meters - resolved_wall_base_elevation(*host_wall);
+            }
+        }
+
         auto updated = HostedOpening{
             .element_id = opening_id,
             .kind = OpeningKind::Window,
-            .offset_meters = window_data->offset_meters,
+            .offset_meters = target_wall_offset,
             .width_meters = window_data->width_meters,
             .height_meters = window_data->height_meters,
             .sill_height_meters = window_data->sill_height_meters,
             .vertical_offset_meters = offset,
         };
-        auto wall_copy = *host_wall;
-        for (auto& opening : wall_copy.openings) {
-            if (opening.element_id == opening_id) {
-                opening = updated;
+
+        if (target_host_id != window_data->host_wall_id) {
+            remove_hosted_opening(window_data->host_wall_id, opening_id);
+            add_opening_to_wall(target_host_id, updated);
+            window_data->host_wall_id = target_host_id;
+            window_data->offset_meters = target_wall_offset;
+        } else {
+            auto wall_copy = *host_wall;
+            for (auto& opening : wall_copy.openings) {
+                if (opening.element_id == opening_id) {
+                    opening = updated;
+                }
             }
+            validate_wall_openings(wall_copy);
+            update_wall_opening(window_data->host_wall_id, updated);
         }
-        validate_wall_openings(wall_copy);
+
         window_data->level_id = level_id;
         window_data->level_offset_meters = level_offset_meters;
         window_data->level_locked = true;
         window_data->vertical_offset_meters = offset;
         element->touch();
-        update_wall_opening(window_data->host_wall_id, updated);
         invalidate_dependency_graph_cache();
         return;
     }
