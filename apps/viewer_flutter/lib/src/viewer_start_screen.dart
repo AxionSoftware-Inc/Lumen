@@ -41,6 +41,10 @@ class _ViewerAppState extends State<ViewerApp> {
   @override
   void initState() {
     super.initState();
+    SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     _startDependencies = widget.startDependencies ??
         ViewerStartDependencies.production(
           projectLabel: '${ArvelaBrand.name} projects',

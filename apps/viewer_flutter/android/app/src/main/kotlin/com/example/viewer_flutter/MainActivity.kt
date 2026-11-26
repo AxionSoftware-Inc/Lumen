@@ -4,6 +4,7 @@ import java.io.File
 import java.io.OutputStreamWriter
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.Build
 import android.view.WindowManager
@@ -31,6 +32,8 @@ class MainActivity : FlutterActivity() {
   private var pendingExport: PendingExport? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Strictly lock orientation to landscape (horizontal) mode across all Android tablets and versions
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     // A BIM session is an active authoring session. Keep the tablet awake
     // while this activity is visible so long IFC loads and inspections do
     // not get interrupted by the system's screen timeout.
@@ -47,6 +50,7 @@ class MainActivity : FlutterActivity() {
 
   override fun onResume() {
     super.onResume()
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     enableHighRefreshRate()
   }
 
