@@ -179,6 +179,18 @@ class RenderScene {
     bool stripFamilyMeshes = false,
   }) {
     const tolerance = 1e-6;
+    final activeWallIds = <int>{};
+    for (final object in objects) {
+      if (object.kindKey == 'wall' && object.elementId != null) {
+        final inLevel = object.levelId == activeLevelId;
+        final crosses = object.bounds.max.z > bottomMeters + tolerance &&
+            object.bounds.min.z < topMeters - tolerance;
+        if (inLevel || crosses) {
+          activeWallIds.add(object.elementId!);
+        }
+      }
+    }
+
     final filteredObjects = <RenderSceneObject>[];
     for (final object in objects) {
       // A roof is a separate top-level object, not part of a storey floor plan.
@@ -188,7 +200,13 @@ class RenderScene {
       final isActiveLevelBaseObject = object.levelId == activeLevelId &&
           object.bounds.min.z <= bottomMeters + tolerance &&
           object.bounds.max.z >= bottomMeters - tolerance;
-      if (!crossesCutBand && !isActiveLevelBaseObject) continue;
+      final isDoorOrWindow = object.kindKey == 'door' || object.kindKey == 'window';
+      final hostId = int.tryParse(
+          '${object.metadata['host_wall_id'] ?? object.metadata['hostWallId'] ?? ''}');
+      final isHostedOnActiveWall = hostId != null && activeWallIds.contains(hostId);
+      final isOpeningInActiveLevel =
+          isDoorOrWindow && (object.levelId == activeLevelId || isHostedOnActiveWall);
+      if (!crossesCutBand && !isActiveLevelBaseObject && !isOpeningInActiveLevel) continue;
 
       if (stripFamilyMeshes && _isFamilyPlanObject(object)) {
         // Keep semantic identity/metadata for plan symbols and picking, but do

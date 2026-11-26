@@ -224,4 +224,22 @@ void main() {
       );
     });
   });
+
+  group('2D Viewport Floor Plan Filtering', () {
+    test('filteredByVerticalRange preserves doors and windows hosted on active walls', () {
+      final rawJson = File('test/fixtures/render_scene_sample.json').readAsStringSync();
+      final scene = parseRenderSceneJson(rawJson, source: 'test').scene!;
+
+      final filtered = scene.filteredByVerticalRange(
+        activeLevelId: 1,
+        bottomMeters: 0.0,
+        topMeters: 2.0,
+      );
+
+      final doors = filtered.objects.where((o) => o.kindKey == 'door');
+      final windows = filtered.objects.where((o) => o.kindKey == 'window');
+      expect(doors.isNotEmpty, isTrue);
+      expect(windows.isNotEmpty, isTrue);
+    });
+  });
 }

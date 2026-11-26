@@ -622,7 +622,24 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
 
     final hasNativeGeometry = _viewportController.hasNativeGeometry ||
         _viewportController.hasRetainedNativeScene;
-    final preserveNative = hasNativeGeometry;
+    // Real element deletions must invalidate native cache and rebuild via
+    // loadRenderSceneJson so Filament removes the deleted object from the GPU.
+    // Ground plane deletion is the only deletion that preserves the native geometry cache.
+    final isGroundOnlyDelete = wasElementDeleted &&
+        _groundPlaneDeleted &&
+        nextScene.objects
+                .where((o) =>
+                    o.kindKey != 'site' &&
+                    o.metadata['is_ground_plane'] != true)
+                .length ==
+            _scene?.objects
+                .where((o) =>
+                    o.kindKey != 'site' &&
+                    o.metadata['is_ground_plane'] != true)
+                .length;
+    final preserveNative = (!wasElementDeleted || isGroundOnlyDelete) &&
+        _projectionMode == RenderSceneProjectionMode.topDown &&
+        hasNativeGeometry;
     // Scene and its visibility policy are one viewport presentation commit.
     await _viewportController.updateRenderScene(
       nextViewportScene,

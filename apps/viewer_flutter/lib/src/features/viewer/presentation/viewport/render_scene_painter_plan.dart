@@ -494,9 +494,13 @@ mixin _FallbackScenePlanPainterMixin {
 
     final start = RenderSceneEditor.wallStartPoint(host);
     final end = RenderSceneEditor.wallEndPoint(host);
-    final offset = _metadataDouble(opening, 'offset_meters');
-    final width = _metadataDouble(opening, 'width_meters');
-    if (start == null || end == null || offset == null || width == null) {
+    final rawOffset = _metadataDouble(opening, 'offset_meters') ??
+        _metadataDouble(opening, 'offsetMeters') ??
+        _metadataDouble(opening, 'offset');
+    final rawWidth = _metadataDouble(opening, 'width_meters') ??
+        _metadataDouble(opening, 'widthMeters') ??
+        _metadataDouble(opening, 'width');
+    if (start == null || end == null) {
       return null;
     }
     final axis = end - start;
@@ -509,7 +513,22 @@ mixin _FallbackScenePlanPainterMixin {
     if (length <= 1e-8) {
       length = axis.distanceTo(RenderScenePoint.zero());
     }
-    if (length <= 1e-8 || width <= 1e-8) return null;
+    if (length <= 1e-8) return null;
+
+    final width = rawWidth ??
+        (opening.bounds.isFinite
+            ? math.max(opening.bounds.width, opening.bounds.depth)
+            : 0.9);
+    if (width <= 1e-8) return null;
+
+    final offset = rawOffset ??
+        (opening.bounds.isFinite && length > 1e-6
+            ? (((opening.bounds.center.x - start.x) * axis.x +
+                        (opening.bounds.center.y - start.y) * axis.y) /
+                    (length * length) *
+                    length)
+                .clamp(0.0, length)
+            : length * 0.5);
 
     RenderScenePoint pointAt(double distance) {
       if (centerline.length < 2) return start + axis.scale(distance / length);

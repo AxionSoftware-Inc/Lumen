@@ -27,8 +27,22 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
       final screenAabb = Rect.fromPoints(pMin, pMax);
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
-      final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
-      final host = hostId == null ? null : scene.objectById(hostId);
+      final hostId = int.tryParse(
+          '${opening.metadata['host_wall_id'] ?? opening.metadata['hostWallId'] ?? opening.metadata['property.host_wall_id'] ?? ''}');
+      RenderSceneObject? host = hostId == null ? null : scene.objectById(hostId);
+      if (host == null && opening.bounds.isFinite) {
+        for (final candidate in objects) {
+          if (candidate.kindKey == 'wall' &&
+              candidate.bounds.isFinite &&
+              candidate.bounds.min.x <= opening.bounds.max.x + 0.15 &&
+              candidate.bounds.max.x >= opening.bounds.min.x - 0.15 &&
+              candidate.bounds.min.y <= opening.bounds.max.y + 0.15 &&
+              candidate.bounds.max.y >= opening.bounds.min.y - 0.15) {
+            host = candidate;
+            break;
+          }
+        }
+      }
       if (host == null) continue;
       final geom = _resolveOpeningPlanGeometry(opening, host);
       if (geom == null) continue;
@@ -343,8 +357,22 @@ mixin _FallbackScenePlanOpeningsMixin on _FallbackScenePlanPainterMixin {
       final screenAabb = Rect.fromPoints(pMin, pMax);
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
-      final hostId = int.tryParse('${opening.metadata['host_wall_id'] ?? ''}');
-      final host = hostId == null ? null : scene.objectById(hostId);
+      final hostId = int.tryParse(
+          '${opening.metadata['host_wall_id'] ?? opening.metadata['hostWallId'] ?? opening.metadata['property.host_wall_id'] ?? ''}');
+      RenderSceneObject? host = hostId == null ? null : scene.objectById(hostId);
+      if (host == null && opening.bounds.isFinite) {
+        for (final candidate in objects) {
+          if (candidate.kindKey == 'wall' &&
+              candidate.bounds.isFinite &&
+              candidate.bounds.min.x <= opening.bounds.max.x + 0.15 &&
+              candidate.bounds.max.x >= opening.bounds.min.x - 0.15 &&
+              candidate.bounds.min.y <= opening.bounds.max.y + 0.15 &&
+              candidate.bounds.max.y >= opening.bounds.min.y - 0.15) {
+            host = candidate;
+            break;
+          }
+        }
+      }
       if (host == null) continue;
       final geom = _resolveOpeningPlanGeometry(opening, host);
       if (geom == null) continue;

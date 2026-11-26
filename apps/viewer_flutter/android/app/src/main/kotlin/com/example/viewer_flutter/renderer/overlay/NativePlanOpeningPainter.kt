@@ -37,23 +37,73 @@ internal object NativePlanOpeningPainter {
 
   fun buildPlanOpeningSpecs(value: List<NativeVisualObject>): List<PlanOpeningSpec> {
     val wallsById = value.asSequence()
-      .filter { it.kind == "wall" }
+      .filter { normalizeKind(it.kind) == "wall" }
       .mapNotNull { wall -> wall.elementId?.let { it to wall } }
       .toMap()
+    val wallsList = value.filter { normalizeKind(it.kind) == "wall" }
     return value.asSequence()
-      .filter { it.kind == "door" || it.kind == "window" }
+      .filter {
+        val k = normalizeKind(it.kind)
+        k == "door" || k == "window"
+      }
       .mapNotNull { opening ->
-        val hostId = opening.metadata["host_wall_id"]?.toLongOrNull() ?: return@mapNotNull null
-        val host = wallsById[hostId] ?: return@mapNotNull null
-        val startX = host.metadata["start_x"]?.toDoubleOrNull() ?: return@mapNotNull null
-        val startY = host.metadata["start_y"]?.toDoubleOrNull() ?: return@mapNotNull null
-        val endX = host.metadata["end_x"]?.toDoubleOrNull() ?: return@mapNotNull null
-        val endY = host.metadata["end_y"]?.toDoubleOrNull() ?: return@mapNotNull null
-        val offset = opening.metadata["offset_meters"]?.toDoubleOrNull() ?: return@mapNotNull null
-        val widthMeters = opening.metadata["width_meters"]?.toDoubleOrNull() ?: return@mapNotNull null
-        if (widthMeters <= 1.0e-6) return@mapNotNull null
-        val thickness = host.metadata["thickness_meters"]?.toDoubleOrNull() ?: 0.20
+        val hostId = (opening.metadata["host_wall_id"]
+          ?: opening.metadata["hostWallId"]
+          ?: opening.metadata["property.host_wall_id"])?.toLongOrNull()
+        val host = (if (hostId != null) wallsById[hostId] else null) ?: wallsList.firstOrNull { wall ->
+          wall.bounds.min.x <= opening.bounds.max.x + 0.15 &&
+          wall.bounds.max.x >= opening.bounds.min.x - 0.15 &&
+          wall.bounds.min.y <= opening.bounds.max.y + 0.15 &&
+          wall.bounds.max.y >= opening.bounds.min.y - 0.15
+        } ?: return@mapNotNull null
 
+        val wWidth = host.bounds.max.x - host.bounds.min.x
+        val wDepth = host.bounds.max.y - host.bounds.min.y
+        val startX = (host.metadata["start_x"] ?: host.metadata["startX"])?.toDoubleOrNull()
+          ?: if (wWidth >= wDepth) host.bounds.min.x else (host.bounds.min.x + host.bounds.max.x) * 0.5
+        val startY = (host.metadata["start_y"] ?: host.metadata["startY"])?.toDoubleOrNull()
+          ?: if (wWidth >= wDepth) (host.bounds.min.y + host.bounds.max.y) * 0.5 else host.bounds.min.y
+        val endX = (host.metadata["end_x"] ?: host.metadata["endX"])?.toDoubleOrNull()
+          ?: if (wWidth >= wDepth) host.bounds.max.x else (host.bounds.min.x + host.bounds.max.x) * 0.5
+        val endY = (host.metadata["end_y"] ?: host.metadata["endY"])?.toDoubleOrNull()
+          ?: if (wWidth >= wDepth) (host.bounds.min.y + host.bounds.max.y) * 0.5 else host.bounds.max.y
+
+        val dx = endX - startX
+        val dy = endY - startY
+        val axisLength = kotlin.math.sqrt(dx * dx + dy * dy)
+        if (axisLength <= 1.0e-6) return@mapNotNull null
+
+        val rawOffset = (opening.metadata["offset_meters"]
+          ?: opening.metadata["offsetMeters"]
+          ?: opening.metadata["offset"])?.toDoubleOrNull()
+        val rawWidth = (opening.metadata["width_meters"]
+          ?: opening.metadata["widthMeters"]
+          ?: opening.metadata["width"])?.toDoubleOrNull()
+
+        val widthMeters = if (rawWidth != null && rawWidth > 1.0e-6) {
+          rawWidth
+        } else {
+          val bW = kotlin.math.max(
+            opening.bounds.max.x - opening.bounds.min.x,
+            opening.bounds.max.y - opening.bounds.min.y
+          )
+          if (bW > 1.0e-6) bW else 0.9
+        }
+
+        val offset = if (rawOffset != null) {
+          rawOffset
+        } else {
+          val centerX = (opening.bounds.min.x + opening.bounds.max.x) * 0.5
+          val centerY = (opening.bounds.min.y + opening.bounds.max.y) * 0.5
+          val proj = ((centerX - startX) * dx + (centerY - startY) * dy) / (axisLength * axisLength)
+          (proj * axisLength).coerceIn(0.0, axisLength)
+        }
+
+        val thickness = (host.metadata["thickness_meters"]
+          ?: host.metadata["thicknessMeters"])?.toDoubleOrNull()
+          ?: if (wWidth >= wDepth) kotlin.math.max(wDepth, 0.1) else kotlin.math.max(wWidth, 0.1)
+
+        val normalizedKind = normalizeKind(opening.kind)
         val typeStr = (opening.metadata["opening_type"]
           ?: opening.metadata["type"]
           ?: opening.metadata["opening_preset_id"]
@@ -65,9 +115,9 @@ internal object NativePlanOpeningPainter {
         val isSliding = typeStr.contains("sliding") || typeStr.contains("surilma") || nameStr.contains("sliding") || nameStr.contains("surilma")
         val isPocket = typeStr.contains("pocket") || typeStr.contains("kasseta") || nameStr.contains("pocket")
         val isDouble = typeStr.contains("double") || typeStr.contains("ikki") || nameStr.contains("double") || nameStr.contains("ikki") ||
-          (!isSliding && !isPocket && widthMeters >= (if (opening.kind == "window") 1.25 else 1.45))
+          (!isSliding && !isPocket && widthMeters >= (if (normalizedKind == "window") 1.25 else 1.45))
         val isFixed = typeStr.contains("fixed") || typeStr.contains("picture") || typeStr.contains("panoramic") || typeStr.contains("vitraj") ||
-          nameStr.contains("panoramic") || nameStr.contains("vitraj") || (opening.kind == "window" && widthMeters >= 2.05)
+          nameStr.contains("panoramic") || nameStr.contains("vitraj") || (normalizedKind == "window" && widthMeters >= 2.05)
 
         val resolvedType = when {
           isSliding -> "sliding"
@@ -78,7 +128,7 @@ internal object NativePlanOpeningPainter {
         }
 
         PlanOpeningSpec(
-          kind = opening.kind,
+          kind = normalizedKind,
           elementId = opening.elementId,
           startX = startX,
           startY = startY,
