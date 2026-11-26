@@ -306,7 +306,7 @@ class WorkspaceSceneInteractionCoordinator {
             unawaited(handleMoveWallTap(scene, object, details.modelPoint));
           } else if (object.kindKey == 'door' || object.kindKey == 'window') {
             unawaited(handleMoveOpeningTap(scene, object, details.modelPoint));
-          } else if (object.isFamilyInstance) {
+          } else if (object.isFamilyInstance || object.kindKey == 'stair') {
             handleMoveElementStart(scene, object, details.modelPoint);
           } else {
             unawaited(selectObject(object));
@@ -540,7 +540,8 @@ class WorkspaceSceneInteractionCoordinator {
           } else if (target?.kindKey == 'door' || target?.kindKey == 'window') {
             updateMoveOpeningPreview(
                 scene: scene, opening: target!, point: point);
-          } else if (target?.isFamilyInstance == true) {
+          } else if (target?.isFamilyInstance == true ||
+              target?.kindKey == 'stair') {
             final anchor = draftSession.moveAnchorPoint;
             if (anchor != null) {
               final snapResult = FamilyWallSnapping.snapPoint(
@@ -887,7 +888,8 @@ class WorkspaceSceneInteractionCoordinator {
       await clearDraft();
       return;
     }
-    if (draftSession.draftMoveTarget?.isFamilyInstance == true &&
+    if ((draftSession.draftMoveTarget?.isFamilyInstance == true ||
+            draftSession.draftMoveTarget?.kindKey == 'stair') &&
         draftSession.draftMoveTarget?.elementId != null &&
         draftSession.moveAnchorPoint != null &&
         draftSession.draftMoveElementPoint != null) {
