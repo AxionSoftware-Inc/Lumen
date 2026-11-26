@@ -224,319 +224,7 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
       case RenderSceneInteractionMode.addFloor:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
-        if (_editingSurfaceTarget != null) {
-          await _commitEditingSurfaceBoundary();
-          return;
-        }
-        final repository = _engineRepository;
-        if (_engineBackedMode && repository != null && _activeLevelId != null) {
-          final targetKind = _surfaceTargetKind();
-          final assemblyId = _interactionMode ==
-                  RenderSceneInteractionMode.addRoof
-              ? (_surfaceTool.roofAssemblyId != 0
-                  ? _surfaceTool.roofAssemblyId
-                  : (await _authoringCommands.defaultAssemblyId('Roof') ?? 0))
-              : _interactionMode == RenderSceneInteractionMode.addFloor &&
-                      _surfaceTool.floorAssemblyId != 0
-                  ? _surfaceTool.floorAssemblyId
-                  : (await _authoringCommands.defaultAssemblyId(
-                        _interactionMode == RenderSceneInteractionMode.addFloor
-                            ? 'Floor'
-                            : 'Ceiling',
-                      ) ??
-                      0);
-          // assemblyId=0 remains valid for legacy/imported documents: the
-          // engine then creates a plain floor/ceiling with the requested
-          // thickness.
-          if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.autoRoom) {
-            _updateViewportState(() {
-              _editStatusMessage =
-                  'Tap a room to create ${_surfaceKindLabel()} automatically.';
-            });
-            return;
-          }
-          final isPickWalls =
-              _surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls;
-          final rawWallPolygon = isPickWalls
-              ? (SurfaceAuthoringGeometry.wallBoundaryPolygon(
-                    scene,
-                    _draftSurfaceWallIds,
-                    toleranceMeters: 0.45,
-                  ) ??
-                  SurfaceAuthoringGeometry.wallBoundaryPolygon(
-                    scene,
-                    _draftSurfaceWallIds,
-                    toleranceMeters: 1.5,
-                  ) ??
-                  _roomPolygonForPickedWalls(
-                      scene, _draftSurfaceWallIds.toSet()))
-              : null;
-          final pickedWallProfile = _viewportController.draftSurface;
-          final resolvedPickPolygon = isPickWalls
-              ? (rawWallPolygon ??
-                  pickedWallProfile?.points ??
-                  const <RenderScenePoint>[])
-              : const <RenderScenePoint>[];
-          if (isPickWalls &&
-              resolvedPickPolygon.length < 3 &&
-              _draftSurfaceWallIds.length < 3) {
-            _updateViewportState(() {
-              _editStatusMessage =
-                  'The picked wall loop is not closed. All walls must form one continuous blue contour.';
-            });
-            return;
-          }
-          try {
-            var result = await _authoringCommands.createProfile(
-              targetKind: targetKind,
-              draftMode: isPickWalls
-                  ? 2
-                  : _surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle
-                      ? 1
-                      : 0,
-              levelId: (_interactionMode == RenderSceneInteractionMode.addRoof
-                      ? _surfaceTool.roofLevelId
-                      : null) ??
-                  _activeLevelId!,
-              points: resolvedPickPolygon.isNotEmpty
-                  ? resolvedPickPolygon
-                  : _surfaceProfilePointsForCommit(),
-              wallIds: isPickWalls
-                  ? _draftSurfaceWallIds.toList(growable: false)
-                  : const <int>[],
-              closed: true,
-              thicknessMeters: _draftSurfaceThicknessMeters,
-              heightMeters: _draftSurfaceHeightMeters,
-              verticalOffsetMeters: _interactionMode ==
-                      RenderSceneInteractionMode.addFloor
-                  ? _draftFloorTopElevationMeters
-                  : _interactionMode == RenderSceneInteractionMode.addCeiling
-                      ? _draftCeilingHeightOffsetMeters
-                      : 0.0,
-              assemblyId: assemblyId,
-              // Roof shape is applied in the following property mutation so
-              // slope validation happens with the created boundary in place.
-              roofType: 0,
-            );
-            final createdId = _authoringCommands.lastCreatedElementId;
-            if (createdId != null &&
-                _interactionMode == RenderSceneInteractionMode.addRoof) {
-              try {
-                result = await _authoringCommands.updateRoofProperties(
-                  roofId: createdId,
-                  roofType: _surfaceTool.roofType,
-                  slopeDegrees: _surfaceTool.roofType == 0
-                      ? null
-                      : _surfaceTool.roofSlopeDegrees,
-                  overhangMeters: _surfaceTool.roofOverhangMeters,
-                );
-              } catch (_) {
-                result = await _authoringCommands.updateRoofProperties(
-                  roofId: createdId,
-                  roofType: 0,
-                  slopeDegrees: null,
-                  overhangMeters: _surfaceTool.roofOverhangMeters,
-                );
-              }
-            }
-            final created =
-                createdId == null ? null : result.scene?.objectById(createdId);
-            if (created == null) {
-              throw StateError(
-                  'Engine ${_surfaceKindLabel()} yaratganini tasdiqlamadi.');
-            }
-            await _applyEngineSceneResult(
-              result,
-              message: '${_surfaceKindLabel()} #$createdId created.',
-            );
-            await _viewportController.selectElement(createdId.toString());
-            await _viewportController.highlightElement(createdId.toString());
-            await _clearDraft();
-          } catch (error) {
-            if (!mounted) return;
-            _updateViewportState(() {
-              _editStatusMessage =
-                  '${_surfaceKindLabel()} could not be created: $error';
-              _statusMessage = _editStatusMessage;
-            });
-          }
-          return;
-        }
-        RenderScene nextScene;
-        if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls) {
-          final polygon = SurfaceAuthoringGeometry.wallBoundaryPolygon(
-                scene,
-                _draftSurfaceWallIds,
-                toleranceMeters: 0.45,
-              ) ??
-              SurfaceAuthoringGeometry.wallBoundaryPolygon(
-                scene,
-                _draftSurfaceWallIds,
-                toleranceMeters: 1.5,
-              ) ??
-              _roomPolygonForPickedWalls(
-                scene,
-                _draftSurfaceWallIds.toSet(),
-              );
-          if (polygon == null || polygon.length < 3) {
-            _updateViewportState(() {
-              _editStatusMessage =
-                  'Pick all connected boundary walls until the blue outline closes. Bounding rectangle ishlatilmaydi.';
-            });
-            return;
-          }
-          nextScene = _interactionMode == RenderSceneInteractionMode.addFloor
-              ? RenderSceneEditor.addFloorFromPolygon(
-                  scene: scene,
-                  polygon: polygon,
-                  thicknessMeters: _draftSurfaceThicknessMeters,
-                  topElevationMeters: _draftFloorTopElevationMeters,
-                  levelId: _activeLevelId,
-                )
-              : _interactionMode == RenderSceneInteractionMode.addCeiling
-                  ? RenderSceneEditor.addCeilingFromPolygon(
-                      scene: scene,
-                      polygon: polygon,
-                      thicknessMeters: _draftSurfaceThicknessMeters,
-                      heightMeters: _draftCeilingHeightOffsetMeters,
-                      levelId: _activeLevelId,
-                    )
-                  : RenderSceneEditor.addRoofFromPolygon(
-                      scene: scene,
-                      thicknessMeters: _draftSurfaceThicknessMeters,
-                      polygon: polygon,
-                      baseElevationMeters: scene
-                              .levelById(_surfaceTool.roofLevelId ?? _activeLevelId)
-                              ?.elevationMeters ??
-                          _levelElevationForActiveSurface(scene),
-                      levelId: _surfaceTool.roofLevelId ?? _activeLevelId,
-                      roofType: _surfaceTool.roofType,
-                      slopeDegrees: _surfaceTool.roofType == 0
-                          ? null
-                          : _surfaceTool.roofSlopeDegrees,
-                      overhangMeters: _surfaceTool.roofOverhangMeters,
-                    );
-          if (identical(nextScene, scene)) {
-            _updateViewportState(() {
-              _editStatusMessage = 'Closed wall loop topilmadi.';
-            });
-            return;
-          }
-        } else if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
-          final polygon = _surfaceProfilePointsForCommit();
-          if (!SurfaceAuthoringGeometry.isValidBoundary(
-            polygon,
-            closed: _surfaceTool.boundaryClosed,
-          )) {
-            _updateViewportState(() {
-              _editStatusMessage =
-                  SurfaceAuthoringGeometry.boundaryValidationMessage(
-                polygon,
-                closed: _surfaceTool.boundaryClosed,
-              );
-            });
-            return;
-          }
-          nextScene = _interactionMode == RenderSceneInteractionMode.addFloor
-              ? RenderSceneEditor.addFloorFromPolygon(
-                  scene: scene,
-                  polygon: polygon,
-                  thicknessMeters: _draftSurfaceThicknessMeters,
-                  topElevationMeters: _draftFloorTopElevationMeters,
-                  levelId: _activeLevelId,
-                )
-              : _interactionMode == RenderSceneInteractionMode.addCeiling
-                  ? RenderSceneEditor.addCeilingFromPolygon(
-                      scene: scene,
-                      polygon: polygon,
-                      thicknessMeters: _draftSurfaceThicknessMeters,
-                      heightMeters: _draftCeilingHeightOffsetMeters,
-                      levelId: _activeLevelId,
-                    )
-                  : RenderSceneEditor.addRoofFromPolygon(
-                      scene: scene,
-                      polygon: polygon,
-                      thicknessMeters: _draftSurfaceThicknessMeters,
-                      baseElevationMeters: scene
-                              .levelById(_surfaceTool.roofLevelId ?? _activeLevelId)
-                              ?.elevationMeters ??
-                          _levelElevationForActiveSurface(scene),
-                      levelId: _surfaceTool.roofLevelId ?? _activeLevelId,
-                      roofType: _surfaceTool.roofType,
-                      slopeDegrees: _surfaceTool.roofType == 0
-                          ? null
-                          : _surfaceTool.roofSlopeDegrees,
-                      overhangMeters: _surfaceTool.roofOverhangMeters,
-                    );
-          if (identical(nextScene, scene)) {
-            _updateViewportState(() {
-              _editStatusMessage =
-                  '${_surfaceKindLabel()} boundary could not be created.';
-            });
-            return;
-          }
-        } else {
-          final start = _draftSurfaceStart;
-          final end = _draftSurfaceEnd;
-          if (start == null || end == null) {
-            _updateViewportState(() {
-              _editStatusMessage =
-                  'Draw a rectangle first, or multi-select walls.';
-            });
-            return;
-          }
-          final bounds = SurfaceAuthoringGeometry.rectangleBounds(start, end);
-          if (bounds == null) {
-            _updateViewportState(() {
-              _editStatusMessage = 'Surface rectangle juda kichik.';
-            });
-            return;
-          }
-          nextScene = _interactionMode == RenderSceneInteractionMode.addFloor
-              ? RenderSceneEditor.addFloorFromBounds(
-                  scene: scene,
-                  bounds: bounds,
-                  thicknessMeters: _draftSurfaceThicknessMeters,
-                  topElevationMeters: _draftFloorTopElevationMeters,
-                  levelId: _activeLevelId,
-                )
-              : _interactionMode == RenderSceneInteractionMode.addCeiling
-                  ? RenderSceneEditor.addCeilingFromBounds(
-                      scene: scene,
-                      bounds: bounds,
-                      thicknessMeters: _draftSurfaceThicknessMeters,
-                      heightMeters: _draftCeilingHeightOffsetMeters,
-                      levelId: _activeLevelId,
-                    )
-                  : RenderSceneEditor.addRoofFromBounds(
-                      scene: scene,
-                      bounds: bounds,
-                      thicknessMeters: _draftSurfaceThicknessMeters,
-                      baseElevationMeters: scene
-                              .levelById(_surfaceTool.roofLevelId ?? _activeLevelId)
-                              ?.elevationMeters ??
-                          _levelElevationForActiveSurface(scene),
-                      levelId: _surfaceTool.roofLevelId ?? _activeLevelId,
-                      roofType: _surfaceTool.roofType,
-                      slopeDegrees: _surfaceTool.roofType == 0
-                          ? null
-                          : _surfaceTool.roofSlopeDegrees,
-                      overhangMeters: _surfaceTool.roofOverhangMeters,
-                    );
-        }
-        await _applySceneChange(
-          nextScene,
-          message: '${_surfaceKindLabel()} created.',
-        );
-        final created =
-            nextScene.objects.isNotEmpty ? nextScene.objects.last : null;
-        if (created != null) {
-          await _viewportController
-              .selectElement(created.elementId?.toString());
-          await _viewportController
-              .highlightElement(created.elementId?.toString());
-        }
-        await _clearDraft();
+        await _confirmSurfaceDraft(scene);
         return;
       case RenderSceneInteractionMode.addSection:
         final start = _draftSectionStart;
@@ -546,6 +234,291 @@ extension _ViewerDraftConfirmActions on _ViewerHomePageState {
         }
         return;
     }
+  }
+
+  List<RenderScenePoint>? _resolvePickedWallSurfacePolygon(RenderScene scene) =>
+      SurfaceAuthoringGeometry.wallBoundaryPolygon(
+        scene,
+        _draftSurfaceWallIds,
+        toleranceMeters: 0.45,
+      ) ??
+      SurfaceAuthoringGeometry.wallBoundaryPolygon(
+        scene,
+        _draftSurfaceWallIds,
+        toleranceMeters: 1.5,
+      ) ??
+      _roomPolygonForPickedWalls(scene, _draftSurfaceWallIds.toSet());
+
+  RenderScene _buildFallbackSurfaceFromPolygon(
+    RenderScene scene,
+    List<RenderScenePoint> polygon,
+  ) {
+    switch (_interactionMode) {
+      case RenderSceneInteractionMode.addFloor:
+        return RenderSceneEditor.addFloorFromPolygon(
+          scene: scene,
+          polygon: polygon,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          topElevationMeters: _draftFloorTopElevationMeters,
+          levelId: _activeLevelId,
+        );
+      case RenderSceneInteractionMode.addCeiling:
+        return RenderSceneEditor.addCeilingFromPolygon(
+          scene: scene,
+          polygon: polygon,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          heightMeters: _draftCeilingHeightOffsetMeters,
+          levelId: _activeLevelId,
+        );
+      default:
+        final roofLevelId = _surfaceTool.roofLevelId ?? _activeLevelId;
+        return RenderSceneEditor.addRoofFromPolygon(
+          scene: scene,
+          polygon: polygon,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          baseElevationMeters:
+              scene.levelById(roofLevelId)?.elevationMeters ??
+                  _levelElevationForActiveSurface(scene),
+          levelId: roofLevelId,
+          roofType: _surfaceTool.roofType,
+          slopeDegrees:
+              _surfaceTool.roofType == 0 ? null : _surfaceTool.roofSlopeDegrees,
+          overhangMeters: _surfaceTool.roofOverhangMeters,
+        );
+    }
+  }
+
+  RenderScene _buildFallbackSurfaceFromBounds(
+    RenderScene scene,
+    RenderSceneBounds bounds,
+  ) {
+    switch (_interactionMode) {
+      case RenderSceneInteractionMode.addFloor:
+        return RenderSceneEditor.addFloorFromBounds(
+          scene: scene,
+          bounds: bounds,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          topElevationMeters: _draftFloorTopElevationMeters,
+          levelId: _activeLevelId,
+        );
+      case RenderSceneInteractionMode.addCeiling:
+        return RenderSceneEditor.addCeilingFromBounds(
+          scene: scene,
+          bounds: bounds,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          heightMeters: _draftCeilingHeightOffsetMeters,
+          levelId: _activeLevelId,
+        );
+      default:
+        final roofLevelId = _surfaceTool.roofLevelId ?? _activeLevelId;
+        return RenderSceneEditor.addRoofFromBounds(
+          scene: scene,
+          bounds: bounds,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          baseElevationMeters:
+              scene.levelById(roofLevelId)?.elevationMeters ??
+                  _levelElevationForActiveSurface(scene),
+          levelId: roofLevelId,
+          roofType: _surfaceTool.roofType,
+          slopeDegrees:
+              _surfaceTool.roofType == 0 ? null : _surfaceTool.roofSlopeDegrees,
+          overhangMeters: _surfaceTool.roofOverhangMeters,
+        );
+    }
+  }
+
+  Future<void> _confirmSurfaceDraft(RenderScene scene) async {
+    if (_editingSurfaceTarget != null) {
+      await _commitEditingSurfaceBoundary();
+      return;
+    }
+    final repository = _engineRepository;
+    if (_engineBackedMode && repository != null && _activeLevelId != null) {
+      final targetKind = _surfaceTargetKind();
+      final assemblyId = _interactionMode == RenderSceneInteractionMode.addRoof
+          ? (_surfaceTool.roofAssemblyId != 0
+              ? _surfaceTool.roofAssemblyId
+              : (await _authoringCommands.defaultAssemblyId('Roof') ?? 0))
+          : _interactionMode == RenderSceneInteractionMode.addFloor &&
+                  _surfaceTool.floorAssemblyId != 0
+              ? _surfaceTool.floorAssemblyId
+              : (await _authoringCommands.defaultAssemblyId(
+                    _interactionMode == RenderSceneInteractionMode.addFloor
+                        ? 'Floor'
+                        : 'Ceiling',
+                  ) ??
+                  0);
+      if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.autoRoom) {
+        _updateViewportState(() {
+          _editStatusMessage =
+              'Tap a room to create ${_surfaceKindLabel()} automatically.';
+        });
+        return;
+      }
+      final isPickWalls =
+          _surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls;
+      final rawWallPolygon =
+          isPickWalls ? _resolvePickedWallSurfacePolygon(scene) : null;
+      final pickedWallProfile = _viewportController.draftSurface;
+      final resolvedPickPolygon = isPickWalls
+          ? (rawWallPolygon ??
+              pickedWallProfile?.points ??
+              const <RenderScenePoint>[])
+          : const <RenderScenePoint>[];
+      if (isPickWalls &&
+          resolvedPickPolygon.length < 3 &&
+          _draftSurfaceWallIds.length < 3) {
+        _updateViewportState(() {
+          _editStatusMessage =
+              'The picked wall loop is not closed. All walls must form one continuous blue contour.';
+        });
+        return;
+      }
+      try {
+        var result = await _authoringCommands.createProfile(
+          targetKind: targetKind,
+          draftMode: isPickWalls
+              ? 2
+              : _surfaceDrawMode == RenderSceneSurfaceDrawMode.rectangle
+                  ? 1
+                  : 0,
+          levelId: (_interactionMode == RenderSceneInteractionMode.addRoof
+                  ? _surfaceTool.roofLevelId
+                  : null) ??
+              _activeLevelId!,
+          points: resolvedPickPolygon.isNotEmpty
+              ? resolvedPickPolygon
+              : _surfaceProfilePointsForCommit(),
+          wallIds: isPickWalls
+              ? _draftSurfaceWallIds.toList(growable: false)
+              : const <int>[],
+          closed: true,
+          thicknessMeters: _draftSurfaceThicknessMeters,
+          heightMeters: _draftSurfaceHeightMeters,
+          verticalOffsetMeters:
+              _interactionMode == RenderSceneInteractionMode.addFloor
+                  ? _draftFloorTopElevationMeters
+                  : _interactionMode == RenderSceneInteractionMode.addCeiling
+                      ? _draftCeilingHeightOffsetMeters
+                      : 0.0,
+          assemblyId: assemblyId,
+          roofType: 0,
+        );
+        final createdId = _authoringCommands.lastCreatedElementId;
+        if (createdId != null &&
+            _interactionMode == RenderSceneInteractionMode.addRoof) {
+          try {
+            result = await _authoringCommands.updateRoofProperties(
+              roofId: createdId,
+              roofType: _surfaceTool.roofType,
+              slopeDegrees: _surfaceTool.roofType == 0
+                  ? null
+                  : _surfaceTool.roofSlopeDegrees,
+              overhangMeters: _surfaceTool.roofOverhangMeters,
+            );
+          } catch (_) {
+            result = await _authoringCommands.updateRoofProperties(
+              roofId: createdId,
+              roofType: 0,
+              slopeDegrees: null,
+              overhangMeters: _surfaceTool.roofOverhangMeters,
+            );
+          }
+        }
+        final created =
+            createdId == null ? null : result.scene?.objectById(createdId);
+        if (created == null) {
+          throw StateError(
+              'Engine ${_surfaceKindLabel()} yaratganini tasdiqlamadi.');
+        }
+        await _applyEngineSceneResult(
+          result,
+          message: '${_surfaceKindLabel()} #$createdId created.',
+        );
+        await _viewportController.selectElement(createdId.toString());
+        await _viewportController.highlightElement(createdId.toString());
+        await _clearDraft();
+      } catch (error) {
+        if (!mounted) return;
+        _updateViewportState(() {
+          _editStatusMessage =
+              '${_surfaceKindLabel()} could not be created: $error';
+          _statusMessage = _editStatusMessage;
+        });
+      }
+      return;
+    }
+
+    late final RenderScene nextScene;
+    if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls) {
+      final polygon = _resolvePickedWallSurfacePolygon(scene);
+      if (polygon == null || polygon.length < 3) {
+        _updateViewportState(() {
+          _editStatusMessage =
+              'Pick all connected boundary walls until the blue outline closes. Bounding rectangle ishlatilmaydi.';
+        });
+        return;
+      }
+      nextScene = _buildFallbackSurfaceFromPolygon(scene, polygon);
+      if (identical(nextScene, scene)) {
+        _updateViewportState(() {
+          _editStatusMessage = 'Closed wall loop topilmadi.';
+        });
+        return;
+      }
+    } else if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
+      final polygon = _surfaceProfilePointsForCommit();
+      if (!SurfaceAuthoringGeometry.isValidBoundary(
+        polygon,
+        closed: _surfaceTool.boundaryClosed,
+      )) {
+        _updateViewportState(() {
+          _editStatusMessage =
+              SurfaceAuthoringGeometry.boundaryValidationMessage(
+            polygon,
+            closed: _surfaceTool.boundaryClosed,
+          );
+        });
+        return;
+      }
+      nextScene = _buildFallbackSurfaceFromPolygon(scene, polygon);
+      if (identical(nextScene, scene)) {
+        _updateViewportState(() {
+          _editStatusMessage =
+              '${_surfaceKindLabel()} boundary could not be created.';
+        });
+        return;
+      }
+    } else {
+      final start = _draftSurfaceStart;
+      final end = _draftSurfaceEnd;
+      if (start == null || end == null) {
+        _updateViewportState(() {
+          _editStatusMessage =
+              'Draw a rectangle first, or multi-select walls.';
+        });
+        return;
+      }
+      final bounds = SurfaceAuthoringGeometry.rectangleBounds(start, end);
+      if (bounds == null) {
+        _updateViewportState(() {
+          _editStatusMessage = 'Surface rectangle juda kichik.';
+        });
+        return;
+      }
+      nextScene = _buildFallbackSurfaceFromBounds(scene, bounds);
+    }
+
+    await _applySceneChange(
+      nextScene,
+      message: '${_surfaceKindLabel()} created.',
+    );
+    final created = nextScene.objects.isNotEmpty ? nextScene.objects.last : null;
+    if (created != null) {
+      await _viewportController.selectElement(created.elementId?.toString());
+      await _viewportController.highlightElement(created.elementId?.toString());
+    }
+    await _clearDraft();
   }
 
   Future<void> _cancelDraft() async {

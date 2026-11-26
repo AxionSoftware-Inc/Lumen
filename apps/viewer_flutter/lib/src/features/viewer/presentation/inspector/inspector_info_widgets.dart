@@ -1,9 +1,12 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'package:flutter/material.dart';
 
-part of 'viewer_app.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../application/workspace/opened_view_tab.dart';
 
-class _DiagnosticsCard extends StatelessWidget {
-  const _DiagnosticsCard({
+/// Displays scene diagnostics counts, warnings, and errors.
+class DiagnosticsCard extends StatelessWidget {
+  const DiagnosticsCard({
+    super.key,
     required this.scene,
   });
 
@@ -13,26 +16,28 @@ class _DiagnosticsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final diagnostics = scene.diagnostics;
 
-    return _InfoCard(
+    return InfoCard(
       title: 'Diagnostics',
       icon: Icons.bug_report_outlined,
       children: <Widget>[
-        _InfoRow(label: 'Source', value: diagnostics.source),
-        _InfoRow(
-            label: 'Visible', value: diagnostics.visibleObjectCount.toString()),
-        _InfoRow(
+        InfoRow(label: 'Source', value: diagnostics.source),
+        InfoRow(
+          label: 'Visible',
+          value: diagnostics.visibleObjectCount.toString(),
+        ),
+        InfoRow(
           label: 'Selectable',
           value: diagnostics.selectableObjectCount.toString(),
         ),
-        _InfoRow(
+        InfoRow(
           label: 'Missing geometry',
           value: diagnostics.missingGeometryCount.toString(),
         ),
-        _InfoRow(
+        InfoRow(
           label: 'Invalid bounds',
           value: diagnostics.invalidBoundsCount.toString(),
         ),
-        _InfoRow(label: 'Levels', value: diagnostics.levelCount.toString()),
+        InfoRow(label: 'Levels', value: diagnostics.levelCount.toString()),
         const SizedBox(height: 8),
         Text(
           'Kinds',
@@ -40,7 +45,7 @@ class _DiagnosticsCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         for (final entry in diagnostics.kindCounts.entries)
-          _InfoRow(
+          InfoRow(
             label: prettySceneKind(entry.key),
             value: entry.value.toString(),
           ),
@@ -51,8 +56,7 @@ class _DiagnosticsCard extends StatelessWidget {
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const SizedBox(height: 6),
-          for (final warning in diagnostics.warnings)
-            _BulletText(text: warning),
+          for (final warning in diagnostics.warnings) BulletText(text: warning),
         ],
         if (diagnostics.errors.isNotEmpty) ...<Widget>[
           const SizedBox(height: 12),
@@ -65,15 +69,17 @@ class _DiagnosticsCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           for (final error in diagnostics.errors)
-            _BulletText(text: error, color: const Color(0xFF991B1B)),
+            BulletText(text: error, color: const Color(0xFF991B1B)),
         ],
       ],
     );
   }
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({
+/// Reusable inspector section card with an icon header.
+class InfoCard extends StatelessWidget {
+  const InfoCard({
+    super.key,
     required this.title,
     required this.icon,
     required this.children,
@@ -118,8 +124,10 @@ class _InfoCard extends StatelessWidget {
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
+/// Key-value row used inside inspector cards.
+class InfoRow extends StatelessWidget {
+  const InfoRow({
+    super.key,
     required this.label,
     required this.value,
     this.trailing,
@@ -166,8 +174,10 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-class _BulletText extends StatelessWidget {
-  const _BulletText({
+/// Bulleted text line for warnings, errors, or tips.
+class BulletText extends StatelessWidget {
+  const BulletText({
+    super.key,
     required this.text,
     this.color,
   });
@@ -195,8 +205,10 @@ class _BulletText extends StatelessWidget {
   }
 }
 
-class _EmptyPanelMessage extends StatelessWidget {
-  const _EmptyPanelMessage({
+/// Centered placeholder message for empty side panels.
+class EmptyPanelMessage extends StatelessWidget {
+  const EmptyPanelMessage({
+    super.key,
     required this.icon,
     required this.title,
     required this.message,
@@ -236,8 +248,9 @@ class _EmptyPanelMessage extends StatelessWidget {
 
 /// Context-sensitive Inspector section displaying properties of the currently
 /// active workspace view when no individual element is selected.
-class _ActiveViewPropertiesCard extends StatelessWidget {
-  const _ActiveViewPropertiesCard({
+class ActiveViewPropertiesCard extends StatelessWidget {
+  const ActiveViewPropertiesCard({
+    super.key,
     required this.viewTab,
     required this.scene,
     required this.is3D,
@@ -261,14 +274,14 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tab = viewTab;
     final isCamera = tab?.isCameraView ?? false;
     final viewLabel = tab?.label ?? (is3D ? '3D View' : 'Ko‘rinish');
     final level = tab?.levelId == null ? null : scene.levelById(tab!.levelId);
 
     final viewTypeLabel = switch (tab?.kind) {
-      OpenedViewKind.threeD => isCamera ? 'Kamera (Perspektiva)' : '3D Izometriya / Aksonometriya',
+      OpenedViewKind.threeD =>
+        isCamera ? 'Kamera (Perspektiva)' : '3D Izometriya / Aksonometriya',
       OpenedViewKind.floorPlan => 'Reja (Floor Plan)',
       OpenedViewKind.elevation => 'Fasad (Elevation)',
       OpenedViewKind.section => 'Kesim (Section)',
@@ -278,7 +291,8 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
     };
 
     final viewIcon = switch (tab?.kind) {
-      OpenedViewKind.threeD => isCamera ? Icons.videocam_outlined : Icons.view_in_ar_outlined,
+      OpenedViewKind.threeD =>
+        isCamera ? Icons.videocam_outlined : Icons.view_in_ar_outlined,
       OpenedViewKind.floorPlan => Icons.grid_4x4_outlined,
       OpenedViewKind.elevation => Icons.straighten,
       OpenedViewKind.section => Icons.content_cut_outlined,
@@ -287,23 +301,23 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
       null => Icons.view_in_ar_outlined,
     };
 
-    return _InfoCard(
+    return InfoCard(
       title: 'Ko‘rinish parametrlari',
       icon: viewIcon,
       children: <Widget>[
-        _InfoRow(label: 'Nomi', value: viewLabel),
-        _InfoRow(label: 'Turi', value: viewTypeLabel),
+        InfoRow(label: 'Nomi', value: viewLabel),
+        InfoRow(label: 'Turi', value: viewTypeLabel),
         if (level != null)
-          _InfoRow(
+          InfoRow(
             label: 'Bog‘langan qavat',
             value: '${level.name} (${level.elevationMeters.toStringAsFixed(2)} m)',
           ),
         if (is3D) ...<Widget>[
-          _InfoRow(
+          InfoRow(
             label: '3D Section Box',
             value: hasSectionBox ? 'Faol (qirqim yoqilgan)' : 'O‘chiq',
           ),
-          _InfoRow(
+          InfoRow(
             label: 'Render holati',
             value: isRenderActive ? 'Faol' : 'Standart',
           ),
@@ -321,14 +335,17 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
                   ),
                   onPressed: onCreateCamera,
                   icon: const Icon(Icons.add_a_photo_outlined, size: 16),
-                  label: const Text('+ Kamera qo‘yish',
-                      style: TextStyle(fontSize: 11.5)),
+                  label: const Text(
+                    '+ Kamera qo‘yish',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
                 ),
               if (onToggleSectionBox != null)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   ),
                   onPressed: onToggleSectionBox,
                   icon: Icon(
@@ -344,21 +361,28 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   ),
                   onPressed: onFocusModel,
                   icon: const Icon(Icons.fit_screen, size: 16),
-                  label: const Text('Modelni sig‘dirish (Fit)', style: TextStyle(fontSize: 11.5)),
+                  label: const Text(
+                    'Modelni sig‘dirish (Fit)',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
                 ),
               if (onToggleRender != null)
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   ),
                   onPressed: onToggleRender,
                   icon: Icon(
-                    isRenderActive ? Icons.auto_awesome : Icons.auto_awesome_outlined,
+                    isRenderActive
+                        ? Icons.auto_awesome
+                        : Icons.auto_awesome_outlined,
                     size: 16,
                   ),
                   label: Text(
@@ -371,61 +395,5 @@ class _ActiveViewPropertiesCard extends StatelessWidget {
         ],
       ],
     );
-  }
-}
-
-IconData _kindIcon(String kind) {
-  switch (kind) {
-    case 'wall':
-      return Icons.linear_scale;
-    case 'door':
-      return Icons.door_front_door_outlined;
-    case 'window':
-      return Icons.window_outlined;
-    case 'room':
-      return Icons.meeting_room_outlined;
-    case 'slab':
-    case 'floor':
-      return Icons.layers_outlined;
-    case 'ceiling':
-      return Icons.flip_to_front_outlined;
-    case 'roof':
-      return Icons.roofing_outlined;
-    case 'column':
-      return Icons.view_column_outlined;
-    case 'beam':
-      return Icons.horizontal_rule;
-    case 'stair':
-      return Icons.stairs_outlined;
-    default:
-      return Icons.category_outlined;
-  }
-}
-
-Color _kindUiColor(String kind) {
-  switch (kind) {
-    case 'wall':
-      return const Color(0xFF1F5D4E);
-    case 'door':
-      return const Color(0xFFC2410C);
-    case 'window':
-      return const Color(0xFF0284C7);
-    case 'room':
-      return const Color(0xFF7C3AED);
-    case 'slab':
-    case 'floor':
-      return const Color(0xFF475569);
-    case 'ceiling':
-      return const Color(0xFF64748B);
-    case 'roof':
-      return const Color(0xFFB91C1C);
-    case 'column':
-      return const Color(0xFF374151);
-    case 'beam':
-      return const Color(0xFF92400E);
-    case 'stair':
-      return const Color(0xFF4338CA);
-    default:
-      return const Color(0xFF6B7280);
   }
 }

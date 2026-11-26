@@ -26,6 +26,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   late final InspectorController _inspectorController;
   late final AuthoringCommandService _authoringCommands;
   late final UnifiedSceneMutationCoordinator _mutationCoordinator;
+  late final WorkspaceSectionController _sectionController;
   late final ViewportAuthoringToolRouter _toolRouter = _buildToolRouter();
   late final FamilyCommandService _familyCommands;
   late final ViewerAppDependencies _dependencies;
@@ -613,6 +614,29 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _projectLifecycle = _dependencies.projectLifecycle;
     _projectPersistence = _dependencies.projectPersistence;
     _sceneViews = _dependencies.createSceneViewService();
+    _sectionController = WorkspaceSectionController(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      viewportController: _viewportController,
+      getScene: () => _scene,
+      setScene: (s) => _scene = s,
+      getActiveSectionView: () => _activeSectionView,
+      setActiveSectionView: (s) => _activeSectionView = s,
+      getProjectionMode: () => _projectionMode,
+      getPlanViewRangeMeters: () => _planViewRangeMeters,
+      setPlanViewRangeMetersState: (v) => _planViewRangeMeters = v,
+      getVisibleKinds: () => _visibleKinds,
+      getSnapDraftToGrid: () => _snapDraftToGrid,
+      snapPoint: _snapPoint,
+      sceneForViewport: _sceneForViewport,
+      getUnits: () => _projectUnitSettings,
+      setProjectionMode: _setProjectionMode,
+      setInteractionMode: _setInteractionMode,
+      openSectionViewTab: _openSectionViewTab,
+      closeOpenedViewTab: _closeOpenedViewTab,
+      markProjectDirty: () => _projectHasChanges = true,
+      notifyState: _updateViewportState,
+    );
     _sheetWorkspace = SheetWorkspaceController();
     _sheetWorkspace.addListener(_onSheetWorkspaceChanged);
     _viewportController.addListener(_onViewportChanged);
@@ -830,6 +854,34 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   void _updateViewportState(VoidCallback callback) {
     if (mounted) setState(callback);
   }
+
+  Future<void> _setPlanViewRangeMeters(double value) =>
+      _sectionController.setPlanViewRangeMeters(value);
+
+  Future<void> _showSectionDialog() =>
+      _sectionController.startSectionDrafting();
+
+  void _updateSectionDraftPreview(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) =>
+      _sectionController.updateSectionDraftPreview(start, end);
+
+  Future<void> _handleAddSectionTap(RenderScenePoint? modelPoint) =>
+      _sectionController.handleAddSectionTap(modelPoint);
+
+  Future<void> _commitSectionDraft(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) =>
+      _sectionController.commitSectionDraft(
+        start,
+        end,
+        context: mounted ? context : null,
+      );
+
+  Future<void> _deleteSection(RenderSceneSection section) =>
+      _sectionController.deleteSection(context, section);
 
   /// Production import entrypoint. Instance methods intentionally override the
   /// legacy IFC extension methods in viewer_project_lifecycle.dart, allowing a

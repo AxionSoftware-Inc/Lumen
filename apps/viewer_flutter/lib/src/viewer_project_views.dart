@@ -523,4 +523,33 @@ extension _ViewerProjectViews on _ViewerHomePageState {
       return false;
     }
   }
+
+  Future<void> _openProjectSection(RenderSceneSection section) async {
+    final currentScene = _scene;
+    if (!mounted || currentScene == null) {
+      throw StateError('Section view requires an active project scene.');
+    }
+    _updateViewportState(() {
+      _isBusy = true;
+      _statusMessage = 'Opening ${section.name}...';
+      _loadError = null;
+    });
+    try {
+      final result = _engineBackedMode && _engineRepository != null
+          ? await _sceneViews.setFullSceneRenderScope(true)
+          : RenderSceneLoadResult(
+              scene: currentScene,
+              warnings: const <String>[],
+              errors: const <String>[],
+            );
+      await _activateSectionView(section, result);
+    } catch (error) {
+      if (!mounted) return;
+      _updateViewportState(() {
+        _loadError = error.toString();
+        _statusMessage = 'Section failed.';
+      });
+      rethrow;
+    }
+  }
 }

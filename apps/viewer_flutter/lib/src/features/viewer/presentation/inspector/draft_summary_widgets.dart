@@ -1,9 +1,19 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'package:flutter/material.dart';
 
-part of 'viewer_app.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../authoring/application/geometry/plan_sketch_geometry.dart';
+import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../authoring/presentation/tools/trim_extend_tool_controller.dart';
+import '../../../authoring/presentation/tools/wall_tool_controller.dart';
+import '../../../elements/domain/types/opening_type_catalog.dart';
+import '../viewport/render_scene_viewport_types.dart';
+import 'inspector_info_widgets.dart';
 
-class _SurfaceDrawingInspectorControls extends StatelessWidget {
-  const _SurfaceDrawingInspectorControls({
+/// Controls for choosing a floor/ceiling/roof boundary drawing mode and actions.
+class SurfaceDrawingInspectorControls extends StatelessWidget {
+  const SurfaceDrawingInspectorControls({
+    super.key,
     required this.mode,
     required this.drawMode,
     required this.enabled,
@@ -150,8 +160,10 @@ String _surfaceDrawModeHint(RenderSceneSurfaceDrawMode mode) => switch (mode) {
         'Select a room to create the system from its boundary',
     };
 
-class _OpeningPresetField extends StatelessWidget {
-  const _OpeningPresetField({
+/// Preset selector for door/window authoring dimensions.
+class OpeningPresetField extends StatelessWidget {
+  const OpeningPresetField({
+    super.key,
     required this.kind,
     required this.widthMeters,
     required this.heightMeters,
@@ -203,8 +215,10 @@ class _OpeningPresetField extends StatelessWidget {
   }
 }
 
-class _WallDraftSummary extends StatelessWidget {
-  const _WallDraftSummary({
+/// Live geometric summary for straight, rectangle, or arc wall drafts.
+class WallDraftSummary extends StatelessWidget {
+  const WallDraftSummary({
+    super.key,
     required this.start,
     required this.end,
     required this.units,
@@ -240,21 +254,21 @@ class _WallDraftSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _InfoRow(
+        InfoRow(
           label: 'Start',
           value: '(${units.formatLength(start!.x, withUnit: false)}, '
               '${units.formatLength(start!.y, withUnit: false)})',
         ),
-        _InfoRow(
+        InfoRow(
           label: 'End',
           value: '(${units.formatLength(end!.x, withUnit: false)}, '
               '${units.formatLength(end!.y, withUnit: false)})',
         ),
         if (drawMode == WallDrawMode.rectangle) ...<Widget>[
-          _InfoRow(label: 'Width', value: units.formatLength(width)),
-          _InfoRow(label: 'Depth', value: units.formatLength(depth)),
+          InfoRow(label: 'Width', value: units.formatLength(width)),
+          InfoRow(label: 'Depth', value: units.formatLength(depth)),
         ] else
-          _InfoRow(
+          InfoRow(
             label: 'Length',
             value: units.formatLength(start!.distanceTo(end!)),
           ),
@@ -270,7 +284,7 @@ class _WallDraftSummary extends StatelessWidget {
       return const Text('Tap the first point of the curved wall.');
     }
     if (secondPoint == null) {
-      return _InfoRow(
+      return InfoRow(
         label: 'First point',
         value: '(${units.formatLength(firstPoint.x, withUnit: false)}, '
             '${units.formatLength(firstPoint.y, withUnit: false)}) · '
@@ -281,7 +295,7 @@ class _WallDraftSummary extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _InfoRow(
+          InfoRow(
             label: 'Chord',
             value: units.formatLength(firstPoint.distanceTo(secondPoint)),
           ),
@@ -301,15 +315,15 @@ class _WallDraftSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _InfoRow(
+        InfoRow(
           label: 'Radius',
           value: units.formatLength(geometry.radiusMeters),
         ),
-        _InfoRow(
+        InfoRow(
           label: 'Angle',
           value: '${geometry.sweepDegrees.abs().toStringAsFixed(1)}°',
         ),
-        const _InfoRow(
+        const InfoRow(
           label: 'Model',
           value: '1 curved wall',
         ),
@@ -318,8 +332,10 @@ class _WallDraftSummary extends StatelessWidget {
   }
 }
 
-class _TrimExtendDraftSummary extends StatelessWidget {
-  const _TrimExtendDraftSummary({
+/// Summary of selected wall endpoints for Trim/Extend.
+class TrimExtendDraftSummary extends StatelessWidget {
+  const TrimExtendDraftSummary({
+    super.key,
     required this.first,
     required this.second,
     required this.preview,
@@ -344,7 +360,7 @@ class _TrimExtendDraftSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _InfoRow(
+        InfoRow(
           label: 'First wall',
           value:
               '#${first!.wall.elementId} · ${_endpointLabel(first!.endpoint)}',
@@ -357,13 +373,13 @@ class _TrimExtendDraftSummary extends StatelessWidget {
             ),
           )
         else ...<Widget>[
-          _InfoRow(
+          InfoRow(
             label: 'Second wall',
             value:
                 '#${second!.wall.elementId} · ${_endpointLabel(second!.endpoint)}',
           ),
           if (preview != null)
-            _InfoRow(
+            InfoRow(
               label: 'Join point',
               value:
                   '(${units.formatLength(preview!.intersection.x, withUnit: false)}, '
@@ -382,8 +398,10 @@ class _TrimExtendDraftSummary extends StatelessWidget {
   }
 }
 
-class _LevelDraftSummary extends StatelessWidget {
-  const _LevelDraftSummary({
+/// Summary of elevation and line coordinates for level drafting/moving.
+class LevelDraftSummary extends StatelessWidget {
+  const LevelDraftSummary({
+    super.key,
     required this.start,
     required this.end,
     required this.units,
@@ -404,11 +422,11 @@ class _LevelDraftSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _InfoRow(
+        InfoRow(
           label: 'Elevation',
           value: units.formatLength(end!.z),
         ),
-        _InfoRow(
+        InfoRow(
           label: 'Line',
           value: '(${units.formatLength(start!.x, withUnit: false)}, '
               '${units.formatLength(start!.z, withUnit: false)}) → '
@@ -420,8 +438,10 @@ class _LevelDraftSummary extends StatelessWidget {
   }
 }
 
-class _SurfaceDraftSummary extends StatelessWidget {
-  const _SurfaceDraftSummary({
+/// Summary of boundary points/walls/bounds for floor, ceiling, and roof drafts.
+class SurfaceDraftSummary extends StatelessWidget {
+  const SurfaceDraftSummary({
+    super.key,
     required this.mode,
     required this.start,
     required this.end,
@@ -469,7 +489,7 @@ class _SurfaceDraftSummary extends StatelessWidget {
         ),
         if (hasBounds) ...<Widget>[
           const SizedBox(height: 4),
-          _InfoRow(
+          InfoRow(
             label: 'Bounds',
             value:
                 '${units.formatLength((end!.x - start!.x).abs(), withUnit: false)} × '

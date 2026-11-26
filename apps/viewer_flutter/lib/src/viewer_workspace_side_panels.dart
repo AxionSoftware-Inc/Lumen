@@ -48,84 +48,19 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
     );
   }
 
-  Future<void> _openProjectSection(RenderSceneSection section) async {
-    final currentScene = _scene;
-    if (!mounted || currentScene == null) {
-      throw StateError('Section view requires an active project scene.');
-    }
-    _updateViewportState(() {
-      _isBusy = true;
-      _statusMessage = 'Opening ${section.name}...';
-      _loadError = null;
-    });
-    try {
-      final result = _engineBackedMode && _engineRepository != null
-          ? await _sceneViews.setFullSceneRenderScope(true)
-          : RenderSceneLoadResult(
-              scene: currentScene,
-              warnings: const <String>[],
-              errors: const <String>[],
-            );
-      await _activateSectionView(section, result);
-    } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _loadError = error.toString();
-        _statusMessage = 'Section failed.';
-      });
-      rethrow;
-    }
-  }
-
-
   Widget _buildWorkspaceSidePanel({
     required BuildContext context,
     required RenderScene? scene,
     required InspectorTarget inspectorTarget,
   }) {
-    final theme = Theme.of(context);
-
-    return SizedBox(
-      width: 340,
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          border: Border(
-            left: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            WorkspaceSidePanelTabs(
-              activeTab: _sidePanelTab,
-              onChanged: _selectSidePanelTab,
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragEnd: (details) {
-                  final velocity = details.primaryVelocity ?? 0.0;
-                  if (velocity.abs() < 180) return;
-                  final next = velocity < 0
-                      ? WorkspaceSidePanelTab.inspector
-                      : WorkspaceSidePanelTab.projectBrowser;
-                  if (next != _sidePanelTab) _selectSidePanelTab(next);
-                },
-                child: switch (_sidePanelTab) {
-                  WorkspaceSidePanelTab.projectBrowser =>
-                    _buildProjectBrowserPanel(context, scene),
-                  WorkspaceSidePanelTab.inspector => _buildInspectorPanel(
-                      context: context,
-                      scene: scene,
-                      inspectorTarget: inspectorTarget,
-                    ),
-                },
-              ),
-            ),
-          ],
-        ),
+    return WorkspaceSidePanelHost(
+      activeTab: _sidePanelTab,
+      onTabChanged: _selectSidePanelTab,
+      projectBrowserBuilder: (ctx) => _buildProjectBrowserPanel(ctx, scene),
+      inspectorBuilder: (ctx) => _buildInspectorPanel(
+        context: ctx,
+        scene: scene,
+        inspectorTarget: inspectorTarget,
       ),
     );
   }
@@ -135,30 +70,13 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
     required RenderScene? scene,
     required InspectorTarget inspectorTarget,
   }) {
-    final theme = Theme.of(context);
-    return Container(
-      width: 340,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          left: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Expanded(
-            child: scene == null
-                ? const _EmptyPanelMessage(
-                    icon: Icons.info_outline,
-                    title: 'No scene',
-                    message: 'Load a scene to inspect diagnostics.',
-                  )
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-                    children: <Widget>[
-                      if (_interactionMode != RenderSceneInteractionMode.select)
-                        _DraftEditorCard(
+    return WorkspaceInspectorScrollHost(
+      scene: scene,
+      children: scene == null
+          ? const <Widget>[]
+          : <Widget>[
+              if (_interactionMode != RenderSceneInteractionMode.select)
+                DraftEditorCard(
                           interactionMode: _interactionMode,
                           units: _projectUnitSettings,
                           draftWallStart: _interactionMode ==
@@ -402,8 +320,12 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                         // Context-sensitive Inspector logic:
                         // 1. If an object is selected, show its surface color, hatch pattern and properties.
                         // 2. If nothing is selected, keep the inspector clean without clutter or duplicate buttons.
-                        if (inspectorTarget.kind == InspectorTargetKind.object &&
-                            inspectorTarget.object != null) ...[
+                        if ((inspectorTarget.kind ==
+                                    InspectorTargetKind.object &&
+                                inspectorTarget.object != null) ||
+                            inspectorTarget.kind ==
+                                InspectorTargetKind.multiple ||
+                            inspectorTarget.kind == InspectorTargetKind.level)
                           PropertyEditor(
                             scene: scene,
                             target: inspectorTarget,
@@ -423,54 +345,16 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                             onCopy: _copySelectedElements,
                             onSelectKind: (kind) => _selectElementsByKind(kind),
                             onOpenSelectCategory: _showSelectByCategoryDialog,
-                            onEditBoundary: _startEditingSurfaceBoundary,
-                            onAddWallOpening: _startWallOpeningAuthoring,
-                          ),
-                        ] else if (inspectorTarget.kind ==
-                            InspectorTargetKind.multiple) ...[
-                          PropertyEditor(
-                            scene: scene,
-                            target: inspectorTarget,
-                            styleRegistry: _objectStyleRegistry,
-                            commands: _authoringCommands,
-                            familyCommands: _familyCommands,
-                            familyAssets: _dependencies.familyAssets,
-                            units: _projectUnitSettings,
-                            viewRangeMeters: _planViewRangeMeters,
-                            onViewRangeChanged: _setPlanViewRangeMeters,
-                            showPlanViewRange: _projectionMode ==
-                                RenderSceneProjectionMode.topDown,
-                            activePlanLevel: _activeLevel(scene),
-                            onApplied: (result, message) =>
-                                _applyEngineSceneResult(result, message: message),
-                            onClearSelection: _clearSelection,
-                            onCopy: _copySelectedElements,
-                            onSelectKind: (kind) => _selectElementsByKind(kind),
-                            onOpenSelectCategory: _showSelectByCategoryDialog,
-                          ),
-                        ] else if (inspectorTarget.kind ==
-                            InspectorTargetKind.level) ...[
-                          PropertyEditor(
-                            scene: scene,
-                            target: inspectorTarget,
-                            styleRegistry: _objectStyleRegistry,
-                            commands: _authoringCommands,
-                            familyCommands: _familyCommands,
-                            familyAssets: _dependencies.familyAssets,
-                            units: _projectUnitSettings,
-                            viewRangeMeters: _planViewRangeMeters,
-                            onViewRangeChanged: _setPlanViewRangeMeters,
-                            showPlanViewRange: _projectionMode ==
-                                RenderSceneProjectionMode.topDown,
-                            activePlanLevel: _activeLevel(scene),
-                            onApplied: (result, message) =>
-                                _applyEngineSceneResult(result, message: message),
-                            onClearSelection: _clearSelection,
-                            onCopy: _copySelectedElements,
-                            onSelectKind: (kind) => _selectElementsByKind(kind),
-                            onOpenSelectCategory: _showSelectByCategoryDialog,
-                          ),
-                        ] else ...[
+                            onEditBoundary: inspectorTarget.kind ==
+                                    InspectorTargetKind.object
+                                ? _startEditingSurfaceBoundary
+                                : null,
+                            onAddWallOpening: inspectorTarget.kind ==
+                                    InspectorTargetKind.object
+                                ? _startWallOpeningAuthoring
+                                : null,
+                          )
+                        else
                           ViewportSettingsInspectorCard(
                             orbitProjectionStyle: _orbitProjectionStyle,
                             onOrbitProjectionStyleChanged: _setOrbitProjectionStyle,
@@ -482,13 +366,8 @@ extension _ViewerWorkspaceSidePanels on _ViewerHomePageState {
                             displayStyle: _displayStyle,
                             onDisplayStyleChanged: _setDisplayStyle,
                           ),
-                        ],
                       ],
-                    ],
-                  ),
-          ),
-        ],
-      ),
+            ],
     );
   }
 }

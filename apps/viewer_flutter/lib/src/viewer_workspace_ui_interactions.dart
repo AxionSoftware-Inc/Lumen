@@ -4,10 +4,23 @@ part of 'viewer_app.dart';
 
 /// Scene gestures, secondary tap context menu, and pointer drag interaction bridge.
 extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
+  Future<String?> _showContextActionMenu(
+    Offset globalPosition,
+    RenderBox? overlay,
+    List<PopupMenuEntry<String>> items,
+  ) {
+    return showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+        Offset.zero & (overlay?.size ?? const Size(1, 1)),
+      ),
+      items: items,
+    );
+  }
+
   Future<void> _handleSceneSecondaryTap(RenderSceneTapDetails details) async {
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
 
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
@@ -16,31 +29,15 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
     final tappedObject = details.pickedObject;
     if (pickedLevel != null && _projectionMode.isElevation) {
       await _selectLevel(pickedLevel);
-      if (!mounted) {
-        return;
-      }
-      final action = await showMenu<String>(
-        context: context,
-        position: RelativeRect.fromRect(
-          Rect.fromLTWH(
-            details.globalPosition.dx,
-            details.globalPosition.dy,
-            1,
-            1,
-          ),
-          Offset.zero & (overlay?.size ?? const Size(1, 1)),
-        ),
-        items: const <PopupMenuEntry<String>>[
-          PopupMenuItem<String>(
-            value: 'edit_level',
-            child: Text('Edit level'),
-          ),
+      if (!mounted) return;
+      final action = await _showContextActionMenu(
+        details.globalPosition,
+        overlay,
+        const <PopupMenuEntry<String>>[
+          PopupMenuItem<String>(value: 'edit_level', child: Text('Edit level')),
         ],
       );
-      if (!mounted) {
-        return;
-      }
-      if (action == 'edit_level') {
+      if (mounted && action == 'edit_level') {
         await _showEditLevelDialog(pickedLevel);
       }
       return;
@@ -50,73 +47,42 @@ extension _ViewerWorkspaceInteractions on _ViewerHomePageState {
     }
     if (tappedObject == null && _projectionMode.isElevation) {
       final scene = _scene;
-      final pickedLevel = scene == null
+      final level = scene == null
           ? null
           : _pickLevelAtElevation(scene, details.modelPoint);
-      if (pickedLevel != null) {
-        await _setActiveLevel(pickedLevel.levelId);
-        if (!mounted) {
-          return;
-        }
-        final action = await showMenu<String>(
-          context: context,
-          position: RelativeRect.fromRect(
-            Rect.fromLTWH(
-              details.globalPosition.dx,
-              details.globalPosition.dy,
-              1,
-              1,
-            ),
-            Offset.zero & (overlay?.size ?? const Size(1, 1)),
-          ),
-          items: const <PopupMenuEntry<String>>[
+      if (level != null) {
+        await _setActiveLevel(level.levelId);
+        if (!mounted) return;
+        final action = await _showContextActionMenu(
+          details.globalPosition,
+          overlay,
+          const <PopupMenuEntry<String>>[
             PopupMenuItem<String>(
               value: 'edit_level',
               child: Text('Edit level'),
             ),
           ],
         );
-        if (!mounted) {
-          return;
-        }
-        if (action == 'edit_level') {
-          await _showEditLevelDialog(pickedLevel);
+        if (mounted && action == 'edit_level') {
+          await _showEditLevelDialog(level);
         }
         return;
       }
     }
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
 
     final selected = tappedObject ?? _selectedObject(_scene);
-    if (selected == null || overlay == null) {
-      return;
-    }
+    if (selected == null || overlay == null) return;
 
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(
-          details.globalPosition.dx,
-          details.globalPosition.dy,
-          1,
-          1,
-        ),
-        Offset.zero & overlay.size,
-      ),
-      items: const <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(
-          value: 'delete',
-          child: Text('Delete'),
-        ),
+    final action = await _showContextActionMenu(
+      details.globalPosition,
+      overlay,
+      const <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(value: 'delete', child: Text('Delete')),
       ],
     );
 
-    if (!mounted) {
-      return;
-    }
-    if (action == 'delete') {
+    if (mounted && action == 'delete') {
       await _deleteSelectedObject();
     }
   }

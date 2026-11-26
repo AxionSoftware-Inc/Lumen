@@ -1,20 +1,29 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'package:flutter/material.dart';
 
-part of 'viewer_app.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/assemblies/floor_type_catalog.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../authoring/presentation/tools/stair_tool_controller.dart';
+import '../viewport/render_scene_viewport_types.dart';
+import 'draft_summary_widgets.dart';
+import 'inspector_info_widgets.dart';
+import 'numeric_field.dart';
 
-InputDecoration _toolDropdownDecoration(String label) => InputDecoration(
+/// Shared input decoration for authoring tool dropdowns.
+InputDecoration toolDropdownDecoration(String label) => InputDecoration(
       labelText: label,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
     );
 
-Widget _buildStairLevelDrop({
+Widget _buildLevelDropdown({
   required String label,
   required int? value,
   required List<RenderSceneLevel> levels,
   required ProjectUnitSettings units,
-  required ValueChanged<int?> onChanged,
+  required ValueChanged<int?>? onChanged,
+  String? hintText,
 }) {
   final hasCurrent =
       value != null && levels.any((level) => level.levelId == value);
@@ -23,8 +32,8 @@ Widget _buildStairLevelDrop({
     child: DropdownButtonFormField<int>(
       isExpanded: true,
       initialValue: hasCurrent ? value : null,
-      decoration: _toolDropdownDecoration(label),
-      hint: Text('Select $label'),
+      decoration: toolDropdownDecoration(label),
+      hint: Text(hintText ?? 'Select $label'),
       items: <DropdownMenuItem<int>>[
         for (final level in levels)
           DropdownMenuItem<int>(
@@ -40,134 +49,46 @@ Widget _buildStairLevelDrop({
   );
 }
 
-Widget _buildRoofLevelDrop({
-  required List<RenderSceneLevel> levels,
-  required int? roofLevelId,
-  required ProjectUnitSettings units,
-  required ValueChanged<int>? onRoofLevelChanged,
+Widget _buildNumericDraftField({
+  required String label,
+  required TextEditingController controller,
+  required double fallbackValue,
+  required ValueChanged<double> onValueChanged,
+  required String Function(double) format,
+  required double? Function(String) parse,
+  bool ignoreIncompleteInput = false,
 }) {
-  if (levels.isEmpty) return const SizedBox.shrink();
-  final currentLevelId = roofLevelId;
-  final hasCurrent =
-      currentLevelId != null && levels.any((l) => l.levelId == currentLevelId);
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: DropdownButtonFormField<int>(
-      isExpanded: true,
-      initialValue: hasCurrent ? currentLevelId : levels.first.levelId,
-      decoration: _toolDropdownDecoration('Roof level (Qavat)'),
-      hint: const Text('Select roof level'),
-      items: <DropdownMenuItem<int>>[
-        for (final level in levels)
-          DropdownMenuItem<int>(
-            value: level.levelId,
-            child: Text(
-              '${level.name} (${units.formatLength(level.elevationMeters)})',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      onChanged: (value) {
-        if (value != null && onRoofLevelChanged != null) {
-          onRoofLevelChanged(value);
+  return NumericField(
+    label: label,
+    controller: controller,
+    onChanged: (value) {
+      if (ignoreIncompleteInput) {
+        final trimmed = value.trim();
+        if (trimmed.isEmpty ||
+            trimmed == '-' ||
+            trimmed == '.' ||
+            trimmed == '-.') {
+          return;
         }
-      },
-    ),
+      }
+      final parsed = parse(value);
+      if (parsed != null) onValueChanged(parsed);
+    },
+    onEditingComplete: () {
+      final parsed = parse(controller.text.trim());
+      if (parsed != null) {
+        onValueChanged(parsed);
+      } else {
+        controller.text = format(fallbackValue);
+      }
+    },
   );
 }
 
-Widget _buildRoofAssemblyDrop({
-  required List<FloorTypeDefinition> roofTypes,
-  required int roofAssemblyId,
-  required ProjectUnitSettings units,
-  required ValueChanged<int> onRoofAssemblyChanged,
-}) {
-  if (roofTypes.isEmpty) {
-    return const Padding(
-      padding: EdgeInsets.only(bottom: 6),
-      child: _InfoRow(label: 'Roof material', value: 'Default roof'),
-    );
-  }
-  final hasCurrent = roofTypes.any((roofType) => roofType.id == roofAssemblyId);
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: DropdownButtonFormField<int>(
-      isExpanded: true,
-      initialValue: hasCurrent ? roofAssemblyId : null,
-      decoration: _toolDropdownDecoration('Roof material'),
-      hint: const Text('Select roof material'),
-      items: <DropdownMenuItem<int>>[
-        for (final roofType in roofTypes)
-          DropdownMenuItem<int>(
-            value: roofType.id,
-            child: Text(
-              '${roofType.name} · ${units.formatLength(roofType.totalThicknessMeters)}',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      onChanged: (value) {
-        if (value != null) onRoofAssemblyChanged(value);
-      },
-    ),
-  );
-}
-
-Widget _buildRoofTypeDrop({
-  required int roofType,
-  required ValueChanged<int> onRoofTypeChanged,
-}) =>
-    Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DropdownButtonFormField<int>(
-        isExpanded: true,
-        initialValue: roofType,
-        decoration: _toolDropdownDecoration('Roof type'),
-        items: const <DropdownMenuItem<int>>[
-          DropdownMenuItem(value: 0, child: Text('Flat')),
-          DropdownMenuItem(value: 1, child: Text('Simple gable')),
-          DropdownMenuItem(value: 2, child: Text('Auto footprint (L/U)')),
-        ],
-        onChanged: (value) {
-          if (value != null) onRoofTypeChanged(value);
-        },
-      ),
-    );
-
-Widget _buildFloorTypeDrop({
-  required List<FloorTypeDefinition> floorTypes,
-  required int floorAssemblyId,
-  required ValueChanged<int> onFloorAssemblyChanged,
-}) {
-  if (floorTypes.isEmpty) return const SizedBox.shrink();
-  final hasCurrent =
-      floorTypes.any((floorType) => floorType.id == floorAssemblyId);
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: DropdownButtonFormField<int>(
-      isExpanded: true,
-      initialValue: hasCurrent ? floorAssemblyId : null,
-      decoration: _toolDropdownDecoration('Floor type'),
-      hint: const Text('Select floor type'),
-      items: <DropdownMenuItem<int>>[
-        for (final floorType in floorTypes)
-          DropdownMenuItem<int>(
-            value: floorType.id,
-            child: Text(
-              '${floorType.name} · ${floorType.surfaceLabel}',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      onChanged: (value) {
-        if (value != null) onFloorAssemblyChanged(value);
-      },
-    ),
-  );
-}
-
-class _DraftStairEditorControls extends StatelessWidget {
-  const _DraftStairEditorControls({
+/// Stair authoring controls for layout, height mode, levels, and dimensions.
+class DraftStairEditorControls extends StatelessWidget {
+  const DraftStairEditorControls({
+    super.key,
     required this.stairLayoutKind,
     required this.stairHeightMode,
     required this.stairStepCount,
@@ -241,9 +162,7 @@ class _DraftStairEditorControls extends StatelessWidget {
           ],
           selected: <int>{stairLayoutKind},
           onSelectionChanged: (values) {
-            if (values.isNotEmpty) {
-              onStairLayoutChanged(values.first);
-            }
+            if (values.isNotEmpty) onStairLayoutChanged(values.first);
           },
         ),
         const SizedBox(height: 10),
@@ -275,14 +194,11 @@ class _DraftStairEditorControls extends StatelessWidget {
           Wrap(
             spacing: 6,
             children: <int>[2, 3, 4, 5, 6, 8].map((steps) {
-              final isSel = stairStepCount == steps;
               return ChoiceChip(
                 label: Text('$steps pog\'ona'),
-                selected: isSel,
+                selected: stairStepCount == steps,
                 onSelected: (selected) {
-                  if (selected) {
-                    onStairStepCountChanged?.call(steps);
-                  }
+                  if (selected) onStairStepCountChanged?.call(steps);
                 },
               );
             }).toList(),
@@ -293,22 +209,23 @@ class _DraftStairEditorControls extends StatelessWidget {
             style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 6),
-          _buildStairLevelDrop(
+          _buildLevelDropdown(
             label: 'Base level (Joylashgan qavat)',
             value: stairBaseLevelId,
             levels: stairLevels,
             units: units,
             onChanged: onStairBaseLevelChanged,
+            hintText: 'Select Base level',
           ),
         ] else ...<Widget>[
-          _buildStairLevelDrop(
+          _buildLevelDropdown(
             label: 'Base level',
             value: stairBaseLevelId,
             levels: stairLevels,
             units: units,
             onChanged: onStairBaseLevelChanged,
           ),
-          _buildStairLevelDrop(
+          _buildLevelDropdown(
             label: 'Top level',
             value: stairTopLevelId,
             levels: stairLevels,
@@ -316,48 +233,29 @@ class _DraftStairEditorControls extends StatelessWidget {
             onChanged: onStairTopLevelChanged,
           ),
         ],
-        _WallDraftSummary(
+        WallDraftSummary(
           start: draftWallStart,
           end: draftWallEnd,
           units: units,
         ),
         const SizedBox(height: 8),
-        NumericField(
+        _buildNumericDraftField(
           label: 'Width (${units.lengthSymbol})',
           controller: stairWidthController,
-          onChanged: (value) {
-            final parsed = parse(value);
-            if (parsed != null) onStairWidthChanged(parsed);
-          },
-          onEditingComplete: () {
-            final parsed = parse(stairWidthController.text.trim());
-            if (parsed != null) {
-              onStairWidthChanged(parsed);
-            } else {
-              stairWidthController.text = format(draftStairWidthMeters);
-            }
-          },
+          fallbackValue: draftStairWidthMeters,
+          onValueChanged: onStairWidthChanged,
+          format: format,
+          parse: parse,
         ),
         if (stairLayoutKind != 0) ...<Widget>[
           const SizedBox(height: 6),
-          NumericField(
+          _buildNumericDraftField(
             label: 'Landing (${units.lengthSymbol})',
             controller: stairLandingController,
-            onChanged: (value) {
-              final parsed = parse(value);
-              if (parsed != null) {
-                onStairLandingDepthChanged(parsed);
-              }
-            },
-            onEditingComplete: () {
-              final parsed = parse(stairLandingController.text.trim());
-              if (parsed != null) {
-                onStairLandingDepthChanged(parsed);
-              } else {
-                stairLandingController.text =
-                    format(draftStairLandingDepthMeters);
-              }
-            },
+            fallbackValue: draftStairLandingDepthMeters,
+            onValueChanged: onStairLandingDepthChanged,
+            format: format,
+            parse: parse,
           ),
           const SizedBox(height: 6),
           Row(
@@ -399,8 +297,10 @@ class _DraftStairEditorControls extends StatelessWidget {
   }
 }
 
-class _DraftSurfaceRoofEditorControls extends StatelessWidget {
-  const _DraftSurfaceRoofEditorControls({
+/// Floor, ceiling, and roof authoring controls.
+class DraftSurfaceRoofEditorControls extends StatelessWidget {
+  const DraftSurfaceRoofEditorControls({
+    super.key,
     required this.mode,
     required this.units,
     required this.draftSurfaceStart,
@@ -499,7 +399,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _SurfaceDraftSummary(
+        SurfaceDraftSummary(
           mode: mode,
           units: units,
           start: draftSurfaceStart,
@@ -509,7 +409,7 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
           drawMode: surfaceDrawMode,
         ),
         const SizedBox(height: 8),
-        _SurfaceDrawingInspectorControls(
+        SurfaceDrawingInspectorControls(
           mode: mode,
           drawMode: surfaceDrawMode,
           enabled: surfaceControlsEnabled,
@@ -523,138 +423,140 @@ class _DraftSurfaceRoofEditorControls extends StatelessWidget {
           onTrimExtend: onSurfaceTrimExtend,
         ),
         const SizedBox(height: 8),
-        NumericField(
+        _buildNumericDraftField(
           label: 'Thickness (${units.lengthSymbol})',
           controller: surfaceThicknessController,
-          onChanged: (value) {
-            final parsed = parse(value);
-            if (parsed != null) {
-              onSurfaceThicknessChanged(parsed);
-            }
-          },
-          onEditingComplete: () {
-            final parsed = parse(surfaceThicknessController.text.trim());
-            if (parsed != null) {
-              onSurfaceThicknessChanged(parsed);
-            } else {
-              surfaceThicknessController.text =
-                  format(draftSurfaceThicknessMeters);
-            }
-          },
+          fallbackValue: draftSurfaceThicknessMeters,
+          onValueChanged: onSurfaceThicknessChanged,
+          format: format,
+          parse: parse,
         ),
-        if (mode == RenderSceneInteractionMode.addFloor)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _buildFloorTypeDrop(
-                floorTypes: floorTypes,
-                floorAssemblyId: floorAssemblyId,
-                onFloorAssemblyChanged: onFloorAssemblyChanged,
-              ),
-              NumericField(
-                label: 'Top elevation (${units.lengthSymbol})',
-                controller: floorTopController,
+        if (mode == RenderSceneInteractionMode.addFloor) ...<Widget>[
+          if (floorTypes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: floorTypes.any((t) => t.id == floorAssemblyId)
+                    ? floorAssemblyId
+                    : null,
+                decoration: toolDropdownDecoration('Floor type'),
+                hint: const Text('Select floor type'),
+                items: <DropdownMenuItem<int>>[
+                  for (final floorType in floorTypes)
+                    DropdownMenuItem<int>(
+                      value: floorType.id,
+                      child: Text(
+                        '${floorType.name} · ${floorType.surfaceLabel}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
                 onChanged: (value) {
-                  final parsed = parse(value);
-                  if (parsed != null) {
-                    onFloorTopElevationChanged(parsed);
-                  }
-                },
-                onEditingComplete: () {
-                  final parsed = parse(floorTopController.text.trim());
-                  if (parsed != null) {
-                    onFloorTopElevationChanged(parsed);
-                  } else {
-                    floorTopController.text =
-                        format(draftFloorTopElevationMeters);
-                  }
+                  if (value != null) onFloorAssemblyChanged(value);
                 },
               ),
-            ],
-          )
-        else if (mode == RenderSceneInteractionMode.addCeiling)
-          NumericField(
+            ),
+          _buildNumericDraftField(
+            label: 'Top elevation (${units.lengthSymbol})',
+            controller: floorTopController,
+            fallbackValue: draftFloorTopElevationMeters,
+            onValueChanged: onFloorTopElevationChanged,
+            format: format,
+            parse: parse,
+          ),
+        ] else if (mode == RenderSceneInteractionMode.addCeiling)
+          _buildNumericDraftField(
             label: 'Height offset (${units.lengthSymbol})',
             controller: surfaceHeightController,
-            onChanged: (value) {
-              final parsed = parse(value);
-              if (parsed != null) {
-                onSurfaceHeightChanged(parsed);
-              }
-            },
-            onEditingComplete: () {
-              final parsed = parse(surfaceHeightController.text.trim());
-              if (parsed != null) {
-                onSurfaceHeightChanged(parsed);
-              } else {
-                surfaceHeightController.text =
-                    format(draftSurfaceHeightMeters);
-              }
-            },
+            fallbackValue: draftSurfaceHeightMeters,
+            onValueChanged: onSurfaceHeightChanged,
+            format: format,
+            parse: parse,
           )
         else ...<Widget>[
-          _buildRoofLevelDrop(
-            levels: levels,
-            roofLevelId: roofLevelId,
-            units: units,
-            onRoofLevelChanged: onRoofLevelChanged,
-          ),
-          _buildRoofAssemblyDrop(
-            roofTypes: roofTypes,
-            roofAssemblyId: roofAssemblyId,
-            units: units,
-            onRoofAssemblyChanged: onRoofAssemblyChanged,
-          ),
-          _buildRoofTypeDrop(
-            roofType: roofType,
-            onRoofTypeChanged: onRoofTypeChanged,
-          ),
-          if (roofType != 0)
-            NumericField(
-              label: 'Slope (degrees)',
-              controller: roofSlopeController,
+          if (levels.isNotEmpty)
+            _buildLevelDropdown(
+              label: 'Roof level (Qavat)',
+              value: levels.any((l) => l.levelId == roofLevelId)
+                  ? roofLevelId
+                  : levels.first.levelId,
+              levels: levels,
+              units: units,
               onChanged: (value) {
-                final trimmed = value.trim();
-                if (trimmed.isEmpty ||
-                    trimmed == '-' ||
-                    trimmed == '.' ||
-                    trimmed == '-.') {
-                  return;
+                if (value != null && onRoofLevelChanged != null) {
+                  onRoofLevelChanged!(value);
                 }
-                final parsed = double.tryParse(trimmed);
-                if (parsed != null) onRoofSlopeChanged(parsed);
               },
-              onEditingComplete: () {
-                final parsed = double.tryParse(roofSlopeController.text.trim());
-                if (parsed != null) {
-                  onRoofSlopeChanged(parsed);
-                } else {
-                  roofSlopeController.text = angleFormat(roofSlopeDegrees);
-                }
+              hintText: 'Select roof level',
+            ),
+          if (roofTypes.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: InfoRow(label: 'Roof material', value: 'Default roof'),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: roofTypes.any((t) => t.id == roofAssemblyId)
+                    ? roofAssemblyId
+                    : null,
+                decoration: toolDropdownDecoration('Roof material'),
+                hint: const Text('Select roof material'),
+                items: <DropdownMenuItem<int>>[
+                  for (final roofType in roofTypes)
+                    DropdownMenuItem<int>(
+                      value: roofType.id,
+                      child: Text(
+                        '${roofType.name} · ${units.formatLength(roofType.totalThicknessMeters)}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) onRoofAssemblyChanged(value);
+                },
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: DropdownButtonFormField<int>(
+              isExpanded: true,
+              initialValue: roofType,
+              decoration: toolDropdownDecoration('Roof type'),
+              items: const <DropdownMenuItem<int>>[
+                DropdownMenuItem(value: 0, child: Text('Flat')),
+                DropdownMenuItem(value: 1, child: Text('Simple gable')),
+                DropdownMenuItem(
+                  value: 2,
+                  child: Text('Auto footprint (L/U)'),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) onRoofTypeChanged(value);
               },
             ),
-          NumericField(
+          ),
+          if (roofType != 0)
+            _buildNumericDraftField(
+              label: 'Slope (degrees)',
+              controller: roofSlopeController,
+              fallbackValue: roofSlopeDegrees,
+              onValueChanged: onRoofSlopeChanged,
+              format: angleFormat,
+              parse: (v) => double.tryParse(v.trim()),
+              ignoreIncompleteInput: true,
+            ),
+          _buildNumericDraftField(
             label: 'Overhang (${units.lengthSymbol})',
             controller: roofOverhangController,
-            onChanged: (value) {
-              final trimmed = value.trim();
-              if (trimmed.isEmpty ||
-                  trimmed == '-' ||
-                  trimmed == '.' ||
-                  trimmed == '-.') {
-                return;
-              }
-              final parsed = parse(trimmed);
-              if (parsed != null) onRoofOverhangChanged(parsed);
-            },
-            onEditingComplete: () {
-              final parsed = parse(roofOverhangController.text.trim());
-              if (parsed != null) {
-                onRoofOverhangChanged(parsed);
-              } else {
-                roofOverhangController.text = format(roofOverhangMeters);
-              }
-            },
+            fallbackValue: roofOverhangMeters,
+            onValueChanged: onRoofOverhangChanged,
+            format: format,
+            parse: parse,
+            ignoreIncompleteInput: true,
           ),
         ],
       ],
