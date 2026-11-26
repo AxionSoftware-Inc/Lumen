@@ -2,6 +2,19 @@ package com.example.viewer_flutter
 
 import com.google.android.filament.MaterialInstance
 
+internal enum class BimMaterialClass {
+  GLASS,
+  GRASS,
+  WATER,
+  ASPHALT,
+  PAVING,
+  EARTH,
+  BRICK,
+  WOOD,
+  ROOF,
+  CONCRETE;
+}
+
 /**
  * Architectural styling, material mapping, and color derivation for the native viewport.
  */
@@ -104,34 +117,90 @@ internal object RenderSceneStyle {
     }
   }
 
-  fun wallSurfaceVariant(objectData: SceneObject): String {
-    val isGlassMeta = objectData.metadata["is_glass"]?.trim()?.lowercase() == "true"
-    val typeName = objectData.metadata["wall_type_name"]?.trim()?.lowercase().orEmpty()
-    val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
-    val layerProfile = objectData.metadata["layer_profile"]?.trim()?.lowercase().orEmpty()
-    val materialName = objectData.metadata["material_name"]?.trim()?.lowercase().orEmpty()
-    val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
-    val cacheSurface = objectData.materialCategory.trim().lowercase()
-    val name = objectData.metadata["name"]?.trim()?.lowercase().orEmpty()
-    val elemName = objectData.metadata["element_name"]?.trim()?.lowercase().orEmpty()
-    val combined = "$typeName $name $elemName $category $layerProfile $materialName $cacheSurface"
+  fun materialTokens(objectData: SceneObject): String {
+    val b = StringBuilder()
+    b.append(objectData.kind).append(' ')
+    b.append(objectData.materialCategory).append(' ')
+    for ((key, value) in objectData.metadata) {
+      b.append(key).append(' ').append(value).append(' ')
+    }
+    return b.toString().lowercase()
+  }
 
-    return when {
-      isGlassMeta -> "glass"
-      category == "glass" || category.contains("curtain") -> "glass"
-      combined.contains("glass") || combined.contains("shisha") || combined.contains("oyna") ||
-        combined.contains("curtain") || combined.contains("vitraj") || combined.contains("glazed") -> "glass"
-      patternType == "woodplank" || combined.contains("wood") || combined.contains("timber") ||
-        combined.contains("yog'och") -> "wood"
-      patternType == "tilegrid" || patternType == "herringbone" || combined.contains("tile") ||
-        combined.contains("kafel") || combined.contains("plitka") -> "tile"
-      combined.contains("concrete") || combined.contains("beton") || patternType == "concretestipple" -> "concrete"
-      combined.contains("interior") || category == "interior" || combined.contains("partition") ||
-        combined.contains("gips") -> "plaster"
-      combined.contains("brick") || combined.contains("g'isht") || combined.contains("gisht") ||
-        patternType == "brick" || patternType == "roofribbed" ||
-        combined.contains("exterior") || category == "exterior" || combined.contains("rainscreen") -> "brick"
-      else -> "brick"
+  fun classifyMaterial(objectData: SceneObject): BimMaterialClass {
+    if (objectData.metadata["is_glass"]?.trim()?.lowercase() == "true") {
+      return BimMaterialClass.GLASS
+    }
+    val rawKind = normalizeKind(objectData.kind)
+    if (rawKind == "window") return BimMaterialClass.GLASS
+
+    val tokens = materialTokens(objectData)
+
+    if (tokens.contains("glass") || tokens.contains("shisha") || tokens.contains("oyna") ||
+      tokens.contains("vitraj") || tokens.contains("curtain") || tokens.contains("glazed")
+    ) {
+      return BimMaterialClass.GLASS
+    }
+    if (tokens.contains("water") || tokens.contains("suv") || tokens.contains("pool") ||
+      tokens.contains("lake") || tokens.contains("pond")
+    ) {
+      return BimMaterialClass.WATER
+    }
+    if (tokens.contains("asphalt") || tokens.contains("bitumen")) {
+      return BimMaterialClass.ASPHALT
+    }
+    if (tokens.contains("paving") || tokens.contains("walkway") || tokens.contains("sidewalk") ||
+      tokens.contains("paver") || tokens.contains("bruschatka") || tokens.contains("yo'lka") ||
+      tokens.contains("tile") || tokens.contains("kafel") || tokens.contains("plitka")
+    ) {
+      return BimMaterialClass.PAVING
+    }
+    if (tokens.contains("grass") || tokens.contains("lawn") || tokens.contains("maysazor") ||
+      tokens.contains("turf") || tokens.contains("landscape") ||
+      rawKind == "site" || rawKind == "ground"
+    ) {
+      return BimMaterialClass.GRASS
+    }
+    if (tokens.contains("earth") || tokens.contains("soil") || tokens.contains("tuproq") ||
+      tokens.contains("yer")
+    ) {
+      return BimMaterialClass.EARTH
+    }
+    if (tokens.contains("roof") || tokens.contains("tom") || rawKind == "roof") {
+      return BimMaterialClass.ROOF
+    }
+    if (tokens.contains("wood") || tokens.contains("timber") || tokens.contains("laminate") ||
+      tokens.contains("parquet") || tokens.contains("yog'och") || rawKind == "door"
+    ) {
+      return BimMaterialClass.WOOD
+    }
+    if (tokens.contains("brick") || tokens.contains("g'isht") || tokens.contains("gisht") ||
+      rawKind == "wall"
+    ) {
+      return BimMaterialClass.BRICK
+    }
+    return BimMaterialClass.CONCRETE
+  }
+
+  fun wallSurfaceVariant(objectData: SceneObject): String {
+    return when (classifyMaterial(objectData)) {
+      BimMaterialClass.GLASS -> "glass"
+      BimMaterialClass.WOOD -> "wood"
+      BimMaterialClass.PAVING -> "tile"
+      BimMaterialClass.CONCRETE -> "concrete"
+      BimMaterialClass.BRICK -> "brick"
+      else -> {
+        val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
+        val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
+        val combined = materialTokens(objectData)
+        when {
+          combined.contains("interior") || category == "interior" || combined.contains("partition") ||
+            combined.contains("gips") || combined.contains("plaster") -> "plaster"
+          patternType == "tilegrid" || patternType == "herringbone" || combined.contains("tile") ||
+            combined.contains("kafel") || combined.contains("plitka") -> "tile"
+          else -> "brick"
+        }
+      }
     }
   }
 
@@ -152,24 +221,13 @@ internal object RenderSceneStyle {
     if (patternType == "concretestipple") return 1.0f
     if (patternType == "brick" || patternType == "roofribbed") return 5.0f
 
-    val value = (
-      objectData.metadata["material_name"]
-        ?: objectData.metadata["floor_type"]
-        ?: objectData.metadata["floor_type_name"]
-        ?: objectData.materialCategory
-      ).trim().lowercase()
-    return when {
-      value.contains("brick") || value.contains("g'isht") || value.contains("gisht") -> 5.0f
-      value.contains("asphalt") || value.contains("bitumen") -> 0.0f
-      value.contains("wood") || value.contains("timber") ||
-        value.contains("laminate") || value.contains("parquet") ||
-        value.contains("eman") || value.contains("yog'och") -> 2.0f
-      value.contains("grass") || value.contains("lawn") ||
-        value.contains("landscape") || value.contains("maysazor") -> 3.0f
-      value.contains("paving") || value.contains("walkway") ||
-        value.contains("sidewalk") || value.contains("paver") ||
-        value.contains("bruschatka") || value.contains("yo'lka") -> 4.0f
-      else -> 1.0f
+    return when (classifyMaterial(objectData)) {
+      BimMaterialClass.ASPHALT -> 0.0f
+      BimMaterialClass.WOOD -> 2.0f
+      BimMaterialClass.GRASS, BimMaterialClass.EARTH, BimMaterialClass.WATER -> 3.0f
+      BimMaterialClass.PAVING -> 4.0f
+      BimMaterialClass.BRICK, BimMaterialClass.ROOF -> 5.0f
+      BimMaterialClass.CONCRETE, BimMaterialClass.GLASS -> 1.0f
     }
   }
 
@@ -241,10 +299,10 @@ internal object RenderSceneStyle {
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
       kind == "door" -> floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f)
       kind == "window" -> floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.31f, 0.33f, 0.35f, 1.0f)
+      (kind == "slab" || kind == "floor") && floorKind == 0.0f -> floatArrayOf(0.24f, 0.25f, 0.26f, 1.0f)
       (kind == "slab" || kind == "floor") && floorKind == 2.0f -> floatArrayOf(0.72f, 0.54f, 0.34f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.42f, 0.68f, 0.36f, 1.0f)
-      (kind == "slab" || kind == "floor") && floorKind == 4.0f -> floatArrayOf(0.68f, 0.65f, 0.60f, 1.0f)
+      (kind == "slab" || kind == "floor") && floorKind == 3.0f -> floatArrayOf(0.38f, 0.62f, 0.28f, 1.0f)
+      (kind == "slab" || kind == "floor") && floorKind == 4.0f -> floatArrayOf(0.72f, 0.70f, 0.66f, 1.0f)
       kind == "slab" || kind == "floor" -> floatArrayOf(0.74f, 0.76f, 0.78f, 1.0f)
       kind == "ceiling" -> floatArrayOf(0.92f, 0.92f, 0.92f, 1.0f)
       kind == "roof" -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)
@@ -252,7 +310,7 @@ internal object RenderSceneStyle {
       kind == "beam" -> floatArrayOf(0.56f, 0.60f, 0.64f, 1.0f)
       kind == "stair" && stairVariant == "assembled" -> floatArrayOf(0.74f, 0.52f, 0.32f, 1.0f)
       kind == "stair" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
-      kind == "site" || kind == "ground" -> floatArrayOf(0.86f, 0.88f, 0.89f, 1.0f)
+      kind == "site" || kind == "ground" -> floatArrayOf(0.38f, 0.62f, 0.28f, 1.0f)
       kind == "proxy" -> floatArrayOf(0.64f, 0.60f, 0.55f, 1.0f)
       else -> floatArrayOf(0.75f, 0.76f, 0.78f, 1.0f)
     }
@@ -297,31 +355,16 @@ internal object RenderSceneStyle {
     displayStyle: String,
     viewportTheme: String?,
   ): FloatArray {
+    val materialClass = classifyMaterial(objectData)
     val kind = effectiveKind(objectData)
-    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true) ||
-      (kind == "window") ||
-      (kind == "wall" && wallSurfaceVariant(objectData) == "glass")
 
-    // 1-Variant: Klassik BIM / Revit "Solid" (Hidden Line) standarti.
-    // Solid rejimida butun model toza monoxrom me'moriy palitrada chiziladi:
-    // devorlar, deraza ramkalari, pollar, plitalar va yer neytral me'moriy fonda,
-    // faqat oyna yengil shaffoflikda va qirralar qora chiziqda ko'rinadi.
+    // 1. Solid (Hidden Line) rejimi:
+    // Toza, me'moriy monoxrom hidden line ko'rinishi.
+    // Glass yumshoq shaffof havorang, qolgan hamma konstruksiya va relyef esa
+    // neytral tekis me'moriy yuzada (dark/light theme moslashgan).
     if (displayStyle == "solid") {
-      if (kind == "wall") {
-        return when (wallSurfaceVariant(objectData)) {
-          "glass" -> floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
-          else -> floatArrayOf(0.78f, 0.79f, 0.80f, 1.0f)
-        }
-      } else if (kind == "window") {
-        return if (isGlass) {
-          floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
-        } else {
-          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
-        }
-      } else if (kind == "door") {
-        return floatArrayOf(0.86f, 0.82f, 0.76f, 1.0f)
-      } else if (kind == "roof") {
-        return floatArrayOf(0.76f, 0.72f, 0.70f, 1.0f)
+      if (materialClass == BimMaterialClass.GLASS) {
+        return floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
       }
       val surface = when (viewportTheme) {
         "standardDark" -> 0.34f
@@ -331,54 +374,38 @@ internal object RenderSceneStyle {
       return floatArrayOf(surface, surface, surface, 1.0f)
     }
 
-    // Shaded / Realistic rejimlari uchun to'liq tabiiy material ranglari:
+    // 2. Shaded / Realistic rejimi:
+    // Explicit material_color mavjud bo'lsa darhol ustuvor qo'llanadi:
     val customColor = parseHexRgba(objectData.metadata["material_color"])
       ?: parseHexRgba(objectData.metadata["materialColor"])
       ?: parseHexRgba(objectData.materialCategory)
-
     if (customColor != null) {
       return customColor
     }
 
-    val matCat = objectData.materialCategory.trim().lowercase()
-    val metaName = (objectData.metadata["material_name"] ?: objectData.metadata["name"] ?: objectData.metadata["element_name"] ?: "").lowercase()
-    val floorType = (objectData.metadata["floor_type"] ?: objectData.metadata["floor_type_name"] ?: "").lowercase()
-    val wallType = (objectData.metadata["wall_type_name"] ?: "").lowercase()
-    val combinedName = "$matCat $metaName $floorType $wallType"
-
-    // Material toifalari va nomlari bo'yicha tabiiy ranglar:
-    if (combinedName.contains("grass") || combinedName.contains("maysazor") || combinedName.contains("lawn") || combinedName.contains("landscape")) {
-      return floatArrayOf(0.41f, 0.54f, 0.26f, 1.0f) // Yashil maysazor (#688942)
-    }
-    if (combinedName.contains("water") || combinedName.contains("suv") || combinedName.contains("pool") || combinedName.contains("lake") || combinedName.contains("pond")) {
-      return floatArrayOf(0.42f, 0.76f, 0.85f, 0.50f) // Moviy suv (#6CC3D9)
-    }
-    if (combinedName.contains("earth") || combinedName.contains("soil") || combinedName.contains("yer") || combinedName.contains("tuproq")) {
-      return floatArrayOf(0.31f, 0.23f, 0.15f, 1.0f) // Tabiiy tuproq/yer (#503A26)
-    }
-    if (combinedName.contains("asphalt") || combinedName.contains("bitumen")) {
-      return floatArrayOf(0.25f, 0.25f, 0.25f, 1.0f) // To'q kulrang asfalt
-    }
-    if (combinedName.contains("paving") || combinedName.contains("walkway") || combinedName.contains("paver")) {
-      return floatArrayOf(0.72f, 0.70f, 0.65f, 1.0f) // Paved walkway
-    }
-    if (combinedName.contains("brick") || combinedName.contains("g'isht") || combinedName.contains("gisht")) {
-      return floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f) // G'isht
-    }
-    if (combinedName.contains("wood") || combinedName.contains("timber") || combinedName.contains("yog'och")) {
-      return floatArrayOf(0.72f, 0.48f, 0.28f, 1.0f) // Yog'och
-    }
-    if (combinedName.contains("concrete") || combinedName.contains("beton")) {
-      return floatArrayOf(0.68f, 0.70f, 0.72f, 1.0f) // Beton
+    // Material toifalari bo'yicha tabiiy, yorqin me'moriy ranglar:
+    val color = when (materialClass) {
+      BimMaterialClass.GLASS -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
+      BimMaterialClass.GRASS -> floatArrayOf(0.38f, 0.62f, 0.28f, 1.0f)   // Tabiiy yashil maysazor
+      BimMaterialClass.WATER -> floatArrayOf(0.40f, 0.72f, 0.86f, 0.60f)   // Moviy shaffof suv
+      BimMaterialClass.ASPHALT -> floatArrayOf(0.24f, 0.25f, 0.26f, 1.0f) // Asfalt / avtoturargoh
+      BimMaterialClass.PAVING -> floatArrayOf(0.72f, 0.70f, 0.66f, 1.0f)  // Yo'lak / bruschatka
+      BimMaterialClass.EARTH -> floatArrayOf(0.46f, 0.36f, 0.28f, 1.0f)   // Tuproq / yer
+      BimMaterialClass.BRICK -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)   // Me'moriy qizil g'isht
+      BimMaterialClass.WOOD -> floatArrayOf(0.72f, 0.50f, 0.30f, 1.0f)    // Issiq yog'och
+      BimMaterialClass.ROOF -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)    // Tom qoplamasi
+      BimMaterialClass.CONCRETE -> floatArrayOf(0.74f, 0.76f, 0.78f, 1.0f) // Beton konstruksiya
     }
 
-    return revitShadedColor(
-      kind,
-      if (kind == "wall") wallSurfaceVariant(objectData) else null,
-      if (kind == "floor" || kind == "slab") floorSurfaceKind(objectData) else null,
-      if (kind == "stair") stairSurfaceVariant(objectData) else null,
-      isGlass = isGlass,
-      viewportTheme = viewportTheme,
+    val themeScale = when (viewportTheme) {
+      "amoledBlack" -> 0.90f
+      else -> 1.0f
+    }
+    return floatArrayOf(
+      color[0] * themeScale,
+      color[1] * themeScale,
+      color[2] * themeScale,
+      color[3],
     )
   }
 

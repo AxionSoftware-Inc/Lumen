@@ -190,13 +190,8 @@ internal class RenderSceneBatchController(
     val kind = normalizeKind(objectData.kind)
     val customColor = objectData.metadata["material_color"] ?: ""
     val customMaterial = objectData.metadata["material_name"] ?: ""
-    val base = if (kind == "wall") {
-      RenderSceneStyle.wallSurfaceVariant(objectData)
-    } else if (kind == "floor" || kind == "slab") {
-      "floor:${RenderSceneStyle.floorSurfaceKind(objectData)}"
-    } else {
-      objectData.materialCategory
-    }
+    val matClass = RenderSceneStyle.classifyMaterial(objectData).name.lowercase()
+    val base = "$kind:$matClass"
     return if (customColor.isNotEmpty() || customMaterial.isNotEmpty()) {
       "$base:$customColor:$customMaterial"
     } else {

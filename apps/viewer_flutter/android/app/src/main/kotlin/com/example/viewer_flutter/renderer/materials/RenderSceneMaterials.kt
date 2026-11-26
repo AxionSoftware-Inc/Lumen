@@ -547,7 +547,7 @@ internal object RenderSceneMaterialFactory {
         } else {
           materials.solidWindowMaterial ?: fallback
         }
-      } else if (kind == "floor" || kind == "slab") {
+      } else if (kind == "floor" || kind == "slab" || kind == "site" || kind == "ground") {
         materials.solidFloorMaterial ?: materials.floorMaterial ?: materials.solidMaterial ?: fallback
       } else if (kind == "wall") {
         val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
@@ -574,7 +574,7 @@ internal object RenderSceneMaterialFactory {
         materials.wallMaterial ?: fallback
       }
       "door" -> materials.woodMaterial ?: fallback
-      "floor", "slab" -> materials.floorMaterial ?: materials.solidFloorMaterial ?: fallback
+      "floor", "slab", "site", "ground" -> materials.floorMaterial ?: materials.solidFloorMaterial ?: fallback
       "roof" -> materials.roofMaterial ?: fallback
       "column", "beam", "stair", "proxy" -> {
         val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
