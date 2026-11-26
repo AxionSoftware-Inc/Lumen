@@ -75,13 +75,15 @@ class SheetCanvas extends StatelessWidget {
           color: const Color(0xFFE8ECEA),
           child: Column(
             children: <Widget>[
-              _SheetContextBar(
-                sheet: sheet,
-                controller: controller,
-                onClose: onClose,
-                onOpenPdf: onOpenPdf,
-                onAddView: showAddView,
-                onEditSheet: showEditSheet,
+              RepaintBoundary(
+                child: _SheetContextBar(
+                  sheet: sheet,
+                  controller: controller,
+                  onClose: onClose,
+                  onOpenPdf: onOpenPdf,
+                  onAddView: showAddView,
+                  onEditSheet: showEditSheet,
+                ),
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -422,6 +424,21 @@ class _SheetPaper extends StatefulWidget {
 class _SheetPaperState extends State<_SheetPaper> {
   final GlobalKey _paperKey = GlobalKey();
   bool _dragHover = false;
+  final Map<String, RenderScene> _localSceneCache = <String, RenderScene>{};
+  RenderScene? _lastFallbackScene;
+
+  RenderScene _resolvePlacementScene(SheetViewportPlacement placement) {
+    final cached = widget.resolvedScenes[placement.view.id];
+    if (cached != null) return cached;
+    if (widget.fallbackScene != _lastFallbackScene) {
+      _localSceneCache.clear();
+      _lastFallbackScene = widget.fallbackScene;
+    }
+    return _localSceneCache.putIfAbsent(
+      placement.view.id,
+      () => _sceneForReference(widget.fallbackScene, placement.view),
+    );
+  }
 
   Future<void> _acceptDrop(
       DragTargetDetails<SheetViewReference> details) async {
@@ -466,12 +483,14 @@ class _SheetPaperState extends State<_SheetPaper> {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  // Grid overlay
+                  // Grid overlay wrapped in RepaintBoundary for lag-free paper dragging
                   if (widget.controller.showGrid)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: const _SheetGridPainter(),
+                    const Positioned.fill(
+                      child: RepaintBoundary(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _SheetGridPainter(),
+                          ),
                         ),
                       ),
                     ),
@@ -557,44 +576,48 @@ class _SheetPaperState extends State<_SheetPaper> {
     SheetViewportPlacement placement,
     Size paperSize,
   ) {
-    final scene = widget.resolvedScenes[placement.view.id] ??
-        _sceneForReference(widget.fallbackScene, placement.view);
+    final scene = _resolvePlacementScene(placement);
     final paperPixelsPerMm = paperSize.width / widget.sheet.widthMm;
     return Positioned(
+      key: ValueKey(placement.id),
       left: placement.left * paperSize.width,
       top: placement.top * paperSize.height,
       width: placement.width * paperSize.width,
       height: placement.height * paperSize.height,
-      child: _PlacedSheetViewport(
-        placement: placement,
-        scene: scene,
-        paperPixelsPerMm: paperPixelsPerMm,
-        onMove: (delta) => widget.controller.movePlacement(
-          placement.id,
-          delta.dx / paperSize.width,
-          delta.dy / paperSize.height,
-        ),
-        onResize: (delta) => widget.controller.resizePlacement(
-          placement.id,
-          delta.dx / paperSize.width,
-          delta.dy / paperSize.height,
-        ),
-        onRemove: () => widget.controller.removePlacement(placement.id),
-        onPreset: (preset) =>
-            widget.controller.applyPlacementPreset(placement.id, preset),
-        onScaleChanged: (scale) =>
-            widget.controller.updatePlacementScale(placement.id, scale),
-        onAlign: (alignment) =>
-            widget.controller.alignPlacement(placement.id, alignment),
-        onBringToFront: () =>
-            widget.controller.reorderPlacement(placement.id, bringToFront: true),
-        onOpenView: widget.onOpenView != null
-            ? () => widget.onOpenView!(placement.view)
-            : null,
-        onPanModel: (deltaX, deltaY) => widget.controller.panPlacementModel(
-          placement.id,
-          deltaX,
-          deltaY,
+      child: RepaintBoundary(
+        child: _PlacedSheetViewport(
+          key: ValueKey('viewport-body-${placement.id}'),
+          placement: placement,
+          scene: scene,
+          paperPixelsPerMm: paperPixelsPerMm,
+          onMove: (delta) => widget.controller.movePlacement(
+            placement.id,
+            delta.dx / paperSize.width,
+            delta.dy / paperSize.height,
+          ),
+          onResize: (delta) => widget.controller.resizePlacement(
+            placement.id,
+            delta.dx / paperSize.width,
+            delta.dy / paperSize.height,
+          ),
+          onRemove: () => widget.controller.removePlacement(placement.id),
+          onPreset: (preset) =>
+              widget.controller.applyPlacementPreset(placement.id, preset),
+          onScaleChanged: (scale) =>
+              widget.controller.updatePlacementScale(placement.id, scale),
+          onAlign: (alignment) =>
+              widget.controller.alignPlacement(placement.id, alignment),
+          onBringToFront: () =>
+              widget.controller.reorderPlacement(placement.id, bringToFront: true),
+          onOpenView: widget.onOpenView != null
+              ? () => widget.onOpenView!(placement.view)
+              : null,
+          onPanModel: (deltaX, deltaY) => widget.controller.panPlacementModel(
+            placement.id,
+            deltaX,
+            deltaY,
+          ),
+          onResetPan: () => widget.controller.resetPlacementPan(placement.id),
         ),
       ),
     );

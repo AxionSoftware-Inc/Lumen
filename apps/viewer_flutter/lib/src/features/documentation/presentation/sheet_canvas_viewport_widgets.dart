@@ -52,6 +52,7 @@ class _EmptySheetHint extends StatelessWidget {
 
 class _PlacedSheetViewport extends StatefulWidget {
   const _PlacedSheetViewport({
+    super.key,
     required this.placement,
     required this.scene,
     required this.onMove,
@@ -63,6 +64,7 @@ class _PlacedSheetViewport extends StatefulWidget {
     this.onBringToFront,
     this.onOpenView,
     this.onPanModel,
+    this.onResetPan,
     this.paperPixelsPerMm,
   });
 
@@ -77,15 +79,16 @@ class _PlacedSheetViewport extends StatefulWidget {
   final VoidCallback? onBringToFront;
   final VoidCallback? onOpenView;
   final void Function(double deltaX, double deltaY)? onPanModel;
+  final VoidCallback? onResetPan;
   final double? paperPixelsPerMm;
 
   static const List<String> _scaleOptions = <String>[
+    'Fit',
     '1:20',
     '1:50',
     '1:100',
     '1:200',
     '1:500',
-    'Fit',
     'NTS',
   ];
 
@@ -136,27 +139,29 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
         fit: StackFit.expand,
         clipBehavior: Clip.none,
         children: <Widget>[
-          // Preview area
+          // Preview area wrapped in RepaintBoundary for isolated, lag-free raster rendering
           Positioned.fill(
             bottom: bottomBarHeight,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanUpdate: _handlePan,
-              child: ClipRect(
-                child: placement.view.kind == SheetViewKind.schedule
-                    ? _SheetSchedulePreview(
-                        scene: widget.scene,
-                        scheduleKind: placement.view.scheduleKind ??
-                            ProjectScheduleKind.doors,
-                      )
-                    : _SheetViewPreview(
-                        scene: widget.scene,
-                        reference: placement.view,
-                        scale: placement.scale,
-                        paperPixelsPerMm: widget.paperPixelsPerMm,
-                        panX: placement.panX,
-                        panY: placement.panY,
-                      ),
+            child: RepaintBoundary(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: _handlePan,
+                child: ClipRect(
+                  child: placement.view.kind == SheetViewKind.schedule
+                      ? _SheetSchedulePreview(
+                          scene: widget.scene,
+                          scheduleKind: placement.view.scheduleKind ??
+                              ProjectScheduleKind.doors,
+                        )
+                      : _SheetViewPreview(
+                          scene: widget.scene,
+                          reference: placement.view,
+                          scale: placement.scale,
+                          paperPixelsPerMm: widget.paperPixelsPerMm,
+                          panX: placement.panX,
+                          panY: placement.panY,
+                        ),
+                ),
               ),
             ),
           ),
@@ -168,18 +173,44 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
               right: 0,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0F766E).withValues(alpha: 0.9),
+                    color: const Color(0xFF0F766E).withValues(alpha: 0.95),
                     borderRadius: BorderRadius.circular(4),
+                    boxShadow: const <BoxShadow>[
+                      BoxShadow(color: Color(0x24000000), blurRadius: 4, offset: Offset(0, 1)),
+                    ],
                   ),
-                  child: const Text(
-                    'Pan Mode: Modelni siljiting',
-                    style: TextStyle(
-                      fontSize: 8.5,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Text(
+                        'Pan Mode: Modelni siljiting',
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (widget.onResetPan != null &&
+                          (placement.panX != 0.0 || placement.panY != 0.0)) ...[
+                        const SizedBox(width: 6),
+                        GestureDetector(
+                          onTap: widget.onResetPan,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                            child: const Text(
+                              'Markazga',
+                              style: TextStyle(fontSize: 8.5, color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
@@ -599,6 +630,8 @@ class _SheetViewPreview extends StatelessWidget {
           math.max(scene.bounds.width, scene.bounds.depth),
           scene.bounds.height,
         );
+        final aspect = size.width / math.max(size.height, 1.0);
+        final zoomScale = (aspect < 1.0 ? 1.75 * aspect : 1.75).clamp(0.6, 2.2);
         final camera = RenderSceneCameraState(
           center: RenderScenePoint(
             x: scene.bounds.center.x + panX,
@@ -608,34 +641,33 @@ class _SheetViewPreview extends StatelessWidget {
           distance: math.max(maxExtent * 2.6, 10),
           yawRadians: math.pi / 4,
           pitchRadians: math.pi / 5.2,
-          // The fallback perspective projection is normalized by camera
-          // distance. A sheet viewport has no interactive Fit command, so a
-          // stable framing multiplier fills the placed rectangle directly.
-          zoomScale: 4.2,
+          zoomScale: zoomScale,
         );
-        return CustomPaint(
-          painter: FallbackRenderScenePainter(
-            scene: scene,
-            visibleKinds: const <String>{},
-            selectedElementIds: const <String>{},
-            activeElementId: null,
-            selectedLevelId: reference.levelId,
-            highlightedElementId: null,
-            projectionMode: reference.projectionMode,
-            orbitProjectionStyle: reference.orbitProjectionStyle,
-            displayStyle: reference.displayStyle,
-            camera: camera,
-            planCamera: planCamera,
-            draftWallStart: null,
-            draftWallEnd: null,
-            draftOpening: null,
-            draftSurface: null,
-            draftWallThicknessMeters: 0.2,
-            draftWallHeightMeters: 3,
-            showObjectLabels: false,
-            showReferenceGrid: false,
+        return RepaintBoundary(
+          child: CustomPaint(
+            painter: FallbackRenderScenePainter(
+              scene: scene,
+              visibleKinds: const <String>{},
+              selectedElementIds: const <String>{},
+              activeElementId: null,
+              selectedLevelId: reference.levelId,
+              highlightedElementId: null,
+              projectionMode: reference.projectionMode,
+              orbitProjectionStyle: reference.orbitProjectionStyle,
+              displayStyle: reference.displayStyle,
+              camera: camera,
+              planCamera: planCamera,
+              draftWallStart: null,
+              draftWallEnd: null,
+              draftOpening: null,
+              draftSurface: null,
+              draftWallThicknessMeters: 0.2,
+              draftWallHeightMeters: 3,
+              showObjectLabels: false,
+              showReferenceGrid: false,
+            ),
+            size: Size.infinite,
           ),
-          size: Size.infinite,
         );
       },
     );

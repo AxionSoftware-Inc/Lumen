@@ -272,6 +272,8 @@ class DocumentPdfService {
     );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
+    final pdfAspect = rasterSize.width / math.max(rasterSize.height, 1.0);
+    final pdfZoomScale = (pdfAspect < 1.0 ? 1.75 * pdfAspect : 1.75).clamp(0.6, 2.2);
     FallbackRenderScenePainter(
       scene: scene,
       visibleKinds: const <String>{},
@@ -287,7 +289,7 @@ class DocumentPdfService {
         distance: math.max(maxExtent * 2.6, 10),
         yawRadians: math.pi / 4,
         pitchRadians: math.pi / 5.2,
-        zoomScale: 4.2,
+        zoomScale: pdfZoomScale,
       ),
       planCamera: planCamera,
       draftWallStart: null,

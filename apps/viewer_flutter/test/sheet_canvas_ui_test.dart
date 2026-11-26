@@ -6,6 +6,7 @@ import 'package:viewer_flutter/src/core/application/render_scene/render_scene_mo
 import 'package:viewer_flutter/src/features/documentation/application/document_models.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/sheet_canvas.dart';
 import 'package:viewer_flutter/src/features/documentation/presentation/sheet_workspace_controller.dart';
+import 'package:viewer_flutter/src/features/viewer/domain/view/view_configuration.dart';
 
 void main() {
   late RenderScene sampleScene;
@@ -174,5 +175,70 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Pan Mode: Modelni siljiting'), findsOneWidget);
+
+    controller.panPlacementModel('viewport-1', 2.0, 2.0);
+    await tester.pumpAndSettle();
+    expect(find.text('Markazga'), findsOneWidget);
+    await tester.tap(find.text('Markazga'));
+    await tester.pumpAndSettle();
+    expect(controller.activeSheet!.placements.first.panX, 0.0);
+    expect(controller.activeSheet!.placements.first.panY, 0.0);
+  });
+
+  testWidgets('SheetCanvas places and renders 3D isometric view with bounded framing', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = SheetWorkspaceController();
+    controller.createSheet(title: '3D Presentation Sheet');
+    final view3d = SheetViewReference(
+      id: 'view-3d-iso',
+      label: '3D Izometriya',
+      kind: SheetViewKind.threeD,
+      projectionMode: RenderSceneProjectionMode.isometric,
+    );
+    final placed = controller.placeView(view: view3d, centerX: 0.5, centerY: 0.5);
+    expect(placed, isTrue);
+
+    await tester.pumpWidget(buildTestWidget(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3D IZOMETRIYA'), findsOneWidget);
+    expect(find.text('NTS'), findsOneWidget);
+  });
+
+  testWidgets('SheetCanvas dragging viewport smoothly updates placement position', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = SheetWorkspaceController();
+    controller.createSheet(title: 'Drag Test Sheet');
+    final view = SheetViewReference(
+      id: 'view-plan-drag',
+      label: 'Level 1 Plan',
+      kind: SheetViewKind.floorPlan,
+      levelId: 1,
+    );
+    controller.placeView(view: view, centerX: 0.3, centerY: 0.3);
+
+    await tester.pumpWidget(buildTestWidget(controller: controller));
+    await tester.pumpAndSettle();
+
+    final initialLeft = controller.activeSheet!.placements.first.left;
+    final initialTop = controller.activeSheet!.placements.first.top;
+
+    // Drag the view by its title bar
+    await tester.drag(find.text('LEVEL 1 PLAN'), const Offset(80, 60));
+    await tester.pumpAndSettle();
+
+    final updatedLeft = controller.activeSheet!.placements.first.left;
+    final updatedTop = controller.activeSheet!.placements.first.top;
+
+    expect(updatedLeft, greaterThan(initialLeft));
+    expect(updatedTop, greaterThan(initialTop));
   });
 }

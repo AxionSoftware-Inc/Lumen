@@ -85,6 +85,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   // rebuild reserved for semantic viewport changes such as selection and
   // level highlighting; pan/zoom is painted by the viewport itself.
   String? _lastViewportUiSignature;
+  String? _lastObservedSheetWorkspaceSignature;
   int? _activeLevelId;
   RenderSceneSection? _activeSectionView;
   final ViewWorkspaceStore _viewWorkspace = ViewWorkspaceStore.standard(

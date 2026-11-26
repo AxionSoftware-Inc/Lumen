@@ -286,6 +286,22 @@ class SheetWorkspaceController extends ChangeNotifier {
     _replaceSheet(sheet.copyWith(placements: next));
   }
 
+  void resetPlacementPan(String placementId) {
+    final sheet = activeSheet;
+    if (sheet == null) return;
+    final next = <SheetViewportPlacement>[
+      for (final p in sheet.placements)
+        if (p.id == placementId)
+          p.copyWith(
+            panX: 0.0,
+            panY: 0.0,
+          )
+        else
+          p,
+    ];
+    _replaceSheet(sheet.copyWith(placements: next));
+  }
+
   void updateSheetMetadata(
     String sheetId, {
     String? title,

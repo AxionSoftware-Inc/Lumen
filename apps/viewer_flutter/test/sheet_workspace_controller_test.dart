@@ -201,6 +201,10 @@ void main() {
       controller.panPlacementModel(id, 2.5, -1.8);
       expect(controller.activeSheet!.placements.first.panX, 2.5);
       expect(controller.activeSheet!.placements.first.panY, -1.8);
+
+      controller.resetPlacementPan(id);
+      expect(controller.activeSheet!.placements.first.panX, 0.0);
+      expect(controller.activeSheet!.placements.first.panY, 0.0);
     });
 
     test('updates sheet general notes and metadata', () {

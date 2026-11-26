@@ -245,7 +245,17 @@ extension _ViewerProjectLifecycle on _ViewerHomePageState {
   }
 
   void _onSheetWorkspaceChanged() {
-    if (mounted) _updateViewportState(() {});
+    final activeId = _sheetWorkspace.activeSheetId;
+    final count = _sheetWorkspace.sheets.length;
+    final active = _sheetWorkspace.activeSheet;
+    // Placement moves/pans/resizes are painted and laid out by the sheet canvas
+    // itself. Rebuilding root HomePage on every gesture frame causes jank;
+    // only trigger app-level rebuilds on semantic sheet changes (open/close, add/remove, rename).
+    final signature = '$activeId:$count:${active?.number}:${active?.title}:${active?.placements.length}';
+    if (_lastObservedSheetWorkspaceSignature != signature) {
+      _lastObservedSheetWorkspaceSignature = signature;
+      if (mounted) _updateViewportState(() {});
+    }
   }
 
   Future<void> _handleEscapePressed() async {

@@ -19,9 +19,10 @@ class _SheetTitleBlock extends StatelessWidget {
       right: 10,
       bottom: 10,
       height: 56,
-      child: Material(
-        color: Colors.white,
-        child: InkWell(
+      child: RepaintBoundary(
+        child: Material(
+          color: Colors.white,
+          child: InkWell(
           onTap: onTap,
           child: Container(
             decoration: BoxDecoration(border: border),
@@ -163,16 +164,20 @@ class _SheetTitleBlock extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }
 
 RenderScene _sceneForReference(
   RenderScene scene,
   SheetViewReference reference,
 ) {
-  if (reference.kind == SheetViewKind.floorPlan) {
-    return scene.filteredByLevel(reference.levelId);
+  if (reference.kind == SheetViewKind.floorPlan && reference.levelId != null) {
+    final filtered = scene.filteredByLevel(reference.levelId);
+    if (filtered.objects.isNotEmpty) {
+      return filtered;
+    }
   }
   return scene;
 }
@@ -190,26 +195,40 @@ RenderScenePlanCameraState _fitPlanCamera(
   if (descriptor == null) {
     return RenderScenePlanCameraState(center: bounds.center, zoom: 1);
   }
-  final width = math.max(descriptor.boundsWidth(bounds), 0.25);
-  final height = math.max(descriptor.boundsHeight(bounds), 0.25);
-  final usableWidth = math.max(size.width - 20, 1);
-  final usableHeight = math.max(size.height - 20, 1);
+  final rawWidth = descriptor.boundsWidth(bounds);
+  final rawHeight = descriptor.boundsHeight(bounds);
+  // For elevations/sections, account for datum level extension lines & bubbles so they are never clipped
+  final extraHorizontal =
+      mode.isElevation ? ((rawWidth * 0.15).clamp(2.5, 8.0) * 2.0) : 0.0;
+  final width = math.max(rawWidth + extraHorizontal, 0.25);
+  final height = math.max(rawHeight, 0.25);
+
+  final padX = math.max(16.0, size.width * 0.05);
+  final padY = math.max(16.0, size.height * 0.05);
+  final usableWidth = math.max(size.width - padX * 2, 1);
+  final usableHeight = math.max(size.height - padY * 2, 1);
   final fitZoom = math.min(usableWidth / width, usableHeight / height);
 
   var zoom = fitZoom;
   if (scale.startsWith('1:') && paperPixelsPerMm != null && paperPixelsPerMm > 0) {
     final denom = int.tryParse(scale.substring(2).trim());
     if (denom != null && denom > 0) {
-      zoom = (1000.0 / denom) * paperPixelsPerMm;
+      final metricZoom = (1000.0 / denom) * paperPixelsPerMm;
+      // If the metric zoom would severely clip the drawing inside this viewport box,
+      // gracefully fit it so the user never sees a cut-off drawing!
+      zoom = math.min(metricZoom, fitZoom);
     }
   }
 
+  // Correctly apply pan in planar coordinates along horizontal and vertical axes
+  final center = descriptor.pointOnPlane(
+    bounds: bounds,
+    horizontalValue: descriptor.axisValue(bounds.center, descriptor.horizontalAxis) + panX,
+    verticalValue: descriptor.axisValue(bounds.center, descriptor.verticalAxis) + panY,
+  );
+
   return RenderScenePlanCameraState(
-    center: RenderScenePoint(
-      x: bounds.center.x + panX,
-      y: bounds.center.y + panY,
-      z: bounds.center.z,
-    ),
+    center: center,
     zoom: zoom,
   );
 }
