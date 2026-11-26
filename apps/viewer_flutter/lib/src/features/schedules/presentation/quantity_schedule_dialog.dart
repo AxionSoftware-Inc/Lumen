@@ -49,7 +49,7 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
   RenderSceneEstimateCatalog _catalog = const RenderSceneEstimateCatalog();
 
   RenderScene? _detectedScene;
-  bool _isLoading = true;
+  bool _isLoading = false;
   String? _loadError;
 
   @override
@@ -71,6 +71,17 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
   }
 
   Future<void> _loadScene() async {
+    final hasRooms = widget.scene.objects.any((o) => o.kindKey == 'room');
+    if (hasRooms) {
+      if (mounted) {
+        setState(() {
+          _detectedScene = widget.scene;
+          _isLoading = false;
+          _loadError = null;
+        });
+      }
+      return;
+    }
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -166,31 +177,24 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
           // Live Metrics Badges
           _buildMetricsBar(theme, summary),
 
+          // Progress indicator when lazy recalculation/room-detection runs
+          if (_isLoading)
+            const LinearProgressIndicator(minHeight: 2),
+
           // Main Table Content
           Expanded(
-            child: _isLoading
-                ? const Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        CircularProgressIndicator(),
-                        SizedBox(height: 12),
-                        Text('BIM hisob-kitoblari tayyorlanmoqda…'),
-                      ],
-                    ),
+            child: _loadError != null && _effectiveScene.objects.isEmpty
+                ? Center(
+                    child: SelectableText(
+                        'Hisob-kitobda xatolik yuz berdi: $_loadError'),
                   )
-                : _loadError != null
-                    ? Center(
-                        child: SelectableText(
-                            'Hisob-kitobda xatolik yuz berdi: $_loadError'),
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: _buildActiveTable(summary),
-                        ),
-                      ),
+                : Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: _buildActiveTable(summary),
+                    ),
+                  ),
           ),
         ],
       ),
@@ -221,88 +225,99 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
           bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, color: theme.colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+          Row(
+            children: <Widget>[
+              Icon(icon, color: theme.colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'Dinamik hisob-kitob · Elementlarni tanlash va maydonlarni kiritish/chiqarish',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-                Text(
-                  'Dinamik hisob-kitob · Elementlarni tanlash va maydonlarni kiritish/chiqarish',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _openCatalogSettingsDialog,
+                icon: const Icon(Icons.tune_outlined, size: 16),
+                label: const Text('Birlik narxlari'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                onPressed: () => exportProjectScheduleCsv(
+                  context,
+                  scene: _effectiveScene,
+                  kind: _activeKind,
+                  service: widget.csvExportService,
+                  excludedElementIds: _excludedElementIds,
+                  includedElementIds: _effectiveIncludedIds,
+                  filterLevelId: _filterLevelId,
+                  catalog: _catalog,
                 ),
-              ],
-            ),
-          ),
-          // Category Switcher Chips
-          SegmentedButton<ProjectScheduleKind>(
-            segments: const <ButtonSegment<ProjectScheduleKind>>[
-              ButtonSegment(
-                value: ProjectScheduleKind.rooms,
-                label: Text('Xonalar'),
-                icon: Icon(Icons.meeting_room_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: ProjectScheduleKind.quantities,
-                label: Text('Smeta / Hajmlar'),
-                icon: Icon(Icons.calculate_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: ProjectScheduleKind.walls,
-                label: Text('Devorlar'),
-                icon: Icon(Icons.view_column_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: ProjectScheduleKind.doors,
-                label: Text('Eshiklar'),
-                icon: Icon(Icons.door_front_door_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: ProjectScheduleKind.windows,
-                label: Text('Oynalar'),
-                icon: Icon(Icons.window_outlined, size: 16),
+                icon: const Icon(Icons.file_download_outlined, size: 18),
+                label: const Text('CSV Eksport'),
               ),
             ],
-            selected: <ProjectScheduleKind>{_activeKind},
-            onSelectionChanged: (selected) {
-              if (selected.isNotEmpty) {
-                setState(() => _activeKind = selected.first);
-              }
-            },
           ),
-          const SizedBox(width: 12),
-          // Unit Rate / Cost Settings
-          OutlinedButton.icon(
-            onPressed: _openCatalogSettingsDialog,
-            icon: const Icon(Icons.tune_outlined, size: 16),
-            label: const Text('Birlik narxlari'),
-          ),
-          const SizedBox(width: 8),
-          // Export CSV Button
-          FilledButton.tonalIcon(
-            onPressed: () => exportProjectScheduleCsv(
-              context,
-              scene: _effectiveScene,
-              kind: _activeKind,
-              service: widget.csvExportService,
-              excludedElementIds: _excludedElementIds,
-              includedElementIds: _effectiveIncludedIds,
-              filterLevelId: _filterLevelId,
-              catalog: _catalog,
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<ProjectScheduleKind>(
+              segments: const <ButtonSegment<ProjectScheduleKind>>[
+                ButtonSegment(
+                  value: ProjectScheduleKind.rooms,
+                  label: Text('Xonalar'),
+                  icon: Icon(Icons.meeting_room_outlined, size: 16),
+                ),
+                ButtonSegment(
+                  value: ProjectScheduleKind.quantities,
+                  label: Text('Smeta / Hajmlar'),
+                  icon: Icon(Icons.calculate_outlined, size: 16),
+                ),
+                ButtonSegment(
+                  value: ProjectScheduleKind.walls,
+                  label: Text('Devorlar'),
+                  icon: Icon(Icons.view_column_outlined, size: 16),
+                ),
+                ButtonSegment(
+                  value: ProjectScheduleKind.doors,
+                  label: Text('Eshiklar'),
+                  icon: Icon(Icons.door_front_door_outlined, size: 16),
+                ),
+                ButtonSegment(
+                  value: ProjectScheduleKind.windows,
+                  label: Text('Oynalar'),
+                  icon: Icon(Icons.window_outlined, size: 16),
+                ),
+              ],
+              selected: <ProjectScheduleKind>{_activeKind},
+              onSelectionChanged: (selected) {
+                if (selected.isNotEmpty) {
+                  setState(() => _activeKind = selected.first);
+                }
+              },
             ),
-            icon: const Icon(Icons.file_download_outlined, size: 18),
-            label: const Text('CSV Eksport'),
           ),
         ],
       ),
@@ -318,34 +333,37 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
           bottom: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
         ),
       ),
-      child: Row(
-        children: <Widget>[
-          // Level Dropdown Filter
-          const Icon(Icons.layers_outlined, size: 18),
-          const SizedBox(width: 6),
-          DropdownButton<int?>(
-            value: _filterLevelId,
-            underline: const SizedBox.shrink(),
-            hint: const Text('Barcha qavatlar'),
-            items: <DropdownMenuItem<int?>>[
-              const DropdownMenuItem<int?>(
-                value: null,
-                child: Text('Barcha qavatlar (Hammasi)'),
-              ),
-              for (final level in levels)
-                DropdownMenuItem<int?>(
-                  value: level.levelId,
-                  child: Text('${level.name} (Z: ${level.elevationMeters.toStringAsFixed(1)}m)'),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            // Level Dropdown Filter
+            const Icon(Icons.layers_outlined, size: 18),
+            const SizedBox(width: 6),
+            DropdownButton<int?>(
+              value: _filterLevelId,
+              underline: const SizedBox.shrink(),
+              hint: const Text('Barcha qavatlar'),
+              items: <DropdownMenuItem<int?>>[
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('Barcha qavatlar (Hammasi)'),
                 ),
-            ],
-            onChanged: (val) {
-              setState(() => _filterLevelId = val);
-            },
-          ),
-          const SizedBox(width: 16),
-          // Search Box
-          Expanded(
-            child: SizedBox(
+                for (final level in levels)
+                  DropdownMenuItem<int?>(
+                    value: level.levelId,
+                    child: Text('${level.name} (Z: ${level.elevationMeters.toStringAsFixed(1)}m)'),
+                  ),
+              ],
+              onChanged: (val) {
+                setState(() => _filterLevelId = val);
+              },
+            ),
+            const SizedBox(width: 16),
+            // Search Box
+            SizedBox(
+              width: 260,
               height: 36,
               child: TextField(
                 decoration: InputDecoration(
@@ -366,25 +384,25 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
                 onChanged: (val) => setState(() => _searchQuery = val),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          // Viewport Selection Filter
-          if (widget.selectedElementIds.isNotEmpty)
-            FilterChip(
-              avatar: const Icon(Icons.filter_center_focus_outlined, size: 16),
-              label: Text('Tanlanganlar (${widget.selectedElementIds.length})'),
-              selected: _onlySelected,
-              onSelected: (val) => setState(() => _onlySelected = val),
-            ),
-          const SizedBox(width: 8),
-          // Reset Exclusions button
-          if (_excludedElementIds.isNotEmpty)
-            ActionChip(
-              avatar: const Icon(Icons.refresh, size: 16),
-              label: Text('Istisnolarni tozalash (${_excludedElementIds.length})'),
-              onPressed: _includeAllCurrentKind,
-            ),
-        ],
+            const SizedBox(width: 12),
+            // Viewport Selection Filter
+            if (widget.selectedElementIds.isNotEmpty)
+              FilterChip(
+                avatar: const Icon(Icons.filter_center_focus_outlined, size: 16),
+                label: Text('Tanlanganlar (${widget.selectedElementIds.length})'),
+                selected: _onlySelected,
+                onSelected: (val) => setState(() => _onlySelected = val),
+              ),
+            const SizedBox(width: 8),
+            // Reset Exclusions button
+            if (_excludedElementIds.isNotEmpty)
+              ActionChip(
+                avatar: const Icon(Icons.refresh, size: 16),
+                label: Text('Istisnolarni tozalash (${_excludedElementIds.length})'),
+                onPressed: _includeAllCurrentKind,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -770,11 +788,15 @@ class _RoomScheduleTable extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: <Widget>[
-              Text(
-                '${filteredRooms.length} ta xona ko\'rsatilmoqda · Maydonni hisoblash yoki hisobdan chiqarish uchun katakchani bosing',
-                style: Theme.of(context).textTheme.bodySmall,
+              Expanded(
+                child: Text(
+                  '${filteredRooms.length} ta xona ko\'rsatilmoqda · Maydonni hisoblash yoki hisobdan chiqarish uchun katakchani bosing',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               TextButton.icon(
                 icon: const Icon(Icons.check_box_outlined, size: 16),
                 label: const Text('Barchasini kiritish'),
@@ -791,21 +813,25 @@ class _RoomScheduleTable extends StatelessWidget {
         const Divider(height: 1),
         Expanded(
           child: SingleChildScrollView(
-            child: DataTable(
-              columns: const <DataColumn>[
-                DataColumn(label: Text('Hisobda?')),
-                DataColumn(label: Text('No.')),
-                DataColumn(label: Text('Xona nomi')),
-                DataColumn(label: Text('Qavat')),
-                DataColumn(label: Text('Maydoni (m²)')),
-                DataColumn(label: Text('Perimetri (m)')),
-                DataColumn(label: Text('Devorlar')),
-                DataColumn(label: Text('Qoplamasi')),
-              ],
-              rows: <DataRow>[
-                for (var i = 0; i < filteredRooms.length; i++)
-                  _buildRoomRow(context, filteredRooms[i], i + 1),
-              ],
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const <DataColumn>[
+                  DataColumn(label: Text('Hisobda?')),
+                  DataColumn(label: Text('No.')),
+                  DataColumn(label: Text('Xona nomi')),
+                  DataColumn(label: Text('Qavat')),
+                  DataColumn(label: Text('Maydoni (m²)')),
+                  DataColumn(label: Text('Perimetri (m)')),
+                  DataColumn(label: Text('Devorlar')),
+                  DataColumn(label: Text('Qoplamasi')),
+                ],
+                rows: <DataRow>[
+                  for (var i = 0; i < filteredRooms.length; i++)
+                    _buildRoomRow(context, filteredRooms[i], i + 1),
+                ],
+              ),
             ),
           ),
         ),
@@ -984,11 +1010,15 @@ class _WallScheduleTable extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: <Widget>[
-              Text(
-                '${filtered.length} ta devor ko\'rsatilmoqda',
-                style: Theme.of(context).textTheme.bodySmall,
+              Expanded(
+                child: Text(
+                  '${filtered.length} ta devor ko\'rsatilmoqda',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               TextButton.icon(
                 icon: const Icon(Icons.check_box_outlined, size: 16),
                 label: const Text('Barchasini kiritish'),
@@ -1005,22 +1035,26 @@ class _WallScheduleTable extends StatelessWidget {
         const Divider(height: 1),
         Expanded(
           child: SingleChildScrollView(
-            child: DataTable(
-              columns: const <DataColumn>[
-                DataColumn(label: Text('Hisobda?')),
-                DataColumn(label: Text('#')),
-                DataColumn(label: Text('Turi')),
-                DataColumn(label: Text('Qavat')),
-                DataColumn(label: Text('Qalinlik (mm)')),
-                DataColumn(label: Text('Uzunlik (m)')),
-                DataColumn(label: Text('Balandlik (m)')),
-                DataColumn(label: Text('Maydoni (m²)')),
-                DataColumn(label: Text('Hajmi (m³)')),
-              ],
-              rows: <DataRow>[
-                for (var i = 0; i < filtered.length; i++)
-                  _buildWallRow(context, filtered[i], i + 1),
-              ],
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const <DataColumn>[
+                  DataColumn(label: Text('Hisobda?')),
+                  DataColumn(label: Text('#')),
+                  DataColumn(label: Text('Turi')),
+                  DataColumn(label: Text('Qavat')),
+                  DataColumn(label: Text('Qalinlik (mm)')),
+                  DataColumn(label: Text('Uzunlik (m)')),
+                  DataColumn(label: Text('Balandlik (m)')),
+                  DataColumn(label: Text('Maydoni (m²)')),
+                  DataColumn(label: Text('Hajmi (m³)')),
+                ],
+                rows: <DataRow>[
+                  for (var i = 0; i < filtered.length; i++)
+                    _buildWallRow(context, filtered[i], i + 1),
+                ],
+              ),
             ),
           ),
         ),
@@ -1149,8 +1183,15 @@ class _DoorScheduleTable extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: <Widget>[
-              Text('${filtered.length} ta eshik', style: Theme.of(context).textTheme.bodySmall),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  '${filtered.length} ta eshik',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
               TextButton.icon(
                 icon: const Icon(Icons.check_box_outlined, size: 16),
                 label: const Text('Barchasini kiritish'),
@@ -1167,21 +1208,25 @@ class _DoorScheduleTable extends StatelessWidget {
         const Divider(height: 1),
         Expanded(
           child: SingleChildScrollView(
-            child: DataTable(
-              columns: const <DataColumn>[
-                DataColumn(label: Text('Hisobda?')),
-                DataColumn(label: Text('Mark')),
-                DataColumn(label: Text('Qavat')),
-                DataColumn(label: Text('Kenglik (mm)')),
-                DataColumn(label: Text('Balandlik (mm)')),
-                DataColumn(label: Text('Maydoni (m²)')),
-                DataColumn(label: Text('Yong\'inga chidamlilik')),
-                DataColumn(label: Text('Asosiy devor')),
-              ],
-              rows: <DataRow>[
-                for (var i = 0; i < filtered.length; i++)
-                  _buildDoorRow(context, filtered[i], i + 1),
-              ],
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const <DataColumn>[
+                  DataColumn(label: Text('Hisobda?')),
+                  DataColumn(label: Text('Mark')),
+                  DataColumn(label: Text('Qavat')),
+                  DataColumn(label: Text('Kenglik (mm)')),
+                  DataColumn(label: Text('Balandlik (mm)')),
+                  DataColumn(label: Text('Maydoni (m²)')),
+                  DataColumn(label: Text('Yong\'inga chidamlilik')),
+                  DataColumn(label: Text('Asosiy devor')),
+                ],
+                rows: <DataRow>[
+                  for (var i = 0; i < filtered.length; i++)
+                    _buildDoorRow(context, filtered[i], i + 1),
+                ],
+              ),
             ),
           ),
         ),
@@ -1311,8 +1356,15 @@ class _WindowScheduleTable extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: <Widget>[
-              Text('${filtered.length} ta oyna', style: Theme.of(context).textTheme.bodySmall),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  '${filtered.length} ta oyna',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
               TextButton.icon(
                 icon: const Icon(Icons.check_box_outlined, size: 16),
                 label: const Text('Barchasini kiritish'),
@@ -1329,21 +1381,25 @@ class _WindowScheduleTable extends StatelessWidget {
         const Divider(height: 1),
         Expanded(
           child: SingleChildScrollView(
-            child: DataTable(
-              columns: const <DataColumn>[
-                DataColumn(label: Text('Hisobda?')),
-                DataColumn(label: Text('Mark')),
-                DataColumn(label: Text('Qavat')),
-                DataColumn(label: Text('Kenglik (mm)')),
-                DataColumn(label: Text('Balandlik (mm)')),
-                DataColumn(label: Text('Tokcha (mm)')),
-                DataColumn(label: Text('Maydoni (m²)')),
-                DataColumn(label: Text('Asosiy devor')),
-              ],
-              rows: <DataRow>[
-                for (var i = 0; i < filtered.length; i++)
-                  _buildWindowRow(context, filtered[i], i + 1),
-              ],
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const <DataColumn>[
+                  DataColumn(label: Text('Hisobda?')),
+                  DataColumn(label: Text('Mark')),
+                  DataColumn(label: Text('Qavat')),
+                  DataColumn(label: Text('Kenglik (mm)')),
+                  DataColumn(label: Text('Balandlik (mm)')),
+                  DataColumn(label: Text('Tokcha (mm)')),
+                  DataColumn(label: Text('Maydoni (m²)')),
+                  DataColumn(label: Text('Asosiy devor')),
+                ],
+                rows: <DataRow>[
+                  for (var i = 0; i < filtered.length; i++)
+                    _buildWindowRow(context, filtered[i], i + 1),
+                ],
+              ),
             ),
           ),
         ),
@@ -1507,11 +1563,15 @@ class _QuantityScheduleTable extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: <Widget>[
-              Text(
-                'Jonli smeta va materiallar hajmi · Istisno qilingan maydonlar hisobga kirmaydi',
-                style: Theme.of(context).textTheme.bodySmall,
+              Expanded(
+                child: Text(
+                  'Jonli smeta va materiallar hajmi · Istisno qilingan maydonlar hisobga kirmaydi',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               TextButton.icon(
                 icon: const Icon(Icons.settings_outlined, size: 16),
                 label: const Text('Birlik narxlarini sozlash'),
@@ -1523,24 +1583,28 @@ class _QuantityScheduleTable extends StatelessWidget {
         const Divider(height: 1),
         Expanded(
           child: SingleChildScrollView(
-            child: DataTable(
-              columns: const <DataColumn>[
-                DataColumn(label: Text('Kategoriya (Material/Element)')),
-                DataColumn(label: Text('Hisoblangan miqdor')),
-                DataColumn(label: Text('Birlik')),
-                DataColumn(label: Text('Birlik narxi')),
-                DataColumn(label: Text('Jami narxi')),
-              ],
-              rows: <DataRow>[
-                for (final r in rows)
-                  DataRow(cells: <DataCell>[
-                    DataCell(Text(r.label, style: const TextStyle(fontWeight: FontWeight.w500))),
-                    DataCell(Text(r.quantity)),
-                    DataCell(Text(r.unit)),
-                    DataCell(Text(r.unitCost)),
-                    DataCell(Text(r.totalCost, style: const TextStyle(fontWeight: FontWeight.w600))),
-                  ]),
-              ],
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const <DataColumn>[
+                  DataColumn(label: Text('Kategoriya (Material/Element)')),
+                  DataColumn(label: Text('Hisoblangan miqdor')),
+                  DataColumn(label: Text('Birlik')),
+                  DataColumn(label: Text('Birlik narxi')),
+                  DataColumn(label: Text('Jami narxi')),
+                ],
+                rows: <DataRow>[
+                  for (final r in rows)
+                    DataRow(cells: <DataCell>[
+                      DataCell(Text(r.label, style: const TextStyle(fontWeight: FontWeight.w500))),
+                      DataCell(Text(r.quantity)),
+                      DataCell(Text(r.unit)),
+                      DataCell(Text(r.unitCost)),
+                      DataCell(Text(r.totalCost, style: const TextStyle(fontWeight: FontWeight.w600))),
+                    ]),
+                ],
+              ),
             ),
           ),
         ),

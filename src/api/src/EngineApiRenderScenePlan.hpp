@@ -175,22 +175,52 @@ inline std::vector<RenderSceneFeatureEdgeDTO> wall_feature_edges(
     if (profile.polygon.size() >= 2) {
         edges.reserve(profile.polygon.size() * 2 + profile.openings.size() * 8);
         constexpr double kBottomContourLiftMeters = 0.002;
+
+        const auto dx = wall.axis.end.x - wall.axis.start.x;
+        const auto dy = wall.axis.end.y - wall.axis.start.y;
+        const auto length = std::sqrt((dx * dx) + (dy * dy));
+        bool has_start_join = false;
+        bool has_end_join = false;
+        if (length > 1.0e-9) {
+            const auto dir_x = dx / length;
+            const auto dir_y = dy / length;
+            for (const auto& join : wall.joins) {
+                const auto local_x = (join.point.x - wall.axis.start.x) * dir_x +
+                                     (join.point.y - wall.axis.start.y) * dir_y;
+                if (std::abs(local_x) <= 0.05) {
+                    has_start_join = true;
+                } else if (std::abs(local_x - length) <= 0.05) {
+                    has_end_join = true;
+                }
+            }
+        }
+
         for (std::size_t index = 0; index < profile.polygon.size(); ++index) {
             const auto& first = profile.polygon[index];
             const auto& second = profile.polygon[(index + 1) % profile.polygon.size()];
-            edges.push_back(RenderSceneFeatureEdgeDTO{
-                .start = wall_feature_point(wall, first.x, first.y, wall.height_meters, base_elevation),
-                .end = wall_feature_point(wall, second.x, second.y, wall.height_meters, base_elevation),
-                .role = RenderSceneFeatureEdgeRole::Silhouette,
-            });
-            // Keep the lower wall contour explicit as well. A tiny lift avoids
-            // z-fighting with a coincident floor/ground surface while keeping
-            // the line visually attached to the wall base in 3D.
-            edges.push_back(RenderSceneFeatureEdgeDTO{
-                .start = wall_feature_point(wall, first.x, first.y, kBottomContourLiftMeters, base_elevation),
-                .end = wall_feature_point(wall, second.x, second.y, kBottomContourLiftMeters, base_elevation),
-                .role = RenderSceneFeatureEdgeRole::Silhouette,
-            });
+
+            // In Revit-style clean joins, touching wall ends form a single continuous
+            // solid. Do not emit horizontal cap seam edges across joined end interfaces
+            // (index 1 is the end cap, index 3 is the start cap on 4-point profiles).
+            const bool is_end_cap_seam = (profile.polygon.size() == 4 && index == 1 && has_end_join);
+            const bool is_start_cap_seam = (profile.polygon.size() == 4 && index == 3 && has_start_join);
+            const bool skip_horizontal_contour = (is_end_cap_seam || is_start_cap_seam);
+
+            if (!skip_horizontal_contour) {
+                edges.push_back(RenderSceneFeatureEdgeDTO{
+                    .start = wall_feature_point(wall, first.x, first.y, wall.height_meters, base_elevation),
+                    .end = wall_feature_point(wall, second.x, second.y, wall.height_meters, base_elevation),
+                    .role = RenderSceneFeatureEdgeRole::Silhouette,
+                });
+                // Keep the lower wall contour explicit as well. A tiny lift avoids
+                // z-fighting with a coincident floor/ground surface while keeping
+                // the line visually attached to the wall base in 3D.
+                edges.push_back(RenderSceneFeatureEdgeDTO{
+                    .start = wall_feature_point(wall, first.x, first.y, kBottomContourLiftMeters, base_elevation),
+                    .end = wall_feature_point(wall, second.x, second.y, kBottomContourLiftMeters, base_elevation),
+                    .role = RenderSceneFeatureEdgeRole::Silhouette,
+                });
+            }
             edges.push_back(RenderSceneFeatureEdgeDTO{
                 .start = wall_feature_point(wall, first.x, first.y, 0.0, base_elevation),
                 .end = wall_feature_point(wall, first.x, first.y, wall.height_meters, base_elevation),

@@ -10,6 +10,12 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
         _openedViewTabById(tabId)?.kind == OpenedViewKind.schedule;
   }
 
+  bool get _showAuthoringToolbar {
+    if (_isScheduleWorkspace) return false;
+    if (_sheetWorkspace.activeSheet != null) return false;
+    return true;
+  }
+
   Widget _buildWorkspace(BuildContext context) {
     final fullScene = _scene;
     final scene = fullScene == null ? null : _sceneForViewport(fullScene);
@@ -92,12 +98,14 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                             if (_openedViewTabs.isNotEmpty)
                               Positioned(
                                 top: 8,
-                                left: _authoringToolDockSide ==
-                                        AuthoringToolDockSide.left
+                                left: _showAuthoringToolbar &&
+                                        _authoringToolDockSide ==
+                                            AuthoringToolDockSide.left
                                     ? 74
                                     : 10,
-                                right: _authoringToolDockSide ==
-                                        AuthoringToolDockSide.right
+                                right: _showAuthoringToolbar &&
+                                        _authoringToolDockSide ==
+                                            AuthoringToolDockSide.right
                                     ? 74
                                     : 10,
                                 child: OpenedViewTabBar(
@@ -114,24 +122,26 @@ extension _ViewerWorkspaceLayout on _ViewerHomePageState {
                                   ),
                                 ),
                               ),
-                            Positioned(
-                              left: _authoringToolDockSide ==
-                                      AuthoringToolDockSide.left
-                                  ? 0
-                                  : null,
-                              right: _authoringToolDockSide ==
-                                      AuthoringToolDockSide.right
-                                  ? 0
-                                  : null,
-                              top: 0,
-                              bottom: 0,
-                              width: 74,
-                              child: _buildAuthoringToolPalette(scene),
-                            ),
-                            if (!_showSidePanel)
+                            if (_showAuthoringToolbar)
                               Positioned(
+                                left: _authoringToolDockSide ==
+                                        AuthoringToolDockSide.left
+                                    ? 0
+                                    : null,
                                 right: _authoringToolDockSide ==
                                         AuthoringToolDockSide.right
+                                    ? 0
+                                    : null,
+                                top: 0,
+                                bottom: 0,
+                                width: 74,
+                                child: _buildAuthoringToolPalette(scene),
+                              ),
+                            if (!_showSidePanel)
+                              Positioned(
+                                right: _showAuthoringToolbar &&
+                                        _authoringToolDockSide ==
+                                            AuthoringToolDockSide.right
                                     ? 78
                                     : 0,
                                 top: 68,

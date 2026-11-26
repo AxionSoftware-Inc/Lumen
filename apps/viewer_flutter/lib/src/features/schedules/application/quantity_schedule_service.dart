@@ -38,15 +38,31 @@ final class QuantityScheduleService {
       if (cached != null) return cached;
     }
 
-    final future = Isolate.run<QuantityScheduleResult>(() {
-      final detected = RenderSceneEditor.detectRooms(scene);
-      final compact = BimCompactInstanceStore.fromScene(detected);
-      final summary = BimCompactEstimator.summarize(compact);
-      return QuantityScheduleResult(
-        detectedScene: detected,
-        summary: summary,
-      );
-    });
+    final future = () async {
+      try {
+        return await Isolate.run<QuantityScheduleResult>(() {
+          final hasRooms = scene.objects.any((o) => o.kindKey == 'room');
+          final detected =
+              hasRooms ? scene : RenderSceneEditor.detectRooms(scene);
+          final compact = BimCompactInstanceStore.fromScene(detected);
+          final summary = BimCompactEstimator.summarize(compact);
+          return QuantityScheduleResult(
+            detectedScene: detected,
+            summary: summary,
+          );
+        });
+      } catch (_) {
+        final hasRooms = scene.objects.any((o) => o.kindKey == 'room');
+        final detected =
+            hasRooms ? scene : RenderSceneEditor.detectRooms(scene);
+        final compact = BimCompactInstanceStore.fromScene(detected);
+        final summary = BimCompactEstimator.summarize(compact);
+        return QuantityScheduleResult(
+          detectedScene: detected,
+          summary: summary,
+        );
+      }
+    }();
     _cache[scene] = future;
     return future;
   }

@@ -304,10 +304,13 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
     };
     std::optional<EndpointMiter> start_miter;
     std::optional<EndpointMiter> end_miter;
-    bool tee_at_start = false;
-    bool tee_at_end = false;
-    double tee_start_trim = 0.0;
-    double tee_end_trim = 0.0;
+
+    struct TeeTrim {
+        double trim_y_neg{0.0};
+        double trim_y_pos{0.0};
+    };
+    std::optional<TeeTrim> tee_start_trim;
+    std::optional<TeeTrim> tee_end_trim;
 
     for (const auto& join : wall.joins) {
         if (join.kind == WallJoinKind::Tee || join.kind == WallJoinKind::Cross) {
@@ -316,16 +319,36 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
                 const auto join_x = local_x(join.point, wall.axis);
                 const auto other_half = (join.other_thickness_meters > 0.0 ? join.other_thickness_meters : wall.thickness_meters) * 0.5;
                 const auto other_dir = unit_direction(join.other_axis);
-                const auto sin_theta = std::abs(cross(direction, other_dir));
-                const auto retract = (sin_theta > 0.05) ? (other_half / sin_theta) : other_half;
-                const auto bounded_retract = std::min(retract, other_half * 4.0);
+                const auto cross_val = cross(direction, other_dir);
+                const auto sin_theta = std::abs(cross_val);
+                const auto cos_theta = dot(direction, other_dir);
+                const auto sign = (cross_val > 0.0) ? -1.0 : 1.0;
+
+                const auto calc_trim = [&](double y) {
+                    if (sin_theta > 0.05) {
+                        const auto raw = (other_half - (y * sign * cos_theta)) / sin_theta;
+                        return std::clamp(raw, other_half * 0.25, other_half * 4.0);
+                    }
+                    return other_half;
+                };
+
+                const auto trim_neg = calc_trim(-half_thickness);
+                const auto trim_pos = calc_trim(half_thickness);
 
                 if (std::abs(join_x) <= 1.0e-6) {
-                    tee_at_start = true;
-                    tee_start_trim = std::max(tee_start_trim, bounded_retract);
+                    if (!tee_start_trim.has_value()) {
+                        tee_start_trim = TeeTrim{.trim_y_neg = trim_neg, .trim_y_pos = trim_pos};
+                    } else {
+                        tee_start_trim->trim_y_neg = std::max(tee_start_trim->trim_y_neg, trim_neg);
+                        tee_start_trim->trim_y_pos = std::max(tee_start_trim->trim_y_pos, trim_pos);
+                    }
                 } else if (std::abs(join_x - length) <= 1.0e-6) {
-                    tee_at_end = true;
-                    tee_end_trim = std::max(tee_end_trim, bounded_retract);
+                    if (!tee_end_trim.has_value()) {
+                        tee_end_trim = TeeTrim{.trim_y_neg = trim_neg, .trim_y_pos = trim_pos};
+                    } else {
+                        tee_end_trim->trim_y_neg = std::max(tee_end_trim->trim_y_neg, trim_neg);
+                        tee_end_trim->trim_y_pos = std::max(tee_end_trim->trim_y_pos, trim_pos);
+                    }
                 }
             }
             continue;
@@ -375,16 +398,14 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
 
     // A Tee is different from an end-to-end corner: the branch wall must stop
     // at the face of the continuous wall, not run through its centreline.
-    // Retract the endpoint by the host wall's half thickness accounting for angle.
-    if (tee_at_start) {
-        const auto trimmed_start = tee_start_trim > 0.0 ? tee_start_trim : half_thickness;
-        profile.polygon[0].x = std::max(profile.polygon[0].x, trimmed_start);
-        profile.polygon[3].x = std::max(profile.polygon[3].x, trimmed_start);
+    // Retract the endpoint by the host wall's face accounting for angle and bevel cut.
+    if (tee_start_trim.has_value()) {
+        profile.polygon[0].x = std::max(profile.polygon[0].x, tee_start_trim->trim_y_neg);
+        profile.polygon[3].x = std::max(profile.polygon[3].x, tee_start_trim->trim_y_pos);
     }
-    if (tee_at_end) {
-        const auto trimmed_end = length - (tee_end_trim > 0.0 ? tee_end_trim : half_thickness);
-        profile.polygon[1].x = std::min(profile.polygon[1].x, trimmed_end);
-        profile.polygon[2].x = std::min(profile.polygon[2].x, trimmed_end);
+    if (tee_end_trim.has_value()) {
+        profile.polygon[1].x = std::min(profile.polygon[1].x, length - tee_end_trim->trim_y_neg);
+        profile.polygon[2].x = std::min(profile.polygon[2].x, length - tee_end_trim->trim_y_pos);
     }
 
     for (const auto& opening : wall.openings) {

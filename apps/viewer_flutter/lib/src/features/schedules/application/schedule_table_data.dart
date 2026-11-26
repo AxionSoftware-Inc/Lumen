@@ -299,7 +299,7 @@ ScheduleTableData resolveScheduleTableData(
         <String>['Walls (Devorlar)', '${counts['wall'] ?? 0}', 'IfcWallStandardCase', 'Verified'],
         <String>['Doors (Eshiklar)', '${counts['door'] ?? 0}', 'IfcDoor', 'Verified'],
         <String>['Windows (Oynalar)', '${counts['window'] ?? 0}', 'IfcWindow', 'Verified'],
-        <String>['Slabs / Floors (Pol/Poydevor)', '${counts['floor'] ?? 0}', 'IfcSlab', 'Verified'],
+        <String>['Slabs / Floors (Pol/Poydevor)', '${(counts['floor'] ?? 0) + (counts['slab'] ?? 0)}', 'IfcSlab', 'Verified'],
         <String>['Rooms / Spaces (Xonalar)', '${counts['room'] ?? 0}', 'IfcSpace', 'Verified'],
       ];
       return ScheduleTableData(

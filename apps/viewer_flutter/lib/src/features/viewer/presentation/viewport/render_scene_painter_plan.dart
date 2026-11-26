@@ -446,54 +446,11 @@ mixin _FallbackScenePlanPainterMixin {
       }
     }
 
-    // The union above is intentionally the single outer cut contour. It also
-    // removes any wall side that is fully inside that contour, which makes
-    // interior walls disappear in a floor plan. Restore each wall's two long
-    // sides as short, end-inset strokes. They preserve the clean joined
-    // corners while keeping every semantic wall readable for authoring.
-    final wallSidePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = displayStyle == RenderSceneDisplayStyle.solid ? 0.95 : 0.8
-      ..strokeCap = StrokeCap.butt
-      ..color = wallColor.withValues(
-        alpha: displayStyle == RenderSceneDisplayStyle.solid ? 0.82 : 0.58,
-      );
-    final sidesPath = Path();
-    for (final footprint in footprints) {
-      final geom = footprint.geometry;
-      if (geom.curved || geom.sideLines.isEmpty) continue;
-      for (final line in geom.sideLines) {
-        final start = projection.project(line.$1).screen;
-        final end = projection.project(line.$2).screen;
-        if ((end - start).distance > 0.5) {
-          sidesPath.moveTo(start.dx, start.dy);
-          sidesPath.lineTo(end.dx, end.dy);
-        }
-      }
-    }
-    canvas.drawPath(sidesPath, wallSidePaint);
-
-    // Draw join interface / seam lines at L-joins, T-joins, and cross-intersections
-    // using the cached topology solver to eliminate per-frame O(N^2) geometric search.
-    final joinSeamPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = displayStyle == RenderSceneDisplayStyle.solid ? 1.0 : 0.85
-      ..strokeCap = StrokeCap.butt
-      ..color = wallColor.withValues(
-        alpha: displayStyle == RenderSceneDisplayStyle.solid ? 0.70 : 0.45,
-      );
-
-    final topology = _resolveWallPlanTopology(scene, selectedLevelId, footprints);
-    final seamPath = Path();
-    for (final seg in topology.seamSegments) {
-      final s = projection.project(seg.$1).screen;
-      final e = projection.project(seg.$2).screen;
-      if ((e - s).distance > 0.5) {
-        seamPath.moveTo(s.dx, s.dy);
-        seamPath.lineTo(e.dx, e.dy);
-      }
-    }
-    canvas.drawPath(seamPath, joinSeamPaint);
+    // In Revit-style architectural floor plans, joined walls of the same network
+    // form a continuous, seamless solid with clean outer and inner contours.
+    // We intentionally do not draw cut-off side lines or artificial junction seam
+    // lines across joined corners and T-intersections, allowing joinedWallPath to
+    // render as one unified, monolithic architectural cut.
 
     // The network gets exactly one architectural cut outline. Selection is a
     // separate transient overlay and never reintroduces per-wall normal
