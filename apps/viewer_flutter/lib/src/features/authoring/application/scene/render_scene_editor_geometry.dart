@@ -100,9 +100,14 @@ _WallGeometry? _wallGeometryFromMap(Map<String, Object?> wallObject) {
       endX != null &&
       endY != null &&
       thickness != null) {
+    final wallBounds = _boundsFromMap(wallObject);
+    final levelZ = _toDouble(
+            metadataMap?['elevation_meters'] ?? metadataMap?['elevationMeters']) ??
+        _toDouble(metadataMap?['start_z'] ?? metadataMap?['startZ']) ??
+        (wallBounds != null && wallBounds.isFinite ? wallBounds.min.z : 0.0);
     return _WallGeometry(
-      start: RenderScenePoint(x: startX, y: startY, z: 0.0),
-      end: RenderScenePoint(x: endX, y: endY, z: 0.0),
+      start: RenderScenePoint(x: startX, y: startY, z: levelZ),
+      end: RenderScenePoint(x: endX, y: endY, z: levelZ),
       thickness: thickness,
       centerline: centerline,
     );
@@ -215,9 +220,13 @@ _WallGeometry? _wallGeometry(RenderSceneObject wall) {
       endX != null &&
       endY != null &&
       thickness != null) {
+    final levelZ = _toDouble(
+            metadata['elevation_meters'] ?? metadata['elevationMeters']) ??
+        _toDouble(metadata['start_z'] ?? metadata['startZ']) ??
+        (wall.bounds.isFinite ? wall.bounds.min.z : 0.0);
     return _WallGeometry(
-      start: RenderScenePoint(x: startX, y: startY, z: 0.0),
-      end: RenderScenePoint(x: endX, y: endY, z: 0.0),
+      start: RenderScenePoint(x: startX, y: startY, z: levelZ),
+      end: RenderScenePoint(x: endX, y: endY, z: levelZ),
       thickness: thickness,
       centerline: centerline,
     );

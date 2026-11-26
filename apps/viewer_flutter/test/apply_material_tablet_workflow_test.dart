@@ -236,8 +236,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify dialog is open and knows the target object
-      expect(find.text('BIM Materiallar Boshqaruvi va Kutubxonasi'), findsOneWidget);
-      expect(find.text('Wall #55ga qo‘llash'), findsOneWidget);
+      expect(find.byType(BimMaterialManagerDialog), findsOneWidget);
+      expect(find.textContaining('Wall #55'), findsWidgets);
 
       // Verify apply button is present
       final applyBtn = find.byKey(const ValueKey('apply_to_element_btn'));
@@ -373,8 +373,7 @@ void main() {
 
       // 4. Verify that instead of opening downwards, it opened the Material Editor modal overlay window
       expect(find.byType(BimMaterialManagerDialog), findsOneWidget);
-      expect(find.text('BIM Materiallar Boshqaruvi va Kutubxonasi'), findsOneWidget);
-      expect(find.text('Wall #77ga qo‘llash'), findsOneWidget);
+      expect(find.textContaining('Wall #77'), findsWidgets);
 
       // 5. Apply to element
       final applyBtn = find.byKey(const ValueKey('apply_to_element_btn'));

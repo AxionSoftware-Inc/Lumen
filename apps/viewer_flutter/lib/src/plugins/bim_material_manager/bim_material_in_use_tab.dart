@@ -10,6 +10,22 @@ extension _BimMaterialManagerInUsePart on _BimMaterialManagerDialogState {
     final colors = theme.colorScheme;
     final allMaterials = _registry.getAllMaterials();
 
+    final Set<int> inUseIds = {};
+    if (widget.currentScene != null) {
+      for (final obj in widget.currentScene!.objects) {
+        final matIdStr = obj.metadata['material_id']?.toString();
+        final id = matIdStr != null ? int.tryParse(matIdStr) : null;
+        if (id != null) inUseIds.add(id);
+      }
+      for (final mat in widget.currentScene!.materials) {
+        inUseIds.add(mat.id);
+      }
+    }
+
+    final inUseMaterials = inUseIds.isNotEmpty
+        ? allMaterials.where((m) => inUseIds.contains(m.id)).toList()
+        : allMaterials.take(6).toList();
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -26,7 +42,7 @@ extension _BimMaterialManagerInUsePart on _BimMaterialManagerDialogState {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Ushbu bo‘limda loyiha modelida ishlatilayotgan barcha materiallar ro‘yxati jamlangan.',
+                  'Ushbu bo‘limda loyiha modelida ishlatilayotgan barcha materiallar ro‘yxati jamlangan (${inUseMaterials.length} ta material).',
                   style: TextStyle(fontSize: 12, color: colors.onSurface),
                 ),
               ),
@@ -35,7 +51,7 @@ extension _BimMaterialManagerInUsePart on _BimMaterialManagerDialogState {
         ),
         const SizedBox(height: 14),
 
-        ...allMaterials.take(6).map((mat) {
+        ...inUseMaterials.map((mat) {
           final isSelected = mat.id == _selectedMaterial.id;
           return Container(
             margin: const EdgeInsets.only(bottom: 8),

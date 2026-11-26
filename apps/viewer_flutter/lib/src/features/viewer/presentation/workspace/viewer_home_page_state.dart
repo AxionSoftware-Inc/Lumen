@@ -835,6 +835,9 @@ class _ViewerHomePageState extends State<ViewerHomePage>
 
     // 2. Preserve Ground Plane across reloads/staged loads
     if (_groundPlaneDeleted) {
+      _customGroundPlane = null;
+      _customGroundElevation = null;
+      _customGroundColor = null;
       if (RenderSceneGroundHelper.hasGround(nextScene)) {
         nextScene = nextScene.copyWith(
           objects: nextScene.objects

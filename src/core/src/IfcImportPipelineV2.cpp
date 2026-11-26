@@ -333,8 +333,66 @@ std::size_t attach_metadata_relations(Document& document, const std::vector<Step
             std::unordered_set<int> guard;
             const auto value = entity_display_name(*material, entities, guard);
             if (value.empty()) continue;
+
+            ElementId mat_id = 0;
+            std::string mat_color = "#B0B7C3";
+            for (const auto& [mid, mdef] : document.materials()) {
+                if (mdef.name == value) {
+                    mat_id = mid;
+                    mat_color = mdef.display_color;
+                    break;
+                }
+            }
+            if (mat_id == 0) {
+                std::string lower_val = value;
+                std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                MaterialCategory cat = MaterialCategory::Generic;
+                mat_color = "#B0B7C3";
+                if (lower_val.find("concrete") != std::string::npos || lower_val.find("beton") != std::string::npos) {
+                    cat = MaterialCategory::Structural;
+                    mat_color = "#B0BEC5";
+                } else if (lower_val.find("brick") != std::string::npos || lower_val.find("gisht") != std::string::npos || lower_val.find("masonry") != std::string::npos) {
+                    cat = MaterialCategory::Structural;
+                    mat_color = "#B94A3E";
+                } else if (lower_val.find("glass") != std::string::npos || lower_val.find("shisha") != std::string::npos || lower_val.find("glaz") != std::string::npos) {
+                    cat = MaterialCategory::Glass;
+                    mat_color = "#78BCE8";
+                } else if (lower_val.find("wood") != std::string::npos || lower_val.find("timber") != std::string::npos || lower_val.find("yogoch") != std::string::npos || lower_val.find("oak") != std::string::npos) {
+                    cat = MaterialCategory::Structural;
+                    mat_color = "#C8965E";
+                } else if (lower_val.find("metal") != std::string::npos || lower_val.find("steel") != std::string::npos || lower_val.find("iron") != std::string::npos || lower_val.find("polat") != std::string::npos) {
+                    cat = MaterialCategory::Structural;
+                    mat_color = "#90A4AE";
+                } else if (lower_val.find("plaster") != std::string::npos || lower_val.find("suvoq") != std::string::npos || lower_val.find("gypsum") != std::string::npos || lower_val.find("gips") != std::string::npos) {
+                    cat = MaterialCategory::Finish;
+                    mat_color = "#E2E8F0";
+                } else if (lower_val.find("paint") != std::string::npos || lower_val.find("boyoq") != std::string::npos) {
+                    cat = MaterialCategory::Finish;
+                    mat_color = "#F1F5F9";
+                } else if (lower_val.find("insulation") != std::string::npos || lower_val.find("minvata") != std::string::npos || lower_val.find("xps") != std::string::npos) {
+                    cat = MaterialCategory::Insulation;
+                    mat_color = "#FFD54F";
+                }
+                mat_id = document.create_material(value, cat, std::nullopt, std::nullopt, {}, mat_color);
+            }
+
             for (const auto object_id : references_in(relation.arguments[4])) {
-                if (auto* element = element_for_source_id(object_id); element != nullptr) { set_metadata(*element, "ifc_material", value); ++imported; }
+                if (auto* element = element_for_source_id(object_id); element != nullptr) {
+                    set_metadata(*element, "ifc_material", value);
+                    if (element->metadata().find("material_name") == element->metadata().end() ||
+                        element->metadata().at("material_name").value.empty()) {
+                        set_metadata(*element, "material_name", value);
+                    }
+                    if (element->metadata().find("material_id") == element->metadata().end() ||
+                        element->metadata().at("material_id").value.empty()) {
+                        set_metadata(*element, "material_id", std::to_string(mat_id));
+                    }
+                    if (element->metadata().find("material_color") == element->metadata().end() ||
+                        element->metadata().at("material_color").value.empty()) {
+                        set_metadata(*element, "material_color", mat_color);
+                    }
+                    ++imported;
+                }
             }
         } else if (relation.type == "IFCRELASSOCIATESCLASSIFICATION" && relation.arguments.size() > 5) {
             const auto classification = step_reference(relation.arguments[5]);

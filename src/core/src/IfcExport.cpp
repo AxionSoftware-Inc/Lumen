@@ -333,6 +333,38 @@ void export_ifc(const Document& document, const std::filesystem::path& path, Ifc
         return std::nullopt;
     };
 
+    // Index and export materials
+    std::map<ElementId, int> material_step_ids;
+    std::map<std::string, int> material_name_step_ids;
+    std::map<int, std::vector<int>> material_associated_elements;
+
+    for (const auto& [mat_id, mat] : document.materials()) {
+        const int step_id = next_id();
+        material_step_ids[mat_id] = step_id;
+        material_name_step_ids[mat.name] = step_id;
+        file << "#" << step_id << "=IFCMATERIAL(" << format_step_string(mat.name) << ",$,$);\n";
+    }
+
+    for (const auto& element : document.elements()) {
+        const auto mat_name = get_meta(element, "material_name").value_or(
+            get_meta(element, "ifc_material").value_or("")
+        );
+        if (!mat_name.empty() && material_name_step_ids.find(mat_name) == material_name_step_ids.end()) {
+            const int step_id = next_id();
+            material_name_step_ids[mat_name] = step_id;
+            file << "#" << step_id << "=IFCMATERIAL(" << format_step_string(mat_name) << ",$,$);\n";
+        }
+    }
+
+    int default_mat_step = 0;
+    const auto get_or_create_default_mat = [&]() -> int {
+        if (default_mat_step == 0) {
+            default_mat_step = next_id();
+            file << "#" << default_mat_step << "=IFCMATERIAL('Standard BIM Material',$,$);\n";
+        }
+        return default_mat_step;
+    };
+
     // Export non-level physical and spatial elements with Psets and Qtos
     for (const auto& element : document.elements()) {
         if (element.kind() == ElementKind::Level) continue;
@@ -384,6 +416,62 @@ void export_ifc(const Document& document, const std::filesystem::path& path, Ifc
              << ",$,#" << elem_plc << ",'" << ifc_name(element) << "',$,$,$,$,$);\n";
 
         storey_contained[target_storey_id].push_back(elem_id);
+
+        // Associate material if present
+        int assigned_mat_step = 0;
+        const auto mat_id_str = get_meta(element, "material_id");
+        if (mat_id_str.has_value()) {
+            try {
+                const auto parsed_mat_id = std::stoull(*mat_id_str);
+                const auto it = material_step_ids.find(parsed_mat_id);
+                if (it != material_step_ids.end()) assigned_mat_step = it->second;
+            } catch (...) {}
+        }
+        if (assigned_mat_step == 0) {
+            const auto mat_name = get_meta(element, "material_name").value_or(
+                get_meta(element, "ifc_material").value_or("")
+            );
+            if (!mat_name.empty()) {
+                const auto it = material_name_step_ids.find(mat_name);
+                if (it != material_name_step_ids.end()) assigned_mat_step = it->second;
+            }
+        }
+        if (assigned_mat_step == 0) {
+            if (const auto* w = element.wall()) {
+                const auto wt_it = document.wall_types().find(w->wall_type_id);
+                if (wt_it != document.wall_types().end() && !wt_it->second.layers.empty()) {
+                    const auto it = material_step_ids.find(wt_it->second.layers[0].material_id);
+                    if (it != material_step_ids.end()) assigned_mat_step = it->second;
+                }
+            } else if (const auto* sl = element.slab()) {
+                const auto as_it = document.layered_assemblies().find(sl->assembly_id);
+                if (as_it != document.layered_assemblies().end() && !as_it->second.layers.empty()) {
+                    const auto it = material_step_ids.find(as_it->second.layers[0].material_id);
+                    if (it != material_step_ids.end()) assigned_mat_step = it->second;
+                }
+            } else if (const auto* col = element.column()) {
+                const auto it = material_step_ids.find(col->material_id);
+                if (it != material_step_ids.end()) assigned_mat_step = it->second;
+            } else if (const auto* bm = element.beam()) {
+                const auto it = material_step_ids.find(bm->material_id);
+                if (it != material_step_ids.end()) assigned_mat_step = it->second;
+            }
+        }
+        if (assigned_mat_step == 0) {
+            if (element.kind() == ElementKind::Wall ||
+                element.kind() == ElementKind::Slab ||
+                element.kind() == ElementKind::Door ||
+                element.kind() == ElementKind::Window ||
+                element.kind() == ElementKind::Roof ||
+                element.kind() == ElementKind::Column ||
+                element.kind() == ElementKind::Beam ||
+                element.kind() == ElementKind::Stair) {
+                assigned_mat_step = get_or_create_default_mat();
+            }
+        }
+        if (assigned_mat_step != 0) {
+            material_associated_elements[assigned_mat_step].push_back(elem_id);
+        }
 
         // --- Standard openBIM Property Sets and Quantities ---
         std::vector<int> pset_props;
@@ -592,6 +680,19 @@ void export_ifc(const Document& document, const std::filesystem::path& path, Ifc
             file << '#' << contained_ids[i];
         }
         file << "),#" << storey_id << ");\n";
+    }
+
+    // Material association relations: link elements to their IFC materials
+    for (const auto& [mat_step, elem_ids] : material_associated_elements) {
+        if (elem_ids.empty()) continue;
+        const int rel_mat = next_id();
+        file << "#" << rel_mat << "=IFCRELASSOCIATESMATERIAL(" << guid_for(ordinal++)
+             << ",$,$,$,(";
+        for (std::size_t i = 0; i < elem_ids.size(); ++i) {
+            if (i > 0) file << ',';
+            file << '#' << elem_ids[i];
+        }
+        file << "),#" << mat_step << ");\n";
     }
 
     // Lossless sidecar for internal engine round-trip

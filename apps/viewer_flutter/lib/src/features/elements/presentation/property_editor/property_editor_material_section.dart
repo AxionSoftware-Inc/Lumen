@@ -21,18 +21,34 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
     final elementId = object.elementId;
     if (elementId == null) return;
 
+    // Sync any scene materials into the registry first
+    BimMaterialRegistry.instance.syncWithSceneMaterials(scene.materials);
+
     int? initialMatId = int.tryParse(
       object.metadata['material_id']?.toString() ?? '',
     );
 
-    if (initialMatId == null && object.materialCategory.isNotEmpty) {
+    if (initialMatId == null) {
       final all = BimMaterialRegistry.instance.getAllMaterials();
-      final currentCategory = object.materialCategory.toLowerCase();
-      final match = all.where((m) =>
-          m.name.toLowerCase() == currentCategory ||
-          m.category.toLowerCase() == currentCategory).firstOrNull;
-      if (match != null) {
-        initialMatId = match.id;
+      final candidates = <String>[
+        if (object.metadata['material_name'] != null)
+          object.metadata['material_name']!.toString().trim().toLowerCase(),
+        if (object.metadata['ifc_material'] != null)
+          object.metadata['ifc_material']!.toString().trim().toLowerCase(),
+        if (object.materialCategory.isNotEmpty)
+          object.materialCategory.trim().toLowerCase(),
+      ];
+
+      for (final cand in candidates) {
+        if (cand.isEmpty) continue;
+        final match = all.where((m) =>
+            m.name.toLowerCase() == cand ||
+            m.category.toLowerCase() == cand ||
+            m.tags.any((t) => t.toLowerCase() == cand)).firstOrNull;
+        if (match != null) {
+          initialMatId = match.id;
+          break;
+        }
       }
     }
 
@@ -43,6 +59,7 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
       selectedObjectKind: object.kind,
       selectedObjectName:
           '${BimElementRegistry.standard.displayName(object.kindKey)} #$elementId',
+      currentScene: scene,
       onApplyToElement: (material) async {
         final service = BimMaterialService(
           commands: commands,
@@ -86,6 +103,15 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
         }
       }
     }
+    // Fallback: match by material_name or ifc_material in BimMaterialRegistry
+    final matName = object.metadata['material_name']?.toString() ??
+        object.metadata['ifc_material']?.toString();
+    if (matName != null && matName.trim().isNotEmpty) {
+      final q = matName.trim().toLowerCase();
+      final match = BimMaterialRegistry.instance.getAllMaterials().where((m) =>
+          m.name.toLowerCase() == q || m.tags.any((t) => t.toLowerCase() == q)).firstOrNull;
+      if (match != null) return match.color;
+    }
     return null;
   }
 
@@ -93,6 +119,10 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
     final metaName = object.metadata['material_name']?.toString();
     if (metaName != null && metaName.trim().isNotEmpty) {
       return metaName.trim();
+    }
+    final ifcName = object.metadata['ifc_material']?.toString();
+    if (ifcName != null && ifcName.trim().isNotEmpty) {
+      return ifcName.trim();
     }
     final matIdStr = object.metadata['material_id']?.toString();
     final matId = matIdStr != null ? int.tryParse(matIdStr) : null;
@@ -166,7 +196,7 @@ class _InspectorMaterialSectionCard extends StatelessWidget {
                         ArvelaSpacing.hGapSm,
                         Expanded(
                           child: Text(
-                            'MATERIAL VA SIZDIRISH',
+                            'MATERIAL VA VIZUAL KO‘RINISH',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,

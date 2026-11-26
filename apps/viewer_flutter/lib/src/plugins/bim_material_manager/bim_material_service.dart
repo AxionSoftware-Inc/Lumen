@@ -54,7 +54,25 @@ class BimMaterialService {
             ..['material_id'] = material.id.toString()
             ..['material_name'] = material.name
             ..['material_color'] = hexColor
-            ..['pattern_type'] = material.patternType.name;
+            ..['material_category'] = material.category
+            ..['pattern_type'] = material.patternType.name
+            ..['density_kg_m3'] = material.densityKgM3.toString()
+            ..['thermal_conductivity'] = material.thermalConductivityW_mK.toString()
+            ..['fire_resistance_class'] = material.fireResistanceClass
+            ..['roughness'] = material.roughness.toString()
+            ..['metallic'] = material.metallic.toString();
+          if (material.compressiveStrengthMpa != null) {
+            updatedMetadata['compressive_strength_mpa'] = material.compressiveStrengthMpa.toString();
+          }
+          if (material.elasticModulusGpa != null) {
+            updatedMetadata['elastic_modulus_gpa'] = material.elasticModulusGpa.toString();
+          }
+          if (material.manufacturer.isNotEmpty) {
+            updatedMetadata['manufacturer'] = material.manufacturer;
+          }
+          if (material.costPerUnit > 0) {
+            updatedMetadata['cost_per_unit'] = material.costPerUnit.toString();
+          }
           return obj.copyWith(
             materialCategory: material.name,
             metadata: updatedMetadata,

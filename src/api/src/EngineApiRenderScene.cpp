@@ -45,6 +45,12 @@ RenderSceneDTO build_render_scene(
             const auto mat_name_it = source->metadata().find("material_name");
             if (mat_name_it != source->metadata().end() && !mat_name_it->second.value.empty()) {
                 object.material_category = mat_name_it->second.value;
+            } else {
+                const auto ifc_mat_it = source->metadata().find("ifc_material");
+                if (ifc_mat_it != source->metadata().end() && !ifc_mat_it->second.value.empty()) {
+                    object.material_category = ifc_mat_it->second.value;
+                    object.metadata["material_name"] = ifc_mat_it->second.value;
+                }
             }
             const auto mat_color_it = source->metadata().find("material_color");
             if (mat_color_it != source->metadata().end() && !mat_color_it->second.value.empty()) {
@@ -53,6 +59,38 @@ RenderSceneDTO build_render_scene(
             const auto mat_id_it = source->metadata().find("material_id");
             if (mat_id_it != source->metadata().end() && !mat_id_it->second.value.empty()) {
                 object.metadata["material_id"] = mat_id_it->second.value;
+            } else {
+                std::optional<ElementId> found_mat_id;
+                if (const auto* w = source->wall()) {
+                    const auto wt_it = document.wall_types().find(w->wall_type_id);
+                    if (wt_it != document.wall_types().end() && !wt_it->second.layers.empty()) {
+                        found_mat_id = wt_it->second.layers[0].material_id;
+                    }
+                } else if (const auto* sl = source->slab()) {
+                    const auto as_it = document.layered_assemblies().find(sl->assembly_id);
+                    if (as_it != document.layered_assemblies().end() && !as_it->second.layers.empty()) {
+                        found_mat_id = as_it->second.layers[0].material_id;
+                    }
+                } else if (const auto* col = source->column()) {
+                    if (col->material_id != 0) found_mat_id = col->material_id;
+                } else if (const auto* bm = source->beam()) {
+                    if (bm->material_id != 0) found_mat_id = bm->material_id;
+                }
+                if (found_mat_id.has_value()) {
+                    const auto mat_def_it = document.materials().find(*found_mat_id);
+                    if (mat_def_it != document.materials().end()) {
+                        object.metadata["material_id"] = std::to_string(*found_mat_id);
+                        if (object.material_category.empty() || object.material_category == "generic" || object.material_category == "basic") {
+                            object.material_category = mat_def_it->second.name;
+                        }
+                        if (object.metadata.find("material_name") == object.metadata.end()) {
+                            object.metadata["material_name"] = mat_def_it->second.name;
+                        }
+                        if (object.metadata.find("material_color") == object.metadata.end()) {
+                            object.metadata["material_color"] = mat_def_it->second.display_color;
+                        }
+                    }
+                }
             }
         }
         if (object.mesh.positions.empty() || object.mesh.indices.empty()) {

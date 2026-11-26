@@ -414,7 +414,7 @@ void Document::auto_join_structural_elements() {
                 // Check 3D vertical overlap between beam and column so beams are only
                 // cut back when a physical column occupies that vertical interval.
                 const auto z_overlap = std::min(beam_top_z, col.top_z) - std::max(beam_base_z, col.base_z);
-                if (z_overlap < 0.01) {
+                if (z_overlap < -0.05) {
                     continue;
                 }
 

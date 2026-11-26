@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/application/render_scene/render_scene_models.dart';
 import '../object_pattern_style/object_pattern_inspector_card.dart';
 import '../object_pattern_style/pattern_type.dart';
 import 'bim_material_models.dart';
@@ -22,6 +23,7 @@ class BimMaterialManagerDialog extends StatefulWidget {
     this.selectedObjectId,
     this.selectedObjectKind,
     this.selectedObjectName,
+    this.currentScene,
     this.onApplyToElement,
   });
 
@@ -29,6 +31,7 @@ class BimMaterialManagerDialog extends StatefulWidget {
   final int? selectedObjectId;
   final String? selectedObjectKind;
   final String? selectedObjectName;
+  final RenderScene? currentScene;
   final Future<void> Function(BimMaterialDefinition material)? onApplyToElement;
 
   static Future<BimMaterialDefinition?> show(
@@ -37,6 +40,7 @@ class BimMaterialManagerDialog extends StatefulWidget {
     int? selectedObjectId,
     String? selectedObjectKind,
     String? selectedObjectName,
+    RenderScene? currentScene,
     Future<void> Function(BimMaterialDefinition material)? onApplyToElement,
   }) {
     return showDialog<BimMaterialDefinition>(
@@ -47,6 +51,7 @@ class BimMaterialManagerDialog extends StatefulWidget {
         selectedObjectId: selectedObjectId,
         selectedObjectKind: selectedObjectKind,
         selectedObjectName: selectedObjectName,
+        currentScene: currentScene,
         onApplyToElement: onApplyToElement,
       ),
     );
@@ -97,6 +102,10 @@ class _BimMaterialManagerDialogState extends State<BimMaterialManagerDialog>
     super.initState();
     _mainTabController = TabController(length: 3, vsync: this);
     _editorSubTabController = TabController(length: 4, vsync: this);
+
+    if (widget.currentScene != null) {
+      _registry.syncWithSceneMaterials(widget.currentScene!.materials);
+    }
 
     final all = _registry.getAllMaterials();
     _selectedMaterial = all.firstWhere(

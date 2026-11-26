@@ -12,6 +12,19 @@ class RenderSceneModifications {
       return scene;
     }
 
+    final isWall = target.kindKey == 'wall';
+    final isOpening = target.kindKey == 'door' || target.kindKey == 'window';
+
+    // Fast and safe path: deleting non-wall/non-opening elements (e.g. ground plane,
+    // site, furniture, fixtures, columns) should never rebuild walls, alter wall
+    // elevations across storeys, or wipe detected rooms.
+    if (!isWall && !isOpening) {
+      final updatedObjects = scene.objects
+          .where((o) => o.elementId != targetId)
+          .toList(growable: false);
+      return scene.copyWith(objects: updatedObjects);
+    }
+
     final map = _sceneMap(scene);
     final objects = _objectsFromSceneMap(map);
     final affectedWallIds = <int>{};

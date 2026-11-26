@@ -155,6 +155,7 @@ class PropertyEditor extends StatelessWidget {
               object: target.object!,
               scene: scene,
               commands: commands,
+              styleRegistry: styleRegistry,
               onApplied: onApplied,
               onCopy: onCopy,
               onSelectKind: onSelectKind,
@@ -231,6 +232,7 @@ class _ObjectHeaderCard extends StatelessWidget {
     required this.scene,
     required this.commands,
     required this.onApplied,
+    this.styleRegistry,
     this.onCopy,
     this.onSelectKind,
     this.onOpenSelectCategory,
@@ -239,6 +241,7 @@ class _ObjectHeaderCard extends StatelessWidget {
   final RenderSceneObject object;
   final RenderScene scene;
   final AuthoringCommandService commands;
+  final ObjectStyleRegistry? styleRegistry;
   final ApplyInspectorResult onApplied;
   final VoidCallback? onCopy;
   final ValueChanged<String>? onSelectKind;
@@ -342,6 +345,44 @@ class _ObjectHeaderCard extends StatelessWidget {
               constraints: const BoxConstraints(),
               icon: const Icon(Icons.copy_outlined, size: 16),
               onPressed: onCopy,
+            ),
+          ],
+          if (styleRegistry != null && object.elementId != null) ...[
+            const SizedBox(width: 4),
+            ActionChip(
+              avatar: const Icon(Icons.palette_outlined, size: 14),
+              label: const Text('Material...', style: TextStyle(fontSize: 11)),
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                final elementId = object.elementId!;
+                BimMaterialRegistry.instance.syncWithSceneMaterials(scene.materials);
+                int? initialMatId = int.tryParse(object.metadata['material_id']?.toString() ?? '');
+                BimMaterialManagerDialog.show(
+                  context,
+                  initialMaterialId: initialMatId,
+                  selectedObjectId: elementId,
+                  selectedObjectKind: object.kind,
+                  selectedObjectName:
+                      '${BimElementRegistry.standard.displayName(object.kindKey)} #$elementId',
+                  currentScene: scene,
+                  onApplyToElement: (material) async {
+                    final service = BimMaterialService(
+                      commands: commands,
+                      registry: BimMaterialRegistry.instance,
+                      styleRegistry: styleRegistry,
+                    );
+                    final result = await service.applyMaterialToElement(
+                      elementId: elementId,
+                      material: material,
+                      currentScene: scene,
+                    );
+                    await onApplied(
+                      result,
+                      'Material "${material.name}" obyektga qo‘llandi',
+                    );
+                  },
+                );
+              },
             ),
           ],
         ],

@@ -445,6 +445,9 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
         scene.objects.any((o) => selectedIds.contains(o.elementId) && (o.kindKey == 'site' || o.metadata['is_ground_plane'] == true));
     if (containsGround) {
       _groundPlaneDeleted = true;
+      _customGroundPlane = null;
+      _customGroundElevation = null;
+      _customGroundColor = null;
     }
 
     final repository = _engineRepository;
@@ -459,10 +462,16 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
         });
       final idsToDelete = selectedObjects.isNotEmpty
           ? selectedObjects
-              .map((o) => o.elementId)
-              .whereType<int>()
+              .where((o) =>
+                  o.elementId != null &&
+                  o.elementId != RenderSceneGroundHelper.defaultGroundElementId &&
+                  o.kindKey != 'site' &&
+                  o.metadata['is_ground_plane'] != true)
+              .map((o) => o.elementId!)
               .toList(growable: false)
-          : selectedIds.toList(growable: false);
+          : selectedIds
+              .where((id) => id != RenderSceneGroundHelper.defaultGroundElementId)
+              .toList(growable: false);
       RenderSceneLoadResult? result;
       for (final elementId in idsToDelete) {
         try {
@@ -611,15 +620,15 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
       await _viewportController.highlightElement(null);
     }
 
-    final preserveNative = !wasElementDeleted &&
-        _projectionMode == RenderSceneProjectionMode.topDown &&
-        (_viewportController.hasNativeGeometry ||
-            _viewportController.hasRetainedNativeScene);
+    final hasNativeGeometry = _viewportController.hasNativeGeometry ||
+        _viewportController.hasRetainedNativeScene;
+    final preserveNative = hasNativeGeometry;
     // Scene and its visibility policy are one viewport presentation commit.
     await _viewportController.updateRenderScene(
       nextViewportScene,
       preserveNativeGeometry: preserveNative,
-      syncCompatibilitySceneWithNativeGeometry: preserveNative,
+      syncCompatibilitySceneWithNativeGeometry: preserveNative &&
+          _projectionMode == RenderSceneProjectionMode.topDown,
       visibleKinds: _visibleKinds,
     );
 
@@ -684,7 +693,7 @@ extension _ViewerAuthoringState on _ViewerHomePageState {
     }
     var nextScene = result.scene!;
     final groundInResult = RenderSceneGroundHelper.findGround(nextScene);
-    if (groundInResult != null) {
+    if (!_groundPlaneDeleted && groundInResult != null) {
       _customGroundPlane = groundInResult;
       _customGroundElevation =
           (groundInResult.metadata['elevation'] as num?)?.toDouble();

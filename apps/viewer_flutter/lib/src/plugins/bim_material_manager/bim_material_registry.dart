@@ -458,6 +458,42 @@ class BimMaterialRegistry extends ChangeNotifier {
 
   BimMaterialDefinition? getMaterial(int id) => _materials[id];
 
+  /// Synchronizes engine scene materials into the registry so that any project
+  /// or imported (IFC/Revit) materials appear in the catalog and can be assigned.
+  void syncWithSceneMaterials(List<dynamic> sceneMaterials) {
+    if (sceneMaterials.isEmpty) return;
+    var modified = false;
+    for (final dynamic sm in sceneMaterials) {
+      final int id = sm.id as int;
+      final String name = (sm.name as String?) ?? '';
+      final String category = (sm.category as String?) ?? '';
+      final String displayColor = (sm.displayColor as String?) ?? '';
+
+      if (!_materials.containsKey(id)) {
+        Color col = const Color(0xFF9E9E9E);
+        if (displayColor.startsWith('#')) {
+          final hex = displayColor.replaceAll('#', '');
+          final val = int.tryParse(hex, radix: 16);
+          if (val != null) {
+            col = Color(hex.length <= 6 ? (0xFF000000 | val) : val);
+          }
+        }
+        _materials[id] = BimMaterialDefinition(
+          id: id,
+          name: name.isNotEmpty ? name : 'Material #$id',
+          category: category.isNotEmpty ? category : 'BIM Element',
+          color: col,
+          description: 'Loyiha modelidan import qilingan material',
+          tags: [if (category.isNotEmpty) category.toLowerCase(), 'project', 'imported'],
+        );
+        modified = true;
+      }
+    }
+    if (modified) {
+      notifyListeners();
+    }
+  }
+
   List<String> getAllCategories() {
     final set = <String>{'Barchasi'};
     for (final m in _materials.values) {
