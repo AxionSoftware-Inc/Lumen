@@ -12,7 +12,7 @@ import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
 import 'room_plan_renderer.dart';
 
-import 'render_scene_native_overlay_handles.dart';
+import 'render_scene_native_overlay_handles.dart' as handles;
 
 class NativeDraftOverlayPainter extends CustomPainter {
   NativeDraftOverlayPainter({
@@ -383,7 +383,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     required RenderSceneWallArcDraft? draftWallArc,
     double radius = 9.0,
   }) =>
-      paintSelectedWallHandles(
+      handles.paintSelectedWallHandles(
         canvas,
         projection,
         scene: scene,
@@ -401,7 +401,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     required String? activeElementId,
     required ProjectUnitSettings units,
   }) =>
-      paintSelectedWallDimensions(
+      handles.paintSelectedWallDimensions(
         canvas,
         projection,
         scene: scene,
@@ -416,7 +416,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     required RenderSceneProjectionMode projectionMode,
     required RenderSceneWallArcDraft? draftWallArc,
   }) =>
-      paintDraftWallArc(
+      handles.paintDraftWallArc(
         canvas,
         projection,
         projectionMode: projectionMode,
@@ -429,7 +429,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
     RenderSceneSurfaceDraft surface, {
     required bool nativePalette,
   }) =>
-      paintDraftSurface(
+      handles.paintDraftSurface(
         canvas,
         projection,
         surface,

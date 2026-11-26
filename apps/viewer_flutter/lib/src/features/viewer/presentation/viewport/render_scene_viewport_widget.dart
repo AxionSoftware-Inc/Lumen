@@ -445,15 +445,18 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
           AnnotationWorkspaceRuntime.annotativeScale.ratio.toInt(),
       nativeRenderer: useNativeForCurrentProjection,
       rendererChild: useNativeAndroidView
-          ? IgnorePointer(
-              // Native Filament owns gestures only for the 3D Section Box.
-              // Planar 2D topDown views use Flutter's cached 2D canvas path
-              // while keeping the PlatformView mounted for instant 2D<->3D switch.
-              ignoring: !useNativeForCurrentProjection ||
-                  _annotationModeActive ||
-                  (!nativeClipOwnsInteraction &&
-                      !widget.controller.projectionMode.is3D),
-              child: AndroidRenderSceneView(controller: widget.controller),
+          ? Offstage(
+              offstage: !useNativeForCurrentProjection,
+              child: IgnorePointer(
+                // Native Filament owns gestures only for the 3D Section Box.
+                // Planar 2D topDown views use Flutter's cached 2D canvas path
+                // while keeping the PlatformView mounted for instant 2D<->3D switch.
+                ignoring: !useNativeForCurrentProjection ||
+                    _annotationModeActive ||
+                    (!nativeClipOwnsInteraction &&
+                        !widget.controller.projectionMode.is3D),
+                child: AndroidRenderSceneView(controller: widget.controller),
+              ),
             )
           : null,
     );

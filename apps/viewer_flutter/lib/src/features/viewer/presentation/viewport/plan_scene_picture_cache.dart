@@ -80,12 +80,13 @@ class PlanScenePictureCache {
       active = entry;
     } else {
       entry?.picture.dispose();
-      // Record a generous area around the current camera (at least 2.5x the
-      // viewport, or the full scene bounds for normal-sized models) so pan
-      // gestures stay 100% cache hits.
-      final marginFactor = scene.objects.length <= 1800 ? 6.0 : 2.5;
-      final recHalfW = math.max(halfWWorld * marginFactor, scene.bounds.width * 0.6 + 5.0);
-      final recHalfH = math.max(halfHWorld * marginFactor, scene.bounds.depth * 0.6 + 5.0);
+      // Record a generous area around the current camera (2.5x the viewport)
+      // so pan gestures stay 100% cache hits with crisp vector quality.
+      const marginFactor = 2.5;
+      final recHalfW =
+          math.max(halfWWorld * marginFactor, scene.bounds.width * 0.6 + 5.0);
+      final recHalfH =
+          math.max(halfHWorld * marginFactor, scene.bounds.depth * 0.6 + 5.0);
       final refCenter = RenderScenePoint(
         x: planCamera.center.x,
         y: planCamera.center.y,
@@ -133,8 +134,10 @@ class PlanScenePictureCache {
     final scale = zoom / active.refZoom;
     canvas.save();
     canvas.translate(
-      viewportSize.width * 0.5 + (active.refCenter.x - planCamera.center.x) * zoom,
-      viewportSize.height * 0.5 - (active.refCenter.y - planCamera.center.y) * zoom,
+      viewportSize.width * 0.5 +
+          (active.refCenter.x - planCamera.center.x) * zoom,
+      viewportSize.height * 0.5 -
+          (active.refCenter.y - planCamera.center.y) * zoom,
     );
     if ((scale - 1.0).abs() > 1e-4) {
       canvas.scale(scale);

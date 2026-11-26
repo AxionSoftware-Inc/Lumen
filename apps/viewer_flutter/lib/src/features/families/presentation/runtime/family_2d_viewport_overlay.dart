@@ -47,79 +47,25 @@ class Family2dViewportOverlay extends StatelessWidget {
     if (runtime.store.isEmpty) return const SizedBox.shrink();
 
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: Listenable.merge(<Listenable>[
-          controller,
-          controller.cameraChanges,
-        ]),
-        builder: (context, _) => LayoutBuilder(
-          builder: (context, constraints) {
-            final size = Size(
-              constraints.maxWidth.isFinite
-                  ? math.max(constraints.maxWidth, 1)
-                  : 1,
-              constraints.maxHeight.isFinite
-                  ? math.max(constraints.maxHeight, 1)
-                  : 1,
-            );
-            final center = controller.planCamera.center;
-            final visible = runtime.spatialIndex.queryCamera(
-              FamilyStreamingCamera(
-                x: center.x,
-                y: center.y,
-                z: center.z,
-                forwardX: 1,
-                forwardY: 0,
-                forwardZ: 0,
-              ),
-              // Use the actual screen coverage. A fixed 400 m radius either
-              // omitted visible families in a zoomed-out campus or queried far
-              // too much data in a close room plan.
-              radiusMeters: _queryRadius(size),
-              rearDotThreshold: -1,
-              levelId: view.kind == OpenedViewKind.floorPlan &&
-                      view.levelId != null &&
-                      view.levelId != 0
-                  ? view.levelId
-                  : null,
-              maxResults: 100000,
-            );
-            final representation = switch (view.kind) {
-              OpenedViewKind.floorPlan => FamilyViewRepresentation.plan2d,
-              OpenedViewKind.elevation => FamilyViewRepresentation.elevation2d,
-              OpenedViewKind.section => FamilyViewRepresentation.section2d,
-              _ => FamilyViewRepresentation.plan2d,
-            };
-            final plan = FamilyRenderBatchPlanner.plan(
-              store: runtime.store,
-              visibleInstanceIndices: visible,
-              view: representation,
-            );
-            return CustomPaint(
-              size: size,
-              painter: _Family2dPainter(
-                repaint: controller.cameraChanges,
-                controller: controller,
-                store: runtime.store,
-                assets: runtime.twoDimensionalAssets,
-                plan: plan,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            );
-          },
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _Family2dPainter(
+            repaint: Listenable.merge(<Listenable>[
+              controller,
+              controller.cameraChanges,
+            ]),
+            controller: controller,
+            runtime: runtime,
+            store: runtime.store,
+            assets: runtime.twoDimensionalAssets,
+            viewKind: view.kind,
+            levelId: view.levelId,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
         ),
       ),
     );
-  }
-
-  double _queryRadius(Size size) {
-    final zoom = controller.planCamera.zoom;
-    if (!zoom.isFinite || zoom <= 1e-6) return 180.0;
-    final halfDiagonalPixels =
-        math.sqrt(size.width * size.width + size.height * size.height) * 0.5;
-    // 35% margin keeps symbols resident just outside the screen during a pan,
-    // avoiding visible pop-in without querying the whole project.
-    return math.max(24.0, halfDiagonalPixels / zoom * 1.35).toDouble();
   }
 
   bool _isTwoDimensional(OpenedViewKind kind) =>
@@ -128,24 +74,118 @@ class Family2dViewportOverlay extends StatelessWidget {
       kind == OpenedViewKind.section;
 }
 
+class _CachedFamilyPlanQuery {
+  _CachedFamilyPlanQuery({
+    required this.store,
+    required this.viewKind,
+    required this.levelId,
+    required this.centerX,
+    required this.centerY,
+    required this.radiusMeters,
+    required this.plan,
+  });
+
+  final FamilyInstanceStore store;
+  final OpenedViewKind viewKind;
+  final int? levelId;
+  final double centerX;
+  final double centerY;
+  final double radiusMeters;
+  final FamilyRenderPlan plan;
+}
+
 final class _Family2dPainter extends CustomPainter {
   _Family2dPainter({
     super.repaint,
     required this.controller,
+    required this.runtime,
     required this.store,
     required this.assets,
-    required this.plan,
+    required this.viewKind,
+    required this.levelId,
     required this.color,
   });
 
   final RenderSceneViewportController controller;
+  final FamilyRuntimeSceneState runtime;
   final FamilyInstanceStore store;
   final Family2dAssetLibrary assets;
-  final FamilyRenderPlan plan;
+  final OpenedViewKind viewKind;
+  final int? levelId;
   final Color color;
+
+  static _CachedFamilyPlanQuery? _cachedQuery;
+
+  double _queryRadius(Size size) {
+    final zoom = controller.planCamera.zoom;
+    if (!zoom.isFinite || zoom <= 1e-6) return 180.0;
+    final halfDiagonalPixels =
+        math.sqrt(size.width * size.width + size.height * size.height) * 0.5;
+    return math.max(48.0, halfDiagonalPixels / zoom * 2.2).toDouble();
+  }
+
+  FamilyRenderPlan _resolvePlan(Size size) {
+    final center = controller.planCamera.center;
+    final targetRadius = _queryRadius(size);
+    final effectiveLevelId =
+        viewKind == OpenedViewKind.floorPlan && levelId != null && levelId != 0
+            ? levelId
+            : null;
+    final cached = _cachedQuery;
+    if (cached != null &&
+        identical(cached.store, store) &&
+        cached.viewKind == viewKind &&
+        cached.levelId == effectiveLevelId &&
+        targetRadius <= cached.radiusMeters) {
+      final dx = center.x - cached.centerX;
+      final dy = center.y - cached.centerY;
+      final driftAllowed = cached.radiusMeters * 0.45;
+      if (dx * dx + dy * dy <= driftAllowed * driftAllowed) {
+        return cached.plan;
+      }
+    }
+
+    final visible = runtime.spatialIndex.queryCamera(
+      FamilyStreamingCamera(
+        x: center.x,
+        y: center.y,
+        z: center.z,
+        forwardX: 1,
+        forwardY: 0,
+        forwardZ: 0,
+      ),
+      radiusMeters: targetRadius,
+      rearDotThreshold: -1,
+      levelId: effectiveLevelId,
+      maxResults: 100000,
+    );
+    final representation = switch (viewKind) {
+      OpenedViewKind.floorPlan => FamilyViewRepresentation.plan2d,
+      OpenedViewKind.elevation => FamilyViewRepresentation.elevation2d,
+      OpenedViewKind.section => FamilyViewRepresentation.section2d,
+      _ => FamilyViewRepresentation.plan2d,
+    };
+    final plan = FamilyRenderBatchPlanner.plan(
+      store: store,
+      visibleInstanceIndices: visible,
+      view: representation,
+    );
+    _cachedQuery = _CachedFamilyPlanQuery(
+      store: store,
+      viewKind: viewKind,
+      levelId: effectiveLevelId,
+      centerX: center.x,
+      centerY: center.y,
+      radiusMeters: targetRadius,
+      plan: plan,
+    );
+    return plan;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 1 || size.height <= 1) return;
+    final plan = _resolvePlan(size);
     if (plan.twoDimensionalBatches.isEmpty) return;
     final projection = RenderSceneProjection(
       sceneBounds: controller.sceneBounds,

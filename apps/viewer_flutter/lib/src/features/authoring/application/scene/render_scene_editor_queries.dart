@@ -252,6 +252,7 @@ class RenderSceneQueries {
     RenderScene scene,
     RenderScenePoint point, {
     double toleranceMeters = 0.45,
+    int? levelId,
   }) {
     RenderSceneObject? best;
     var bestDistance = double.infinity;
@@ -259,11 +260,44 @@ class RenderSceneQueries {
       if (opening.kindKey != 'door' && opening.kindKey != 'window') {
         continue;
       }
+      if (levelId != null &&
+          opening.levelId != null &&
+          opening.levelId != levelId) {
+        continue;
+      }
       final hostId = int.tryParse(
-        opening.metadata['host_wall_id']?.toString() ?? '',
+        (opening.metadata['host_wall_id'] ??
+                opening.metadata['hostWallId'] ??
+                opening.metadata['property.host_wall_id'] ??
+                '')
+            .toString(),
       );
       final host = scene.objectById(hostId);
       if (host == null || host.kindKey != 'wall') {
+        if (opening.bounds.isFinite) {
+          final minX =
+              math.min(opening.bounds.min.x, opening.bounds.max.x) - toleranceMeters;
+          final maxX =
+              math.max(opening.bounds.min.x, opening.bounds.max.x) + toleranceMeters;
+          final minY =
+              math.min(opening.bounds.min.y, opening.bounds.max.y) - toleranceMeters;
+          final maxY =
+              math.max(opening.bounds.min.y, opening.bounds.max.y) + toleranceMeters;
+          if (point.x >= minX &&
+              point.x <= maxX &&
+              point.y >= minY &&
+              point.y <= maxY) {
+            final cx = (opening.bounds.min.x + opening.bounds.max.x) * 0.5;
+            final cy = (opening.bounds.min.y + opening.bounds.max.y) * 0.5;
+            final dx = point.x - cx;
+            final dy = point.y - cy;
+            final d = math.sqrt(dx * dx + dy * dy);
+            if (d < bestDistance) {
+              bestDistance = d;
+              best = opening;
+            }
+          }
+        }
         continue;
       }
       final hostGeometry = _wallGeometry(host);
@@ -296,14 +330,24 @@ class RenderSceneQueries {
               centerline:
                   hostGeometry?.centerline ?? const <RenderScenePoint>[],
             );
-      final offset = _toDouble(opening.metadata['offset_meters']);
-      final width = _toDouble(opening.metadata['width_meters']);
+      final metaOffset = _toDouble(opening.metadata['offset_meters']);
+      var width = _toDouble(opening.metadata['width_meters']);
+      if ((width == null || !width.isFinite || width <= 1e-9) &&
+          opening.bounds.isFinite) {
+        width = math.max(opening.bounds.width, opening.bounds.depth);
+      }
       if (geometry == null ||
-          offset == null ||
           width == null ||
-          !offset.isFinite ||
           !width.isFinite ||
           width <= 1e-9) {
+        continue;
+      }
+      double? offset;
+      if (opening.bounds.isFinite) {
+        offset = _projectOffsetAlongWall(geometry, opening.bounds.center);
+      }
+      offset ??= metaOffset;
+      if (offset == null || !offset.isFinite) {
         continue;
       }
 

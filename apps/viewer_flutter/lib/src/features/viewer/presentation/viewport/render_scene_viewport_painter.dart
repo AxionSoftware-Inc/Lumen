@@ -264,6 +264,13 @@ class FallbackRenderScenePainter extends CustomPainter
       _paintPlanLayers(canvas, projection, planVisibleObjects);
     }
 
+    if (projectionMode == RenderSceneProjectionMode.topDown &&
+        (selectedElementIds.isNotEmpty ||
+            activeElementId != null ||
+            highlightedElementId != null)) {
+      _drawPlanSelectionHighlights(canvas, projection);
+    }
+
     drawActiveObjectGizmo(canvas, projection);
     drawSelectedWallHandles(canvas, projection);
     drawDraftOverlay(canvas, projection);
@@ -312,6 +319,69 @@ class FallbackRenderScenePainter extends CustomPainter
     }
     if (showObjectLabels) {
       drawLabels(targetCanvas, targetProjection, objects);
+    }
+  }
+
+  void _drawPlanSelectionHighlights(
+    Canvas canvas,
+    RenderSceneProjection projection,
+  ) {
+    final haloPaint = Paint()
+      ..color = const Color(0x552563EB)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6.0
+      ..strokeJoin = StrokeJoin.round;
+    final strokePaint = Paint()
+      ..color = const Color(0xFF2563EB)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeJoin = StrokeJoin.round;
+    final fillPaint = Paint()
+      ..color = const Color(0x2A2563EB)
+      ..style = PaintingStyle.fill;
+
+    for (final object in scene.objects) {
+      final id = object.elementId?.toString();
+      if (id == null) continue;
+      final isSelected = selectedElementIds.contains(id) ||
+          id == activeElementId ||
+          id == highlightedElementId;
+      if (!isSelected) continue;
+      if (selectedLevelId != null &&
+          object.levelId != null &&
+          object.levelId != selectedLevelId) {
+        continue;
+      }
+      if (visibleKinds.isNotEmpty && !visibleKinds.contains(object.kindKey)) {
+        continue;
+      }
+      if (!object.bounds.isFinite) continue;
+
+      if (object.kindKey == 'wall') {
+        final geom = resolveWallPlanGeometry(object);
+        if (geom != null && geom.corners.length >= 3) {
+          final path = Path();
+          final first = projection.project(geom.corners.first).screen;
+          path.moveTo(first.dx, first.dy);
+          for (final pt in geom.corners.skip(1)) {
+            final p = projection.project(pt).screen;
+            path.lineTo(p.dx, p.dy);
+          }
+          path.close();
+          canvas.drawPath(path, fillPaint);
+          canvas.drawPath(path, haloPaint);
+          canvas.drawPath(path, strokePaint);
+          continue;
+        }
+      }
+
+      final pMin = projection.project(object.bounds.min).screen;
+      final pMax = projection.project(object.bounds.max).screen;
+      final rect = Rect.fromPoints(pMin, pMax).inflate(4.5);
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(4));
+      canvas.drawRRect(rrect, fillPaint);
+      canvas.drawRRect(rrect, haloPaint);
+      canvas.drawRRect(rrect, strokePaint);
     }
   }
 

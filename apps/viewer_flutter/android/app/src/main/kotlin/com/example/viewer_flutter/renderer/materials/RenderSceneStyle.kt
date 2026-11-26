@@ -134,13 +134,20 @@ internal object RenderSceneStyle {
     val rawKind = normalizeKind(objectData.kind)
     if (rawKind == "window") return BimMaterialClass.GLASS
 
-    val tokens = materialTokens(objectData)
-
-    if (tokens.contains("glass") || tokens.contains("shisha") || tokens.contains("oyna") ||
-      tokens.contains("vitraj") || tokens.contains("curtain") || tokens.contains("glazed")
+    val glassTokens = buildString {
+      append(objectData.kind).append(' ')
+      append(objectData.materialCategory).append(' ')
+      append(objectData.metadata["wall_type_name"] ?: "").append(' ')
+      append(objectData.metadata["wall_type_category"] ?: "").append(' ')
+      append(objectData.metadata["material_name"] ?: "")
+    }.lowercase()
+    if (glassTokens.contains("glass") || glassTokens.contains("shisha") ||
+      glassTokens.contains("vitraj") || glassTokens.contains("curtain") || glassTokens.contains("glazed")
     ) {
       return BimMaterialClass.GLASS
     }
+
+    val tokens = materialTokens(objectData)
     if (tokens.contains("water") || tokens.contains("suv") || tokens.contains("pool") ||
       tokens.contains("lake") || tokens.contains("pond")
     ) {

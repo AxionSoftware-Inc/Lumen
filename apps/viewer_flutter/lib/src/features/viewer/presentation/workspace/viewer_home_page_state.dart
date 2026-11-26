@@ -630,7 +630,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         final opening = RenderSceneQueries.openingAtPlanPoint(
           scene,
           point,
-          toleranceMeters: toleranceMeters,
+          toleranceMeters: math.max(toleranceMeters, 0.35),
+          levelId: _activeLevelId,
         );
         if (opening != null) return opening;
       }
@@ -642,7 +643,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
         final nearbyFamily = _findFamilyNearPlanPoint(
           scene,
           point,
-          toleranceMeters: toleranceMeters.clamp(0.2, 0.9),
+          toleranceMeters: toleranceMeters.clamp(0.08, 0.25),
         );
         if (nearbyFamily != null) {
           return nearbyFamily;
@@ -751,25 +752,15 @@ class _ViewerHomePageState extends State<ViewerHomePage>
 
       final minX = math.min(bounds.min.x, bounds.max.x) - toleranceMeters;
       final maxX = math.max(bounds.min.x, bounds.max.x) + toleranceMeters;
-      final minY = math.min(
-            math.min(bounds.min.y, bounds.max.y),
-            math.min(bounds.min.z, bounds.max.z),
-          ) -
-          toleranceMeters;
-      final maxY = math.max(
-            math.max(bounds.min.y, bounds.max.y),
-            math.max(bounds.min.z, bounds.max.z),
-          ) +
-          toleranceMeters;
+      final minY = math.min(bounds.min.y, bounds.max.y) - toleranceMeters;
+      final maxY = math.max(bounds.min.y, bounds.max.y) + toleranceMeters;
 
       if (point.x >= minX &&
           point.x <= maxX &&
           point.y >= minY &&
           point.y <= maxY) {
         final centerX = (bounds.min.x + bounds.max.x) * 0.5;
-        final centerY = (bounds.min.y.abs() > 1e-4)
-            ? (bounds.min.y + bounds.max.y) * 0.5
-            : (bounds.min.z + bounds.max.z) * 0.5;
+        final centerY = (bounds.min.y + bounds.max.y) * 0.5;
         final dx = point.x - centerX;
         final dy = point.y - centerY;
         final dist = dx * dx + dy * dy;

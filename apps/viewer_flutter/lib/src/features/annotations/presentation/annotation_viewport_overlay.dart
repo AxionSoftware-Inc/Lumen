@@ -45,37 +45,26 @@ class AnnotationViewportOverlay extends StatelessWidget {
     }
     final colors = Theme.of(context).colorScheme;
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: Listenable.merge(<Listenable>[
-          controller,
-          controller.cameraChanges,
-        ]),
-        builder: (context, _) => LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth.isFinite
-                ? math.max(constraints.maxWidth, 1.0).toDouble()
-                : 1.0;
-            final height = constraints.maxHeight.isFinite
-                ? math.max(constraints.maxHeight, 1.0).toDouble()
-                : 1.0;
-            return CustomPaint(
-              size: Size(width, height),
-              painter: _AnnotationPainter(
-                repaint: controller.cameraChanges,
-                controller: controller,
-                store: store,
-                plan: AnnotationRenderPlanner.forView(store, viewId),
-                selectedAnnotationId: selectedAnnotationId,
-                units: units,
-                annotativeScale: annotativeScale,
-                isPaperSpace: isPaperSpace,
-                lineColor: colors.primary,
-                textColor: colors.onSurface,
-                tagBackground: colors.surface.withValues(alpha: 0.92),
-                selectionColor: colors.tertiary,
-              ),
-            );
-          },
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _AnnotationPainter(
+            repaint: Listenable.merge(<Listenable>[
+              controller,
+              controller.cameraChanges,
+            ]),
+            controller: controller,
+            store: store,
+            plan: AnnotationRenderPlanner.forView(store, viewId),
+            selectedAnnotationId: selectedAnnotationId,
+            units: units,
+            annotativeScale: annotativeScale,
+            isPaperSpace: isPaperSpace,
+            lineColor: colors.primary,
+            textColor: colors.onSurface,
+            tagBackground: colors.surface.withValues(alpha: 0.92),
+            selectionColor: colors.tertiary,
+          ),
         ),
       ),
     );
