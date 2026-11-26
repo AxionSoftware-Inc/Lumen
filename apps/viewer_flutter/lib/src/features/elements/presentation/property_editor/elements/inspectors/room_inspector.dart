@@ -100,7 +100,7 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
     final level =
         widget.scene.levelById(widget.object.levelId)?.name ?? 'Unassigned';
     final areaText = parameters.areaSquareMeters != null
-        ? '${parameters.areaSquareMeters!.toStringAsFixed(2)} m²'
+        ? '${parameters.areaSquareMeters!.round()} m²'
         : '-';
     final perimeterText = parameters.perimeterMeters != null
         ? '${parameters.perimeterMeters!.toStringAsFixed(2)} m'

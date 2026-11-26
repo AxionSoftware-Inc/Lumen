@@ -433,10 +433,11 @@ void main() {
 
   group('RoomPlanRenderer', () {
     test('detects rooms and resolves geometry and tag badges accurately', () {
-      final scene = parseRenderSceneJson(
+      final rawScene = parseRenderSceneJson(
         File('test/fixtures/render_scene_sample.json').readAsStringSync(),
         source: 'room renderer test',
       ).scene!;
+      final scene = RenderSceneEditor.detectRooms(rawScene);
 
       expect(RoomPlanRenderer.hasRooms(scene), isTrue);
       final rooms = RoomPlanRenderer.effectivePlanRooms(scene, scene.objects).toList();

@@ -630,6 +630,14 @@ internal class RenderSceneBatchController(
 
   fun refreshTintState() {
     refreshSelectionTintState()
+    for (entry in host.renderables.values) {
+      val color = host.displayBaseColor(entry.objectData)
+      host.applyDisplayStyle(entry.materialInstance)
+      entry.materialInstance.setParameter(
+        "baseColor", Colors.RgbaType.LINEAR,
+        color[0], color[1], color[2], color[3],
+      )
+    }
     for (group in host.instanceFaceGroups) {
       val color = host.displayBaseColor(group.representative)
       host.applyDisplayStyle(group.materialInstance)

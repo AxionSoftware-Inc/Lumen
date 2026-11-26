@@ -192,14 +192,17 @@ abstract final class DynamicTagResolver {
   ) {
     final meta = object.metadata;
     final roomName = meta['name'] ?? meta['room_name'] ?? meta['roomName'] ?? 'Room';
-    final roomNumber = meta['number'] ?? meta['room_number'] ?? object.elementId ?? '101';
+    var roomNumber = (meta['number'] ?? meta['room_number'] ?? object.elementId ?? '101').toString();
+    if (roomNumber.endsWith('.0')) {
+      roomNumber = roomNumber.substring(0, roomNumber.length - 2);
+    }
     final areaSqm = _extractDouble(meta, <String>[
       'area',
       'area_sqm',
       'floor_area',
     ]) ?? (object.bounds.width * object.bounds.depth);
 
-    final areaStr = areaSqm > 0 ? '${areaSqm.toStringAsFixed(1)} m²' : '';
+    final areaStr = areaSqm > 0 ? '${areaSqm.round()} m²' : '';
 
     return switch (style) {
       DynamicTagStyle.markOnly => '#$roomNumber',

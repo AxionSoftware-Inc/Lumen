@@ -52,35 +52,14 @@ abstract final class RoomPlanRenderer {
       Expando<List<RenderSceneObject>>('detectedPlanRoomsCache');
 
   static bool hasRooms(RenderScene scene) {
-    if (scene.objects.any((o) => o.kindKey == 'room')) return true;
-    final cached = _detectedPlanRoomsCache[scene];
-    if (cached != null) return cached.isNotEmpty;
-    final wallCount = scene.objects.where((o) => o.kindKey == 'wall').length;
-    if (wallCount < 3) return false;
-    final detected = RenderSceneEditor.detectRooms(scene)
-        .objects
-        .where((o) => o.kindKey == 'room')
-        .toList(growable: false);
-    _detectedPlanRoomsCache[scene] = detected;
-    return detected.isNotEmpty;
+    return scene.objects.any((o) => o.kindKey == 'room');
   }
 
   static Iterable<RenderSceneObject> effectivePlanRooms(
     RenderScene scene,
     Iterable<RenderSceneObject> objects,
   ) {
-    final direct = objects.where((object) => object.kindKey == 'room').toList();
-    if (direct.isNotEmpty) return direct;
-    final cached = _detectedPlanRoomsCache[scene];
-    if (cached != null) return cached;
-    final wallCount = scene.objects.where((o) => o.kindKey == 'wall').length;
-    if (wallCount < 3) return const <RenderSceneObject>[];
-    final detected = RenderSceneEditor.detectRooms(scene)
-        .objects
-        .where((object) => object.kindKey == 'room')
-        .toList(growable: false);
-    _detectedPlanRoomsCache[scene] = detected;
-    return detected;
+    return objects.where((object) => object.kindKey == 'room');
   }
 
   static RoomPlanGeometry? resolveRoomPlanGeometry(
@@ -186,14 +165,18 @@ abstract final class RoomPlanRenderer {
     final roomName = params.name.isNotEmpty
         ? params.name
         : (isUnbounded ? 'Yopiq emas' : 'Xona');
-    final roomNumber = params.number.isNotEmpty
+    var rawRoomNumber = params.number.isNotEmpty
         ? params.number
         : '${room.elementId ?? ''}';
+    if (rawRoomNumber.endsWith('.0')) {
+      rawRoomNumber = rawRoomNumber.substring(0, rawRoomNumber.length - 2);
+    }
+    final roomNumber = rawRoomNumber;
     final areaM2 = params.areaSquareMeters;
     final areaStr = isUnbounded
         ? 'Not Enclosed'
         : (areaM2 != null && areaM2 > 0
-            ? '${areaM2.toStringAsFixed(1)} m²'
+            ? '${areaM2.round()} m²'
             : '');
     final finishStr = room.metadata['floor_finish']?.toString() ??
         room.metadata['finish']?.toString() ??

@@ -35,7 +35,7 @@ extension _ViewerViewportRoomPlacement on _ViewerHomePageState {
       _draftRoomPoint = point;
       _draftRoomValid = plan.valid;
       _editStatusMessage = plan.valid
-          ? 'Valid room: ${area == null ? '--' : area.toStringAsFixed(2)} m². Qo‘yish uchun bosing/qo‘yib yuboring (Release to place).'
+          ? 'Valid room: ${area == null ? '--' : '${area.round()}'} m². Qo‘yish uchun bosing/qo‘yib yuboring (Release to place).'
           : 'Xona joylashuvi xato: devorlar bilan to‘liq o‘ralmagan (Not Enclosed).';
       _statusMessage = _editStatusMessage;
     });

@@ -82,7 +82,7 @@ ScheduleTableData resolveScheduleTableData(
           mark,
           scene.levelById(d.levelId)?.name ?? 'Level',
           '${w.toStringAsFixed(0)} × ${h.toStringAsFixed(0)}',
-          '${area.toStringAsFixed(2)} m²',
+          '${area.round()} m²',
           '$fire',
           isExcluded ? 'Istisno qilingan' : 'Hisobda',
         ]);
@@ -131,7 +131,7 @@ ScheduleTableData resolveScheduleTableData(
           scene.levelById(win.levelId)?.name ?? 'Level',
           '${w.toStringAsFixed(0)} × ${h.toStringAsFixed(0)}',
           '${sill.toStringAsFixed(0)} mm',
-          '${area.toStringAsFixed(2)} m²',
+          '${area.round()} m²',
           isExcluded ? 'Istisno qilingan' : 'Hisobda',
         ]);
       }
@@ -251,7 +251,7 @@ ScheduleTableData resolveScheduleTableData(
           roomNumber,
           name,
           scene.levelById(room.levelId)?.name ?? '1-qavat',
-          '${area.toStringAsFixed(2)} m²',
+          '${area.round()} m²',
           '${perim.toStringAsFixed(2)} m',
           finish,
           isExcluded ? 'Istisno qilingan' : 'Hisobda',
@@ -260,9 +260,9 @@ ScheduleTableData resolveScheduleTableData(
       if (rows.isNotEmpty) {
         rows.add(<String>[
           '∑',
-          'JAMI HISOBGA OLINGAN ($includedCount ta xona)',
+          'JAMI MAYDON / HISOBGA OLINGAN ($includedCount ta xona)',
           '—',
-          '${totalArea.toStringAsFixed(2)} m²',
+          '${totalArea.round()} m²',
           '—',
           '—',
           '—',

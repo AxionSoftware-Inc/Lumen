@@ -508,7 +508,6 @@ RenderScene _addWallInternal({
   );
   objects.add(wallObject);
   _rebuildAllWallObjects(objects);
-  _rebuildDetectedRooms(objects);
   map['objects'] = objects;
   return _parseSceneMap(map, source: '${scene.source} + wall');
 }
@@ -587,7 +586,6 @@ RenderScene _addCurvedWallInternal({
     ),
   );
   _rebuildAllWallObjects(objects);
-  _rebuildDetectedRooms(objects);
   map['objects'] = objects;
   return _parseSceneMap(map, source: '${scene.source} + curved wall');
 }

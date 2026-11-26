@@ -927,7 +927,7 @@ class _RoomScheduleTable extends StatelessWidget {
           ),
         ),
         DataCell(Text(scene.levelById(room.levelId)?.name ?? '1-qavat', style: textStyle)),
-        DataCell(Text(area.toStringAsFixed(2), style: textStyle)),
+        DataCell(Text('${area.round()}', style: textStyle)),
         DataCell(Text(perimeter.toStringAsFixed(2), style: textStyle)),
         DataCell(Text('${RenderSceneEditor.roomBoundaryWallIds(room).length}', style: textStyle)),
         DataCell(Text(finish, style: textStyle)),

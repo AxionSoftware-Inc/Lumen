@@ -649,26 +649,48 @@ internal object RenderSceneEdgeGeometry {
         width.z / widthLength * halfWidth,
       )
 
+      // Computes a miter join vector for a shared endpoint using the ribbon's
+      // width vector as the reference half-plane normal. Works for any edge
+      // orientation (horizontal, vertical, or diagonal) because it projects
+      // onto the ribbon's own width direction rather than the world XZ plane.
+      // The miter clamp uses 4.0 instead of 2.5 so that angles as sharp as
+      // ~76° (sin ≈ 0.25) still produce a clean join without bevel fallback.
       fun computeMiterVector(
         conns: List<ConnectedEdge>,
         thisKey: RenderEdgeKey,
         edgeHalfWidth: Double,
+        ribbonWidth: ScenePoint,
       ): ScenePoint? {
         val thisConn = conns.firstOrNull { it.edgeKey == thisKey } ?: return null
         val otherConn = conns.firstOrNull { it.edgeKey != thisKey } ?: return null
         val dA = thisConn.tangentOutward
         val dB = otherConn.tangentOutward
-        val wA = ScenePoint(-dA.z, 0.0, dA.x)
+        // Bisector of the two outward tangents in 3D space.
         val bisectorX = dA.x + dB.x
+        val bisectorY = dA.y + dB.y
         val bisectorZ = dA.z + dB.z
-        val bLen = kotlin.math.sqrt(bisectorX * bisectorX + bisectorZ * bisectorZ)
+        val bLen = kotlin.math.sqrt(bisectorX * bisectorX + bisectorY * bisectorY + bisectorZ * bisectorZ)
         if (bLen <= 1e-4) return null
         val uBx = bisectorX / bLen
+        val uBy = bisectorY / bLen
         val uBz = bisectorZ / bLen
-        val cosHalfA = uBx * wA.x + uBz * wA.z
+        // Project the bisector onto the ribbon width direction to get the
+        // miter scale.  wA is the width direction of this ribbon end.
+        val wLen = kotlin.math.sqrt(ribbonWidth.x * ribbonWidth.x + ribbonWidth.y * ribbonWidth.y + ribbonWidth.z * ribbonWidth.z)
+        if (wLen <= 1e-8) return null
+        val wNx = ribbonWidth.x / wLen
+        val wNy = ribbonWidth.y / wLen
+        val wNz = ribbonWidth.z / wLen
+        val cosHalfA = uBx * wNx + uBy * wNy + uBz * wNz
         if (kotlin.math.abs(cosHalfA) <= 0.05) return null
-        val scaleA = (1.0 / cosHalfA).coerceIn(-2.5, 2.5)
-        return ScenePoint(uBx * scaleA * edgeHalfWidth, 0.0, uBz * scaleA * edgeHalfWidth)
+        // Clamp to 4.0 (≈ sin 14° minimum half-angle) to handle acute wall
+        // joins without producing excessively long spikes.
+        val scaleA = (1.0 / cosHalfA).coerceIn(-4.0, 4.0)
+        return ScenePoint(
+          uBx * scaleA * edgeHalfWidth,
+          uBy * scaleA * edgeHalfWidth,
+          uBz * scaleA * edgeHalfWidth,
+        )
       }
 
       val currentEdgeKey = renderEdgeKey(edge)
@@ -676,23 +698,31 @@ internal object RenderSceneEdgeGeometry {
       val secondKey = pointKey(sourceSecond)
       val connsFirst = endpointConnections[firstKey]
       val connsSecond = endpointConnections[secondKey]
-      val miterFirst = if (isFloorOrSlab && connsFirst != null && connsFirst.size == 2) {
-        computeMiterVector(connsFirst, currentEdgeKey, halfWidth)
+      // Apply miter joins to all edge types (walls, floors, columns, etc.)
+      // whenever exactly two ribbons share a vertex.  The old code restricted
+      // miters to floors only and used a "half-width cap-extension" fallback
+      // for walls, which left a visible gap at non-90° joins and a small
+      // wedge even at 90°.
+      val miterFirst = if (connsFirst != null && connsFirst.size == 2) {
+        computeMiterVector(connsFirst, currentEdgeKey, halfWidth, widthVector)
       } else {
         null
       }
-      val miterSecond = if (isFloorOrSlab && connsSecond != null && connsSecond.size == 2) {
-        computeMiterVector(connsSecond, currentEdgeKey, halfWidth)
+      val miterSecond = if (connsSecond != null && connsSecond.size == 2) {
+        computeMiterVector(connsSecond, currentEdgeKey, halfWidth, widthVector)
       } else {
         null
       }
 
-      val firstJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[firstKey] ?: 0) > 1) {
+      // Cap extension is only used as a last-resort fallback when miter
+      // computation fails (e.g. three or more ribbons meeting at a vertex or
+      // the bisector is too short to be reliable).
+      val firstJoinExtension = if (miterFirst == null && (endpointUseCounts[firstKey] ?: 0) > 1) {
         halfWidth * 0.5
       } else {
         0.0
       }
-      val secondJoinExtension = if (!isFloorOrSlab && (endpointUseCounts[secondKey] ?: 0) > 1) {
+      val secondJoinExtension = if (miterSecond == null && (endpointUseCounts[secondKey] ?: 0) > 1) {
         halfWidth * 0.5
       } else {
         0.0
@@ -710,23 +740,27 @@ internal object RenderSceneEdgeGeometry {
         second.y + tangent.y * secondJoinExtension,
         second.z + tangent.z * secondJoinExtension,
       )
+      // The miter vector already encodes all three components (x, y, z) so
+      // apply it fully instead of only the XZ components.  The old code wrote
+      // first.y / second.y without the miter y-offset, which left a vertical
+      // gap at non-horizontal joins.
       val p0 = if (miterFirst != null) {
-        ScenePoint(first.x + miterFirst.x, first.y, first.z + miterFirst.z)
+        ScenePoint(first.x + miterFirst.x, first.y + miterFirst.y, first.z + miterFirst.z)
       } else {
         ScenePoint(joinedFirst.x + widthVector.x, joinedFirst.y + widthVector.y, joinedFirst.z + widthVector.z)
       }
       val p1 = if (miterFirst != null) {
-        ScenePoint(first.x - miterFirst.x, first.y, first.z - miterFirst.z)
+        ScenePoint(first.x - miterFirst.x, first.y - miterFirst.y, first.z - miterFirst.z)
       } else {
         ScenePoint(joinedFirst.x - widthVector.x, joinedFirst.y - widthVector.y, joinedFirst.z - widthVector.z)
       }
       val p2 = if (miterSecond != null) {
-        ScenePoint(second.x - miterSecond.x, second.y, second.z - miterSecond.z)
+        ScenePoint(second.x - miterSecond.x, second.y - miterSecond.y, second.z - miterSecond.z)
       } else {
         ScenePoint(joinedSecond.x + widthVector.x, joinedSecond.y + widthVector.y, joinedSecond.z + widthVector.z)
       }
       val p3 = if (miterSecond != null) {
-        ScenePoint(second.x + miterSecond.x, second.y, second.z + miterSecond.z)
+        ScenePoint(second.x + miterSecond.x, second.y + miterSecond.y, second.z + miterSecond.z)
       } else {
         ScenePoint(joinedSecond.x - widthVector.x, joinedSecond.y - widthVector.y, joinedSecond.z - widthVector.z)
       }
