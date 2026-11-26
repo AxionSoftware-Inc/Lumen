@@ -42,31 +42,7 @@ void main() {
 
     test('viewer_app legacy part surface cannot grow', () {
       final sourceRoot = _sourceRoot();
-      const allowedLegacyParts = <String>{
-        'viewer_viewport_input.dart',
-        'viewer_viewport_wall_drafting.dart',
-        'viewer_viewport_move_handlers.dart',
-        'viewer_viewport_stair_editing.dart',
-        'viewer_viewport_wall_editing.dart',
-        'viewer_viewport_surface_editing.dart',
-        'viewer_draft_confirm_actions.dart',
-        'viewer_viewport_room_placement.dart',
-        'viewer_workspace_ui_layout.dart',
-        'viewer_workspace_side_panels.dart',
-        'viewer_workspace_ui_interactions.dart',
-        'viewer_start_screen.dart',
-        'viewer_project_lifecycle.dart',
-        'viewer_project_samples.dart',
-        'viewer_project_staged_loading.dart',
-        'viewer_project_model_import.dart',
-        'viewer_project_storage.dart',
-        'viewer_project_views.dart',
-        'viewer_view_state.dart',
-        'viewer_view_commands.dart',
-        'viewer_level_commands.dart',
-        'viewer_import_family_commands.dart',
-        'viewer_authoring_state.dart',
-      };
+      const allowedLegacyParts = <String>{};
 
       final unexpected = <String>[];
       for (final file in _dartFiles(sourceRoot)) {

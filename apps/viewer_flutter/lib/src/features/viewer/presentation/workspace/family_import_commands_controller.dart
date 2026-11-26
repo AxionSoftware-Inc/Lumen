@@ -1,40 +1,103 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'dart:io';
+import 'dart:typed_data';
 
-part of 'viewer_app.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
 
-extension _ViewerImportFamilyCommands on _ViewerHomePageState {
-  Future<void> _loadFamilyIntoProject() async {
-    final session = _engineRepository;
-    final scene = _scene;
-    if (!_engineBackedMode ||
+import '../../../../core/application/engine/viewer_engine_contracts.dart';
+import '../../../../core/application/engine/viewer_project_session.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../family_authoring/family_authoring_module.dart';
+import '../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../families/application/family_authoring_gateway.dart';
+import '../../../families/application/family_instance_adapter.dart';
+import '../../../projects/infrastructure/import/adapters/image_model_import_adapter.dart';
+import '../../../projects/infrastructure/import/cad/cad_drawing_parser.dart';
+import '../../../projects/presentation/import/import_action_modal.dart';
+import '../inspector/numeric_field.dart';
+import '../viewport/underlay_image_cache.dart';
+import 'viewer_workspace_ui_controller.dart';
+
+/// Coordinates family library placement, CAD DWG/DXF import, and image
+/// underlay placement in the active workspace.
+class FamilyImportCommandsController {
+  const FamilyImportCommandsController({
+    required this.uiController,
+    required this.getScene,
+    required this.getEngineRepository,
+    required this.isEngineBacked,
+    required this.getActiveLevelId,
+    required this.selectedObject,
+    required this.importIfc,
+    required this.loadIfcPath,
+    required this.applyEngineSceneResult,
+    required this.notifyState,
+  });
+
+  final ViewerWorkspaceUiController uiController;
+  final RenderScene? Function() getScene;
+  final ViewerEngineSession? Function() getEngineRepository;
+  final bool Function() isEngineBacked;
+  final int? Function() getActiveLevelId;
+  final RenderSceneObject? Function(RenderScene scene) selectedObject;
+  final Future<void> Function() importIfc;
+  final Future<void> Function(String path, {required String projectName})
+      loadIfcPath;
+  final Future<void> Function(
+    RenderSceneLoadResult result, {
+    required String message,
+    int? revealElementId,
+    int? selectElementId,
+  }) applyEngineSceneResult;
+  final void Function(VoidCallback fn) notifyState;
+
+  static const XTypeGroup _cadTypeGroup = XTypeGroup(
+    label: 'AutoCAD DWG / DXF chizma',
+    extensions: <String>['dwg', 'dxf'],
+    mimeTypes: <String>['*/*'],
+  );
+
+  static const XTypeGroup _imageTypeGroup = XTypeGroup(
+    label: 'Taglik rasm (PNG, JPG, BMP)',
+    extensions: <String>['png', 'jpg', 'jpeg', 'webp', 'bmp'],
+    mimeTypes: <String>['image/*', '*/*'],
+  );
+
+  Future<void> loadFamilyIntoProject(BuildContext context) async {
+    final session = getEngineRepository();
+    final scene = getScene();
+    if (!isEngineBacked() ||
         session == null ||
         scene == null ||
-        _workspaceBusy) {
+        uiController.workspaceBusy) {
       return;
     }
 
     try {
       await FamilyFileStore.ensureBuiltInFamilies();
       final storedFamilies = await FamilyFileStore.listStored();
-      final asset = await _chooseFamilyAsset(storedFamilies);
-      if (!mounted || asset == null) return;
-      final selected = _selectedObject(scene);
+      if (!context.mounted) return;
+      final asset = await _chooseFamilyAsset(context, storedFamilies);
+      if (!context.mounted || asset == null) return;
+      final selected = selectedObject(scene);
       final hostWall = selected?.kindKey == 'wall' ? selected : null;
       final placement = await _chooseFamilyPlacement(
+        context,
         asset.document,
         scene,
         hostWall: hostWall,
       );
-      if (!mounted || placement == null) return;
+      if (!context.mounted || placement == null) return;
       if (session is! FamilyAuthoringGateway) {
         throw StateError(
-            'Current project session does not expose Family edits.');
+          'Current project session does not expose Family edits.',
+        );
       }
       final familyGateway = session as FamilyAuthoringGateway;
-      _updateViewportState(() {
-        _isBusy = true;
-        _loadError = null;
-        _statusMessage = 'Placing ${asset.document.name}...';
+      notifyState(() {
+        uiController.isBusy = true;
+        uiController.loadError = null;
+        uiController.statusMessage = 'Placing ${asset.document.name}...';
       });
       final result = await FamilyInstanceAdapter.place(
         family: asset.document,
@@ -49,20 +112,20 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
         hostWallId: hostWall?.elementId,
         hostWall: hostWall,
       );
-      await _applyEngineSceneResult(
+      await applyEngineSceneResult(
         result.scene,
         message: '${asset.document.name} · ${result.type.name} placed.',
         revealElementId: result.elementId,
         selectElementId: result.elementId,
       );
     } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _loadError = error.toString();
-        _statusMessage = 'Family placement failed.';
+      if (!context.mounted) return;
+      notifyState(() {
+        uiController.loadError = error.toString();
+        uiController.statusMessage = 'Family placement failed.';
       });
     } finally {
-      if (mounted) _updateViewportState(() => _isBusy = false);
+      if (context.mounted) notifyState(() => uiController.isBusy = false);
     }
   }
 
@@ -74,6 +137,7 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
         double y,
         double offsetMeters,
       })?> _chooseFamilyPlacement(
+    BuildContext context,
     FamilyDocument family,
     RenderScene scene, {
     RenderSceneObject? hostWall,
@@ -86,7 +150,7 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
         isHostedOpening || family.category == FamilyCategory.wallSweep;
     var selectedType = family.types.first;
     var selectedLevelId = hostWall?.levelId ??
-        scene.levelById(_activeLevelId)?.levelId ??
+        scene.levelById(getActiveLevelId())?.levelId ??
         levels.first.levelId;
     final bounds =
         scene.bounds.isFinite ? scene.bounds : RenderSceneBounds.zero();
@@ -119,7 +183,8 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
     final offsetController = TextEditingController(
       text: initialOffset.toStringAsFixed(2),
     );
-    final result = await showDialog<
+
+    return showDialog<
         ({
           FamilyTypeDefinition type,
           int levelId,
@@ -153,10 +218,12 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
                       isDense: true,
                     ),
                     items: family.types
-                        .map((item) => DropdownMenuItem<FamilyTypeDefinition>(
-                              value: item,
-                              child: Text(item.name),
-                            ))
+                        .map(
+                          (item) => DropdownMenuItem<FamilyTypeDefinition>(
+                            value: item,
+                            child: Text(item.name),
+                          ),
+                        )
                         .toList(growable: false),
                     onChanged: (value) {
                       if (value != null) {
@@ -173,10 +240,12 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
                       isDense: true,
                     ),
                     items: levels
-                        .map((level) => DropdownMenuItem<int>(
-                              value: level.levelId,
-                              child: Text(level.name),
-                            ))
+                        .map(
+                          (level) => DropdownMenuItem<int>(
+                            value: level.levelId,
+                            child: Text(level.name),
+                          ),
+                        )
                         .toList(growable: false),
                     onChanged: (value) {
                       if (value != null) {
@@ -197,9 +266,7 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
-                    )
-                  else
-                    const SizedBox.shrink(),
+                    ),
                   if (family.category == FamilyCategory.wallSweep &&
                       hostWall != null)
                     Padding(
@@ -277,15 +344,10 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
         ),
       ),
     );
-    // The dialog route can still run one final rebuild after `showDialog`
-    // completes (especially when the numeric keyboard was just dismissed).
-    // Disposing these controllers here races that rebuild and makes Flutter
-    // read a disposed controller. They are short-lived route-owned inputs;
-    // let the route release them after its final frame instead.
-    return result;
   }
 
   Future<FamilyAssetFile?> _chooseFamilyAsset(
+    BuildContext context,
     List<FamilyAssetFile> storedFamilies,
   ) async {
     if (storedFamilies.isEmpty) return FamilyFileStore.open();
@@ -298,205 +360,194 @@ extension _ViewerImportFamilyCommands on _ViewerHomePageState {
     return choice.asset;
   }
 
-  Future<void> _showImportModal() async {
+  Future<void> showImportModal(BuildContext context) async {
     final choice = await ImportActionModal.show(
       context,
-      hasActiveProject: _scene != null,
+      hasActiveProject: getScene() != null,
     );
-    if (!mounted || choice == null) return;
+    if (!context.mounted || choice == null) return;
 
     switch (choice) {
       case ImportActionChoice.model3D:
-        await _importIfc();
+        await importIfc();
       case ImportActionChoice.cadAddToProject:
-        await _addCadDrawingToProject();
+        await _addCadDrawingToProject(context);
       case ImportActionChoice.cadOpenProject:
-        await _openCadAsProject();
+        await _openImportAsProject(
+          context,
+          typeGroup: _cadTypeGroup,
+          errorMessage: 'CAD faylini ochishda xatolik.',
+        );
       case ImportActionChoice.imageAddToProject:
-        await _addImageUnderlayToProject();
+        await _addImageUnderlayToProject(context);
       case ImportActionChoice.imageOpenProject:
-        await _openImageAsProject();
+        await _openImportAsProject(
+          context,
+          typeGroup: _imageTypeGroup,
+          errorMessage: 'Rasmni ochishda xatolik.',
+        );
     }
   }
 
-  Future<void> _openCadAsProject() async {
-    if (_workspaceBusy) return;
+  Future<void> _openImportAsProject(
+    BuildContext context, {
+    required XTypeGroup typeGroup,
+    required String errorMessage,
+  }) async {
+    if (uiController.workspaceBusy) return;
     try {
-      const typeGroup = XTypeGroup(
-        label: 'AutoCAD DWG / DXF chizma',
-        extensions: <String>['dwg', 'dxf'],
-        mimeTypes: <String>['*/*'],
-      );
       final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
-      if (file == null || !mounted) return;
-      await _loadIfcPath(file.path, projectName: file.name);
+      if (file == null || !context.mounted) return;
+      await loadIfcPath(file.path, projectName: file.name);
     } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _loadError = error.toString();
-        _statusMessage = 'CAD faylini ochishda xatolik.';
+      if (!context.mounted) return;
+      notifyState(() {
+        uiController.loadError = error.toString();
+        uiController.statusMessage = errorMessage;
       });
     }
   }
 
-  Future<void> _addCadDrawingToProject() async {
-    final session = _engineRepository;
-    final scene = _scene;
-    if (!_engineBackedMode || session == null || scene == null || _workspaceBusy) {
+  Future<void> _addUnderlayProxy({
+    required BuildContext context,
+    required XTypeGroup typeGroup,
+    required String errorMessage,
+    required Future<
+            ({
+              String proxyName,
+              RenderScenePoint position,
+              double width,
+              double depth,
+              double height,
+              List<RenderScenePoint> vertices,
+              List<int> indices,
+              String successMessage,
+            })>
+        Function(XFile file, List<int> bytes) buildProxy,
+  }) async {
+    final session = getEngineRepository();
+    final scene = getScene();
+    if (!isEngineBacked() ||
+        session == null ||
+        scene == null ||
+        uiController.workspaceBusy) {
       return;
     }
 
     try {
-      const typeGroup = XTypeGroup(
-        label: 'AutoCAD DWG / DXF chizma',
-        extensions: <String>['dwg', 'dxf'],
-        mimeTypes: <String>['*/*'],
-      );
       final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
-      if (file == null || !mounted) return;
+      if (file == null || !context.mounted) return;
 
-      _updateViewportState(() {
-        _isBusy = true;
-        _loadError = null;
-        _statusMessage = 'Reading ${file.name}...';
+      notifyState(() {
+        uiController.isBusy = true;
+        uiController.loadError = null;
+        uiController.statusMessage = 'Reading ${file.name}...';
       });
 
       final bytes = await File(file.path).readAsBytes();
-      final drawing = CadDrawingParser.parseBytes(bytes, name: file.name);
-      final meshData = drawing.toTriangulatedMesh();
-      final rawVerts = meshData['vertices'] as List<List<double>>;
-      final vertices = rawVerts
-          .map((v) => RenderScenePoint(x: v[0], y: v[1], z: v[2]))
-          .toList(growable: false);
-      final indices = meshData['indices'] as List<int>;
-
-      final activeLevelId = _activeLevelId ??
+      final spec = await buildProxy(file, bytes);
+      final activeLevelId = getActiveLevelId() ??
           (scene.levels.isNotEmpty ? scene.levels.first.levelId : 1);
 
       final result = await session.createFamilyProxy(
-        name: 'CAD: ${file.name}',
+        name: spec.proxyName,
         levelId: activeLevelId,
-        position: RenderScenePoint(x: drawing.center.x, y: drawing.center.y, z: 0.0),
-        widthMeters: drawing.width,
-        depthMeters: drawing.depth,
-        heightMeters: drawing.height,
-        vertices: vertices,
-        indices: indices,
+        position: spec.position,
+        widthMeters: spec.width,
+        depthMeters: spec.depth,
+        heightMeters: spec.height,
+        vertices: spec.vertices,
+        indices: spec.indices,
       );
-
       final createdId = session.lastCreatedElementId;
-
-      await _applyEngineSceneResult(
+      await applyEngineSceneResult(
         result,
-        message: 'CAD chizmasi (${file.name}) joriy qavatga qo\'shildi.',
+        message: spec.successMessage,
         revealElementId: createdId,
         selectElementId: createdId,
       );
     } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _loadError = error.toString();
-        _statusMessage = 'CAD chizmasini qo\'shishda xatolik.';
+      if (!context.mounted) return;
+      notifyState(() {
+        uiController.loadError = error.toString();
+        uiController.statusMessage = errorMessage;
       });
     } finally {
-      if (mounted) _updateViewportState(() => _isBusy = false);
+      if (context.mounted) notifyState(() => uiController.isBusy = false);
     }
   }
 
-  Future<void> _openImageAsProject() async {
-    if (_workspaceBusy) return;
-    try {
-      const typeGroup = XTypeGroup(
-        label: 'Taglik rasm (PNG, JPG, BMP)',
-        extensions: <String>['png', 'jpg', 'jpeg', 'webp', 'bmp'],
-        mimeTypes: <String>['image/*', '*/*'],
-      );
-      final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
-      if (file == null || !mounted) return;
-      await _loadIfcPath(file.path, projectName: file.name);
-    } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _loadError = error.toString();
-        _statusMessage = 'Rasmni ochishda xatolik.';
-      });
-    }
+  Future<void> _addCadDrawingToProject(BuildContext context) {
+    return _addUnderlayProxy(
+      context: context,
+      typeGroup: _cadTypeGroup,
+      errorMessage: 'CAD chizmasini qo\'shishda xatolik.',
+      buildProxy: (file, bytes) async {
+        final drawing = CadDrawingParser.parseBytes(
+          Uint8List.fromList(bytes),
+          name: file.name,
+        );
+        final meshData = drawing.toTriangulatedMesh();
+        final rawVerts = meshData['vertices'] as List<List<double>>;
+        final vertices = rawVerts
+            .map((v) => RenderScenePoint(x: v[0], y: v[1], z: v[2]))
+            .toList(growable: false);
+        final indices = meshData['indices'] as List<int>;
+        return (
+          proxyName: 'CAD: ${file.name}',
+          position: RenderScenePoint(
+            x: drawing.center.x,
+            y: drawing.center.y,
+            z: 0.0,
+          ),
+          width: drawing.width,
+          depth: drawing.depth,
+          height: drawing.height,
+          vertices: vertices,
+          indices: indices,
+          successMessage:
+              'CAD chizmasi (${file.name}) joriy qavatga qo\'shildi.',
+        );
+      },
+    );
   }
 
-  Future<void> _addImageUnderlayToProject() async {
-    final session = _engineRepository;
-    final scene = _scene;
-    if (!_engineBackedMode || session == null || scene == null || _workspaceBusy) {
-      return;
-    }
-
-    try {
-      const typeGroup = XTypeGroup(
-        label: 'Taglik rasm (PNG, JPG, BMP)',
-        extensions: <String>['png', 'jpg', 'jpeg', 'webp', 'bmp'],
-        mimeTypes: <String>['image/*', '*/*'],
-      );
-      final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
-      if (file == null || !mounted) return;
-
-      _updateViewportState(() {
-        _isBusy = true;
-        _loadError = null;
-        _statusMessage = 'Reading ${file.name}...';
-      });
-
-      final bytes = await File(file.path).readAsBytes();
-      final dimensions = ImageModelImportAdapter.extractDimensions(bytes);
-      final pWidth = dimensions.$1;
-      final pHeight = dimensions.$2;
-
-      const targetWidth = 10.0;
-      final targetDepth = (pWidth > 0 && pHeight > 0)
-          ? targetWidth * (pHeight / pWidth)
-          : 7.5;
-
-      const halfW = targetWidth * 0.5;
-      final halfD = targetDepth * 0.5;
-      final vertices = <RenderScenePoint>[
-        RenderScenePoint(x: -halfW, y: -halfD, z: 0.0),
-        RenderScenePoint(x: halfW, y: -halfD, z: 0.0),
-        RenderScenePoint(x: halfW, y: halfD, z: 0.0),
-        RenderScenePoint(x: -halfW, y: halfD, z: 0.0),
-      ];
-      final indices = <int>[0, 1, 2, 0, 2, 3];
-
-      final activeLevelId = _activeLevelId ??
-          (scene.levels.isNotEmpty ? scene.levels.first.levelId : 1);
-
-      await UnderlayImageCache.registerBytes(file.path, bytes);
-
-      final result = await session.createFamilyProxy(
-        name: 'Image: ${file.name}',
-        levelId: activeLevelId,
-        position: const RenderScenePoint(x: 0.0, y: 0.0, z: 0.0),
-        widthMeters: targetWidth,
-        depthMeters: targetDepth,
-        heightMeters: 0.01,
-        vertices: vertices,
-        indices: indices,
-      );
-
-      final createdId = session.lastCreatedElementId;
-
-      await _applyEngineSceneResult(
-        result,
-        message: 'Taglik rasm (${file.name}) joriy qavatga joylashtirildi (${targetWidth.toStringAsFixed(1)}m x ${targetDepth.toStringAsFixed(1)}m).',
-        revealElementId: createdId,
-        selectElementId: createdId,
-      );
-    } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _loadError = error.toString();
-        _statusMessage = 'Rasmni taglik sifatida qo\'shishda xatolik.';
-      });
-    } finally {
-      if (mounted) _updateViewportState(() => _isBusy = false);
-    }
+  Future<void> _addImageUnderlayToProject(BuildContext context) {
+    return _addUnderlayProxy(
+      context: context,
+      typeGroup: _imageTypeGroup,
+      errorMessage: 'Rasmni taglik sifatida qo\'shishda xatolik.',
+      buildProxy: (file, bytes) async {
+        final dimensions = ImageModelImportAdapter.extractDimensions(bytes);
+        final pWidth = dimensions.$1;
+        final pHeight = dimensions.$2;
+        const targetWidth = 10.0;
+        final targetDepth = (pWidth > 0 && pHeight > 0)
+            ? targetWidth * (pHeight / pWidth)
+            : 7.5;
+        const halfW = targetWidth * 0.5;
+        final halfD = targetDepth * 0.5;
+        await UnderlayImageCache.registerBytes(
+          file.path,
+          Uint8List.fromList(bytes),
+        );
+        return (
+          proxyName: 'Image: ${file.name}',
+          position: const RenderScenePoint(x: 0.0, y: 0.0, z: 0.0),
+          width: targetWidth,
+          depth: targetDepth,
+          height: 0.01,
+          vertices: <RenderScenePoint>[
+            RenderScenePoint(x: -halfW, y: -halfD, z: 0.0),
+            RenderScenePoint(x: halfW, y: -halfD, z: 0.0),
+            RenderScenePoint(x: halfW, y: halfD, z: 0.0),
+            RenderScenePoint(x: -halfW, y: halfD, z: 0.0),
+          ],
+          indices: <int>[0, 1, 2, 0, 2, 3],
+          successMessage:
+              'Taglik rasm (${file.name}) joriy qavatga joylashtirildi (${targetWidth.toStringAsFixed(1)}m x ${targetDepth.toStringAsFixed(1)}m).',
+        );
+      },
+    );
   }
 }

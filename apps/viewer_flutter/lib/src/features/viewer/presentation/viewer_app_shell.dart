@@ -1,22 +1,38 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
-part of 'viewer_app.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-/// Start screen and project/template entry flow.
-enum _ResidentialTemplateKind {
-  default3,
-  tower9,
-  campus6x9,
-  town9,
-  megatown100x9,
-  megacity100x90,
-  modern3,
-  glassTower9,
-  glassCampus6x9,
-  professionalHouse,
-  structuralFrame,
-  structuralPlusWalls,
-}
+import '../../../app/composition/viewer_start_dependencies.dart';
+import '../../../app/routing/onboarding_page.dart';
+import '../../../app/settings/app_settings_model.dart';
+import '../../../app/settings/app_settings_presentation.dart';
+import '../../../app/settings/app_settings_store.dart';
+import '../../../core/application/concurrency/async_serial_queue.dart';
+import '../../../core/application/engine/viewer_project_session.dart';
+import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../../core/infrastructure/telemetry/app_telemetry.dart';
+import '../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../family_authoring/family_authoring_module.dart';
+import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../projects/application/import/large_project_load_policy.dart';
+import '../../projects/application/start_screen/project_launch_controller.dart';
+import '../../projects/application/start_screen/project_open_document_picker.dart';
+import '../../projects/application/start_screen/start_screen_models.dart';
+import '../../projects/application/start_screen/start_screen_project_preview_repository.dart';
+import '../../projects/application/start_screen/start_screen_recovery_repository.dart';
+import '../../projects/presentation/start_screen.dart';
+import '../../../viewer_app.dart';
+import '../application/viewport/viewer_viewport_scene_policy.dart';
+import '../infrastructure/render_scene_source.dart';
+import 'viewport/render_scene_viewport_painter.dart';
+import 'viewport/render_scene_viewport_projection.dart';
+import 'viewport/render_scene_viewport_types.dart';
+import 'workspace/workspace_chrome.dart';
 
 class ViewerApp extends StatefulWidget {
   const ViewerApp({
@@ -616,9 +632,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       draftWallEnd: null,
       draftOpening: null,
       draftSurface: null,
-      draftWallThicknessMeters:
-          _ViewerHomePageState._defaultWallThicknessMeters,
-      draftWallHeightMeters: _ViewerHomePageState._defaultWallHeightMeters,
+      draftWallThicknessMeters: RenderSceneEditor.defaultWallThicknessMeters,
+      draftWallHeightMeters: RenderSceneEditor.defaultWallHeightMeters,
       showObjectLabels: false,
       showReferenceGrid: false,
     );
@@ -740,68 +755,4 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     _initialOpenMaterials = false;
     _launch.returnToStart();
   }
-}
-
-class ViewerHomePage extends StatefulWidget {
-  const ViewerHomePage({
-    super.key,
-    required this.source,
-    this.dependencies,
-    this.syncCoordinator,
-    this.preferEngineBackedBundledSample = false,
-    this.initialTemplate,
-    this.initialIfcPath,
-    this.initialProjectJson,
-    this.initialProjectName,
-    this.initialProjectPath,
-    this.projectPreviewRepository,
-    this.projectPreviewKey,
-    this.initialBlankProject = false,
-    this.initialSelectKind,
-    this.initialOpenMaterials = false,
-    this.viewportTheme = RenderSceneViewportTheme.light,
-    this.appTheme = AppThemeMode.light,
-    this.largeTouchTargets = true,
-    this.highContrast = false,
-    this.textScale = 1.0,
-    this.onAppThemeChanged,
-    this.onViewportThemeChanged,
-    this.onLargeTouchTargetsChanged,
-    this.onHighContrastChanged,
-    this.onTextScaleChanged,
-    this.settings,
-    this.onSettingsChanged,
-    this.onReturnToStart,
-  });
-
-  final RenderSceneSource source;
-  final ViewerAppDependencies? dependencies;
-  final SyncCoordinatorService? syncCoordinator;
-  final bool preferEngineBackedBundledSample;
-  final WorkspaceTemplate? initialTemplate;
-  final String? initialIfcPath;
-  final String? initialProjectJson;
-  final String? initialProjectName;
-  final String? initialProjectPath;
-  final StartScreenProjectPreviewRepository? projectPreviewRepository;
-  final String? projectPreviewKey;
-  final bool initialBlankProject;
-  final String? initialSelectKind;
-  final bool initialOpenMaterials;
-  final RenderSceneViewportTheme viewportTheme;
-  final AppThemeMode appTheme;
-  final bool largeTouchTargets;
-  final bool highContrast;
-  final double textScale;
-  final ValueChanged<AppThemeMode>? onAppThemeChanged;
-  final ValueChanged<AppViewportTheme>? onViewportThemeChanged;
-  final ValueChanged<bool>? onLargeTouchTargetsChanged;
-  final ValueChanged<bool>? onHighContrastChanged;
-  final ValueChanged<double>? onTextScaleChanged;
-  final ViewerAppSettings? settings;
-  final ValueChanged<ViewerAppSettings>? onSettingsChanged;
-  final Future<void> Function()? onReturnToStart;
-
-  @override
-  State<ViewerHomePage> createState() => _ViewerHomePageState();
 }

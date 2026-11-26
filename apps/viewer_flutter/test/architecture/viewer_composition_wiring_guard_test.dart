@@ -48,7 +48,9 @@ void main() {
   test('start gate consumes composition-owned adapters', () {
     final sourceRoot = _sourceRoot();
     final start = File(
-      '${sourceRoot.path}${Platform.pathSeparator}viewer_start_screen.dart',
+      '${sourceRoot.path}${Platform.pathSeparator}features'
+      '${Platform.pathSeparator}viewer${Platform.pathSeparator}presentation'
+      '${Platform.pathSeparator}viewer_app_shell.dart',
     ).readAsStringSync();
 
     expect(start, contains('final ViewerStartDependencies dependencies;'));

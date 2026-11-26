@@ -1,36 +1,88 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'dart:async';
 
-part of 'viewer_app.dart';
+import 'package:flutter/material.dart';
 
-extension _ViewerLevelCommands on _ViewerHomePageState {
-  Future<void> _showCreateLevelDialog() async {
-    final scene = _scene;
+import '../../../../core/application/engine/viewer_engine_contracts.dart';
+import '../../../../core/application/engine/viewer_project_session.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../elements/application/opening_element_parameters.dart';
+import '../../../elements/application/wall_element_parameters.dart';
+import '../../../viewer/presentation/inspector/numeric_field.dart';
+import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../application/authoring_command_service.dart';
+import '../../application/scene/render_scene_editor.dart';
+import '../../application/unified_scene_mutation_coordinator.dart';
+import '../clipboard/bim_clipboard_service.dart';
+import 'level_management.dart';
+
+/// Coordinates level creation, editing, elevation moves, level-manager dialogs,
+/// and wall/opening level-constraint dialogs.
+class LevelCommandsController {
+  const LevelCommandsController({
+    required this.uiController,
+    required this.authoringCommands,
+    required this.mutationCoordinator,
+    required this.clipboard,
+    required this.getContext,
+    required this.isMounted,
+    required this.getScene,
+    required this.getActiveLevelId,
+    required this.getUnits,
+    required this.isEngineBacked,
+    required this.getEngineRepository,
+    required this.activeLevel,
+    required this.setActiveLevel,
+    required this.applyEngineSceneResult,
+    required this.applySceneChange,
+    required this.notifyState,
+  });
+
+  final ViewerWorkspaceUiController uiController;
+  final AuthoringCommandService authoringCommands;
+  final UnifiedSceneMutationCoordinator mutationCoordinator;
+  final BimClipboardService clipboard;
+  final BuildContext Function() getContext;
+  final bool Function() isMounted;
+  final RenderScene? Function() getScene;
+  final int? Function() getActiveLevelId;
+  final ProjectUnitSettings Function() getUnits;
+  final bool Function() isEngineBacked;
+  final ViewerEngineSession? Function() getEngineRepository;
+  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
+  final Future<void> Function(int levelId) setActiveLevel;
+  final Future<void> Function(RenderSceneLoadResult result, {required String message}) applyEngineSceneResult;
+  final Future<void> Function(RenderScene scene, {required String message}) applySceneChange;
+  final void Function(VoidCallback fn) notifyState;
+
+  Future<void> showCreateLevelDialog() async {
+    final scene = getScene();
     if (scene == null) {
       return;
     }
     final suggestedIndex = scene.levels.length + 1;
-    final currentLevel = _activeLevel(scene);
+    final currentLevel = activeLevel(scene);
     final defaultElevation = currentLevel == null
         ? 0.0
         : currentLevel.elevationMeters + currentLevel.defaultWallHeightMeters;
     final nameController = TextEditingController(text: 'Level $suggestedIndex');
     final elevationController = TextEditingController(
-      text: _projectUnitSettings.formatLength(
+      text: getUnits().formatLength(
         defaultElevation,
         withUnit: false,
       ),
     );
     final heightController = TextEditingController(
-      text: _projectUnitSettings.formatLength(
+      text: getUnits().formatLength(
         currentLevel?.defaultWallHeightMeters ??
-            _ViewerHomePageState._defaultWallHeightMeters,
+            RenderSceneEditor.defaultWallHeightMeters,
         withUnit: false,
       ),
     );
 
     final payload =
         await showDialog<({String name, double elevation, double wallHeight})>(
-      context: context,
+      context: getContext(),
       builder: (BuildContext context) {
         return AlertDialog(
           title: const Text('Create level'),
@@ -49,13 +101,13 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                 ),
                 const SizedBox(height: 8),
                 NumericField(
-                  label: 'Elevation (${_projectUnitSettings.lengthSymbol})',
+                  label: 'Elevation (${getUnits().lengthSymbol})',
                   controller: elevationController,
                   onChanged: (_) {},
                 ),
                 NumericField(
                   label:
-                      'Default wall height (${_projectUnitSettings.lengthSymbol})',
+                      'Default wall height (${getUnits().lengthSymbol})',
                   controller: heightController,
                   onChanged: (_) {},
                 ),
@@ -76,10 +128,10 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                     double.tryParse(heightController.text.trim());
                 final elevation = elevationDisplay == null
                     ? null
-                    : _projectUnitSettings.toMeters(elevationDisplay);
+                    : getUnits().toMeters(elevationDisplay);
                 final wallHeight = wallHeightDisplay == null
                     ? null
-                    : _projectUnitSettings.toMeters(wallHeightDisplay);
+                    : getUnits().toMeters(wallHeightDisplay);
                 if (name.isEmpty ||
                     elevation == null ||
                     wallHeight == null ||
@@ -99,11 +151,11 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       },
     );
 
-    if (!mounted || payload == null) {
+    if (!isMounted() || payload == null) {
       return;
     }
 
-    await _mutationCoordinator.execute(
+    await mutationCoordinator.execute(
       scene: scene,
       message: 'Level created.',
       engineAction: (commands) => commands.createLevel(
@@ -120,16 +172,16 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
     );
   }
 
-  Future<void> _showWallLevelConstraintsDialog(RenderSceneObject object) async {
-    final repository = _engineRepository;
-    final scene = _scene;
+  Future<void> showWallLevelConstraintsDialog(RenderSceneObject object) async {
+    final repository = getEngineRepository();
+    final scene = getScene();
     final wallId = object.elementId;
-    if (!_engineBackedMode ||
+    if (!isEngineBacked() ||
         repository == null ||
         scene == null ||
         wallId == null) {
-      _updateViewportState(() {
-        _editStatusMessage =
+      notifyState(() {
+        uiController.editStatusMessage =
             'Wall level constraints engine-backed mode talab qiladi.';
       });
       return;
@@ -145,13 +197,13 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
     int topLevelId = wallParameters.topLevelId ?? 0;
     int heightMode = wallParameters.isTopConnected ? 1 : 0;
     final baseOffsetController = TextEditingController(
-      text: _projectUnitSettings.formatLength(
+      text: getUnits().formatLength(
         wallParameters.baseOffsetMeters,
         withUnit: false,
       ),
     );
     final topOffsetController = TextEditingController(
-      text: _projectUnitSettings.formatLength(
+      text: getUnits().formatLength(
         wallParameters.topOffsetMeters,
         withUnit: false,
       ),
@@ -165,7 +217,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
           double baseOffset,
           double topOffset
         })>(
-      context: context,
+      context: getContext(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (context, setLocalState) {
@@ -245,13 +297,13 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                     const SizedBox(height: 8),
                     NumericField(
                       label:
-                          'Base offset (${_projectUnitSettings.lengthSymbol})',
+                          'Base offset (${getUnits().lengthSymbol})',
                       controller: baseOffsetController,
                       onChanged: (_) {},
                     ),
                     NumericField(
                       label:
-                          'Top offset (${_projectUnitSettings.lengthSymbol})',
+                          'Top offset (${getUnits().lengthSymbol})',
                       controller: topOffsetController,
                       onChanged: (_) {},
                     ),
@@ -271,10 +323,10 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                         double.tryParse(topOffsetController.text.trim());
                     final baseOffset = baseOffsetDisplay == null
                         ? null
-                        : _projectUnitSettings.toMeters(baseOffsetDisplay);
+                        : getUnits().toMeters(baseOffsetDisplay);
                     final topOffset = topOffsetDisplay == null
                         ? null
-                        : _projectUnitSettings.toMeters(topOffsetDisplay);
+                        : getUnits().toMeters(topOffsetDisplay);
                     if (baseOffset == null ||
                         topOffset == null ||
                         (heightMode == 1 && topLevelId == 0)) {
@@ -297,7 +349,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       },
     );
 
-    if (!mounted || payload == null) {
+    if (!isMounted() || payload == null) {
       return;
     }
 
@@ -309,21 +361,21 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       topOffsetMeters: payload.topOffset,
       heightMode: payload.heightMode,
     );
-    await _applyEngineSceneResult(result,
+    await applyEngineSceneResult(result,
         message: 'Wall level constraints updated.');
   }
 
-  Future<void> _showOpeningLevelDialog(RenderSceneObject object) async {
-    final scene = _scene;
-    final repository = _engineRepository;
+  Future<void> showOpeningLevelDialog(RenderSceneObject object) async {
+    final scene = getScene();
+    final repository = getEngineRepository();
     final openingId = object.elementId;
     if (scene == null ||
         repository == null ||
-        !_engineBackedMode ||
+        !isEngineBacked() ||
         openingId == null ||
         (object.kindKey != 'door' && object.kindKey != 'window')) {
-      _updateViewportState(() {
-        _editStatusMessage =
+      notifyState(() {
+        uiController.editStatusMessage =
             'Opening level move engine-backed mode talab qiladi.';
       });
       return;
@@ -333,15 +385,15 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       return;
     }
     int selectedLevelId =
-        object.levelId ?? _activeLevelId ?? levels.first.levelId;
+        object.levelId ?? getActiveLevelId() ?? levels.first.levelId;
     final levelOffsetController = TextEditingController(
-      text: _projectUnitSettings.formatLength(
+      text: getUnits().formatLength(
         OpeningElementParameters.fromObject(object).levelOffsetMeters,
         withUnit: false,
       ),
     );
     final resultConstraint = await showDialog<({int levelId, double offset})>(
-      context: context,
+      context: getContext(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (context, setLocalState) {
@@ -361,7 +413,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                         .map((level) => DropdownMenuItem<int>(
                               value: level.levelId,
                               child: Text(
-                                '${level.name} (${_projectUnitSettings.formatLength(level.elevationMeters)})',
+                                '${level.name} (${getUnits().formatLength(level.elevationMeters)})',
                               ),
                             ))
                         .toList(growable: false),
@@ -380,9 +432,9 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                       labelText:
-                          'Offset from level (${_projectUnitSettings.lengthSymbol})',
+                          'Offset from level (${getUnits().lengthSymbol})',
                       helperText:
-                          'Enter the offset in ${_projectUnitSettings.lengthSymbol}.',
+                          'Enter the offset in ${getUnits().lengthSymbol}.',
                       border: const OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -396,7 +448,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
     );
 
     levelOffsetController.dispose();
-    if (!mounted || resultConstraint == null) {
+    if (!isMounted() || resultConstraint == null) {
       return;
     }
 
@@ -405,29 +457,29 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       levelId: resultConstraint.levelId,
       levelOffsetMeters: resultConstraint.offset,
     );
-    await _applyEngineSceneResult(
+    await applyEngineSceneResult(
       result,
       message:
-          '${prettySceneKind(object.kind)} ${scene.levelById(resultConstraint.levelId)?.name ?? 'level'} + ${_projectUnitSettings.formatLength(resultConstraint.offset)} ga biriktirildi.',
+          '${prettySceneKind(object.kind)} ${scene.levelById(resultConstraint.levelId)?.name ?? 'level'} + ${getUnits().formatLength(resultConstraint.offset)} ga biriktirildi.',
     );
   }
 
-  Future<void> _showEditLevelDialog(RenderSceneLevel level) async {
-    final scene = _scene;
-    final repository = _engineRepository;
-    if (scene == null || !_engineBackedMode || repository == null) {
-      _updateViewportState(() {
-        _editStatusMessage = 'Level edit engine-backed mode talab qiladi.';
+  Future<void> showEditLevelDialog(RenderSceneLevel level) async {
+    final scene = getScene();
+    final repository = getEngineRepository();
+    if (scene == null || !isEngineBacked() || repository == null) {
+      notifyState(() {
+        uiController.editStatusMessage = 'Level edit engine-backed mode talab qiladi.';
       });
       return;
     }
 
     final nameController = TextEditingController(text: level.name);
     final elevationController = TextEditingController(
-        text: _projectUnitSettings.formatLength(level.elevationMeters,
+        text: getUnits().formatLength(level.elevationMeters,
             withUnit: false));
     final heightController = TextEditingController(
-      text: _projectUnitSettings.formatLength(
+      text: getUnits().formatLength(
         level.defaultWallHeightMeters,
         withUnit: false,
       ),
@@ -435,7 +487,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
 
     final payload =
         await showDialog<({String name, double elevation, double wallHeight})>(
-      context: context,
+      context: getContext(),
       builder: (BuildContext context) {
         return AlertDialog(
           title: Text('Edit ${level.name}'),
@@ -454,13 +506,13 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                 ),
                 const SizedBox(height: 8),
                 NumericField(
-                  label: 'Elevation (${_projectUnitSettings.lengthSymbol})',
+                  label: 'Elevation (${getUnits().lengthSymbol})',
                   controller: elevationController,
                   onChanged: (_) {},
                 ),
                 NumericField(
                   label:
-                      'Default wall height (${_projectUnitSettings.lengthSymbol})',
+                      'Default wall height (${getUnits().lengthSymbol})',
                   controller: heightController,
                   onChanged: (_) {},
                 ),
@@ -481,10 +533,10 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
                     double.tryParse(heightController.text.trim());
                 final elevation = elevationDisplay == null
                     ? null
-                    : _projectUnitSettings.toMeters(elevationDisplay);
+                    : getUnits().toMeters(elevationDisplay);
                 final wallHeight = wallHeightDisplay == null
                     ? null
-                    : _projectUnitSettings.toMeters(wallHeightDisplay);
+                    : getUnits().toMeters(wallHeightDisplay);
                 if (name.isEmpty ||
                     elevation == null ||
                     wallHeight == null ||
@@ -504,7 +556,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       },
     );
 
-    if (!mounted || payload == null) {
+    if (!isMounted() || payload == null) {
       return;
     }
 
@@ -514,52 +566,52 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       elevationMeters: payload.elevation,
       defaultWallHeightMeters: payload.wallHeight,
     );
-    await _applyEngineSceneResult(
+    await applyEngineSceneResult(
       result,
       message: '${payload.name} updated.',
     );
   }
 
-  Future<void> _moveSelectedLevelElevation(
+  Future<void> moveSelectedLevelElevation(
     RenderSceneLevel level,
     String value,
   ) async {
     final elevation = double.tryParse(value.trim());
     if (elevation == null) {
-      _updateViewportState(() {
-        _editStatusMessage = 'Enter a valid elevation.';
+      notifyState(() {
+        uiController.editStatusMessage = 'Enter a valid elevation.';
       });
       return;
     }
     if ((elevation - level.elevationMeters).abs() < 0.0001) {
       return;
     }
-    if (_engineBackedMode && _engineRepository != null) {
-      final result = await _authoringCommands.moveLevelElevation(
+    if (isEngineBacked() && getEngineRepository() != null) {
+      final result = await authoringCommands.moveLevelElevation(
         levelId: level.levelId,
         elevationMeters: elevation,
       );
       final updated = result.scene?.levelById(level.levelId);
       if (updated == null ||
           (updated.elevationMeters - elevation).abs() > 0.0001) {
-        _updateViewportState(() {
-          _editStatusMessage =
+        notifyState(() {
+          uiController.editStatusMessage =
               'The engine did not return the level elevation: ${result.errors.join(' ')}';
         });
         return;
       }
-      await _applyEngineSceneResult(
+      await applyEngineSceneResult(
         result,
         message:
-            '${level.name} elevation: ${_projectUnitSettings.formatLength(elevation)}.',
+            '${level.name} elevation: ${getUnits().formatLength(elevation)}.',
       );
       return;
     }
 
-    await _mutationCoordinator.execute(
-      scene: _scene,
+    await mutationCoordinator.execute(
+      scene: getScene(),
       message:
-          '${level.name} elevation: ${_projectUnitSettings.formatLength(elevation)}.',
+          '${level.name} elevation: ${getUnits().formatLength(elevation)}.',
       engineAction: (commands) => commands.moveLevelElevation(
         levelId: level.levelId,
         elevationMeters: elevation,
@@ -573,17 +625,17 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
     );
   }
 
-  Future<void> _setSelectedObjectLevelLock(
+  Future<void> setSelectedObjectLevelLock(
     RenderSceneObject object,
     bool locked,
   ) async {
-    final scene = _scene;
+    final scene = getScene();
     if (scene == null) {
       return;
     }
-    final repository = _engineRepository;
+    final repository = getEngineRepository();
     final elementId = object.elementId;
-    if (_engineBackedMode &&
+    if (isEngineBacked() &&
         repository != null &&
         elementId != null &&
         (object.kindKey == 'door' || object.kindKey == 'window')) {
@@ -591,7 +643,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
         openingId: elementId,
         locked: locked,
       );
-      await _applyEngineSceneResult(
+      await applyEngineSceneResult(
         result,
         message: locked
             ? '${prettySceneKind(object.kind)} levelga lock qilindi.'
@@ -599,9 +651,9 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       );
       return;
     }
-    if (_engineBackedMode && repository != null && object.kindKey == 'wall') {
-      _updateViewportState(() {
-        _editStatusMessage =
+    if (isEngineBacked() && repository != null && object.kindKey == 'wall') {
+      notifyState(() {
+        uiController.editStatusMessage =
             'Wall level locking will be connected to the constraint Inspector in a later engine mode.';
       });
       return;
@@ -611,7 +663,7 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
       object: object,
       locked: locked,
     );
-    await _applySceneChange(
+    await applySceneChange(
       nextScene,
       message: locked
           ? '${prettySceneKind(object.kind)} levelga lock qilindi.'
@@ -619,72 +671,73 @@ extension _ViewerLevelCommands on _ViewerHomePageState {
     );
   }
 
-  Future<void> _showLevelManagerDialog() async {
-    final scene = _scene;
+  Future<void> showLevelManagerDialog() async {
+    final scene = getScene();
     if (scene == null) return;
     await LevelManagerDialog.show(
-      context: context,
+      context: getContext(),
       scene: scene,
-      activeLevelId: _activeLevelId,
-      commands: _authoringCommands,
-      units: _projectUnitSettings,
+      activeLevelId: getActiveLevelId(),
+      commands: authoringCommands,
+      units: getUnits(),
       onSceneUpdated: (result, message) async {
-        await _applyEngineSceneResult(result, message: message);
+        await applyEngineSceneResult(result, message: message);
       },
-      onSelectActiveLevel: (levelId) => _setActiveLevel(levelId),
+      onSelectActiveLevel: (levelId) => setActiveLevel(levelId),
     );
   }
 
-  Future<void> _duplicateActiveLevelWithContents({int? sourceLevelId}) async {
-    final scene = _scene;
-    final levelId = sourceLevelId ?? _activeLevelId;
+  Future<void> duplicateActiveLevelWithContents({int? sourceLevelId}) async {
+    final scene = getScene();
+    final levelId = sourceLevelId ?? getActiveLevelId();
     if (scene == null || levelId == null) return;
     final srcLevel = scene.levelById(levelId);
     if (srcLevel == null) return;
 
-    _updateViewportState(() => _isBusy = true);
+    notifyState(() => uiController.isBusy = true);
     try {
       final result = await LevelQuickActions.duplicateLevelWithContents(
         scene: scene,
         sourceLevelId: levelId,
-        authoringCommands: _authoringCommands,
+        authoringCommands: authoringCommands,
       );
       if (result != null && result.scene != null) {
         final newLevel = result.scene!.levels.last;
-        await _applyEngineSceneResult(
+        await applyEngineSceneResult(
           result,
           message: '${srcLevel.name} nusxalandi va yangi qavat (${newLevel.name}) yaratildi.',
         );
-        _setActiveLevel(newLevel.levelId);
+        setActiveLevel(newLevel.levelId);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (isMounted()) {
+        ScaffoldMessenger.of(getContext()).showSnackBar(
           SnackBar(
             content: Text('Qavat nusxalashda xatolik: $e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
+            backgroundColor: Theme.of(getContext()).colorScheme.error,
           ),
         );
       }
     } finally {
-      if (mounted) _updateViewportState(() => _isBusy = false);
+      if (isMounted()) notifyState(() => uiController.isBusy = false);
     }
   }
 
-  Future<void> _copyActiveLevel() async {
-    final scene = _scene;
-    final levelId = _activeLevelId;
+  Future<void> copyActiveLevel() async {
+    final scene = getScene();
+    final levelId = getActiveLevelId();
     if (scene == null || levelId == null) return;
 
-    _clipboard.copyEntireLevel(levelId: levelId, scene: scene);
+    clipboard.copyEntireLevel(levelId: levelId, scene: scene);
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (isMounted()) {
+      ScaffoldMessenger.of(getContext()).showSnackBar(
         SnackBar(
-          content: Text('Qavat nusxalandi: ${_clipboard.data?.summaryUz}'),
+          content: Text('Qavat nusxalandi: ${clipboard.data?.summaryUz}'),
           duration: const Duration(seconds: 2),
         ),
       );
     }
   }
+
 }

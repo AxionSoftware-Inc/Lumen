@@ -1,33 +1,134 @@
-part of 'viewer_app.dart';
+import 'dart:async';
+import 'dart:math' as math;
 
-/// Wall, opening and trim/extend editing.
-extension _ViewerViewportWallEditing on _ViewerHomePageState {
-  void _updateMoveLevelPreview({
+import 'package:flutter/material.dart';
+
+import '../../../../core/application/engine/viewer_engine_contracts.dart';
+import '../../../../core/application/engine/viewer_project_session.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../elements/application/opening_element_parameters.dart';
+import '../../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
+import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
+import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
+import '../../application/authoring_command_service.dart';
+import '../../application/geometry/opening_authoring_geometry.dart';
+import '../../application/geometry/plan_sketch_geometry.dart';
+import '../../application/geometry/wall_authoring_geometry.dart';
+import '../../application/scene/render_scene_editor.dart';
+import '../viewer_draft_session_controller.dart';
+import 'opening_tool_controller.dart';
+import 'surface_tool_controller.dart';
+import 'trim_extend_tool_controller.dart';
+import 'wall_tool_controller.dart';
+
+/// Handles wall, opening, level move, trim/extend, and surface tap viewport
+/// editing gestures.
+class WallEditingViewportHandler {
+  const WallEditingViewportHandler({
+    required this.uiController,
+    required this.draftSession,
+    required this.openingTool,
+    required this.surfaceTool,
+    required this.trimTool,
+    required this.viewportController,
+    required this.authoringCommands,
+    required this.isMounted,
+    required this.getScene,
+    required this.getActiveLevelId,
+    required this.getUnits,
+    required this.getSnapDraftToGrid,
+    required this.isEngineBacked,
+    required this.getEngineRepository,
+    required this.draftCanConfirm,
+    required this.levelDraftEndpointsForElevation,
+    required this.selectObject,
+    required this.primeOpeningDraftFromObject,
+    required this.snapDouble,
+    required this.wallSnapIndexFor,
+    required this.snapPoint,
+    required this.selectedObject,
+    required this.draftLinePoint,
+    required this.syncOpeningDraft,
+    required this.findWallNearPlanPoint,
+    required this.applyEngineSceneResult,
+    required this.applySceneChange,
+    required this.clearDraft,
+    required this.resolvePlanPick,
+    required this.beginSurfaceBoundarySegment,
+    required this.commitSurfaceBoundarySegment,
+    required this.confirmDraft,
+    required this.syncSurfaceDraftFromWalls,
+    required this.syncSurfaceDraftPreview,
+    required this.handleBoundaryEditDragStart,
+    required this.handleBoundaryEditDragEnd,
+    required this.notifyState,
+  });
+
+  final ViewerWorkspaceUiController uiController;
+  final ViewerDraftSessionController draftSession;
+  final OpeningToolController openingTool;
+  final SurfaceToolController surfaceTool;
+  final TrimExtendToolController trimTool;
+  final RenderSceneViewportController viewportController;
+  final AuthoringCommandService authoringCommands;
+  final bool Function() isMounted;
+  final RenderScene? Function() getScene;
+  final int? Function() getActiveLevelId;
+  final ProjectUnitSettings Function() getUnits;
+  final bool Function() getSnapDraftToGrid;
+  final bool Function() isEngineBacked;
+  final ViewerEngineSession? Function() getEngineRepository;
+  final bool Function() draftCanConfirm;
+  final (RenderScenePoint, RenderScenePoint) Function(RenderScene scene, double elevationMeters) levelDraftEndpointsForElevation;
+  final Future<void> Function(RenderSceneObject object) selectObject;
+  final void Function(RenderSceneObject object) primeOpeningDraftFromObject;
+  final double Function(double value, [double step]) snapDouble;
+  final WallSnapIndex? Function({int? excludeWallId}) wallSnapIndexFor;
+  final RenderScenePoint Function(RenderScenePoint point) snapPoint;
+  final RenderSceneObject? Function(RenderScene? scene) selectedObject;
+  final RenderScenePoint Function({int? excludeWallId, required RenderScenePoint rawPoint, required RenderScenePoint? referenceStart, bool useOrthogonalSnap}) draftLinePoint;
+  final void Function() syncOpeningDraft;
+  final RenderSceneObject? Function(RenderScene scene, RenderScenePoint point, {double toleranceMeters}) findWallNearPlanPoint;
+  final Future<void> Function(RenderSceneLoadResult result, {required String message}) applyEngineSceneResult;
+  final Future<void> Function(RenderScene scene, {required String message}) applySceneChange;
+  final Future<void> Function() clearDraft;
+  final RenderSceneObject? Function(RenderScenePoint point, Set<String> kinds, double tolerance) resolvePlanPick;
+  final void Function(RenderScenePoint start) beginSurfaceBoundarySegment;
+  final Future<void> Function(RenderScenePoint? point) commitSurfaceBoundarySegment;
+  final Future<void> Function() confirmDraft;
+  final void Function(RenderScene scene) syncSurfaceDraftFromWalls;
+  final void Function() syncSurfaceDraftPreview;
+  final void Function(RenderScenePoint rawPoint) handleBoundaryEditDragStart;
+  final void Function() handleBoundaryEditDragEnd;
+  final void Function(VoidCallback fn) notifyState;
+
+  void updateMoveLevelPreview({
     required RenderScene scene,
     required RenderScenePoint point,
   }) {
-    final levelId = _draftMoveLevelId;
-    final originalElevation = _moveLevelOriginalElevation;
+    final levelId = draftSession.draftMoveLevelId;
+    final originalElevation = draftSession.moveLevelOriginalElevation;
     if (levelId == null || originalElevation == null) {
       return;
     }
-    final nextElevation = _snapDouble(point.z, 0.1);
-    final preview = _levelDraftEndpointsForElevation(scene, nextElevation);
-    _updateViewportState(() {
-      _draftWallStart = preview.$1;
-      _draftWallEnd = preview.$2;
-      _editStatusMessage =
-          'Level move preview: ${_projectUnitSettings.formatLength(nextElevation)}';
+    final nextElevation = snapDouble(point.z, 0.1);
+    final preview = levelDraftEndpointsForElevation(scene, nextElevation);
+    notifyState(() {
+      draftSession.draftWallStart = preview.$1;
+      draftSession.draftWallEnd = preview.$2;
+      uiController.editStatusMessage =
+          'Level move preview: ${getUnits().formatLength(nextElevation)}';
     });
-    _viewportController.setWallDraft(preview.$1, preview.$2);
+    viewportController.setWallDraft(preview.$1, preview.$2);
   }
 
-  Future<void> _handleMoveOpeningTap(
+  Future<void> handleMoveOpeningTap(
     RenderScene scene,
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
   ) async {
-    final selected = _selectedObject(scene);
+    final selected = selectedObject(scene);
     final opening = (tappedObject != null &&
             (tappedObject.kindKey == 'door' ||
                 tappedObject.kindKey == 'window'))
@@ -37,58 +138,58 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
             ? selected
             : null);
     if (opening == null) {
-      _updateViewportState(() {
-        _editStatusMessage =
+      notifyState(() {
+        uiController.editStatusMessage =
             'Select a door or window before moving an opening.';
       });
       return;
     }
-    if (_draftMoveTarget?.elementId != opening.elementId) {
-      await _selectObject(opening);
+    if (draftSession.draftMoveTarget?.elementId != opening.elementId) {
+      await selectObject(opening);
     }
     final hostWallId = OpeningElementParameters.fromObject(opening).hostWallId;
     final hostWall = hostWallId == null ? null : scene.objectById(hostWallId);
     if (hostWall == null || hostWall.kindKey != 'wall') {
-      _updateViewportState(() {
-        _editStatusMessage = 'Opening host wall topilmadi.';
+      notifyState(() {
+        uiController.editStatusMessage = 'Opening host wall topilmadi.';
       });
       return;
     }
 
-    if (_moveAnchorPoint == null) {
-      _primeOpeningDraftFromObject(opening);
+    if (draftSession.moveAnchorPoint == null) {
+      primeOpeningDraftFromObject(opening);
       final anchor = modelPoint ??
           RenderSceneEditor.openingCenterPoint(
             hostWall: hostWall,
-            offsetMeters: _draftOpeningOffsetMeters,
+            offsetMeters: openingTool.offsetMeters,
           );
       if (anchor == null) {
         return;
       }
-      _updateViewportState(() {
-        _draftMoveTarget = opening;
-        _draftHostWall = hostWall;
-        _moveAnchorPoint = anchor;
-        _editStatusMessage =
+      notifyState(() {
+        draftSession.draftMoveTarget = opening;
+        openingTool.setHostWall(hostWall);
+        draftSession.moveAnchorPoint = anchor;
+        uiController.editStatusMessage =
             'Opening move preview started. Drag along the wall and tap Confirm.';
       });
-      _syncOpeningDraft();
+      syncOpeningDraft();
       return;
     }
 
-    if (_draftCanConfirm) {
-      await _confirmDraft();
+    if (draftCanConfirm()) {
+      await confirmDraft();
     }
   }
 
-  void _updateMoveWallPreview({
+  void updateMoveWallPreview({
     required RenderScene scene,
     required RenderSceneObject wall,
     required RenderScenePoint point,
   }) {
-    final anchor = _moveAnchorPoint;
-    final originalStart = _moveWallOriginalStart;
-    final originalEnd = _moveWallOriginalEnd;
+    final anchor = draftSession.moveAnchorPoint;
+    final originalStart = draftSession.moveWallOriginalStart;
+    final originalEnd = draftSession.moveWallOriginalEnd;
     if (anchor == null || originalStart == null || originalEnd == null) {
       return;
     }
@@ -97,7 +198,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
       final originalControl =
           originalArc.points[originalArc.points.length ~/ 2];
       RenderScenePoint control;
-      if (_wallMoveMode == WallMoveMode.translate) {
+      if (draftSession.wallMoveMode == WallMoveMode.translate) {
         final constrainedPoint = WallAuthoringGeometry.projectToWallNormal(
           point,
           anchor: anchor,
@@ -106,8 +207,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         );
         final delta = constrainedPoint - anchor;
         control = originalControl + delta;
-      } else if (_wallMoveMode == WallMoveMode.startHandle) {
-        var nextStart = _draftLinePoint(
+      } else if (draftSession.wallMoveMode == WallMoveMode.startHandle) {
+        var nextStart = draftLinePoint(
           rawPoint: point,
           referenceStart: originalEnd,
           excludeWallId: wall.elementId,
@@ -117,7 +218,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
           wall,
           nextStart,
           originalStart,
-          snapIndex: _wallSnapIndexFor(excludeWallId: wall.elementId),
+          snapIndex: wallSnapIndexFor(excludeWallId: wall.elementId),
         );
         final nextArc = WallAuthoringGeometry.arcFromThreePoints(
           first: nextStart,
@@ -125,8 +226,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
           bend: originalControl,
         );
         if (nextArc == null) return;
-        _draftWallArcGeometry = nextArc;
-        _viewportController.setWallArcDraft(
+        draftSession.draftWallArcGeometry = nextArc;
+        viewportController.setWallArcDraft(
           RenderSceneWallArcDraft(
             start: nextArc.start,
             end: nextArc.end,
@@ -136,8 +237,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
           ),
         );
         return;
-      } else if (_wallMoveMode == WallMoveMode.endHandle) {
-        var nextEnd = _draftLinePoint(
+      } else if (draftSession.wallMoveMode == WallMoveMode.endHandle) {
+        var nextEnd = draftLinePoint(
           rawPoint: point,
           referenceStart: originalStart,
           excludeWallId: wall.elementId,
@@ -147,7 +248,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
           wall,
           nextEnd,
           originalEnd,
-          snapIndex: _wallSnapIndexFor(excludeWallId: wall.elementId),
+          snapIndex: wallSnapIndexFor(excludeWallId: wall.elementId),
         );
         final nextArc = WallAuthoringGeometry.arcFromThreePoints(
           first: originalStart,
@@ -155,8 +256,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
           bend: originalControl,
         );
         if (nextArc == null) return;
-        _draftWallArcGeometry = nextArc;
-        _viewportController.setWallArcDraft(
+        draftSession.draftWallArcGeometry = nextArc;
+        viewportController.setWallArcDraft(
           RenderSceneWallArcDraft(
             start: nextArc.start,
             end: nextArc.end,
@@ -177,8 +278,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         bend: control,
       );
       if (nextArc == null) return;
-      _draftWallArcGeometry = nextArc;
-      _viewportController.setWallArcDraft(
+      draftSession.draftWallArcGeometry = nextArc;
+      viewportController.setWallArcDraft(
         RenderSceneWallArcDraft(
           start: nextArc.start,
           end: nextArc.end,
@@ -196,7 +297,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     // are different: the selected wall endpoint may move freely, while the
     // native transaction keeps every joined neighbor fixed and rebuilds the
     // new intersection.
-    final constrainedPoint = _wallMoveMode == WallMoveMode.translate
+    final constrainedPoint = draftSession.wallMoveMode == WallMoveMode.translate
         ? WallAuthoringGeometry.projectToWallNormal(
             point,
             anchor: anchor,
@@ -204,10 +305,10 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
             end: originalEnd,
           )
         : point;
-    final wallSnapIndex = _wallSnapIndexFor(
+    final wallSnapIndex = wallSnapIndexFor(
       excludeWallId: wall.elementId,
     );
-    if (_wallMoveMode == WallMoveMode.translate) {
+    if (draftSession.wallMoveMode == WallMoveMode.translate) {
       // Snap the grabbed point once, then apply one shared delta to both
       // endpoints. Snapping each endpoint independently changes the wall's
       // angle and is the source of the old one-edge/diagonal jump.
@@ -244,11 +345,11 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         z: originalEnd.z,
       );
     } else {
-      final isStart = _wallMoveMode == WallMoveMode.startHandle;
+      final isStart = draftSession.wallMoveMode == WallMoveMode.startHandle;
       final fixedPoint = isStart ? originalEnd : originalStart;
       final originalMoved = isStart ? originalStart : originalEnd;
 
-      var candidate = _draftLinePoint(
+      var candidate = draftLinePoint(
         rawPoint: constrainedPoint,
         referenceStart: fixedPoint,
         excludeWallId: wall.elementId,
@@ -352,8 +453,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     }
     // The viewport controller owns this transient draft. Avoid rebuilding the
     // whole editor for every pointer sample on a tablet.
-    _draftWallStart = nextStart;
-    _draftWallEnd = nextEnd;
+    draftSession.draftWallStart = nextStart;
+    draftSession.draftWallEnd = nextEnd;
     final updates = RenderSceneEditor.wallAxisUpdatesForJoin(
       scene: scene,
       wall: wall,
@@ -364,14 +465,14 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         .where((entry) => entry.key != wall.elementId)
         .map((entry) => (start: entry.value.start, end: entry.value.end))
         .toList(growable: false);
-    _viewportController.setWallDraft(
+    viewportController.setWallDraft(
       nextStart,
       nextEnd,
       joinedWalls: joinedList.isEmpty ? null : joinedList,
     );
   }
 
-  Future<RenderSceneLoadResult> _setWallAxisKeepingJoins({
+  Future<RenderSceneLoadResult> setWallAxisKeepingJoins({
     required RenderSceneObject wall,
     required RenderScenePoint start,
     required RenderScenePoint end,
@@ -379,23 +480,23 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     // The native repository applies endpoint-connected walls atomically and
     // rebuilds joins once. Sending the derived neighbours one by one caused
     // the first mutation to invalidate the join used by the next one.
-    return _authoringCommands.setWallAxis(
+    return authoringCommands.setWallAxis(
       wallId: wall.elementId!,
       start: start,
       end: end,
     );
   }
 
-  void _updateMoveOpeningPreview({
+  void updateMoveOpeningPreview({
     required RenderScene scene,
     required RenderSceneObject opening,
     required RenderScenePoint point,
   }) {
-    final hostWall = _draftHostWall;
+    final hostWall = openingTool.hostWall;
     if (hostWall == null) {
       return;
     }
-    _updateOpeningDraftPreview(
+    updateOpeningDraftPreview(
       scene: scene,
       hostWall: hostWall,
       point: point,
@@ -403,40 +504,40 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     );
   }
 
-  void _updateOpeningDraftPreview({
+  void updateOpeningDraftPreview({
     required RenderScene scene,
     required RenderSceneObject hostWall,
     required RenderScenePoint point,
     required bool announce,
   }) {
     final isWallOpening =
-        _interactionMode == RenderSceneInteractionMode.addWallOpening;
+        draftSession.interactionMode == RenderSceneInteractionMode.addWallOpening;
     final kind = isWallOpening
         ? 'Opening'
-        : (_interactionMode == RenderSceneInteractionMode.addDoor ||
-                (_interactionMode == RenderSceneInteractionMode.moveOpening &&
-                    _draftMoveTarget?.kindKey == 'door')
+        : (draftSession.interactionMode == RenderSceneInteractionMode.addDoor ||
+                (draftSession.interactionMode == RenderSceneInteractionMode.moveOpening &&
+                    draftSession.draftMoveTarget?.kindKey == 'door')
             ? 'Door'
             : 'Window');
     final effectiveSill = (isWallOpening || kind == 'Window')
-        ? _draftOpeningSillHeightMeters
+        ? openingTool.sillHeightMeters
         : 0.0;
     if (RenderSceneEditor.isGlassWall(scene, hostWall)) {
       if (announce) {
-        _updateViewportState(() {
-          _draftHostWall = hostWall;
-          _editStatusMessage = RenderSceneQueries.glassWallOpeningMessage;
+        notifyState(() {
+          openingTool.setHostWall(hostWall);
+          uiController.editStatusMessage = RenderSceneQueries.glassWallOpeningMessage;
         });
       } else {
-        _draftHostWall = hostWall;
+        openingTool.setHostWall(hostWall);
       }
-      _viewportController.setOpeningDraft(
+      viewportController.setOpeningDraft(
         RenderSceneOpeningDraft(
           kind: kind,
           hostWallId: hostWall.elementId,
           offsetMeters: 0.0,
-          widthMeters: _draftOpeningWidthMeters,
-          heightMeters: _draftOpeningHeightMeters,
+          widthMeters: openingTool.widthMeters,
+          heightMeters: openingTool.heightMeters,
           sillHeightMeters: effectiveSill,
           valid: false,
           message: RenderSceneQueries.glassWallOpeningMessage,
@@ -450,15 +551,15 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     final placement = OpeningAuthoringGeometry.preview(
       hostWall: hostWall,
       point: point,
-      widthMeters: _draftOpeningWidthMeters,
-      heightMeters: _draftOpeningHeightMeters,
+      widthMeters: openingTool.widthMeters,
+      heightMeters: openingTool.heightMeters,
       sillHeightMeters: effectiveSill,
-      snapToGrid: _snapDraftToGrid,
+      snapToGrid: getSnapDraftToGrid(),
     );
     if (placement == null) {
       if (announce) {
-        _updateViewportState(() {
-          _editStatusMessage = 'Unable to compute wall-local offset.';
+        notifyState(() {
+          uiController.editStatusMessage = 'Unable to compute wall-local offset.';
         });
       }
       return;
@@ -469,21 +570,21 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     final validationMessage = OpeningAuthoringGeometry.validationMessage(
       hostWall: hostWall,
       offsetMeters: snappedOffset,
-      widthMeters: _draftOpeningWidthMeters,
-      heightMeters: _draftOpeningHeightMeters,
+      widthMeters: openingTool.widthMeters,
+      heightMeters: openingTool.heightMeters,
       sillHeightMeters: effectiveSill,
     );
-    final sameWall = _draftHostWall?.elementId == hostWall.elementId;
-    final sameOffset = (_draftOpeningOffsetMeters - snappedOffset).abs() < 1e-6;
+    final sameWall = openingTool.hostWall?.elementId == hostWall.elementId;
+    final sameOffset = (openingTool.offsetMeters - snappedOffset).abs() < 1e-6;
     if (!announce && sameWall && sameOffset) {
       return;
     }
 
     if (announce) {
-      _updateViewportState(() {
-        _draftHostWall = hostWall;
-        _draftOpeningOffsetMeters = snappedOffset;
-        _editStatusMessage = valid
+      notifyState(() {
+        openingTool.setHostWall(hostWall);
+        openingTool.setOffset(snappedOffset);
+        uiController.editStatusMessage = valid
             ? '$kind preview on wall #${hostWall.elementId}'
             : (validationMessage ?? '$kind dimensions are invalid.');
       });
@@ -491,17 +592,17 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
       // These are transactional drag fields. The lightweight viewport
       // overlay is the only consumer during a pointer move; rebuilding the
       // whole workspace here makes an opening drag queue stale frames.
-      _draftHostWall = hostWall;
-      _draftOpeningOffsetMeters = snappedOffset;
+      openingTool.setHostWall(hostWall);
+      openingTool.setOffset(snappedOffset);
     }
 
-    _viewportController.setOpeningDraft(
+    viewportController.setOpeningDraft(
       RenderSceneOpeningDraft(
         kind: kind,
         hostWallId: hostWall.elementId,
         offsetMeters: snappedOffset,
-        widthMeters: _draftOpeningWidthMeters,
-        heightMeters: _draftOpeningHeightMeters,
+        widthMeters: openingTool.widthMeters,
+        heightMeters: openingTool.heightMeters,
         sillHeightMeters: effectiveSill,
         valid: valid,
         message: valid
@@ -511,45 +612,45 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     );
   }
 
-  Future<void> _handleTrimExtendTap(
+  Future<void> handleTrimExtendTap(
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
   ) async {
     if (tappedObject == null || tappedObject.kindKey != 'wall') {
-      _updateViewportState(() {
-        _editStatusMessage = 'Tap a wall near the endpoint to trim or extend.';
+      notifyState(() {
+        uiController.editStatusMessage = 'Tap a wall near the endpoint to trim or extend.';
       });
       return;
     }
     final start = RenderSceneEditor.wallStartPoint(tappedObject);
     final end = RenderSceneEditor.wallEndPoint(tappedObject);
     if (start == null || end == null || tappedObject.elementId == null) {
-      _updateViewportState(() {
-        _editStatusMessage = 'The selected wall has no editable axis geometry.';
+      notifyState(() {
+        uiController.editStatusMessage = 'The selected wall has no editable axis geometry.';
       });
       return;
     }
     final touchPoint =
         modelPoint ?? RenderSceneEditor.wallCenterPoint(tappedObject) ?? start;
-    _trimTool.selectWall(
+    trimTool.selectWall(
       wall: tappedObject,
       axis: PlanSketchLine(start: start, end: end),
       touchPoint: touchPoint,
     );
-    await _selectObject(tappedObject);
-    await _viewportController
+    await selectObject(tappedObject);
+    await viewportController
         .highlightElement(tappedObject.elementId!.toString());
-    if (!mounted) return;
-    _updateViewportState(() {
-      _editStatusMessage = _trimTool.message;
-      _statusMessage = _trimTool.message;
+    if (!isMounted()) return;
+    notifyState(() {
+      uiController.editStatusMessage = trimTool.message;
+      uiController.statusMessage = trimTool.message;
     });
   }
 
-  Future<void> _commitTrimExtend() async {
-    final first = _trimTool.first;
-    final second = _trimTool.second;
-    final preview = _trimTool.preview;
+  Future<void> commitTrimExtend() async {
+    final first = trimTool.first;
+    final second = trimTool.second;
+    final preview = trimTool.preview;
     final firstId = first?.wall.elementId;
     final secondId = second?.wall.elementId;
     if (first == null ||
@@ -557,55 +658,55 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         preview == null ||
         firstId == null ||
         secondId == null) {
-      _updateViewportState(() {
-        _editStatusMessage =
+      notifyState(() {
+        uiController.editStatusMessage =
             'First select two walls near the endpoints to trim or extend.';
       });
       return;
     }
-    if (!_engineBackedMode || _engineRepository == null) {
-      _updateViewportState(() {
-        _editStatusMessage =
+    if (!isEngineBacked() || getEngineRepository() == null) {
+      notifyState(() {
+        uiController.editStatusMessage =
             'Trim / Extend productionda engine-backed transaction talab qiladi.';
       });
       return;
     }
     try {
-      final result = await _authoringCommands.trimExtendWalls(
+      final result = await authoringCommands.trimExtendWalls(
         firstWallId: firstId,
         firstUsesStart: first.endpoint == PlanSketchEndpoint.start,
         secondWallId: secondId,
         secondUsesStart: second.endpoint == PlanSketchEndpoint.start,
       );
-      await _applyEngineSceneResult(
+      await applyEngineSceneResult(
         result,
         message: 'Walls trimmed/extended and auto-joined.',
       );
-      await _clearDraft();
-      await _viewportController.selectElement(firstId.toString());
+      await clearDraft();
+      await viewportController.selectElement(firstId.toString());
     } catch (error) {
-      if (!mounted) return;
-      _updateViewportState(() {
-        _editStatusMessage = 'Trim / Extend failed: $error';
+      if (!isMounted()) return;
+      notifyState(() {
+        uiController.editStatusMessage = 'Trim / Extend failed: $error';
       });
     }
   }
 
-  Future<void> _handleSurfaceTap(
+  Future<void> handleSurfaceTap(
     RenderScene scene,
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
   ) async {
-    if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.autoRoom &&
+    if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.autoRoom &&
         _surfaceSupportsRoomAutoPick) {
       var detectedScene = RenderSceneEditor.detectRooms(scene);
       // The engine room graph is authoritative and already understands
       // interior partitions/T-junctions. It is computed only when Auto Room
       // is invoked, keeping normal viewport navigation lightweight.
-      final repository = _engineRepository;
-      if (_engineBackedMode && repository != null) {
+      final repository = getEngineRepository();
+      if (isEngineBacked() && repository != null) {
         try {
-          final detected = await _authoringCommands.detectRooms();
+          final detected = await authoringCommands.detectRooms();
           if (detected.scene != null) {
             detectedScene = detected.scene!;
           }
@@ -620,7 +721,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
               : RenderSceneEditor.roomContainingPoint(
                   detectedScene,
                   modelPoint,
-                  levelId: _activeLevelId,
+                  levelId: getActiveLevelId(),
                 ));
       if (room != null &&
           RenderSceneEditor.roomBoundaryWallIds(room).length < 3 &&
@@ -628,12 +729,12 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         room = RenderSceneEditor.roomContainingPoint(
           detectedScene,
           modelPoint,
-          levelId: _activeLevelId,
+          levelId: getActiveLevelId(),
         );
       }
       if (room == null) {
-        _updateViewportState(() {
-          _editStatusMessage =
+        notifyState(() {
+          uiController.editStatusMessage =
               'Tap inside a room enclosed by walls. Auto Room will find it.';
         });
         return;
@@ -643,9 +744,9 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         detectedScene,
         room,
       );
-      if (_engineBackedMode &&
+      if (isEngineBacked() &&
           repository != null &&
-          _activeLevelId != null &&
+          getActiveLevelId() != null &&
           boundaryWallIds.length >= 3 &&
           polygon != null &&
           polygon.length >= 3) {
@@ -654,96 +755,96 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
         // slab in that case; do not make Finish a no-op when that optional
         // catalog entry is absent.
         final assemblyId =
-            _interactionMode == RenderSceneInteractionMode.addFloor &&
-                    _surfaceTool.floorAssemblyId != 0
-                ? _surfaceTool.floorAssemblyId
-                : await _authoringCommands.defaultAssemblyId(
-                      _interactionMode == RenderSceneInteractionMode.addFloor
+            draftSession.interactionMode == RenderSceneInteractionMode.addFloor &&
+                    surfaceTool.floorAssemblyId != 0
+                ? surfaceTool.floorAssemblyId
+                : await authoringCommands.defaultAssemblyId(
+                      draftSession.interactionMode == RenderSceneInteractionMode.addFloor
                           ? 'Floor'
                           : 'Ceiling',
                     ) ??
                     0;
         try {
-          final result = await _authoringCommands.createProfile(
-            targetKind: _surfaceTargetKind(),
+          final result = await authoringCommands.createProfile(
+            targetKind: surfaceTargetKind(),
             draftMode: 3,
-            levelId: _activeLevelId!,
+            levelId: getActiveLevelId()!,
             points: polygon,
             wallIds: const <int>[],
             closed: true,
-            thicknessMeters: _draftSurfaceThicknessMeters,
-            heightMeters: _draftSurfaceHeightMeters,
+            thicknessMeters: surfaceTool.thicknessMeters,
+            heightMeters: surfaceTool.heightMeters,
             verticalOffsetMeters:
-                _interactionMode == RenderSceneInteractionMode.addFloor
-                    ? _draftFloorTopElevationMeters
-                    : _draftCeilingHeightOffsetMeters,
+                draftSession.interactionMode == RenderSceneInteractionMode.addFloor
+                    ? surfaceTool.floorTopMeters
+                    : surfaceTool.ceilingOffsetMeters,
             assemblyId: assemblyId,
           );
-          final createdId = _authoringCommands.lastCreatedElementId;
+          final createdId = authoringCommands.lastCreatedElementId;
           final created =
               createdId == null ? null : result.scene?.objectById(createdId);
           if (created == null) {
             throw StateError(
-                'Engine ${_surfaceKindLabel()} yaratganini tasdiqlamadi.');
+                'Engine ${surfaceKindLabel()} yaratganini tasdiqlamadi.');
           }
-          await _applyEngineSceneResult(
+          await applyEngineSceneResult(
             result,
-            message: '${_surfaceKindLabel()} #$createdId created by Auto Room.',
+            message: '${surfaceKindLabel()} #$createdId created by Auto Room.',
           );
-          await _viewportController.selectElement(createdId.toString());
-          await _viewportController.highlightElement(createdId.toString());
+          await viewportController.selectElement(createdId.toString());
+          await viewportController.highlightElement(createdId.toString());
         } catch (error) {
-          if (!mounted) return;
-          _updateViewportState(() {
-            _editStatusMessage =
-                'Auto Room ${_surfaceKindLabel()} yaratolmadi: $error';
-            _statusMessage = _editStatusMessage;
+          if (!isMounted()) return;
+          notifyState(() {
+            uiController.editStatusMessage =
+                'Auto Room ${surfaceKindLabel()} yaratolmadi: $error';
+            uiController.statusMessage = uiController.editStatusMessage;
           });
           return;
         }
       } else {
         if (polygon == null || polygon.length < 3) {
-          _updateViewportState(() {
-            _editStatusMessage =
+          notifyState(() {
+            uiController.editStatusMessage =
                 'The room contour is open or the wall geometry is insufficient.';
           });
           return;
         }
         final nextScene =
-            _interactionMode == RenderSceneInteractionMode.addFloor
+            draftSession.interactionMode == RenderSceneInteractionMode.addFloor
                 ? RenderSceneEditor.addFloorFromPolygon(
                     scene: scene,
                     polygon: polygon,
-                    thicknessMeters: _draftSurfaceThicknessMeters,
-                    topElevationMeters: _draftFloorTopElevationMeters,
-                    levelId: room.levelId ?? _activeLevelId,
+                    thicknessMeters: surfaceTool.thicknessMeters,
+                    topElevationMeters: surfaceTool.floorTopMeters,
+                    levelId: room.levelId ?? getActiveLevelId(),
                   )
                 : RenderSceneEditor.addCeilingFromPolygon(
                     scene: scene,
                     polygon: polygon,
-                    thicknessMeters: _draftSurfaceThicknessMeters,
-                    heightMeters: _draftCeilingHeightOffsetMeters,
-                    levelId: room.levelId ?? _activeLevelId,
+                    thicknessMeters: surfaceTool.thicknessMeters,
+                    heightMeters: surfaceTool.ceilingOffsetMeters,
+                    levelId: room.levelId ?? getActiveLevelId(),
                   );
-        await _applySceneChange(
+        await applySceneChange(
           nextScene,
-          message: '${_surfaceKindLabel()} created by Auto Room.',
+          message: '${surfaceKindLabel()} created by Auto Room.',
         );
         final created =
             nextScene.objects.isNotEmpty ? nextScene.objects.last : null;
         if (created != null) {
-          await _viewportController
+          await viewportController
               .selectElement(created.elementId?.toString());
-          await _viewportController.highlightElement(
+          await viewportController.highlightElement(
             created.elementId?.toString(),
           );
         }
       }
-      await _clearDraft();
+      await clearDraft();
       return;
     }
 
-    if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls) {
+    if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.pickWalls) {
       // Native Filament owns the visible plan camera on Android, so its ray
       // hit-test must be preferred while Pick Walls is active. Flutter's
       // logical-pixel projection can differ from the PlatformView's physical
@@ -757,106 +858,106 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
       // visibly tapped the wall under their finger.
       final pick = modelPoint == null
           ? (tappedObject?.kindKey == 'wall' ? tappedObject : null)
-          : (_findWallNearPlanPoint(
+          : (findWallNearPlanPoint(
                 scene,
                 modelPoint,
                 toleranceMeters: 0.65,
               ) ??
               (tappedObject?.kindKey == 'wall'
                   ? tappedObject
-                  : _resolvePlanPick(
+                  : resolvePlanPick(
                       modelPoint,
                       const <String>{'wall'},
                       0.65,
                     )));
       if (pick == null || pick.kindKey != 'wall') {
-        _updateViewportState(() {
-          _editStatusMessage =
+        notifyState(() {
+          uiController.editStatusMessage =
               'Tap closer to a wall. Pick Walls does not draw a rectangle.';
         });
         return;
       }
       final wallId = pick.elementId;
       if (wallId != null) {
-        if (_draftSurfaceWallIds.contains(wallId)) {
-          _updateViewportState(() {
-            _editStatusMessage =
+        if (surfaceTool.wallIds.contains(wallId)) {
+          notifyState(() {
+            uiController.editStatusMessage =
                 'Wall #$wallId is already selected. Use Undo to remove the last picked wall.';
           });
-          await _viewportController.highlightElement(wallId.toString());
+          await viewportController.highlightElement(wallId.toString());
           return;
         }
-        _updateViewportState(() {
-          _draftSurfaceWallIds.add(wallId);
-          _draftSurfacePoints.clear();
-          _editStatusMessage =
-              '${_draftSurfaceWallIds.length} wall picked for ${_surfaceKindLabel()} boundary. Blue walls are selected.';
+        notifyState(() {
+          surfaceTool.wallIds.add(wallId);
+          surfaceTool.points.clear();
+          uiController.editStatusMessage =
+              '${surfaceTool.wallIds.length} wall picked for ${surfaceKindLabel()} boundary. Blue walls are selected.';
         });
-        await _selectObject(pick);
-        await _viewportController.highlightElement(wallId.toString());
-        _syncSurfaceDraftFromWalls(scene);
+        await selectObject(pick);
+        await viewportController.highlightElement(wallId.toString());
+        syncSurfaceDraftFromWalls(scene);
         return;
       }
     }
 
-    if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.pickWalls) {
+    if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.pickWalls) {
       return;
     }
 
     if (modelPoint == null) {
-      _updateViewportState(() {
-        _editStatusMessage =
-            'Tap plan area to draw ${_surfaceKindLabel()} boundary.';
+      notifyState(() {
+        uiController.editStatusMessage =
+            'Tap plan area to draw ${surfaceKindLabel()} boundary.';
       });
       return;
     }
 
-    if (_surfaceDrawMode == RenderSceneSurfaceDrawMode.polyline) {
-      if (_editingSurfaceTarget != null) {
-        _handleBoundaryEditDragStart(modelPoint);
-        _handleBoundaryEditDragEnd();
+    if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.polyline) {
+      if (draftSession.editingSurfaceTarget != null) {
+        handleBoundaryEditDragStart(modelPoint);
+        handleBoundaryEditDragEnd();
         return;
       }
-      final hadBoundaryStart = _draftSurfacePoints.isNotEmpty;
-      _beginSurfaceBoundarySegment(modelPoint);
+      final hadBoundaryStart = surfaceTool.points.isNotEmpty;
+      beginSurfaceBoundarySegment(modelPoint);
       if (hadBoundaryStart) {
-        await _commitSurfaceBoundarySegment(modelPoint);
+        await commitSurfaceBoundarySegment(modelPoint);
       }
       return;
     }
 
-    final snapped = _snapDraftToGrid ? _snapPoint(modelPoint) : modelPoint;
+    final snapped = getSnapDraftToGrid() ? snapPoint(modelPoint) : modelPoint;
 
-    if (_draftSurfaceStart == null) {
-      _updateViewportState(() {
-        _draftSurfaceStart = snapped;
-        _draftSurfaceEnd = snapped;
-        _draftSurfacePoints
+    if (surfaceTool.start == null) {
+      notifyState(() {
+        surfaceTool.start = snapped;
+        surfaceTool.end = snapped;
+        surfaceTool.points
           ..clear()
           ..add(snapped);
-        _draftSurfaceWallIds.clear();
-        _editStatusMessage =
-            '${_surfaceKindLabel()} draft start set. Tap opposite corner to finish rectangle.';
+        surfaceTool.wallIds.clear();
+        uiController.editStatusMessage =
+            '${surfaceKindLabel()} draft start set. Tap opposite corner to finish rectangle.';
       });
-      _syncSurfaceDraftPreview();
+      syncSurfaceDraftPreview();
       return;
     }
 
-    _updateViewportState(() {
-      _draftSurfaceEnd = snapped;
-      if (_draftSurfacePoints.length == 1) {
-        _draftSurfacePoints.add(snapped);
+    notifyState(() {
+      surfaceTool.end = snapped;
+      if (surfaceTool.points.length == 1) {
+        surfaceTool.points.add(snapped);
       } else {
-        _draftSurfacePoints[1] = snapped;
+        surfaceTool.points[1] = snapped;
       }
-      _editStatusMessage = '${_surfaceKindLabel()} rectangle ready.';
+      uiController.editStatusMessage = '${surfaceKindLabel()} rectangle ready.';
     });
-    _syncSurfaceDraftPreview();
-    await _confirmDraft();
+    syncSurfaceDraftPreview();
+    await confirmDraft();
   }
 
-  String _surfaceKindKey() {
-    return switch (_interactionMode) {
+  String surfaceKindKey() {
+    return switch (draftSession.interactionMode) {
       RenderSceneInteractionMode.addFloor => 'floor',
       RenderSceneInteractionMode.addCeiling => 'ceiling',
       RenderSceneInteractionMode.addRoof => 'roof',
@@ -864,8 +965,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     };
   }
 
-  String _surfaceKindLabel() {
-    return switch (_interactionMode) {
+  String surfaceKindLabel() {
+    return switch (draftSession.interactionMode) {
       RenderSceneInteractionMode.addFloor => 'floor',
       RenderSceneInteractionMode.addCeiling => 'ceiling',
       RenderSceneInteractionMode.addRoof => 'roof',
@@ -873,8 +974,8 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
     };
   }
 
-  int _surfaceTargetKind() {
-    return switch (_interactionMode) {
+  int surfaceTargetKind() {
+    return switch (draftSession.interactionMode) {
       RenderSceneInteractionMode.addFloor => 1,
       RenderSceneInteractionMode.addCeiling => 2,
       RenderSceneInteractionMode.addRoof => 3,
@@ -883,6 +984,7 @@ extension _ViewerViewportWallEditing on _ViewerHomePageState {
   }
 
   bool get _surfaceSupportsRoomAutoPick =>
-      _interactionMode == RenderSceneInteractionMode.addFloor ||
-      _interactionMode == RenderSceneInteractionMode.addCeiling;
+      draftSession.interactionMode == RenderSceneInteractionMode.addFloor ||
+      draftSession.interactionMode == RenderSceneInteractionMode.addCeiling;
+
 }

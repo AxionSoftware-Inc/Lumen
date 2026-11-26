@@ -1,4 +1,231 @@
-part of '../../../../viewer_app.dart';
+// ignore_for_file: unused_element, unused_element_parameter
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import '../../../../core/application/engine/viewer_bim_cache_gateway.dart';
+import '../../../../core/application/concurrency/async_serial_queue.dart';
+import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../core/infrastructure/storage/app_project_storage.dart';
+import '../../../../core/infrastructure/telemetry/app_telemetry.dart';
+import '../../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../../app/composition/viewer_app_dependencies.dart';
+import '../../../../app/composition/project_model_import_session_loader.dart';
+import '../../../../app/composition/viewer_start_dependencies.dart';
+import '../../../../app/routing/onboarding_page.dart';
+import '../../../../app/settings/app_settings_model.dart';
+import '../../../../app/settings/app_settings_presentation.dart';
+import '../../../../app/settings/app_settings_store.dart';
+import 'package:printing/printing.dart';
+import '../../../documentation/application/document_models.dart';
+import '../../../documentation/presentation/export/document_pdf_service.dart';
+import '../../../documentation/presentation/sheet_canvas.dart';
+import '../../../documentation/presentation/sheet_workspace_controller.dart';
+import '../../../projects/presentation/export/bim_export_dialog.dart';
+import '../../../sync/arvela_wifi_sync_server.dart';
+import '../../../annotations/application/annotation_workspace_runtime.dart';
+import '../../../annotations/domain/annotative_scale.dart';
+import '../../../authoring/application/authoring_command_service.dart';
+import '../../../authoring/application/unified_scene_mutation_coordinator.dart';
+import '../../../authoring/application/viewer_authoring_ports.dart';
+import '../../../authoring/presentation/authoring_state_coordinator.dart';
+import '../../../authoring/presentation/draft_confirm_coordinator.dart';
+import '../../../authoring/presentation/levels/level_commands_controller.dart';
+import '../../../authoring/presentation/viewer_draft_session_controller.dart';
+import '../../../authoring/presentation/clipboard/bim_clipboard_service.dart';
+import '../../../authoring/presentation/clipboard/paste_to_levels_dialog.dart';
+import '../../../authoring/presentation/levels/level_management.dart';
+import '../selection/select_by_category_dialog.dart';
+import '../../../authoring/application/roof/automatic_flat_roof_planner.dart';
+import '../../../authoring/application/room/room_placement_preview_planner.dart';
+import '../../../families/application/family_instance_adapter.dart';
+import '../../../families/application/family_authoring_gateway.dart';
+import '../../../families/application/family_command_service.dart';
+import 'family_import_commands_controller.dart';
+import '../../../../family_authoring/family_authoring_module.dart';
+import '../../../elements/application/bim_element_registry.dart';
+import '../../../elements/application/opening_element_parameters.dart';
+import '../../../../core/domain/assemblies/floor_type_catalog.dart';
+import '../../../elements/domain/types/opening_type_catalog.dart';
+import '../../../elements/application/wall_element_parameters.dart';
+import '../../../../core/domain/assemblies/wall_type_catalog.dart';
+import '../../../elements/presentation/inspector_controller.dart';
+import '../../../elements/presentation/property_editor/property_editor.dart';
+import '../../../projects/application/project_lifecycle_service.dart';
+import '../../../projects/application/project_persistence_service.dart';
+import '../../../projects/infrastructure/project_recovery_store.dart';
+import '../../../projects/application/project_session_controller.dart';
+import '../../../projects/presentation/browser/project_browser_panel.dart';
+import '../../../projects/presentation/browser/project_browser_views.dart';
+import '../../../projects/presentation/project_lifecycle_coordinator.dart';
+import '../../../projects/presentation/project_model_import_coordinator.dart';
+import '../../../projects/presentation/project_samples_coordinator.dart';
+import '../../../projects/presentation/project_staged_loading_coordinator.dart';
+import '../../../projects/presentation/project_storage_coordinator.dart';
+import '../../../schedules/presentation/quantity_schedule_dialog.dart';
+import '../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../authoring/application/scene/render_scene_ground_helper.dart';
+import '../../../schedules/application/render_scene_estimator.dart';
+import '../../infrastructure/render_scene_source.dart';
+import '../../../authoring/application/scene_mutation_service.dart';
+import '../../application/scene_view_service.dart';
+import '../selection_controller.dart';
+import '../../../projects/presentation/start_screen.dart';
+import '../../../projects/application/start_screen/start_screen_models.dart';
+import '../../../projects/application/start_screen/project_launch_controller.dart';
+import '../../../projects/application/start_screen/project_open_document_picker.dart';
+import '../../../projects/application/start_screen/start_screen_recovery_repository.dart';
+import '../../../projects/application/start_screen/start_screen_project_preview_repository.dart';
+import '../../../projects/application/import/ifc_import_policy.dart';
+import '../../../projects/application/import/large_project_load_policy.dart';
+import '../../../authoring/presentation/tools/level_tool_controller.dart';
+import '../../../authoring/application/geometry/opening_authoring_geometry.dart';
+import '../../../authoring/presentation/tools/opening_tool_controller.dart';
+import '../../../authoring/application/geometry/plan_sketch_geometry.dart';
+import '../../../authoring/application/geometry/stair_authoring_geometry.dart';
+import '../../../authoring/application/geometry/surface_authoring_geometry.dart';
+import '../../../authoring/presentation/tools/surface_tool_controller.dart';
+import '../../../authoring/presentation/tools/stair_tool_controller.dart';
+import '../../../authoring/presentation/tools/stair_and_room_viewport_handlers.dart';
+import '../../../authoring/presentation/tools/surface_editing_viewport_handler.dart';
+import '../../../authoring/presentation/tools/trim_extend_tool_controller.dart';
+import '../../../authoring/presentation/tools/viewport_authoring_tool_handler.dart';
+import '../../../authoring/presentation/tools/viewport_input_coordinator.dart';
+import '../../../authoring/presentation/tools/viewport_move_start_handlers.dart';
+import '../../../authoring/presentation/tools/wall_drafting_viewport_handler.dart';
+import '../../../authoring/presentation/tools/wall_editing_viewport_handler.dart';
+import '../../../authoring/presentation/tools/wall_tool_controller.dart';
+import '../../../authoring/application/geometry/family_wall_snapping.dart';
+import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../authoring/application/geometry/wall_repair_geometry.dart';
+import '../../application/workspace/opened_view_tab.dart';
+import 'opened_view_tab_bar.dart';
+import '../../application/navigation/view_navigation_coordinator.dart';
+import '../../application/navigation/view_navigation_policy.dart';
+import '../../../../app/workspace/active_view_runtime_synchronizer.dart';
+import '../../application/workspace/view_workspace_store.dart';
+import '../../application/workspace/view_tab_lifecycle_controller.dart';
+import '../../../projects/application/import/model_import_models.dart';
+import '../../../projects/infrastructure/import/cad/cad_drawing_parser.dart';
+import '../../../projects/infrastructure/import/adapters/image_model_import_adapter.dart';
+import '../../../projects/infrastructure/import/model_import_service.dart';
+import '../../../projects/presentation/import/import_action_modal.dart';
+import '../viewport/underlay_image_cache.dart';
+import '../../../../core/application/engine/viewer_project_session.dart';
+import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
+import 'workspace_chrome.dart';
+import 'workspace_draft_action_bars.dart';
+import 'workspace_error_banner.dart';
+import 'workspace_section_controller.dart';
+import 'workspace_side_panel_host.dart';
+import 'viewer_view_state_coordinator.dart';
+import 'project_views_coordinator.dart';
+import 'viewer_workspace_ui_controller.dart';
+import 'view_commands_controller.dart';
+import 'workspace_layout_builder.dart';
+import 'workspace_scene_interaction_coordinator.dart';
+import 'viewport_settings_inspector_card.dart';
+import '../viewport/render_scene_viewport_controller.dart';
+import '../viewport/render_scene_viewport_planar.dart';
+import '../viewport/render_scene_viewport_painter.dart';
+import '../viewport/render_scene_viewport_projection.dart';
+import '../viewport/render_scene_viewport_types.dart';
+import '../viewport/render_scene_viewport_widget.dart';
+import '../../application/viewport/viewer_viewport_scene_policy.dart';
+import '../inspector/draft_editor_card.dart';
+import '../inspector/inspector_info_widgets.dart';
+import '../inspector/level_toolbar_controls.dart';
+import '../inspector/numeric_field.dart';
+import '../../../../plugins/architectural_style_renderer/architectural_style_plugin.dart';
+import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+
+
+enum _ResidentialTemplateKind {
+  default3,
+  tower9,
+  campus6x9,
+  town9,
+  megatown100x9,
+  megacity100x90,
+  modern3,
+  glassTower9,
+  glassCampus6x9,
+  professionalHouse,
+  structuralFrame,
+  structuralPlusWalls,
+}
+
+class ViewerHomePage extends StatefulWidget {
+  const ViewerHomePage({
+    super.key,
+    required this.source,
+    this.dependencies,
+    this.syncCoordinator,
+    this.preferEngineBackedBundledSample = false,
+    this.initialTemplate,
+    this.initialIfcPath,
+    this.initialProjectJson,
+    this.initialProjectName,
+    this.initialProjectPath,
+    this.projectPreviewRepository,
+    this.projectPreviewKey,
+    this.initialBlankProject = false,
+    this.initialSelectKind,
+    this.initialOpenMaterials = false,
+    this.viewportTheme = RenderSceneViewportTheme.light,
+    this.appTheme = AppThemeMode.light,
+    this.largeTouchTargets = true,
+    this.highContrast = false,
+    this.textScale = 1.0,
+    this.onAppThemeChanged,
+    this.onViewportThemeChanged,
+    this.onLargeTouchTargetsChanged,
+    this.onHighContrastChanged,
+    this.onTextScaleChanged,
+    this.settings,
+    this.onSettingsChanged,
+    this.onReturnToStart,
+  });
+
+  final RenderSceneSource source;
+  final ViewerAppDependencies? dependencies;
+  final SyncCoordinatorService? syncCoordinator;
+  final bool preferEngineBackedBundledSample;
+  final WorkspaceTemplate? initialTemplate;
+  final String? initialIfcPath;
+  final String? initialProjectJson;
+  final String? initialProjectName;
+  final String? initialProjectPath;
+  final StartScreenProjectPreviewRepository? projectPreviewRepository;
+  final String? projectPreviewKey;
+  final bool initialBlankProject;
+  final String? initialSelectKind;
+  final bool initialOpenMaterials;
+  final RenderSceneViewportTheme viewportTheme;
+  final AppThemeMode appTheme;
+  final bool largeTouchTargets;
+  final bool highContrast;
+  final double textScale;
+  final ValueChanged<AppThemeMode>? onAppThemeChanged;
+  final ValueChanged<AppViewportTheme>? onViewportThemeChanged;
+  final ValueChanged<bool>? onLargeTouchTargetsChanged;
+  final ValueChanged<bool>? onHighContrastChanged;
+  final ValueChanged<double>? onTextScaleChanged;
+  final ViewerAppSettings? settings;
+  final ValueChanged<ViewerAppSettings>? onSettingsChanged;
+  final Future<void> Function()? onReturnToStart;
+
+  @override
+  State<ViewerHomePage> createState() => _ViewerHomePageState();
+}
+
 
 class _ViewerHomePageState extends State<ViewerHomePage>
     with WidgetsBindingObserver {
@@ -6,6 +233,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       RenderSceneEditor.defaultWallThicknessMeters;
   static const double _defaultWallHeightMeters =
       RenderSceneEditor.defaultWallHeightMeters;
+  static const int _nativeFirstIfcThresholdBytes = 20 * 1024 * 1024;
   static final List<String> _coreKindOrder =
       BimElementRegistry.standard.coreKindOrder;
 
@@ -27,7 +255,28 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   late final AuthoringCommandService _authoringCommands;
   late final UnifiedSceneMutationCoordinator _mutationCoordinator;
   late final WorkspaceSectionController _sectionController;
-  late final ViewportAuthoringToolRouter _toolRouter = _buildToolRouter();
+  late final StairViewportHandler _stairHandler;
+  late final RoomViewportHandler _roomHandler;
+  late final WallDraftingViewportHandler _wallDraftingHandler;
+  late final WallEditingViewportHandler _wallEditingHandler;
+  late final SurfaceEditingViewportHandler _surfaceEditingHandler;
+  late final AuthoringStateCoordinator _authoringStateCoordinator;
+  late final ViewCommandsController _viewCommandsController;
+  late final LevelCommandsController _levelCommandsController;
+  late final ProjectStorageCoordinator _projectStorageCoordinator;
+  late final ProjectLifecycleCoordinator _projectLifecycleCoordinator;
+  late final ProjectViewsCoordinator _projectViewsCoordinator;
+  late final ViewportMoveStartHandlers _moveStartHandlers;
+  late final DraftConfirmCoordinator _draftConfirmCoordinator;
+  late final ViewportInputCoordinator _inputCoordinator;
+  late final WorkspaceSidePanelBuilder _sidePanelBuilder;
+  late final WorkspaceSceneInteractionCoordinator _sceneInteractionCoordinator;
+  late final WorkspaceLayoutBuilder _layoutBuilder;
+  late final ProjectModelImportCoordinator _modelImportCoordinator;
+  late final ProjectSamplesCoordinator _samplesCoordinator;
+  late final ProjectStagedLoadingCoordinator _stagedLoadingCoordinator;
+  late final ViewerViewStateCoordinator _viewStateCoordinator;
+  late final FamilyImportCommandsController _familyImportCommands;
   late final FamilyCommandService _familyCommands;
   late final ViewerAppDependencies _dependencies;
   late final ProjectLifecycleService<ViewerEngineSession> _projectLifecycle;
@@ -614,6 +863,754 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _projectLifecycle = _dependencies.projectLifecycle;
     _projectPersistence = _dependencies.projectPersistence;
     _sceneViews = _dependencies.createSceneViewService();
+    _stairHandler = StairViewportHandler(
+      uiController: _uiController,
+      stairTool: _stairTool,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      getScene: () => _scene,
+      isEngineBacked: () => _engineBackedMode && _engineRepository != null,
+      activeLevel: _activeLevel,
+      nextHigherLevel: _nextHigherLevel,
+      draftLinePoint: _draftLinePoint,
+      getUnits: () => _projectUnitSettings,
+      applyEngineSceneResult: (result, {required String message}) =>
+          _applyEngineSceneResult(result as RenderSceneLoadResult, message: message),
+      clearDraft: _clearDraft,
+      notifyState: _updateViewportState,
+    );
+    _roomHandler = RoomViewportHandler(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      viewportController: _viewportController,
+      mutationCoordinator: _mutationCoordinator,
+      getScene: () => _scene,
+      getActiveLevelId: () => _activeLevelId,
+      clearDraft: _clearDraft,
+      notifyState: _updateViewportState,
+    );
+    _wallDraftingHandler = WallDraftingViewportHandler(
+      uiController: _uiController,
+      wallTool: _wallTool,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      defaultWallThicknessMeters: _defaultWallThicknessMeters,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      activeLevel: _activeLevel,
+      activeLevelElevation: _activeLevelElevation,
+      activeLevelDefaultWallHeight: _activeLevelDefaultWallHeight,
+      nextHigherLevel: _nextHigherLevel,
+      wallDraftPoint: _wallDraftPoint,
+      getUnits: () => _projectUnitSettings,
+      traceAndroidMutation: _traceAndroidMutation,
+      applySceneChange: _applySceneChange,
+      notifyState: _updateViewportState,
+    );
+    _moveStartHandlers = ViewportMoveStartHandlers(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      levelTool: _levelTool,
+      viewportController: _viewportController,
+      mutationCoordinator: _mutationCoordinator,
+      getScene: () => _scene,
+      getProjectionMode: () => _projectionMode,
+      getUnits: () => _projectUnitSettings,
+      selectedObject: _selectedObject,
+      activeLevel: _activeLevel,
+      activeLevelDefaultWallHeight: _activeLevelDefaultWallHeight,
+      pickLevelAtElevation: _pickLevelAtElevation,
+      draftLinePoint: _draftLinePoint,
+      setProjectionMode: _setProjectionMode,
+      selectObject: _selectObject,
+      draftCanConfirm: () => _draftCanConfirm,
+      confirmDraft: _confirmDraft,
+      clearDraft: _clearDraft,
+      notifyState: _updateViewportState,
+    );
+    _draftConfirmCoordinator = DraftConfirmCoordinator(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      levelTool: _levelTool,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      stairTool: _stairTool,
+      trimTool: _trimTool,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      mutationCoordinator: _mutationCoordinator,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      getActiveLevelId: () => _activeLevelId,
+      getUnits: () => _projectUnitSettings,
+      selectedObject: _selectedObject,
+      setInteractionMode: _setInteractionMode,
+      clearDraft: _clearDraft,
+      commitLevelDraft: _commitLevelDraft,
+      commitStairDraft: _commitStairDraft,
+      commitOpeningDraft: _commitOpeningDraft,
+      commitTrimExtend: _commitTrimExtend,
+      commitRoomPlacement: _commitRoomPlacement,
+      commitEditingSurfaceBoundary: _commitEditingSurfaceBoundary,
+      commitSectionDraft: _commitSectionDraft,
+      setWallAxisKeepingJoins: _setWallAxisKeepingJoins,
+      roomPolygonForPickedWalls: _roomPolygonForPickedWalls,
+      surfaceProfilePointsForCommit: _surfaceProfilePointsForCommit,
+      surfaceTargetKind: _surfaceTargetKind,
+      surfaceKindLabel: _surfaceKindLabel,
+      levelElevationForActiveSurface: _levelElevationForActiveSurface,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      applySceneChange: _applySceneChange,
+      notifyState: _updateViewportState,
+    );
+    _inputCoordinator = ViewportInputCoordinator(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      levelTool: _levelTool,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      stairTool: _stairTool,
+      viewportController: _viewportController,
+      getScene: () => _scene,
+      getProjectionMode: () => _projectionMode,
+      getUnits: () => _projectUnitSettings,
+      getSnapDraftToGrid: () => _snapDraftToGrid,
+      snapPoint: _snapPoint,
+      selectedObject: _selectedObject,
+      pickLevelAtElevation: _pickLevelAtElevation,
+      selectLevel: _selectLevel,
+      setActiveLevel: _setActiveLevel,
+      selectObject: _selectObject,
+      clearSelection: _clearSelection,
+      openElevationViewTab: _openElevationViewTab,
+      openSectionViewTab: _openSectionViewTab,
+      handleAddWallTap: _handleAddWallTap,
+      handleAddLevelTap: _handleAddLevelTap,
+      handleMoveLevelStart: _handleMoveLevelStart,
+      handleMoveWallTap: _handleMoveWallTap,
+      handleMoveOpeningTap: _handleMoveOpeningTap,
+      handleTrimExtendTap: _handleTrimExtendTap,
+      updateRoomPlacementPreview: _updateRoomPlacementPreview,
+      commitRoomPlacement: _commitRoomPlacement,
+      handleSurfaceTap: _handleSurfaceTap,
+      handleAddStairTap: _handleAddStairTap,
+      handleAddSectionTap: _handleAddSectionTap,
+      wallDraftPoint: _wallDraftPoint,
+      levelDraftPoint: _levelDraftPoint,
+      draftLinePoint: _draftLinePoint,
+      syncWallArcDraft: _syncWallArcDraft,
+      resolveHostWall: _resolveHostWall,
+      updateOpeningDraftPreview: _updateOpeningDraftPreview,
+      commitOpeningDraft: _commitOpeningDraft,
+      updateMoveWallPreview: _updateMoveWallPreview,
+      updateMoveOpeningPreview: _updateMoveOpeningPreview,
+      surfaceBoundarySnap: _surfaceBoundarySnap,
+      syncSurfaceDraftPreview: _syncSurfaceDraftPreview,
+      updateSectionDraftPreview: _updateSectionDraftPreview,
+      notifyState: _updateViewportState,
+    );
+    _sidePanelBuilder = WorkspaceSidePanelBuilder(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      levelTool: _levelTool,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      stairTool: _stairTool,
+      trimTool: _trimTool,
+      sheetWorkspace: _sheetWorkspace,
+      viewWorkspace: _viewWorkspace,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      familyCommands: _familyCommands,
+      familyAssets: _dependencies.familyAssets,
+      objectStyleRegistry: _objectStyleRegistry,
+      getUnits: () => _projectUnitSettings,
+      getProjectionMode: () => _projectionMode,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      getDisplayStyle: () => _displayStyle,
+      getPlanViewRangeMeters: () => _planViewRangeMeters,
+      getVisibleKinds: () => _visibleKinds,
+      getActiveLevelId: () => _activeLevelId,
+      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
+      availableKinds: _availableKinds,
+      activeLevel: _activeLevel,
+      draftCanConfirm: () => _draftCanConfirm,
+      onSelectSidePanelTab: (tab) => _layoutBuilder.selectSidePanelTab(tab),
+      onPlaceSheetView: _placeSheetView,
+      onCreateSheet: _createSheet,
+      onVisibleKindsChanged: _setVisibleKinds,
+      onOpen3d: _open3dViewTab,
+      onOpenFloorPlan: _openFloorPlanViewTab,
+      onOpenElevation: _openElevationViewTab,
+      onOpenSection: _openSectionViewTab,
+      onCreateSection: _showSectionDialog,
+      onDeleteSection: _deleteSection,
+      onCreateCamera: _createCamera3dViewTab,
+      onOpenViewTab: _openViewTab,
+      onOpenRenderDialog: () => _layoutBuilder.openRenderDialog(),
+      onDeleteCameraView: _deleteCameraView,
+      onOpenSheet: _openSheetViewTab,
+      onDeleteSheet: _deleteSheet,
+      onDuplicateSheet: _duplicateSheet,
+      onOpenSchedule: _openScheduleViewTab,
+      onLoadInterior: _loadInteriorProjectDetails,
+      onSetPlanViewRangeMeters: _setPlanViewRangeMeters,
+      onApplyEngineSceneResult: _applyEngineSceneResult,
+      onClearSelection: _clearSelection,
+      onCopySelectedElements: _copySelectedElements,
+      onSelectElementsByKind: _selectElementsByKind,
+      onShowSelectByCategoryDialog: _showSelectByCategoryDialog,
+      onStartEditingSurfaceBoundary: _startEditingSurfaceBoundary,
+      onStartWallOpeningAuthoring: _startWallOpeningAuthoring,
+      onSetOrbitProjectionStyle: _setOrbitProjectionStyle,
+      onFitCamera: _fitCamera,
+      onShowSectionBoxDialog: _showSectionBoxDialog,
+      onApplyHumanEyeHeight: () => _layoutBuilder.applyHumanEyeHeight(),
+      onSetDisplayStyle: _setDisplayStyle,
+      onSyncOpeningDraft: _syncOpeningDraft,
+      onSetSurfaceDrawMode: _setSurfaceDrawMode,
+      onUndoSurfaceDraft: _undoSurfaceDraft,
+      onToggleBoundaryClosed: _toggleBoundaryClosed,
+      onRepairWallJoins: _repairWallJoins,
+      onSetInteractionMode: _setInteractionMode,
+      onSetWallDrawMode: (mode) async => _setWallDrawMode(mode),
+      onConfirmDraft: _confirmDraft,
+      onCancelDraft: _cancelDraft,
+      notifyState: _updateViewportState,
+    );
+    _sceneInteractionCoordinator = WorkspaceSceneInteractionCoordinator(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      openingTool: _openingTool,
+      stairTool: _stairTool,
+      surfaceTool: _surfaceTool,
+      viewportController: _viewportController,
+      mutationCoordinator: _mutationCoordinator,
+      getContext: () => context,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getActiveLevelId: () => _activeLevelId,
+      getProjectionMode: () => _projectionMode,
+      getSnapDraftToGrid: () => _snapDraftToGrid,
+      isSurfaceAuthoring: () => _isSurfaceAuthoring,
+      getUnits: () => _projectUnitSettings,
+      draftCanConfirm: () => _draftCanConfirm,
+      selectedObject: _selectedObject,
+      selectLevel: _selectLevel,
+      showEditLevelDialog: _showEditLevelDialog,
+      selectObject: _selectObject,
+      pickLevelAtElevation: _pickLevelAtElevation,
+      setActiveLevel: _setActiveLevel,
+      deleteSelectedObject: _deleteSelectedObject,
+      handleMoveLevelStart: _handleMoveLevelStart,
+      handleMoveWallTap: _handleMoveWallTap,
+      handleMoveOpeningTap: _handleMoveOpeningTap,
+      handleMoveElementStart: _handleMoveElementStart,
+      wallDraftPoint: _wallDraftPoint,
+      syncWallArcDraft: _syncWallArcDraft,
+      draftLinePoint: _draftLinePoint,
+      resolveHostWall: _resolveHostWall,
+      updateOpeningDraftPreview: _updateOpeningDraftPreview,
+      updateRoomPlacementPreview: _updateRoomPlacementPreview,
+      findWallNearPlanPoint: _findWallNearPlanPoint,
+      syncOpeningDraft: _syncOpeningDraft,
+      surfaceBoundarySnap: _surfaceBoundarySnap,
+      syncSurfaceDraftPreview: _syncSurfaceDraftPreview,
+      beginSurfaceBoundarySegment: _beginSurfaceBoundarySegment,
+      updateSectionDraftPreview: _updateSectionDraftPreview,
+      handleSceneHover: _handleSceneHover,
+      updateMoveLevelPreview: _updateMoveLevelPreview,
+      updateMoveWallPreview: _updateMoveWallPreview,
+      updateMoveOpeningPreview: _updateMoveOpeningPreview,
+      updateSurfaceBoundarySegment: _updateSurfaceBoundarySegment,
+      handleBoundaryEditDragStart: _handleBoundaryEditDragStart,
+      handleBoundaryEditDragUpdate: _handleBoundaryEditDragUpdate,
+      handleBoundaryEditDragEnd: _handleBoundaryEditDragEnd,
+      commitWallArc: _commitWallArc,
+      commitWallRectangle: _commitWallRectangle,
+      commitWallDraft: _commitWallDraft,
+      confirmDraft: _confirmDraft,
+      commitOpeningDraft: _commitOpeningDraft,
+      commitSurfaceBoundarySegment: _commitSurfaceBoundarySegment,
+      commitSectionDraft: _commitSectionDraft,
+      commitStairDraft: _commitStairDraft,
+      commitRoomPlacement: _commitRoomPlacement,
+      clearDraft: _clearDraft,
+      snapPoint: _snapPoint,
+      setWallAxisKeepingJoins: _setWallAxisKeepingJoins,
+      applySceneChange: _applySceneChange,
+      notifyState: _updateViewportState,
+    );
+    _authoringStateCoordinator = AuthoringStateCoordinator(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      levelTool: _levelTool,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      stairTool: _stairTool,
+      trimTool: _trimTool,
+      viewportController: _viewportController,
+      selectionController: _selectionController,
+      authoringCommands: _authoringCommands,
+      viewWorkspace: _viewWorkspace,
+      sceneCommitQueue: _sceneCommitQueue,
+      isMounted: () => mounted,
+      getUnits: () => _projectUnitSettings,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      getScene: () => _scene,
+      setScene: (s) => _scene = s,
+      getVisibleKinds: () => _visibleKinds,
+      setVisibleKindsState: (k) => _visibleKinds = k,
+      getActiveLevelId: () => _activeLevelId,
+      setActiveLevelIdState: (id) => _activeLevelId = id,
+      getActiveSectionView: () => _activeSectionView,
+      setActiveSectionViewState: (s) => _activeSectionView = s,
+      getProjectionMode: () => _projectionMode,
+      setProjectionModeState: (m) => _projectionMode = m,
+      getSceneDataRevision: () => _sceneDataRevision,
+      incrementSceneDataRevision: () => _sceneDataRevision++,
+      getProjectHasChanges: () => _projectHasChanges,
+      setProjectHasChangesState: (v) => _projectHasChanges = v,
+      getCustomGroundPlane: () => _customGroundPlane,
+      setCustomGroundPlaneState: (p) => _customGroundPlane = p,
+      getCustomGroundElevation: () => _customGroundElevation,
+      setCustomGroundElevationState: (e) => _customGroundElevation = e,
+      getCustomGroundColor: () => _customGroundColor,
+      setCustomGroundColorState: (c) => _customGroundColor = c,
+      getGroundPlaneDeleted: () => _groundPlaneDeleted,
+      setGroundPlaneDeletedState: (d) => _groundPlaneDeleted = d,
+      activeLevel: _activeLevel,
+      nextHigherLevel: _nextHigherLevel,
+      setActiveLevel: _setActiveLevel,
+      setProjectionMode: _setProjectionMode,
+      syncSurfaceDraftPreview: _syncSurfaceDraftPreview,
+      syncSurfaceDraftFromWalls: _syncSurfaceDraftFromWalls,
+      syncWallArcDraft: _syncWallArcDraft,
+      resolveInitialLevelId: _resolveInitialLevelId,
+      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
+      setUsesProjectionDefaultVisibility: (v) =>
+          _usesProjectionDefaultVisibility = v,
+      defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
+      sanitizeVisibleKinds: _sanitizeVisibleKinds,
+      ensurePlanCoreVisibility: _ensurePlanCoreVisibility,
+      sceneForViewport: _sceneForViewport,
+      scheduleRecoveryAutosave: _scheduleRecoveryAutosave,
+      mergeCustomizationsIntoScene: _mergeCustomizationsIntoScene,
+      notifyState: _updateViewportState,
+    );
+    _viewCommandsController = ViewCommandsController(
+      uiController: _uiController,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      viewWorkspace: _viewWorkspace,
+      viewNavigation: _viewNavigation,
+      clipboard: _clipboard,
+      sceneViews: _sceneViews,
+      getContext: () => context,
+      isMounted: () => mounted,
+      getUnits: () => _projectUnitSettings,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      isWorkspaceBusy: () => _workspaceBusy,
+      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
+      isInteriorDetailsLoaded: () => _interiorDetailsLoaded,
+      setInteriorDetailsLoadedState: (v) => _interiorDetailsLoaded = v,
+      getScene: () => _scene,
+      getVisibleKinds: () => _visibleKinds,
+      setVisibleKindsState: (k) => _visibleKinds = k,
+      getActiveLevelId: () => _activeLevelId,
+      getActiveSectionView: () => _activeSectionView,
+      setActiveSectionViewState: (s) => _activeSectionView = s,
+      getProjectionMode: () => _projectionMode,
+      setProjectionModeState: (m) => _projectionMode = m,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      setOrbitProjectionStyleState: (s) => _orbitProjectionStyle = s,
+      getDisplayStyle: () => _displayStyle,
+      setDisplayStyleState: (s) => _displayStyle = s,
+      getActiveViewTabId: () => _activeViewTabId,
+      runViewNavigation: _runViewNavigation,
+      openedViewTabById: _openedViewTabById,
+      sceneForViewport: _sceneForViewport,
+      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
+      setUsesProjectionDefaultVisibility: (v) =>
+          _usesProjectionDefaultVisibility = v,
+      defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
+      sanitizeVisibleKinds: _sanitizeVisibleKinds,
+      ensurePlanCoreVisibility: _ensurePlanCoreVisibility,
+      usesProjectionDefaultDisplayStyle: () =>
+          _usesProjectionDefaultDisplayStyle,
+      setUsesProjectionDefaultDisplayStyleState: (v) =>
+          _usesProjectionDefaultDisplayStyle = v,
+      defaultDisplayStyleForProjection: _defaultDisplayStyleForProjection,
+      updateViewPresentation: _updateViewPresentation,
+      applyLoadResult: _applyLoadResult,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      notifyState: _updateViewportState,
+    );
+    _levelCommandsController = LevelCommandsController(
+      uiController: _uiController,
+      authoringCommands: _authoringCommands,
+      mutationCoordinator: _mutationCoordinator,
+      clipboard: _clipboard,
+      getContext: () => context,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getActiveLevelId: () => _activeLevelId,
+      getUnits: () => _projectUnitSettings,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      activeLevel: _activeLevel,
+      setActiveLevel: _setActiveLevel,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      applySceneChange: _applySceneChange,
+      notifyState: _updateViewportState,
+    );
+    _projectStorageCoordinator = ProjectStorageCoordinator(
+      uiController: _uiController,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      projectPersistence: _projectPersistence,
+      sceneViews: _sceneViews,
+      viewWorkspace: _viewWorkspace,
+      sheetWorkspace: _sheetWorkspace,
+      objectStyleRegistry: _objectStyleRegistry,
+      recoveryStore: _recoveryStore,
+      projectPreviewBoundaryKey: _projectPreviewBoundaryKey,
+      getContext: () => context,
+      getWidget: () => widget,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getVisibleKinds: () => _visibleKinds,
+      getActiveLevelId: () => _activeLevelId,
+      getProjectionMode: () => _projectionMode,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      getDisplayStyle: () => _displayStyle,
+      getUnits: () => _projectUnitSettings,
+      setUnitsState: (u) => _projectUnitSettings = u,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      getCurrentProjectName: () => _currentProjectName,
+      setCurrentProjectNameState: (n) => _currentProjectName = n,
+      getHasUserNamedProject: () => _hasUserNamedProject,
+      setHasUserNamedProjectState: (v) => _hasUserNamedProject = v,
+      getProjectHasChanges: () => _projectHasChanges,
+      setProjectHasChangesState: (v) => _projectHasChanges = v,
+      isCapturingProjectPreview: () => _isCapturingProjectPreview,
+      setCapturingProjectPreviewState: (v) => _isCapturingProjectPreview = v,
+      getRecoveryAutosaveTimer: () => _recoveryAutosaveTimer,
+      setRecoveryAutosaveTimerState: (t) => _recoveryAutosaveTimer = t,
+      isRecoveryWriteInFlight: () => _recoveryWriteInFlight,
+      setRecoveryWriteInFlightState: (v) => _recoveryWriteInFlight = v,
+      canUndo: () => _canUndo,
+      setCanUndoState: (v) => _canUndo = v,
+      canRedo: () => _canRedo,
+      setCanRedoState: (v) => _canRedo = v,
+      getSheetSourceScene: () => _sheetSourceScene,
+      getSheetViewScenes: () => _sheetViewScenes,
+      sceneForViewport: _sceneForViewport,
+      applyLoadResult: _applyLoadResult,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      notifyState: _updateViewportState,
+    );
+    _projectLifecycleCoordinator = ProjectLifecycleCoordinator(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      levelTool: _levelTool,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      viewportController: _viewportController,
+      selectionController: _selectionController,
+      authoringCommands: _authoringCommands,
+      projectPersistence: _projectPersistence,
+      projectLifecycle: _projectLifecycle,
+      projectSession: _projectSession,
+      sceneViews: _sceneViews,
+      viewWorkspace: _viewWorkspace,
+      sheetWorkspace: _sheetWorkspace,
+      styleController: _styleController,
+      getWidget: () => widget,
+      getSource: () => widget.source,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      setScene: (s) => _scene = s,
+      getVisibleKinds: () => _visibleKinds,
+      setVisibleKindsState: (k) => _visibleKinds = k,
+      getActiveLevelId: () => _activeLevelId,
+      setActiveLevelIdState: (id) => _activeLevelId = id,
+      getActiveSectionView: () => _activeSectionView,
+      setActiveSectionViewState: (s) => _activeSectionView = s,
+      getProjectionMode: () => _projectionMode,
+      setProjectionModeState: (m) => _projectionMode = m,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      setOrbitProjectionStyleState: (s) => _orbitProjectionStyle = s,
+      getDisplayStyle: () => _displayStyle,
+      setDisplayStyleState: (s) => _displayStyle = s,
+      getSettings: () => _settings,
+      getUnits: () => _projectUnitSettings,
+      setUnitsState: (u) => _projectUnitSettings = u,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      getCurrentProjectName: () => _currentProjectName,
+      setCurrentProjectNameState: (n) => _currentProjectName = n,
+      getHasUserNamedProject: () => _hasUserNamedProject,
+      setHasUserNamedProjectState: (v) => _hasUserNamedProject = v,
+      setProjectHasChangesState: (v) => _projectHasChanges = v,
+      incrementSceneDataRevision: () => _sceneDataRevision++,
+      getSceneLoadGeneration: () => _sceneLoadGeneration,
+      incrementSceneLoadGeneration: () => _sceneLoadGeneration++,
+      isStagedProjectLoading: () => _stagedProjectLoading,
+      setStagedProjectLoadingState: (v) => _stagedProjectLoading = v,
+      setInteriorDetailsLoadedState: (v) => _interiorDetailsLoaded = v,
+      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
+      setUsesProjectionDefaultVisibilityState: (v) =>
+          _usesProjectionDefaultVisibility = v,
+      usesProjectionDefaultDisplayStyle: () =>
+          _usesProjectionDefaultDisplayStyle,
+      setUsesProjectionDefaultDisplayStyleState: (v) =>
+          _usesProjectionDefaultDisplayStyle = v,
+      setCustomGroundPlaneState: (p) => _customGroundPlane = p,
+      setCustomGroundElevationState: (e) => _customGroundElevation = e,
+      setCustomGroundColorState: (c) => _customGroundColor = c,
+      setGroundPlaneDeletedState: (v) => _groundPlaneDeleted = v,
+      getGroundPlaneDeleted: () => _groundPlaneDeleted,
+      getSceneDataRevision: () => _sceneDataRevision,
+      getRestoredInitialView: () => _restoredInitialView,
+      setRestoredInitialViewState: (t) => _restoredInitialView = t,
+      getLastViewportUiSignature: () => _lastViewportUiSignature,
+      setLastViewportUiSignatureState: (s) => _lastViewportUiSignature = s,
+      getLastObservedSheetWorkspaceSignature: () =>
+          _lastObservedSheetWorkspaceSignature,
+      setLastObservedSheetWorkspaceSignatureState: (s) =>
+          _lastObservedSheetWorkspaceSignature = s,
+      loadIfc: (path, {required projectName}) =>
+          _loadIfcPath(path, projectName: projectName),
+      createTemplate: (template) =>
+          _createResidentialTemplate(_residentialTemplateKind(template)),
+      loadBundledSample: _loadBundledSample,
+      openedViewTabById: _openedViewTabById,
+      activateSectionView: _activateSectionView,
+      compileNativeBimCacheIfSupported: _compileNativeBimCacheIfSupported,
+      hydrateSecondaryScene: _hydrateSecondaryScene,
+      scheduleStagedProjectLoading: _scheduleStagedProjectLoading,
+      mergeCustomizationsIntoScene: _mergeCustomizationsIntoScene,
+      defaultDisplayStyleForProjection: _defaultDisplayStyleForProjection,
+      resolveInitialLevelId: _resolveInitialLevelId,
+      defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
+      sanitizeVisibleKinds: _sanitizeVisibleKinds,
+      ensurePlanCoreVisibility: _ensurePlanCoreVisibility,
+      sceneForViewport: _sceneForViewport,
+      refreshHistoryState: _refreshHistoryState,
+      setDisplayStyle: _setDisplayStyle,
+      setInteractionMode: _setInteractionMode,
+      clearSelection: _clearSelection,
+      cancelDraft: _cancelDraft,
+      closeActiveSheet: _closeActiveSheet,
+      notifyState: _updateViewportState,
+    );
+    _projectViewsCoordinator = ProjectViewsCoordinator(
+      uiController: _uiController,
+      viewportController: _viewportController,
+      sceneViews: _sceneViews,
+      viewWorkspace: _viewWorkspace,
+      sheetWorkspace: _sheetWorkspace,
+      getContext: () => context,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getActiveSectionView: () => _activeSectionView,
+      getProjectionMode: () => _projectionMode,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      setOrbitProjectionStyleState: (s) => _orbitProjectionStyle = s,
+      getDisplayStyle: () => _displayStyle,
+      setDisplayStyleState: (s) => _displayStyle = s,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      isWorkspaceBusy: () => _workspaceBusy,
+      isTabCloseInFlight: () => _tabCloseInFlight,
+      setTabCloseInFlightState: (v) => _tabCloseInFlight = v,
+      setUsesProjectionDefaultDisplayStyleState: (v) =>
+          _usesProjectionDefaultDisplayStyle = v,
+      runViewNavigation: _runViewNavigation,
+      runStrictViewNavigation: _runStrictViewNavigation,
+      setActiveLevelNow: _setActiveLevelNow,
+      setProjectionModeNow: _viewCommandsController.setProjectionModeNow,
+      activateSectionView: _activateSectionView,
+      requestReturnToStart: _requestReturnToStart,
+      notifyState: _updateViewportState,
+    );
+    _wallEditingHandler = WallEditingViewportHandler(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      trimTool: _trimTool,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getActiveLevelId: () => _activeLevelId,
+      getUnits: () => _projectUnitSettings,
+      getSnapDraftToGrid: () => _snapDraftToGrid,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      draftCanConfirm: () => _draftCanConfirm,
+      levelDraftEndpointsForElevation: _levelDraftEndpointsForElevation,
+      selectObject: _selectObject,
+      primeOpeningDraftFromObject: _primeOpeningDraftFromObject,
+      snapDouble: _snapDouble,
+      wallSnapIndexFor: _wallSnapIndexFor,
+      snapPoint: _snapPoint,
+      selectedObject: _selectedObject,
+      draftLinePoint: _draftLinePoint,
+      syncOpeningDraft: _syncOpeningDraft,
+      findWallNearPlanPoint: _findWallNearPlanPoint,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      applySceneChange: _applySceneChange,
+      clearDraft: _clearDraft,
+      resolvePlanPick: _resolvePlanPick,
+      beginSurfaceBoundarySegment: _beginSurfaceBoundarySegment,
+      commitSurfaceBoundarySegment: _commitSurfaceBoundarySegment,
+      confirmDraft: _confirmDraft,
+      syncSurfaceDraftFromWalls: _syncSurfaceDraftFromWalls,
+      syncSurfaceDraftPreview: _syncSurfaceDraftPreview,
+      handleBoundaryEditDragStart: _handleBoundaryEditDragStart,
+      handleBoundaryEditDragEnd: _handleBoundaryEditDragEnd,
+      notifyState: _updateViewportState,
+    );
+    _surfaceEditingHandler = SurfaceEditingViewportHandler(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      wallTool: _wallTool,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getActiveLevelId: () => _activeLevelId,
+      getProjectionMode: () => _projectionMode,
+      getUnits: () => _projectUnitSettings,
+      getSettings: () => _settings,
+      getSnapDraftToGrid: () => _snapDraftToGrid,
+      getGridStepMeters: () => _gridStepMeters,
+      isEngineBacked: () => _engineBackedMode,
+      getEngineRepository: () => _engineRepository,
+      getWallSnapIndex: () => _wallSnapIndex,
+      getWallSnapIndexScene: () => _wallSnapIndexScene,
+      getWallSnapIndexLevelId: () => _wallSnapIndexLevelId,
+      getWallSnapIndexExcludeWallId: () => _wallSnapIndexExcludeWallId,
+      setWallSnapIndexCache: (index, scene, levelId, excludeWallId) {
+        _wallSnapIndex = index;
+        _wallSnapIndexScene = scene;
+        _wallSnapIndexLevelId = levelId;
+        _wallSnapIndexExcludeWallId = excludeWallId;
+      },
+      surfaceKindKey: _surfaceKindKey,
+      surfaceKindLabel: _surfaceKindLabel,
+      surfaceTargetKind: _surfaceTargetKind,
+      draftCanConfirm: () => _draftCanConfirm,
+      findWallNearPlanPoint: _findWallNearPlanPoint,
+      selectedObject: _selectedObject,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      applySceneChange: _applySceneChange,
+      clearDraft: _clearDraft,
+      setInteractionMode: _setInteractionMode,
+      setProjectionMode: _setProjectionMode,
+      selectLevel: _selectLevel,
+      toggleBoundaryClosed: _toggleBoundaryClosed,
+      confirmDraft: _confirmDraft,
+      notifyState: _updateViewportState,
+    );
+    _layoutBuilder = WorkspaceLayoutBuilder(
+      uiController: _uiController,
+      draftSession: _draftSession,
+      openingTool: _openingTool,
+      surfaceTool: _surfaceTool,
+      viewportController: _viewportController,
+      sheetWorkspace: _sheetWorkspace,
+      viewWorkspace: _viewWorkspace,
+      inspectorController: _inspectorController,
+      styleController: _styleController,
+      sidePanelBuilder: _sidePanelBuilder,
+      sceneInteractions: _sceneInteractionCoordinator,
+      projectPersistence: _projectPersistence,
+      dependencies: _dependencies,
+      projectPreviewBoundaryKey: _projectPreviewBoundaryKey,
+      getContext: () => context,
+      getWidget: () => widget,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getActiveViewTabId: () => _activeViewTabId,
+      getOpenedViewTabs: () => _openedViewTabs,
+      getActiveSectionView: () => _activeSectionView,
+      getCurrentProjectName: () => _currentProjectName,
+      getUnits: () => _projectUnitSettings,
+      getProjectionMode: () => _projectionMode,
+      getDisplayStyle: () => _displayStyle,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      isEngineBacked: () => _engineBackedMode,
+      isCapturingProjectPreview: () => _isCapturingProjectPreview,
+      isWorkspaceBusy: () => _workspaceBusy,
+      isSurfaceAuthoring: () => _isSurfaceAuthoring,
+      getAuthoringPickKinds: () => _authoringPickKinds,
+      getSheetViewScenes: () => _sheetViewScenes,
+      getSheetSourceScene: () => _sheetSourceScene,
+      canUndo: () => _canUndo,
+      canRedo: () => _canRedo,
+      canUndoDraft: () => _surfaceTool.canUndo,
+      draftCanConfirm: () => _draftCanConfirm,
+      sceneForViewport: _sceneForViewport,
+      openedViewTabById: _openedViewTabById,
+      handleEscapePressed: _handleEscapePressed,
+      rotateSelectedObject: _rotateSelectedObject,
+      redoProject: _redoProject,
+      deleteSelectedObject: _deleteSelectedObject,
+      selectOpenedViewTab: _selectOpenedViewTab,
+      closeOpenedViewTab: _closeOpenedViewTab,
+      setInteractionMode: _setInteractionMode,
+      setViewCubeView: _setViewCubeView,
+      previewViewCubeOrbit: _previewViewCubeOrbit,
+      handleSceneTap: _handleSceneTap,
+      handleSceneHover: _handleSceneHover,
+      resolvePlanPick: _resolvePlanPick,
+      moveSelectedLevelElevation: _moveSelectedLevelElevation,
+      setProjectionMode: _setProjectionMode,
+      setDisplayStyle: _setDisplayStyle,
+      updateActiveViewScale: _updateActiveViewScale,
+      undoSurfaceDraft: _undoSurfaceDraft,
+      toggleBoundaryClosed: _toggleBoundaryClosed,
+      confirmDraft: _confirmDraft,
+      clearDraft: _clearDraft,
+      undoProject: _undoProject,
+      placeSheetView: _placeSheetView,
+      closeActiveSheet: _closeActiveSheet,
+      exportActiveSheetPdf: _exportActiveSheetPdf,
+      openViewFromReference: _openViewFromReference,
+      reloadCurrentScene: _reloadCurrentScene,
+      saveCurrentProject: _saveCurrentProject,
+      importIfc: _importIfc,
+      exportIfc: _exportIfc,
+      showImportModal: _showImportModal,
+      loadFamilyIntoProject: _loadFamilyIntoProject,
+      openMaterialManager: _openMaterialManager,
+      showProjectUnitsDialog: _showProjectUnitsDialog,
+      requestReturnToStart: _requestReturnToStart,
+      applySettingsToWorkspace: _applySettingsToWorkspace,
+      setOrbitProjectionStyle: _setOrbitProjectionStyle,
+      createCamera3dViewTab: _createCamera3dViewTab,
+      clearSelection: _clearSelection,
+      notifyState: _updateViewportState,
+    );
     _sectionController = WorkspaceSectionController(
       uiController: _uiController,
       draftSession: _draftSession,
@@ -635,6 +1632,138 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       openSectionViewTab: _openSectionViewTab,
       closeOpenedViewTab: _closeOpenedViewTab,
       markProjectDirty: () => _projectHasChanges = true,
+      notifyState: _updateViewportState,
+    );
+    _modelImportCoordinator = ProjectModelImportCoordinator(
+      uiController: _uiController,
+      projectLifecycle: _projectLifecycle,
+      projectSession: _projectSession,
+      viewportController: _viewportController,
+      viewWorkspace: _viewWorkspace,
+      nativeFirstIfcThresholdBytes: _nativeFirstIfcThresholdBytes,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      setScene: (s) => _scene = s,
+      getEngineRepository: () => _engineRepository,
+      nextLoadGeneration: () => ++_sceneLoadGeneration,
+      getLoadGeneration: () => _sceneLoadGeneration,
+      setStagedProjectLoading: (v) => _stagedProjectLoading = v,
+      setInteriorDetailsLoaded: (v) => _interiorDetailsLoaded = v,
+      setActiveSectionView: (s) => _activeSectionView = s,
+      setCurrentProjectName: (n) => _currentProjectName = n,
+      getActiveLevelId: () => _activeLevelId,
+      getProjectionMode: () => _projectionMode,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      getDisplayStyle: () => _displayStyle,
+      getVisibleKinds: () => _visibleKinds,
+      sceneForViewport: _sceneForViewport,
+      writeRecoveryAutosave: _writeRecoveryAutosave,
+      applyLoadResult: _applyLoadResult,
+      scheduleStagedProjectLoading: _scheduleStagedProjectLoading,
+      hydrateSecondaryScene: _hydrateSecondaryScene,
+      notifyState: _updateViewportState,
+    );
+    _samplesCoordinator = ProjectSamplesCoordinator(
+      uiController: _uiController,
+      projectLifecycle: _projectLifecycle,
+      projectPersistence: _projectPersistence,
+      projectSession: _projectSession,
+      sceneViews: _sceneViews,
+      viewportController: _viewportController,
+      source: widget.source,
+      preferEngineBackedBundledSample: widget.preferEngineBackedBundledSample,
+      isMounted: () => mounted,
+      getSettings: () => _settings,
+      setProjectUnitSettings: (u) => _projectUnitSettings = u,
+      getEngineRepository: () => _engineRepository,
+      isEngineBacked: () => _engineBackedMode,
+      nextLoadGeneration: () => ++_sceneLoadGeneration,
+      getLoadGeneration: () => _sceneLoadGeneration,
+      setStagedProjectLoading: (v) => _stagedProjectLoading = v,
+      setInteriorDetailsLoaded: (v) => _interiorDetailsLoaded = v,
+      setActiveSectionView: (s) => _activeSectionView = s,
+      setCurrentProjectName: (n) => _currentProjectName = n,
+      setHasUserNamedProject: (v) => _hasUserNamedProject = v,
+      compileNativeBimCacheIfSupported: _compileNativeBimCacheIfSupported,
+      applyLoadResult: _applyLoadResult,
+      scheduleStagedProjectLoading: _scheduleStagedProjectLoading,
+      hydrateSecondaryScene: _hydrateSecondaryScene,
+      notifyState: _updateViewportState,
+    );
+    _stagedLoadingCoordinator = ProjectStagedLoadingCoordinator(
+      uiController: _uiController,
+      projectSession: _projectSession,
+      sceneViews: _sceneViews,
+      viewportController: _viewportController,
+      sceneCommitQueue: _sceneCommitQueue,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      getSceneDataRevision: () => _sceneDataRevision,
+      getLoadGeneration: () => _sceneLoadGeneration,
+      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
+      isEngineBacked: () => _engineBackedMode,
+      setInteriorDetailsLoaded: (v) => _interiorDetailsLoaded = v,
+      getActiveLevelId: () => _activeLevelId,
+      getProjectionMode: () => _projectionMode,
+      getVisibleKinds: () => _visibleKinds,
+      setVisibleKindsState: (k) => _visibleKinds = k,
+      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
+      defaultVisibleKindsForProjection: _defaultVisibleKindsForProjection,
+      sanitizeVisibleKinds: _sanitizeVisibleKinds,
+      ensurePlanCoreVisibility: _ensurePlanCoreVisibility,
+      sceneForViewport: _sceneForViewport,
+      applyLoadResult: _applyLoadResult,
+      notifyState: _updateViewportState,
+    );
+    _viewStateCoordinator = ViewerViewStateCoordinator(
+      uiController: _uiController,
+      viewportController: _viewportController,
+      authoringCommands: _authoringCommands,
+      mutationCoordinator: _mutationCoordinator,
+      sceneViews: _sceneViews,
+      defaultWallHeightMeters: _defaultWallHeightMeters,
+      isMounted: () => mounted,
+      getScene: () => _scene,
+      setScene: (s) => _scene = s,
+      getEngineRepository: () => _engineRepository,
+      isEngineBacked: () => _engineBackedMode,
+      getActiveLevelId: () => _activeLevelId,
+      setActiveLevelIdState: (id) => _activeLevelId = id,
+      getActiveSectionView: () => _activeSectionView,
+      setActiveSectionView: (s) => _activeSectionView = s,
+      getProjectionMode: () => _projectionMode,
+      setProjectionModeState: (m) => _projectionMode = m,
+      getOrbitProjectionStyle: () => _orbitProjectionStyle,
+      getDisplayStyle: () => _displayStyle,
+      setDisplayStyleState: (s) => _displayStyle = s,
+      getPlanViewRangeMeters: () => _planViewRangeMeters,
+      getVisibleKinds: () => _visibleKinds,
+      setVisibleKindsState: (k) => _visibleKinds = k,
+      usesProjectionDefaultVisibility: () => _usesProjectionDefaultVisibility,
+      usesProjectionDefaultDisplayStyle: () =>
+          _usesProjectionDefaultDisplayStyle,
+      hasDeferredProjectDetails: () => _hasDeferredProjectDetails,
+      stagedProjectLoading: () => _stagedProjectLoading,
+      interiorDetailsLoaded: () => _interiorDetailsLoaded,
+      filterLargeProjectKinds: LargeProjectLoadPolicy.initialKinds,
+      setDraftFloorTopElevationMeters: (v) =>
+          _draftFloorTopElevationMeters = v,
+      setDraftSurfaceHeightMeters: (v) => _draftSurfaceHeightMeters = v,
+      mergeCustomizationsIntoScene: _mergeCustomizationsIntoScene,
+      applyEngineSceneResult: _applyEngineSceneResult,
+      runViewNavigation: _runViewNavigation,
+      notifyState: _updateViewportState,
+    );
+    _familyImportCommands = FamilyImportCommandsController(
+      uiController: _uiController,
+      getScene: () => _scene,
+      getEngineRepository: () => _engineRepository,
+      isEngineBacked: () => _engineBackedMode,
+      getActiveLevelId: () => _activeLevelId,
+      selectedObject: _selectedObject,
+      importIfc: _importIfc,
+      loadIfcPath: _loadIfcPath,
+      applyEngineSceneResult: _applyEngineSceneResult,
       notifyState: _updateViewportState,
     );
     _sheetWorkspace = SheetWorkspaceController();
@@ -670,7 +1799,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
             );
           }
           if (openRender) {
-            unawaited(_openRenderDialog());
+            unawaited(_layoutBuilder.openRenderDialog());
           }
         }
       }
@@ -883,6 +2012,227 @@ class _ViewerHomePageState extends State<ViewerHomePage>
   Future<void> _deleteSection(RenderSceneSection section) =>
       _sectionController.deleteSection(context, section);
 
+  Future<void> _handleAddStairTap(RenderScenePoint? modelPoint) =>
+      _stairHandler.handleTap(modelPoint);
+
+  Future<void> _commitStairDraft() => _stairHandler.commitDraft();
+
+  void _updateRoomPlacementPreview(RenderSceneTapDetails details) =>
+      _roomHandler.updatePreview(details);
+
+  Future<void> _commitRoomPlacement({RenderScenePoint? point}) =>
+      _roomHandler.commitPlacement(
+        point: point,
+        context: mounted ? context : null,
+      );
+
+  Future<void> _importIfc() => _modelImportCoordinator.importModelFile();
+
+  Future<void> _loadIfcPath(String path, {required String projectName}) =>
+      _modelImportCoordinator.loadModelPath(path, projectName: projectName);
+
+  Future<void> _loadBundledSample() => _samplesCoordinator.loadBundledSample();
+
+  Future<void> _createResidentialTemplate(
+    _ResidentialTemplateKind template,
+  ) =>
+      _samplesCoordinator.createTemplate(template.name);
+
+  void _hydrateSecondaryScene({
+    required ViewerEngineSession session,
+    required int generation,
+    required String sourceLabel,
+  }) =>
+      _stagedLoadingCoordinator.hydrateSecondaryScene(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+
+  Future<String?> _compileNativeBimCacheIfSupported(
+    ViewerEngineSession session,
+  ) =>
+      _stagedLoadingCoordinator.compileNativeBimCacheIfSupported(session);
+
+  void _scheduleStagedProjectLoading({
+    required ViewerEngineSession session,
+    required int generation,
+    required String sourceLabel,
+  }) =>
+      _stagedLoadingCoordinator.scheduleStagedProjectLoading(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+
+  Future<void> _loadInteriorProjectDetails({bool background = false}) =>
+      _stagedLoadingCoordinator.loadInteriorProjectDetails(
+        background: background,
+      );
+
+  ViewerViewportScenePolicy get _viewportScenePolicy =>
+      _viewStateCoordinator.policy;
+
+  Set<String> _sanitizeVisibleKinds({
+    required Set<String> visibleKinds,
+    required RenderScene scene,
+  }) =>
+      _viewportScenePolicy.sanitizeVisibleKinds(
+        visibleKinds: visibleKinds,
+        scene: scene,
+      );
+
+  int? _resolveInitialLevelId(RenderScene scene, {int? preferred}) =>
+      _viewportScenePolicy.resolveInitialLevelId(scene, preferred: preferred);
+
+  RenderScene _sceneForViewport(RenderScene scene) =>
+      _viewportScenePolicy.sceneForViewport(scene);
+
+  Set<String> _defaultVisibleKindsForProjection(RenderScene scene) =>
+      _viewStateCoordinator.defaultVisibleKindsForProjection(scene);
+
+  Set<String> _ensurePlanCoreVisibility(Set<String> kinds, RenderScene scene) =>
+      _viewportScenePolicy.ensurePlanCoreVisibility(kinds, scene);
+
+  RenderSceneDisplayStyle _defaultDisplayStyleForProjection() =>
+      _viewportScenePolicy.defaultDisplayStyle;
+
+  RenderSceneLevel? _activeLevel(RenderScene? scene) =>
+      _viewportScenePolicy.activeLevel(scene);
+
+  double _activeLevelElevation(RenderScene? scene) =>
+      _viewportScenePolicy.activeLevelElevation(scene);
+
+  double _activeLevelDefaultWallHeight(RenderScene? scene) =>
+      _viewportScenePolicy.activeLevelDefaultWallHeight(
+        scene,
+        fallbackMeters: _ViewerHomePageState._defaultWallHeightMeters,
+      );
+
+  RenderSceneLevel? _pickLevelAtElevation(
+    RenderScene scene,
+    RenderScenePoint? modelPoint, {
+    double toleranceMeters = 1.4,
+  }) =>
+      _viewportScenePolicy.pickLevelAtElevation(
+        scene,
+        modelPoint,
+        toleranceMeters: toleranceMeters,
+      );
+
+  RenderSceneLevel? _nextHigherLevel(RenderScene scene, int baseLevelId) =>
+      _viewportScenePolicy.nextHigherLevel(scene, baseLevelId);
+
+  Future<void> _attachWallToActiveLevel(
+    RenderSceneObject object, {
+    required bool constrainToNextLevel,
+  }) =>
+      _viewStateCoordinator.attachWallToActiveLevel(
+        object,
+        constrainToNextLevel: constrainToNextLevel,
+      );
+
+  Future<void> _flipWall(RenderSceneObject object) =>
+      _viewStateCoordinator.flipWall(object);
+
+  Future<void> _toggleWallJoin(RenderSceneObject object) =>
+      _viewStateCoordinator.toggleWallJoin(object);
+
+  Future<void> _setActiveLevel(int? levelId) =>
+      _viewStateCoordinator.setActiveLevel(levelId);
+
+  Future<void> _setActiveLevelNow(
+    int? levelId, {
+    RenderSceneProjectionMode? targetProjectionMode,
+  }) =>
+      _viewStateCoordinator.setActiveLevelNow(
+        levelId,
+        targetProjectionMode: targetProjectionMode,
+      );
+
+  Future<void> _handleAddWallTap(RenderScenePoint? modelPoint) =>
+      _wallDraftingHandler.handleAddWallTap(modelPoint);
+
+  void _syncWallArcDraft() => _wallDraftingHandler.syncWallArcDraft();
+
+  Future<void> _commitWallDraft({required bool autoContinue}) =>
+      _wallDraftingHandler.commitWallDraft(autoContinue: autoContinue);
+
+  Future<void> _commitWallRectangle() =>
+      _wallDraftingHandler.commitWallRectangle();
+
+  Future<void> _commitWallArc() => _wallDraftingHandler.commitWallArc();
+
+  Future<void> _commitWallSegment(
+    RenderScenePoint start,
+    RenderScenePoint end, {
+    int? wallTypeId,
+  }) =>
+      _wallDraftingHandler.commitWallSegment(start, end, wallTypeId: wallTypeId);
+
+  RenderScenePoint _levelDraftPoint({
+    required RenderScenePoint rawPoint,
+    required RenderScenePoint? referenceStart,
+  }) =>
+      _moveStartHandlers.levelDraftPoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+
+  Future<void> _handleAddLevelTap(RenderScenePoint? modelPoint) =>
+      _moveStartHandlers.handleAddLevelTap(modelPoint);
+
+  Future<void> _commitLevelDraft() => _moveStartHandlers.commitLevelDraft();
+
+  Future<void> _handleMoveWallTap(
+    RenderScene scene,
+    RenderSceneObject? tappedObject,
+    RenderScenePoint? modelPoint,
+  ) =>
+      _moveStartHandlers.handleMoveWallTap(scene, tappedObject, modelPoint);
+
+  void _handleMoveElementStart(
+    RenderScene scene,
+    RenderSceneObject element,
+    RenderScenePoint? modelPoint,
+  ) =>
+      _moveStartHandlers.handleMoveElementStart(scene, element, modelPoint);
+
+  void _handleMoveLevelStart(
+    RenderScene scene,
+    RenderScenePoint? modelPoint, {
+    RenderSceneLevel? pickedLevel,
+  }) =>
+      _moveStartHandlers.handleMoveLevelStart(
+        scene,
+        modelPoint,
+        pickedLevel: pickedLevel,
+      );
+
+  (RenderScenePoint, RenderScenePoint) _levelDraftEndpointsForElevation(
+    RenderScene scene,
+    double elevation,
+  ) =>
+      _moveStartHandlers.levelDraftEndpointsForElevation(scene, elevation);
+
+  Future<void> _loadFamilyIntoProject() =>
+      _familyImportCommands.loadFamilyIntoProject(context);
+
+  Future<void> _showImportModal() =>
+      _familyImportCommands.showImportModal(context);
+
+  bool get _draftCanConfirm => _draftConfirmCoordinator.canConfirm;
+
+  Future<void> _confirmDraft() => _draftConfirmCoordinator.confirmDraft();
+
+  Future<void> _cancelDraft() => _draftConfirmCoordinator.cancelDraft();
+
+  Future<void> _handleSceneTap(RenderSceneTapDetails details) =>
+      _inputCoordinator.handleSceneTap(details);
+
+  void _handleSceneHover(RenderSceneTapDetails details) =>
+      _inputCoordinator.handleSceneHover(details);
+
   /// Production import entrypoint. Instance methods intentionally override the
   /// legacy IFC extension methods in viewer_project_lifecycle.dart, allowing a
   Future<void> _runViewNavigation(Future<void> Function() operation) {
@@ -1058,7 +2408,509 @@ class _ViewerHomePageState extends State<ViewerHomePage>
           unawaited(_requestReturnToStart());
         }
       },
-      child: _buildWorkspace(context),
+      child: _layoutBuilder.buildWorkspace(context),
     );
   }
+
+  void _updateMoveLevelPreview({
+    required RenderScene scene,
+    required RenderScenePoint point,
+  }) =>
+      _wallEditingHandler.updateMoveLevelPreview(scene: scene, point: point);
+
+  Future<void> _handleMoveOpeningTap(
+    RenderScene scene,
+    RenderSceneObject? tappedObject,
+    RenderScenePoint? point,
+  ) =>
+      _wallEditingHandler.handleMoveOpeningTap(scene, tappedObject, point);
+
+  void _updateMoveWallPreview({
+    required RenderScene scene,
+    required RenderSceneObject wall,
+    required RenderScenePoint point,
+  }) =>
+      _wallEditingHandler.updateMoveWallPreview(
+        scene: scene,
+        wall: wall,
+        point: point,
+      );
+
+  Future<RenderSceneLoadResult> _setWallAxisKeepingJoins({
+    required RenderSceneObject wall,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+  }) =>
+      _wallEditingHandler.setWallAxisKeepingJoins(
+        wall: wall,
+        start: start,
+        end: end,
+      );
+
+  void _updateMoveOpeningPreview({
+    required RenderScene scene,
+    required RenderSceneObject opening,
+    required RenderScenePoint point,
+  }) =>
+      _wallEditingHandler.updateMoveOpeningPreview(
+        scene: scene,
+        opening: opening,
+        point: point,
+      );
+
+  void _updateOpeningDraftPreview({
+    required RenderScene scene,
+    required RenderSceneObject hostWall,
+    required RenderScenePoint point,
+    bool announce = true,
+  }) =>
+      _wallEditingHandler.updateOpeningDraftPreview(
+        scene: scene,
+        hostWall: hostWall,
+        point: point,
+        announce: announce,
+      );
+
+  Future<void> _handleTrimExtendTap(
+    RenderSceneObject? tappedObject,
+    RenderScenePoint? modelPoint,
+  ) =>
+      _wallEditingHandler.handleTrimExtendTap(tappedObject, modelPoint);
+
+  Future<void> _commitTrimExtend() => _wallEditingHandler.commitTrimExtend();
+
+  Future<void> _handleSurfaceTap(
+    RenderScene scene,
+    RenderSceneObject? tappedObject,
+    RenderScenePoint? modelPoint,
+  ) =>
+      _wallEditingHandler.handleSurfaceTap(
+        scene,
+        tappedObject,
+        modelPoint,
+      );
+
+  String _surfaceKindKey() => _wallEditingHandler.surfaceKindKey();
+  String _surfaceKindLabel() => _wallEditingHandler.surfaceKindLabel();
+  int _surfaceTargetKind() => _wallEditingHandler.surfaceTargetKind();
+
+  double _levelElevationForActiveSurface(RenderScene scene) =>
+      _surfaceEditingHandler.levelElevationForActiveSurface(scene);
+
+  Future<void> _repairWallJoins() => _surfaceEditingHandler.repairWallJoins();
+
+  void _syncSurfaceDraftPreview() =>
+      _surfaceEditingHandler.syncSurfaceDraftPreview();
+
+  RenderScenePoint _surfaceBoundarySnap(RenderScenePoint rawPoint) =>
+      _surfaceEditingHandler.surfaceBoundarySnap(rawPoint);
+
+  void _beginSurfaceBoundarySegment(RenderScenePoint? rawPoint) =>
+      _surfaceEditingHandler.beginSurfaceBoundarySegment(rawPoint);
+
+  void _updateSurfaceBoundarySegment(
+    RenderScenePoint? rawPoint, {
+    bool announce = true,
+  }) =>
+      _surfaceEditingHandler.updateSurfaceBoundarySegment(
+        rawPoint,
+        announce: announce,
+      );
+
+  Future<void> _commitSurfaceBoundarySegment(RenderScenePoint? rawPoint) =>
+      _surfaceEditingHandler.commitSurfaceBoundarySegment(rawPoint);
+
+  List<RenderScenePoint> _surfaceProfilePointsForCommit() =>
+      _surfaceEditingHandler.surfaceProfilePointsForCommit();
+
+  RenderSceneObject? _resolveHostWall(
+    RenderScene scene,
+    RenderSceneObject? preferred,
+  ) =>
+      _surfaceEditingHandler.resolveHostWall(scene, preferred);
+
+  WallSnapIndex? _wallSnapIndexFor({int? excludeWallId}) =>
+      _surfaceEditingHandler.wallSnapIndexFor(excludeWallId: excludeWallId);
+
+  RenderScenePoint _snapPoint(RenderScenePoint point) =>
+      _surfaceEditingHandler.snapPoint(point);
+
+  RenderScenePoint _draftLinePoint({
+    required RenderScenePoint rawPoint,
+    required RenderScenePoint? referenceStart,
+    bool useOrthogonalSnap = true,
+    int? excludeWallId,
+  }) =>
+      _surfaceEditingHandler.draftLinePoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+        useOrthogonalSnap: useOrthogonalSnap,
+        excludeWallId: excludeWallId,
+      );
+
+  RenderScenePoint _wallDraftPoint({
+    required RenderScenePoint rawPoint,
+    required RenderScenePoint? referenceStart,
+  }) =>
+      _surfaceEditingHandler.wallDraftPoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+
+  double _snapDouble(double value, [double step = 0.05]) =>
+      _surfaceEditingHandler.snapDouble(value, step);
+
+  List<RenderScenePoint>? _roomPolygonForPickedWalls(
+    RenderScene scene,
+    Set<int> selectedWallIds,
+  ) =>
+      _surfaceEditingHandler.roomPolygonForPickedWalls(
+        scene,
+        selectedWallIds,
+      );
+
+  Future<void> _commitOpeningDraft(
+    RenderScene scene,
+    RenderSceneObject hostWall,
+  ) =>
+      _surfaceEditingHandler.commitOpeningDraft(scene, hostWall);
+
+  void _syncOpeningDraft() => _surfaceEditingHandler.syncOpeningDraft();
+
+  void _syncSurfaceDraftFromWalls(RenderScene scene) =>
+      _surfaceEditingHandler.syncSurfaceDraftFromWalls(scene);
+
+  Future<void> _startEditingSurfaceBoundary(RenderSceneObject surface) =>
+      _surfaceEditingHandler.startEditingSurfaceBoundary(surface);
+
+  Future<void> _startWallOpeningAuthoring(RenderSceneObject hostWall) =>
+      _surfaceEditingHandler.startWallOpeningAuthoring(hostWall);
+
+  void _handleBoundaryEditDragStart(RenderScenePoint rawPoint) =>
+      _surfaceEditingHandler.handleBoundaryEditDragStart(rawPoint);
+
+  void _handleBoundaryEditDragUpdate(RenderScenePoint rawPoint) =>
+      _surfaceEditingHandler.handleBoundaryEditDragUpdate(rawPoint);
+
+  void _handleBoundaryEditDragEnd() =>
+      _surfaceEditingHandler.handleBoundaryEditDragEnd();
+
+  Future<void> _commitEditingSurfaceBoundary() =>
+      _surfaceEditingHandler.commitEditingSurfaceBoundary();
+
+  Future<void> _setVisibleKinds(Set<String> kinds) =>
+      _authoringStateCoordinator.setVisibleKinds(kinds);
+
+  Future<void> _selectObject(RenderSceneObject object) =>
+      _authoringStateCoordinator.selectObject(object);
+
+  Future<void> _clearSelection() =>
+      _authoringStateCoordinator.clearSelection();
+
+  Future<void> _selectLevel(RenderSceneLevel level) =>
+      _authoringStateCoordinator.selectLevel(level);
+
+  Future<void> _setInteractionMode(RenderSceneInteractionMode mode) =>
+      _authoringStateCoordinator.setInteractionMode(mode);
+
+  void _setWallDrawMode(WallDrawMode mode) =>
+      _authoringStateCoordinator.setWallDrawMode(mode);
+
+  void _setSurfaceDrawMode(RenderSceneSurfaceDrawMode mode) =>
+      _authoringStateCoordinator.setSurfaceDrawMode(mode);
+
+  void _undoSurfaceDraft() => _authoringStateCoordinator.undoSurfaceDraft();
+
+  void _toggleBoundaryClosed() =>
+      _authoringStateCoordinator.toggleBoundaryClosed();
+
+  Future<void> _clearDraft() => _authoringStateCoordinator.clearDraft();
+
+  Future<void> _rotateSelectedObject() =>
+      _authoringStateCoordinator.rotateSelectedObject();
+
+  Future<void> _deleteSelectedObject() =>
+      _authoringStateCoordinator.deleteSelectedObject();
+
+  Future<void> _applySceneChange(
+    RenderScene nextScene, {
+    required String message,
+    bool authoritative = true,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      _authoringStateCoordinator.applySceneChange(
+        nextScene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+
+  Future<void> _applyEngineSceneResult(
+    RenderSceneLoadResult result, {
+    required String message,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      _authoringStateCoordinator.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+
+  RenderSceneObject? _selectedObject(RenderScene? scene) =>
+      _authoringStateCoordinator.selectedObject(scene);
+
+  void _primeOpeningDraftFromObject(RenderSceneObject object) =>
+      _authoringStateCoordinator.primeOpeningDraftFromObject(object);
+
+  List<String> _availableKinds(RenderScene? scene) =>
+      _authoringStateCoordinator.availableKinds(scene);
+
+  OpenedViewTab? _openedViewTabById(String id) => _viewWorkspace.tabById(id);
+
+  void _ensureNavigationScene(
+    RenderSceneLoadResult result, {
+    required String label,
+  }) =>
+      _viewCommandsController.ensureNavigationScene(result, label: label);
+
+  void _fitCamera() => _viewCommandsController.fitCamera();
+
+  Future<void> _setProjectionMode(RenderSceneProjectionMode mode) =>
+      _viewCommandsController.setProjectionMode(mode);
+
+  Future<void> _setViewCubeView(ViewportViewCubeView view) =>
+      _viewCommandsController.setViewCubeView(view);
+
+  void _previewViewCubeOrbit(ViewportViewCubeView view) =>
+      _viewCommandsController.previewViewCubeOrbit(view);
+
+  Future<void> _activateSectionView(
+    RenderSceneSection section,
+    RenderSceneLoadResult result,
+  ) =>
+      _viewCommandsController.activateSectionView(section, result);
+
+  Future<void> _setProjectionModeNow(RenderSceneProjectionMode mode) =>
+      _viewCommandsController.setProjectionModeNow(mode);
+
+  void _setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle style) =>
+      _viewCommandsController.setOrbitProjectionStyle(style);
+
+  void _setDisplayStyle(RenderSceneDisplayStyle style) =>
+      _viewCommandsController.setDisplayStyle(style);
+
+  Future<void> _showSectionBoxDialog() =>
+      _viewCommandsController.showSectionBoxDialog();
+
+  void _copySelectedElements() =>
+      _viewCommandsController.copySelectedElements();
+
+  Future<void> _pasteToSelectedLevels() =>
+      _viewCommandsController.pasteToSelectedLevels();
+
+  Future<void> _showSelectByCategoryDialog() =>
+      _viewCommandsController.showSelectByCategoryDialog();
+
+  void _selectElementsByKind(String kind) =>
+      _viewCommandsController.selectElementsByKind(kind);
+
+  OpenedViewTab? _standardViewTabForProjection(
+    RenderSceneProjectionMode mode,
+  ) =>
+      _viewCommandsController.standardViewTabForProjection(mode);
+
+  Future<void> _showCreateLevelDialog() =>
+      _levelCommandsController.showCreateLevelDialog();
+
+  Future<void> _showWallLevelConstraintsDialog(RenderSceneObject wall) =>
+      _levelCommandsController.showWallLevelConstraintsDialog(wall);
+
+  Future<void> _showOpeningLevelDialog(RenderSceneObject opening) =>
+      _levelCommandsController.showOpeningLevelDialog(opening);
+
+  Future<void> _showEditLevelDialog(RenderSceneLevel level) =>
+      _levelCommandsController.showEditLevelDialog(level);
+
+  Future<void> _moveSelectedLevelElevation(
+    RenderSceneLevel level,
+    String rawElevation,
+  ) =>
+      _levelCommandsController.moveSelectedLevelElevation(level, rawElevation);
+
+  Future<void> _setSelectedObjectLevelLock(
+    RenderSceneObject object,
+    bool locked,
+  ) =>
+      _levelCommandsController.setSelectedObjectLevelLock(object, locked);
+
+  Future<void> _showLevelManagerDialog() =>
+      _levelCommandsController.showLevelManagerDialog();
+
+  Future<void> _duplicateActiveLevelWithContents() =>
+      _levelCommandsController.duplicateActiveLevelWithContents();
+
+  void _copyActiveLevel() => _levelCommandsController.copyActiveLevel();
+
+  Future<void> _saveCurrentProject() =>
+      _projectStorageCoordinator.saveCurrentProject();
+
+  Future<void> _exportIfc() => _projectStorageCoordinator.exportIfc();
+
+  Future<void> _openMaterialManager() =>
+      _projectStorageCoordinator.openMaterialManager();
+
+  Future<void> _showProjectUnitsDialog() =>
+      _projectStorageCoordinator.showProjectUnitsDialog();
+
+  Future<void> _requestReturnToStart() =>
+      _projectStorageCoordinator.requestReturnToStart();
+
+  Future<void> _saveStartScreenProjectPreview({String? targetFile}) =>
+      _projectStorageCoordinator.saveStartScreenProjectPreview(
+        targetFile: targetFile,
+      );
+
+  void _scheduleRecoveryAutosave() =>
+      _projectStorageCoordinator.scheduleRecoveryAutosave();
+
+  Future<void> _writeRecoveryAutosave({bool ignoreBusy = false}) =>
+      _projectStorageCoordinator.writeRecoveryAutosave(ignoreBusy: ignoreBusy);
+
+  void _refreshHistoryState() =>
+      _projectStorageCoordinator.refreshHistoryState();
+
+  Future<void> _undoProject() => _projectStorageCoordinator.undoProject();
+
+  Future<void> _redoProject() => _projectStorageCoordinator.redoProject();
+
+  Future<void> _exportActiveSheetPdf() =>
+      _projectStorageCoordinator.exportActiveSheetPdf();
+
+  Future<void> _startInitialLoad() =>
+      _projectLifecycleCoordinator.startInitialLoad();
+
+  Future<void> _restoreSavedInitialView() =>
+      _projectLifecycleCoordinator.restoreSavedInitialView();
+
+  void _onViewportChanged() =>
+      _projectLifecycleCoordinator.onViewportChanged();
+
+  void _onStyleControllerChanged() =>
+      _projectLifecycleCoordinator.onStyleControllerChanged();
+
+  void _onSelectionChangedForWorkspace() =>
+      _projectLifecycleCoordinator.onSelectionChangedForWorkspace();
+
+  void _onSheetWorkspaceChanged() =>
+      _projectLifecycleCoordinator.onSheetWorkspaceChanged();
+
+  void _handleEscapePressed() =>
+      _projectLifecycleCoordinator.handleEscapePressed();
+
+  Future<void> _loadProjectJson(
+    String json, {
+    required String projectName,
+    String? sourcePath,
+  }) =>
+      _projectLifecycleCoordinator.loadProjectJson(
+        json,
+        projectName: projectName,
+        sourcePath: sourcePath,
+      );
+
+  Future<void> _reloadCurrentScene() =>
+      _projectLifecycleCoordinator.reloadCurrentScene();
+
+  Future<void> _applyLoadResult(
+    RenderSceneLoadResult result, {
+    required String sourceLabel,
+    bool resetProjectChanges = false,
+    bool preserveViewport = false,
+    bool nativeGeometryAlreadyLoaded = false,
+    int? expectedSceneDataRevision,
+  }) =>
+      _projectLifecycleCoordinator.applyLoadResult(
+        result,
+        sourceLabel: sourceLabel,
+        resetProjectChanges: resetProjectChanges,
+        preserveViewport: preserveViewport,
+        nativeGeometryAlreadyLoaded: nativeGeometryAlreadyLoaded,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+
+  Future<void> _refreshProjectUnitSettings() =>
+      _projectLifecycleCoordinator.refreshProjectUnitSettings();
+
+  void _updateViewPresentation(
+    String viewId, {
+    RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
+    RenderSceneDisplayStyle? displayStyle,
+  }) =>
+      _projectViewsCoordinator.updateViewPresentation(
+        viewId,
+        orbitProjectionStyle: orbitProjectionStyle,
+        displayStyle: displayStyle,
+      );
+
+  void _updateActiveViewScale(int scaleDenominator) =>
+      _projectViewsCoordinator.updateActiveViewScale(scaleDenominator);
+
+  Future<void> _openViewFromReference(SheetViewReference reference) =>
+      _projectViewsCoordinator.openViewFromReference(reference);
+
+  void _onCameraChangedForActiveTab() =>
+      _projectViewsCoordinator.onCameraChangedForActiveTab();
+
+  Future<void> _createCamera3dViewTab() =>
+      _projectViewsCoordinator.createCamera3dViewTab();
+
+  Future<void> _deleteCameraView(String viewId) =>
+      _projectViewsCoordinator.deleteCameraView(viewId);
+
+  Future<void> _openViewTab(OpenedViewTab tab) =>
+      _projectViewsCoordinator.openViewTab(tab);
+
+  Future<void> _openScheduleViewTab(ProjectScheduleKind kind) =>
+      _projectViewsCoordinator.openScheduleViewTab(kind);
+
+  Future<void> _open3dViewTab() => _projectViewsCoordinator.open3dViewTab();
+
+  Future<void> _openFloorPlanViewTab(int levelId) =>
+      _projectViewsCoordinator.openFloorPlanViewTab(levelId);
+
+  Future<void> _openElevationViewTab(RenderSceneProjectionMode mode) =>
+      _projectViewsCoordinator.openElevationViewTab(mode);
+
+  Future<void> _openSectionViewTab(RenderSceneSection section) =>
+      _projectViewsCoordinator.openSectionViewTab(section);
+
+  Future<void> _openSheetViewTab(String sheetId) =>
+      _projectViewsCoordinator.openSheetViewTab(sheetId);
+
+  Future<void> _selectOpenedViewTab(String tabId) =>
+      _projectViewsCoordinator.selectOpenedViewTab(tabId);
+
+  Future<void> _closeOpenedViewTab(String tabId) =>
+      _projectViewsCoordinator.closeOpenedViewTab(tabId);
+
+  void _createSheet() => _projectViewsCoordinator.createSheet();
+
+  void _deleteSheet(String sheetId) =>
+      _projectViewsCoordinator.deleteSheet(sheetId);
+
+  void _duplicateSheet(String sheetId) =>
+      _projectViewsCoordinator.duplicateSheet(sheetId);
+
+  void _closeActiveSheet() => _projectViewsCoordinator.closeActiveSheet();
+
+  Future<bool> _placeSheetView(
+    SheetViewReference view,
+    double xMeters,
+    double yMeters,
+  ) =>
+      _projectViewsCoordinator.placeSheetView(view, xMeters, yMeters);
 }
