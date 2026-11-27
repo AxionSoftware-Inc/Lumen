@@ -482,7 +482,7 @@ Document Document::from_json(std::string_view json) {
             if (const auto found = stair.find("layout_kind"); found != stair.end()) {
                 const auto layout_value = static_cast<int>(as_number(found->second));
                 if (layout_value >= static_cast<int>(StairLayoutKind::Straight) &&
-                    layout_value <= static_cast<int>(StairLayoutKind::UShape)) {
+                    layout_value <= static_cast<int>(StairLayoutKind::CustomPath)) {
                     data.layout_kind = static_cast<StairLayoutKind>(layout_value);
                 }
             }

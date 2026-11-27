@@ -603,7 +603,7 @@ class WorkspaceSceneInteractionCoordinator {
         } else {
           stairTool.preview(snapped);
         }
-        viewportController.setWallDraft(stairTool.start, stairTool.end);
+        bundle.stairHandler.syncStairDraftPreview();
         return;
       case RenderSceneInteractionMode.addSection:
         final point = details.modelPoint;

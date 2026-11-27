@@ -216,6 +216,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderSceneWallArcDraft? _draftWallArc;
   RenderSceneOpeningDraft? _draftOpening;
   RenderSceneSurfaceDraft? _draftSurface;
+  RenderSceneStairDraft? _draftStair;
   RenderSceneObjectMoveDraft? _draftObjectMove;
   RenderSceneSection? _draftSection;
   Rect? _selectionRectangle;
@@ -334,6 +335,14 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   RenderSceneSection? get draftSection => _draftSection;
+
+  RenderSceneStairDraft? get draftStair => _draftStair;
+
+  void setStairDraft(RenderSceneStairDraft? draft) {
+    if (_draftStair == draft) return;
+    _draftStair = draft;
+    notifyListeners();
+  }
 
   Rect? get selectionRectangle => _selectionRectangle;
   bool get selectionRectangleCrossing => _selectionRectangleCrossing;
@@ -599,6 +608,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _draftWallEnd = null;
     _draftOpening = null;
     _draftSurface = null;
+    _draftStair = null;
     _draftObjectMove = null;
     _draftSection = null;
     _objectMoveBridge.reset();

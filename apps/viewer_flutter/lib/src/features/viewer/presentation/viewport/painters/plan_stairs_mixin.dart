@@ -24,6 +24,164 @@ import 'plan_scene_mixin.dart';
 import 'viewport_painter_models.dart';
 
 
+void paintPlanStairDraft(
+  Canvas canvas,
+  RenderSceneProjection projection,
+  RenderSceneStairDraft draft,
+  double z,
+) {
+  final pts = draft.pathPoints;
+  if (pts.isEmpty) return;
+
+  const strokeColor = Color(0xFF0284C7);
+  final fillPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..color = const Color(0x330284C7);
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.0
+    ..strokeJoin = StrokeJoin.round
+    ..color = strokeColor;
+  final treadPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0
+    ..color = strokeColor.withValues(alpha: 0.65);
+
+  if (pts.length == 1) {
+    final p0 = projection
+        .project(RenderScenePoint(x: pts.first.x, y: pts.first.y, z: z))
+        .screen;
+    canvas.drawCircle(p0, 8.0, fillPaint);
+    canvas.drawCircle(p0, 8.0, strokePaint);
+    return;
+  }
+
+  final halfW = draft.widthMeters * 0.5;
+  var totalLen = 0.0;
+  for (var i = 1; i < pts.length; i++) {
+    totalLen += pts[i].distanceTo(pts[i - 1]);
+  }
+  if (totalLen <= 1e-4) return;
+
+  final totalTreads = math.max(1, draft.treadCount);
+  for (var i = 1; i < pts.length; i++) {
+    final p0 = pts[i - 1];
+    final p1 = pts[i];
+    final dx = p1.x - p0.x;
+    final dy = p1.y - p0.y;
+    final segLen = math.sqrt(dx * dx + dy * dy);
+    if (segLen <= 1e-4) continue;
+    final ux = dx / segLen;
+    final uy = dy / segLen;
+    final nx = -uy * halfW;
+    final ny = ux * halfW;
+
+    final trimStart = i == 1 ? 0.0 : math.min(halfW, segLen * 0.35);
+    final trimEnd =
+        i + 1 == pts.length ? 0.0 : math.min(halfW, segLen * 0.35);
+    final s = RenderScenePoint(
+      x: p0.x + ux * trimStart,
+      y: p0.y + uy * trimStart,
+      z: z,
+    );
+    final e = RenderScenePoint(
+      x: p1.x - ux * trimEnd,
+      y: p1.y - uy * trimEnd,
+      z: z,
+    );
+
+    final corners = <RenderScenePoint>[
+      RenderScenePoint(x: s.x + nx, y: s.y + ny, z: z),
+      RenderScenePoint(x: e.x + nx, y: e.y + ny, z: z),
+      RenderScenePoint(x: e.x - nx, y: e.y - ny, z: z),
+      RenderScenePoint(x: s.x - nx, y: s.y - ny, z: z),
+    ].map((pt) => projection.project(pt).screen).toList(growable: false);
+
+    final path = Path()
+      ..moveTo(corners[0].dx, corners[0].dy)
+      ..lineTo(corners[1].dx, corners[1].dy)
+      ..lineTo(corners[2].dx, corners[2].dy)
+      ..lineTo(corners[3].dx, corners[3].dy)
+      ..close();
+    canvas.drawPath(path, fillPaint);
+    canvas.drawPath(path, strokePaint);
+
+    // Draw intermediate landing box at each corner
+    if (i + 1 < pts.length) {
+      final landingPts = <RenderScenePoint>[
+        RenderScenePoint(x: p1.x - halfW, y: p1.y - halfW, z: z),
+        RenderScenePoint(x: p1.x + halfW, y: p1.y - halfW, z: z),
+        RenderScenePoint(x: p1.x + halfW, y: p1.y + halfW, z: z),
+        RenderScenePoint(x: p1.x - halfW, y: p1.y + halfW, z: z),
+      ].map((pt) => projection.project(pt).screen).toList(growable: false);
+      final lPath = Path()
+        ..moveTo(landingPts[0].dx, landingPts[0].dy)
+        ..lineTo(landingPts[1].dx, landingPts[1].dy)
+        ..lineTo(landingPts[2].dx, landingPts[2].dy)
+        ..lineTo(landingPts[3].dx, landingPts[3].dy)
+        ..close();
+      canvas.drawPath(lPath, fillPaint);
+      canvas.drawPath(lPath, strokePaint);
+    }
+
+    // Draw tread lines along flight
+    final flightTreads = math.max(1, (totalTreads * segLen / totalLen).round());
+    for (var t = 1; t < flightTreads; t++) {
+      final f = t / flightTreads;
+      final cx = s.x + (e.x - s.x) * f;
+      final cy = s.y + (e.y - s.y) * f;
+      final a = projection
+          .project(RenderScenePoint(x: cx + nx, y: cy + ny, z: z))
+          .screen;
+      final b = projection
+          .project(RenderScenePoint(x: cx - nx, y: cy - ny, z: z))
+          .screen;
+      canvas.drawLine(a, b, treadPaint);
+    }
+
+    // Draw walkline and UP arrow on the last flight
+    final wStart = projection.project(s).screen;
+    final wEnd = projection.project(e).screen;
+    canvas.drawLine(wStart, wEnd, strokePaint);
+    if (i + 1 == pts.length) {
+      final delta = wEnd - wStart;
+      final len = delta.distance;
+      if (len > 12.0) {
+        final dir = delta / len;
+        final perp = Offset(-dir.dy, dir.dx);
+        final tip = wEnd - dir * 4.0;
+        final left = tip - dir * 10.0 + perp * 5.0;
+        final right = tip - dir * 10.0 - perp * 5.0;
+        canvas.drawLine(tip, left, strokePaint);
+        canvas.drawLine(tip, right, strokePaint);
+      }
+    }
+  }
+
+  if (draft.label != null && draft.label!.isNotEmpty) {
+    final mid = projection
+        .project(RenderScenePoint(
+          x: (pts.first.x + pts.last.x) * 0.5,
+          y: (pts.first.y + pts.last.y) * 0.5,
+          z: z,
+        ))
+        .screen;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: draft.label,
+        style: const TextStyle(
+          color: Color(0xFF0369A1),
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          backgroundColor: Color(0xEFFFFFFF),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, mid - Offset(tp.width * 0.5, tp.height + 8.0));
+  }
+}
+
 mixin PlanStairsMixin on PlanSceneMixin {
   @visibleForTesting
   CachedStairPlanGeometry? resolveStairPlanGeometryForTest(RenderSceneObject stair) =>

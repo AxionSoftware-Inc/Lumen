@@ -426,6 +426,7 @@ enum class StairLayoutKind {
     Straight = 0,
     LShape = 1,
     UShape = 2,
+    CustomPath = 3,
 };
 
 struct StairData {

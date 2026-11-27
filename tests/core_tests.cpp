@@ -3754,6 +3754,29 @@ int main() {
         const auto f3_fp = geometry.build_wall_footprint(*fan_doc.find_ptr(f3)->wall());
         // f3's start cap meets f1's top face (y=+0.1) on its left and f2's top face (y=+0.1) on its right
         assert(near(f3_fp[0].y, 0.1) && near(f3_fp[3].y, 0.1));
+
+        // 5) CustomPath 5-point multi-flight stair with intermediate landings
+        tbe::core::Document stair_doc{"CustomPath Multi-Flight Stair"};
+        const auto slvl1 = stair_doc.create_level("Level 1", 0.0, 3.0);
+        const auto slvl2 = stair_doc.create_level("Level 2", 3.0, 3.0);
+        const auto custom_stair_id = stair_doc.create_stair_layout(
+            slvl1,
+            slvl2,
+            {{0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {4.0, 2.0}, {4.0, 4.0}},
+            1.2,
+            3.0,
+            18,
+            18,
+            1.2,
+            tbe::core::StairLayoutKind::CustomPath,
+            true
+        );
+        const auto* custom_stair = stair_doc.find_ptr(custom_stair_id)->stair();
+        assert(custom_stair != nullptr);
+        assert(custom_stair->layout_kind == tbe::core::StairLayoutKind::CustomPath);
+        assert(custom_stair->path_points.size() == 5);
+        assert(!custom_stair->mesh.vertices.empty());
+        assert(!custom_stair->mesh.indices.empty());
     }
 
     return 0;

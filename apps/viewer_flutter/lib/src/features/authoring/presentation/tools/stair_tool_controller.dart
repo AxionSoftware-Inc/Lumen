@@ -55,8 +55,11 @@ class StairToolController extends ChangeNotifier {
       ? 2
       : _layoutKind == 1
           ? 3
-          : 4;
-  bool get hasCompleteLayout => _points.length >= requiredPointCount;
+          : _layoutKind == 2
+              ? 4
+              : 2;
+  bool get hasCompleteLayout =>
+      _layoutKind != 3 && _points.length >= requiredPointCount;
   bool get canAutoGenerateLayout => _layoutKind != 0 && _points.length >= 2;
 
   void setHeightMode(StairHeightMode mode) {
@@ -154,9 +157,9 @@ class StairToolController extends ChangeNotifier {
   }
 
   void setLayoutKind(int value) {
-    if (value < 0 || value > 2 || value == _layoutKind) return;
+    if (value < 0 || value > 3 || value == _layoutKind) return;
     _layoutKind = value;
-    if (_points.length > 1) {
+    if (_points.length > 1 && value != 3) {
       final first = _points.first;
       _points
         ..clear()
@@ -164,6 +167,28 @@ class StairToolController extends ChangeNotifier {
       _previewEnd = first;
     }
     notifyListeners();
+  }
+
+  bool undoLastPoint() {
+    if (_points.isEmpty) return false;
+    _points.removeLast();
+    _previewEnd = _points.lastOrNull;
+    notifyListeners();
+    return true;
+  }
+
+  List<RenderScenePoint> previewLayoutPoints() {
+    if (_points.isEmpty) return const <RenderScenePoint>[];
+    if ((_layoutKind == 1 || _layoutKind == 2) && _points.length == 2) {
+      return computeGuidedLayoutPoints();
+    }
+    final result = List<RenderScenePoint>.from(_points);
+    if (_previewEnd != null &&
+        _previewEnd!.distanceTo(result.last) >= 0.08 &&
+        (_layoutKind == 3 || result.length < requiredPointCount)) {
+      result.add(_previewEnd!);
+    }
+    return result;
   }
 
   void setRailingEnabled(bool value) {

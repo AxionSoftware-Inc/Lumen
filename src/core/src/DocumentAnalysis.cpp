@@ -488,7 +488,8 @@ ValidationReport Document::validate_document() const {
                 add_issue(report, ValidationSeverity::Error, ValidationIssueCode::WallTooShort, element.id(), "stair dimensions and counts must be positive");
             }
             const auto minimum_path_points = stair->layout_kind == StairLayoutKind::Straight ? 0U :
-                stair->layout_kind == StairLayoutKind::LShape ? 3U : 4U;
+                stair->layout_kind == StairLayoutKind::LShape ? 3U :
+                stair->layout_kind == StairLayoutKind::UShape ? 4U : 2U;
             if (stair->landing_depth_meters < 0.0 ||
                 (minimum_path_points > 0 && stair->path_points.size() < minimum_path_points)) {
                 add_issue(report, ValidationSeverity::Error, ValidationIssueCode::WallTooShort, element.id(), "stair layout path or landing is invalid");

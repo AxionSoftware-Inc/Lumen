@@ -631,11 +631,13 @@ ElementId Document::create_stair_layout(
     }
     if (layout_kind != StairLayoutKind::Straight &&
         layout_kind != StairLayoutKind::LShape &&
-        layout_kind != StairLayoutKind::UShape) {
+        layout_kind != StairLayoutKind::UShape &&
+        layout_kind != StairLayoutKind::CustomPath) {
         throw std::invalid_argument("stair layout kind is invalid");
     }
     const auto minimum_points = layout_kind == StairLayoutKind::Straight ? 2U :
-        layout_kind == StairLayoutKind::LShape ? 3U : 4U;
+        layout_kind == StairLayoutKind::LShape ? 3U :
+        layout_kind == StairLayoutKind::UShape ? 4U : 2U;
     if (path_points.size() < minimum_points) {
         throw std::invalid_argument("stair path does not match its layout kind");
     }
@@ -733,7 +735,8 @@ void Document::update_stair_layout(
     }
     if (layout_kind != StairLayoutKind::Straight &&
         layout_kind != StairLayoutKind::LShape &&
-        layout_kind != StairLayoutKind::UShape) {
+        layout_kind != StairLayoutKind::UShape &&
+        layout_kind != StairLayoutKind::CustomPath) {
         throw std::invalid_argument("stair layout kind is invalid");
     }
 
@@ -751,7 +754,8 @@ void Document::update_stair_layout(
     }
 
     const auto minimum_points = layout_kind == StairLayoutKind::Straight ? 2U :
-        layout_kind == StairLayoutKind::LShape ? 3U : 4U;
+        layout_kind == StairLayoutKind::LShape ? 3U :
+        layout_kind == StairLayoutKind::UShape ? 4U : 2U;
     if (path_points.size() < minimum_points ||
         (layout_kind == StairLayoutKind::Straight && path_points.size() != 2)) {
         throw std::invalid_argument("stair path does not match its layout kind");

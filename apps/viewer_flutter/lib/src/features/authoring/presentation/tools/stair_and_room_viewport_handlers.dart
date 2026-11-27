@@ -56,6 +56,50 @@ class StairViewportHandler {
   Future<void> clearDraft() => hub.state.clearDraft();
   void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
+  void syncStairDraftPreview() {
+    final scene = sessionState.scene;
+    final pts = stairTool.previewLayoutPoints();
+    if (scene == null || pts.isEmpty) {
+      viewportController.setWallDraft(null, null);
+    viewportController.setStairDraft(null);
+      return;
+    }
+    final active = activeLevel(scene);
+    final base = scene.levelById(stairTool.baseLevelId ?? active?.levelId) ??
+        active;
+    final activeTop =
+        base == null ? null : nextHigherLevel(scene, base.levelId);
+    final top =
+        scene.levelById(stairTool.topLevelId ?? activeTop?.levelId) ??
+            activeTop;
+    final isShort = stairTool.heightMode == StairHeightMode.shortSteps;
+    final storyRise = isShort
+        ? stairTool.customRiseHeightMeters
+        : (base != null && top != null
+            ? (top.elevationMeters - base.elevationMeters).abs()
+            : 3.0);
+    final treadCount = isShort
+        ? stairTool.stepCount
+        : ((storyRise > 0.1 ? storyRise : 3.0) / 0.175).round().clamp(2, 60);
+    final shapeLabel = switch (stairTool.layoutKind) {
+      1 => 'L-shakl',
+      2 => 'U-shakl',
+      3 => 'Ixtiyoriy (${pts.length} nuqta)',
+      _ => 'To\'g\'ri',
+    };
+    viewportController.setWallDraft(null, null);
+    viewportController.setStairDraft(
+      RenderSceneStairDraft(
+        pathPoints: pts,
+        widthMeters: stairTool.widthMeters,
+        landingDepthMeters: stairTool.landingDepthMeters,
+        layoutKind: stairTool.layoutKind,
+        treadCount: treadCount,
+        label: '$shapeLabel · $treadCount pog\'ona',
+      ),
+    );
+  }
+
   Future<void> handleTap(RenderScenePoint? modelPoint) async {
     final scene = sessionState.scene;
     if (scene == null || modelPoint == null) {
@@ -77,33 +121,34 @@ class StairViewportHandler {
         draftLinePoint(rawPoint: modelPoint, referenceStart: referencePoint);
     if (!stairTool.hasStart) {
       stairTool.begin(point);
-      viewportController.setWallDraft(point, point);
+      syncStairDraftPreview();
       notifyState(() => uiController.editStatusMessage =
-          'Stair start set. Next tap defines the flight direction and length.');
+          'Boshlang\'ich nuqta qo\'yildi. Keyingi nuqtani bosing.');
       return;
     }
     stairTool.addPoint(point);
-    viewportController.setWallDraft(
-      stairTool.layoutKind == 0 ? stairTool.start : referencePoint,
-      stairTool.end,
-    );
+    syncStairDraftPreview();
     if (stairTool.hasCompleteLayout) {
       await commitDraft();
+    } else if (stairTool.layoutKind == 3) {
+      notifyState(() => uiController.editStatusMessage =
+          '${stairTool.pathPoints.length} nuqta qo\'shildi. Davom eting yoki Finish (✓) bosing.');
     } else if (stairTool.canAutoGenerateLayout) {
       final remaining =
           stairTool.requiredPointCount - stairTool.pathPoints.length;
       notifyState(() => uiController.editStatusMessage =
-          '1-parvoz belgilandi! Tugatish uchun (✓) bosing yoki yana $remaining nuqta qo\'ying.');
+          '1-marsh belgilandi! Tugatish uchun Finish (✓) bosing yoki yana $remaining nuqta qo\'ying.');
     } else {
       final remaining =
           stairTool.requiredPointCount - stairTool.pathPoints.length;
       notifyState(() => uiController.editStatusMessage =
-          'Tap $remaining more point${remaining == 1 ? '' : 's'} to finish the ${stairTool.layoutKind == 1 ? 'L' : 'U'} stair.');
+          'Yana $remaining ta nuqta qo\'ying (${stairTool.layoutKind == 1 ? 'L' : 'U'} zina).');
     }
   }
 
   Future<void> commitDraft() async {
     if (stairTool.layoutKind != 0 &&
+        stairTool.layoutKind != 3 &&
         !stairTool.hasCompleteLayout &&
         stairTool.canAutoGenerateLayout) {
       stairTool.applyGuidedLayout();
@@ -203,6 +248,8 @@ class StairViewportHandler {
         : '${base.name} → ${top?.name ?? base.name}';
     await applyEngineSceneResult(result, message: 'Stair created: $levelLabel.');
     final id = authoringCommands.lastCreatedElementId;
+    viewportController.setWallDraft(null, null);
+    viewportController.setStairDraft(null);
     await clearDraft();
     if (id != null) {
       await viewportController.selectElement(id.toString());

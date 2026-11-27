@@ -12,6 +12,7 @@ import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
 import 'room_plan_renderer.dart';
 import 'painters/plan_annotations_mixin.dart';
+import 'painters/plan_stairs_mixin.dart';
 
 import 'render_scene_native_overlay_handles.dart' as handles;
 
@@ -86,6 +87,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
   RenderSceneSurfaceDraft? get draftSurface =>
       controller?.draftSurface ?? _draftSurface;
   RenderSceneSection? get draftSection => controller?.draftSection;
+  RenderSceneStairDraft? get draftStair => controller?.draftStair;
   String? get activeElementId =>
       controller?.activeElementId ?? _activeElementId;
   int? get selectedLevelId =>
@@ -95,6 +97,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
       (projectionMode.supportsPlanFootprintEditing &&
           activeElementId != null) ||
       (draftSurface != null && draftSurface!.points.isNotEmpty) ||
+      (draftStair != null && draftStair!.pathPoints.isNotEmpty) ||
       (projectionMode == RenderSceneProjectionMode.topDown &&
           (RoomPlanRenderer.hasRooms(scene) ||
               scene.sections.isNotEmpty ||
@@ -161,6 +164,9 @@ class NativeDraftOverlayPainter extends CustomPainter {
           sectionZ,
           isDraft: true,
         );
+      }
+      if (draftStair != null && draftStair!.pathPoints.isNotEmpty) {
+        paintPlanStairDraft(canvas, projection, draftStair!, sectionZ);
       }
     }
 
@@ -642,6 +648,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
         oldDelegate.draftOpening != draftOpening ||
         oldDelegate.draftSurface != draftSurface ||
         oldDelegate.draftSection != draftSection ||
+        oldDelegate.draftStair != draftStair ||
         !setEquals(oldDelegate.pickedWallIds, pickedWallIds) ||
         oldDelegate.wallThicknessMeters != wallThicknessMeters ||
         oldDelegate.units != units ||

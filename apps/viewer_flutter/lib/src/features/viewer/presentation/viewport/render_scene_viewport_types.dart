@@ -296,6 +296,47 @@ class RenderSceneOpeningDraft {
 }
 
 @immutable
+class RenderSceneStairDraft {
+  const RenderSceneStairDraft({
+    required this.pathPoints,
+    required this.widthMeters,
+    required this.landingDepthMeters,
+    required this.layoutKind,
+    required this.treadCount,
+    this.label,
+  });
+
+  final List<RenderScenePoint> pathPoints;
+  final double widthMeters;
+  final double landingDepthMeters;
+  final int layoutKind;
+  final int treadCount;
+  final String? label;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneStairDraft &&
+        other.widthMeters == widthMeters &&
+        other.landingDepthMeters == landingDepthMeters &&
+        other.layoutKind == layoutKind &&
+        other.treadCount == treadCount &&
+        other.label == label &&
+        listEquals(other.pathPoints, pathPoints);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        widthMeters,
+        landingDepthMeters,
+        layoutKind,
+        treadCount,
+        label,
+        Object.hashAll(pathPoints),
+      );
+}
+
+@immutable
 class RenderSceneSurfaceDraft {
   const RenderSceneSurfaceDraft({
     required this.kind,

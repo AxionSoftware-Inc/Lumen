@@ -65,6 +65,7 @@ class FallbackRenderScenePainter extends CustomPainter
     required this.draftSurface,
     this.draftObjectMove,
     this.draftSection,
+    this.draftStair,
     required this.draftWallThicknessMeters,
     required this.draftWallHeightMeters,
     this.draftWallEditElementId,
@@ -140,6 +141,7 @@ class FallbackRenderScenePainter extends CustomPainter
   final RenderSceneObjectMoveDraft? draftObjectMove;
   @override
   final RenderSceneSection? draftSection;
+  final RenderSceneStairDraft? draftStair;
   @override
   final double draftWallThicknessMeters;
   @override
@@ -278,6 +280,10 @@ class FallbackRenderScenePainter extends CustomPainter
     drawActiveObjectGizmo(canvas, projection);
     drawSelectedWallHandles(canvas, projection);
     drawDraftOverlay(canvas, projection);
+    if (draftStair != null && draftStair!.pathPoints.isNotEmpty) {
+      final stairZ = scene.levelById(selectedLevelId)?.elevationMeters ?? 0.0;
+      paintPlanStairDraft(canvas, projection, draftStair!, stairZ);
+    }
 
     final rectangle = selectionRect;
     if (rectangle != null) {
@@ -427,6 +433,7 @@ class FallbackRenderScenePainter extends CustomPainter
         oldDelegate.draftSurface != draftSurface ||
         oldDelegate.draftObjectMove != draftObjectMove ||
         oldDelegate.draftSection != draftSection ||
+        oldDelegate.draftStair != draftStair ||
         oldDelegate.draftWallThicknessMeters != draftWallThicknessMeters ||
         oldDelegate.draftWallHeightMeters != draftWallHeightMeters ||
         oldDelegate.draftWallEditElementId != draftWallEditElementId ||

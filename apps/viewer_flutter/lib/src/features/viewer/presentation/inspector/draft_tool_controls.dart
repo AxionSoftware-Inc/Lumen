@@ -154,17 +154,38 @@ class DraftStairEditorControls extends StatelessWidget {
           style: TextStyle(fontSize: 12),
         ),
         const SizedBox(height: 8),
-        SegmentedButton<int>(
-          segments: const <ButtonSegment<int>>[
-            ButtonSegment<int>(value: 0, label: Text('To\'g\'ri')),
-            ButtonSegment<int>(value: 1, label: Text('L-shakl')),
-            ButtonSegment<int>(value: 2, label: Text('U-shakl')),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: <Widget>[
+            for (final item in const <(int, String)>[
+              (0, 'To\'g\'ri'),
+              (1, 'L-shakl'),
+              (2, 'U-shakl'),
+              (3, 'Erkin'),
+            ])
+              ChoiceChip(
+                label: Text(item.$2, softWrap: false),
+                selected: stairLayoutKind == item.$1,
+                onSelected: (selected) {
+                  if (selected) onStairLayoutChanged(item.$1);
+                },
+              ),
           ],
-          selected: <int>{stairLayoutKind},
-          onSelectionChanged: (values) {
-            if (values.isNotEmpty) onStairLayoutChanged(values.first);
-          },
         ),
+        if (stairLayoutKind == 1 || stairLayoutKind == 2) ...<Widget>[
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            onPressed: () =>
+                onStairFlipTurnDirectionChanged?.call(!stairFlipTurnDirection),
+            icon: const Icon(Icons.swap_horiz, size: 18),
+            label: Text(
+              stairFlipTurnDirection
+                  ? 'Burilish: O\'ngga (Aylantirish)'
+                  : 'Burilish: Chapga (Aylantirish)',
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         SegmentedButton<StairHeightMode>(
           segments: const <ButtonSegment<StairHeightMode>>[
@@ -233,10 +254,16 @@ class DraftStairEditorControls extends StatelessWidget {
             onChanged: onStairTopLevelChanged,
           ),
         ],
-        WallDraftSummary(
-          start: draftWallStart,
-          end: draftWallEnd,
-          units: units,
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            stairLayoutKind == 3
+                ? 'Rejada boshlang\'ich va burilish nuqtalarini ketma-ket bosing, so\'ng Confirm tugmasini bosing.'
+                : stairLayoutKind == 0
+                    ? 'Rejada boshlang\'ich va oxirgi nuqtani bosing.'
+                    : 'Rejada birinchi marshni belgilang yoki barcha burilish nuqtalarini bosing.',
+            style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+          ),
         ),
         const SizedBox(height: 8),
         _buildNumericDraftField(
