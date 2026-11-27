@@ -12,55 +12,61 @@ import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/authoring_command_service.dart';
 import '../../application/geometry/wall_authoring_geometry.dart';
 import '../../application/scene_mutation_service.dart';
+import '../authoring_workspace_bridge.dart';
 import 'wall_tool_controller.dart';
 
 /// Coordinates straight, rectangle, and curved-arc wall drafting & commit.
 class WallDraftingViewportHandler {
   WallDraftingViewportHandler({
-    required this.uiController,
-    required this.sessionState,
-    required this.wallTool,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.defaultWallThicknessMeters,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.activeLevel,
-    required this.activeLevelElevation,
-    required this.activeLevelDefaultWallHeight,
-    required this.nextHigherLevel,
-    required this.wallDraftPoint,
-    required this.traceAndroidMutation,
-    required this.applySceneChange,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final WallToolController wallTool;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final double defaultWallThicknessMeters;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
-  final double Function(RenderScene scene) activeLevelElevation;
-  final double Function(RenderScene scene) activeLevelDefaultWallHeight;
-  final RenderSceneLevel? Function(RenderScene scene, int baseLevelId)
-      nextHigherLevel;
-  final RenderScenePoint Function({
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  WallToolController get wallTool => bridge.wallTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  double get defaultWallThicknessMeters => bridge.defaultWallThicknessMeters;
+  bool Function() get isMounted => bridge.isMounted;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  RenderSceneLevel? activeLevel(RenderScene scene) => bridge.activeLevel(scene);
+  double activeLevelElevation(RenderScene scene) =>
+      bridge.activeLevelElevation(scene);
+  double activeLevelDefaultWallHeight(RenderScene scene) =>
+      bridge.activeLevelDefaultWallHeight(scene);
+  RenderSceneLevel? nextHigherLevel(RenderScene scene, int baseLevelId) =>
+      bridge.nextHigherLevel(scene, baseLevelId);
+  RenderScenePoint wallDraftPoint({
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
-  }) wallDraftPoint;
-  final void Function(String message) traceAndroidMutation;
-  final Future<void> Function(
+  }) =>
+      hub.surfaceEditing.wallDraftPoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+  void traceAndroidMutation(String message) =>
+      bridge.traceAndroidMutation(message);
+  Future<void> applySceneChange(
     RenderScene scene, {
     required String message,
-    bool authoritative,
-  }) applySceneChange;
-  final void Function(VoidCallback fn) notifyState;
+    bool authoritative = true,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      hub.state.applySceneChange(
+        scene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   // Wall gestures can arrive before the previous engine mutation has
   // finished. Keep the commits ordered instead of dropping the next segment.

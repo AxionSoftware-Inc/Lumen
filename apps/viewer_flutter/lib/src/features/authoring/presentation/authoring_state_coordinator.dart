@@ -1,30 +1,24 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../../core/application/concurrency/async_serial_queue.dart';
-import '../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../core/application/engine/viewer_project_session.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
-import '../../../core/domain/units/project_unit_settings.dart';
-import '../../annotations/application/annotation_workspace_runtime.dart';
+import '../../../core/application/render_scene/render_scene_wall_metrics.dart';
 import '../../elements/application/bim_element_registry.dart';
-import '../../elements/application/opening_element_parameters.dart';
 import '../../viewer/application/workspace/view_workspace_store.dart';
-import '../../viewer/domain/view/view_configuration.dart';
 import '../../viewer/presentation/selection_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
-import '../../viewer/presentation/viewport/render_scene_viewport_planar.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
-import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../viewer/presentation/workspace/workspace_chrome.dart';
+import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/authoring_command_service.dart';
-import '../application/geometry/surface_authoring_geometry.dart';
-import '../application/roof/automatic_flat_roof_planner.dart';
-import '../application/scene/render_scene_editor.dart';
-import '../application/scene/render_scene_ground_helper.dart';
+import 'authoring_element_actions.dart';
+import 'authoring_mode_coordinator.dart';
+import 'authoring_workspace_bridge.dart';
+import 'scene_commit_presenter.dart';
 import 'tools/level_tool_controller.dart';
 import 'tools/opening_tool_controller.dart';
 import 'tools/stair_tool_controller.dart';
@@ -36,73 +30,119 @@ import 'viewer_draft_session_controller.dart';
 /// Coordinates selection, visibility, tool-mode switching, draft clearing,
 /// and authoritative scene mutation application.
 class AuthoringStateCoordinator {
-  const AuthoringStateCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.wallTool,
-    required this.levelTool,
-    required this.openingTool,
-    required this.surfaceTool,
-    required this.stairTool,
-    required this.trimTool,
-    required this.viewportController,
-    required this.selectionController,
-    required this.authoringCommands,
-    required this.viewWorkspace,
-    required this.sceneCommitQueue,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.activeLevel,
-    required this.nextHigherLevel,
-    required this.setActiveLevel,
-    required this.setProjectionMode,
-    required this.syncSurfaceDraftPreview,
-    required this.syncSurfaceDraftFromWalls,
-    required this.syncWallArcDraft,
-    required this.resolveInitialLevelId,
-    required this.defaultVisibleKindsForProjection,
-    required this.sanitizeVisibleKinds,
-    required this.ensurePlanCoreVisibility,
-    required this.sceneForViewport,
-    required this.scheduleRecoveryAutosave,
-    required this.mergeCustomizationsIntoScene,
-    required this.notifyState,
+  AuthoringStateCoordinator({
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final WallToolController wallTool;
-  final LevelToolController levelTool;
-  final OpeningToolController openingTool;
-  final SurfaceToolController surfaceTool;
-  final StairToolController stairTool;
-  final TrimExtendToolController trimTool;
-  final RenderSceneViewportController viewportController;
-  final SelectionController selectionController;
-  final AuthoringCommandService authoringCommands;
-  final ViewWorkspaceStore viewWorkspace;
-  final AsyncSerialQueue sceneCommitQueue;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
-  final RenderSceneLevel? Function(RenderScene scene, int baseLevelId) nextHigherLevel;
-  final Future<void> Function(int levelId) setActiveLevel;
-  final Future<void> Function(RenderSceneProjectionMode mode) setProjectionMode;
-  final void Function() syncSurfaceDraftPreview;
-  final void Function(RenderScene scene) syncSurfaceDraftFromWalls;
-  final void Function() syncWallArcDraft;
-  final int? Function(RenderScene scene, {int? preferred}) resolveInitialLevelId;
-  final Set<String> Function(RenderScene scene) defaultVisibleKindsForProjection;
-  final Set<String> Function({required RenderScene scene, required Set<String> visibleKinds}) sanitizeVisibleKinds;
-  final Set<String> Function(Set<String> kinds, RenderScene scene) ensurePlanCoreVisibility;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final void Function() scheduleRecoveryAutosave;
-  final RenderScene Function(RenderScene baseScene) mergeCustomizationsIntoScene;
-  final void Function(VoidCallback fn) notifyState;
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ViewerDraftSessionController get draftSession => bridge.draftSession;
+  WallToolController get wallTool => bridge.wallTool;
+  LevelToolController get levelTool => bridge.levelTool;
+  OpeningToolController get openingTool => bridge.openingTool;
+  SurfaceToolController get surfaceTool => bridge.surfaceTool;
+  StairToolController get stairTool => bridge.stairTool;
+  TrimExtendToolController get trimTool => bridge.trimTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  SelectionController get selectionController => bridge.selectionController;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  ViewWorkspaceStore get viewWorkspace => bridge.viewWorkspace;
+  AsyncSerialQueue get sceneCommitQueue => bridge.sceneCommitQueue;
+  bool Function() get isMounted => bridge.isMounted;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  RenderSceneLevel? activeLevel(RenderScene scene) => bridge.activeLevel(scene);
+  RenderSceneLevel? nextHigherLevel(RenderScene scene, int baseLevelId) =>
+      bridge.nextHigherLevel(scene, baseLevelId);
+  Future<void> setActiveLevel(int levelId) => bridge.setActiveLevel(levelId);
+  Future<void> setProjectionMode(RenderSceneProjectionMode mode) =>
+      bridge.setProjectionMode(mode);
+  void syncSurfaceDraftPreview() => hub.surfaceEditing.syncSurfaceDraftPreview();
+  void syncSurfaceDraftFromWalls(RenderScene scene) =>
+      hub.surfaceEditing.syncSurfaceDraftFromWalls(scene);
+  void syncWallArcDraft() => hub.wallDrafting.syncWallArcDraft();
+  int? resolveInitialLevelId(RenderScene scene, {int? preferred}) =>
+      bridge.resolveInitialLevelId(scene, preferred: preferred);
+  Set<String> defaultVisibleKindsForProjection(RenderScene scene) =>
+      bridge.defaultVisibleKindsForProjection(scene);
+  Set<String> sanitizeVisibleKinds({
+    required RenderScene scene,
+    required Set<String> visibleKinds,
+  }) =>
+      bridge.sanitizeVisibleKinds(scene: scene, visibleKinds: visibleKinds);
+  Set<String> ensurePlanCoreVisibility(Set<String> kinds, RenderScene scene) =>
+      bridge.ensurePlanCoreVisibility(kinds, scene);
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bridge.sceneForViewport(scene);
+  void scheduleRecoveryAutosave() => bridge.scheduleRecoveryAutosave();
+  RenderScene mergeCustomizationsIntoScene(RenderScene baseScene) =>
+      bridge.mergeCustomizationsIntoScene(baseScene);
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
+
+  late final AuthoringSceneCommitPresenter _sceneCommitPresenter =
+      AuthoringSceneCommitPresenter(
+    uiController: uiController,
+    sessionState: sessionState,
+    viewportController: viewportController,
+    viewWorkspace: viewWorkspace,
+    sceneCommitQueue: sceneCommitQueue,
+    selectedObject: selectedObject,
+    resolveInitialLevelId: resolveInitialLevelId,
+    defaultVisibleKindsForProjection: defaultVisibleKindsForProjection,
+    sanitizeVisibleKinds: sanitizeVisibleKinds,
+    ensurePlanCoreVisibility: ensurePlanCoreVisibility,
+    sceneForViewport: sceneForViewport,
+    scheduleRecoveryAutosave: scheduleRecoveryAutosave,
+    mergeCustomizationsIntoScene: mergeCustomizationsIntoScene,
+    notifyState: notifyState,
+  );
+
+  late final AuthoringElementActions _elementActions = AuthoringElementActions(
+    uiController: uiController,
+    sessionState: sessionState,
+    surfaceTool: surfaceTool,
+    viewportController: viewportController,
+    authoringCommands: authoringCommands,
+    isEngineBacked: isEngineBacked,
+    getEngineRepository: getEngineRepository,
+    syncSurfaceDraftPreview: syncSurfaceDraftPreview,
+    syncSurfaceDraftFromWalls: syncSurfaceDraftFromWalls,
+    selectedObject: selectedObject,
+    applyEngineSceneResult: applyEngineSceneResult,
+    applySceneChange: applySceneChange,
+    notifyState: notifyState,
+  );
+
+  late final AuthoringModeCoordinator _modeCoordinator =
+      AuthoringModeCoordinator(
+    uiController: uiController,
+    sessionState: sessionState,
+    draftSession: draftSession,
+    wallTool: wallTool,
+    openingTool: openingTool,
+    surfaceTool: surfaceTool,
+    stairTool: stairTool,
+    viewportController: viewportController,
+    authoringCommands: authoringCommands,
+    isMounted: isMounted,
+    isEngineBacked: isEngineBacked,
+    getEngineRepository: getEngineRepository,
+    activeLevel: activeLevel,
+    nextHigherLevel: nextHigherLevel,
+    setProjectionMode: setProjectionMode,
+    syncWallArcDraft: syncWallArcDraft,
+    selectedObject: selectedObject,
+    clearDraft: clearDraft,
+    prepareAutomaticFlatRoof: prepareAutomaticFlatRoof,
+    primeOpeningDraftFromObject: primeOpeningDraftFromObject,
+    applyEngineSceneResult: applyEngineSceneResult,
+    notifyState: notifyState,
+  );
 
   Future<void> setVisibleKinds(Set<String> kinds) async {
     notifyState(() {
@@ -126,8 +166,6 @@ class AuthoringStateCoordinator {
           : 'Selected ${prettySceneKind(object.kind)} #$id';
     });
 
-    // The interaction module may already have created a multi-selection. Keep
-    // it intact while making the clicked item the active Inspector object.
     if (id == null || !viewportController.selectedElementIds.contains(id)) {
       await selectionController.selectObject(object);
     } else {
@@ -160,287 +198,21 @@ class AuthoringStateCoordinator {
     await selectionController.selectLevel(level.levelId);
   }
 
-  Future<void> setInteractionMode(RenderSceneInteractionMode mode) async {
-    if (draftSession.interactionMode == mode) {
-      return;
-    }
+  Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
+      _modeCoordinator.setInteractionMode(mode);
 
-    // A projection switch reloads the engine scene and intentionally resets
-    // transient authoring state. Do that first, then activate the requested
-    // tool so Floor/Ceiling/Roof stays active when it brings the user to plan.
-    if (mode.requiresPlanProjection &&
-        sessionState.projectionMode != kDefaultPlanProjectionMode) {
-      await setProjectionMode(kDefaultPlanProjectionMode);
-    }
+  Future<void> setWallDrawMode(WallDrawMode mode) =>
+      _modeCoordinator.setWallDrawMode(mode);
 
-    if (mode.prefersElevationProjection &&
-        !sessionState.projectionMode.isElevation) {
-      await setProjectionMode(kDefaultElevationProjectionMode);
-    }
+  Future<void> prepareAutomaticFlatRoof() =>
+      _elementActions.prepareAutomaticFlatRoof();
 
-    final selected = selectedObject(sessionState.scene);
+  void setSurfaceDrawMode(RenderSceneSurfaceDrawMode value) =>
+      _elementActions.setSurfaceDrawMode(value);
 
-    notifyState(() {
-      draftSession.interactionMode = mode;
-      if (mode != RenderSceneInteractionMode.select) {
-        uiController.showSidePanel = true;
-        uiController.sidePanelTab = WorkspaceSidePanelTab.inspector;
-      }
-      uiController.editStatusMessage = mode == RenderSceneInteractionMode.select
-          ? 'Selection mode'
-          : mode == RenderSceneInteractionMode.addSection
-              ? 'Qirqim (Section) chizish: rejadagi boshlang‘ich nuqtani bosing'
-              : 'Editing mode: ${mode.authoringLabel}';
-      uiController.statusMessage = uiController.editStatusMessage;
-    });
+  void undoSurfaceDraft() => _elementActions.undoSurfaceDraft();
 
-    await viewportController.setInteractionMode(mode);
-    await clearDraft();
-
-    if (mode == RenderSceneInteractionMode.addDoor ||
-        mode == RenderSceneInteractionMode.addWindow) {
-      openingTool.prepareForCreation(
-        window: mode == RenderSceneInteractionMode.addWindow,
-      );
-    }
-
-    if (mode == RenderSceneInteractionMode.addFloor ||
-        mode == RenderSceneInteractionMode.addCeiling ||
-        mode == RenderSceneInteractionMode.addRoof) {
-      surfaceTool.drawMode = RenderSceneSurfaceDrawMode.pickWalls;
-      if (mode == RenderSceneInteractionMode.addFloor) {
-        surfaceTool.floorAssemblyId = sessionState.scene?.floorTypes.firstOrNull?.id ?? 0;
-      }
-      if (mode == RenderSceneInteractionMode.addRoof) {
-        surfaceTool.roofAssemblyId = sessionState.scene?.roofTypes.firstOrNull?.id ?? 0;
-        final scene = sessionState.scene;
-        if (scene != null && scene.levels.isNotEmpty) {
-          final activeElevation =
-              scene.levelById(sessionState.activeLevelId)?.elevationMeters ?? 0.0;
-          final higherLevel = scene.levels.cast<RenderSceneLevel?>().firstWhere(
-                (l) => l != null && l.elevationMeters > activeElevation,
-                orElse: () =>
-                    scene.levelById(sessionState.activeLevelId) ?? scene.levels.last,
-              );
-          surfaceTool.roofLevelId = higherLevel?.levelId ?? sessionState.activeLevelId;
-        } else {
-          surfaceTool.roofLevelId = sessionState.activeLevelId;
-        }
-      }
-      if (isMounted()) {
-        notifyState(() {
-          uiController.editStatusMessage =
-              'Pick Walls: tap each enclosing wall. Selected walls turn blue; use Undo to remove the last one.';
-        });
-      }
-    }
-
-    if (mode == RenderSceneInteractionMode.addStair) {
-      final scene = sessionState.scene;
-      final base = scene == null ? null : activeLevel(scene);
-      final top = base == null || scene == null
-          ? null
-          : nextHigherLevel(scene, base.levelId);
-      stairTool
-        ..setBaseLevelId(base?.levelId)
-        ..setTopLevelId(top?.levelId);
-    }
-
-    if (mode == RenderSceneInteractionMode.addRoom &&
-        isEngineBacked() &&
-        getEngineRepository() != null) {
-      try {
-        final result = await authoringCommands.detectRooms();
-        await applyEngineSceneResult(
-          result,
-          message: 'Room tool ready: closed room boundaries detected.',
-        );
-      } catch (error) {
-        if (isMounted()) {
-          notifyState(() {
-            uiController.editStatusMessage = 'Room detection failed: $error';
-            uiController.statusMessage = uiController.editStatusMessage;
-          });
-        }
-      }
-    }
-
-    if (mode == RenderSceneInteractionMode.moveOpening &&
-        selected != null &&
-        (selected.kindKey == 'door' || selected.kindKey == 'window')) {
-      notifyState(() {
-        primeOpeningDraftFromObject(selected);
-      });
-    }
-
-    if (mode == RenderSceneInteractionMode.addRoof) {
-      await prepareAutomaticFlatRoof();
-    }
-  }
-
-  Future<void> setWallDrawMode(WallDrawMode mode) async {
-    if (draftSession.interactionMode != RenderSceneInteractionMode.addWall ||
-        wallTool.drawMode == mode) {
-      return;
-    }
-
-    final hadChainEndpoint = wallTool.chainEndpoint != null;
-    wallTool.switchDrawMode(mode);
-    viewportController.clearDraft();
-    if (mode == WallDrawMode.arc) {
-      syncWallArcDraft();
-    } else if (wallTool.start != null) {
-      viewportController.setWallDraft(
-        wallTool.start,
-        wallTool.end ?? wallTool.start,
-      );
-    }
-    if (!isMounted()) return;
-    notifyState(() {
-      uiController.editStatusMessage = hadChainEndpoint
-          ? mode == WallDrawMode.arc
-              ? 'Arc mode: set two endpoints, then drag the midpoint handle for radius.'
-              : mode == WallDrawMode.straight
-                  ? 'Continue from the last wall endpoint.'
-                  : mode.description
-          : mode.description;
-      uiController.statusMessage = uiController.editStatusMessage;
-    });
-  }
-
-  Future<void> prepareAutomaticFlatRoof() async {
-    final scene = sessionState.scene;
-    final baseLevelId = sessionState.activeLevelId;
-    if (scene == null || baseLevelId == null) {
-      return;
-    }
-
-    final plan = AutomaticFlatRoofPlanner.plan(
-      scene: scene,
-      baseLevelId: baseLevelId,
-    );
-    if (plan == null) {
-      notifyState(() {
-        uiController.editStatusMessage =
-            'Automatic roof requires a wall top level or a higher level.';
-      });
-      return;
-    }
-
-    final polygon = RenderSceneEditor.surfacePolygonForWalls(plan.boundWalls);
-    if (polygon == null || polygon.length < 3) {
-      notifyState(() {
-        uiController.editStatusMessage =
-            'Automatic roof needs one closed outer wall loop. Select a wall loop or draw a footprint for a complex plan.';
-      });
-      return;
-    }
-    if (plan.existingRoof) {
-      notifyState(() {
-        uiController.editStatusMessage =
-            'This level already has a roof. No duplicate was created; edit the existing roof instead.';
-      });
-      return;
-    }
-    surfaceTool
-      ..drawMode = RenderSceneSurfaceDrawMode.pickWalls
-      ..replaceWallIds(
-        plan.boundWalls.map((wall) => wall.elementId!).toList(growable: false),
-      )
-      ..replacePoints(polygon);
-    notifyState(() {
-      sessionState.activeLevelId = plan.roofLevelId;
-      uiController.editStatusMessage =
-          'Automatic roof footprint ready: ${plan.boundWalls.length} walls on ${scene.levelById(plan.roofLevelId)?.name ?? 'Level'}. Tap Confirm.';
-    });
-    viewportController.setSurfaceDraft(
-      RenderSceneSurfaceDraft(kind: 'roof', points: polygon, closed: true),
-    );
-  }
-
-  void setSurfaceDrawMode(RenderSceneSurfaceDrawMode value) {
-    if (surfaceTool.drawMode == value) {
-      return;
-    }
-    notifyState(() {
-      surfaceTool.drawMode = value;
-      surfaceTool.start = null;
-      surfaceTool.end = null;
-      surfaceTool.points.clear();
-      surfaceTool.wallIds.clear();
-      surfaceTool.reopenBoundary();
-      uiController.editStatusMessage = switch (value) {
-        RenderSceneSurfaceDrawMode.polyline =>
-          'Boundary sketch: drag one straight segment at a time around the room. Close it, then Finish.',
-        RenderSceneSurfaceDrawMode.rectangle =>
-          'Rectangle sketch: tap two opposite corners.',
-        RenderSceneSurfaceDrawMode.pickWalls =>
-          'Pick Walls: tap enclosing walls, then Finish.',
-        RenderSceneSurfaceDrawMode.autoRoom =>
-          'Auto Room: tap a room to create the system.',
-      };
-    });
-    viewportController.setSurfaceDraft(null);
-  }
-
-  void undoSurfaceDraft() {
-    final scene = sessionState.scene;
-    if (!surfaceTool.undoLast()) return;
-    if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.pickWalls &&
-        scene != null) {
-      syncSurfaceDraftFromWalls(scene);
-    } else {
-      syncSurfaceDraftPreview();
-    }
-    notifyState(() {
-      uiController.editStatusMessage = switch (surfaceTool.drawMode) {
-        RenderSceneSurfaceDrawMode.polyline => surfaceTool.boundaryClosed
-            ? 'Boundary reopened. Undo again to remove the last point.'
-            : (surfaceTool.points.isEmpty
-                ? 'Chegara chizmasi bekor qilindi. Boshlash uchun ekranga teging.'
-                : '${surfaceTool.points.length} boundary points remain. Add the next corner or close the contour.'),
-        RenderSceneSurfaceDrawMode.pickWalls =>
-          '${surfaceTool.wallIds.length} picked walls remain.',
-        RenderSceneSurfaceDrawMode.rectangle =>
-          'Rectangle cleared. Drag again to draw.',
-        RenderSceneSurfaceDrawMode.autoRoom => 'Tap a room.',
-      };
-    });
-  }
-
-  void toggleBoundaryClosed() {
-    if (surfaceTool.drawMode != RenderSceneSurfaceDrawMode.polyline) {
-      return;
-    }
-    if (surfaceTool.boundaryClosed) {
-      surfaceTool.reopenBoundary();
-      surfaceTool.end = surfaceTool.points.lastOrNull;
-      syncSurfaceDraftPreview();
-      notifyState(() {
-        uiController.editStatusMessage =
-            'Boundary reopened. Fix the pink sketch, then close it again.';
-      });
-      return;
-    }
-
-    final points = surfaceTool.points;
-    if (!SurfaceAuthoringGeometry.isValidBoundary(points, closed: true)) {
-      notifyState(() {
-        uiController.editStatusMessage = SurfaceAuthoringGeometry.boundaryValidationMessage(
-          points,
-          closed: false,
-        );
-      });
-      return;
-    }
-    surfaceTool.closeBoundary();
-    surfaceTool.end = points.firstOrNull;
-    syncSurfaceDraftPreview();
-    notifyState(() {
-      uiController.editStatusMessage =
-          'Boundary closed. Check the pink outline, then tap Finish.';
-    });
-  }
+  void toggleBoundaryClosed() => _elementActions.toggleBoundaryClosed();
 
   Future<void> clearDraft() async {
     final scene = sessionState.scene;
@@ -451,7 +223,7 @@ class AuthoringStateCoordinator {
     surfaceTool.reset(
       levelElevation: level?.elevationMeters ?? 0.0,
       defaultHeight: level?.defaultWallHeightMeters ??
-          RenderSceneEditor.defaultWallHeightMeters,
+          RenderSceneWallMetrics.defaultWallHeightMeters,
     );
     stairTool.reset();
     trimTool.reset();
@@ -480,139 +252,11 @@ class AuthoringStateCoordinator {
     viewportController.clearDraft();
   }
 
-  Future<void> rotateSelectedObject({double angleDegrees = 90.0}) async {
-    final scene = sessionState.scene;
-    if (scene == null) return;
-    final selectedIds = viewportController.selectedElementIds
-        .map(int.tryParse)
-        .whereType<int>()
-        .toSet();
-    if (selectedIds.isEmpty) {
-      final selected = selectedObject(scene);
-      if (selected?.elementId != null) selectedIds.add(selected!.elementId!);
-    }
-    if (selectedIds.isEmpty) {
-      notifyState(() {
-        uiController.editStatusMessage = 'Aylantirish uchun elementni tanlang.';
-      });
-      return;
-    }
-    final angleRadians = angleDegrees * math.pi / 180.0;
-    if (isEngineBacked() && getEngineRepository() != null) {
-      for (final id in selectedIds) {
-        final obj = scene.objects.where((o) => o.elementId == id).firstOrNull;
-        final center = obj?.bounds.center ?? RenderScenePoint.zero();
-        final result = await authoringCommands.rotateElement(
-          elementId: id,
-          angleRadians: angleRadians,
-          centerX: center.x,
-          centerY: center.y,
-        );
-        await applyEngineSceneResult(
-          result,
-          message: '${obj != null ? prettySceneKind(obj.kind) : 'Element'} 90° aylantirildi.',
-        );
-      }
-    }
-  }
+  Future<void> rotateSelectedObject({double angleDegrees = 90.0}) =>
+      _elementActions.rotateSelectedObject(angleDegrees: angleDegrees);
 
-  Future<void> deleteSelectedObject() async {
-    final scene = sessionState.scene;
-    if (scene == null) {
-      notifyState(() {
-        uiController.editStatusMessage = 'Select an object before deleting.';
-      });
-      return;
-    }
-
-    final selectedIds = viewportController.selectedElementIds
-        .map(int.tryParse)
-        .whereType<int>()
-        .toSet();
-    final activeId = int.tryParse(viewportController.selectedElementId ?? '');
-    if (activeId != null) {
-      selectedIds.add(activeId);
-    }
-    if (selectedIds.isEmpty) {
-      final selected = selectedObject(scene);
-      if (selected?.elementId != null) selectedIds.add(selected!.elementId!);
-    }
-    if (selectedIds.isEmpty) {
-      notifyState(() {
-        uiController.editStatusMessage = 'Select an object before deleting.';
-      });
-      return;
-    }
-
-    final containsGround = selectedIds.contains(RenderSceneGroundHelper.defaultGroundElementId) ||
-        scene.objects.any((o) => selectedIds.contains(o.elementId) && (o.kindKey == 'site' || o.metadata['is_ground_plane'] == true));
-    if (containsGround) {
-      sessionState.groundPlaneDeleted = true;
-      sessionState.customGroundPlane = null;
-      sessionState.customGroundElevation = null;
-      sessionState.customGroundColor = null;
-    }
-
-    final repository = getEngineRepository();
-    if (isEngineBacked() && repository != null) {
-      final selectedObjects = scene.objects
-          .where((object) => selectedIds.contains(object.elementId))
-          .toList(growable: false)
-        ..sort((a, b) {
-          final aOpening = a.kindKey == 'door' || a.kindKey == 'window';
-          final bOpening = b.kindKey == 'door' || b.kindKey == 'window';
-          return aOpening == bOpening ? 0 : (aOpening ? -1 : 1);
-        });
-      final idsToDelete = selectedObjects.isNotEmpty
-          ? selectedObjects
-              .where((o) =>
-                  o.elementId != null &&
-                  o.elementId != RenderSceneGroundHelper.defaultGroundElementId &&
-                  o.kindKey != 'site' &&
-                  o.metadata['is_ground_plane'] != true)
-              .map((o) => o.elementId!)
-              .toList(growable: false)
-          : selectedIds
-              .where((id) => id != RenderSceneGroundHelper.defaultGroundElementId)
-              .toList(growable: false);
-      RenderSceneLoadResult? result;
-      for (final elementId in idsToDelete) {
-        try {
-          result = await repository.deleteElement(elementId: elementId);
-        } catch (_) {
-          // Native delete may fail for elements not registered in native document
-        }
-      }
-      if (result?.scene != null) {
-        await viewportController.selectElements(const <String>{});
-        await viewportController.highlightElement(null);
-        await applyEngineSceneResult(
-          result!,
-          message: '${selectedIds.length} object(s) deleted.',
-        );
-        return;
-      }
-    }
-
-    var nextScene = scene;
-    for (final id in selectedIds) {
-      final target = nextScene.objectByStableId(id.toString()) ??
-          nextScene.objectById(id);
-      if (target != null) {
-        nextScene = RenderSceneEditor.deleteObject(
-          scene: nextScene,
-          target: target,
-        );
-      }
-    }
-    await viewportController.selectElements(const <String>{});
-    await viewportController.highlightElement(null);
-    await applySceneChange(
-      nextScene,
-      message: '${selectedIds.length} object(s) deleted.',
-      authoritative: true,
-    );
-  }
+  Future<void> deleteSelectedObject() =>
+      _elementActions.deleteSelectedObject();
 
   Future<void> applySceneChange(
     RenderScene nextScene, {
@@ -620,23 +264,14 @@ class AuthoringStateCoordinator {
     bool authoritative = false,
     int? revealElementId,
     int? selectElementId,
-  }) {
-    // Reserve the next presentation revision before entering the queue. This
-    // invalidates any deferred read immediately, even while the native
-    // command's scene snapshot is waiting for its turn to render.
-    sessionState.sceneDataRevision++;
-    final sceneDataRevision = sessionState.sceneDataRevision;
-    return sceneCommitQueue.run(
-      () => applySceneChangeNow(
+  }) =>
+      _sceneCommitPresenter.applySceneChange(
         nextScene,
         message: message,
         authoritative: authoritative,
         revealElementId: revealElementId,
         selectElementId: selectElementId,
-        sceneDataRevision: sceneDataRevision,
-      ),
-    );
-  }
+      );
 
   Future<void> applySceneChangeNow(
     RenderScene nextScene, {
@@ -645,189 +280,28 @@ class AuthoringStateCoordinator {
     int? revealElementId,
     int? selectElementId,
     required int sceneDataRevision,
-  }) async {
-    // Engine mutations are already serialized, so a newer queued snapshot
-    // contains every change represented by this one. Do not spend a native
-    // scene rebuild on an intermediate snapshot after several rapid edits;
-    // this is the presentation-side latest-wins rule that keeps the viewport
-    // responsive without dropping any document mutation.
-    if (sceneDataRevision != sessionState.sceneDataRevision) return;
-    if (!authoritative) {
-      notifyState(() {
-        uiController.editStatusMessage =
-            'The engine is not connected: preview is available, but the model is read-only.';
-      });
-      return;
-    }
-    final previousSelectedId = viewportController.selectedElementId;
-    final previousSelectedLevelId = viewportController.selectedLevelId;
-    final previousHighlightedId = viewportController.highlightedElementId;
-    final selectedBefore = selectedObject(nextScene);
-    final nextSelected = previousSelectedId != null
-        ? nextScene.objectByStableId(previousSelectedId)
-        : null;
-    final resolvedLevelId = resolveInitialLevelId(
-      nextScene,
-      preferred: sessionState.activeLevelId,
-    );
-    viewWorkspace.clearSheetCache();
-    viewportController.invalidateRetainedNativeScene();
-    AnnotationWorkspaceRuntime.syncWithScene(nextScene);
-
-    final nextViewportScene = sceneForViewport(nextScene);
-    final nextVisibleKinds = sessionState.usesProjectionDefaultVisibility
-        ? defaultVisibleKindsForProjection(nextScene)
-        : sanitizeVisibleKinds(
-            visibleKinds: sessionState.visibleKinds,
-            scene: nextScene,
-          );
-    final resolvedVisibleKinds = ensurePlanCoreVisibility(
-      nextVisibleKinds,
-      nextScene,
-    );
-    // A newly created element must remain visible even when the user has an
-    // explicit category filter active.  Placement is a focused authoring
-    // action: reveal only the new element's category, preserving every other
-    // filter choice instead of resetting the whole visibility policy.
-    final revealedKind = revealElementId == null
-        ? null
-        : nextScene.objectById(revealElementId)?.kindKey;
-    if (revealedKind != null) {
-      resolvedVisibleKinds.add(revealedKind);
-    }
-
-    // Publish the semantic scene and its presentation policy together. An
-    // intermediate frame with a new scene but stale visibility/active-level
-    // state could resize overlays while the native viewport was committing,
-    // which made a wall endpoint appear to jump on release.
-    notifyState(() {
-      sessionState.scene = nextScene;
-      sessionState.projectHasChanges = true;
-      sessionState.activeLevelId = resolvedLevelId;
-      sessionState.activeSectionView = null;
-      uiController.statusMessage = message;
-      uiController.editStatusMessage = message;
-      uiController.loadError = null;
-      sessionState.visibleKinds = resolvedVisibleKinds;
-    });
-
-    // A delete can remove the active renderable. Clear its native selection
-    // before rebuilding Filament so a frame never tries to tint/highlight an
-    // entity that has just been destroyed, which showed up as a tablet flash.
-    final wasElementDeleted = (previousSelectedId != null && nextSelected == null) ||
-        viewportController.selectedElementIds.isEmpty;
-    if (wasElementDeleted) {
-      await viewportController.selectElements(const <String>{});
-      await viewportController.highlightElement(null);
-    } else if (previousSelectedId != null && nextSelected == null) {
-      await viewportController.selectElement(null);
-      await viewportController.highlightElement(null);
-    }
-
-    final hasNativeGeometry = viewportController.hasNativeGeometry ||
-        viewportController.hasRetainedNativeScene;
-    // Real element deletions must invalidate native cache and rebuild via
-    // loadRenderSceneJson so Filament removes the deleted object from the GPU.
-    // Ground plane deletion is the only deletion that preserves the native geometry cache.
-    final isGroundOnlyDelete = wasElementDeleted &&
-        sessionState.groundPlaneDeleted &&
-        nextScene.objects
-                .where((o) =>
-                    o.kindKey != 'site' &&
-                    o.metadata['is_ground_plane'] != true)
-                .length ==
-            sessionState.scene?.objects
-                .where((o) =>
-                    o.kindKey != 'site' &&
-                    o.metadata['is_ground_plane'] != true)
-                .length;
-    final preserveNative = (!wasElementDeleted || isGroundOnlyDelete) &&
-        sessionState.projectionMode == RenderSceneProjectionMode.topDown &&
-        hasNativeGeometry;
-    // Scene and its visibility policy are one viewport presentation commit.
-    await viewportController.updateRenderScene(
-      nextViewportScene,
-      preserveNativeGeometry: preserveNative,
-      syncCompatibilitySceneWithNativeGeometry: preserveNative &&
-          sessionState.projectionMode == RenderSceneProjectionMode.topDown,
-      visibleKinds: sessionState.visibleKinds,
-    );
-
-    if (selectElementId != null &&
-        nextScene.objectById(selectElementId) != null) {
-      // Selection and visibility are committed together for placement. This
-      // avoids restoring the previous wall/level selection for one frame and
-      // makes the newly placed family the only active Inspector object.
-      final selectedId = selectElementId.toString();
-      await viewportController.selectElements(
-        <String>{selectedId},
-        activeElementId: selectedId,
+  }) =>
+      _sceneCommitPresenter.applySceneChangeNow(
+        nextScene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+        sceneDataRevision: sceneDataRevision,
       );
-      await viewportController.highlightElement(selectedId);
-      scheduleRecoveryAutosave();
-      return;
-    }
-
-    if (previousSelectedLevelId != null &&
-        nextScene.levelById(previousSelectedLevelId) != null) {
-      await viewportController.selectLevel(previousSelectedLevelId);
-      scheduleRecoveryAutosave();
-      return;
-    }
-
-    if (nextSelected != null) {
-      await viewportController.selectElement(
-        nextSelected.elementId?.toString(),
-      );
-      await viewportController.highlightElement(
-        nextSelected.elementId?.toString(),
-      );
-    } else if (previousSelectedId != null) {
-      await viewportController.selectElement(null);
-      await viewportController.highlightElement(null);
-    } else if (selectedBefore != null) {
-      await viewportController.selectElement(
-        selectedBefore.elementId?.toString(),
-      );
-      await viewportController.highlightElement(
-        selectedBefore.elementId?.toString(),
-      );
-    } else {
-      await viewportController.highlightElement(previousHighlightedId);
-    }
-    scheduleRecoveryAutosave();
-  }
 
   Future<void> applyEngineSceneResult(
     RenderSceneLoadResult result, {
     required String message,
     int? revealElementId,
     int? selectElementId,
-  }) async {
-    if (result.scene == null) {
-      notifyState(() {
-        uiController.editStatusMessage = result.errors.isNotEmpty
-            ? result.errors.join('\n')
-            : 'Engine update failed.';
-      });
-      return;
-    }
-    var nextScene = result.scene!;
-    final groundInResult = RenderSceneGroundHelper.findGround(nextScene);
-    if (!sessionState.groundPlaneDeleted && groundInResult != null) {
-      sessionState.customGroundPlane = groundInResult;
-      sessionState.customGroundElevation = (groundInResult.metadata['elevation'] as num?)?.toDouble();
-      sessionState.customGroundColor = groundInResult.metadata['material_color']?.toString();
-    }
-    nextScene = mergeCustomizationsIntoScene(nextScene);
-    await applySceneChange(
-      nextScene,
-      message: message,
-      authoritative: true,
-      revealElementId: revealElementId,
-      selectElementId: selectElementId,
-    );
-  }
+  }) =>
+      _sceneCommitPresenter.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
 
   RenderSceneObject? selectedObject(RenderScene? scene) {
     if (scene == null) {
@@ -862,5 +336,4 @@ class AuthoringStateCoordinator {
 
     return ordered;
   }
-
 }

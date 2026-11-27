@@ -2,18 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../../core/application/engine/viewer_project_session.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
-import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../../core/application/render_scene/render_scene_wall_metrics.dart';
 import '../../../elements/application/opening_element_parameters.dart';
 import '../../../elements/application/wall_element_parameters.dart';
 import '../../../viewer/presentation/inspector/numeric_field.dart';
 import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
 import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/authoring_command_service.dart';
-import '../../application/scene/render_scene_editor.dart';
 import '../../application/unified_scene_mutation_coordinator.dart';
+import '../authoring_workspace_bridge.dart';
 import '../clipboard/bim_clipboard_service.dart';
 import 'level_management.dart';
 
@@ -21,36 +20,52 @@ import 'level_management.dart';
 /// and wall/opening level-constraint dialogs.
 class LevelCommandsController {
   const LevelCommandsController({
-    required this.uiController,
-    required this.sessionState,
-    required this.authoringCommands,
-    required this.mutationCoordinator,
-    required this.clipboard,
-    required this.getContext,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.activeLevel,
-    required this.setActiveLevel,
-    required this.applyEngineSceneResult,
-    required this.applySceneChange,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final AuthoringCommandService authoringCommands;
-  final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final BimClipboardService clipboard;
-  final BuildContext Function() getContext;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
-  final Future<void> Function(int levelId) setActiveLevel;
-  final Future<void> Function(RenderSceneLoadResult result, {required String message}) applyEngineSceneResult;
-  final Future<void> Function(RenderScene scene, {required String message}) applySceneChange;
-  final void Function(VoidCallback fn) notifyState;
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  UnifiedSceneMutationCoordinator get mutationCoordinator =>
+      bridge.mutationCoordinator;
+  BimClipboardService get clipboard => bridge.clipboard;
+  BuildContext Function() get getContext => bridge.getContext;
+  bool Function() get isMounted => bridge.isMounted;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  RenderSceneLevel? activeLevel(RenderScene scene) => bridge.activeLevel(scene);
+  Future<void> setActiveLevel(int levelId) => bridge.setActiveLevel(levelId);
+  Future<void> applyEngineSceneResult(
+    RenderSceneLoadResult result, {
+    required String message,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      hub.state.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  Future<void> applySceneChange(
+    RenderScene scene, {
+    required String message,
+    bool authoritative = true,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      hub.state.applySceneChange(
+        scene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   Future<void> showCreateLevelDialog() async {
     final scene = sessionState.scene;
@@ -72,7 +87,7 @@ class LevelCommandsController {
     final heightController = TextEditingController(
       text: sessionState.units.formatLength(
         currentLevel?.defaultWallHeightMeters ??
-            RenderSceneEditor.defaultWallHeightMeters,
+            RenderSceneWallMetrics.defaultWallHeightMeters,
         withUnit: false,
       ),
     );
@@ -156,12 +171,6 @@ class LevelCommandsController {
       scene: scene,
       message: 'Level created.',
       engineAction: (commands) => commands.createLevel(
-        name: payload.name,
-        elevationMeters: payload.elevation,
-        defaultWallHeightMeters: payload.wallHeight,
-      ),
-      fallbackAction: (current) => RenderSceneEditor.createLevel(
-        scene: current,
         name: payload.name,
         elevationMeters: payload.elevation,
         defaultWallHeightMeters: payload.wallHeight,
@@ -607,12 +616,6 @@ class LevelCommandsController {
         }
         return result;
       },
-      fallbackAction: (current) => RenderSceneEditor.setLevelElevation(
-        scene: current,
-        levelId: level.levelId,
-        elevationMeters: elevation,
-      ),
-      authoritativeFallback: true,
     );
   }
 
@@ -652,11 +655,6 @@ class LevelCommandsController {
           locked: locked,
         );
       },
-      fallbackAction: (current) => RenderSceneEditor.setElementLevelLock(
-        scene: current,
-        object: object,
-        locked: locked,
-      ),
     );
   }
 

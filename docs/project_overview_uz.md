@@ -309,12 +309,6 @@ Asosiy fayllar:
 - `apps/viewer_flutter/lib/src/render_scene_level_overlay.dart`
   - level line draw/hit logic
 
-### Next.js reference viewer
-
-- `apps/viewer_next`
-  - eski/reference/debug viewer
-  - asosiy product UI yo'li endi Flutter
-
 ---
 
 ## 10. Muhim hujjatlar

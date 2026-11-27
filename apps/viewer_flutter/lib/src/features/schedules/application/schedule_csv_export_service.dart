@@ -1,5 +1,5 @@
 import '../../../core/application/render_scene/render_scene_models.dart';
-import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../../core/application/render_scene/render_scene_room_analysis.dart';
 import '../../elements/application/opening_element_parameters.dart';
 import '../../elements/application/parameters/room_element_parameters.dart';
 import '../../elements/application/wall_element_parameters.dart';
@@ -245,7 +245,7 @@ String _roomScheduleCsv(
       .where((object) => object.kindKey == 'room')
       .toList();
   if (rooms.isEmpty) {
-    rooms = RenderSceneEditor.detectRooms(scene)
+    rooms = RenderSceneRoomDetector.detectRooms(scene)
         .objects
         .where((object) => object.kindKey == 'room')
         .toList();
@@ -290,7 +290,7 @@ String _roomScheduleCsv(
       scene.levelById(room.levelId)?.name ?? 'Unassigned',
       area.toStringAsFixed(2),
       perimeter.toStringAsFixed(2),
-      RenderSceneEditor.roomBoundaryWallIds(room).length,
+      RenderSceneRoomDetector.roomBoundaryWallIds(room).length,
       isExcluded ? 'Excluded' : 'Included',
     ].map(_csvCell).join(','));
   }

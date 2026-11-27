@@ -1,17 +1,15 @@
 import 'package:flutter/foundation.dart';
 
-import '../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../core/application/engine/viewer_project_session.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
-import '../../../core/domain/units/project_unit_settings.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
 import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/authoring_command_service.dart';
 import '../application/geometry/surface_authoring_geometry.dart';
-import '../application/scene/render_scene_editor.dart';
 import '../application/unified_scene_mutation_coordinator.dart';
+import 'authoring_workspace_bridge.dart';
 import 'tools/level_tool_controller.dart';
 import 'tools/opening_tool_controller.dart';
 import 'tools/stair_tool_controller.dart';
@@ -24,89 +22,107 @@ import 'viewer_draft_session_controller.dart';
 /// authoring modes.
 class DraftConfirmCoordinator {
   const DraftConfirmCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.wallTool,
-    required this.levelTool,
-    required this.openingTool,
-    required this.surfaceTool,
-    required this.stairTool,
-    required this.trimTool,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.mutationCoordinator,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.selectedObject,
-    required this.setInteractionMode,
-    required this.clearDraft,
-    required this.commitLevelDraft,
-    required this.commitStairDraft,
-    required this.commitOpeningDraft,
-    required this.commitTrimExtend,
-    required this.commitRoomPlacement,
-    required this.commitEditingSurfaceBoundary,
-    required this.commitSectionDraft,
-    required this.setWallAxisKeepingJoins,
-    required this.roomPolygonForPickedWalls,
-    required this.surfaceProfilePointsForCommit,
-    required this.surfaceTargetKind,
-    required this.surfaceKindLabel,
-    required this.levelElevationForActiveSurface,
-    required this.applyEngineSceneResult,
-    required this.applySceneChange,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final WallToolController wallTool;
-  final LevelToolController levelTool;
-  final OpeningToolController openingTool;
-  final SurfaceToolController surfaceTool;
-  final StairToolController stairTool;
-  final TrimExtendToolController trimTool;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final RenderSceneObject? Function(RenderScene? scene) selectedObject;
-  final Future<void> Function(RenderSceneInteractionMode mode) setInteractionMode;
-  final Future<void> Function() clearDraft;
-  final Future<void> Function() commitLevelDraft;
-  final Future<void> Function() commitStairDraft;
-  final Future<void> Function(RenderScene scene, RenderSceneObject hostWall)
-      commitOpeningDraft;
-  final Future<void> Function() commitTrimExtend;
-  final Future<void> Function() commitRoomPlacement;
-  final Future<void> Function() commitEditingSurfaceBoundary;
-  final Future<void> Function(RenderScenePoint start, RenderScenePoint end)
-      commitSectionDraft;
-  final Future<RenderSceneLoadResult> Function({
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ViewerDraftSessionController get draftSession => bridge.draftSession;
+  WallToolController get wallTool => bridge.wallTool;
+  LevelToolController get levelTool => bridge.levelTool;
+  OpeningToolController get openingTool => bridge.openingTool;
+  SurfaceToolController get surfaceTool => bridge.surfaceTool;
+  StairToolController get stairTool => bridge.stairTool;
+  TrimExtendToolController get trimTool => bridge.trimTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  UnifiedSceneMutationCoordinator get mutationCoordinator =>
+      bridge.mutationCoordinator;
+  bool Function() get isMounted => bridge.isMounted;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  RenderSceneObject? selectedObject(RenderScene? scene) =>
+      hub.state.selectedObject(scene);
+  Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
+      hub.state.setInteractionMode(mode);
+  Future<void> clearDraft() => hub.state.clearDraft();
+  Future<void> commitLevelDraft() => hub.moveStart.commitLevelDraft();
+  Future<void> commitStairDraft() => hub.stair.commitDraft();
+  Future<void> commitOpeningDraft(
+    RenderScene scene,
+    RenderSceneObject hostWall,
+  ) =>
+      hub.surfaceEditing.commitOpeningDraft(scene, hostWall);
+  Future<void> commitTrimExtend() => hub.wallEditing.commitTrimExtend();
+  Future<void> commitRoomPlacement({RenderScenePoint? point}) =>
+      hub.room.commitPlacement(
+        point: point,
+        context: isMounted() ? bridge.getContext() : null,
+      );
+  Future<void> commitEditingSurfaceBoundary() =>
+      hub.surfaceEditing.commitEditingSurfaceBoundary();
+  Future<void> commitSectionDraft(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) =>
+      bridge.commitSectionDraft(
+        start,
+        end,
+        context: isMounted() ? bridge.getContext() : null,
+      );
+  Future<RenderSceneLoadResult> setWallAxisKeepingJoins({
     required RenderSceneObject wall,
     required RenderScenePoint start,
     required RenderScenePoint end,
-  }) setWallAxisKeepingJoins;
-  final List<RenderScenePoint>? Function(RenderScene scene, Set<int> wallIds)
-      roomPolygonForPickedWalls;
-  final List<RenderScenePoint> Function() surfaceProfilePointsForCommit;
-  final int Function() surfaceTargetKind;
-  final String Function() surfaceKindLabel;
-  final double Function(RenderScene scene) levelElevationForActiveSurface;
-  final Future<void> Function(
+  }) =>
+      hub.wallEditing.setWallAxisKeepingJoins(
+        wall: wall,
+        start: start,
+        end: end,
+      );
+  List<RenderScenePoint>? roomPolygonForPickedWalls(
+    RenderScene scene,
+    Set<int> wallIds,
+  ) =>
+      hub.surfaceEditing.roomPolygonForPickedWalls(scene, wallIds);
+  List<RenderScenePoint> surfaceProfilePointsForCommit() =>
+      hub.surfaceEditing.surfaceProfilePointsForCommit();
+  int surfaceTargetKind() => hub.wallEditing.surfaceTargetKind();
+  String surfaceKindLabel() => hub.wallEditing.surfaceKindLabel();
+  double levelElevationForActiveSurface(RenderScene scene) =>
+      hub.surfaceEditing.levelElevationForActiveSurface(scene);
+  Future<void> applyEngineSceneResult(
     RenderSceneLoadResult result, {
     required String message,
-  }) applyEngineSceneResult;
-  final Future<void> Function(
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      hub.state.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  Future<void> applySceneChange(
     RenderScene scene, {
     required String message,
-  }) applySceneChange;
-  final void Function(VoidCallback fn) notifyState;
+    bool authoritative = true,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      hub.state.applySceneChange(
+        scene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   bool get canConfirm {
     final scene = sessionState.scene;
@@ -216,11 +232,6 @@ class DraftConfirmCoordinator {
             levelId: levelId,
             elevationMeters: end.z,
           ),
-          fallbackAction: (current) => RenderSceneEditor.setLevelElevation(
-            scene: current,
-            levelId: levelId,
-            elevationMeters: end.z,
-          ),
         );
         await clearDraft();
         return;
@@ -262,21 +273,7 @@ class DraftConfirmCoordinator {
               start: start,
               end: end,
             ),
-            fallbackAction: (current) => RenderSceneEditor.setWallAxis(
-              scene: current,
-              wall: wall,
-              start: start,
-              end: end,
-            ),
           );
-        } else {
-          final nextScene = RenderSceneEditor.setWallAxis(
-            scene: scene,
-            wall: wall,
-            start: start,
-            end: end,
-          );
-          await applySceneChange(nextScene, message: 'Wall moved.');
         }
         await clearDraft();
         return;
@@ -301,21 +298,6 @@ class DraftConfirmCoordinator {
               heightMeters: openingTool.heightMeters,
               sillHeightMeters: openingTool.sillHeightMeters,
             ),
-            fallbackAction: (current) => RenderSceneEditor.moveOpening(
-              scene: current,
-              opening: opening,
-              offsetMeters: openingTool.offsetMeters,
-            ),
-          );
-        } else {
-          final nextScene = RenderSceneEditor.moveOpening(
-            scene: scene,
-            opening: opening,
-            offsetMeters: openingTool.offsetMeters,
-          );
-          await applySceneChange(
-            nextScene,
-            message: '${prettySceneKind(opening.kind)} moved.',
           );
         }
         await clearDraft();
@@ -353,86 +335,6 @@ class DraftConfirmCoordinator {
         toleranceMeters: 1.5,
       ) ??
       roomPolygonForPickedWalls(scene, surfaceTool.wallIds.toSet());
-
-  RenderScene _buildFallbackSurfaceFromPolygon(
-    RenderScene scene,
-    List<RenderScenePoint> polygon,
-  ) {
-    final activeLevelId = sessionState.activeLevelId;
-    switch (draftSession.interactionMode) {
-      case RenderSceneInteractionMode.addFloor:
-        return RenderSceneEditor.addFloorFromPolygon(
-          scene: scene,
-          polygon: polygon,
-          thicknessMeters: surfaceTool.thicknessMeters,
-          topElevationMeters: surfaceTool.floorTopMeters,
-          levelId: activeLevelId,
-        );
-      case RenderSceneInteractionMode.addCeiling:
-        return RenderSceneEditor.addCeilingFromPolygon(
-          scene: scene,
-          polygon: polygon,
-          thicknessMeters: surfaceTool.thicknessMeters,
-          heightMeters: surfaceTool.ceilingOffsetMeters,
-          levelId: activeLevelId,
-        );
-      default:
-        final roofLevelId = surfaceTool.roofLevelId ?? activeLevelId;
-        return RenderSceneEditor.addRoofFromPolygon(
-          scene: scene,
-          polygon: polygon,
-          thicknessMeters: surfaceTool.thicknessMeters,
-          baseElevationMeters:
-              scene.levelById(roofLevelId)?.elevationMeters ??
-                  levelElevationForActiveSurface(scene),
-          levelId: roofLevelId,
-          roofType: surfaceTool.roofType,
-          slopeDegrees:
-              surfaceTool.roofType == 0 ? null : surfaceTool.roofSlopeDegrees,
-          overhangMeters: surfaceTool.roofOverhangMeters,
-        );
-    }
-  }
-
-  RenderScene _buildFallbackSurfaceFromBounds(
-    RenderScene scene,
-    RenderSceneBounds bounds,
-  ) {
-    final activeLevelId = sessionState.activeLevelId;
-    switch (draftSession.interactionMode) {
-      case RenderSceneInteractionMode.addFloor:
-        return RenderSceneEditor.addFloorFromBounds(
-          scene: scene,
-          bounds: bounds,
-          thicknessMeters: surfaceTool.thicknessMeters,
-          topElevationMeters: surfaceTool.floorTopMeters,
-          levelId: activeLevelId,
-        );
-      case RenderSceneInteractionMode.addCeiling:
-        return RenderSceneEditor.addCeilingFromBounds(
-          scene: scene,
-          bounds: bounds,
-          thicknessMeters: surfaceTool.thicknessMeters,
-          heightMeters: surfaceTool.ceilingOffsetMeters,
-          levelId: activeLevelId,
-        );
-      default:
-        final roofLevelId = surfaceTool.roofLevelId ?? activeLevelId;
-        return RenderSceneEditor.addRoofFromBounds(
-          scene: scene,
-          bounds: bounds,
-          thicknessMeters: surfaceTool.thicknessMeters,
-          baseElevationMeters:
-              scene.levelById(roofLevelId)?.elevationMeters ??
-                  levelElevationForActiveSurface(scene),
-          levelId: roofLevelId,
-          roofType: surfaceTool.roofType,
-          slopeDegrees:
-              surfaceTool.roofType == 0 ? null : surfaceTool.roofSlopeDegrees,
-          overhangMeters: surfaceTool.roofOverhangMeters,
-        );
-    }
-  }
 
   Future<void> _confirmSurfaceDraft(RenderScene scene) async {
     if (draftSession.editingSurfaceTarget != null) {
@@ -548,76 +450,10 @@ class DraftConfirmCoordinator {
       return;
     }
 
-    late final RenderScene nextScene;
-    if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.pickWalls) {
-      final polygon = _resolvePickedWallSurfacePolygon(scene);
-      if (polygon == null || polygon.length < 3) {
-        notifyState(() {
-          uiController.editStatusMessage =
-              'Pick all connected boundary walls until the blue outline closes. Bounding rectangle ishlatilmaydi.';
-        });
-        return;
-      }
-      nextScene = _buildFallbackSurfaceFromPolygon(scene, polygon);
-      if (identical(nextScene, scene)) {
-        notifyState(() {
-          uiController.editStatusMessage = 'Closed wall loop topilmadi.';
-        });
-        return;
-      }
-    } else if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.polyline) {
-      final polygon = surfaceProfilePointsForCommit();
-      if (!SurfaceAuthoringGeometry.isValidBoundary(
-        polygon,
-        closed: surfaceTool.boundaryClosed,
-      )) {
-        notifyState(() {
-          uiController.editStatusMessage =
-              SurfaceAuthoringGeometry.boundaryValidationMessage(
-            polygon,
-            closed: surfaceTool.boundaryClosed,
-          );
-        });
-        return;
-      }
-      nextScene = _buildFallbackSurfaceFromPolygon(scene, polygon);
-      if (identical(nextScene, scene)) {
-        notifyState(() {
-          uiController.editStatusMessage =
-              '${surfaceKindLabel()} boundary could not be created.';
-        });
-        return;
-      }
-    } else {
-      final start = surfaceTool.start;
-      final end = surfaceTool.end;
-      if (start == null || end == null) {
-        notifyState(() {
-          uiController.editStatusMessage =
-              'Draw a rectangle first, or multi-select walls.';
-        });
-        return;
-      }
-      final bounds = SurfaceAuthoringGeometry.rectangleBounds(start, end);
-      if (bounds == null) {
-        notifyState(() {
-          uiController.editStatusMessage = 'Surface rectangle juda kichik.';
-        });
-        return;
-      }
-      nextScene = _buildFallbackSurfaceFromBounds(scene, bounds);
-    }
-
-    await applySceneChange(
-      nextScene,
-      message: '${surfaceKindLabel()} created.',
-    );
-    final created = nextScene.objects.isNotEmpty ? nextScene.objects.last : null;
-    if (created != null) {
-      await viewportController.selectElement(created.elementId?.toString());
-      await viewportController.highlightElement(created.elementId?.toString());
-    }
-    await clearDraft();
+    notifyState(() {
+      uiController.editStatusMessage =
+          '${surfaceKindLabel()} creation requires the C++ native engine.';
+    });
   }
 
   Future<void> cancelDraft() async {

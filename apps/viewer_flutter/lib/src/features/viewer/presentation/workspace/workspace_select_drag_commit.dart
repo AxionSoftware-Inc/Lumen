@@ -1,9 +1,6 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
-import '../../../authoring/application/scene/render_scene_editor.dart';
-import '../../../authoring/application/unified_scene_mutation_coordinator.dart';
-import '../../../authoring/presentation/tools/opening_tool_controller.dart';
-import '../../../authoring/presentation/viewer_draft_session_controller.dart';
-import 'workspace_session_state.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 
 /// Commits select-mode drag moves (levels, curved/straight walls, openings,
 /// and family/stair instances) when a pointer drag ends.
@@ -11,21 +8,16 @@ class WorkspaceSelectDragCommit {
   const WorkspaceSelectDragCommit._();
 
   static Future<void> commit({
-    required WorkspaceSessionState sessionState,
-    required ViewerDraftSessionController draftSession,
-    required OpeningToolController openingTool,
-    required UnifiedSceneMutationCoordinator mutationCoordinator,
-    required Future<RenderSceneLoadResult> Function({
-      required RenderSceneObject wall,
-      required RenderScenePoint start,
-      required RenderScenePoint end,
-    }) setWallAxisKeepingJoins,
-    required Future<void> Function(
-      RenderScene nextScene, {
-      required String message,
-    }) applySceneChange,
-    required Future<void> Function() clearDraft,
+    required WorkspaceRuntimeContext runtime,
+    required WorkspaceCoordinatorBundle bundle,
   }) async {
+    final sessionState = runtime.sessionState;
+    final draftSession = runtime.draftSession;
+    final openingTool = runtime.openingTool;
+    final mutationCoordinator = bundle.mutationCoordinator;
+    final clearDraft = bundle.authoringStateCoordinator.clearDraft;
+    final setWallAxisKeepingJoins =
+        bundle.wallEditingHandler.setWallAxisKeepingJoins;
     if (draftSession.draftMoveLevelId != null &&
         draftSession.draftWallEnd != null) {
       final levelId = draftSession.draftMoveLevelId!;
@@ -35,11 +27,6 @@ class WorkspaceSelectDragCommit {
         message:
             'Level elevation updated to ${sessionState.units.formatLength(elevation)}.',
         engineAction: (commands) => commands.moveLevelElevation(
-          levelId: levelId,
-          elevationMeters: elevation,
-        ),
-        fallbackAction: (s) => RenderSceneEditor.setLevelElevation(
-          scene: s,
           levelId: levelId,
           elevationMeters: elevation,
         ),
@@ -60,12 +47,6 @@ class WorkspaceSelectDragCommit {
           wallId: wall.elementId!,
           geometry: geometry,
         ),
-        fallbackAction: (s) => RenderSceneEditor.setCurvedWallGeometry(
-          scene: s,
-          wall: wall,
-          geometry: geometry,
-        ),
-        authoritativeFallback: true,
       );
       await clearDraft();
       return;
@@ -84,21 +65,7 @@ class WorkspaceSelectDragCommit {
             start: draftSession.draftWallStart!,
             end: draftSession.draftWallEnd!,
           ),
-          fallbackAction: (s) => RenderSceneEditor.setWallAxis(
-            scene: s,
-            wall: wall,
-            start: draftSession.draftWallStart!,
-            end: draftSession.draftWallEnd!,
-          ),
         );
-      } else if (sessionState.scene != null) {
-        final nextScene = RenderSceneEditor.setWallAxis(
-          scene: sessionState.scene!,
-          wall: wall,
-          start: draftSession.draftWallStart!,
-          end: draftSession.draftWallEnd!,
-        );
-        await applySceneChange(nextScene, message: 'Wall moved.');
       }
       await clearDraft();
       return;

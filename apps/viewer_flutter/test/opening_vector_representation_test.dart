@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
-import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'support/legacy_render_scene_editor.dart';
 import 'package:viewer_flutter/src/features/elements/domain/types/opening_type_catalog.dart';
 
 void main() {

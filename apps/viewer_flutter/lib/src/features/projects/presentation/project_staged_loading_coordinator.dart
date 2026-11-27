@@ -16,56 +16,61 @@ import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart'
 import '../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../application/import/large_project_load_policy.dart';
 import '../application/project_session_controller.dart';
+import 'project_workspace_bridge.dart';
 
 /// Coordinates staged background hydration (openings, full structural envelope,
 /// interior details, and native BIM runtime cache compilation).
 class ProjectStagedLoadingCoordinator {
   const ProjectStagedLoadingCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.projectSession,
-    required this.sceneViews,
-    required this.viewportController,
-    required this.sceneCommitQueue,
-    required this.isMounted,
-    required this.getSceneDataRevision,
-    required this.getLoadGeneration,
-    required this.isEngineBacked,
-    required this.usesProjectionDefaultVisibility,
-    required this.defaultVisibleKindsForProjection,
-    required this.sanitizeVisibleKinds,
-    required this.ensurePlanCoreVisibility,
-    required this.sceneForViewport,
-    required this.applyLoadResult,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ProjectSessionController<ViewerEngineSession> projectSession;
-  final SceneViewService sceneViews;
-  final RenderSceneViewportController viewportController;
-  final AsyncSerialQueue sceneCommitQueue;
-  final bool Function() isMounted;
-  final int Function() getSceneDataRevision;
-  final int Function() getLoadGeneration;
-  final bool Function() isEngineBacked;
-  final bool Function() usesProjectionDefaultVisibility;
-  final Set<String> Function(RenderScene scene) defaultVisibleKindsForProjection;
-  final Set<String> Function({
+  final ProjectWorkspaceBridge bridge;
+  final ProjectCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ProjectSessionController<ViewerEngineSession> get projectSession =>
+      bridge.projectSession;
+  SceneViewService get sceneViews => bridge.sceneViews;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  AsyncSerialQueue get sceneCommitQueue => bridge.sceneCommitQueue;
+  bool Function() get isMounted => bridge.isMounted;
+  int getSceneDataRevision() => bridge.sessionState.sceneDataRevision;
+  int getLoadGeneration() => bridge.sessionState.sceneLoadGeneration;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  bool usesProjectionDefaultVisibility() =>
+      bridge.sessionState.usesProjectionDefaultVisibility;
+  Set<String> defaultVisibleKindsForProjection(RenderScene scene) =>
+      bridge.defaultVisibleKindsForProjection(scene);
+  Set<String> sanitizeVisibleKinds({
     required Set<String> visibleKinds,
     required RenderScene scene,
-  }) sanitizeVisibleKinds;
-  final Set<String> Function(Set<String> kinds, RenderScene scene)
-      ensurePlanCoreVisibility;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final Future<void> Function(
+  }) =>
+      bridge.sanitizeVisibleKinds(visibleKinds: visibleKinds, scene: scene);
+  Set<String> ensurePlanCoreVisibility(Set<String> kinds, RenderScene scene) =>
+      bridge.ensurePlanCoreVisibility(kinds, scene);
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bridge.sceneForViewport(scene);
+  Future<void> applyLoadResult(
     RenderSceneLoadResult result, {
     required String sourceLabel,
-    bool preserveViewport,
+    bool resetProjectChanges = false,
+    bool preserveViewport = false,
+    bool nativeGeometryAlreadyLoaded = false,
     int? expectedSceneDataRevision,
-  }) applyLoadResult;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      hub.lifecycle.applyLoadResult(
+        result,
+        sourceLabel: sourceLabel,
+        resetProjectChanges: resetProjectChanges,
+        preserveViewport: preserveViewport,
+        nativeGeometryAlreadyLoaded: nativeGeometryAlreadyLoaded,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   void hydrateSecondaryScene({
     required ViewerEngineSession session,

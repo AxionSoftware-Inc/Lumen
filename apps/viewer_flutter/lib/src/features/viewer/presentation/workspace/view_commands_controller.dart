@@ -24,64 +24,95 @@ import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import '../viewport/render_scene_viewport_widget.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 
 /// Coordinates camera fitting, projection/display style changes, section box,
 /// clipboard copy/paste across levels, and category selection.
 class ViewCommandsController {
-  ViewCommandsController({
-    required this.uiController,
-    required this.sessionState,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.viewWorkspace,
-    required this.viewNavigation,
-    required this.clipboard,
-    required this.sceneViews,
-    required this.getContext,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.isWorkspaceBusy,
-    required this.getActiveViewTabId,
-    required this.runViewNavigation,
-    required this.openedViewTabById,
-    required this.sceneForViewport,
-    required this.defaultVisibleKindsForProjection,
-    required this.sanitizeVisibleKinds,
-    required this.ensurePlanCoreVisibility,
-    required this.defaultDisplayStyleForProjection,
-    required this.updateViewPresentation,
-    required this.applyLoadResult,
-    required this.applyEngineSceneResult,
-    required this.notifyState,
+  const ViewCommandsController({
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final ViewWorkspaceStore viewWorkspace;
-  final ViewNavigationCoordinator viewNavigation;
-  final BimClipboardService clipboard;
-  final SceneViewService sceneViews;
-  final BuildContext Function() getContext;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final bool Function() isWorkspaceBusy;
-  final String? Function() getActiveViewTabId;
-  final Future<void> Function(Future<void> Function() operation) runViewNavigation;
-  final OpenedViewTab? Function(String id) openedViewTabById;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final Set<String> Function(RenderScene scene) defaultVisibleKindsForProjection;
-  final Set<String> Function({required RenderScene scene, required Set<String> visibleKinds}) sanitizeVisibleKinds;
-  final Set<String> Function(Set<String> kinds, RenderScene scene) ensurePlanCoreVisibility;
-  final RenderSceneDisplayStyle Function() defaultDisplayStyleForProjection;
-  final void Function(String viewId, {RenderSceneOrbitProjectionStyle? orbitProjectionStyle, RenderSceneDisplayStyle? displayStyle}) updateViewPresentation;
-  final Future<void> Function(RenderSceneLoadResult result, {required String sourceLabel, bool resetProjectChanges, bool preserveViewport, bool nativeGeometryAlreadyLoaded}) applyLoadResult;
-  final Future<void> Function(RenderSceneLoadResult result, {required String message}) applyEngineSceneResult;
-  final void Function(VoidCallback fn) notifyState;
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  AuthoringCommandService get authoringCommands => bundle.authoringCommands;
+  ViewWorkspaceStore get viewWorkspace => runtime.viewWorkspace;
+  ViewNavigationCoordinator get viewNavigation => runtime.viewNavigation;
+  BimClipboardService get clipboard => runtime.clipboard;
+  SceneViewService get sceneViews => runtime.sceneViews;
+  BuildContext Function() get getContext => runtime.getContext;
+  bool Function() get isMounted => runtime.isMounted;
+  ViewerEngineSession? getEngineRepository() => runtime.engineRepository;
+  bool isEngineBacked() => runtime.engineBackedMode;
+  bool isWorkspaceBusy() => runtime.workspaceBusy;
+  String? getActiveViewTabId() => runtime.viewWorkspace.activeTabId;
+  Future<void> runViewNavigation(Future<void> Function() operation) =>
+      runtime.runViewNavigation(operation);
+  OpenedViewTab? openedViewTabById(String id) =>
+      runtime.viewWorkspace.tabById(id);
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bundle.viewStateCoordinator.policy.sceneForViewport(scene);
+  Set<String> defaultVisibleKindsForProjection(RenderScene scene) =>
+      bundle.viewStateCoordinator.defaultVisibleKindsForProjection(scene);
+  Set<String> sanitizeVisibleKinds({
+    required RenderScene scene,
+    required Set<String> visibleKinds,
+  }) =>
+      bundle.viewStateCoordinator.policy.sanitizeVisibleKinds(
+        visibleKinds: visibleKinds,
+        scene: scene,
+      );
+  Set<String> ensurePlanCoreVisibility(Set<String> kinds, RenderScene scene) =>
+      bundle.viewStateCoordinator.policy.ensurePlanCoreVisibility(kinds, scene);
+  RenderSceneDisplayStyle defaultDisplayStyleForProjection() =>
+      bundle.viewStateCoordinator.policy.defaultDisplayStyle;
+  void updateViewPresentation(
+    String viewId, {
+    RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
+    RenderSceneDisplayStyle? displayStyle,
+  }) =>
+      bundle.projectViewsCoordinator.updateViewPresentation(
+        viewId,
+        orbitProjectionStyle: orbitProjectionStyle,
+        displayStyle: displayStyle,
+      );
+  Future<void> applyLoadResult(
+    RenderSceneLoadResult result, {
+    required String sourceLabel,
+    bool resetProjectChanges = false,
+    bool preserveViewport = false,
+    bool nativeGeometryAlreadyLoaded = false,
+    int? expectedSceneDataRevision,
+  }) =>
+      bundle.projectLifecycleCoordinator.applyLoadResult(
+        result,
+        sourceLabel: sourceLabel,
+        resetProjectChanges: resetProjectChanges,
+        preserveViewport: preserveViewport,
+        nativeGeometryAlreadyLoaded: nativeGeometryAlreadyLoaded,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+  Future<void> applyEngineSceneResult(
+    RenderSceneLoadResult result, {
+    required String message,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      bundle.authoringStateCoordinator.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
 
   void ensureNavigationScene(
     RenderSceneLoadResult result, {

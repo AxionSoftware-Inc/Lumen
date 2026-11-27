@@ -27,7 +27,7 @@ import 'package:viewer_flutter/src/features/elements/application/parameters/stai
 import 'package:viewer_flutter/src/features/elements/application/parameters/surface_element_parameters.dart';
 import 'package:viewer_flutter/src/features/elements/application/wall_element_parameters.dart';
 import 'package:viewer_flutter/src/core/domain/assemblies/wall_type_catalog.dart';
-import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'support/legacy_render_scene_editor.dart';
 import 'package:viewer_flutter/src/features/schedules/application/render_scene_estimator.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_level_overlay.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';

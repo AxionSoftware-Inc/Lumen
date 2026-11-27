@@ -1,7 +1,7 @@
 import 'dart:isolate';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
-import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../../core/application/render_scene/render_scene_room_analysis.dart';
 import '../../viewer/application/runtime/bim_compact_instance_store.dart';
 import 'bim_compact_estimator.dart';
 import 'render_scene_estimator.dart';
@@ -32,18 +32,29 @@ final class QuantityScheduleService {
   static Future<QuantityScheduleResult> forScene(
     RenderScene scene, {
     bool refresh = false,
+    RenderScene Function(RenderScene scene)? roomDetector,
   }) {
-    if (!refresh) {
+    if (!refresh && roomDetector == null) {
       final cached = _cache[scene];
       if (cached != null) return cached;
     }
 
     final future = () async {
+      if (roomDetector != null) {
+        final hasRooms = scene.objects.any((o) => o.kindKey == 'room');
+        final detected = hasRooms ? scene : roomDetector(scene);
+        final compact = BimCompactInstanceStore.fromScene(detected);
+        final summary = BimCompactEstimator.summarize(compact);
+        return QuantityScheduleResult(
+          detectedScene: detected,
+          summary: summary,
+        );
+      }
       try {
         return await Isolate.run<QuantityScheduleResult>(() {
           final hasRooms = scene.objects.any((o) => o.kindKey == 'room');
           final detected =
-              hasRooms ? scene : RenderSceneEditor.detectRooms(scene);
+              hasRooms ? scene : RenderSceneRoomDetector.detectRooms(scene);
           final compact = BimCompactInstanceStore.fromScene(detected);
           final summary = BimCompactEstimator.summarize(compact);
           return QuantityScheduleResult(
@@ -54,7 +65,7 @@ final class QuantityScheduleService {
       } catch (_) {
         final hasRooms = scene.objects.any((o) => o.kindKey == 'room');
         final detected =
-            hasRooms ? scene : RenderSceneEditor.detectRooms(scene);
+            hasRooms ? scene : RenderSceneRoomDetector.detectRooms(scene);
         final compact = BimCompactInstanceStore.fromScene(detected);
         final summary = BimCompactEstimator.summarize(compact);
         return QuantityScheduleResult(
@@ -63,7 +74,9 @@ final class QuantityScheduleService {
         );
       }
     }();
-    _cache[scene] = future;
+    if (roomDetector == null) {
+      _cache[scene] = future;
+    }
     return future;
   }
 }

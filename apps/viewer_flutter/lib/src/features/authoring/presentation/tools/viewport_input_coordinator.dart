@@ -14,6 +14,7 @@ import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/geometry/plan_sketch_geometry.dart';
 import '../../application/geometry/surface_authoring_geometry.dart';
 import '../../application/scene/render_scene_editor.dart';
+import '../authoring_workspace_bridge.dart';
 import '../viewer_draft_session_controller.dart';
 import 'level_tool_controller.dart';
 import 'opening_tool_controller.dart';
@@ -26,144 +27,177 @@ import 'wall_tool_controller.dart';
 /// for all 16 authoring and selection modes.
 class ViewportInputCoordinator {
   ViewportInputCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.wallTool,
-    required this.levelTool,
-    required this.openingTool,
-    required this.surfaceTool,
-    required this.stairTool,
-    required this.viewportController,
-    required this.getSnapDraftToGrid,
-    required this.snapPoint,
-    required this.selectedObject,
-    required this.pickLevelAtElevation,
-    required this.selectLevel,
-    required this.setActiveLevel,
-    required this.selectObject,
-    required this.clearSelection,
-    required this.openElevationViewTab,
-    required this.openSectionViewTab,
-    required this.handleAddWallTap,
-    required this.handleAddLevelTap,
-    required this.handleMoveLevelStart,
-    required this.handleMoveWallTap,
-    required this.handleMoveOpeningTap,
-    required this.handleTrimExtendTap,
-    required this.updateRoomPlacementPreview,
-    required this.commitRoomPlacement,
-    required this.handleSurfaceTap,
-    required this.handleAddStairTap,
-    required this.handleAddSectionTap,
-    required this.wallDraftPoint,
-    required this.levelDraftPoint,
-    required this.draftLinePoint,
-    required this.syncWallArcDraft,
-    required this.resolveHostWall,
-    required this.updateOpeningDraftPreview,
-    required this.commitOpeningDraft,
-    required this.updateMoveWallPreview,
-    required this.updateMoveOpeningPreview,
-    required this.surfaceBoundarySnap,
-    required this.syncSurfaceDraftPreview,
-    required this.updateSectionDraftPreview,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final WallToolController wallTool;
-  final LevelToolController levelTool;
-  final OpeningToolController openingTool;
-  final SurfaceToolController surfaceTool;
-  final StairToolController stairTool;
-  final RenderSceneViewportController viewportController;
-  final bool Function() getSnapDraftToGrid;
-  final RenderScenePoint Function(RenderScenePoint point) snapPoint;
-  final RenderSceneObject? Function(RenderScene? scene) selectedObject;
-  final RenderSceneLevel? Function(
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ViewerDraftSessionController get draftSession => bridge.draftSession;
+  WallToolController get wallTool => bridge.wallTool;
+  LevelToolController get levelTool => bridge.levelTool;
+  OpeningToolController get openingTool => bridge.openingTool;
+  SurfaceToolController get surfaceTool => bridge.surfaceTool;
+  StairToolController get stairTool => bridge.stairTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  bool getSnapDraftToGrid() => bridge.snapDraftToGrid;
+  RenderScenePoint snapPoint(RenderScenePoint point) =>
+      hub.surfaceEditing.snapPoint(point);
+  RenderSceneObject? selectedObject(RenderScene? scene) =>
+      hub.state.selectedObject(scene);
+  RenderSceneLevel? pickLevelAtElevation(
     RenderScene scene,
-    RenderScenePoint? modelPoint,
-  ) pickLevelAtElevation;
-  final Future<void> Function(RenderSceneLevel level) selectLevel;
-  final Future<void> Function(int? levelId) setActiveLevel;
-  final Future<void> Function(RenderSceneObject object) selectObject;
-  final Future<void> Function() clearSelection;
-  final Future<void> Function(RenderSceneProjectionMode mode)
-      openElevationViewTab;
-  final Future<void> Function(RenderSceneSection section) openSectionViewTab;
-  final Future<void> Function(RenderScenePoint? modelPoint) handleAddWallTap;
-  final Future<void> Function(RenderScenePoint? modelPoint) handleAddLevelTap;
-  final void Function(
+    RenderScenePoint? modelPoint, {
+    double toleranceMeters = 1.4,
+  }) =>
+      bridge.pickLevelAtElevation(
+        scene,
+        modelPoint,
+        toleranceMeters: toleranceMeters,
+      );
+  Future<void> selectLevel(RenderSceneLevel level) =>
+      hub.state.selectLevel(level);
+  Future<void> setActiveLevel(int? levelId) => bridge.setActiveLevel(levelId);
+  Future<void> selectObject(RenderSceneObject object) =>
+      hub.state.selectObject(object);
+  Future<void> clearSelection() => hub.state.clearSelection();
+  Future<void> openElevationViewTab(RenderSceneProjectionMode mode) =>
+      bridge.openElevationViewTab(mode);
+  Future<void> openSectionViewTab(RenderSceneSection section) =>
+      bridge.openSectionViewTab(section);
+  Future<void> handleAddWallTap(RenderScenePoint? modelPoint) =>
+      hub.wallDrafting.handleAddWallTap(modelPoint);
+  Future<void> handleAddLevelTap(RenderScenePoint? modelPoint) =>
+      hub.moveStart.handleAddLevelTap(modelPoint);
+  void handleMoveLevelStart(
     RenderScene scene,
     RenderScenePoint? modelPoint, {
     RenderSceneLevel? pickedLevel,
-  }) handleMoveLevelStart;
-  final Future<void> Function(
+  }) =>
+      hub.moveStart.handleMoveLevelStart(
+        scene,
+        modelPoint,
+        pickedLevel: pickedLevel,
+      );
+  Future<void> handleMoveWallTap(
     RenderScene scene,
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
-  ) handleMoveWallTap;
-  final Future<void> Function(
+  ) =>
+      hub.moveStart.handleMoveWallTap(scene, tappedObject, modelPoint);
+  Future<void> handleMoveOpeningTap(
     RenderScene scene,
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
-  ) handleMoveOpeningTap;
-  final Future<void> Function(
+  ) =>
+      hub.wallEditing.handleMoveOpeningTap(scene, tappedObject, modelPoint);
+  Future<void> handleTrimExtendTap(
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
-  ) handleTrimExtendTap;
-  final void Function(RenderSceneTapDetails details) updateRoomPlacementPreview;
-  final Future<void> Function({RenderScenePoint? point}) commitRoomPlacement;
-  final Future<void> Function(
+  ) =>
+      hub.wallEditing.handleTrimExtendTap(tappedObject, modelPoint);
+  void updateRoomPlacementPreview(RenderSceneTapDetails details) =>
+      hub.room.updatePreview(details);
+  Future<void> commitRoomPlacement({RenderScenePoint? point}) =>
+      hub.room.commitPlacement(
+        point: point,
+        context: bridge.isMounted() ? bridge.getContext() : null,
+      );
+  Future<void> handleSurfaceTap(
     RenderScene scene,
     RenderSceneObject? tappedObject,
     RenderScenePoint? modelPoint,
-  ) handleSurfaceTap;
-  final Future<void> Function(RenderScenePoint? modelPoint) handleAddStairTap;
-  final Future<void> Function(RenderScenePoint? modelPoint) handleAddSectionTap;
-  final RenderScenePoint Function({
+  ) =>
+      hub.wallEditing.handleSurfaceTap(scene, tappedObject, modelPoint);
+  Future<void> handleAddStairTap(RenderScenePoint? modelPoint) =>
+      hub.stair.handleTap(modelPoint);
+  Future<void> handleAddSectionTap(RenderScenePoint? modelPoint) =>
+      bridge.handleAddSectionTap(modelPoint);
+  RenderScenePoint wallDraftPoint({
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
-  }) wallDraftPoint;
-  final RenderScenePoint Function({
+  }) =>
+      hub.surfaceEditing.wallDraftPoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+  RenderScenePoint levelDraftPoint({
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
-  }) levelDraftPoint;
-  final RenderScenePoint Function({
+  }) =>
+      hub.moveStart.levelDraftPoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+  RenderScenePoint draftLinePoint({
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
-  }) draftLinePoint;
-  final VoidCallback syncWallArcDraft;
-  final RenderSceneObject? Function(
+    bool useOrthogonalSnap = true,
+    int? excludeWallId,
+  }) =>
+      hub.surfaceEditing.draftLinePoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+        useOrthogonalSnap: useOrthogonalSnap,
+        excludeWallId: excludeWallId,
+      );
+  void syncWallArcDraft() => hub.wallDrafting.syncWallArcDraft();
+  RenderSceneObject? resolveHostWall(
     RenderScene scene,
     RenderSceneObject? tappedObject,
-  ) resolveHostWall;
-  final void Function({
+  ) =>
+      hub.surfaceEditing.resolveHostWall(scene, tappedObject);
+  void updateOpeningDraftPreview({
     required RenderScene scene,
     required RenderSceneObject hostWall,
     required RenderScenePoint point,
-    required bool announce,
-  }) updateOpeningDraftPreview;
-  final Future<void> Function(RenderScene scene, RenderSceneObject hostWall)
-      commitOpeningDraft;
-  final void Function({
+    bool announce = true,
+  }) =>
+      hub.wallEditing.updateOpeningDraftPreview(
+        scene: scene,
+        hostWall: hostWall,
+        point: point,
+        announce: announce,
+      );
+  Future<void> commitOpeningDraft(
+    RenderScene scene,
+    RenderSceneObject hostWall,
+  ) =>
+      hub.surfaceEditing.commitOpeningDraft(scene, hostWall);
+  void updateMoveWallPreview({
     required RenderScene scene,
     required RenderSceneObject wall,
     required RenderScenePoint point,
-  }) updateMoveWallPreview;
-  final void Function({
+  }) =>
+      hub.wallEditing.updateMoveWallPreview(
+        scene: scene,
+        wall: wall,
+        point: point,
+      );
+  void updateMoveOpeningPreview({
     required RenderScene scene,
     required RenderSceneObject opening,
     required RenderScenePoint point,
-  }) updateMoveOpeningPreview;
-  final RenderScenePoint Function(RenderScenePoint rawPoint) surfaceBoundarySnap;
-  final VoidCallback syncSurfaceDraftPreview;
-  final void Function(RenderScenePoint start, RenderScenePoint end)
-      updateSectionDraftPreview;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      hub.wallEditing.updateMoveOpeningPreview(
+        scene: scene,
+        opening: opening,
+        point: point,
+      );
+  RenderScenePoint surfaceBoundarySnap(RenderScenePoint rawPoint) =>
+      hub.surfaceEditing.surfaceBoundarySnap(rawPoint);
+  void syncSurfaceDraftPreview() =>
+      hub.surfaceEditing.syncSurfaceDraftPreview();
+  void updateSectionDraftPreview(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) =>
+      bridge.updateSectionDraftPreview(start, end);
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   late final ViewportAuthoringToolRouter _router = _buildRouter();
 

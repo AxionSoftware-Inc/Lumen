@@ -21,6 +21,9 @@ import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_plan_pick_resolver.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_select_drag_commit.dart';
 import 'workspace_session_state.dart';
 
@@ -28,126 +31,242 @@ import 'workspace_session_state.dart';
 /// and pointer drag gestures across authoring and selection modes.
 class WorkspaceSceneInteractionCoordinator {
   const WorkspaceSceneInteractionCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.wallTool,
-    required this.openingTool,
-    required this.stairTool,
-    required this.surfaceTool,
-    required this.viewportController,
-    required this.mutationCoordinator,
-    required this.getContext,
-    required this.isMounted,
-    required this.getSnapDraftToGrid,
-    required this.isSurfaceAuthoring,
-    required this.draftCanConfirm,
-    required this.selectedObject,
-    required this.selectLevel,
-    required this.showEditLevelDialog,
-    required this.selectObject,
-    required this.pickLevelAtElevation,
-    required this.setActiveLevel,
-    required this.deleteSelectedObject,
-    required this.handleMoveLevelStart,
-    required this.handleMoveWallTap,
-    required this.handleMoveOpeningTap,
-    required this.handleMoveElementStart,
-    required this.wallDraftPoint,
-    required this.syncWallArcDraft,
-    required this.draftLinePoint,
-    required this.resolveHostWall,
-    required this.updateOpeningDraftPreview,
-    required this.updateRoomPlacementPreview,
-    required this.findWallNearPlanPoint,
-    required this.syncOpeningDraft,
-    required this.surfaceBoundarySnap,
-    required this.syncSurfaceDraftPreview,
-    required this.beginSurfaceBoundarySegment,
-    required this.updateSectionDraftPreview,
-    required this.handleSceneHover,
-    required this.updateMoveLevelPreview,
-    required this.updateMoveWallPreview,
-    required this.updateMoveOpeningPreview,
-    required this.updateSurfaceBoundarySegment,
-    required this.handleBoundaryEditDragStart,
-    required this.handleBoundaryEditDragUpdate,
-    required this.handleBoundaryEditDragEnd,
-    required this.commitWallArc,
-    required this.commitWallRectangle,
-    required this.commitWallDraft,
-    required this.confirmDraft,
-    required this.commitOpeningDraft,
-    required this.commitSurfaceBoundarySegment,
-    required this.commitSectionDraft,
-    required this.commitStairDraft,
-    required this.commitRoomPlacement,
-    required this.clearDraft,
-    required this.snapPoint,
-    required this.setWallAxisKeepingJoins,
-    required this.applySceneChange,
-    required this.notifyState,
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final WallToolController wallTool;
-  final OpeningToolController openingTool;
-  final StairToolController stairTool;
-  final SurfaceToolController surfaceTool;
-  final RenderSceneViewportController viewportController;
-  final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final BuildContext Function() getContext;
-  final bool Function() isMounted;
-  final bool Function() getSnapDraftToGrid;
-  final bool Function() isSurfaceAuthoring;
-  final bool Function() draftCanConfirm;
-  final RenderSceneObject? Function(RenderScene? scene) selectedObject;
-  final Future<void> Function(RenderSceneLevel level) selectLevel;
-  final Future<void> Function(RenderSceneLevel level) showEditLevelDialog;
-  final Future<void> Function(RenderSceneObject object) selectObject;
-  final RenderSceneLevel? Function(RenderScene scene, RenderScenePoint point) pickLevelAtElevation;
-  final Future<void> Function(int levelId) setActiveLevel;
-  final Future<void> Function() deleteSelectedObject;
-  final void Function(RenderScene scene, RenderScenePoint? modelPoint, {RenderSceneLevel? pickedLevel}) handleMoveLevelStart;
-  final Future<void> Function(RenderScene scene, RenderSceneObject? wall, RenderScenePoint? point) handleMoveWallTap;
-  final Future<void> Function(RenderScene scene, RenderSceneObject? opening, RenderScenePoint? point) handleMoveOpeningTap;
-  final void Function(RenderScene scene, RenderSceneObject object, RenderScenePoint? point) handleMoveElementStart;
-  final RenderScenePoint Function({required RenderScenePoint rawPoint, required RenderScenePoint? referenceStart}) wallDraftPoint;
-  final void Function() syncWallArcDraft;
-  final RenderScenePoint Function({int? excludeWallId, required RenderScenePoint rawPoint, required RenderScenePoint? referenceStart, bool useOrthogonalSnap}) draftLinePoint;
-  final RenderSceneObject? Function(RenderScene scene, RenderSceneObject? preferredWall) resolveHostWall;
-  final void Function({required bool announce, required RenderSceneObject hostWall, required RenderScenePoint point, required RenderScene scene}) updateOpeningDraftPreview;
-  final void Function(RenderSceneTapDetails details) updateRoomPlacementPreview;
-  final RenderSceneObject? Function(RenderScene scene, RenderScenePoint point) findWallNearPlanPoint;
-  final void Function() syncOpeningDraft;
-  final RenderScenePoint Function(RenderScenePoint rawPoint) surfaceBoundarySnap;
-  final void Function() syncSurfaceDraftPreview;
-  final void Function(RenderScenePoint start) beginSurfaceBoundarySegment;
-  final void Function(RenderScenePoint start, RenderScenePoint end) updateSectionDraftPreview;
-  final void Function(RenderSceneTapDetails details) handleSceneHover;
-  final void Function({required RenderScene scene, required RenderScenePoint point}) updateMoveLevelPreview;
-  final void Function({required RenderScene scene, required RenderSceneObject wall, required RenderScenePoint point}) updateMoveWallPreview;
-  final void Function({required RenderScene scene, required RenderSceneObject opening, required RenderScenePoint point}) updateMoveOpeningPreview;
-  final void Function(RenderScenePoint? point, {bool announce}) updateSurfaceBoundarySegment;
-  final void Function(RenderScenePoint point) handleBoundaryEditDragStart;
-  final void Function(RenderScenePoint point) handleBoundaryEditDragUpdate;
-  final void Function() handleBoundaryEditDragEnd;
-  final Future<void> Function() commitWallArc;
-  final Future<void> Function() commitWallRectangle;
-  final Future<void> Function({required bool autoContinue}) commitWallDraft;
-  final Future<void> Function() confirmDraft;
-  final Future<void> Function(RenderScene scene, RenderSceneObject hostWall) commitOpeningDraft;
-  final Future<void> Function(RenderScenePoint? point) commitSurfaceBoundarySegment;
-  final Future<void> Function(RenderScenePoint start, RenderScenePoint end) commitSectionDraft;
-  final Future<void> Function() commitStairDraft;
-  final Future<void> Function({RenderScenePoint? point}) commitRoomPlacement;
-  final Future<void> Function() clearDraft;
-  final RenderScenePoint Function(RenderScenePoint point) snapPoint;
-  final Future<RenderSceneLoadResult> Function({required RenderSceneObject wall, required RenderScenePoint start, required RenderScenePoint end}) setWallAxisKeepingJoins;
-  final Future<void> Function(RenderScene scene, {required String message}) applySceneChange;
-  final void Function(VoidCallback fn) notifyState;
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  ViewerDraftSessionController get draftSession => runtime.draftSession;
+  WallToolController get wallTool => runtime.wallTool;
+  OpeningToolController get openingTool => runtime.openingTool;
+  StairToolController get stairTool => runtime.stairTool;
+  SurfaceToolController get surfaceTool => runtime.surfaceTool;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  UnifiedSceneMutationCoordinator get mutationCoordinator =>
+      bundle.mutationCoordinator;
+  BuildContext Function() get getContext => runtime.getContext;
+  bool Function() get isMounted => runtime.isMounted;
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
+  bool getSnapDraftToGrid() => runtime.snapDraftToGrid;
+  bool isSurfaceAuthoring() => runtime.isSurfaceAuthoring;
+  bool draftCanConfirm() => bundle.draftConfirmCoordinator.canConfirm;
+  RenderSceneObject? selectedObject(RenderScene? scene) =>
+      bundle.authoringStateCoordinator.selectedObject(scene);
+  Future<void> selectLevel(RenderSceneLevel level) =>
+      bundle.authoringStateCoordinator.selectLevel(level);
+  Future<void> showEditLevelDialog(RenderSceneLevel level) =>
+      bundle.levelCommandsController.showEditLevelDialog(level);
+  Future<void> selectObject(RenderSceneObject object) =>
+      bundle.authoringStateCoordinator.selectObject(object);
+  RenderSceneLevel? pickLevelAtElevation(
+    RenderScene scene,
+    RenderScenePoint point, {
+    double toleranceMeters = 1.4,
+  }) =>
+      bundle.viewStateCoordinator.policy.pickLevelAtElevation(
+        scene,
+        point,
+        toleranceMeters: toleranceMeters,
+      );
+  Future<void> setActiveLevel(int levelId) =>
+      bundle.viewStateCoordinator.setActiveLevel(levelId);
+  Future<void> deleteSelectedObject() =>
+      bundle.authoringStateCoordinator.deleteSelectedObject();
+  void handleMoveLevelStart(
+    RenderScene scene,
+    RenderScenePoint? modelPoint, {
+    RenderSceneLevel? pickedLevel,
+  }) =>
+      bundle.moveStartHandlers.handleMoveLevelStart(
+        scene,
+        modelPoint,
+        pickedLevel: pickedLevel,
+      );
+  Future<void> handleMoveWallTap(
+    RenderScene scene,
+    RenderSceneObject? wall,
+    RenderScenePoint? point,
+  ) =>
+      bundle.moveStartHandlers.handleMoveWallTap(scene, wall, point);
+  Future<void> handleMoveOpeningTap(
+    RenderScene scene,
+    RenderSceneObject? opening,
+    RenderScenePoint? point,
+  ) =>
+      bundle.wallEditingHandler.handleMoveOpeningTap(scene, opening, point);
+  void handleMoveElementStart(
+    RenderScene scene,
+    RenderSceneObject object,
+    RenderScenePoint? point,
+  ) =>
+      bundle.moveStartHandlers.handleMoveElementStart(scene, object, point);
+  RenderScenePoint wallDraftPoint({
+    required RenderScenePoint rawPoint,
+    required RenderScenePoint? referenceStart,
+  }) =>
+      bundle.surfaceEditingHandler.wallDraftPoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+  void syncWallArcDraft() => bundle.wallDraftingHandler.syncWallArcDraft();
+  RenderScenePoint draftLinePoint({
+    int? excludeWallId,
+    required RenderScenePoint rawPoint,
+    required RenderScenePoint? referenceStart,
+    bool useOrthogonalSnap = true,
+  }) =>
+      bundle.surfaceEditingHandler.draftLinePoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+        useOrthogonalSnap: useOrthogonalSnap,
+        excludeWallId: excludeWallId,
+      );
+  RenderSceneObject? resolveHostWall(
+    RenderScene scene,
+    RenderSceneObject? preferredWall,
+  ) =>
+      bundle.surfaceEditingHandler.resolveHostWall(scene, preferredWall);
+  void updateOpeningDraftPreview({
+    required bool announce,
+    required RenderSceneObject hostWall,
+    required RenderScenePoint point,
+    required RenderScene scene,
+  }) =>
+      bundle.wallEditingHandler.updateOpeningDraftPreview(
+        scene: scene,
+        hostWall: hostWall,
+        point: point,
+        announce: announce,
+      );
+  void updateRoomPlacementPreview(RenderSceneTapDetails details) =>
+      bundle.roomHandler.updatePreview(details);
+  RenderSceneObject? findWallNearPlanPoint(
+    RenderScene scene,
+    RenderScenePoint point, {
+    double toleranceMeters = 0.45,
+  }) =>
+      WorkspacePlanPickResolver.findWallNearPlanPoint(
+        scene,
+        point,
+        activeLevelId: sessionState.activeLevelId,
+        toleranceMeters: toleranceMeters,
+      );
+  void syncOpeningDraft() => bundle.surfaceEditingHandler.syncOpeningDraft();
+  RenderScenePoint surfaceBoundarySnap(RenderScenePoint rawPoint) =>
+      bundle.surfaceEditingHandler.surfaceBoundarySnap(rawPoint);
+  void syncSurfaceDraftPreview() =>
+      bundle.surfaceEditingHandler.syncSurfaceDraftPreview();
+  void beginSurfaceBoundarySegment(RenderScenePoint start) =>
+      bundle.surfaceEditingHandler.beginSurfaceBoundarySegment(start);
+  void updateSectionDraftPreview(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) =>
+      bundle.sectionController.updateSectionDraftPreview(start, end);
+  void handleSceneHover(RenderSceneTapDetails details) =>
+      bundle.inputCoordinator.handleSceneHover(details);
+  void updateMoveLevelPreview({
+    required RenderScene scene,
+    required RenderScenePoint point,
+  }) =>
+      bundle.wallEditingHandler.updateMoveLevelPreview(
+        scene: scene,
+        point: point,
+      );
+  void updateMoveWallPreview({
+    required RenderScene scene,
+    required RenderSceneObject wall,
+    required RenderScenePoint point,
+  }) =>
+      bundle.wallEditingHandler.updateMoveWallPreview(
+        scene: scene,
+        wall: wall,
+        point: point,
+      );
+  void updateMoveOpeningPreview({
+    required RenderScene scene,
+    required RenderSceneObject opening,
+    required RenderScenePoint point,
+  }) =>
+      bundle.wallEditingHandler.updateMoveOpeningPreview(
+        scene: scene,
+        opening: opening,
+        point: point,
+      );
+  void updateSurfaceBoundarySegment(
+    RenderScenePoint? point, {
+    bool announce = true,
+  }) =>
+      bundle.surfaceEditingHandler.updateSurfaceBoundarySegment(
+        point,
+        announce: announce,
+      );
+  void handleBoundaryEditDragStart(RenderScenePoint point) =>
+      bundle.surfaceEditingHandler.handleBoundaryEditDragStart(point);
+  void handleBoundaryEditDragUpdate(RenderScenePoint point) =>
+      bundle.surfaceEditingHandler.handleBoundaryEditDragUpdate(point);
+  void handleBoundaryEditDragEnd() =>
+      bundle.surfaceEditingHandler.handleBoundaryEditDragEnd();
+  Future<void> commitWallArc() => bundle.wallDraftingHandler.commitWallArc();
+  Future<void> commitWallRectangle() =>
+      bundle.wallDraftingHandler.commitWallRectangle();
+  Future<void> commitWallDraft({required bool autoContinue}) =>
+      bundle.wallDraftingHandler.commitWallDraft(autoContinue: autoContinue);
+  Future<void> confirmDraft() => bundle.draftConfirmCoordinator.confirmDraft();
+  Future<void> commitOpeningDraft(
+    RenderScene scene,
+    RenderSceneObject hostWall,
+  ) =>
+      bundle.surfaceEditingHandler.commitOpeningDraft(scene, hostWall);
+  Future<void> commitSurfaceBoundarySegment(RenderScenePoint? point) =>
+      bundle.surfaceEditingHandler.commitSurfaceBoundarySegment(point);
+  Future<void> commitSectionDraft(
+    RenderScenePoint start,
+    RenderScenePoint end,
+  ) =>
+      bundle.sectionController.commitSectionDraft(
+        start,
+        end,
+        context: isMounted() ? getContext() : null,
+      );
+  Future<void> commitStairDraft() => bundle.stairHandler.commitDraft();
+  Future<void> commitRoomPlacement({RenderScenePoint? point}) =>
+      bundle.roomHandler.commitPlacement(
+        point: point,
+        context: isMounted() ? getContext() : null,
+      );
+  Future<void> clearDraft() => bundle.authoringStateCoordinator.clearDraft();
+  RenderScenePoint snapPoint(RenderScenePoint point) =>
+      bundle.surfaceEditingHandler.snapPoint(point);
+  Future<RenderSceneLoadResult> setWallAxisKeepingJoins({
+    required RenderSceneObject wall,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+  }) =>
+      bundle.wallEditingHandler.setWallAxisKeepingJoins(
+        wall: wall,
+        start: start,
+        end: end,
+      );
+  Future<void> applySceneChange(
+    RenderScene scene, {
+    required String message,
+    bool authoritative = true,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      bundle.authoringStateCoordinator.applySceneChange(
+        scene,
+        message: message,
+        authoritative: authoritative,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
 
   Future<String?> _showContextActionMenu(
     Offset globalPosition,
@@ -797,13 +916,8 @@ class WorkspaceSceneInteractionCoordinator {
   }
 
   Future<void> _commitSelectModeDragEnd() => WorkspaceSelectDragCommit.commit(
-        sessionState: sessionState,
-        draftSession: draftSession,
-        openingTool: openingTool,
-        mutationCoordinator: mutationCoordinator,
-        setWallAxisKeepingJoins: setWallAxisKeepingJoins,
-        applySceneChange: applySceneChange,
-        clearDraft: clearDraft,
+        runtime: runtime,
+        bundle: bundle,
       );
 
 }

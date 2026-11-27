@@ -1,5 +1,5 @@
 import '../../../core/application/render_scene/render_scene_models.dart';
-import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../../core/application/render_scene/render_scene_room_analysis.dart';
 import '../../elements/application/parameters/room_element_parameters.dart';
 import '../domain/project_schedule_kind.dart';
 
@@ -200,7 +200,7 @@ ScheduleTableData resolveScheduleTableData(
     case ProjectScheduleKind.rooms:
       var rooms = scene.objects.where((o) => o.kindKey == 'room').toList();
       if (rooms.isEmpty) {
-        rooms = RenderSceneEditor.detectRooms(scene)
+        rooms = RenderSceneRoomDetector.detectRooms(scene)
             .objects
             .where((o) => o.kindKey == 'room')
             .toList();

@@ -11,7 +11,7 @@ import 'package:viewer_flutter/src/core/application/engine/viewer_wall_authoring
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
 import 'package:viewer_flutter/src/core/domain/units/project_unit_settings.dart';
 import 'package:viewer_flutter/src/features/authoring/application/authoring_command_service.dart';
-import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'support/legacy_render_scene_editor.dart';
 import 'package:viewer_flutter/src/features/authoring/application/viewer_authoring_ports.dart';
 import 'package:viewer_flutter/src/features/elements/presentation/inspector_controller.dart';
 import 'package:viewer_flutter/src/features/elements/presentation/property_editor/property_editor.dart';

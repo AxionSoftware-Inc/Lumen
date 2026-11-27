@@ -34,7 +34,10 @@ import '../viewport/render_scene_viewport_types.dart';
 import '../viewport/render_scene_viewport_widget.dart';
 import '../../../../plugins/architectural_style_renderer/architectural_style_plugin.dart';
 import 'opened_view_tab_bar.dart';
+import 'viewer_home_page.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 import 'workspace_chrome.dart';
 import 'workspace_draft_action_bars.dart';
@@ -46,146 +49,133 @@ import 'workspace_side_panel_host.dart';
 /// Builds the main workspace scaffold, toolbars, viewport stack, and dialogs.
 class WorkspaceLayoutBuilder {
   const WorkspaceLayoutBuilder({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.openingTool,
-    required this.surfaceTool,
-    required this.viewportController,
-    required this.sheetWorkspace,
-    required this.viewWorkspace,
-    required this.inspectorController,
-    required this.styleController,
-    required this.sidePanelBuilder,
-    required this.sceneInteractions,
-    required this.projectPersistence,
-    required this.dependencies,
-    required this.projectPreviewBoundaryKey,
-    required this.getContext,
-    required this.getWidget,
-    required this.isMounted,
-    required this.getActiveViewTabId,
-    required this.getOpenedViewTabs,
-    required this.isEngineBacked,
-    required this.isWorkspaceBusy,
-    required this.isSurfaceAuthoring,
-    required this.getAuthoringPickKinds,
-    required this.getSheetViewScenes,
-    required this.getSheetSourceScene,
-    required this.canUndoDraft,
-    required this.draftCanConfirm,
-    required this.sceneForViewport,
-    required this.openedViewTabById,
-    required this.handleEscapePressed,
-    required this.rotateSelectedObject,
-    required this.redoProject,
-    required this.deleteSelectedObject,
-    required this.selectOpenedViewTab,
-    required this.closeOpenedViewTab,
-    required this.setInteractionMode,
-    required this.setViewCubeView,
-    required this.previewViewCubeOrbit,
-    required this.handleSceneTap,
-    required this.handleSceneHover,
-    required this.resolvePlanPick,
-    required this.moveSelectedLevelElevation,
-    required this.setProjectionMode,
-    required this.setDisplayStyle,
-    required this.updateActiveViewScale,
-    required this.undoSurfaceDraft,
-    required this.toggleBoundaryClosed,
-    required this.confirmDraft,
-    required this.clearDraft,
-    required this.undoProject,
-    required this.placeSheetView,
-    required this.closeActiveSheet,
-    required this.exportActiveSheetPdf,
-    required this.openViewFromReference,
-    required this.reloadCurrentScene,
-    required this.saveCurrentProject,
-    required this.importIfc,
-    required this.exportIfc,
-    required this.showImportModal,
-    required this.loadFamilyIntoProject,
-    required this.openMaterialManager,
-    required this.showProjectUnitsDialog,
-    required this.requestReturnToStart,
-    required this.applySettingsToWorkspace,
-    required this.setOrbitProjectionStyle,
-    required this.createCamera3dViewTab,
-    required this.clearSelection,
-    required this.notifyState,
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final OpeningToolController openingTool;
-  final SurfaceToolController surfaceTool;
-  final RenderSceneViewportController viewportController;
-  final SheetWorkspaceController sheetWorkspace;
-  final ViewWorkspaceStore viewWorkspace;
-  final InspectorController inspectorController;
-  final ArchitecturalStyleController styleController;
-  final WorkspaceSidePanelBuilder sidePanelBuilder;
-  final WorkspaceSceneInteractionCoordinator sceneInteractions;
-  final ProjectPersistenceService projectPersistence;
-  final ViewerAppDependencies dependencies;
-  final GlobalKey projectPreviewBoundaryKey;
-  final BuildContext Function() getContext;
-  final ViewerHomePage Function() getWidget;
-  final bool Function() isMounted;
-  final String? Function() getActiveViewTabId;
-  final List<OpenedViewTab> Function() getOpenedViewTabs;
-  final bool Function() isEngineBacked;
-  final bool Function() isWorkspaceBusy;
-  final bool Function() isSurfaceAuthoring;
-  final Set<String> Function() getAuthoringPickKinds;
-  final Map<String, RenderScene> Function() getSheetViewScenes;
-  final RenderScene? Function() getSheetSourceScene;
-  final bool Function() canUndoDraft;
-  final bool Function() draftCanConfirm;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final OpenedViewTab? Function(String id) openedViewTabById;
-  final void Function() handleEscapePressed;
-  final Future<void> Function() rotateSelectedObject;
-  final Future<void> Function() redoProject;
-  final Future<void> Function() deleteSelectedObject;
-  final Future<void> Function(String id) selectOpenedViewTab;
-  final Future<void> Function(String id) closeOpenedViewTab;
-  final Future<void> Function(RenderSceneInteractionMode mode) setInteractionMode;
-  final Future<void> Function(ViewportViewCubeView preset) setViewCubeView;
-  final void Function(ViewportViewCubeView preset) previewViewCubeOrbit;
-  final Future<void> Function(RenderSceneTapDetails details) handleSceneTap;
-  final void Function(RenderSceneTapDetails details) handleSceneHover;
-  final RenderSceneObject? Function(RenderScenePoint point, Set<String> kinds, double tolerance) resolvePlanPick;
-  final Future<void> Function(RenderSceneLevel level, String rawElevation) moveSelectedLevelElevation;
-  final Future<void> Function(RenderSceneProjectionMode mode) setProjectionMode;
-  final void Function(RenderSceneDisplayStyle style) setDisplayStyle;
-  final void Function(int denominator) updateActiveViewScale;
-  final void Function() undoSurfaceDraft;
-  final void Function() toggleBoundaryClosed;
-  final Future<void> Function() confirmDraft;
-  final Future<void> Function() clearDraft;
-  final Future<void> Function() undoProject;
-  final Future<bool> Function(SheetViewReference view, double xMeters, double yMeters) placeSheetView;
-  final void Function() closeActiveSheet;
-  final Future<void> Function() exportActiveSheetPdf;
-  final Future<void> Function(SheetViewReference ref) openViewFromReference;
-  final Future<void> Function() reloadCurrentScene;
-  final Future<void> Function() saveCurrentProject;
-  final Future<void> Function() importIfc;
-  final Future<void> Function() exportIfc;
-  final Future<void> Function() showImportModal;
-  final Future<void> Function() loadFamilyIntoProject;
-  final Future<void> Function() openMaterialManager;
-  final Future<void> Function() showProjectUnitsDialog;
-  final Future<void> Function() requestReturnToStart;
-  final void Function(ViewerAppSettings settings) applySettingsToWorkspace;
-  final void Function(RenderSceneOrbitProjectionStyle style) setOrbitProjectionStyle;
-  final Future<void> Function() createCamera3dViewTab;
-  final Future<void> Function() clearSelection;
-  final void Function(VoidCallback fn) notifyState;
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  ViewerDraftSessionController get draftSession => runtime.draftSession;
+  OpeningToolController get openingTool => runtime.openingTool;
+  SurfaceToolController get surfaceTool => runtime.surfaceTool;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  SheetWorkspaceController get sheetWorkspace => runtime.sheetWorkspace;
+  ViewWorkspaceStore get viewWorkspace => runtime.viewWorkspace;
+  InspectorController get inspectorController => runtime.inspectorController;
+  ArchitecturalStyleController get styleController => runtime.styleController;
+  WorkspaceSidePanelBuilder get sidePanelBuilder => bundle.sidePanelBuilder;
+  WorkspaceSceneInteractionCoordinator get sceneInteractions =>
+      bundle.sceneInteractionCoordinator;
+  ProjectPersistenceService get projectPersistence =>
+      runtime.projectPersistence;
+  ViewerAppDependencies get dependencies => runtime.dependencies;
+  GlobalKey get projectPreviewBoundaryKey => runtime.projectPreviewBoundaryKey;
+  BuildContext Function() get getContext => runtime.getContext;
+  ViewerHomePage Function() get getWidget => runtime.getWidget;
+  bool Function() get isMounted => runtime.isMounted;
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
+  String? getActiveViewTabId() => runtime.viewWorkspace.activeTabId;
+  List<OpenedViewTab> getOpenedViewTabs() => runtime.viewWorkspace.tabs;
+  bool isEngineBacked() => runtime.engineBackedMode;
+  bool isWorkspaceBusy() => runtime.workspaceBusy;
+  bool isSurfaceAuthoring() => runtime.isSurfaceAuthoring;
+  Set<String> getAuthoringPickKinds() => runtime.authoringPickKinds;
+  Map<String, RenderScene> getSheetViewScenes() =>
+      runtime.viewWorkspace.sheetScenes;
+  RenderScene? getSheetSourceScene() => runtime.viewWorkspace.sheetSourceScene;
+  bool canUndoDraft() => runtime.surfaceTool.canUndo;
+  bool draftCanConfirm() => bundle.draftConfirmCoordinator.canConfirm;
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bundle.viewStateCoordinator.policy.sceneForViewport(scene);
+  OpenedViewTab? openedViewTabById(String id) =>
+      runtime.viewWorkspace.tabById(id);
+  void handleEscapePressed() =>
+      bundle.projectLifecycleCoordinator.handleEscapePressed();
+  Future<void> rotateSelectedObject() =>
+      bundle.authoringStateCoordinator.rotateSelectedObject();
+  Future<void> redoProject() =>
+      bundle.projectStorageCoordinator.redoProject();
+  Future<void> deleteSelectedObject() =>
+      bundle.authoringStateCoordinator.deleteSelectedObject();
+  Future<void> selectOpenedViewTab(String id) =>
+      bundle.projectViewsCoordinator.selectOpenedViewTab(id);
+  Future<void> closeOpenedViewTab(String id) =>
+      bundle.projectViewsCoordinator.closeOpenedViewTab(id);
+  Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
+      bundle.authoringStateCoordinator.setInteractionMode(mode);
+  Future<void> setViewCubeView(ViewportViewCubeView preset) =>
+      bundle.viewCommandsController.setViewCubeView(preset);
+  void previewViewCubeOrbit(ViewportViewCubeView preset) =>
+      bundle.viewCommandsController.previewViewCubeOrbit(preset);
+  Future<void> handleSceneTap(RenderSceneTapDetails details) =>
+      bundle.inputCoordinator.handleSceneTap(details);
+  void handleSceneHover(RenderSceneTapDetails details) =>
+      bundle.inputCoordinator.handleSceneHover(details);
+  RenderSceneObject? resolvePlanPick(
+    RenderScenePoint point,
+    Set<String> kinds,
+    double tolerance,
+  ) =>
+      runtime.resolvePlanPick(point, kinds, tolerance);
+  Future<void> moveSelectedLevelElevation(
+    RenderSceneLevel level,
+    String rawElevation,
+  ) =>
+      bundle.levelCommandsController
+          .moveSelectedLevelElevation(level, rawElevation);
+  Future<void> setProjectionMode(RenderSceneProjectionMode mode) =>
+      bundle.viewCommandsController.setProjectionMode(mode);
+  void setDisplayStyle(RenderSceneDisplayStyle style) =>
+      bundle.viewCommandsController.setDisplayStyle(style);
+  void updateActiveViewScale(int denominator) =>
+      bundle.projectViewsCoordinator.updateActiveViewScale(denominator);
+  void undoSurfaceDraft() =>
+      bundle.authoringStateCoordinator.undoSurfaceDraft();
+  void toggleBoundaryClosed() =>
+      bundle.authoringStateCoordinator.toggleBoundaryClosed();
+  Future<void> confirmDraft() => bundle.draftConfirmCoordinator.confirmDraft();
+  Future<void> clearDraft() => bundle.authoringStateCoordinator.clearDraft();
+  Future<void> undoProject() =>
+      bundle.projectStorageCoordinator.undoProject();
+  Future<bool> placeSheetView(
+    SheetViewReference view,
+    double xMeters,
+    double yMeters,
+  ) =>
+      bundle.projectViewsCoordinator.placeSheetView(view, xMeters, yMeters);
+  void closeActiveSheet() => bundle.projectViewsCoordinator.closeActiveSheet();
+  Future<void> exportActiveSheetPdf() =>
+      bundle.projectStorageCoordinator.exportActiveSheetPdf();
+  Future<void> openViewFromReference(SheetViewReference ref) =>
+      bundle.projectViewsCoordinator.openViewFromReference(ref);
+  Future<void> reloadCurrentScene() =>
+      bundle.projectLifecycleCoordinator.reloadCurrentScene();
+  Future<void> saveCurrentProject() =>
+      bundle.projectStorageCoordinator.saveCurrentProject();
+  Future<void> importIfc() => bundle.modelImportCoordinator.importModelFile();
+  Future<void> exportIfc() => bundle.projectStorageCoordinator.exportIfc();
+  Future<void> showImportModal() =>
+      bundle.familyImportCommands.showImportModal(getContext());
+  Future<void> loadFamilyIntoProject() =>
+      bundle.familyImportCommands.loadFamilyIntoProject(getContext());
+  Future<void> openMaterialManager() =>
+      bundle.projectStorageCoordinator.openMaterialManager();
+  Future<void> showProjectUnitsDialog() =>
+      bundle.projectStorageCoordinator.showProjectUnitsDialog();
+  Future<void> requestReturnToStart() =>
+      bundle.projectStorageCoordinator.requestReturnToStart();
+  void applySettingsToWorkspace(ViewerAppSettings settings) =>
+      runtime.applySettingsToWorkspace(settings);
+  void setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle style) =>
+      bundle.viewCommandsController.setOrbitProjectionStyle(style);
+  Future<void> createCamera3dViewTab() =>
+      bundle.projectViewsCoordinator.createCamera3dViewTab();
+  Future<void> clearSelection() =>
+      bundle.authoringStateCoordinator.clearSelection();
 
   bool get _isScheduleWorkspace {
     final tabId = getActiveViewTabId();

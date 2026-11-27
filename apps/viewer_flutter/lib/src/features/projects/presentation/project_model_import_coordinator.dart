@@ -18,59 +18,74 @@ import '../application/import/model_import_models.dart';
 import '../application/project_lifecycle_service.dart';
 import '../application/project_session_controller.dart';
 import '../infrastructure/import/model_import_service.dart';
+import 'project_workspace_bridge.dart';
 
 /// Coordinates external 3D/BIM model file importing (IFC, DXF, image underlays)
 /// and optional native runtime cache acceleration.
 class ProjectModelImportCoordinator {
   const ProjectModelImportCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.projectLifecycle,
-    required this.projectSession,
-    required this.viewportController,
-    required this.viewWorkspace,
-    required this.nativeFirstIfcThresholdBytes,
-    required this.isMounted,
-    required this.getEngineRepository,
-    required this.nextLoadGeneration,
-    required this.getLoadGeneration,
-    required this.sceneForViewport,
-    required this.writeRecoveryAutosave,
-    required this.applyLoadResult,
-    required this.scheduleStagedProjectLoading,
-    required this.hydrateSecondaryScene,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ProjectLifecycleService<ViewerEngineSession> projectLifecycle;
-  final ProjectSessionController<ViewerEngineSession> projectSession;
-  final RenderSceneViewportController viewportController;
-  final ViewWorkspaceStore viewWorkspace;
-  final int nativeFirstIfcThresholdBytes;
-  final bool Function() isMounted;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final int Function() nextLoadGeneration;
-  final int Function() getLoadGeneration;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final Future<void> Function({bool ignoreBusy}) writeRecoveryAutosave;
-  final Future<void> Function(
+  final ProjectWorkspaceBridge bridge;
+  final ProjectCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ProjectLifecycleService<ViewerEngineSession> get projectLifecycle =>
+      bridge.projectLifecycle;
+  ProjectSessionController<ViewerEngineSession> get projectSession =>
+      bridge.projectSession;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  ViewWorkspaceStore get viewWorkspace => bridge.viewWorkspace;
+  int get nativeFirstIfcThresholdBytes => bridge.nativeFirstIfcThresholdBytes;
+  bool Function() get isMounted => bridge.isMounted;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  int nextLoadGeneration() => ++bridge.sessionState.sceneLoadGeneration;
+  int getLoadGeneration() => bridge.sessionState.sceneLoadGeneration;
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bridge.sceneForViewport(scene);
+  Future<void> writeRecoveryAutosave({bool ignoreBusy = false}) =>
+      hub.storage.writeRecoveryAutosave(ignoreBusy: ignoreBusy);
+  Future<void> applyLoadResult(
     RenderSceneLoadResult result, {
     required String sourceLabel,
-    bool resetProjectChanges,
-  }) applyLoadResult;
-  final void Function({
+    bool resetProjectChanges = false,
+    bool preserveViewport = false,
+    bool nativeGeometryAlreadyLoaded = false,
+    int? expectedSceneDataRevision,
+  }) =>
+      hub.lifecycle.applyLoadResult(
+        result,
+        sourceLabel: sourceLabel,
+        resetProjectChanges: resetProjectChanges,
+        preserveViewport: preserveViewport,
+        nativeGeometryAlreadyLoaded: nativeGeometryAlreadyLoaded,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+  void scheduleStagedProjectLoading({
     required ViewerEngineSession session,
     required int generation,
     required String sourceLabel,
-  }) scheduleStagedProjectLoading;
-  final void Function({
+  }) =>
+      hub.stagedLoading.scheduleStagedProjectLoading(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+  void hydrateSecondaryScene({
     required ViewerEngineSession session,
     required int generation,
     required String sourceLabel,
-  }) hydrateSecondaryScene;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      hub.stagedLoading.hydrateSecondaryScene(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   Future<void> importModelFile() async {
     if (uiController.isBusy) return;

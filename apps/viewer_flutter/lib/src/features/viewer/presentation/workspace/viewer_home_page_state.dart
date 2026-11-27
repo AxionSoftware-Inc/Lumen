@@ -10,12 +10,11 @@ import '../../../../app/workspace/active_view_runtime_synchronizer.dart';
 import '../../../../core/application/concurrency/async_serial_queue.dart';
 import '../../../../core/application/engine/viewer_project_session.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/application/render_scene/render_scene_wall_metrics.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../plugins/architectural_style_renderer/architectural_style_plugin.dart';
 import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
-import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
-import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../authoring/presentation/clipboard/bim_clipboard_service.dart';
 import '../../../authoring/presentation/tools/level_tool_controller.dart';
 import '../../../authoring/presentation/tools/opening_tool_controller.dart';
@@ -42,6 +41,7 @@ import 'workspace_chrome.dart';
 import 'workspace_coordinator_bundle.dart';
 import 'workspace_launch_intent_handler.dart';
 import 'workspace_plan_pick_resolver.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_scene_customization_merger.dart';
 import 'workspace_session_state.dart';
 import 'workspace_sync_bridge.dart';
@@ -53,9 +53,9 @@ State<ViewerHomePage> createViewerHomePageState() => _ViewerHomePageState();
 class _ViewerHomePageState extends State<ViewerHomePage>
     with WidgetsBindingObserver {
   static const double _defaultWallThicknessMeters =
-      RenderSceneEditor.defaultWallThicknessMeters;
+      RenderSceneWallMetrics.defaultWallThicknessMeters;
   static const double _defaultWallHeightMeters =
-      RenderSceneEditor.defaultWallHeightMeters;
+      RenderSceneWallMetrics.defaultWallHeightMeters;
   static const int _nativeFirstIfcThresholdBytes = 20 * 1024 * 1024;
 
   final RenderSceneViewportController _viewportController =
@@ -98,10 +98,6 @@ class _ViewerHomePageState extends State<ViewerHomePage>
 
   WorkspaceSyncBridge? _syncBridge;
   final List<String> _androidMutationTrace = <String>[];
-  RenderScene? _wallSnapIndexScene;
-  WallSnapIndex? _wallSnapIndex;
-  int? _wallSnapIndexLevelId;
-  int? _wallSnapIndexExcludeWallId;
 
   ViewerEngineSession? get _engineRepository => _projectSession.session;
   bool get _engineBackedMode => _projectSession.isEngineBacked;
@@ -141,7 +137,7 @@ class _ViewerHomePageState extends State<ViewerHomePage>
     _projectPersistence = _dependencies.projectPersistence;
     _sceneViews = _dependencies.createSceneViewService();
 
-    _coordinators = WorkspaceCoordinatorAssembler.assemble(
+    final runtime = WorkspaceRuntimeContext(
       dependencies: _dependencies,
       projectSession: _projectSession,
       projectLifecycle: _projectLifecycle,
@@ -181,17 +177,8 @@ class _ViewerHomePageState extends State<ViewerHomePage>
       runViewNavigation: _runViewNavigation,
       runStrictViewNavigation: _runStrictViewNavigation,
       applySettingsToWorkspace: _applySettingsToWorkspace,
-      getWallSnapIndex: () => _wallSnapIndex,
-      getWallSnapIndexScene: () => _wallSnapIndexScene,
-      getWallSnapIndexLevelId: () => _wallSnapIndexLevelId,
-      getWallSnapIndexExcludeWallId: () => _wallSnapIndexExcludeWallId,
-      setWallSnapIndexCache: (index, scene, levelId, excludeWallId) {
-        _wallSnapIndex = index;
-        _wallSnapIndexScene = scene;
-        _wallSnapIndexLevelId = levelId;
-        _wallSnapIndexExcludeWallId = excludeWallId;
-      },
     );
+    _coordinators = WorkspaceCoordinatorAssembler.assemble(runtime: runtime);
 
     _selectionController
         .addListener(_coordinators.projectLifecycleCoordinator.onSelectionChangedForWorkspace);

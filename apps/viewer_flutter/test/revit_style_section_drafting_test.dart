@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
 import 'package:viewer_flutter/src/features/authoring/application/geometry/surface_authoring_geometry.dart';
-import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'support/legacy_render_scene_editor.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/workspace/workspace_chrome.dart';

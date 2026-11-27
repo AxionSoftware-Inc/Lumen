@@ -17,38 +17,46 @@ import '../../../projects/presentation/import/import_action_modal.dart';
 import '../inspector/numeric_field.dart';
 import '../viewport/underlay_image_cache.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 
 /// Coordinates family library placement, CAD DWG/DXF import, and image
 /// underlay placement in the active workspace.
 class FamilyImportCommandsController {
   const FamilyImportCommandsController({
-    required this.uiController,
-    required this.sessionState,
-    required this.getEngineRepository,
-    required this.isEngineBacked,
-    required this.selectedObject,
-    required this.importIfc,
-    required this.loadIfcPath,
-    required this.applyEngineSceneResult,
-    required this.notifyState,
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final bool Function() isEngineBacked;
-  final RenderSceneObject? Function(RenderScene scene) selectedObject;
-  final Future<void> Function() importIfc;
-  final Future<void> Function(String path, {required String projectName})
-      loadIfcPath;
-  final Future<void> Function(
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  ViewerEngineSession? getEngineRepository() => runtime.engineRepository;
+  bool isEngineBacked() => runtime.engineBackedMode;
+  RenderSceneObject? selectedObject(RenderScene scene) =>
+      bundle.authoringStateCoordinator.selectedObject(scene);
+  Future<void> importIfc() => bundle.modelImportCoordinator.importModelFile();
+  Future<void> loadIfcPath(String path, {required String projectName}) =>
+      bundle.modelImportCoordinator.loadModelPath(
+        path,
+        projectName: projectName,
+      );
+  Future<void> applyEngineSceneResult(
     RenderSceneLoadResult result, {
     required String message,
     int? revealElementId,
     int? selectElementId,
-  }) applyEngineSceneResult;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      bundle.authoringStateCoordinator.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
 
   static const XTypeGroup _cadTypeGroup = XTypeGroup(
     label: 'AutoCAD DWG / DXF chizma',

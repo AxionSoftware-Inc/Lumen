@@ -38,57 +38,70 @@ import '../application/project_persistence_service.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
 import '../infrastructure/project_recovery_store.dart';
 import 'export/bim_export_dialog.dart';
+import 'project_workspace_bridge.dart';
 
 /// Coordinates project saving, IFC export, units/materials dialogs, recovery
 /// autosave, undo/redo history, start-screen previews, and sheet PDF export.
 class ProjectStorageCoordinator {
   ProjectStorageCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.projectPersistence,
-    required this.sceneViews,
-    required this.viewWorkspace,
-    required this.sheetWorkspace,
-    required this.objectStyleRegistry,
-    required this.recoveryStore,
-    required this.projectPreviewBoundaryKey,
-    required this.getContext,
-    required this.getWidget,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.getSheetSourceScene,
-    required this.getSheetViewScenes,
-    required this.sceneForViewport,
-    required this.applyLoadResult,
-    required this.applyEngineSceneResult,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final ProjectPersistenceService projectPersistence;
-  final SceneViewService sceneViews;
-  final ViewWorkspaceStore viewWorkspace;
-  final SheetWorkspaceController sheetWorkspace;
-  final ObjectStyleRegistry objectStyleRegistry;
-  final ProjectRecoveryStore recoveryStore;
-  final GlobalKey projectPreviewBoundaryKey;
-  final BuildContext Function() getContext;
-  final ViewerHomePage Function() getWidget;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final RenderScene? Function() getSheetSourceScene;
-  final Map<String, RenderScene> Function() getSheetViewScenes;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final Future<void> Function(RenderSceneLoadResult result, {required String sourceLabel, bool resetProjectChanges, bool preserveViewport, bool nativeGeometryAlreadyLoaded}) applyLoadResult;
-  final Future<void> Function(RenderSceneLoadResult result, {required String message, int? revealElementId, int? selectElementId}) applyEngineSceneResult;
-  final void Function(VoidCallback fn) notifyState;
+  final ProjectWorkspaceBridge bridge;
+  final ProjectCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  ProjectPersistenceService get projectPersistence => bridge.projectPersistence;
+  SceneViewService get sceneViews => bridge.sceneViews;
+  ViewWorkspaceStore get viewWorkspace => bridge.viewWorkspace;
+  SheetWorkspaceController get sheetWorkspace => bridge.sheetWorkspace;
+  ObjectStyleRegistry get objectStyleRegistry => bridge.objectStyleRegistry;
+  ProjectRecoveryStore get recoveryStore => bridge.recoveryStore;
+  GlobalKey get projectPreviewBoundaryKey => bridge.projectPreviewBoundaryKey;
+  BuildContext Function() get getContext => bridge.getContext;
+  ViewerHomePage Function() get getWidget => bridge.getWidget;
+  bool Function() get isMounted => bridge.isMounted;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  RenderScene? getSheetSourceScene() => bridge.viewWorkspace.sheetSourceScene;
+  Map<String, RenderScene> getSheetViewScenes() =>
+      bridge.viewWorkspace.sheetScenes;
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bridge.sceneForViewport(scene);
+  Future<void> applyLoadResult(
+    RenderSceneLoadResult result, {
+    required String sourceLabel,
+    bool resetProjectChanges = false,
+    bool preserveViewport = false,
+    bool nativeGeometryAlreadyLoaded = false,
+    int? expectedSceneDataRevision,
+  }) =>
+      hub.lifecycle.applyLoadResult(
+        result,
+        sourceLabel: sourceLabel,
+        resetProjectChanges: resetProjectChanges,
+        preserveViewport: preserveViewport,
+        nativeGeometryAlreadyLoaded: nativeGeometryAlreadyLoaded,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+  Future<void> applyEngineSceneResult(
+    RenderSceneLoadResult result, {
+    required String message,
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      bridge.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   Future<void> saveCurrentProject() async {
     var projectName = sessionState.currentProjectName;

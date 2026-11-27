@@ -9,40 +9,41 @@ import '../../../authoring/presentation/viewer_draft_session_controller.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 
 /// Coordinates section-cut drafting, creation, deletion, and plan view-range
 /// updates outside `_ViewerHomePageState`.
 class WorkspaceSectionController {
   const WorkspaceSectionController({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.viewportController,
-    required this.getSnapDraftToGrid,
-    required this.snapPoint,
-    required this.sceneForViewport,
-    required this.setProjectionMode,
-    required this.setInteractionMode,
-    required this.openSectionViewTab,
-    required this.closeOpenedViewTab,
-    required this.markProjectDirty,
-    required this.notifyState,
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final RenderSceneViewportController viewportController;
-  final bool Function() getSnapDraftToGrid;
-  final RenderScenePoint Function(RenderScenePoint point) snapPoint;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final Future<void> Function(RenderSceneProjectionMode mode) setProjectionMode;
-  final Future<void> Function(RenderSceneInteractionMode mode) setInteractionMode;
-  final Future<void> Function(RenderSceneSection section) openSectionViewTab;
-  final Future<void> Function(String tabId) closeOpenedViewTab;
-  final VoidCallback markProjectDirty;
-  final void Function(VoidCallback fn) notifyState;
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  ViewerDraftSessionController get draftSession => runtime.draftSession;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
+  bool getSnapDraftToGrid() => runtime.snapDraftToGrid;
+  RenderScenePoint snapPoint(RenderScenePoint point) =>
+      bundle.surfaceEditingHandler.snapPoint(point);
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bundle.viewStateCoordinator.policy.sceneForViewport(scene);
+  Future<void> setProjectionMode(RenderSceneProjectionMode mode) =>
+      bundle.viewCommandsController.setProjectionMode(mode);
+  Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
+      bundle.authoringStateCoordinator.setInteractionMode(mode);
+  Future<void> openSectionViewTab(RenderSceneSection section) =>
+      bundle.projectViewsCoordinator.openSectionViewTab(section);
+  Future<void> closeOpenedViewTab(String tabId) =>
+      bundle.projectViewsCoordinator.closeOpenedViewTab(tabId);
+  void markProjectDirty() => sessionState.projectHasChanges = true;
 
   Future<void> setPlanViewRangeMeters(double value) async {
     if (!value.isFinite || value <= 0.05) return;

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import '../../../core/application/render_scene/render_scene_models.dart';
-import '../../authoring/application/scene/render_scene_editor.dart';
+import '../../../core/application/render_scene/render_scene_wall_metrics.dart';
 import '../../elements/application/opening_element_parameters.dart';
 import '../../elements/application/parameters/room_element_parameters.dart';
 import '../../elements/application/parameters/surface_element_parameters.dart';
@@ -197,8 +197,8 @@ class RenderSceneEstimator {
         case 'wall':
           final wallParameters = WallElementParameters.fromObject(object);
           final length =
-              RenderSceneEditor.wallLength(object) ?? object.bounds.width;
-          final thickness = RenderSceneEditor.wallThickness(object) ??
+              RenderSceneWallMetrics.wallLength(object) ?? object.bounds.width;
+          final thickness = RenderSceneWallMetrics.wallThickness(object) ??
               math.min(object.bounds.width, object.bounds.depth);
           final height = wallParameters.heightMeters ?? object.bounds.height;
           final grossVolume = length * thickness * height;

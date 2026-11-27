@@ -9,7 +9,7 @@ import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_drawing_renderer.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_dialog.dart';
-import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'support/legacy_render_scene_editor.dart';
 import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_ground_helper.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_inspector_card.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_mode.dart';

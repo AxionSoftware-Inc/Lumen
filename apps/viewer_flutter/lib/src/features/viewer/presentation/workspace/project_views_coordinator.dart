@@ -18,51 +18,57 @@ import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 import 'workspace_chrome.dart';
 
 /// Coordinates opened view tabs, camera/schedule/sheet tabs, view presentation
 /// persistence, and section-dialog entry.
 class ProjectViewsCoordinator {
-  ProjectViewsCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.viewportController,
-    required this.sceneViews,
-    required this.viewWorkspace,
-    required this.sheetWorkspace,
-    required this.getContext,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.isWorkspaceBusy,
-    required this.runViewNavigation,
-    required this.runStrictViewNavigation,
-    required this.setActiveLevelNow,
-    required this.setProjectionModeNow,
-    required this.activateSectionView,
-    required this.requestReturnToStart,
-    required this.notifyState,
+  const ProjectViewsCoordinator({
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final RenderSceneViewportController viewportController;
-  final SceneViewService sceneViews;
-  final ViewWorkspaceStore viewWorkspace;
-  final SheetWorkspaceController sheetWorkspace;
-  final BuildContext Function() getContext;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final bool Function() isWorkspaceBusy;
-  final Future<void> Function(Future<void> Function() operation) runViewNavigation;
-  final Future<void> Function(Future<void> Function() operation) runStrictViewNavigation;
-  final Future<void> Function(int levelId, {RenderSceneProjectionMode? targetProjectionMode}) setActiveLevelNow;
-  final Future<void> Function(RenderSceneProjectionMode mode) setProjectionModeNow;
-  final Future<void> Function(RenderSceneSection section, RenderSceneLoadResult result) activateSectionView;
-  final Future<void> Function() requestReturnToStart;
-  final void Function(VoidCallback fn) notifyState;
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  SceneViewService get sceneViews => runtime.sceneViews;
+  ViewWorkspaceStore get viewWorkspace => runtime.viewWorkspace;
+  SheetWorkspaceController get sheetWorkspace => runtime.sheetWorkspace;
+  BuildContext Function() get getContext => runtime.getContext;
+  bool Function() get isMounted => runtime.isMounted;
+  bool isEngineBacked() => runtime.engineBackedMode;
+  ViewerEngineSession? getEngineRepository() => runtime.engineRepository;
+  bool isWorkspaceBusy() => runtime.workspaceBusy;
+  Future<void> runViewNavigation(Future<void> Function() operation) =>
+      runtime.runViewNavigation(operation);
+  Future<void> runStrictViewNavigation(Future<void> Function() operation) =>
+      runtime.runStrictViewNavigation(operation);
+  Future<void> setActiveLevelNow(
+    int levelId, {
+    RenderSceneProjectionMode? targetProjectionMode,
+  }) =>
+      bundle.viewStateCoordinator.setActiveLevelNow(
+        levelId,
+        targetProjectionMode: targetProjectionMode,
+      );
+  Future<void> Function(RenderSceneProjectionMode mode)
+      get setProjectionModeNow =>
+          bundle.viewCommandsController.setProjectionModeNow;
+  Future<void> activateSectionView(
+    RenderSceneSection section,
+    RenderSceneLoadResult result,
+  ) =>
+      bundle.viewCommandsController.activateSectionView(section, result);
+  Future<void> requestReturnToStart() =>
+      bundle.projectStorageCoordinator.requestReturnToStart();
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
 
   OpenedViewTab? _tabById(String id) => viewWorkspace.tabById(id);
 

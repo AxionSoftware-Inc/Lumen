@@ -7,7 +7,7 @@ import 'package:viewer_flutter/src/core/application/render_scene/render_scene_mo
 import 'package:viewer_flutter/src/features/annotations/application/room_area_calculator.dart';
 import 'package:viewer_flutter/src/features/authoring/application/geometry/wall_authoring_geometry.dart';
 import 'package:viewer_flutter/src/features/authoring/application/room/room_placement_preview_planner.dart';
-import 'package:viewer_flutter/src/features/authoring/application/scene/render_scene_editor.dart';
+import 'support/legacy_render_scene_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_projection.dart';

@@ -39,101 +39,106 @@ import '../application/project_persistence_service.dart';
 import '../application/project_session_controller.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
+import 'project_workspace_bridge.dart';
 
 /// Coordinates initial project load, blank/JSON/reload lifecycle, viewport and
 /// workspace state listeners, and authoritative load result application.
 class ProjectLifecycleCoordinator {
   ProjectLifecycleCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.wallTool,
-    required this.levelTool,
-    required this.openingTool,
-    required this.surfaceTool,
-    required this.viewportController,
-    required this.selectionController,
-    required this.authoringCommands,
-    required this.projectPersistence,
-    required this.projectLifecycle,
-    required this.projectSession,
-    required this.sceneViews,
-    required this.viewWorkspace,
-    required this.sheetWorkspace,
-    required this.styleController,
-    required this.getWidget,
-    required this.getSource,
-    required this.isMounted,
-    required this.isEngineBacked,
-    required this.getEngineRepository,
-    required this.loadIfc,
-    required this.createTemplate,
-    required this.loadBundledSample,
-    required this.openedViewTabById,
-    required this.activateSectionView,
-    required this.compileNativeBimCacheIfSupported,
-    required this.hydrateSecondaryScene,
-    required this.scheduleStagedProjectLoading,
-    required this.mergeCustomizationsIntoScene,
-    required this.defaultDisplayStyleForProjection,
-    required this.resolveInitialLevelId,
-    required this.defaultVisibleKindsForProjection,
-    required this.sanitizeVisibleKinds,
-    required this.ensurePlanCoreVisibility,
-    required this.sceneForViewport,
-    required this.refreshHistoryState,
-    required this.setDisplayStyle,
-    required this.setInteractionMode,
-    required this.clearSelection,
-    required this.cancelDraft,
-    required this.closeActiveSheet,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final WallToolController wallTool;
-  final LevelToolController levelTool;
-  final OpeningToolController openingTool;
-  final SurfaceToolController surfaceTool;
-  final RenderSceneViewportController viewportController;
-  final SelectionController selectionController;
-  final AuthoringCommandService authoringCommands;
-  final ProjectPersistenceService projectPersistence;
-  final ProjectLifecycleService<ViewerEngineSession> projectLifecycle;
-  final ProjectSessionController<ViewerEngineSession> projectSession;
-  final SceneViewService sceneViews;
-  final ViewWorkspaceStore viewWorkspace;
-  final SheetWorkspaceController sheetWorkspace;
-  final ArchitecturalStyleController styleController;
-  final ViewerHomePage Function() getWidget;
-  final RenderSceneSource Function() getSource;
-  final bool Function() isMounted;
-  final bool Function() isEngineBacked;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final Future<void> Function(String path, {required String projectName}) loadIfc;
-  final Future<void> Function(WorkspaceTemplate template) createTemplate;
-  final Future<void> Function() loadBundledSample;
-  final OpenedViewTab? Function(String id) openedViewTabById;
-  final Future<void> Function(RenderSceneSection section, RenderSceneLoadResult result) activateSectionView;
-  final Future<String?> Function(ViewerEngineSession session) compileNativeBimCacheIfSupported;
-  final void Function({required ViewerEngineSession session, required int generation, required String sourceLabel}) hydrateSecondaryScene;
-  final void Function({required ViewerEngineSession session, required int generation, required String sourceLabel}) scheduleStagedProjectLoading;
-  final RenderScene Function(RenderScene baseScene) mergeCustomizationsIntoScene;
-  final RenderSceneDisplayStyle Function() defaultDisplayStyleForProjection;
-  final int? Function(RenderScene scene, {int? preferred}) resolveInitialLevelId;
-  final Set<String> Function(RenderScene scene) defaultVisibleKindsForProjection;
-  final Set<String> Function({required RenderScene scene, required Set<String> visibleKinds}) sanitizeVisibleKinds;
-  final Set<String> Function(Set<String> kinds, RenderScene scene) ensurePlanCoreVisibility;
-  final RenderScene Function(RenderScene scene) sceneForViewport;
-  final void Function() refreshHistoryState;
-  final void Function(RenderSceneDisplayStyle style) setDisplayStyle;
-  final Future<void> Function(RenderSceneInteractionMode mode) setInteractionMode;
-  final Future<void> Function() clearSelection;
-  final Future<void> Function() cancelDraft;
-  final void Function() closeActiveSheet;
-  final void Function(VoidCallback fn) notifyState;
+  final ProjectWorkspaceBridge bridge;
+  final ProjectCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ViewerDraftSessionController get draftSession => bridge.draftSession;
+  WallToolController get wallTool => bridge.wallTool;
+  LevelToolController get levelTool => bridge.levelTool;
+  OpeningToolController get openingTool => bridge.openingTool;
+  SurfaceToolController get surfaceTool => bridge.surfaceTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  SelectionController get selectionController => bridge.selectionController;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  ProjectPersistenceService get projectPersistence => bridge.projectPersistence;
+  ProjectLifecycleService<ViewerEngineSession> get projectLifecycle =>
+      bridge.projectLifecycle;
+  ProjectSessionController<ViewerEngineSession> get projectSession =>
+      bridge.projectSession;
+  SceneViewService get sceneViews => bridge.sceneViews;
+  ViewWorkspaceStore get viewWorkspace => bridge.viewWorkspace;
+  SheetWorkspaceController get sheetWorkspace => bridge.sheetWorkspace;
+  ArchitecturalStyleController get styleController => bridge.styleController;
+  ViewerHomePage Function() get getWidget => bridge.getWidget;
+  RenderSceneSource getSource() => bridge.getWidget().source;
+  bool Function() get isMounted => bridge.isMounted;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  Future<void> loadIfc(String path, {required String projectName}) =>
+      hub.modelImport.loadModelPath(path, projectName: projectName);
+  Future<void> createTemplate(WorkspaceTemplate template) =>
+      hub.samples.createTemplate(template.name);
+  Future<void> loadBundledSample() => hub.samples.loadBundledSample();
+  OpenedViewTab? openedViewTabById(String id) =>
+      bridge.viewWorkspace.tabById(id);
+  Future<void> activateSectionView(
+    RenderSceneSection section,
+    RenderSceneLoadResult result,
+  ) =>
+      bridge.activateSectionView(section, result);
+  Future<String?> compileNativeBimCacheIfSupported(
+    ViewerEngineSession session,
+  ) =>
+      hub.stagedLoading.compileNativeBimCacheIfSupported(session);
+  void hydrateSecondaryScene({
+    required ViewerEngineSession session,
+    required int generation,
+    required String sourceLabel,
+  }) =>
+      hub.stagedLoading.hydrateSecondaryScene(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+  void scheduleStagedProjectLoading({
+    required ViewerEngineSession session,
+    required int generation,
+    required String sourceLabel,
+  }) =>
+      hub.stagedLoading.scheduleStagedProjectLoading(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+  RenderScene mergeCustomizationsIntoScene(RenderScene baseScene) =>
+      bridge.mergeCustomizationsIntoScene(baseScene);
+  RenderSceneDisplayStyle defaultDisplayStyleForProjection() =>
+      bridge.defaultDisplayStyleForProjection();
+  int? resolveInitialLevelId(RenderScene scene, {int? preferred}) =>
+      bridge.resolveInitialLevelId(scene, preferred: preferred);
+  Set<String> defaultVisibleKindsForProjection(RenderScene scene) =>
+      bridge.defaultVisibleKindsForProjection(scene);
+  Set<String> sanitizeVisibleKinds({
+    required RenderScene scene,
+    required Set<String> visibleKinds,
+  }) =>
+      bridge.sanitizeVisibleKinds(scene: scene, visibleKinds: visibleKinds);
+  Set<String> ensurePlanCoreVisibility(Set<String> kinds, RenderScene scene) =>
+      bridge.ensurePlanCoreVisibility(kinds, scene);
+  RenderScene sceneForViewport(RenderScene scene) =>
+      bridge.sceneForViewport(scene);
+  void refreshHistoryState() => hub.storage.refreshHistoryState();
+  void setDisplayStyle(RenderSceneDisplayStyle style) =>
+      bridge.setDisplayStyle(style);
+  Future<void> setInteractionMode(RenderSceneInteractionMode mode) =>
+      bridge.setInteractionMode(mode);
+  Future<void> clearSelection() => bridge.clearSelection();
+  Future<void> cancelDraft() => bridge.cancelDraft();
+  void closeActiveSheet() => bridge.closeActiveSheet();
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   Future<void> startInitialLoad() async {
     await restoreSavedInitialView();

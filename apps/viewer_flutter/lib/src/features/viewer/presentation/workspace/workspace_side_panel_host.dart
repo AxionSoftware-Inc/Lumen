@@ -31,6 +31,8 @@ import '../inspector/inspector_info_widgets.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 import 'viewport_settings_inspector_card.dart';
 import 'workspace_chrome.dart';
@@ -129,137 +131,128 @@ class WorkspaceInspectorScrollHost extends StatelessWidget {
 /// `_ViewerHomePageState`.
 class WorkspaceSidePanelBuilder {
   const WorkspaceSidePanelBuilder({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.wallTool,
-    required this.levelTool,
-    required this.openingTool,
-    required this.surfaceTool,
-    required this.stairTool,
-    required this.trimTool,
-    required this.sheetWorkspace,
-    required this.viewWorkspace,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.familyCommands,
-    required this.familyAssets,
-    required this.objectStyleRegistry,
-    required this.availableKinds,
-    required this.activeLevel,
-    required this.draftCanConfirm,
-    required this.onSelectSidePanelTab,
-    required this.onPlaceSheetView,
-    required this.onCreateSheet,
-    required this.onVisibleKindsChanged,
-    required this.onOpen3d,
-    required this.onOpenFloorPlan,
-    required this.onOpenElevation,
-    required this.onOpenSection,
-    required this.onCreateSection,
-    required this.onDeleteSection,
-    required this.onCreateCamera,
-    required this.onOpenViewTab,
-    required this.onOpenRenderDialog,
-    required this.onDeleteCameraView,
-    required this.onOpenSheet,
-    required this.onDeleteSheet,
-    required this.onDuplicateSheet,
-    required this.onOpenSchedule,
-    required this.onLoadInterior,
-    required this.onSetPlanViewRangeMeters,
-    required this.onApplyEngineSceneResult,
-    required this.onClearSelection,
-    required this.onCopySelectedElements,
-    required this.onSelectElementsByKind,
-    required this.onShowSelectByCategoryDialog,
-    required this.onStartEditingSurfaceBoundary,
-    required this.onStartWallOpeningAuthoring,
-    required this.onSetOrbitProjectionStyle,
-    required this.onFitCamera,
-    required this.onShowSectionBoxDialog,
-    required this.onApplyHumanEyeHeight,
-    required this.onSetDisplayStyle,
-    required this.onSyncOpeningDraft,
-    required this.onSetSurfaceDrawMode,
-    required this.onUndoSurfaceDraft,
-    required this.onToggleBoundaryClosed,
-    required this.onRepairWallJoins,
-    required this.onSetInteractionMode,
-    required this.onSetWallDrawMode,
-    required this.onConfirmDraft,
-    required this.onCancelDraft,
-    required this.notifyState,
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final WallToolController wallTool;
-  final LevelToolController levelTool;
-  final OpeningToolController openingTool;
-  final SurfaceToolController surfaceTool;
-  final StairToolController stairTool;
-  final TrimExtendToolController trimTool;
-  final SheetWorkspaceController sheetWorkspace;
-  final ViewWorkspaceStore viewWorkspace;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final FamilyCommandService familyCommands;
-  final FamilyAssetRepository familyAssets;
-  final ObjectStyleRegistry objectStyleRegistry;
-  final List<String> Function(RenderScene? scene) availableKinds;
-  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
-  final bool Function() draftCanConfirm;
-  final ValueChanged<WorkspaceSidePanelTab> onSelectSidePanelTab;
-  final Future<bool> Function(
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  ViewerDraftSessionController get draftSession => runtime.draftSession;
+  WallToolController get wallTool => runtime.wallTool;
+  LevelToolController get levelTool => runtime.levelTool;
+  OpeningToolController get openingTool => runtime.openingTool;
+  SurfaceToolController get surfaceTool => runtime.surfaceTool;
+  StairToolController get stairTool => runtime.stairTool;
+  TrimExtendToolController get trimTool => runtime.trimTool;
+  SheetWorkspaceController get sheetWorkspace => runtime.sheetWorkspace;
+  ViewWorkspaceStore get viewWorkspace => runtime.viewWorkspace;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  AuthoringCommandService get authoringCommands => bundle.authoringCommands;
+  FamilyCommandService get familyCommands => bundle.familyCommands;
+  FamilyAssetRepository get familyAssets => runtime.dependencies.familyAssets;
+  ObjectStyleRegistry get objectStyleRegistry => runtime.objectStyleRegistry;
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
+  List<String> availableKinds(RenderScene? scene) =>
+      bundle.authoringStateCoordinator.availableKinds(scene);
+  RenderSceneLevel? activeLevel(RenderScene scene) =>
+      bundle.viewStateCoordinator.policy.activeLevel(scene);
+  bool draftCanConfirm() => bundle.draftConfirmCoordinator.canConfirm;
+  void onSelectSidePanelTab(WorkspaceSidePanelTab tab) =>
+      bundle.layoutBuilder.selectSidePanelTab(tab);
+  Future<bool> onPlaceSheetView(
     SheetViewReference view,
     double xMeters,
     double yMeters,
-  ) onPlaceSheetView;
-  final VoidCallback onCreateSheet;
-  final Future<void> Function(Set<String> kinds) onVisibleKindsChanged;
-  final Future<void> Function() onOpen3d;
-  final Future<void> Function(int levelId) onOpenFloorPlan;
-  final Future<void> Function(RenderSceneProjectionMode mode) onOpenElevation;
-  final Future<void> Function(RenderSceneSection section) onOpenSection;
-  final Future<void> Function() onCreateSection;
-  final Future<void> Function(RenderSceneSection section) onDeleteSection;
-  final Future<void> Function() onCreateCamera;
-  final Future<void> Function(OpenedViewTab tab) onOpenViewTab;
-  final Future<void> Function() onOpenRenderDialog;
-  final Future<void> Function(String id) onDeleteCameraView;
-  final Future<void> Function(String id) onOpenSheet;
-  final void Function(String id) onDeleteSheet;
-  final void Function(String id) onDuplicateSheet;
-  final Future<void> Function(ProjectScheduleKind kind) onOpenSchedule;
-  final Future<void> Function() onLoadInterior;
-  final Future<void> Function(double value) onSetPlanViewRangeMeters;
-  final Future<void> Function(
+  ) =>
+      bundle.projectViewsCoordinator.placeSheetView(view, xMeters, yMeters);
+  void onCreateSheet() => bundle.projectViewsCoordinator.createSheet();
+  Future<void> onVisibleKindsChanged(Set<String> kinds) =>
+      bundle.authoringStateCoordinator.setVisibleKinds(kinds);
+  Future<void> onOpen3d() => bundle.projectViewsCoordinator.open3dViewTab();
+  Future<void> onOpenFloorPlan(int levelId) =>
+      bundle.projectViewsCoordinator.openFloorPlanViewTab(levelId);
+  Future<void> onOpenElevation(RenderSceneProjectionMode mode) =>
+      bundle.projectViewsCoordinator.openElevationViewTab(mode);
+  Future<void> onOpenSection(RenderSceneSection section) =>
+      bundle.projectViewsCoordinator.openSectionViewTab(section);
+  Future<void> onCreateSection() =>
+      bundle.sectionController.startSectionDrafting();
+  Future<void> onDeleteSection(RenderSceneSection section) =>
+      bundle.sectionController.deleteSection(runtime.getContext(), section);
+  Future<void> onCreateCamera() =>
+      bundle.projectViewsCoordinator.createCamera3dViewTab();
+  Future<void> onOpenViewTab(OpenedViewTab tab) =>
+      bundle.projectViewsCoordinator.openViewTab(tab);
+  Future<void> onOpenRenderDialog() => bundle.layoutBuilder.openRenderDialog();
+  Future<void> onDeleteCameraView(String id) =>
+      bundle.projectViewsCoordinator.deleteCameraView(id);
+  Future<void> onOpenSheet(String id) =>
+      bundle.projectViewsCoordinator.openSheetViewTab(id);
+  void onDeleteSheet(String id) =>
+      bundle.projectViewsCoordinator.deleteSheet(id);
+  void onDuplicateSheet(String id) =>
+      bundle.projectViewsCoordinator.duplicateSheet(id);
+  Future<void> onOpenSchedule(ProjectScheduleKind kind) =>
+      bundle.projectViewsCoordinator.openScheduleViewTab(kind);
+  Future<void> onLoadInterior({bool background = false}) =>
+      bundle.stagedLoadingCoordinator
+          .loadInteriorProjectDetails(background: background);
+  Future<void> onSetPlanViewRangeMeters(double value) =>
+      bundle.sectionController.setPlanViewRangeMeters(value);
+  Future<void> onApplyEngineSceneResult(
     RenderSceneLoadResult result, {
     required String message,
-  }) onApplyEngineSceneResult;
-  final Future<void> Function() onClearSelection;
-  final VoidCallback onCopySelectedElements;
-  final void Function(String kind) onSelectElementsByKind;
-  final VoidCallback onShowSelectByCategoryDialog;
-  final ValueChanged<RenderSceneObject> onStartEditingSurfaceBoundary;
-  final ValueChanged<RenderSceneObject> onStartWallOpeningAuthoring;
-  final ValueChanged<RenderSceneOrbitProjectionStyle> onSetOrbitProjectionStyle;
-  final VoidCallback onFitCamera;
-  final VoidCallback onShowSectionBoxDialog;
-  final VoidCallback onApplyHumanEyeHeight;
-  final ValueChanged<RenderSceneDisplayStyle> onSetDisplayStyle;
-  final VoidCallback onSyncOpeningDraft;
-  final ValueChanged<RenderSceneSurfaceDrawMode> onSetSurfaceDrawMode;
-  final VoidCallback onUndoSurfaceDraft;
-  final VoidCallback onToggleBoundaryClosed;
-  final Future<void> Function() onRepairWallJoins;
-  final Future<void> Function(RenderSceneInteractionMode mode) onSetInteractionMode;
-  final Future<void> Function(WallDrawMode mode) onSetWallDrawMode;
-  final Future<void> Function() onConfirmDraft;
-  final Future<void> Function() onCancelDraft;
-  final void Function(VoidCallback fn) notifyState;
+    int? revealElementId,
+    int? selectElementId,
+  }) =>
+      bundle.authoringStateCoordinator.applyEngineSceneResult(
+        result,
+        message: message,
+        revealElementId: revealElementId,
+        selectElementId: selectElementId,
+      );
+  Future<void> onClearSelection() =>
+      bundle.authoringStateCoordinator.clearSelection();
+  void onCopySelectedElements() =>
+      bundle.viewCommandsController.copySelectedElements();
+  void onSelectElementsByKind(String kind) =>
+      bundle.viewCommandsController.selectElementsByKind(kind);
+  void onShowSelectByCategoryDialog() =>
+      bundle.viewCommandsController.showSelectByCategoryDialog();
+  void onStartEditingSurfaceBoundary(RenderSceneObject target) =>
+      bundle.surfaceEditingHandler.startEditingSurfaceBoundary(target);
+  void onStartWallOpeningAuthoring(RenderSceneObject wall) =>
+      bundle.surfaceEditingHandler.startWallOpeningAuthoring(wall);
+  void onSetOrbitProjectionStyle(RenderSceneOrbitProjectionStyle style) =>
+      bundle.viewCommandsController.setOrbitProjectionStyle(style);
+  void onFitCamera() => bundle.viewCommandsController.fitCamera();
+  void onShowSectionBoxDialog() =>
+      bundle.viewCommandsController.showSectionBoxDialog();
+  void onApplyHumanEyeHeight() =>
+      bundle.layoutBuilder.applyHumanEyeHeight();
+  void onSetDisplayStyle(RenderSceneDisplayStyle style) =>
+      bundle.viewCommandsController.setDisplayStyle(style);
+  void onSyncOpeningDraft() =>
+      bundle.surfaceEditingHandler.syncOpeningDraft();
+  void onSetSurfaceDrawMode(RenderSceneSurfaceDrawMode mode) =>
+      bundle.authoringStateCoordinator.setSurfaceDrawMode(mode);
+  void onUndoSurfaceDraft() =>
+      bundle.authoringStateCoordinator.undoSurfaceDraft();
+  void onToggleBoundaryClosed() =>
+      bundle.authoringStateCoordinator.toggleBoundaryClosed();
+  Future<void> onRepairWallJoins() =>
+      bundle.surfaceEditingHandler.repairWallJoins();
+  Future<void> onSetInteractionMode(RenderSceneInteractionMode mode) =>
+      bundle.authoringStateCoordinator.setInteractionMode(mode);
+  Future<void> onSetWallDrawMode(WallDrawMode mode) =>
+      bundle.authoringStateCoordinator.setWallDrawMode(mode);
+  Future<void> onConfirmDraft() =>
+      bundle.draftConfirmCoordinator.confirmDraft();
+  Future<void> onCancelDraft() => bundle.draftConfirmCoordinator.cancelDraft();
 
   Widget buildSidePanel({
     required BuildContext context,

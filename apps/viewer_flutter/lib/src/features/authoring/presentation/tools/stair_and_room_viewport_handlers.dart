@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/application/render_scene/render_scene_room_analysis.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../../viewer/presentation/viewport/render_scene_viewport_types.dart';
@@ -11,45 +12,49 @@ import '../../application/geometry/stair_authoring_geometry.dart';
 import '../../application/room/room_placement_preview_planner.dart';
 import '../../application/scene/render_scene_editor.dart';
 import '../../application/unified_scene_mutation_coordinator.dart';
+import '../authoring_workspace_bridge.dart';
 import '../viewer_draft_session_controller.dart';
 import 'stair_tool_controller.dart';
 
 /// Coordinates stair path point collection and single-transaction commit.
 class StairViewportHandler {
   const StairViewportHandler({
-    required this.uiController,
-    required this.sessionState,
-    required this.stairTool,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.isEngineBacked,
-    required this.activeLevel,
-    required this.nextHigherLevel,
-    required this.draftLinePoint,
-    required this.applyEngineSceneResult,
-    required this.clearDraft,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final StairToolController stairTool;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final bool Function() isEngineBacked;
-  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
-  final RenderSceneLevel? Function(RenderScene scene, int baseLevelId)
-      nextHigherLevel;
-  final RenderScenePoint Function({
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  StairToolController get stairTool => bridge.stairTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  AuthoringCommandService get authoringCommands => bridge.authoringCommands;
+  bool isEngineBacked() =>
+      bridge.isEngineBacked && bridge.engineRepository != null;
+  RenderSceneLevel? activeLevel(RenderScene scene) => bridge.activeLevel(scene);
+  RenderSceneLevel? nextHigherLevel(RenderScene scene, int baseLevelId) =>
+      bridge.nextHigherLevel(scene, baseLevelId);
+  RenderScenePoint draftLinePoint({
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
-  }) draftLinePoint;
-  final Future<void> Function(
+  }) =>
+      hub.surfaceEditing.draftLinePoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+      );
+  Future<void> applyEngineSceneResult(
     dynamic result, {
     required String message,
-  }) applyEngineSceneResult;
-  final Future<void> Function() clearDraft;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      hub.state.applyEngineSceneResult(
+        result as RenderSceneLoadResult,
+        message: message,
+      );
+  Future<void> clearDraft() => hub.state.clearDraft();
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   Future<void> handleTap(RenderScenePoint? modelPoint) async {
     final scene = sessionState.scene;
@@ -208,22 +213,22 @@ class StairViewportHandler {
 /// Coordinates Revit-like local room enclosure preview and release commit.
 class RoomViewportHandler {
   const RoomViewportHandler({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.viewportController,
-    required this.mutationCoordinator,
-    required this.clearDraft,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final RenderSceneViewportController viewportController;
-  final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final Future<void> Function() clearDraft;
-  final void Function(VoidCallback fn) notifyState;
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ViewerDraftSessionController get draftSession => bridge.draftSession;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  UnifiedSceneMutationCoordinator get mutationCoordinator =>
+      bridge.mutationCoordinator;
+  Future<void> clearDraft() => hub.state.clearDraft();
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   List<RenderScenePoint> _buildInvalidRoomMarker(
     RenderScenePoint point, [
@@ -353,7 +358,7 @@ class RoomViewportHandler {
         scene: scene,
         message: 'Room placed and room quantities updated.',
         engineAction: (commands) => commands.detectRooms(),
-        fallbackAction: (s) => RenderSceneEditor.detectRooms(s),
+        fallbackAction: (s) => RenderSceneRoomDetector.detectRooms(s),
       );
       final updatedScene = sessionState.scene ?? scene;
       final committedRoom =

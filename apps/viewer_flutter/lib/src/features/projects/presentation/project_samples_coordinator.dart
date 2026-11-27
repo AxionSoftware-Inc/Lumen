@@ -14,67 +14,80 @@ import '../application/import/large_project_load_policy.dart';
 import '../application/project_lifecycle_service.dart';
 import '../application/project_persistence_service.dart';
 import '../application/project_session_controller.dart';
+import 'project_workspace_bridge.dart';
 
 /// Coordinates loading bundled samples and creating residential/showcase
 /// templates in the engine.
 class ProjectSamplesCoordinator {
   const ProjectSamplesCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.projectLifecycle,
-    required this.projectPersistence,
-    required this.projectSession,
-    required this.sceneViews,
-    required this.viewportController,
-    required this.source,
-    required this.preferEngineBackedBundledSample,
-    required this.isMounted,
-    required this.setProjectUnitSettings,
-    required this.getEngineRepository,
-    required this.isEngineBacked,
-    required this.nextLoadGeneration,
-    required this.getLoadGeneration,
-    required this.compileNativeBimCacheIfSupported,
-    required this.applyLoadResult,
-    required this.scheduleStagedProjectLoading,
-    required this.hydrateSecondaryScene,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ProjectLifecycleService<ViewerEngineSession> projectLifecycle;
-  final ProjectPersistenceService projectPersistence;
-  final ProjectSessionController<ViewerEngineSession> projectSession;
-  final SceneViewService sceneViews;
-  final RenderSceneViewportController viewportController;
-  final RenderSceneSource source;
-  final bool preferEngineBackedBundledSample;
-  final bool Function() isMounted;
-  final void Function(ProjectUnitSettings settings) setProjectUnitSettings;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final bool Function() isEngineBacked;
-  final int Function() nextLoadGeneration;
-  final int Function() getLoadGeneration;
-  final Future<String?> Function(ViewerEngineSession session)
-      compileNativeBimCacheIfSupported;
-  final Future<void> Function(
+  final ProjectWorkspaceBridge bridge;
+  final ProjectCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ProjectLifecycleService<ViewerEngineSession> get projectLifecycle =>
+      bridge.projectLifecycle;
+  ProjectPersistenceService get projectPersistence => bridge.projectPersistence;
+  ProjectSessionController<ViewerEngineSession> get projectSession =>
+      bridge.projectSession;
+  SceneViewService get sceneViews => bridge.sceneViews;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  RenderSceneSource get source => bridge.getWidget().source;
+  bool get preferEngineBackedBundledSample =>
+      bridge.getWidget().preferEngineBackedBundledSample;
+  bool Function() get isMounted => bridge.isMounted;
+  void setProjectUnitSettings(ProjectUnitSettings settings) =>
+      bridge.sessionState.units = settings;
+  ViewerEngineSession? getEngineRepository() => bridge.engineRepository;
+  bool isEngineBacked() => bridge.isEngineBacked;
+  int nextLoadGeneration() => ++bridge.sessionState.sceneLoadGeneration;
+  int getLoadGeneration() => bridge.sessionState.sceneLoadGeneration;
+  Future<String?> compileNativeBimCacheIfSupported(
+    ViewerEngineSession session,
+  ) =>
+      hub.stagedLoading.compileNativeBimCacheIfSupported(session);
+  Future<void> applyLoadResult(
     RenderSceneLoadResult result, {
     required String sourceLabel,
-    bool resetProjectChanges,
-    bool nativeGeometryAlreadyLoaded,
-  }) applyLoadResult;
-  final void Function({
+    bool resetProjectChanges = false,
+    bool preserveViewport = false,
+    bool nativeGeometryAlreadyLoaded = false,
+    int? expectedSceneDataRevision,
+  }) =>
+      hub.lifecycle.applyLoadResult(
+        result,
+        sourceLabel: sourceLabel,
+        resetProjectChanges: resetProjectChanges,
+        preserveViewport: preserveViewport,
+        nativeGeometryAlreadyLoaded: nativeGeometryAlreadyLoaded,
+        expectedSceneDataRevision: expectedSceneDataRevision,
+      );
+  void scheduleStagedProjectLoading({
     required ViewerEngineSession session,
     required int generation,
     required String sourceLabel,
-  }) scheduleStagedProjectLoading;
-  final void Function({
+  }) =>
+      hub.stagedLoading.scheduleStagedProjectLoading(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+  void hydrateSecondaryScene({
     required ViewerEngineSession session,
     required int generation,
     required String sourceLabel,
-  }) hydrateSecondaryScene;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      hub.stagedLoading.hydrateSecondaryScene(
+        session: session,
+        generation: generation,
+        sourceLabel: sourceLabel,
+      );
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   static const Map<String, int> _showcaseKinds = <String, int>{
     'modern3': 0,

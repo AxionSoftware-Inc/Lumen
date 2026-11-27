@@ -14,6 +14,7 @@ import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.da
 import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/scene/render_scene_editor.dart';
 import '../../application/unified_scene_mutation_coordinator.dart';
+import '../authoring_workspace_bridge.dart';
 import '../viewer_draft_session_controller.dart';
 import 'level_tool_controller.dart';
 import 'wall_tool_controller.dart';
@@ -22,48 +23,56 @@ import 'wall_tool_controller.dart';
 /// and levels.
 class ViewportMoveStartHandlers {
   const ViewportMoveStartHandlers({
-    required this.uiController,
-    required this.sessionState,
-    required this.draftSession,
-    required this.levelTool,
-    required this.viewportController,
-    required this.mutationCoordinator,
-    required this.selectedObject,
-    required this.activeLevel,
-    required this.activeLevelDefaultWallHeight,
-    required this.pickLevelAtElevation,
-    required this.draftLinePoint,
-    required this.setProjectionMode,
-    required this.selectObject,
-    required this.draftCanConfirm,
-    required this.confirmDraft,
-    required this.clearDraft,
-    required this.notifyState,
+    required this.bridge,
+    required this.hub,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final ViewerDraftSessionController draftSession;
-  final LevelToolController levelTool;
-  final RenderSceneViewportController viewportController;
-  final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final RenderSceneObject? Function(RenderScene scene) selectedObject;
-  final RenderSceneLevel? Function(RenderScene scene) activeLevel;
-  final double Function(RenderScene scene) activeLevelDefaultWallHeight;
-  final RenderSceneLevel? Function(
+  final AuthoringWorkspaceBridge bridge;
+  final AuthoringCoordinatorHub hub;
+
+  ViewerWorkspaceUiController get uiController => bridge.uiController;
+  WorkspaceSessionState get sessionState => bridge.sessionState;
+  ViewerDraftSessionController get draftSession => bridge.draftSession;
+  LevelToolController get levelTool => bridge.levelTool;
+  RenderSceneViewportController get viewportController =>
+      bridge.viewportController;
+  UnifiedSceneMutationCoordinator get mutationCoordinator =>
+      bridge.mutationCoordinator;
+  RenderSceneObject? selectedObject(RenderScene scene) =>
+      hub.state.selectedObject(scene);
+  RenderSceneLevel? activeLevel(RenderScene scene) => bridge.activeLevel(scene);
+  double activeLevelDefaultWallHeight(RenderScene scene) =>
+      bridge.activeLevelDefaultWallHeight(scene);
+  RenderSceneLevel? pickLevelAtElevation(
     RenderScene scene,
-    RenderScenePoint? modelPoint,
-  ) pickLevelAtElevation;
-  final RenderScenePoint Function({
+    RenderScenePoint? modelPoint, {
+    double toleranceMeters = 1.4,
+  }) =>
+      bridge.pickLevelAtElevation(
+        scene,
+        modelPoint,
+        toleranceMeters: toleranceMeters,
+      );
+  RenderScenePoint draftLinePoint({
     required RenderScenePoint rawPoint,
     required RenderScenePoint? referenceStart,
-  }) draftLinePoint;
-  final Future<void> Function(RenderSceneProjectionMode mode) setProjectionMode;
-  final Future<void> Function(RenderSceneObject object) selectObject;
-  final bool Function() draftCanConfirm;
-  final Future<void> Function() confirmDraft;
-  final Future<void> Function() clearDraft;
-  final void Function(VoidCallback fn) notifyState;
+    bool useOrthogonalSnap = true,
+    int? excludeWallId,
+  }) =>
+      hub.surfaceEditing.draftLinePoint(
+        rawPoint: rawPoint,
+        referenceStart: referenceStart,
+        useOrthogonalSnap: useOrthogonalSnap,
+        excludeWallId: excludeWallId,
+      );
+  Future<void> setProjectionMode(RenderSceneProjectionMode mode) =>
+      bridge.setProjectionMode(mode);
+  Future<void> selectObject(RenderSceneObject object) =>
+      hub.state.selectObject(object);
+  bool draftCanConfirm() => hub.draftConfirm.canConfirm;
+  Future<void> confirmDraft() => hub.draftConfirm.confirmDraft();
+  Future<void> clearDraft() => hub.state.clearDraft();
+  void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
   RenderScenePoint levelDraftPoint({
     required RenderScenePoint rawPoint,
@@ -145,12 +154,6 @@ class ViewportMoveStartHandlers {
         name: 'Level ${scene.levels.length + 1}',
         elevationMeters: elevation,
         defaultWallHeightMeters: activeLevelDefaultWallHeight(scene),
-      ),
-      fallbackAction: (current) => RenderSceneEditor.createLevel(
-        scene: current,
-        name: 'Level ${current.levels.length + 1}',
-        elevationMeters: elevation,
-        defaultWallHeightMeters: activeLevelDefaultWallHeight(current),
       ),
     );
     await clearDraft();

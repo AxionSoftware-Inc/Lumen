@@ -1,75 +1,72 @@
 import 'package:flutter/foundation.dart';
 
-import '../../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../../core/application/engine/viewer_project_session.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../authoring/application/authoring_command_service.dart';
-import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../authoring/application/unified_scene_mutation_coordinator.dart';
 import '../../../elements/application/wall_element_parameters.dart';
+import '../../../projects/application/import/large_project_load_policy.dart';
 import '../../application/scene_view_service.dart';
 import '../../application/viewport/viewer_viewport_scene_policy.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import 'viewer_workspace_ui_controller.dart';
+import 'workspace_coordinator_bundle.dart';
+import 'workspace_runtime_context.dart';
 import 'workspace_session_state.dart';
 
 /// Coordinates viewport scene policy queries, wall level/join quick actions,
 /// and active level transitions.
 class ViewerViewStateCoordinator {
   const ViewerViewStateCoordinator({
-    required this.uiController,
-    required this.sessionState,
-    required this.viewportController,
-    required this.authoringCommands,
-    required this.mutationCoordinator,
-    required this.sceneViews,
-    required this.defaultWallHeightMeters,
-    required this.isMounted,
-    required this.getEngineRepository,
-    required this.isEngineBacked,
-    required this.setProjectionModeState,
-    required this.setDisplayStyleState,
-    required this.usesProjectionDefaultVisibility,
-    required this.usesProjectionDefaultDisplayStyle,
-    required this.stagedProjectLoading,
-    required this.interiorDetailsLoaded,
-    required this.filterLargeProjectKinds,
-    required this.setDraftFloorTopElevationMeters,
-    required this.setDraftSurfaceHeightMeters,
-    required this.mergeCustomizationsIntoScene,
-    required this.applyEngineSceneResult,
-    required this.runViewNavigation,
-    required this.notifyState,
+    required this.runtime,
+    required this.bundle,
   });
 
-  final ViewerWorkspaceUiController uiController;
-  final WorkspaceSessionState sessionState;
-  final RenderSceneViewportController viewportController;
-  final AuthoringCommandService authoringCommands;
-  final UnifiedSceneMutationCoordinator mutationCoordinator;
-  final SceneViewService sceneViews;
-  final double defaultWallHeightMeters;
-  final bool Function() isMounted;
-  final ViewerEngineSession? Function() getEngineRepository;
-  final bool Function() isEngineBacked;
-  final void Function(RenderSceneProjectionMode mode) setProjectionModeState;
-  final void Function(RenderSceneDisplayStyle style) setDisplayStyleState;
-  final bool Function() usesProjectionDefaultVisibility;
-  final bool Function() usesProjectionDefaultDisplayStyle;
-  final bool Function() stagedProjectLoading;
-  final bool Function() interiorDetailsLoaded;
-  final Set<String> Function(RenderScene scene, Set<String> defaults)
-      filterLargeProjectKinds;
-  final void Function(double value) setDraftFloorTopElevationMeters;
-  final void Function(double value) setDraftSurfaceHeightMeters;
-  final RenderScene Function(RenderScene base) mergeCustomizationsIntoScene;
-  final Future<void> Function(
+  final WorkspaceRuntimeContext runtime;
+  final WorkspaceCoordinatorBundle bundle;
+
+  ViewerWorkspaceUiController get uiController => runtime.uiController;
+  WorkspaceSessionState get sessionState => runtime.sessionState;
+  RenderSceneViewportController get viewportController =>
+      runtime.viewportController;
+  AuthoringCommandService get authoringCommands => bundle.authoringCommands;
+  UnifiedSceneMutationCoordinator get mutationCoordinator =>
+      bundle.mutationCoordinator;
+  SceneViewService get sceneViews => runtime.sceneViews;
+  double get defaultWallHeightMeters => runtime.defaultWallHeightMeters;
+  bool isMounted() => runtime.isMounted();
+  ViewerEngineSession? getEngineRepository() => runtime.engineRepository;
+  bool isEngineBacked() => runtime.engineBackedMode;
+  void setProjectionModeState(RenderSceneProjectionMode mode) =>
+      sessionState.projectionMode = mode;
+  void setDisplayStyleState(RenderSceneDisplayStyle style) =>
+      sessionState.displayStyle = style;
+  bool usesProjectionDefaultVisibility() =>
+      sessionState.usesProjectionDefaultVisibility;
+  bool usesProjectionDefaultDisplayStyle() =>
+      sessionState.usesProjectionDefaultDisplayStyle;
+  bool stagedProjectLoading() => sessionState.stagedProjectLoading;
+  bool interiorDetailsLoaded() => sessionState.interiorDetailsLoaded;
+  Set<String> filterLargeProjectKinds(RenderScene scene, Set<String> defaults) =>
+      LargeProjectLoadPolicy.initialKinds(scene, defaults);
+  void setDraftFloorTopElevationMeters(double value) =>
+      runtime.surfaceTool.floorTopMeters = value;
+  void setDraftSurfaceHeightMeters(double value) =>
+      runtime.surfaceTool.heightMeters = value;
+  RenderScene mergeCustomizationsIntoScene(RenderScene base) =>
+      runtime.mergeCustomizationsIntoScene(base);
+  Future<void> applyEngineSceneResult(
     RenderSceneLoadResult result, {
     required String message,
-  }) applyEngineSceneResult;
-  final Future<void> Function(Future<void> Function() op) runViewNavigation;
-  final void Function(VoidCallback fn) notifyState;
+  }) =>
+      bundle.authoringStateCoordinator.applyEngineSceneResult(
+        result,
+        message: message,
+      );
+  Future<void> runViewNavigation(Future<void> Function() op) =>
+      runtime.runViewNavigation(op);
+  void Function(VoidCallback fn) get notifyState => runtime.notifyState;
 
   ViewerViewportScenePolicy get policy => ViewerViewportScenePolicy(
         projectionMode: sessionState.projectionMode,
@@ -139,17 +136,6 @@ class ViewerViewStateCoordinator {
         scene: sessionState.scene,
         message: 'Wall orientation flipped.',
         engineAction: (commands) => commands.flipWall(wallId: wallId),
-        fallbackAction: (scene) {
-          final start = RenderSceneEditor.wallStartPoint(object);
-          final end = RenderSceneEditor.wallEndPoint(object);
-          if (start == null || end == null) return scene;
-          return RenderSceneEditor.setWallAxis(
-            scene: scene,
-            wall: object,
-            start: end,
-            end: start,
-          );
-        },
       );
     } catch (e) {
       notifyState(() {
