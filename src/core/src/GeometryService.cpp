@@ -298,115 +298,207 @@ WallProfile2D GeometryService::build_wall_profile(const WallData& wall) const {
     }
 
     const auto direction = unit_direction(wall.axis);
-    struct EndpointMiter {
-        double extension{};
-        double turn{};
-    };
-    std::optional<EndpointMiter> start_miter;
-    std::optional<EndpointMiter> end_miter;
+    const auto normal = Point2{.x = -direction.y, .y = direction.x};
+    constexpr double kJoinEndpointTolerance = 0.05;
+    constexpr double kMiterLimitFactor = 6.0;
 
-    struct TeeTrim {
-        double trim_y_neg{0.0};
-        double trim_y_pos{0.0};
+    auto start_right_x = 0.0;
+    auto start_left_x = 0.0;
+    auto end_right_x = length;
+    auto end_left_x = length;
+
+    std::vector<const WallJoin*> start_end_joins;
+    std::vector<const WallJoin*> end_end_joins;
+
+    auto is_join_at_start = [&](double join_x) {
+        const auto dist_start = std::abs(join_x);
+        const auto dist_end = std::abs(join_x - length);
+        return std::min(dist_start, dist_end) <= kJoinEndpointTolerance && dist_start <= dist_end;
     };
-    std::optional<TeeTrim> tee_start_trim;
-    std::optional<TeeTrim> tee_end_trim;
+    auto is_join_at_end = [&](double join_x) {
+        const auto dist_start = std::abs(join_x);
+        const auto dist_end = std::abs(join_x - length);
+        return std::min(dist_start, dist_end) <= kJoinEndpointTolerance && dist_end < dist_start;
+    };
 
     for (const auto& join : wall.joins) {
-        if (join.kind == WallJoinKind::Tee || join.kind == WallJoinKind::Cross) {
+        if (join.kind == WallJoinKind::Cross) {
             ++profile.t_junction_placeholders;
-            if (join.kind == WallJoinKind::Tee) {
-                const auto join_x = local_x(join.point, wall.axis);
-                const auto other_half = (join.other_thickness_meters > 0.0 ? join.other_thickness_meters : wall.thickness_meters) * 0.5;
-                const auto other_dir = unit_direction(join.other_axis);
-                const auto cross_val = cross(direction, other_dir);
-                const auto sin_theta = std::abs(cross_val);
-                const auto cos_theta = dot(direction, other_dir);
-                const auto sign = (cross_val > 0.0) ? -1.0 : 1.0;
-
-                const auto calc_trim = [&](double y) {
-                    if (sin_theta > 0.05) {
-                        const auto raw = (other_half - (y * sign * cos_theta)) / sin_theta;
-                        return std::clamp(raw, other_half * 0.25, other_half * 4.0);
-                    }
-                    return other_half;
-                };
-
-                const auto trim_neg = calc_trim(-half_thickness);
-                const auto trim_pos = calc_trim(half_thickness);
-
-                if (std::abs(join_x) <= 1.0e-6) {
-                    if (!tee_start_trim.has_value()) {
-                        tee_start_trim = TeeTrim{.trim_y_neg = trim_neg, .trim_y_pos = trim_pos};
-                    } else {
-                        tee_start_trim->trim_y_neg = std::max(tee_start_trim->trim_y_neg, trim_neg);
-                        tee_start_trim->trim_y_pos = std::max(tee_start_trim->trim_y_pos, trim_pos);
-                    }
-                } else if (std::abs(join_x - length) <= 1.0e-6) {
-                    if (!tee_end_trim.has_value()) {
-                        tee_end_trim = TeeTrim{.trim_y_neg = trim_neg, .trim_y_pos = trim_pos};
-                    } else {
-                        tee_end_trim->trim_y_neg = std::max(tee_end_trim->trim_y_neg, trim_neg);
-                        tee_end_trim->trim_y_pos = std::max(tee_end_trim->trim_y_pos, trim_pos);
-                    }
-                }
-            }
             continue;
         }
 
         const auto join_x = local_x(join.point, wall.axis);
-        const auto at_start = std::abs(join_x) <= 1.0e-6;
-        const auto at_end = std::abs(join_x - length) <= 1.0e-6;
+        const auto at_start = is_join_at_start(join_x);
+        const auto at_end = is_join_at_end(join_x);
         if (!at_start && !at_end) {
             ++profile.t_junction_placeholders;
             continue;
         }
 
-        const auto other_direction = direction_away_from(join.point, join.other_axis);
-        const auto turn = cross(direction, other_direction);
-        const auto other_half = (join.other_thickness_meters > 0.0 ? join.other_thickness_meters : wall.thickness_meters) * 0.5;
-        const auto extension = miter_extension(half_thickness, other_half, direction, other_direction);
-        if (!extension.has_value()) {
+        if (join.kind == WallJoinKind::Tee) {
+            ++profile.t_junction_placeholders;
+            const auto away = at_start ? direction : Point2{.x = -direction.x, .y = -direction.y};
+            const auto other_dir = unit_direction(join.other_axis);
+            const auto other_normal = Point2{.x = -other_dir.y, .y = other_dir.x};
+            const auto other_half = (join.other_thickness_meters > 0.0
+                ? join.other_thickness_meters
+                : wall.thickness_meters) * 0.5;
+            const auto side_dot = dot(away, other_normal);
+            const auto abs_sin = std::abs(side_dot);
+
+            double rx = at_start ? other_half : (length - other_half);
+            double lx = rx;
+            if (abs_sin > 0.05) {
+                const auto face_sign = side_dot > 0.0 ? 1.0 : -1.0;
+                const auto host_face_pt = add(join.point, scale(other_normal, face_sign * other_half));
+                const auto right_pt = add(join.point, scale(normal, -half_thickness));
+                const auto left_pt = add(join.point, scale(normal, half_thickness));
+                if (const auto r_hit = line_intersection(right_pt, direction, host_face_pt, other_dir)) {
+                    rx = local_x(*r_hit, wall.axis);
+                }
+                if (const auto l_hit = line_intersection(left_pt, direction, host_face_pt, other_dir)) {
+                    lx = local_x(*l_hit, wall.axis);
+                }
+                const auto max_trim = std::max(other_half, half_thickness) * kMiterLimitFactor;
+                if (at_start) {
+                    rx = std::clamp(rx, -max_trim, std::min(length * 0.49, max_trim));
+                    lx = std::clamp(lx, -max_trim, std::min(length * 0.49, max_trim));
+                } else {
+                    rx = std::clamp(rx, std::max(length * 0.51, length - max_trim), length + max_trim);
+                    lx = std::clamp(lx, std::max(length * 0.51, length - max_trim), length + max_trim);
+                }
+            }
+
+            if (at_start) {
+                start_right_x = std::max(start_right_x, rx);
+                start_left_x = std::max(start_left_x, lx);
+            } else {
+                end_right_x = std::min(end_right_x, rx);
+                end_left_x = std::min(end_left_x, lx);
+            }
             continue;
         }
 
-        auto& target = at_end ? end_miter : start_miter;
-        // A fan of walls can share one endpoint.  A wall can only have one
-        // cap there, so retain the widest valid mitre instead of summing all
-        // joins into a visibly exploded corner.
-        if (!target.has_value() || extension.value() > target->extension) {
-            target = EndpointMiter{.extension = extension.value(), .turn = turn};
+        if (at_start) {
+            start_end_joins.push_back(&join);
+        } else {
+            end_end_joins.push_back(&join);
         }
     }
 
-    const auto apply_miter = [&](const EndpointMiter& miter, bool at_end) {
-        profile.has_miter_join = true;
-        const auto signed_extension = miter.turn > 0.0 ? miter.extension : -miter.extension;
+    auto resolve_end_miter = [&](const std::vector<const WallJoin*>& joins_at_end, bool at_end) {
+        if (joins_at_end.empty()) {
+            return;
+        }
+        const auto endpoint = at_end ? wall.axis.end : wall.axis.start;
+        const auto away = at_end ? Point2{.x = -direction.x, .y = -direction.y} : direction;
+        const auto away_left = Point2{.x = -away.y, .y = away.x};
+        const auto away_right = Point2{.x = away.y, .y = -away.x};
+
+        const WallJoin* left_neighbor = nullptr;
+        const WallJoin* right_neighbor = nullptr;
+        double best_left_angle = 10.0;
+        double best_right_angle = -1.0;
+
+        constexpr double two_pi = 2.0 * 3.14159265358979323846;
+        for (const auto* join : joins_at_end) {
+            const auto other_away = direction_away_from(join->point, join->other_axis);
+            if (std::hypot(other_away.x, other_away.y) <= epsilon) {
+                continue;
+            }
+            auto angle = std::atan2(cross(away, other_away), dot(away, other_away));
+            if (angle < 0.0) {
+                angle += two_pi;
+            }
+            if (angle <= 1.0e-4 || (two_pi - angle) <= 1.0e-4) {
+                continue;
+            }
+            if (angle < best_left_angle) {
+                best_left_angle = angle;
+                left_neighbor = join;
+            }
+            if (angle > best_right_angle) {
+                best_right_angle = angle;
+                right_neighbor = join;
+            }
+        }
+
+        auto intersect_face = [&](const WallJoin* neighbor, Point2 my_side_normal, bool use_neighbor_left) -> std::optional<double> {
+            if (neighbor == nullptr) {
+                return std::nullopt;
+            }
+            const auto other_away = direction_away_from(neighbor->point, neighbor->other_axis);
+            const auto sin_angle = std::abs(cross(away, other_away));
+            if (sin_angle <= 1.0e-4) {
+                return std::nullopt;
+            }
+            const auto other_half = (neighbor->other_thickness_meters > 0.0
+                ? neighbor->other_thickness_meters
+                : wall.thickness_meters) * 0.5;
+            const auto other_side_normal = use_neighbor_left
+                ? Point2{.x = -other_away.y, .y = other_away.x}
+                : Point2{.x = other_away.y, .y = -other_away.x};
+            const auto my_face_pt = add(endpoint, scale(my_side_normal, half_thickness));
+            const auto other_face_pt = add(endpoint, scale(other_side_normal, other_half));
+            const auto hit = line_intersection(my_face_pt, away, other_face_pt, other_away);
+            if (!hit.has_value() || !std::isfinite(hit->x) || !std::isfinite(hit->y)) {
+                return std::nullopt;
+            }
+            const auto max_ext = std::max(half_thickness, other_half) * kMiterLimitFactor;
+            const auto along_away = dot(subtract(*hit, endpoint), away);
+            const auto clamped_along = std::clamp(along_away, -max_ext, max_ext);
+            const auto clamped_hit = add(my_face_pt, scale(away, clamped_along));
+            return local_x(clamped_hit, wall.axis);
+        };
+
+        // `away_left` touches neighbor's `right` face; `away_right` touches neighbor's `left` face.
+        const auto left_x = intersect_face(left_neighbor, away_left, false);
+        const auto right_x = intersect_face(right_neighbor, away_right, true);
+
         if (at_end) {
-            // A mitre is a shared cap, not a one-sided overhang.  Moving both
-            // faces in opposite directions gives the neighbouring wall the
-            // exact same cap line and removes the overlap seam in plan.
-            profile.polygon[1].x += signed_extension;
-            profile.polygon[2].x -= signed_extension;
+            // At end: away = -direction, so away_left = -normal (y = -h, polygon[1])
+            // and away_right = +normal (y = +h, polygon[2]).
+            if (left_x.has_value()) {
+                end_right_x = *left_x;
+                profile.has_miter_join = true;
+            }
+            if (right_x.has_value()) {
+                end_left_x = *right_x;
+                profile.has_miter_join = true;
+            }
         } else {
-            profile.polygon[0].x -= signed_extension;
-            profile.polygon[3].x += signed_extension;
+            // At start: away = +direction, so away_left = +normal (y = +h, polygon[3])
+            // and away_right = -normal (y = -h, polygon[0]).
+            if (left_x.has_value()) {
+                start_left_x = *left_x;
+                profile.has_miter_join = true;
+            }
+            if (right_x.has_value()) {
+                start_right_x = *right_x;
+                profile.has_miter_join = true;
+            }
         }
     };
-    if (start_miter.has_value()) apply_miter(*start_miter, false);
-    if (end_miter.has_value()) apply_miter(*end_miter, true);
 
-    // A Tee is different from an end-to-end corner: the branch wall must stop
-    // at the face of the continuous wall, not run through its centreline.
-    // Retract the endpoint by the host wall's face accounting for angle and bevel cut.
-    if (tee_start_trim.has_value()) {
-        profile.polygon[0].x = std::max(profile.polygon[0].x, tee_start_trim->trim_y_neg);
-        profile.polygon[3].x = std::max(profile.polygon[3].x, tee_start_trim->trim_y_pos);
+    resolve_end_miter(start_end_joins, false);
+    resolve_end_miter(end_end_joins, true);
+
+    // Ensure non-inverted face intervals on very short walls with deep miters.
+    if (start_right_x > end_right_x - 1.0e-4) {
+        const auto mid = 0.5 * (start_right_x + end_right_x);
+        start_right_x = mid - 0.5e-4;
+        end_right_x = mid + 0.5e-4;
     }
-    if (tee_end_trim.has_value()) {
-        profile.polygon[1].x = std::min(profile.polygon[1].x, length - tee_end_trim->trim_y_neg);
-        profile.polygon[2].x = std::min(profile.polygon[2].x, length - tee_end_trim->trim_y_pos);
+    if (start_left_x > end_left_x - 1.0e-4) {
+        const auto mid = 0.5 * (start_left_x + end_left_x);
+        start_left_x = mid - 0.5e-4;
+        end_left_x = mid + 0.5e-4;
     }
+
+    profile.polygon[0].x = start_right_x;
+    profile.polygon[1].x = end_right_x;
+    profile.polygon[2].x = end_left_x;
+    profile.polygon[3].x = start_left_x;
 
     for (const auto& opening : wall.openings) {
         const auto x_min = opening.offset_meters - (opening.width_meters / 2.0);

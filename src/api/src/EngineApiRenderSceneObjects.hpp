@@ -301,6 +301,16 @@ inline RenderSceneMeshDTO make_flat_polygon_mesh(const std::vector<tbe::core::Po
         dto.indices.push_back(static_cast<std::uint32_t>(polygon.size() + second));
         dto.indices.push_back(static_cast<std::uint32_t>(polygon.size() + first));
     }
+    const auto vertex_count = static_cast<std::uint32_t>(polygon.size());
+    for (std::uint32_t index = 0; index < vertex_count; ++index) {
+        const auto next = (index + 1) % vertex_count;
+        dto.indices.push_back(index);
+        dto.indices.push_back(next);
+        dto.indices.push_back(vertex_count + next);
+        dto.indices.push_back(index);
+        dto.indices.push_back(vertex_count + next);
+        dto.indices.push_back(vertex_count + index);
+    }
     return dto;
 }
 

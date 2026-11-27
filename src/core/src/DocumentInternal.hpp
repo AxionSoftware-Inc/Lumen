@@ -330,7 +330,7 @@ inline bool valid_gable_profile(const std::vector<Point2>& polygon) {
     for (std::size_t offset = 0; offset < 4; ++offset) {
         bool match_fwd = true;
         for (std::size_t i = 0; i < 4; ++i) {
-            if (std::hypot(polygon[i].x - expected[(i + offset) % 4].x, polygon[i].y - expected[(i + offset) % 4].y) > 0.25) {
+            if (std::hypot(polygon[i].x - expected[(i + offset) % 4].x, polygon[i].y - expected[(i + offset) % 4].y) > 1.0e-3) {
                 match_fwd = false;
                 break;
             }
@@ -339,7 +339,7 @@ inline bool valid_gable_profile(const std::vector<Point2>& polygon) {
         bool match_rev = true;
         for (std::size_t i = 0; i < 4; ++i) {
             const auto rev_idx = (offset + 4 - i) % 4;
-            if (std::hypot(polygon[i].x - expected[rev_idx].x, polygon[i].y - expected[rev_idx].y) > 0.25) {
+            if (std::hypot(polygon[i].x - expected[rev_idx].x, polygon[i].y - expected[rev_idx].y) > 1.0e-3) {
                 match_rev = false;
                 break;
             }

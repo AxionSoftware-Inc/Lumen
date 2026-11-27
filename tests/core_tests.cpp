@@ -3698,5 +3698,63 @@ int main() {
         assert(found_slab_stair_host);
     }
 
+    // Comprehensive non-90-degree, angled Tee, 3-way fan, and overshot 90-degree wall join tests
+    {
+        tbe::core::Document join_doc{"Non-90 and 90 Wall Join Suite"};
+        const auto lvl = join_doc.create_level("Level 1", 0.0, 3.0);
+
+        // 1) Acute 45-deg corner (both walls meet at corner: first at_end, second at_start)
+        const auto w1 = join_doc.create_wall("W1", {{0.0, 0.0}, {4.0, 0.0}}, 0.2, 3.0, lvl);
+        const auto w2 = join_doc.create_wall("W2", {{4.0, 0.0}, {2.0, 2.0}}, 0.2, 3.0, lvl);
+        join_doc.auto_join_walls();
+        const auto fp1 = geometry.build_wall_footprint(*join_doc.find_ptr(w1)->wall());
+        const auto fp2 = geometry.build_wall_footprint(*join_doc.find_ptr(w2)->wall());
+        assert(fp1.size() == 4 && fp2.size() == 4);
+        // Both walls must share the exact same two miter corner vertices (end of w1 == start of w2)
+        assert(near(fp1[1].x, fp2[0].x) && near(fp1[1].y, fp2[0].y));
+        assert(near(fp1[2].x, fp2[3].x) && near(fp1[2].y, fp2[3].y));
+        // Outer corner extends past x=4.0, inner corner retracts inside x=4.0 by 0.1 * cot(22.5 deg)
+        const auto sharp_ext = 0.1 / std::tan(std::numbers::pi / 8.0);
+        assert(near(fp1[1].x, 4.0 + sharp_ext));
+        assert(near(fp1[2].x, 4.0 - sharp_ext));
+
+        // 2) Angled 45-deg Tee joins (both at_start and at_end)
+        tbe::core::Document tee_doc{"Angled Tee Join"};
+        const auto tlvl = tee_doc.create_level("Level 1", 0.0, 3.0);
+        tee_doc.create_wall("Host", {{0.0, 0.0}, {10.0, 0.0}}, 0.2, 3.0, tlvl);
+        const auto b_start = tee_doc.create_wall("BranchStart", {{3.0, 0.0}, {6.0, 3.0}}, 0.2, 3.0, tlvl);
+        const auto b_end = tee_doc.create_wall("BranchEnd", {{9.0, 3.0}, {7.0, 0.0}}, 0.2, 3.0, tlvl);
+        tee_doc.auto_join_walls();
+        const auto b_start_fp = geometry.build_wall_footprint(*tee_doc.find_ptr(b_start)->wall());
+        const auto b_end_fp = geometry.build_wall_footprint(*tee_doc.find_ptr(b_end)->wall());
+        // Both faces of b_start start cap and b_end end cap must lie flush on Host's top face y = +0.1
+        assert(near(b_start_fp[0].y, 0.1) && near(b_start_fp[3].y, 0.1));
+        assert(near(b_end_fp[1].y, 0.1) && near(b_end_fp[2].y, 0.1));
+
+        // 3) Slightly overshot 90-deg corner (within tolerance) must trim cleanly to End join
+        tbe::core::Document overshoot_doc{"Overshoot 90 Corner"};
+        const auto olvl = overshoot_doc.create_level("Level 1", 0.0, 3.0);
+        const auto oa = overshoot_doc.create_wall("OA", {{0.0, 0.0}, {4.08, 0.0}}, 0.2, 3.0, olvl);
+        const auto ob = overshoot_doc.create_wall("OB", {{4.0, -0.06}, {4.0, 4.0}}, 0.2, 3.0, olvl);
+        overshoot_doc.auto_join_walls();
+        const auto* oa_w = overshoot_doc.find_ptr(oa)->wall();
+        const auto* ob_w = overshoot_doc.find_ptr(ob)->wall();
+        assert(near(oa_w->axis.end.x, 4.0) && near(oa_w->axis.end.y, 0.0));
+        assert(near(ob_w->axis.start.x, 4.0) && near(ob_w->axis.start.y, 0.0));
+        assert(oa_w->joins.size() == 1 && oa_w->joins.front().kind == tbe::core::WallJoinKind::End);
+        assert(ob_w->joins.size() == 1 && ob_w->joins.front().kind == tbe::core::WallJoinKind::End);
+
+        // 4) 3-way junction meeting at one endpoint
+        tbe::core::Document fan_doc{"3-Way Wall Fan"};
+        const auto flvl = fan_doc.create_level("Level 1", 0.0, 3.0);
+        const auto f1 = fan_doc.create_wall("F1", {{0.0, 0.0}, {4.0, 0.0}}, 0.2, 3.0, flvl);
+        const auto f2 = fan_doc.create_wall("F2", {{4.0, 0.0}, {8.0, 0.0}}, 0.2, 3.0, flvl);
+        const auto f3 = fan_doc.create_wall("F3", {{4.0, 0.0}, {6.0, 2.0}}, 0.2, 3.0, flvl);
+        fan_doc.auto_join_walls();
+        const auto f3_fp = geometry.build_wall_footprint(*fan_doc.find_ptr(f3)->wall());
+        // f3's start cap meets f1's top face (y=+0.1) on its left and f2's top face (y=+0.1) on its right
+        assert(near(f3_fp[0].y, 0.1) && near(f3_fp[3].y, 0.1));
+    }
+
     return 0;
 }

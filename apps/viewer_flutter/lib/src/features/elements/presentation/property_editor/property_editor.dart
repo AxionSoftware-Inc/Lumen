@@ -11,9 +11,7 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../core/presentation/design_system/arvela_tokens.dart';
 import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
-import '../../../../plugins/object_pattern_style/object_pattern_style.dart';
 import '../../../../plugins/object_pattern_style/object_style_registry.dart';
-import '../../../../plugins/object_pattern_style/pattern_type.dart';
 import '../../application/bim_element_registry.dart';
 import '../../domain/bim_element_module.dart';
 import '../../application/element_parameter_values.dart';
@@ -45,7 +43,6 @@ part 'elements/inspectors/family_inspector.dart';
 part 'elements/inspectors/room_inspector.dart';
 part 'elements/inspectors/site_inspector.dart';
 part 'property_editor_level_section.dart';
-part 'property_editor_material_section.dart';
 
 typedef ApplyInspectorResult = Future<void> Function(
   RenderSceneLoadResult result,
@@ -161,17 +158,7 @@ class PropertyEditor extends StatelessWidget {
               onSelectKind: onSelectKind,
               onOpenSelectCategory: onOpenSelectCategory,
             ),
-            // 2. Direct Material inspector tile
-            if (styleRegistry != null && target.object?.elementId != null) ...[
-              _InspectorMaterialSectionCard(
-                object: target.object!,
-                scene: scene,
-                styleRegistry: styleRegistry!,
-                commands: commands,
-                onApplied: onApplied,
-              ),
-            ],
-            // 3. Object-specific properties
+            // 2. Object-specific properties
             _ObjectInspectorRouter(
               object: target.object!,
               scene: scene,

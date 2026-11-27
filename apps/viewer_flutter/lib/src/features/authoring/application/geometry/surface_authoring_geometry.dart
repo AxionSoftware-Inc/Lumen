@@ -23,11 +23,12 @@ final class SurfaceAuthoringGeometry {
   }) {
     switch (mode) {
       case RenderSceneSurfaceDrawMode.rectangle:
-      case RenderSceneSurfaceDrawMode.pickWalls:
         if (start == null || end == null) {
           return const <RenderScenePoint>[];
         }
         return PlanSketchGeometry.rectangle(start, end);
+      case RenderSceneSurfaceDrawMode.pickWalls:
+        return const <RenderScenePoint>[];
       case RenderSceneSurfaceDrawMode.polyline:
         final preview = List<RenderScenePoint>.from(points);
         if (!boundaryClosed &&

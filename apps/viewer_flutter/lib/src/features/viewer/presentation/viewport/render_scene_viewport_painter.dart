@@ -307,6 +307,7 @@ class FallbackRenderScenePainter extends CustomPainter
   ) {
     drawPlanUnderlays(targetCanvas, targetProjection, objects);
     drawFloorSurfacePatterns(targetCanvas, targetProjection, objects);
+    drawPlanSurfaceOutlines(targetCanvas, targetProjection, objects);
     drawCustomElementPatterns(targetCanvas, targetProjection, objects);
     drawPlanRooms(targetCanvas, targetProjection, objects);
     drawPlanStairs(targetCanvas, targetProjection, objects);
@@ -375,6 +376,19 @@ class FallbackRenderScenePainter extends CustomPainter
           canvas.drawPath(path, fillPaint);
           canvas.drawPath(path, haloPaint);
           canvas.drawPath(path, strokePaint);
+          continue;
+        }
+      }
+
+      if (object.kindKey == 'floor' ||
+          object.kindKey == 'slab' ||
+          object.kindKey == 'ceiling' ||
+          object.kindKey == 'roof') {
+        final footprintPath = projectedSurfacePath(object, projection);
+        if (!footprintPath.getBounds().isEmpty) {
+          canvas.drawPath(footprintPath, fillPaint);
+          canvas.drawPath(footprintPath, haloPaint);
+          canvas.drawPath(footprintPath, strokePaint);
           continue;
         }
       }

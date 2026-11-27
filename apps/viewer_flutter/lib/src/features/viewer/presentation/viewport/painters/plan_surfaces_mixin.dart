@@ -70,7 +70,7 @@ mixin PlanSurfacesMixin on PlanSceneMixin {
     return fallback;
   }
 
-  Path _projectedSurfacePath(
+  Path projectedSurfacePath(
     RenderSceneObject object,
     RenderSceneProjection projection,
   ) {
@@ -85,6 +85,74 @@ mixin PlanSurfacesMixin on PlanSceneMixin {
     }
     path.close();
     return path;
+  }
+
+  void drawPlanSurfaceOutlines(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    Iterable<RenderSceneObject> objects,
+  ) {
+    final visibleBounds = Offset.zero & projection.canvasSize;
+    for (final object in objects) {
+      if (object.kindKey != 'floor' &&
+          object.kindKey != 'slab' &&
+          object.kindKey != 'ceiling' &&
+          object.kindKey != 'roof') {
+        continue;
+      }
+      if (selectedLevelId != null &&
+          object.levelId != null &&
+          object.levelId != selectedLevelId) {
+        continue;
+      }
+      final footprintPath = projectedSurfacePath(object, projection);
+      final rect = footprintPath.getBounds();
+      if (rect.width <= 1.0 || rect.height <= 1.0) continue;
+      if (!rect.overlaps(visibleBounds)) continue;
+
+      if (object.kindKey == 'ceiling') {
+        if (displayStyle != RenderSceneDisplayStyle.wireframe) {
+          canvas.drawPath(
+            footprintPath,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = const Color(0xFF94A3B8).withValues(alpha: 0.08),
+          );
+        }
+        canvas.drawPath(
+          footprintPath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.15
+            ..color = const Color(0xFF64748B).withValues(alpha: 0.72),
+        );
+      } else if (object.kindKey == 'roof') {
+        if (displayStyle != RenderSceneDisplayStyle.wireframe) {
+          canvas.drawPath(
+            footprintPath,
+            Paint()
+              ..style = PaintingStyle.fill
+              ..color = const Color(0xFFD97706).withValues(alpha: 0.07),
+          );
+        }
+        canvas.drawPath(
+          footprintPath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4
+            ..color = const Color(0xFF92400E).withValues(alpha: 0.78),
+        );
+      } else {
+        // Floor / slab crisp boundary outline (especially visible in wireframe).
+        canvas.drawPath(
+          footprintPath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0
+            ..color = const Color(0xFF475569).withValues(alpha: 0.55),
+        );
+      }
+    }
   }
 
   void drawFloorSurfacePatterns(
@@ -102,7 +170,7 @@ mixin PlanSurfacesMixin on PlanSceneMixin {
           floor.levelId != selectedLevelId) {
         continue;
       }
-      final footprintPath = _projectedSurfacePath(floor, projection);
+      final footprintPath = projectedSurfacePath(floor, projection);
       final rect = footprintPath.getBounds();
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
       if (!rect.overlaps(visibleBounds)) continue;
@@ -309,7 +377,7 @@ mixin PlanSurfacesMixin on PlanSceneMixin {
         continue;
       }
 
-      final footprintPath = _projectedSurfacePath(object, projection);
+      final footprintPath = projectedSurfacePath(object, projection);
       final rect = footprintPath.getBounds();
       if (rect.width <= 1.0 || rect.height <= 1.0) continue;
       if (!rect.overlaps(visibleBounds)) continue;

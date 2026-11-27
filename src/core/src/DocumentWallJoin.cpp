@@ -600,18 +600,24 @@ void Document::auto_join_walls() {
                     continue;
                 }
 
-                // Extend only the endpoint that is close to the true line
-                // intersection. This is the small automatic trim that makes a
-                // hand-drawn 10–15 degree corner join without changing the rest
-                // of either wall.
-                const auto move_nearest_endpoint = [&](Line2& axis, bool disallow_start, bool disallow_end) {
-                    if (first_on_segment && second_on_segment) return;
+                // Extend or trim only the endpoint that is close to the true line
+                // intersection. This repairs both small gaps and small overshoots
+                // so hand-drawn corners and T-junctions join cleanly without
+                // leaving protruding tails.
+                const auto move_nearest_endpoint = [&](Line2& axis, bool near_endpoint, bool disallow_start, bool disallow_end) {
+                    if (!near_endpoint) return;
                     const auto start_distance = length(Line2{.start = axis.start, .end = *line_intersection_point});
                     const auto end_distance = length(Line2{.start = axis.end, .end = *line_intersection_point});
+                    auto candidate = axis;
                     if (start_distance <= end_distance && start_distance <= endpoint_join_tolerance_meters && !disallow_start) {
-                        axis.start = *line_intersection_point;
+                        candidate.start = *line_intersection_point;
                     } else if (end_distance <= endpoint_join_tolerance_meters && !disallow_end) {
-                        axis.end = *line_intersection_point;
+                        candidate.end = *line_intersection_point;
+                    } else {
+                        return;
+                    }
+                    if (length(candidate) > 0.05) {
+                        axis = candidate;
                     }
                 };
                 auto first_axis = first_wall->axis;
@@ -629,8 +635,8 @@ void Document::auto_join_walls() {
                     snap_nearest_endpoint(first_axis, first_wall->disallow_join_start, first_wall->disallow_join_end);
                     snap_nearest_endpoint(second_axis, second_wall->disallow_join_start, second_wall->disallow_join_end);
                 } else {
-                    move_nearest_endpoint(first_axis, first_wall->disallow_join_start, first_wall->disallow_join_end);
-                    move_nearest_endpoint(second_axis, second_wall->disallow_join_start, second_wall->disallow_join_end);
+                    move_nearest_endpoint(first_axis, first_near_endpoint, first_wall->disallow_join_start, first_wall->disallow_join_end);
+                    move_nearest_endpoint(second_axis, second_near_endpoint, second_wall->disallow_join_start, second_wall->disallow_join_end);
                 }
                 if (!(first_axis.start.x == first_wall->axis.start.x &&
                       first_axis.start.y == first_wall->axis.start.y &&

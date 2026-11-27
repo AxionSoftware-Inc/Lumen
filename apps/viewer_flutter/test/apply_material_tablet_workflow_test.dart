@@ -355,38 +355,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // 1. Verify Material Section Card is visible in inspector
-      expect(find.text('MATERIAL VA VIZUAL KO‘RINISH'), findsOneWidget);
-      expect(find.text('Klassik g‘isht devor'), findsOneWidget);
-
-      // 2. Verify ObjectPatternInspectorCard is NOT expanded inline below
+      // Verify Material Section Card is not visible in inspector
+      expect(find.text('MATERIAL VA VIZUAL KO‘RINISH'), findsNothing);
       expect(find.byType(ObjectPatternInspectorCard), findsNothing);
-
-      // 3. Tap the "Tahrirlash" button on the material card
-      final editBtn = find.byKey(const ValueKey('open_material_editor_dialog_btn'));
-      expect(editBtn, findsOneWidget);
-
-      await tester.ensureVisible(editBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(editBtn);
-      await tester.pumpAndSettle();
-
-      // 4. Verify that instead of opening downwards, it opened the Material Editor modal overlay window
-      expect(find.byType(BimMaterialManagerDialog), findsOneWidget);
-      expect(find.textContaining('Wall #77'), findsWidgets);
-
-      // 5. Apply to element
-      final applyBtn = find.byKey(const ValueKey('apply_to_element_btn'));
-      await tester.tap(applyBtn);
-      await tester.pumpAndSettle();
-
-      // 6. Verify dialog closed and style applied
-      expect(find.byType(BimMaterialManagerDialog), findsNothing);
-      expect(styleRegistry.hasCustomStyle('77'), isTrue);
-      expect(appliedMessage, contains('qo‘llandi'));
-
-      // 7. Verify 'Moslangan' badge is now displayed on the card
-      expect(find.text('Moslangan'), findsOneWidget);
     });
 
     test('FallbackRenderScenePainter paints custom material in both 2D plan and 3D', () {
