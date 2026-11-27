@@ -1,19 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../../application/render_scene_estimator.dart';
+import 'schedule_data_table_shell.dart';
 
-/// Quantity takeoff and cost breakdown table.
+/// Clean Quantity takeoff and cost breakdown table showing only the data table.
 class QuantityScheduleTable extends StatelessWidget {
   const QuantityScheduleTable({
     super.key,
     required this.summary,
-    required this.catalog,
-    required this.onOpenCatalogSettings,
+    this.catalog = const RenderSceneEstimateCatalog(),
   });
 
   final RenderSceneEstimateSummary summary;
   final RenderSceneEstimateCatalog catalog;
-  final VoidCallback onOpenCatalogSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -110,95 +109,61 @@ class QuantityScheduleTable extends StatelessWidget {
       ),
     ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  'Jonli smeta va materiallar hajmi · Istisno qilingan maydonlar hisobga kirmaydi',
-                  style: Theme.of(context).textTheme.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    return ScheduleDataTableShell(
+      columns: const <DataColumn>[
+        DataColumn(label: Text('Kategoriya (Material/Element)')),
+        DataColumn(label: Text('Hisoblangan miqdor')),
+        DataColumn(label: Text('Birlik')),
+        DataColumn(label: Text('Birlik narxi')),
+        DataColumn(label: Text('Jami narxi')),
+      ],
+      rows: <DataRow>[
+        for (final r in rows)
+          DataRow(cells: <DataCell>[
+            DataCell(
+              Text(
+                r.label,
+                style: const TextStyle(fontWeight: FontWeight.w500),
+              ),
+            ),
+            DataCell(Text(r.quantity)),
+            DataCell(Text(r.unit)),
+            DataCell(Text(r.unitCost)),
+            DataCell(
+              Text(
+                r.totalCost,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ]),
+        DataRow(
+          color: WidgetStatePropertyAll(
+            Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.5),
+          ),
+          cells: <DataCell>[
+            DataCell(
+              Text(
+                'JAMI SMETA BAHOSI',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                icon: const Icon(Icons.settings_outlined, size: 16),
-                label: const Text('Birlik narxlarini sozlash'),
-                onPressed: onOpenCatalogSettings,
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.vertical,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columns: const <DataColumn>[
-                  DataColumn(label: Text('Kategoriya (Material/Element)')),
-                  DataColumn(label: Text('Hisoblangan miqdor')),
-                  DataColumn(label: Text('Birlik')),
-                  DataColumn(label: Text('Birlik narxi')),
-                  DataColumn(label: Text('Jami narxi')),
-                ],
-                rows: <DataRow>[
-                  for (final r in rows)
-                    DataRow(cells: <DataCell>[
-                      DataCell(
-                        Text(
-                          r.label,
-                          style: const TextStyle(fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                      DataCell(Text(r.quantity)),
-                      DataCell(Text(r.unit)),
-                      DataCell(Text(r.unitCost)),
-                      DataCell(
-                        Text(
-                          r.totalCost,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ]),
-                ],
-              ),
             ),
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.primaryContainer,
-            border: Border(
-              top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Text(
-                'UMUMIY TAXMINIY SMETA BAHOSI:',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
-              ),
+            const DataCell(Text('')),
+            const DataCell(Text('')),
+            const DataCell(Text('')),
+            DataCell(
               Text(
                 '\$${summary.totalCost.toStringAsFixed(2)}',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );

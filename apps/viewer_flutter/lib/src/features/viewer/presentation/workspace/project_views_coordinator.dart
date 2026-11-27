@@ -305,8 +305,9 @@ class ProjectViewsCoordinator {
             tab.levelId!,
             targetProjectionMode: targetMode,
           );
+        } else {
+          await setProjectionModeNow(targetMode);
         }
-        await setProjectionModeNow(targetMode);
       case OpenedViewKind.elevation:
         await setProjectionModeNow(
           tab.projectionMode ?? RenderSceneProjectionMode.northElevation,

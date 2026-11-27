@@ -29,7 +29,7 @@ void main() {
   });
 
   testWidgets(
-      'QuantityScheduleWorkspace renders quantities takeoff without layout overflow',
+      'QuantityScheduleWorkspace renders pure table without nested tabs or clutter',
       (tester) async {
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1.0;
@@ -49,40 +49,51 @@ void main() {
     );
     await tester.pump();
 
-    // Verify Title and Subtitle are present
-    expect(
-      find.text('Hajmlar va smeta (Quantity takeoff)'),
-      findsOneWidget,
-    );
-    // Verify quantities table content is rendered immediately
-    expect(
-      find.text('Devorlar soni (Walls count)'),
-      findsOneWidget,
-    );
-    expect(
-      find.text('Beton poydevor / orayopma (Concrete)'),
-      findsOneWidget,
-    );
+    // Verify quantities table content is rendered immediately as a DataTable
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('Devorlar soni (Walls count)'), findsOneWidget);
+    expect(find.text('Beton poydevor / orayopma (Concrete)'), findsOneWidget);
+    expect(find.text('JAMI SMETA BAHOSI'), findsOneWidget);
 
-    // Switch to rooms schedule
-    await tester.tap(find.text('Xonalar'));
-    await tester.pump();
-    expect(
-      find.text('Xonalar eksplikattsiyasi (Room schedule)'),
-      findsOneWidget,
-    );
+    // Verify there are NO inner nested tab bars or filter chips
+    expect(find.byType(SegmentedButton<ProjectScheduleKind>), findsNothing);
+    expect(find.byType(DropdownButton<int?>), findsNothing);
+    expect(find.byType(TextField), findsNothing);
 
-    // Switch to wall schedule
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SegmentedButton<ProjectScheduleKind>),
-        matching: find.text('Devorlar'),
+    // Test Room schedule renders table cleanly
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuantityScheduleWorkspace(
+            scene: scene,
+            kind: ProjectScheduleKind.rooms,
+            csvExportService:
+                const ScheduleCsvExportService(_FakeExportPort()),
+          ),
+        ),
       ),
     );
     await tester.pump();
-    expect(
-      find.text('Devorlar vedomosti (Wall schedule)'),
-      findsOneWidget,
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('Xona nomi'), findsOneWidget);
+    expect(find.text('Maydoni (m²)'), findsOneWidget);
+
+    // Test Wall schedule renders table cleanly
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuantityScheduleWorkspace(
+            scene: scene,
+            kind: ProjectScheduleKind.walls,
+            csvExportService:
+                const ScheduleCsvExportService(_FakeExportPort()),
+          ),
+        ),
+      ),
     );
+    await tester.pump();
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('Qalinlik (mm)'), findsOneWidget);
+    expect(find.text('Hajmi (m³)'), findsOneWidget);
   });
 }

@@ -89,6 +89,7 @@ class AuthoringSceneCommitPresenter {
       });
       return;
     }
+    final previousScene = sessionState.scene;
     final previousSelectedId = viewportController.selectedElementId;
     final previousSelectedLevelId = viewportController.selectedLevelId;
     final previousHighlightedId = viewportController.highlightedElementId;
@@ -153,7 +154,7 @@ class AuthoringSceneCommitPresenter {
                     o.kindKey != 'site' &&
                     o.metadata['is_ground_plane'] != true)
                 .length ==
-            sessionState.scene?.objects
+            previousScene?.objects
                 .where((o) =>
                     o.kindKey != 'site' &&
                     o.metadata['is_ground_plane'] != true)

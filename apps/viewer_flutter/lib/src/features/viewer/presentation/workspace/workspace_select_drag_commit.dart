@@ -99,15 +99,22 @@ class WorkspaceSelectDragCommit {
       final delta =
           draftSession.draftMoveElementPoint! - draftSession.moveAnchorPoint!;
       if (delta.x.abs() > 1e-6 || delta.y.abs() > 1e-6) {
-        await mutationCoordinator.execute(
-          scene: sessionState.scene,
-          message: '${prettySceneKind(target.kind)} moved.',
-          engineAction: (commands) => commands.moveElement(
-            elementId: target.elementId!,
-            deltaX: delta.x,
-            deltaY: delta.y,
-          ),
-        );
+        try {
+          await mutationCoordinator.execute(
+            scene: sessionState.scene,
+            message: '${prettySceneKind(target.kind)} moved.',
+            engineAction: (commands) => commands.moveElement(
+              elementId: target.elementId!,
+              deltaX: delta.x,
+              deltaY: delta.y,
+            ),
+          );
+        } catch (error) {
+          runtime.notifyState(() {
+            runtime.uiController.editStatusMessage =
+                '${prettySceneKind(target.kind)} could not be moved: $error';
+          });
+        }
       }
       await clearDraft();
     }

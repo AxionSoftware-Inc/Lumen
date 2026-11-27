@@ -79,6 +79,20 @@ void Document::move_element(ElementId element_id, Point2 delta) {
         }
         return;
     }
+    if (auto* stair = element->stair()) {
+        stair->start.x += delta.x;
+        stair->start.y += delta.y;
+        for (auto& pt : stair->path_points) {
+            pt.x += delta.x;
+            pt.y += delta.y;
+        }
+        stair->generated_geometry_dirty = true;
+        stair->envelope_geometry.dirty = true;
+        stair->layered_geometry.dirty = true;
+        element->touch();
+        invalidate_dependency_graph_cache();
+        return;
+    }
     throw std::invalid_argument("element kind is not movable by plane translation");
 }
 
@@ -190,6 +204,28 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
         if (cat_it != element->metadata().end() && (cat_it->second.value == "column" || cat_it->second.value == "structural")) {
             auto_join_structural_elements();
         }
+        return;
+    }
+    if (auto* stair = element->stair()) {
+        const double sx = stair->start.x - center.x;
+        const double sy = stair->start.y - center.y;
+        stair->start.x = center.x + sx * cos_a - sy * sin_a;
+        stair->start.y = center.y + sx * sin_a + sy * cos_a;
+        for (auto& pt : stair->path_points) {
+            const double px = pt.x - center.x;
+            const double py = pt.y - center.y;
+            pt.x = center.x + px * cos_a - py * sin_a;
+            pt.y = center.y + px * sin_a + py * cos_a;
+        }
+        const double dx = stair->direction.x;
+        const double dy = stair->direction.y;
+        stair->direction.x = dx * cos_a - dy * sin_a;
+        stair->direction.y = dx * sin_a + dy * cos_a;
+        stair->generated_geometry_dirty = true;
+        stair->envelope_geometry.dirty = true;
+        stair->layered_geometry.dirty = true;
+        element->touch();
+        invalidate_dependency_graph_cache();
         return;
     }
     throw std::invalid_argument("element kind is not rotatable");

@@ -371,7 +371,7 @@ class ViewCommandsController {
                   fullResult,
                   sourceLabel: 'Full 3D scene',
                   preserveViewport: true,
-                  nativeGeometryAlreadyLoaded: true,
+                  nativeGeometryAlreadyLoaded: !sessionState.projectHasChanges,
                 );
               }
             } catch (_) {}

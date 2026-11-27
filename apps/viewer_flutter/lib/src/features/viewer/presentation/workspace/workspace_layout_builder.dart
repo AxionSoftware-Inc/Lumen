@@ -579,39 +579,70 @@ class WorkspaceLayoutBuilder {
     final scene = sessionState.scene;
     final activeTab =
         getActiveViewTabId() == null ? null : openedViewTabById(getActiveViewTabId()!);
-    if (scene != null && activeTab?.kind == OpenedViewKind.schedule) {
-      return RepaintBoundary(
-        key: projectPreviewBoundaryKey,
-        child: QuantityScheduleWorkspace(
-          scene: scene,
-          kind: activeTab?.scheduleKind ?? ProjectScheduleKind.rooms,
-          csvExportService: dependencies.scheduleCsvExport,
-          selectedElementIds: viewportController.selectedElementIds
-              .map(int.tryParse)
-              .whereType<int>()
-              .toSet(),
+    final isSchedule =
+        scene != null && activeTab?.kind == OpenedViewKind.schedule;
+    final isSheet = !isSchedule && sheet != null && scene != null;
+    final topTabInset = getOpenedViewTabs().isNotEmpty ? 52.0 : 0.0;
+    final activeIndex = isSchedule ? 1 : (isSheet ? 2 : 0);
+
+    return IndexedStack(
+      index: activeIndex,
+      children: <Widget>[
+        _buildLiveViewportStack(
+          context,
+          activeTab,
+          includePreviewKey: activeIndex == 0,
         ),
-      );
-    }
-    if (sheet != null && scene != null) {
-      return RepaintBoundary(
-        key: projectPreviewBoundaryKey,
-        child: SheetCanvas(
-          controller: sheetWorkspace,
-          fallbackScene: getSheetSourceScene() ?? scene,
-          resolvedScenes: getSheetViewScenes(),
-          onPlaceView: placeSheetView,
-          onClose: closeActiveSheet,
-          onOpenPdf: exportActiveSheetPdf,
-          onOpenView: openViewFromReference,
-        ),
-      );
-    }
+        if (isSchedule)
+          Padding(
+            padding: EdgeInsets.only(top: topTabInset),
+            child: RepaintBoundary(
+              key: projectPreviewBoundaryKey,
+              child: QuantityScheduleWorkspace(
+                scene: scene,
+                kind: activeTab?.scheduleKind ?? ProjectScheduleKind.rooms,
+                csvExportService: dependencies.scheduleCsvExport,
+                selectedElementIds: viewportController.selectedElementIds
+                    .map(int.tryParse)
+                    .whereType<int>()
+                    .toSet(),
+              ),
+            ),
+          )
+        else
+          const SizedBox.shrink(),
+        if (isSheet)
+          Padding(
+            padding: EdgeInsets.only(top: topTabInset),
+            child: RepaintBoundary(
+              key: projectPreviewBoundaryKey,
+              child: SheetCanvas(
+                controller: sheetWorkspace,
+                fallbackScene: getSheetSourceScene() ?? scene,
+                resolvedScenes: getSheetViewScenes(),
+                onPlaceView: placeSheetView,
+                onClose: closeActiveSheet,
+                onOpenPdf: exportActiveSheetPdf,
+                onOpenView: openViewFromReference,
+              ),
+            ),
+          )
+        else
+          const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  Widget _buildLiveViewportStack(
+    BuildContext context,
+    OpenedViewTab? activeTab, {
+    required bool includePreviewKey,
+  }) {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
         RepaintBoundary(
-          key: projectPreviewBoundaryKey,
+          key: includePreviewKey ? projectPreviewBoundaryKey : null,
           child: Container(
             color: Theme.of(context).colorScheme.surface,
             child: RenderSceneViewport(
