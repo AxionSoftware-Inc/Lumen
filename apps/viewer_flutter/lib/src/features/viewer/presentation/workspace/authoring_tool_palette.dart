@@ -392,6 +392,11 @@ const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
     'Stair',
   ),
   _AuthoringTool(
+    RenderSceneInteractionMode.addLevel,
+    WorkspaceBimGlyphKind.level,
+    'Level',
+  ),
+  _AuthoringTool(
     RenderSceneInteractionMode.addSection,
     WorkspaceBimGlyphKind.section,
     'Section',

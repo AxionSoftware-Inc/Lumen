@@ -415,7 +415,7 @@ class LevelDraftSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     if (start == null || end == null) {
       return const Text(
-        'In elevation view, tap twice: the first tap sets height and the second sets the level line length.',
+        'Fasad (Elevation) ko‘rinishida kerakli balandlikni bosing yoki barmoq bilan chiziq torting. Balandlik avtomatik 0.1m va qavat balandligiga snap bo‘ladi.',
       );
     }
 

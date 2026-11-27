@@ -11,6 +11,7 @@ import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
 import 'room_plan_renderer.dart';
+import 'painters/plan_annotations_mixin.dart';
 
 import 'render_scene_native_overlay_handles.dart' as handles;
 
@@ -84,6 +85,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
       controller?.draftOpening ?? _draftOpening;
   RenderSceneSurfaceDraft? get draftSurface =>
       controller?.draftSurface ?? _draftSurface;
+  RenderSceneSection? get draftSection => controller?.draftSection;
   String? get activeElementId =>
       controller?.activeElementId ?? _activeElementId;
   int? get selectedLevelId =>
@@ -94,7 +96,9 @@ class NativeDraftOverlayPainter extends CustomPainter {
           activeElementId != null) ||
       (draftSurface != null && draftSurface!.points.isNotEmpty) ||
       (projectionMode == RenderSceneProjectionMode.topDown &&
-          RoomPlanRenderer.hasRooms(scene)) ||
+          (RoomPlanRenderer.hasRooms(scene) ||
+              scene.sections.isNotEmpty ||
+              draftSection != null)) ||
       pickedWallIds.isNotEmpty ||
       (draftOpening != null && draftOpening!.hostWallId != null) ||
       (draftWallArc != null && projectionMode.supportsPlanFootprintEditing) ||
@@ -136,6 +140,26 @@ class NativeDraftOverlayPainter extends CustomPainter {
           selectedElementIds: controller?.selectedElementIds ?? const <String>{},
           highlightedElementId: controller?.highlightedElementId,
           scaleDenominator: scaleDenominator,
+        );
+      }
+      final sectionZ =
+          scene.levelById(selectedLevelId)?.elevationMeters ?? 0.0;
+      for (final section in scene.sections) {
+        paintPlanSectionGuide(
+          canvas,
+          projection,
+          section,
+          sectionZ,
+          isDraft: false,
+        );
+      }
+      if (draftSection != null) {
+        paintPlanSectionGuide(
+          canvas,
+          projection,
+          draftSection!,
+          sectionZ,
+          isDraft: true,
         );
       }
     }
@@ -617,11 +641,13 @@ class NativeDraftOverlayPainter extends CustomPainter {
         oldDelegate.draftWallArc != draftWallArc ||
         oldDelegate.draftOpening != draftOpening ||
         oldDelegate.draftSurface != draftSurface ||
+        oldDelegate.draftSection != draftSection ||
         !setEquals(oldDelegate.pickedWallIds, pickedWallIds) ||
         oldDelegate.wallThicknessMeters != wallThicknessMeters ||
         oldDelegate.units != units ||
         oldDelegate.activeElementId != activeElementId ||
         oldDelegate.selectedLevelId != selectedLevelId ||
-        oldDelegate.draftWallEditElementId != draftWallEditElementId;
+        oldDelegate.draftWallEditElementId != draftWallEditElementId ||
+        oldDelegate.scaleDenominator != scaleDenominator;
   }
 }

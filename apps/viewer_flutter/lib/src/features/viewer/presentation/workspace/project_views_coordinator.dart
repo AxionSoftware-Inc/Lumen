@@ -116,10 +116,13 @@ class ProjectViewsCoordinator {
 
   void updateActiveViewScale(int scale) {
     final activeId = viewWorkspace.activeTabId;
-    if (activeId == null) return;
-    viewWorkspace.updateTabScale(activeId, scale);
+    if (activeId != null) {
+      viewWorkspace.updateTabScale(activeId, scale);
+    }
     AnnotationWorkspaceRuntime.annotativeScale = AnnotativeScale.fromRatio(scale);
-    notifyState(() {});
+    notifyState(() {
+      uiController.statusMessage = 'Masshtab: 1:$scale';
+    });
   }
 
   Future<void> openViewFromReference(SheetViewReference reference) async {

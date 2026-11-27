@@ -108,7 +108,7 @@ class ViewportControlDeck extends StatelessWidget {
                   ),
                 ),
                 itemBuilder: (context) => <PopupMenuEntry<int>>[
-                  for (final s in const [20, 50, 100, 200, 500])
+                  for (final s in const [10, 20, 25, 50, 100, 200, 500])
                     CheckedPopupMenuItem<int>(
                       value: s,
                       checked: s == scaleDenominator,

@@ -625,6 +625,9 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.moveWall:
         handleMoveWallTap(scene, details.pickedObject, details.modelPoint);
         return;
+      case RenderSceneInteractionMode.addLevel:
+        bundle.moveStartHandlers.handleAddLevelTap(details.modelPoint);
+        return;
       case RenderSceneInteractionMode.moveLevel:
         handleMoveLevelStart(
           scene,
@@ -695,6 +698,21 @@ class WorkspaceSceneInteractionCoordinator {
         final target = draftSession.draftMoveTarget ?? selectedObject(scene);
         if (target != null && target.kindKey == 'wall') {
           updateMoveWallPreview(scene: scene, wall: target, point: point);
+        }
+        return;
+      case RenderSceneInteractionMode.addLevel:
+        final levelStart = runtime.levelTool.start;
+        if (levelStart != null) {
+          final snapped = bundle.moveStartHandlers.levelDraftPoint(
+            rawPoint: point,
+            referenceStart: levelStart,
+          );
+          runtime.levelTool.preview(snapped);
+          viewportController.setWallDraft(levelStart, snapped);
+          notifyState(() {
+            uiController.editStatusMessage =
+                'Level balandligi: ${sessionState.units.formatLength(snapped.z)}';
+          });
         }
         return;
       case RenderSceneInteractionMode.moveLevel:
@@ -902,6 +920,15 @@ class WorkspaceSceneInteractionCoordinator {
         return;
       case RenderSceneInteractionMode.select:
         await _commitSelectModeDragEnd();
+        return;
+      case RenderSceneInteractionMode.addLevel:
+        final levelStart = runtime.levelTool.start;
+        final levelEnd = runtime.levelTool.end;
+        if (levelStart != null &&
+            levelEnd != null &&
+            levelStart.distanceTo(levelEnd) >= 0.25) {
+          await bundle.moveStartHandlers.commitLevelDraft();
+        }
         return;
       case RenderSceneInteractionMode.moveWall:
       case RenderSceneInteractionMode.moveOpening:

@@ -146,12 +146,20 @@ class ViewportMoveStartHandlers {
     final end = levelTool.end;
     if (scene == null || start == null || end == null) return;
 
-    final elevation = start.z;
+    final elevation = end.z;
+    final existingNames = scene.levels.map((l) => l.name).toSet();
+    var index = scene.levels.length + 1;
+    var candidateName = 'Level $index';
+    while (existingNames.contains(candidateName)) {
+      index += 1;
+      candidateName = 'Level $index';
+    }
     await mutationCoordinator.execute(
       scene: scene,
-      message: 'Level created at ${sessionState.units.formatLength(elevation)}.',
+      message:
+          '$candidateName (${sessionState.units.formatLength(elevation)}) yaratildi.',
       engineAction: (commands) => commands.createLevel(
-        name: 'Level ${scene.levels.length + 1}',
+        name: candidateName,
         elevationMeters: elevation,
         defaultWallHeightMeters: activeLevelDefaultWallHeight(scene),
       ),

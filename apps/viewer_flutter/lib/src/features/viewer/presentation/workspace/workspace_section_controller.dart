@@ -135,7 +135,13 @@ class WorkspaceSectionController {
 
     final start = draftSession.draftSectionStart!;
     final end = snappedPoint;
-    if (start.distanceTo(end) < 0.3) return;
+    if (start.distanceTo(end) < 0.3) {
+      notifyState(() {
+        uiController.editStatusMessage =
+            'Qirqim chizig‘i kamida 0.3 m bo‘lishi kerak.';
+      });
+      return;
+    }
     await commitSectionDraft(start, end);
   }
 
@@ -159,12 +165,12 @@ class WorkspaceSectionController {
       sessionState.scene = nextScene;
       draftSession.draftSectionStart = null;
       draftSession.draftSectionEnd = null;
-      draftSession.interactionMode = RenderSceneInteractionMode.select;
       markProjectDirty();
       uiController.statusMessage = 'Qirqim "$name" yaratildi';
       uiController.editStatusMessage = null;
     });
 
+    await setInteractionMode(RenderSceneInteractionMode.select);
     await viewportController.updateRenderScene(sceneForViewport(nextScene));
 
     if (context != null && context.mounted) {

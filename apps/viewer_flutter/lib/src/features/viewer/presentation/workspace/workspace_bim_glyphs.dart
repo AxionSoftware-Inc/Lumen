@@ -28,6 +28,7 @@ enum WorkspaceBimGlyphKind {
   ceiling,
   roof,
   stair,
+  level,
   section,
   textNote,
   dimension,
@@ -525,6 +526,30 @@ class _BimGlyphPainter extends CustomPainter {
           rightPaint: null,
           wireframeBackEdges: thinStroke,
         );
+
+      case WorkspaceBimGlyphKind.level:
+        // Revit-style level datum head (target circle + horizontal elevation line)
+        canvas.drawLine(pt(0.10, 0.56), pt(0.72, 0.56), stroke);
+        canvas.drawCircle(pt(0.76, 0.56), w * 0.16, stroke);
+        final topRight = Path()
+          ..moveTo(pt(0.76, 0.56).dx, pt(0.56, 0.56).dy)
+          ..lineTo(pt(0.76, 0.40).dx, pt(0.76, 0.40).dy)
+          ..arcToPoint(
+            pt(0.92, 0.56),
+            radius: Radius.circular(w * 0.16),
+          )
+          ..close();
+        final bottomLeft = Path()
+          ..moveTo(pt(0.76, 0.56).dx, pt(0.76, 0.56).dy)
+          ..lineTo(pt(0.76, 0.72).dx, pt(0.76, 0.72).dy)
+          ..arcToPoint(
+            pt(0.60, 0.56),
+            radius: Radius.circular(w * 0.16),
+          )
+          ..close();
+        canvas.drawPath(topRight, fill);
+        canvas.drawPath(bottomLeft, fill);
+        canvas.drawLine(pt(0.14, 0.36), pt(0.48, 0.36), thinStroke);
 
       case WorkspaceBimGlyphKind.section:
         // Revit-style section head bubble, pointer arrow, and cut line
