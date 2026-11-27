@@ -8,72 +8,10 @@ import '../render_scene_viewport_planar.dart';
 import '../render_scene_viewport_projection.dart';
 import '../render_scene_viewport_types.dart';
 
-class _SubdividedTriangleGroup {
-  const _SubdividedTriangleGroup({
-    required this.triangles,
-    required this.materialId,
-  });
+import 'fallback_3d_render_models.dart';
 
-  final List<List<RenderScenePoint>> triangles;
-  final int? materialId;
-}
-
-class _RenderPacket {
-  const _RenderPacket({
-    required this.triangles,
-    required this.outlines,
-    required this.outlineColor,
-    required this.outlineStrokeWidth,
-  });
-
-  final List<_TriangleRender> triangles;
-  final List<_OutlineSegment> outlines;
-  final Color outlineColor;
-  final double outlineStrokeWidth;
-}
-
-class _TriangleRender {
-  const _TriangleRender({
-    required this.a,
-    required this.b,
-    required this.c,
-    required this.depth,
-    required this.fillColor,
-    required this.strokeColor,
-    required this.strokeWidth,
-  });
-
-  final Offset a;
-  final Offset b;
-  final Offset c;
-  final double depth;
-  final Color fillColor;
-  final Color strokeColor;
-  final double strokeWidth;
-}
-
-class _OutlineSegment {
-  const _OutlineSegment({
-    required this.a,
-    required this.b,
-  });
-
-  final Offset a;
-  final Offset b;
-}
-
-class _EdgeRecord {
-  const _EdgeRecord({
-    required this.start,
-    required this.end,
-  });
-
-  final RenderScenePoint start;
-  final RenderScenePoint end;
-}
-
-final Expando<List<_SubdividedTriangleGroup>> _subdividedObjectTrianglesCache =
-    Expando<List<_SubdividedTriangleGroup>>('subdividedObjectTrianglesCache');
+final Expando<List<SubdividedTriangleGroup>> _subdividedObjectTrianglesCache =
+    Expando<List<SubdividedTriangleGroup>>('subdividedObjectTrianglesCache');
 
 /// Renders 3D orbit/isometric and elevation/section fallback meshes onto a
 /// Flutter [Canvas] using painter's algorithm depth sorting.
@@ -119,7 +57,7 @@ class Fallback3dSceneRenderer {
   ) drawLabels;
 
   void paint(Canvas canvas, RenderSceneProjection projection) {
-    final packets = <_RenderPacket>[];
+    final packets = <Fallback3dRenderPacket>[];
     final filteredObjects = scene.objectsForKinds(visibleKinds);
     final materialColors = <int, Color>{
       for (final material in scene.materials)
@@ -185,7 +123,7 @@ class Fallback3dSceneRenderer {
             );
 
       packets.add(
-        _RenderPacket(
+        Fallback3dRenderPacket(
           triangles: _buildObjectTriangles(
             object: object,
             projection: projection,
@@ -215,7 +153,7 @@ class Fallback3dSceneRenderer {
                     denseModel: denseModel,
                   )
               ? _buildOutlineSegments(object, projection)
-              : const <_OutlineSegment>[],
+              : const <Fallback3dOutlineSegment>[],
           outlineColor: _outlineColor(
             kind: object.kindKey,
             objectColor: objectColor,
@@ -232,7 +170,7 @@ class Fallback3dSceneRenderer {
       );
     }
 
-    final allTriangles = <_TriangleRender>[
+    final allTriangles = <Fallback3dTriangleRender>[
       for (final packet in packets) ...packet.triangles,
     ]..sort((a, b) => b.depth.compareTo(a.depth));
 
@@ -285,14 +223,14 @@ class Fallback3dSceneRenderer {
     }
   }
 
-  List<_OutlineSegment> _buildOutlineSegments(
+  List<Fallback3dOutlineSegment> _buildOutlineSegments(
     RenderSceneObject object,
     RenderSceneProjection projection,
   ) {
     final authoritative = object.featureEdges
         .where((edge) => edge.isFinite)
         .map(
-          (edge) => _OutlineSegment(
+          (edge) => Fallback3dOutlineSegment(
             a: projection.project(edge.start).screen,
             b: projection.project(edge.end).screen,
           ),
@@ -317,12 +255,12 @@ class Fallback3dSceneRenderer {
     );
   }
 
-  List<_OutlineSegment> _stabilizeOutlineSegments(
-    Iterable<_OutlineSegment> source,
+  List<Fallback3dOutlineSegment> _stabilizeOutlineSegments(
+    Iterable<Fallback3dOutlineSegment> source,
   ) {
     const minimumLengthPixels = 0.75;
     final seen = <int>{};
-    final stable = <_OutlineSegment>[];
+    final stable = <Fallback3dOutlineSegment>[];
     for (final segment in source) {
       final dx = segment.b.dx - segment.a.dx;
       final dy = segment.b.dy - segment.a.dy;
@@ -343,17 +281,17 @@ class Fallback3dSceneRenderer {
     return stable;
   }
 
-  List<_OutlineSegment> _buildVisibleMeshOutlineSegments(
+  List<Fallback3dOutlineSegment> _buildVisibleMeshOutlineSegments(
     RenderSceneObject object,
     RenderSceneProjection projection,
   ) {
     final positions = object.mesh.positions;
     final indices = object.mesh.indices;
     if (positions.isEmpty || indices.length < 3) {
-      return const <_OutlineSegment>[];
+      return const <Fallback3dOutlineSegment>[];
     }
 
-    final edgeMap = <int, List<_EdgeRecord>>{};
+    final edgeMap = <int, List<Fallback3dEdgeRecord>>{};
     for (var i = 0; i + 2 < indices.length; i += 3) {
       final ia = indices[i];
       final ib = indices[i + 1];
@@ -375,8 +313,8 @@ class Fallback3dSceneRenderer {
         final low = math.min(startIndex, endIndex);
         final high = math.max(startIndex, endIndex);
         final key = (low << 30) | high;
-        edgeMap.putIfAbsent(key, () => <_EdgeRecord>[]).add(
-              _EdgeRecord(start: start, end: end),
+        edgeMap.putIfAbsent(key, () => <Fallback3dEdgeRecord>[]).add(
+              Fallback3dEdgeRecord(start: start, end: end),
             );
       }
 
@@ -385,14 +323,14 @@ class Fallback3dSceneRenderer {
       addEdge(ic, ia, c, a);
     }
 
-    final segments = <_OutlineSegment>[];
+    final segments = <Fallback3dOutlineSegment>[];
     for (final records in edgeMap.values) {
       if (records.length != 1) {
         continue;
       }
       final first = records.first;
       segments.add(
-        _OutlineSegment(
+        Fallback3dOutlineSegment(
           a: projection.project(first.start).screen,
           b: projection.project(first.end).screen,
         ),
@@ -401,7 +339,7 @@ class Fallback3dSceneRenderer {
     return segments;
   }
 
-  List<_OutlineSegment> _buildBoundsOutlineSegments(
+  List<Fallback3dOutlineSegment> _buildBoundsOutlineSegments(
     RenderSceneBounds bounds,
     RenderSceneProjection projection,
   ) {
@@ -424,7 +362,7 @@ class Fallback3dSceneRenderer {
 
     return edgePairs
         .map(
-          (pair) => _OutlineSegment(
+          (pair) => Fallback3dOutlineSegment(
             a: projected[pair[0]].screen,
             b: projected[pair[1]].screen,
           ),
@@ -432,24 +370,24 @@ class Fallback3dSceneRenderer {
         .toList(growable: false);
   }
 
-  List<_OutlineSegment> _buildProjectedBoundsRectOutlineSegments(
+  List<Fallback3dOutlineSegment> _buildProjectedBoundsRectOutlineSegments(
     RenderSceneBounds bounds,
     RenderSceneProjection projection,
   ) {
     final rect = projectBoundsRect(bounds, projection);
     if (rect.width <= 0.01 || rect.height <= 0.01) {
-      return const <_OutlineSegment>[];
+      return const <Fallback3dOutlineSegment>[];
     }
 
-    return <_OutlineSegment>[
-      _OutlineSegment(a: rect.topLeft, b: rect.topRight),
-      _OutlineSegment(a: rect.topRight, b: rect.bottomRight),
-      _OutlineSegment(a: rect.bottomRight, b: rect.bottomLeft),
-      _OutlineSegment(a: rect.bottomLeft, b: rect.topLeft),
+    return <Fallback3dOutlineSegment>[
+      Fallback3dOutlineSegment(a: rect.topLeft, b: rect.topRight),
+      Fallback3dOutlineSegment(a: rect.topRight, b: rect.bottomRight),
+      Fallback3dOutlineSegment(a: rect.bottomRight, b: rect.bottomLeft),
+      Fallback3dOutlineSegment(a: rect.bottomLeft, b: rect.topLeft),
     ];
   }
 
-  List<_TriangleRender> _buildObjectTriangles({
+  List<Fallback3dTriangleRender> _buildObjectTriangles({
     required RenderSceneObject object,
     required RenderSceneProjection projection,
     required Color fillColor,
@@ -459,7 +397,7 @@ class Fallback3dSceneRenderer {
     required bool honorMaterialColors,
   }) {
     final mesh = object.mesh;
-    final List<_SubdividedTriangleGroup> groups;
+    final List<SubdividedTriangleGroup> groups;
     final cached = _subdividedObjectTrianglesCache[object];
     if (cached != null) {
       groups = cached;
@@ -480,7 +418,7 @@ class Fallback3dSceneRenderer {
         rawTriangles.addAll(fallbackBoxTriangles(object.bounds));
       }
 
-      final computedGroups = <_SubdividedTriangleGroup>[];
+      final computedGroups = <SubdividedTriangleGroup>[];
       for (var triangleIndex = 0;
           triangleIndex < rawTriangles.length;
           triangleIndex += 1) {
@@ -489,7 +427,7 @@ class Fallback3dSceneRenderer {
         final materialId = triangleIndex < mesh.triangleMaterialIds.length
             ? mesh.triangleMaterialIds[triangleIndex]
             : null;
-        computedGroups.add(_SubdividedTriangleGroup(
+        computedGroups.add(SubdividedTriangleGroup(
           triangles: subTriangles,
           materialId: materialId,
         ));
@@ -498,7 +436,7 @@ class Fallback3dSceneRenderer {
       _subdividedObjectTrianglesCache[object] = groups;
     }
 
-    final rendered = <_TriangleRender>[];
+    final rendered = <Fallback3dTriangleRender>[];
     for (final group in groups) {
       final materialId = group.materialId;
       final materialColor = honorMaterialColors && materialId != null
@@ -519,7 +457,7 @@ class Fallback3dSceneRenderer {
           }
 
           rendered.add(
-            _TriangleRender(
+            Fallback3dTriangleRender(
               a: a.screen,
               b: b.screen,
               c: c.screen,

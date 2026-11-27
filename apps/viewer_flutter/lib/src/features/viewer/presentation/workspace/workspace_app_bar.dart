@@ -1,4 +1,8 @@
-part of 'workspace_chrome.dart';
+import 'package:flutter/material.dart';
+
+import '../../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
+import '../viewport/render_scene_viewport_types.dart';
 
 /// Compact project chrome for the professional Arvela BIM workspace.
 class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {

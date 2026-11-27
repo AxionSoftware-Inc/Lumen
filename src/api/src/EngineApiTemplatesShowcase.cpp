@@ -140,16 +140,14 @@ Project make_structural_building_template(bool with_infill_walls) {
 }
 
 
-Project make_showcase_template(int template_kind) {
-    if (template_kind == 3) {
-        return make_professional_house_template();
-    }
-    if (template_kind == 5) {
-        return make_structural_building_template(false);
-    }
-    if (template_kind == 6) {
-        return make_structural_building_template(true);
-    }
+// make_showcase_template_impl — the parametric factory for showcase/large-scale
+// templates (kinds 0, 1, 2, 4, 7, 8).  It is called from TemplateRegistry.cpp
+// through the fwd_showcase lambda; TemplateRegistry now owns the dispatch for
+// kinds 3, 5 and 6, so they are no longer forwarded here.
+//
+// The old name (make_showcase_template) is gone; TemplateRegistry::global()
+// is the single entry point for all showcase dispatch.
+Project make_showcase_template_impl(int template_kind) {
     if (template_kind < 0 || template_kind > 8) {
         throw std::invalid_argument("showcase template kind must be 0..8");
     }

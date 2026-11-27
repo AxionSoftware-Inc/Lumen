@@ -1,4 +1,4 @@
-part of 'workspace_chrome.dart';
+import 'package:flutter/material.dart';
 
 enum WorkspaceSidePanelTab { projectBrowser, inspector }
 

@@ -481,6 +481,8 @@ inline ElementId add_template_builtin_family(
 Project make_residential_template(int building_count, int story_count);
 Project make_professional_house_template();
 Project make_structural_building_template(bool with_infill_walls);
-Project make_showcase_template(int template_kind);
+// make_showcase_template_impl: parametric factory for kinds 0,1,2,4,7,8.
+// Called from TemplateRegistry.cpp; not part of the public EngineApi surface.
+Project make_showcase_template_impl(int template_kind);
 
 } // namespace tbe::api

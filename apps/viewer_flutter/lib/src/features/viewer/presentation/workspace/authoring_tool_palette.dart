@@ -1,46 +1,12 @@
-part of 'workspace_chrome.dart';
+import 'package:flutter/material.dart';
 
-enum WorkspaceToolTab { model, annotate }
+import '../../../annotations/application/annotation_workspace_runtime.dart';
+import '../../../../core/presentation/design_system/arvela_brand.dart';
+import '../viewport/render_scene_viewport_types.dart';
+import '../viewport/viewport_tool_selection.dart';
+import 'workspace_bim_glyphs.dart';
 
-enum AuthoringToolDockSide { left, right }
-
-enum AnnotationWorkspaceTool {
-  select,
-  dimension,
-  chainDimension,
-  angularDimension,
-  radialDimension,
-  roomTag,
-  hatchRegion,
-  leaderNote,
-  spotElevation,
-  tag,
-  revisionCloud,
-  text,
-  detailLine,
-  symbol,
-}
-
-abstract final class WorkspaceToolSelection {
-  static WorkspaceToolTab _tab = WorkspaceToolTab.model;
-  static AnnotationWorkspaceTool _annotationTool =
-      AnnotationWorkspaceTool.select;
-  static final ValueNotifier<int> changes = ValueNotifier<int>(0);
-
-  static WorkspaceToolTab get tab => _tab;
-  static set tab(WorkspaceToolTab value) {
-    if (_tab == value) return;
-    _tab = value;
-    changes.value++;
-  }
-
-  static AnnotationWorkspaceTool get annotationTool => _annotationTool;
-  static set annotationTool(AnnotationWorkspaceTool value) {
-    if (_annotationTool == value) return;
-    _annotationTool = value;
-    changes.value++;
-  }
-}
+export '../viewport/viewport_tool_selection.dart';
 
 class AuthoringToolPalette extends StatefulWidget {
   const AuthoringToolPalette({
@@ -275,7 +241,7 @@ class _PaletteToolButton extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  _BimGlyph(tool.glyph, size: 20),
+                  WorkspaceBimGlyph(tool.glyph, size: 20),
                   const SizedBox(height: 2),
                   Text(
                     tool.label,
@@ -338,7 +304,7 @@ class _AnnotationPaletteToolButton extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  _BimGlyph(tool.glyph, size: 20),
+                  WorkspaceBimGlyph(tool.glyph, size: 20),
                   const SizedBox(height: 2),
                   Text(
                     tool.label,
@@ -366,7 +332,7 @@ class _AuthoringTool {
   const _AuthoringTool(this.mode, this.glyph, this.label);
 
   final RenderSceneInteractionMode mode;
-  final _BimGlyphKind glyph;
+  final WorkspaceBimGlyphKind glyph;
   final String label;
 }
 
@@ -374,7 +340,7 @@ class _AnnotationTool {
   const _AnnotationTool(this.tool, this.glyph, this.label, this.description);
 
   final AnnotationWorkspaceTool tool;
-  final _BimGlyphKind glyph;
+  final WorkspaceBimGlyphKind glyph;
   final String label;
   final String description;
 }
@@ -382,52 +348,52 @@ class _AnnotationTool {
 const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
   _AuthoringTool(
     RenderSceneInteractionMode.select,
-    _BimGlyphKind.selectCursor,
+    WorkspaceBimGlyphKind.selectCursor,
     'Select',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addWall,
-    _BimGlyphKind.wall,
+    WorkspaceBimGlyphKind.wall,
     'Wall',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addDoor,
-    _BimGlyphKind.door,
+    WorkspaceBimGlyphKind.door,
     'Door',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addWindow,
-    _BimGlyphKind.window,
+    WorkspaceBimGlyphKind.window,
     'Window',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addRoom,
-    _BimGlyphKind.room,
+    WorkspaceBimGlyphKind.room,
     'Room',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addFloor,
-    _BimGlyphKind.floor,
+    WorkspaceBimGlyphKind.floor,
     'Floor',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addCeiling,
-    _BimGlyphKind.ceiling,
+    WorkspaceBimGlyphKind.ceiling,
     'Ceiling',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addRoof,
-    _BimGlyphKind.roof,
+    WorkspaceBimGlyphKind.roof,
     'Roof',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addStair,
-    _BimGlyphKind.stair,
+    WorkspaceBimGlyphKind.stair,
     'Stair',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addSection,
-    _BimGlyphKind.section,
+    WorkspaceBimGlyphKind.section,
     'Section',
   ),
 ];
@@ -435,85 +401,85 @@ const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
 const List<_AnnotationTool> _annotationTools = <_AnnotationTool>[
   _AnnotationTool(
     AnnotationWorkspaceTool.select,
-    _BimGlyphKind.selectCursor,
+    WorkspaceBimGlyphKind.selectCursor,
     'Select',
     'Select and edit a persistent annotation in this view',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.dimension,
-    _BimGlyphKind.dimension,
+    WorkspaceBimGlyphKind.dimension,
     'Dim',
     'Create a persistent linear/aligned dimension',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.chainDimension,
-    _BimGlyphKind.chainDimension,
+    WorkspaceBimGlyphKind.chainDimension,
     'Chain',
     'Continuous chain dimensioning across grid axes / walls',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.angularDimension,
-    _BimGlyphKind.angularDimension,
+    WorkspaceBimGlyphKind.angularDimension,
     'Angle',
     'Measure and annotate angles between non-parallel edges',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.radialDimension,
-    _BimGlyphKind.radialDimension,
+    WorkspaceBimGlyphKind.radialDimension,
     'Radius',
     'Measure and annotate arc radius or circle diameter',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.roomTag,
-    _BimGlyphKind.roomTag,
+    WorkspaceBimGlyphKind.roomTag,
     'Room Tag',
     'Automatic room name and square-meter area calculation',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.hatchRegion,
-    _BimGlyphKind.hatchRegion,
+    WorkspaceBimGlyphKind.hatchRegion,
     'Hatch',
     '2D construction layer hatch / filled pattern region',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.leaderNote,
-    _BimGlyphKind.leaderNote,
+    WorkspaceBimGlyphKind.leaderNote,
     'Leader',
     'Place a callout text note with pointer arrow',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.spotElevation,
-    _BimGlyphKind.spotElevation,
+    WorkspaceBimGlyphKind.spotElevation,
     'Elevation',
     'Place an architectural spot elevation benchmark',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.tag,
-    _BimGlyphKind.tag,
+    WorkspaceBimGlyphKind.tag,
     'Tag',
     'Tag a BIM element without copying its data',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.revisionCloud,
-    _BimGlyphKind.revisionCloud,
+    WorkspaceBimGlyphKind.revisionCloud,
     'Cloud',
     'Draw a scalloped revision cloud markup',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.text,
-    _BimGlyphKind.textNote,
+    WorkspaceBimGlyphKind.textNote,
     'Text',
     'Place a view-scoped text note',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.detailLine,
-    _BimGlyphKind.detailLine,
+    WorkspaceBimGlyphKind.detailLine,
     'Detail',
     'Draw view-only detail linework',
   ),
   _AnnotationTool(
     AnnotationWorkspaceTool.symbol,
-    _BimGlyphKind.symbol,
+    WorkspaceBimGlyphKind.symbol,
     'Symbol',
     'Place North arrow, datum or callout symbols',
   ),

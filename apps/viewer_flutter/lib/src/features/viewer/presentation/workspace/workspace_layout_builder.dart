@@ -39,6 +39,7 @@ import 'workspace_session_state.dart';
 import 'workspace_chrome.dart';
 import 'workspace_draft_action_bars.dart';
 import 'workspace_error_banner.dart';
+import 'workspace_render_camera_actions.dart';
 import 'workspace_scene_interaction_coordinator.dart';
 import 'workspace_side_panel_host.dart';
 
@@ -558,119 +559,29 @@ class WorkspaceLayoutBuilder {
   }
 
   void _showCameraControls() {
-    final context = getContext();
     unawaited(createCamera3dViewTab());
   }
 
-  Future<void> openRenderDialog() async {
-    final context = getContext();
-    final scene = sessionState.scene;
-    if (scene == null) return;
-
-    final currentCamera = await viewportController.getLiveCamera();
-    RenderSceneCameraState renderCamera = currentCamera.copyWith(
-      fovDegrees: 45.0,
-    );
-
-    if (viewportController.projectionMode.isPlanar) {
-      final planCenter = viewportController.planCamera.center;
-      renderCamera = RenderSceneCameraState(
-        center: RenderScenePoint(
-          x: planCenter.x,
-          y: planCenter.y,
-          z: sessionState.scene?.bounds.center.z ?? planCenter.z,
-        ),
-        distance: math.max(currentCamera.distance, 15.0),
-        yawRadians: currentCamera.yawRadians,
-        pitchRadians: currentCamera.pitchRadians,
-        zoomScale: currentCamera.zoomScale,
-        fovDegrees: 45.0,
+  Future<void> openRenderDialog() =>
+      WorkspaceRenderCameraActions.openRenderDialog(
+        context: getContext(),
+        isMounted: isMounted,
+        sessionState: sessionState,
+        viewportController: viewportController,
+        viewWorkspace: viewWorkspace,
+        styleController: styleController,
       );
-    }
-
-    OpenedViewTab? activeTab = viewWorkspace.activeTab;
-    String cameraLabel;
-
-    if (activeTab != null && activeTab.isCameraView) {
-      cameraLabel = activeTab.label;
-      final updatedTab = activeTab.copyWith(cameraState: renderCamera);
-      viewWorkspace.replaceTab(updatedTab);
-    } else {
-      final cameraCount = viewWorkspace.cameraViews.length + 1;
-      cameraLabel = 'Kamera $cameraCount';
-      final tabId = 'camera-$cameraCount-${DateTime.now().millisecondsSinceEpoch}';
-      final tab = OpenedViewTab(
-        id: tabId,
-        label: cameraLabel,
-        kind: OpenedViewKind.threeD,
-        projectionMode: RenderSceneProjectionMode.isometric,
-        orbitProjectionStyle: sessionState.orbitProjectionStyle,
-        displayStyle: sessionState.displayStyle,
-        cameraState: renderCamera,
-      );
-      viewWorkspace.registerCameraView(tab);
-    }
-
-    if (!isMounted()) return;
-
-    final viewportSize = viewportController.viewportSize;
-    await ArchitecturalRenderDialog.show(
-      context: context,
-      scene: scene,
-      camera: renderCamera,
-      controller: styleController,
-      projectName: sessionState.currentProjectName,
-      cameraLabel: cameraLabel,
-      orbitProjectionStyle: sessionState.orbitProjectionStyle,
-      viewportSize: viewportSize.width > 50 && viewportSize.height > 50
-          ? viewportSize
-          : null,
-      displayStyle: sessionState.displayStyle,
-    );
-  }
 
   void _toggleRenderMode() {
     unawaited(openRenderDialog());
   }
 
-  void applyHumanEyeHeight() {
-    final context = getContext();
-    unawaited(viewportController.setOrbitOrientation(
-      yawRadians: viewportController.camera.yawRadians,
-      pitchRadians: 0.05,
-    ));
-    setOrbitProjectionStyle(RenderSceneOrbitProjectionStyle.perspective);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Kamera inson ko‘zi darajasiga (1.65m) to‘g‘rilandi'),
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
-  Future<void> _captureRenderSnapshot() async {
-    final context = getContext();
-    try {
-      final boundary = projectPreviewBoundaryKey.currentContext
-          ?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null || !boundary.hasSize) return;
-      final image = await boundary.toImage(pixelRatio: 2.0);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      if (byteData == null || !isMounted()) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Render snapshot muvaffaqiyatli saqlandi!'),
-          duration: Duration(seconds: 2),
-        ),
+  void applyHumanEyeHeight() =>
+      WorkspaceRenderCameraActions.applyHumanEyeHeight(
+        context: getContext(),
+        viewportController: viewportController,
+        setOrbitProjectionStyle: setOrbitProjectionStyle,
       );
-    } catch (e) {
-      if (!isMounted()) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Snapshot saqlashda xatolik: $e')),
-      );
-    }
-  }
 
 
   Widget _buildViewportPanel(BuildContext context) {

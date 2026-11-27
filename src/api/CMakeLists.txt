@@ -12,6 +12,7 @@ add_library(tbe_api
     src/EngineApiTemplatesHouse.cpp
     src/EngineApiTemplatesResidential.cpp
     src/EngineApiTemplatesShowcase.cpp
+    src/TemplateRegistry.cpp
     src/RuntimeSceneCache.cpp
     src/RuntimeSceneCacheIO.cpp
     src/RuntimeSceneCacheRefinement.cpp

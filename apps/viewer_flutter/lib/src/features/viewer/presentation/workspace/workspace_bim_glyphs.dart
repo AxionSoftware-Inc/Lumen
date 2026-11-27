@@ -1,18 +1,24 @@
-part of 'workspace_chrome.dart';
+import 'dart:math' as math;
 
-_BimGlyphKind _displayGlyph(RenderSceneDisplayStyle style) => switch (style) {
-      RenderSceneDisplayStyle.shaded => _BimGlyphKind.displayShaded,
-      RenderSceneDisplayStyle.solid => _BimGlyphKind.displaySolid,
-      RenderSceneDisplayStyle.wireframe => _BimGlyphKind.displayWireframe,
+import 'package:flutter/material.dart';
+
+import '../viewport/render_scene_viewport_types.dart';
+
+WorkspaceBimGlyphKind workspaceDisplayGlyph(RenderSceneDisplayStyle style) =>
+    switch (style) {
+      RenderSceneDisplayStyle.shaded => WorkspaceBimGlyphKind.displayShaded,
+      RenderSceneDisplayStyle.solid => WorkspaceBimGlyphKind.displaySolid,
+      RenderSceneDisplayStyle.wireframe =>
+        WorkspaceBimGlyphKind.displayWireframe,
     };
 
-String _displayLabel(RenderSceneDisplayStyle style) => switch (style) {
+String workspaceDisplayLabel(RenderSceneDisplayStyle style) => switch (style) {
       RenderSceneDisplayStyle.shaded => 'Shaded',
       RenderSceneDisplayStyle.solid => 'Solid',
       RenderSceneDisplayStyle.wireframe => 'Wireframe',
     };
 
-enum _BimGlyphKind {
+enum WorkspaceBimGlyphKind {
   selectCursor,
   wall,
   door,
@@ -49,10 +55,10 @@ enum _BimGlyphKind {
   renderView,
 }
 
-class _BimGlyph extends StatelessWidget {
-  const _BimGlyph(this.kind, {this.size = 20});
+class WorkspaceBimGlyph extends StatelessWidget {
+  const WorkspaceBimGlyph(this.kind, {this.size = 20});
 
-  final _BimGlyphKind kind;
+  final WorkspaceBimGlyphKind kind;
   final double size;
 
   @override
@@ -75,7 +81,7 @@ class _BimGlyphPainter extends CustomPainter {
     required this.color,
   });
 
-  final _BimGlyphKind kind;
+  final WorkspaceBimGlyphKind kind;
   final Color color;
 
   @override
@@ -111,7 +117,7 @@ class _BimGlyphPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     switch (kind) {
-      case _BimGlyphKind.selectCursor:
+      case WorkspaceBimGlyphKind.selectCursor:
         final cursor = Path()
           ..moveTo(w * 0.24, h * 0.14)
           ..lineTo(w * 0.24, h * 0.78)
@@ -124,7 +130,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawPath(cursor, softFill);
         canvas.drawPath(cursor, stroke);
 
-      case _BimGlyphKind.wall:
+      case WorkspaceBimGlyphKind.wall:
         // Isometric 3D architectural wall segment with brick/course joints.
         final topFace = Path()
           ..moveTo(w * 0.14, h * 0.34)
@@ -154,7 +160,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.30, 0.57), pt(0.30, 0.80), thinStroke);
         canvas.drawLine(pt(0.54, 0.57), pt(0.54, 0.80), thinStroke);
 
-      case _BimGlyphKind.door:
+      case WorkspaceBimGlyphKind.door:
         // CAD/BIM door frame with open leaf and swing arc.
         canvas.drawLine(pt(0.14, 0.82), pt(0.26, 0.82), stroke);
         canvas.drawLine(pt(0.74, 0.82), pt(0.86, 0.82), stroke);
@@ -163,7 +169,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawRect(panel, stroke);
         canvas.drawCircle(pt(0.61, 0.52), w * 0.035, fill);
 
-      case _BimGlyphKind.window:
+      case WorkspaceBimGlyphKind.window:
         // Architectural 4-pane window with sill.
         final frame = RRect.fromRectAndRadius(
           Rect.fromLTRB(w * 0.18, h * 0.18, w * 0.82, h * 0.76),
@@ -175,7 +181,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.18, 0.47), pt(0.82, 0.47), stroke);
         canvas.drawLine(pt(0.12, 0.82), pt(0.88, 0.82), stroke);
 
-      case _BimGlyphKind.room:
+      case WorkspaceBimGlyphKind.room:
         // Room enclosure boundary with corner ticks and center room tag diamond.
         final roomRect = Rect.fromLTRB(w * 0.16, h * 0.18, w * 0.84, h * 0.82);
         canvas.drawRect(roomRect, stroke);
@@ -190,7 +196,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.16, 0.32), pt(0.28, 0.32), thinStroke);
         canvas.drawLine(pt(0.72, 0.68), pt(0.84, 0.68), thinStroke);
 
-      case _BimGlyphKind.floor:
+      case WorkspaceBimGlyphKind.floor:
         // Isometric horizontal floor slab with slab thickness edge.
         final slabTop = Path()
           ..moveTo(w * 0.12, h * 0.52)
@@ -219,7 +225,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.31, 0.41), pt(0.69, 0.63), thinStroke);
         canvas.drawLine(pt(0.69, 0.41), pt(0.31, 0.63), thinStroke);
 
-      case _BimGlyphKind.ceiling:
+      case WorkspaceBimGlyphKind.ceiling:
         // Overhead suspended ceiling grid plane with hanger lines above.
         canvas.drawLine(pt(0.30, 0.14), pt(0.30, 0.32), thinStroke);
         canvas.drawLine(pt(0.70, 0.14), pt(0.70, 0.32), thinStroke);
@@ -237,7 +243,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.18, 0.58), pt(0.18, 0.82), thinStroke);
         canvas.drawLine(pt(0.82, 0.58), pt(0.82, 0.82), thinStroke);
 
-      case _BimGlyphKind.roof:
+      case WorkspaceBimGlyphKind.roof:
         // Pitched gable roof with ridge depth.
         final frontSlope = Path()
           ..moveTo(w * 0.12, h * 0.62)
@@ -256,7 +262,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.44, 0.26), pt(0.56, 0.80), stroke);
         canvas.drawLine(pt(0.64, 0.34), pt(0.74, 0.60), thinStroke);
 
-      case _BimGlyphKind.stair:
+      case WorkspaceBimGlyphKind.stair:
         // Architectural stepped stair profile with stringer and direction arrow.
         final steps = Path()
           ..moveTo(w * 0.16, h * 0.80)
@@ -276,7 +282,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.43, 0.18), pt(0.56, 0.18), thinStroke);
         canvas.drawLine(pt(0.56, 0.18), pt(0.54, 0.31), thinStroke);
 
-      case _BimGlyphKind.textNote:
+      case WorkspaceBimGlyphKind.textNote:
         // Architectural 'A' / 'T' text note frame.
         final box = RRect.fromRectAndRadius(
           Rect.fromLTRB(w * 0.16, h * 0.16, w * 0.84, h * 0.84),
@@ -288,7 +294,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.50, 0.32), pt(0.50, 0.70), stroke);
         canvas.drawLine(pt(0.40, 0.70), pt(0.60, 0.70), stroke);
 
-      case _BimGlyphKind.dimension:
+      case WorkspaceBimGlyphKind.dimension:
         // CAD linear dimension with extension lines and 45-degree architectural ticks.
         canvas.drawLine(pt(0.18, 0.24), pt(0.18, 0.78), thinStroke);
         canvas.drawLine(pt(0.82, 0.24), pt(0.82, 0.78), thinStroke);
@@ -296,7 +302,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.12, 0.54), pt(0.24, 0.38), stroke);
         canvas.drawLine(pt(0.76, 0.54), pt(0.88, 0.38), stroke);
 
-      case _BimGlyphKind.chainDimension:
+      case WorkspaceBimGlyphKind.chainDimension:
         // Continuous chain dimension: two linked segments in a row.
         canvas.drawLine(pt(0.14, 0.28), pt(0.14, 0.72), thinStroke);
         canvas.drawLine(pt(0.50, 0.28), pt(0.50, 0.72), thinStroke);
@@ -306,7 +312,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.46, 0.56), pt(0.54, 0.44), stroke);
         canvas.drawLine(pt(0.82, 0.56), pt(0.90, 0.44), stroke);
 
-      case _BimGlyphKind.angularDimension:
+      case WorkspaceBimGlyphKind.angularDimension:
         // Angular dimension: vertex, two rays, and dimension arc.
         canvas.drawLine(pt(0.20, 0.80), pt(0.80, 0.80), stroke);
         canvas.drawLine(pt(0.20, 0.80), pt(0.68, 0.24), stroke);
@@ -314,7 +320,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawArc(arcRect, -0.9, 0.9, false, stroke);
         canvas.drawCircle(pt(0.20, 0.80), w * 0.04, fill);
 
-      case _BimGlyphKind.radialDimension:
+      case WorkspaceBimGlyphKind.radialDimension:
         // Radial dimension: circle arc with radius leader from center.
         final rimArc = Rect.fromCircle(center: pt(0.30, 0.70), radius: w * 0.48);
         canvas.drawArc(rimArc, -1.2, 1.2, false, stroke);
@@ -322,7 +328,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.30, 0.70), pt(0.70, 0.30), stroke);
         canvas.drawLine(pt(0.70, 0.30), pt(0.88, 0.30), stroke);
 
-      case _BimGlyphKind.roomTag:
+      case WorkspaceBimGlyphKind.roomTag:
         // Room Tag: room box with division line and area notation.
         final roomBox = Rect.fromLTRB(w * 0.16, h * 0.22, w * 0.84, h * 0.78);
         canvas.drawRect(roomBox, softFill);
@@ -331,7 +337,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawCircle(pt(0.50, 0.36), w * 0.05, fill);
         canvas.drawLine(pt(0.34, 0.64), pt(0.66, 0.64), stroke);
 
-      case _BimGlyphKind.hatchRegion:
+      case WorkspaceBimGlyphKind.hatchRegion:
         // Hatching: boundary box with diagonal construction stripes.
         final hatchBox = Rect.fromLTRB(w * 0.16, h * 0.20, w * 0.84, h * 0.80);
         canvas.drawRect(hatchBox, softFill);
@@ -343,7 +349,7 @@ class _BimGlyphPainter extends CustomPainter {
         }
         canvas.restore();
 
-      case _BimGlyphKind.tag:
+      case WorkspaceBimGlyphKind.tag:
         // BIM element tag with leader line and hexagonal callout badge.
         canvas.drawLine(pt(0.14, 0.78), pt(0.34, 0.54), stroke);
         canvas.drawCircle(pt(0.14, 0.78), w * 0.045, fill);
@@ -359,7 +365,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawPath(badge, stroke);
         canvas.drawLine(pt(0.52, 0.54), pt(0.74, 0.54), thinStroke);
 
-      case _BimGlyphKind.detailLine:
+      case WorkspaceBimGlyphKind.detailLine:
         // CAD polyline with vertex grip points.
         canvas.drawLine(pt(0.18, 0.74), pt(0.46, 0.30), stroke);
         canvas.drawLine(pt(0.46, 0.30), pt(0.82, 0.54), stroke);
@@ -371,7 +377,7 @@ class _BimGlyphPainter extends CustomPainter {
           canvas.drawCircle(vertex, w * 0.065, fill);
         }
 
-      case _BimGlyphKind.symbol:
+      case WorkspaceBimGlyphKind.symbol:
         // BIM datum / elevation target symbol (circle + crosshair + filled quadrant).
         final center = pt(0.50, 0.50);
         final radius = w * 0.28;
@@ -393,7 +399,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.12, 0.50), pt(0.88, 0.50), stroke);
         canvas.drawLine(pt(0.50, 0.12), pt(0.50, 0.88), stroke);
 
-      case _BimGlyphKind.leaderNote:
+      case WorkspaceBimGlyphKind.leaderNote:
         // Leader line with pointer arrow and text shoulder
         canvas.drawLine(pt(0.16, 0.80), pt(0.48, 0.44), stroke);
         canvas.drawLine(pt(0.48, 0.44), pt(0.86, 0.44), stroke);
@@ -406,7 +412,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.52, 0.28), pt(0.82, 0.28), thinStroke);
         canvas.drawLine(pt(0.52, 0.36), pt(0.74, 0.36), thinStroke);
 
-      case _BimGlyphKind.spotElevation:
+      case WorkspaceBimGlyphKind.spotElevation:
         // Spot elevation benchmark marker
         final tri = Path()
           ..moveTo(w * 0.38, h * 0.72)
@@ -425,7 +431,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.66, 0.26), pt(0.78, 0.26), thinStroke);
         canvas.drawLine(pt(0.72, 0.20), pt(0.72, 0.32), thinStroke);
 
-      case _BimGlyphKind.revisionCloud:
+      case WorkspaceBimGlyphKind.revisionCloud:
         // Scalloped revision cloud loop
         final cloud = Path();
         cloud.moveTo(w * 0.22, h * 0.45);
@@ -440,7 +446,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawPath(cloud, softFill);
         canvas.drawPath(cloud, stroke);
 
-      case _BimGlyphKind.view2d:
+      case WorkspaceBimGlyphKind.view2d:
         // 2D floor plan blueprint layout.
         final outer = Rect.fromLTRB(w * 0.16, h * 0.18, w * 0.84, h * 0.82);
         canvas.drawRect(outer, softFill);
@@ -449,7 +455,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.16, 0.56), pt(0.38, 0.56), stroke);
         canvas.drawLine(pt(0.52, 0.56), pt(0.84, 0.56), stroke);
 
-      case _BimGlyphKind.view3d:
+      case WorkspaceBimGlyphKind.view3d:
         // Isometric 3D cube.
         _paintIsometricCube(
           canvas,
@@ -461,7 +467,7 @@ class _BimGlyphPainter extends CustomPainter {
           wireframeBackEdges: null,
         );
 
-      case _BimGlyphKind.displayShaded:
+      case WorkspaceBimGlyphKind.displayShaded:
         _paintIsometricCube(
           canvas,
           size,
@@ -474,7 +480,7 @@ class _BimGlyphPainter extends CustomPainter {
           wireframeBackEdges: null,
         );
 
-      case _BimGlyphKind.displaySolid:
+      case WorkspaceBimGlyphKind.displaySolid:
         _paintIsometricCube(
           canvas,
           size,
@@ -485,7 +491,7 @@ class _BimGlyphPainter extends CustomPainter {
           wireframeBackEdges: null,
         );
 
-      case _BimGlyphKind.displayWireframe:
+      case WorkspaceBimGlyphKind.displayWireframe:
         _paintIsometricCube(
           canvas,
           size,
@@ -496,7 +502,7 @@ class _BimGlyphPainter extends CustomPainter {
           wireframeBackEdges: thinStroke,
         );
 
-      case _BimGlyphKind.projectionPerspective:
+      case WorkspaceBimGlyphKind.projectionPerspective:
         // Converging perspective frustum cube.
         final front = Rect.fromLTRB(w * 0.16, h * 0.34, w * 0.64, h * 0.82);
         final back = Rect.fromLTRB(w * 0.44, h * 0.16, w * 0.82, h * 0.54);
@@ -508,7 +514,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawRect(front, softFill);
         canvas.drawRect(front, stroke);
 
-      case _BimGlyphKind.projectionOrthographic:
+      case WorkspaceBimGlyphKind.projectionOrthographic:
         // Parallel axonometric projection cube.
         _paintIsometricCube(
           canvas,
@@ -520,7 +526,7 @@ class _BimGlyphPainter extends CustomPainter {
           wireframeBackEdges: thinStroke,
         );
 
-      case _BimGlyphKind.section:
+      case WorkspaceBimGlyphKind.section:
         // Revit-style section head bubble, pointer arrow, and cut line
         canvas.drawCircle(pt(0.28, 0.52), w * 0.18, stroke);
         final sectionArrow = Path()
@@ -533,7 +539,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.74, 0.52), pt(0.92, 0.52), stroke);
         canvas.drawLine(pt(0.92, 0.38), pt(0.92, 0.66), stroke);
 
-      case _BimGlyphKind.sectionBox:
+      case WorkspaceBimGlyphKind.sectionBox:
         // 3D section box with cut plane and grip arrows.
         _paintIsometricCube(
           canvas,
@@ -550,7 +556,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawLine(pt(0.90, 0.74), pt(0.90, 0.88), thinStroke);
         canvas.drawLine(pt(0.90, 0.88), pt(0.76, 0.88), thinStroke);
 
-      case _BimGlyphKind.fitView:
+      case WorkspaceBimGlyphKind.fitView:
         // View extents brackets with centered diamond.
         canvas.drawLine(pt(0.16, 0.34), pt(0.16, 0.16), stroke);
         canvas.drawLine(pt(0.16, 0.16), pt(0.34, 0.16), stroke);
@@ -573,7 +579,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawPath(target, softFill);
         canvas.drawPath(target, stroke);
 
-      case _BimGlyphKind.cameraView:
+      case WorkspaceBimGlyphKind.cameraView:
         // Clean CAD perspective camera: camera body, lens ring, and top viewfinder
         final bodyRect = RRect.fromRectAndRadius(
           Rect.fromLTRB(w * 0.16, h * 0.32, w * 0.84, h * 0.82),
@@ -592,7 +598,7 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawPath(topNotch, softFill);
         canvas.drawPath(topNotch, stroke);
 
-      case _BimGlyphKind.renderView:
+      case WorkspaceBimGlyphKind.renderView:
         // Stylized render sparkle
         final center = Offset(w * 0.50, h * 0.50);
         final r = w * 0.38;

@@ -8,6 +8,7 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 import 'painters/fallback_3d_scene_renderer.dart';
+import 'painters/fallback_scene_grid_and_handles_mixin.dart';
 import 'painters/fallback_scene_overlay_mixin.dart';
 import 'painters/plan_annotations_mixin.dart';
 import 'painters/plan_grids_mixin.dart';
@@ -17,6 +18,7 @@ import 'painters/plan_scene_mixin.dart';
 import 'painters/plan_stairs_mixin.dart';
 import 'painters/plan_surfaces_mixin.dart';
 import 'painters/plan_symbols_mixin.dart';
+import 'painters/plan_walls_mixin.dart';
 import 'plan_scene_picture_cache.dart';
 import 'render_scene_spatial_index_2d.dart';
 import 'render_scene_viewport_controller.dart';
@@ -29,6 +31,7 @@ export 'painters/geometry_diagnostics_painter.dart';
 class FallbackRenderScenePainter extends CustomPainter
     with
         PlanSceneMixin,
+        PlanWallsMixin,
         PlanRoomsMixin,
         PlanSymbolsMixin,
         PlanSurfacesMixin,
@@ -36,7 +39,8 @@ class FallbackRenderScenePainter extends CustomPainter
         PlanGridsMixin,
         PlanAnnotationsMixin,
         PlanStairsMixin,
-        FallbackSceneOverlayMixin {
+        FallbackSceneOverlayMixin,
+        FallbackSceneGridAndHandlesMixin {
   FallbackRenderScenePainter({
     this.controller,
     super.repaint,

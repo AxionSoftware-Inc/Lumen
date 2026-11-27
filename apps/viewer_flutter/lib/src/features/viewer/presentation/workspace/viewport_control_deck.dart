@@ -1,4 +1,9 @@
-part of 'workspace_chrome.dart';
+import 'package:flutter/material.dart';
+
+import '../../../../core/presentation/design_system/arvela_brand.dart';
+import '../viewport/render_scene_viewport_planar.dart';
+import '../viewport/render_scene_viewport_types.dart';
+import 'workspace_bim_glyphs.dart';
 
 class ViewportControlDeck extends StatelessWidget {
   const ViewportControlDeck({
@@ -56,7 +61,7 @@ class ViewportControlDeck extends StatelessWidget {
               tooltip: is3D ? 'Open floor plan view' : 'Open 3D view',
               label: is3D ? '2D' : '3D',
               enabled: hasScene,
-              glyph: is3D ? _BimGlyphKind.view2d : _BimGlyphKind.view3d,
+              glyph: is3D ? WorkspaceBimGlyphKind.view2d : WorkspaceBimGlyphKind.view3d,
               onPressed: () => onProjectionChanged(
                 is3D
                     ? RenderSceneProjectionMode.topDown
@@ -115,7 +120,7 @@ class ViewportControlDeck extends StatelessWidget {
             PopupMenuButton<RenderSceneDisplayStyle>(
               tooltip: 'Display style',
               enabled: hasScene,
-              icon: _BimGlyph(_displayGlyph(displayStyle), size: 20),
+              icon: WorkspaceBimGlyph(workspaceDisplayGlyph(displayStyle), size: 20),
               onSelected: onDisplayStyleChanged,
               itemBuilder: (context) =>
                   <PopupMenuEntry<RenderSceneDisplayStyle>>[
@@ -126,9 +131,9 @@ class ViewportControlDeck extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        _BimGlyph(_displayGlyph(style), size: 18),
+                        WorkspaceBimGlyph(workspaceDisplayGlyph(style), size: 18),
                         const SizedBox(width: 10),
-                        Text(_displayLabel(style)),
+                        Text(workspaceDisplayLabel(style)),
                       ],
                     ),
                   ),
@@ -154,7 +159,7 @@ class ViewportControlDeck extends StatelessWidget {
               _DeckIconButton(
                 tooltip: 'Camera',
                 enabled: hasScene,
-                glyph: _BimGlyphKind.cameraView,
+                glyph: WorkspaceBimGlyphKind.cameraView,
                 onPressed: onCamera!,
               ),
             ],
@@ -178,7 +183,7 @@ class _DeckViewToggleButton extends StatelessWidget {
   final String tooltip;
   final String label;
   final bool enabled;
-  final _BimGlyphKind glyph;
+  final WorkspaceBimGlyphKind glyph;
   final VoidCallback onPressed;
 
   @override
@@ -186,7 +191,7 @@ class _DeckViewToggleButton extends StatelessWidget {
         message: tooltip,
         child: FilledButton.tonalIcon(
           onPressed: enabled ? onPressed : null,
-          icon: _BimGlyph(glyph, size: 19),
+          icon: WorkspaceBimGlyph(glyph, size: 19),
           label: Text(label),
           style: FilledButton.styleFrom(
             splashFactory: InkRipple.splashFactory,
@@ -209,7 +214,7 @@ class _DeckIconButton extends StatelessWidget {
 
   final String tooltip;
   final bool enabled;
-  final _BimGlyphKind glyph;
+  final WorkspaceBimGlyphKind glyph;
   final VoidCallback onPressed;
   final bool selected;
 
@@ -221,7 +226,7 @@ class _DeckIconButton extends StatelessWidget {
           splashFactory: InkRipple.splashFactory,
         ),
         onPressed: enabled ? onPressed : null,
-        icon: _BimGlyph(glyph, size: 20),
+        icon: WorkspaceBimGlyph(glyph, size: 20),
       );
 }
 

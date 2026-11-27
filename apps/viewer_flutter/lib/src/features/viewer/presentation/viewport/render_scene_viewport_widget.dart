@@ -40,8 +40,11 @@ import 'render_scene_viewport_fallback_canvas.dart';
 import 'viewport_view_cube.dart';
 
 export 'viewport_view_cube.dart';
-import '../workspace/workspace_chrome.dart';
+import '../../../annotations/application/annotation_workspace_runtime.dart';
+import '../../../annotations/domain/annotation_view_key.dart';
+import '../../../annotations/presentation/annotation_viewport_overlay.dart';
 import '../../application/workspace/opened_view_tab.dart';
+import 'viewport_tool_selection.dart';
 
 part 'render_scene_viewport_annotation_host.dart';
 part 'render_scene_viewport_annotation_snapping.dart';
