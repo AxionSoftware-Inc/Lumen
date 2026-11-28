@@ -162,12 +162,12 @@ internal class RenderSceneCachePresenter(
       bounds,
     )
     host.selectionOverlay.setDisplayStyle(host.displayStyle)
+    host.refreshNativeCacheVisibility()
     host.syncVisibility()
     host.refreshTintState()
     if (host.projectionMode == "isometric") {
       host.fitCamera()
     } else {
-      host.refreshNativeCacheVisibility()
       host.configureCameraProjection()
       host.updateOrbitCamera()
     }

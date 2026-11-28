@@ -405,6 +405,7 @@ internal class RenderScenePresenterBindings(
         override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = host.nativeBimCache
         override val sceneMetrics: FilamentSceneMetrics get() = host.sceneMetrics
         override val materialBuilderReady: Boolean get() = host.materialBuilderReady
+        override val materials: RenderSceneMaterialBundle? get() = host.materials
         override val fallbackMaterial: Material? get() = host.material
         override val hdriSkybox: Skybox? get() = lightingManager.hdriSkybox
         override val groundReceiver: GroundReceiverEntry? get() = host.groundReceiver

@@ -30,6 +30,7 @@ internal class RenderSceneViewportController(
     val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
     val sceneMetrics: FilamentSceneMetrics
     val materialBuilderReady: Boolean
+    val materials: RenderSceneMaterialBundle?
     val fallbackMaterial: Material?
     val hdriSkybox: Skybox?
     val groundReceiver: GroundReceiverEntry?
@@ -117,6 +118,10 @@ internal class RenderSceneViewportController(
         host.nativeBimCache == null
     val previousMode = host.projectionMode
     host.projectionMode = mode
+    if (mode != "topDown" && host.activeLevelId != null) {
+      host.activeLevelId = null
+      host.selectionOverlay.setActiveLevel(null)
+    }
     host.nativeOrbitCameraActive = (mode == "isometric")
     host.filamentView?.setShadowingEnabled(host.realShadowVisible(mode))
     host.applyDisplayLightingPreset()
@@ -414,11 +419,16 @@ internal class RenderSceneViewportController(
     for (entry in host.renderables.values) {
       val target = host.materialForObject(entry.objectData, fallback)
       if (entry.material === target) continue
-      val replacement = target.createInstance()
-      host.applySectionBoxState(replacement)
-      host.applyDisplayStyle(replacement)
-      host.applyWallSurfaceKind(replacement, entry.objectData)
-      host.applyFloorSurfaceKind(replacement, entry.objectData)
+      val replacement = target.createInstance().also { instance ->
+        host.applySectionBoxState(instance)
+        host.applyDisplayStyle(instance)
+        host.applyWallSurfaceKind(instance, entry.objectData)
+        host.applyFloorSurfaceKind(instance, entry.objectData)
+        instance.setParameter(
+          "baseColor", Colors.RgbaType.LINEAR,
+          entry.baseColor[0], entry.baseColor[1], entry.baseColor[2], entry.baseColor[3],
+        )
+      }
       val instance = manager.getInstance(entry.entity)
       if (instance != 0) manager.setMaterialInstanceAt(instance, 0, replacement)
       engine.destroyMaterialInstance(entry.materialInstance)
@@ -426,13 +436,55 @@ internal class RenderSceneViewportController(
       entry.materialInstance = replacement
     }
     for (batch in host.faceBatches) {
-      val target = host.materialForObject(batch.representative, fallback)
-      if (batch.material === target) continue
-      val replacement = target.createInstance()
-      host.applySectionBoxState(replacement)
-      host.applyDisplayStyle(replacement)
-      host.applyWallSurfaceKind(replacement, batch.representative)
-      host.applyFloorSurfaceKind(replacement, batch.representative)
+      val variant = batch.key.materialVariant.trim().lowercase()
+      val isWindow = batch.key.kind == "window"
+      val isGlass = variant.contains("glass") || variant.contains("shisha") ||
+        variant.contains("curtain") || (batch.baseColor.size >= 4 && batch.baseColor[3] < 0.99f)
+      val materials = host.materials
+      val target = if (isGlass) {
+        if (host.displayStyle == "solid") {
+          materials?.solidWindowGlassMaterial ?: materials?.solidWallGlassMaterial ?: fallback
+        } else {
+          materials?.windowGlassMaterial ?: materials?.wallGlassMaterial ?: fallback
+        }
+      } else if (isWindow) {
+        if (host.displayStyle == "solid") {
+          materials?.solidWindowMaterial ?: fallback
+        } else {
+          materials?.windowMaterial ?: fallback
+        }
+      } else {
+        host.materialForObject(batch.representative, fallback)
+      }
+      val color = if (isGlass) {
+        if (host.displayStyle == "solid") {
+          floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
+        } else {
+          floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
+        }
+      } else if (isWindow) {
+        if (host.displayStyle == "solid") {
+          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
+        } else {
+          floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
+        }
+      } else {
+        batch.baseColor
+      }
+      val replacement = target.createInstance().also { instance ->
+        host.applySectionBoxState(instance)
+        host.applyDisplayStyle(instance)
+        if (isGlass) {
+          instance.setParameter("surfaceKind", 3.0f)
+        } else {
+          host.applyWallSurfaceKind(instance, batch.representative)
+        }
+        host.applyFloorSurfaceKind(instance, batch.representative)
+        instance.setParameter(
+          "baseColor", Colors.RgbaType.LINEAR,
+          color[0], color[1], color[2], color[3],
+        )
+      }
       val instance = manager.getInstance(batch.entity)
       if (instance != 0) manager.setMaterialInstanceAt(instance, 0, replacement)
       engine.destroyMaterialInstance(batch.materialInstance)

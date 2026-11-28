@@ -355,9 +355,16 @@ class ViewCommandsController {
         viewportController.hasNativeGeometry) {
       if (viewportController.projectionMode != mode) {
         await viewportController.setProjectionMode(mode);
-        if (sessionState.activeLevelId != null) {
-          await viewportController.setActiveLevelId(sessionState.activeLevelId);
+        if (mode == RenderSceneProjectionMode.topDown) {
+          if (sessionState.activeLevelId != null) {
+            await viewportController.setActiveLevelId(sessionState.activeLevelId);
+          }
+        } else {
+          await viewportController.setActiveLevelId(null);
         }
+      }
+      if (scene != null) {
+        await viewportController.setVisibleKinds(sessionState.visibleKinds);
       }
       if (mode != RenderSceneProjectionMode.topDown) {
         await viewportController.restoreNativeBimCachePresentation();
