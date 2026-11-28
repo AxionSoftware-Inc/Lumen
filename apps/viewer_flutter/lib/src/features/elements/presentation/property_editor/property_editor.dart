@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../authoring/application/authoring_command_service.dart';
+import '../../../authoring/application/geometry/stair_authoring_geometry.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';

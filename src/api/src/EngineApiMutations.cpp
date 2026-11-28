@@ -828,7 +828,7 @@ ApiResult<ElementIdDTO> EngineSession::create_stair_layout(
     bool railing_enabled,
     std::uint64_t material_id
 ) {
-    if (layout_kind < 0 || layout_kind > 2) {
+    if (layout_kind < 0 || layout_kind > 3) {
         return error_result<ElementIdDTO>(ApiStatus::InvalidArgument, "stair layout kind is invalid");
     }
     ElementIdDTO created{};
@@ -862,7 +862,7 @@ ApiVoidResult EngineSession::update_stair_layout(
     int layout_kind,
     bool railing_enabled
 ) {
-    if (layout_kind < 0 || layout_kind > 2) {
+    if (layout_kind < 0 || layout_kind > 3) {
         return error_void(ApiStatus::InvalidArgument, "stair layout kind is invalid");
     }
     return apply_mutation(*impl_, "update_stair_layout", [&](Document& document) {
