@@ -430,6 +430,26 @@ internal object RenderSceneStyle {
     instance.setParameter("displayShade", if (displayStyle == "shaded") 1.0f else 0.0f)
   }
 
+  fun applyPbrParams(
+    instance: MaterialInstance,
+    objectData: SceneObject,
+    kindOverride: String? = null,
+    materialCategoryOverride: String? = null,
+  ) {
+    val pbr = ViewportArchitecturalMaterialPolicy.pbrForObject(
+      objectData = objectData,
+      kindOverride = kindOverride,
+      materialCategoryOverride = materialCategoryOverride,
+    )
+    instance.setParameter(
+      "pbrParams",
+      pbr.roughness,
+      pbr.metallic,
+      pbr.reflectance,
+      pbr.textureScaleMeters,
+    )
+  }
+
   fun viewportEdgeColor(theme: String): FloatArray =
     if (theme == "light") {
       floatArrayOf(0.22f, 0.25f, 0.29f, 0.85f)

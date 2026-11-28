@@ -417,99 +417,67 @@ internal class RenderSceneViewportController(
     val fallback = host.fallbackMaterial ?: return
     val manager = engine.renderableManager
     for (entry in host.renderables.values) {
-      val target = host.materialForObject(entry.objectData, fallback)
-      if (entry.material === target) continue
-      val replacement = target.createInstance().also { instance ->
-        host.applySectionBoxState(instance)
-        host.applyDisplayStyle(instance)
-        host.applyWallSurfaceKind(instance, entry.objectData)
-        host.applyFloorSurfaceKind(instance, entry.objectData)
-        instance.setParameter(
-          "baseColor", Colors.RgbaType.LINEAR,
-          entry.baseColor[0], entry.baseColor[1], entry.baseColor[2], entry.baseColor[3],
-        )
-      }
+      val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+        materials = host.materials,
+        objectData = entry.objectData,
+        displayStyle = host.displayStyle,
+        viewportTheme = host.viewportTheme,
+        fallback = fallback,
+        baseColorOverride = entry.baseColor,
+      )
+      val replacement = RenderSceneMaterialFactory.createInstance(
+        resolved = resolved,
+        displayStyle = host.displayStyle,
+        applySectionBoxState = host::applySectionBoxState,
+      )
       val instance = manager.getInstance(entry.entity)
       if (instance != 0) manager.setMaterialInstanceAt(instance, 0, replacement)
       engine.destroyMaterialInstance(entry.materialInstance)
-      entry.material = target
+      entry.material = resolved.material
       entry.materialInstance = replacement
     }
     for (batch in host.faceBatches) {
-      val variant = batch.key.materialVariant.trim().lowercase()
-      val isWindow = batch.key.kind == "window"
-      val isGlass = variant.contains("glass") || variant.contains("shisha") ||
-        variant.contains("curtain") || (batch.baseColor.size >= 4 && batch.baseColor[3] < 0.99f)
-      val materials = host.materials
-      val target = if (isGlass) {
-        if (host.displayStyle == "solid") {
-          materials?.solidWindowGlassMaterial ?: materials?.solidWallGlassMaterial ?: fallback
-        } else {
-          materials?.windowGlassMaterial ?: materials?.wallGlassMaterial ?: fallback
-        }
-      } else if (isWindow) {
-        if (host.displayStyle == "solid") {
-          materials?.solidWindowMaterial ?: fallback
-        } else {
-          materials?.windowMaterial ?: fallback
-        }
-      } else {
-        host.materialForObject(batch.representative, fallback)
-      }
-      val color = if (isGlass) {
-        if (host.displayStyle == "solid") {
-          floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
-        } else {
-          floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
-        }
-      } else if (isWindow) {
-        if (host.displayStyle == "solid") {
-          floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
-        } else {
-          floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
-        }
-      } else {
-        batch.baseColor
-      }
-      val replacement = target.createInstance().also { instance ->
-        host.applySectionBoxState(instance)
-        host.applyDisplayStyle(instance)
-        if (isGlass) {
-          instance.setParameter("surfaceKind", 3.0f)
-        } else {
-          host.applyWallSurfaceKind(instance, batch.representative)
-        }
-        host.applyFloorSurfaceKind(instance, batch.representative)
-        instance.setParameter(
-          "baseColor", Colors.RgbaType.LINEAR,
-          color[0], color[1], color[2], color[3],
-        )
-      }
+      val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+        materials = host.materials,
+        objectData = batch.representative,
+        displayStyle = host.displayStyle,
+        viewportTheme = host.viewportTheme,
+        fallback = fallback,
+        kindOverride = batch.key.kind,
+        materialCategoryOverride = batch.key.materialVariant,
+        baseColorOverride = batch.baseColor,
+      )
+      val replacement = RenderSceneMaterialFactory.createInstance(
+        resolved = resolved,
+        displayStyle = host.displayStyle,
+        applySectionBoxState = host::applySectionBoxState,
+      )
       val instance = manager.getInstance(batch.entity)
       if (instance != 0) manager.setMaterialInstanceAt(instance, 0, replacement)
       engine.destroyMaterialInstance(batch.materialInstance)
-      batch.material = target
+      batch.material = resolved.material
       batch.materialInstance = replacement
     }
     for (group in host.instanceFaceGroups) {
-      val target = host.materialForObject(group.representative, fallback)
-      if (group.material === target) continue
-      val replacement = target.createInstance().also { instance ->
-        host.applySectionBoxState(instance)
-        host.applyDisplayStyle(instance)
-        host.applyWallSurfaceKind(instance, group.representative)
-        host.applyFloorSurfaceKind(instance, group.representative)
-        instance.setParameter(
-          "baseColor", Colors.RgbaType.LINEAR,
-          group.baseColor[0], group.baseColor[1], group.baseColor[2], group.baseColor[3],
-        )
-      }
+      val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+        materials = host.materials,
+        objectData = group.representative,
+        displayStyle = host.displayStyle,
+        viewportTheme = host.viewportTheme,
+        fallback = fallback,
+        baseColorOverride = group.baseColor,
+      )
+      val replacement = RenderSceneMaterialFactory.createInstance(
+        resolved = resolved,
+        displayStyle = host.displayStyle,
+        applySectionBoxState = host::applySectionBoxState,
+      )
       for (entity in group.entities) {
         val instance = manager.getInstance(entity)
         if (instance != 0) manager.setMaterialInstanceAt(instance, 0, replacement)
       }
       engine.destroyMaterialInstance(group.materialInstance)
-      group.material = target
+      group.material = resolved.material
       group.materialInstance = replacement
     }
   }

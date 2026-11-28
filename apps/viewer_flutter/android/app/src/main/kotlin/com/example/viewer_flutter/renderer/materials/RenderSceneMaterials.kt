@@ -2,6 +2,7 @@ package com.example.viewer_flutter
 
 import com.google.android.filament.Engine
 import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
 import com.google.android.filament.filamat.MaterialBuilder
 import com.google.android.filament.filamat.MaterialPackage
 import java.nio.ByteBuffer
@@ -25,8 +26,9 @@ internal const val FLAT_COLOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
 }
 """
 
@@ -53,8 +55,9 @@ internal const val PLASTER_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
 }
 """
 
@@ -62,16 +65,18 @@ internal const val WOOD_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.70;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
 }
 """
 
 internal const val FLOOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
     float3 world = getUserWorldPosition();
     float floorKind = materialParams.floorKind;
     float footprint = max(fwidth(world.x), fwidth(world.z));
@@ -119,8 +124,9 @@ void material(inout MaterialInputs material) {
 internal const val SOLID_FLOOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
     float3 world = getUserWorldPosition();
     float floorKind = materialParams.floorKind;
     float footprint = max(fwidth(world.x), fwidth(world.z));
@@ -166,8 +172,9 @@ void material(inout MaterialInputs material) {
 internal const val ROOF_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
     material.baseColor = materialParams.baseColor;
 }
 """
@@ -176,8 +183,9 @@ internal const val CONCRETE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
 }
 """
 
@@ -190,8 +198,9 @@ internal const val ARCHITECTURAL_SHADED_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
 }
 """
 
@@ -260,6 +269,9 @@ internal fun compileMaterialPackage(
     .targetApi(MaterialBuilder.TargetApi.OPENGL)
     .platform(MaterialBuilder.Platform.MOBILE)
     .optimization(MaterialBuilder.Optimization.NONE)
+  if (lit) {
+    builder.uniformParameter(MaterialBuilder.UniformType.FLOAT4, "pbrParams")
+  }
   if (grid) {
     builder
       .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "gridCenter")
@@ -301,8 +313,9 @@ internal fun compileMaterialPackage(
 internal const val WALL_SURFACE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.roughness = 0.85;
-    material.metallic = 0.0;
+    material.roughness = materialParams.pbrParams.x;
+    material.metallic = materialParams.pbrParams.y;
+    material.reflectance = materialParams.pbrParams.z;
 
     // True unshifted API world coordinates (never changes or shifts during orbit/pan/zoom)
     float3 world = getUserWorldPosition();
@@ -482,6 +495,16 @@ internal data class RenderSceneMaterialBundle(
   }
 }
 
+internal data class ResolvedObjectMaterial(
+  val material: Material,
+  val baseColor: FloatArray,
+  val surfaceKind: Float,
+  val floorKind: Float,
+  val isGlass: Boolean,
+  val lit: Boolean,
+  val pbr: ViewportArchitecturalMaterialPolicy.Descriptor,
+)
+
 internal object RenderSceneMaterialFactory {
   fun buildRuntimeMaterials(engine: Engine): RenderSceneMaterialBundle? {
     val material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true) ?: return null
@@ -531,66 +554,145 @@ internal object RenderSceneMaterialFactory {
     )
   }
 
+  fun resolveObjectMaterial(
+    materials: RenderSceneMaterialBundle?,
+    objectData: SceneObject,
+    displayStyle: String,
+    viewportTheme: String,
+    fallback: Material,
+    kindOverride: String? = null,
+    materialCategoryOverride: String? = null,
+    baseColorOverride: FloatArray? = null,
+  ): ResolvedObjectMaterial {
+    val kind = normalizeKind(kindOverride ?: objectData.kind)
+    val category = (materialCategoryOverride ?: objectData.materialCategory).trim().lowercase()
+    val isWindow = kind == "window"
+    val isGlass = category.contains("glass") ||
+      category.contains("shisha") ||
+      category.contains("curtain") ||
+      (baseColorOverride != null && baseColorOverride.size >= 4 && baseColorOverride[3] < 0.99f) ||
+      (kind == "wall" && RenderSceneStyle.wallSurfaceVariant(objectData) == "glass")
+
+    val material = if (materials == null) {
+      fallback
+    } else if (displayStyle == "solid") {
+      when {
+        isGlass -> materials.solidWindowGlassMaterial ?: materials.solidWallGlassMaterial ?: fallback
+        isWindow -> materials.solidWindowMaterial ?: fallback
+        kind == "floor" || kind == "slab" || kind == "site" || kind == "ground" ->
+          materials.solidFloorMaterial ?: materials.floorMaterial ?: materials.solidMaterial ?: fallback
+        kind == "wall" -> materials.wallMaterial ?: materials.solidWallMaterial ?: fallback
+        else -> materials.solidMaterial ?: fallback
+      }
+    } else {
+      when {
+        isGlass -> materials.windowGlassMaterial ?: materials.wallGlassMaterial ?: fallback
+        isWindow -> materials.windowMaterial ?: fallback
+        kind == "wall" -> materials.wallMaterial ?: fallback
+        kind == "door" -> materials.woodMaterial ?: fallback
+        kind == "floor" || kind == "slab" || kind == "site" || kind == "ground" ->
+          materials.floorMaterial ?: materials.solidFloorMaterial ?: fallback
+        kind == "roof" -> materials.roofMaterial ?: fallback
+        kind == "column" || kind == "beam" || kind == "stair" || kind == "proxy" -> {
+          val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
+            objectData.metadata["material_name"]?.isNotBlank() == true
+          if (hasPattern) {
+            val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
+            if (variant == "brick" || variant == "tile") materials.wallMaterial ?: materials.concreteMaterial ?: fallback
+            else if (variant == "wood") materials.woodMaterial ?: materials.concreteMaterial ?: fallback
+            else materials.concreteMaterial ?: fallback
+          } else {
+            materials.concreteMaterial ?: fallback
+          }
+        }
+        kind == "ceiling" -> materials.plasterMaterial ?: fallback
+        else -> fallback
+      }
+    }
+
+    val baseColor = when {
+      isGlass -> if (displayStyle == "solid") {
+        floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
+      } else {
+        floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
+      }
+      isWindow -> if (displayStyle == "solid") {
+        floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
+      } else {
+        floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
+      }
+      baseColorOverride != null -> baseColorOverride
+      else -> RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
+    }
+
+    val surfaceKind = if (isGlass) 3.0f else RenderSceneStyle.wallSurfaceKind(objectData)
+    val floorKind = RenderSceneStyle.floorSurfaceKind(objectData)
+    val pbr = ViewportArchitecturalMaterialPolicy.pbrForObject(
+      objectData = objectData,
+      kindOverride = kind,
+      materialCategoryOverride = category,
+    )
+    return ResolvedObjectMaterial(
+      material = material,
+      baseColor = baseColor,
+      surfaceKind = surfaceKind,
+      floorKind = floorKind,
+      isGlass = isGlass,
+      lit = !isGlass,
+      pbr = pbr,
+    )
+  }
+
+  fun applyParameters(
+    instance: MaterialInstance,
+    resolved: ResolvedObjectMaterial,
+    displayStyle: String,
+    applySectionBoxState: (MaterialInstance) -> Unit,
+  ) {
+    applySectionBoxState(instance)
+    RenderSceneStyle.applyDisplayStyle(instance, displayStyle)
+    instance.setParameter("surfaceKind", resolved.surfaceKind)
+    instance.setParameter("floorKind", resolved.floorKind)
+    if (resolved.lit) {
+      instance.setParameter(
+        "pbrParams",
+        resolved.pbr.roughness,
+        resolved.pbr.metallic,
+        resolved.pbr.reflectance,
+        resolved.pbr.textureScaleMeters,
+      )
+    }
+    instance.setParameter(
+      "baseColor",
+      com.google.android.filament.Colors.RgbaType.LINEAR,
+      resolved.baseColor[0],
+      resolved.baseColor[1],
+      resolved.baseColor[2],
+      resolved.baseColor[3],
+    )
+  }
+
+  fun createInstance(
+    resolved: ResolvedObjectMaterial,
+    displayStyle: String,
+    applySectionBoxState: (MaterialInstance) -> Unit,
+  ): MaterialInstance =
+    resolved.material.createInstance().also { instance ->
+      applyParameters(instance, resolved, displayStyle, applySectionBoxState)
+    }
+
   fun materialForObject(
     materials: RenderSceneMaterialBundle?,
     objectData: SceneObject,
     displayStyle: String,
     fallback: Material,
-  ): Material {
-    if (materials == null) return fallback
-    val kind = normalizeKind(objectData.kind)
-    val isGlass = objectData.materialCategory.contains("glass", ignoreCase = true)
-    if (displayStyle == "solid") {
-      return if (kind == "window") {
-        if (isGlass) {
-          materials.solidWindowGlassMaterial ?: materials.solidWallGlassMaterial ?: fallback
-        } else {
-          materials.solidWindowMaterial ?: fallback
-        }
-      } else if (kind == "floor" || kind == "slab" || kind == "site" || kind == "ground") {
-        materials.solidFloorMaterial ?: materials.floorMaterial ?: materials.solidMaterial ?: fallback
-      } else if (kind == "wall") {
-        val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
-        if (variant == "glass") {
-          materials.solidWindowGlassMaterial ?: materials.solidWallGlassMaterial ?: fallback
-        } else {
-          materials.wallMaterial ?: materials.solidWallMaterial ?: fallback
-        }
-      } else {
-        materials.solidMaterial ?: fallback
-      }
-    }
-    if (kind == "window") {
-      return if (isGlass) {
-        materials.windowGlassMaterial ?: materials.wallGlassMaterial ?: fallback
-      } else {
-        materials.windowMaterial ?: fallback
-      }
-    }
-    return when (kind) {
-      "wall" -> if (RenderSceneStyle.wallSurfaceVariant(objectData) == "glass") {
-        materials.windowGlassMaterial ?: materials.wallGlassMaterial ?: fallback
-      } else {
-        materials.wallMaterial ?: fallback
-      }
-      "door" -> materials.woodMaterial ?: fallback
-      "floor", "slab", "site", "ground" -> materials.floorMaterial ?: materials.solidFloorMaterial ?: fallback
-      "roof" -> materials.roofMaterial ?: fallback
-      "column", "beam", "stair", "proxy" -> {
-        val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
-          objectData.metadata["material_name"]?.isNotBlank() == true
-        if (hasPattern) {
-          val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
-          if (variant == "brick" || variant == "tile") materials.wallMaterial ?: materials.concreteMaterial ?: fallback
-          else if (variant == "wood") materials.woodMaterial ?: materials.concreteMaterial ?: fallback
-          else materials.concreteMaterial ?: fallback
-        } else {
-          materials.concreteMaterial ?: fallback
-        }
-      }
-      "ceiling" -> materials.plasterMaterial ?: fallback
-      else -> fallback
-    }
-  }
+  ): Material =
+    resolveObjectMaterial(
+      materials = materials,
+      objectData = objectData,
+      displayStyle = displayStyle,
+      viewportTheme = "light",
+      fallback = fallback,
+    ).material
 }
 

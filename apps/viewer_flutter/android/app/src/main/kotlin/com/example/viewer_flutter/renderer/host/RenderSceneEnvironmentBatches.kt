@@ -89,6 +89,7 @@ internal object RenderSceneEnvironmentBatches {
     val materialInstance = receiverMaterial.createInstance().also { instance ->
       applySectionBoxState(instance)
       instance.setParameter("displayShade", 0.0f)
+      instance.setParameter("pbrParams", 0.92f, 0.0f, 0.28f, 1.0f)
       val groundColor = viewportGroundColor()
       instance.setParameter(
         "baseColor",

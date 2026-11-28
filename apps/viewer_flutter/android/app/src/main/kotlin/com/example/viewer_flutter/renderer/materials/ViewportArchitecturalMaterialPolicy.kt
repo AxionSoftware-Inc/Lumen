@@ -98,6 +98,33 @@ internal object ViewportArchitecturalMaterialPolicy {
     return Descriptor(family)
   }
 
+  fun pbrForObject(
+    objectData: SceneObject,
+    kindOverride: String? = null,
+    materialCategoryOverride: String? = null,
+  ): Descriptor {
+    val kind = normalizeKind(kindOverride ?: objectData.kind)
+    val category = materialCategoryOverride ?: objectData.materialCategory
+    if (kind == "wall" || kind == "column" || kind == "beam" || kind == "stair" || kind == "proxy") {
+      return wallDescriptor(objectData.metadata, category)
+    }
+    if (kind == "window") {
+      val catLower = category.trim().lowercase()
+      return if (catLower.contains("glass") || catLower.contains("shisha")) {
+        Descriptor(WallFamily.GLASS)
+      } else {
+        Descriptor(WallFamily.CONCRETE, roughness = 0.55f, reflectance = 0.38f)
+      }
+    }
+    if (kind == "door") {
+      return Descriptor(WallFamily.PLASTER, roughness = 0.70f, reflectance = 0.35f, textureScaleMeters = 0.18f)
+    }
+    if (kind == "roof") {
+      return Descriptor(WallFamily.BRICK, roughness = 0.85f, reflectance = 0.32f, textureScaleMeters = 0.35f)
+    }
+    return Descriptor(WallFamily.PLASTER, roughness = 0.88f, reflectance = 0.30f, textureScaleMeters = 0.60f)
+  }
+
   /**
    * Quantizes an arbitrary wall collection to the small renderer family set.
    * Useful for diagnostics/benchmarks: the number of wall surface batches

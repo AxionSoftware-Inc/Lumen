@@ -300,6 +300,14 @@ internal class RenderSceneBatchController(
         host.applyDisplayStyle(instance)
         host.applyWallSurfaceKind(instance, representative)
         host.applyFloorSurfaceKind(instance, representative)
+        val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+          materials = host.materials,
+          objectData = representative,
+          displayStyle = host.displayStyle,
+          viewportTheme = host.viewportTheme,
+          fallback = fallback,
+        )
+        if (resolved.lit) RenderSceneStyle.applyPbrParams(instance, representative)
       },
       faceVisible = ::faceVisible,
       wallSurfaceVariant = RenderSceneStyle::wallSurfaceVariant,
@@ -328,6 +336,14 @@ internal class RenderSceneBatchController(
         host.applyDisplayStyle(instance)
         host.applyWallSurfaceKind(instance, representative)
         host.applyFloorSurfaceKind(instance, representative)
+        val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+          materials = host.materials,
+          objectData = representative,
+          displayStyle = host.displayStyle,
+          viewportTheme = host.viewportTheme,
+          fallback = fallback,
+        )
+        if (resolved.lit) RenderSceneStyle.applyPbrParams(instance, representative)
       },
       faceVisible = ::faceVisible,
     )
@@ -364,15 +380,7 @@ internal class RenderSceneBatchController(
     sceneState: SceneState,
   ) {
     destroyGroundReceiver(engine, scene)
-    host.groundReceiver = RenderSceneEnvironmentBatches.createGroundReceiver(
-      engine = engine,
-      scene = scene,
-      sceneState = sceneState,
-      groundMaterial = host.groundMaterial,
-      realShadowVisible = host.realShadowVisible(host.projectionMode),
-      applySectionBoxState = host::applySectionBoxState,
-      viewportGroundColor = host::viewportGroundColor,
-    )
+    host.groundReceiver = null
   }
 
   fun createGridBatch(
@@ -438,6 +446,7 @@ internal class RenderSceneBatchController(
         host.applyDisplayStyle(instance)
         host.applyWallSurfaceKind(instance, objectData)
         host.applyFloorSurfaceKind(instance, objectData)
+        if (!isGlass) RenderSceneStyle.applyPbrParams(instance, objectData)
       },
     )
   }
@@ -453,40 +462,15 @@ internal class RenderSceneBatchController(
     val chunk = cache.chunks.getOrNull(index) ?: return false
     val representative = RenderSceneStreamingMath.nativeCacheRepresentative(chunk, sceneState.objects)
       ?: RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
-    val chunkMaterial = chunk.materialCategory.trim().lowercase()
-    val isWindow = normalizeKind(chunk.kind) == "window"
-    val isGlass = chunkMaterial.contains("glass") || chunkMaterial.contains("shisha") ||
-      chunkMaterial.contains("curtain") || (normalizeKind(chunk.kind) == "wall" && RenderSceneStyle.wallSurfaceVariant(representative) == "glass")
-    val sharedMaterial = if (isGlass) {
-      if (host.displayStyle == "solid") {
-        host.solidWindowGlassMaterial ?: host.solidWallGlassMaterial ?: fallbackMaterial
-      } else {
-        host.windowGlassMaterial ?: host.wallGlassMaterial ?: fallbackMaterial
-      }
-    } else if (isWindow) {
-      if (host.displayStyle == "solid") {
-        host.solidWindowMaterial ?: fallbackMaterial
-      } else {
-        host.windowMaterial ?: fallbackMaterial
-      }
-    } else {
-      RenderSceneMaterialFactory.materialForObject(host.materials, representative, host.displayStyle, fallbackMaterial)
-    }
-    val baseColor = if (isGlass) {
-      if (host.displayStyle == "solid") {
-        floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
-      } else {
-        floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
-      }
-    } else if (isWindow) {
-      if (host.displayStyle == "solid") {
-        floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
-      } else {
-        floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
-      }
-    } else {
-      host.displayBaseColor(representative)
-    }
+    val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+      materials = host.materials,
+      objectData = representative,
+      displayStyle = host.displayStyle,
+      viewportTheme = host.viewportTheme,
+      fallback = fallbackMaterial,
+      kindOverride = chunk.kind,
+      materialCategoryOverride = chunk.materialCategory,
+    )
     val entry = RenderSceneBatchBuilder.createNativeBimCacheChunk(
       engine = engine,
       scene = scene,
@@ -496,21 +480,19 @@ internal class RenderSceneBatchController(
       displayStyle = host.displayStyle,
       shadowsEnabled = host.shadowsEnabled,
       visible = host.nativeCacheChunkVisible(chunk),
-      sharedMaterial = sharedMaterial,
-      baseColor = baseColor,
-      isGlass = isGlass,
+      sharedMaterial = resolved.material,
+      baseColor = resolved.baseColor,
+      isGlass = resolved.isGlass,
       isShadowCaster = RenderSceneLightingMath.isShadowCasterKind(chunk.kind),
       isShadowReceiver = RenderSceneLightingMath.isShadowReceiverKind(chunk.kind),
       transformedBounds = host.transformBounds(chunk.sourceBounds),
       setupMaterialInstance = { instance ->
-        host.applySectionBoxState(instance)
-        host.applyDisplayStyle(instance)
-        if (isGlass) {
-          instance.setParameter("surfaceKind", 3.0f)
-        } else {
-          host.applyWallSurfaceKind(instance, representative)
-        }
-        host.applyFloorSurfaceKind(instance, representative)
+        RenderSceneMaterialFactory.applyParameters(
+          instance = instance,
+          resolved = resolved,
+          displayStyle = host.displayStyle,
+          applySectionBoxState = host::applySectionBoxState,
+        )
       },
     ) ?: return false
     host.faceBatches.add(entry)
