@@ -3,6 +3,7 @@
 #include "tbe/core/ProjectCatalog.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -453,24 +454,76 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
             max_id = static_cast<ElementId>(id);
         }
 
-        // Create Proxy element retaining complete mesh and metadata
-        ProxyData proxy{
-            .level_id = static_cast<ElementId>(level_id),
-            .position = Point2{pos_x, pos_y},
-            .width_meters = width,
-            .depth_meters = depth,
-            .height_meters = height,
-            .mesh = std::move(mesh),
-        };
+        // Reconstruct parametric Wall elements when axis metadata is present so
+        // Revit-imported walls support interactive authoring (doors/windows/joins).
+        bool created_parametric = false;
+        if (kind == ArvelaKind::Wall) {
+            auto try_read_double = [&](const char* k1, const char* k2, double& out) -> bool {
+                auto it = meta.find(k1);
+                if (it == meta.end() && k2 != nullptr) it = meta.find(k2);
+                if (it == meta.end()) return false;
+                try {
+                    out = std::stod(it->second.value);
+                    return std::isfinite(out);
+                } catch (...) {
+                    return false;
+                }
+            };
+            double sx = 0.0, sy = 0.0, ex = 0.0, ey = 0.0;
+            if (try_read_double("axis_start_x", "start_x", sx) &&
+                try_read_double("axis_start_y", "start_y", sy) &&
+                try_read_double("axis_end_x", "end_x", ex) &&
+                try_read_double("axis_end_y", "end_y", ey)) {
+                double dx = ex - sx;
+                double dy = ey - sy;
+                if (dx * dx + dy * dy > 1e-8) {
+                    double thick = width > 1e-4 ? width : 0.25;
+                    double h = height > 1e-4 ? height : 3.0;
+                    try_read_double("thickness", "thickness_meters", thick);
+                    try_read_double("height", "height_meters", h);
 
-        elements.emplace_back(
-            static_cast<ElementId>(id),
-            ElementKind::Proxy,
-            std::move(name),
-            std::move(proxy),
-            revision
-        );
-        elements.back().metadata() = std::move(meta);
+                    WallData wall_data{};
+                    wall_data.level_id = static_cast<ElementId>(level_id);
+                    wall_data.base_level_id = static_cast<ElementId>(level_id);
+                    wall_data.axis = Line2{Point2{sx, sy}, Point2{ex, ey}};
+                    wall_data.thickness_meters = std::max(0.02, thick);
+                    wall_data.height_meters = std::max(0.1, h);
+                    wall_data.geometry.triangles = static_cast<int>(mesh.indices.size() / 3);
+                    wall_data.geometry.mesh = std::move(mesh);
+
+                    elements.emplace_back(
+                        static_cast<ElementId>(id),
+                        ElementKind::Wall,
+                        std::move(name),
+                        std::move(wall_data),
+                        revision
+                    );
+                    elements.back().metadata() = std::move(meta);
+                    created_parametric = true;
+                }
+            }
+        }
+
+        if (!created_parametric) {
+            // Create Proxy element retaining complete mesh and metadata
+            ProxyData proxy{
+                .level_id = static_cast<ElementId>(level_id),
+                .position = Point2{pos_x, pos_y},
+                .width_meters = width,
+                .depth_meters = depth,
+                .height_meters = height,
+                .mesh = std::move(mesh),
+            };
+
+            elements.emplace_back(
+                static_cast<ElementId>(id),
+                ElementKind::Proxy,
+                std::move(name),
+                std::move(proxy),
+                revision
+            );
+            elements.back().metadata() = std::move(meta);
+        }
     }
 
     document.replace_state(std::move(project_name), std::move(elements), max_id + 1);

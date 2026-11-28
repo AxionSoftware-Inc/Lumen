@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import '../../../core/infrastructure/storage/app_project_storage.dart';
@@ -11,9 +12,11 @@ import '../domain/sync_models.dart';
 class WifiSyncHttpServer {
   WifiSyncHttpServer({
     this.port = 48888,
+    this.authToken,
   });
 
   final int port;
+  final String? authToken;
 
   HttpServer? _server;
   bool _running = false;
@@ -122,12 +125,24 @@ class WifiSyncHttpServer {
         (path == '/export/binary' ||
             path == '/export/project' ||
             path == '/export')) {
+      if (!_isAuthorized(request)) {
+        response.statusCode = HttpStatus.unauthorized;
+        response.write('Unauthorized: missing or invalid X-Arvela-Token');
+        await response.close();
+        return;
+      }
       await _handleExportRequest(request, response);
       return;
     }
 
     // 3. Qabul qilish (Revit planshetga yuborishi - Push)
     if (request.method == 'POST' && (path == '/project' || path == '/sync')) {
+      if (!_isAuthorized(request)) {
+        response.statusCode = HttpStatus.unauthorized;
+        response.write('Unauthorized: missing or invalid X-Arvela-Token');
+        await response.close();
+        return;
+      }
       await _handleIncomingProject(request, response);
       return;
     }
@@ -200,10 +215,11 @@ class WifiSyncHttpServer {
     try {
       final queryName =
           request.uri.queryParameters['name'] ?? 'Revit Project';
-      final rawBytes = await request.fold<List<int>>(
-        <int>[],
-        (prev, chunk) => prev..addAll(chunk),
-      );
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in request) {
+        builder.add(chunk);
+      }
+      final rawBytes = builder.takeBytes();
       List<int> bodyBytes = rawBytes;
 
       // Gzip dekompressiya
@@ -237,20 +253,29 @@ class WifiSyncHttpServer {
           bodyBytes[3] == 0x42);
 
       final dir = await AppProjectStorage.projectDirectory();
+      final stagingDir = Directory(
+        '${dir.path}${Platform.pathSeparator}.incoming',
+      );
+      if (!stagingDir.existsSync()) {
+        await stagingDir.create(recursive: true);
+      }
       final sanitized = queryName.replaceAll(RegExp(r'[^\w\s\.-]'), '_');
+      final stamp = DateTime.now().microsecondsSinceEpoch;
 
       String savedFilePath;
       String jsonPayload = '';
 
       if (isBinary) {
-        final file =
-            File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.bin');
+        final file = File(
+          '${stagingDir.path}${Platform.pathSeparator}${sanitized}_$stamp.tbe.bin',
+        );
         await file.writeAsBytes(bodyBytes);
         savedFilePath = file.path;
       } else {
         jsonPayload = utf8.decode(bodyBytes);
-        final file =
-            File('${dir.path}${Platform.pathSeparator}$sanitized.tbe.json');
+        final file = File(
+          '${stagingDir.path}${Platform.pathSeparator}${sanitized}_$stamp.tbe.json',
+        );
         await file.writeAsString(jsonPayload);
         savedFilePath = file.path;
       }
@@ -283,5 +308,48 @@ class WifiSyncHttpServer {
       response.write('Error: $e');
       await response.close();
     }
+  }
+
+  bool _isAuthorized(HttpRequest request) {
+    final expected = authToken?.trim();
+    if (expected == null || expected.isEmpty) return true;
+    final headerToken = request.headers.value('x-arvela-token')?.trim();
+    final queryToken = request.uri.queryParameters['token']?.trim();
+    return headerToken == expected || queryToken == expected;
+  }
+
+  /// Moves a staged incoming file into the canonical project directory once the
+  /// user explicitly accepts it, preventing rejected transfers from overwriting
+  /// an existing saved project with the same name.
+  Future<String> promoteIncomingProject(SyncIncomingProject incoming) async {
+    final staged = File(incoming.filePath);
+    if (!staged.existsSync()) return incoming.filePath;
+    final dir = await AppProjectStorage.projectDirectory();
+    final sanitized =
+        incoming.projectName.replaceAll(RegExp(r'[^\w\s\.-]'), '_');
+    final ext = incoming.isBinary ? '.tbe.bin' : '.tbe.json';
+    final targetPath = '${dir.path}${Platform.pathSeparator}$sanitized$ext';
+    if (staged.path == targetPath) return targetPath;
+    final targetFile = File(targetPath);
+    if (targetFile.existsSync()) {
+      await targetFile.delete();
+    }
+    try {
+      await staged.rename(targetPath);
+    } on FileSystemException {
+      await staged.copy(targetPath);
+      await staged.delete();
+    }
+    return targetPath;
+  }
+
+  /// Deletes a staged incoming file if the user rejects the incoming transfer.
+  Future<void> discardIncomingProject(SyncIncomingProject incoming) async {
+    try {
+      final staged = File(incoming.filePath);
+      if (staged.existsSync()) {
+        await staged.delete();
+      }
+    } catch (_) {}
   }
 }

@@ -524,6 +524,11 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
         return "floor";
     }
     if (object.kind == ApiElementKind::Proxy) {
+        const auto mep_it = object.metadata.find("mep_system_classification");
+        const auto hex_it = object.metadata.find("material_color");
+        if (mep_it != object.metadata.end() && hex_it != object.metadata.end() && !hex_it->second.empty()) {
+            return hex_it->second;
+        }
         std::string search_text;
         const auto name_it = object.metadata.find("name");
         if (name_it != object.metadata.end()) search_text += " " + name_it->second;

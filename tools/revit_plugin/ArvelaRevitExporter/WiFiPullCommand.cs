@@ -40,39 +40,43 @@ namespace ArvelaRevitExporter
 
             try
             {
-                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-                string pullUrl = $"http://{targetIp}:{targetPort}/export/binary";
+                byte[] data = ArvelaTransferProgressDialog.RunWithProgress(
+                    "Arvela Wi-Fi Qabul Qilish",
+                    $"{targetIp}:{targetPort} dan loyiha yuklab olinmoqda...",
+                    async (ct, updateStatus) =>
+                    {
+                        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+                        string pullUrl = $"http://{targetIp}:{targetPort}/export/binary";
 
-                var response = client.GetAsync(pullUrl).GetAwaiter().GetResult();
-                if (!response.IsSuccessStatusCode)
-                {
-                    // Fallback to /export/project if binary endpoint is alternative
-                    pullUrl = $"http://{targetIp}:{targetPort}/export/project";
-                    response = client.GetAsync(pullUrl).GetAwaiter().GetResult();
-                }
+                        var response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            pullUrl = $"http://{targetIp}:{targetPort}/export/project";
+                            response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
+                        }
 
-                if (!response.IsSuccessStatusCode)
-                {
-                    TaskDialog.Show("Arvela Xatolik", $"Planshetdan loyihani olib bo'lmadi: {response.StatusCode}");
-                    return Result.Failed;
-                }
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            throw new InvalidOperationException($"Planshetdan loyihani olib bo'lmadi: {response.StatusCode}");
+                        }
 
-                byte[] data = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-                if (data == null || data.Length == 0)
-                {
-                    TaskDialog.Show("Arvela Xatolik", "Planshetdan bo'sh ma'lumot keldi.");
-                    return Result.Failed;
-                }
+                        byte[] raw = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        if (raw == null || raw.Length == 0)
+                        {
+                            throw new InvalidOperationException("Planshetdan bo'sh ma'lumot keldi.");
+                        }
 
-                // Gzip tekshirish va dekompressiya
-                if (data.Length >= 2 && data[0] == 0x1f && data[1] == 0x8b)
-                {
-                    using var ms = new MemoryStream(data);
-                    using var gz = new GZipStream(ms, CompressionMode.Decompress);
-                    using var decompressed = new MemoryStream();
-                    gz.CopyTo(decompressed);
-                    data = decompressed.ToArray();
-                }
+                        if (raw.Length >= 2 && raw[0] == 0x1f && raw[1] == 0x8b)
+                        {
+                            updateStatus("Ma'lumot ochilmoqda (GZip)...");
+                            using var ms = new MemoryStream(raw);
+                            using var gz = new GZipStream(ms, CompressionMode.Decompress);
+                            using var decompressed = new MemoryStream();
+                            await gz.CopyToAsync(decompressed, ct).ConfigureAwait(false);
+                            raw = decompressed.ToArray();
+                        }
+                        return raw;
+                    });
 
                 BinaryProjectDocument project;
                 using (var ms = new MemoryStream(data))

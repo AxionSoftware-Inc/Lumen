@@ -77,9 +77,22 @@ final class SyncCoordinatorService extends ApplicationChangeNotifier {
     return project;
   }
 
+  /// Foydalanuvchi qabul qilgan loyiha faylini vaqtinchalik staging papkasidan
+  /// asosiy loyiha papkasiga ko'chirish.
+  Future<String> promoteIncomingProject(SyncIncomingProject project) =>
+      _server.promoteIncomingProject(project);
+
+  /// Rad etilgan vaqtinchalik faylni o'chirish.
+  Future<void> discardIncomingProject(SyncIncomingProject project) =>
+      _server.discardIncomingProject(project);
+
   /// Kelgan loyihani rad etish / bekor qilish
   void dismissPendingProject() {
+    final pending = _pendingIncomingProject;
     _pendingIncomingProject = null;
+    if (pending != null) {
+      unawaited(_server.discardIncomingProject(pending));
+    }
     notifyListeners();
   }
 

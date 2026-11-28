@@ -429,8 +429,15 @@ class ProjectLifecycleCoordinator {
     if (uiController.isBusy) return;
     sessionState.sceneLoadGeneration++;
     final generation = sessionState.sceneLoadGeneration;
+    var sourceBytes = json.length;
+    if (sourceBytes == 0 && sourcePath != null && sourcePath.isNotEmpty) {
+      final file = File(sourcePath);
+      if (file.existsSync()) {
+        sourceBytes = file.lengthSync();
+      }
+    }
     sessionState.stagedProjectLoading = LargeProjectLoadPolicy.shouldStage(
-      sourceBytes: json.length,
+      sourceBytes: sourceBytes,
     );
     sessionState.interiorDetailsLoaded = false;
     sessionState.currentProjectName = projectName;

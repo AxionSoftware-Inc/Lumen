@@ -40,36 +40,50 @@ namespace ArvelaRevitExporter
 
             try
             {
-                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-
-                // 3. Modelni RAMda siqilgan Binary (GZip) ko'rinishida generatsiya qilish
+                // 3. Modelni Revit asosiy oqimida RAMga Binary formatda yig'ish
                 ConversionSummary summary;
-                byte[] compressedBytes;
-
-                using (var memoryStream = new MemoryStream())
+                byte[] rawBinary;
+                using (var rawStream = new MemoryStream())
                 {
-                    using (var gzipStream = new GZipStream(memoryStream, CompressionLevel.Fastest, leaveOpen: true))
-                    {
-                        summary = RevitModelConverter.ExportBinaryDocument(doc, gzipStream);
-                    }
-                    compressedBytes = memoryStream.ToArray();
+                    summary = RevitModelConverter.ExportBinaryDocument(doc, rawStream);
+                    rawBinary = rawStream.ToArray();
                 }
+
+                // 4. GZip siqish va HTTP POST uzatishni fon oqimida (UI qotmasdan) bajarish
+                byte[] compressedBytes = ArvelaTransferProgressDialog.RunWithProgress(
+                    "Arvela Wi-Fi Uzatish",
+                    $"Model siqilmoqda va {targetIp}:{targetPort} ga uzatilmoqda...",
+                    async (ct, updateStatus) =>
+                    {
+                        byte[] gzBytes;
+                        using (var memoryStream = new MemoryStream())
+                        {
+                            using (var gzipStream = new GZipStream(memoryStream, CompressionLevel.Fastest, leaveOpen: true))
+                            {
+                                await gzipStream.WriteAsync(rawBinary, 0, rawBinary.Length, ct).ConfigureAwait(false);
+                            }
+                            gzBytes = memoryStream.ToArray();
+                        }
+
+                        double mb = Math.Round(gzBytes.Length / (1024.0 * 1024.0), 2);
+                        updateStatus($"Planshetga yuborilmoqda ({mb} MB)...");
+
+                        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+                        string uploadUrl = $"http://{targetIp}:{targetPort}/project?name={Uri.EscapeDataString(doc.Title)}&format=binary";
+                        using var content = new ByteArrayContent(gzBytes);
+                        content.Headers.Add("Content-Encoding", "gzip");
+                        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+
+                        var postResponse = await client.PostAsync(uploadUrl, content, ct).ConfigureAwait(false);
+                        if (!postResponse.IsSuccessStatusCode)
+                        {
+                            string errBody = await postResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            throw new InvalidOperationException($"Planshet xatosi: {postResponse.StatusCode}\n{errBody}");
+                        }
+                        return gzBytes;
+                    });
 
                 double compMb = Math.Round(compressedBytes.Length / (1024.0 * 1024.0), 2);
-
-                // 4. Planshetga HTTP POST orqali Binary formatda uzatish
-                string uploadUrl = $"http://{targetIp}:{targetPort}/project?name={Uri.EscapeDataString(doc.Title)}&format=binary";
-                using var content = new ByteArrayContent(compressedBytes);
-                content.Headers.Add("Content-Encoding", "gzip");
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
-
-                var postResponse = client.PostAsync(uploadUrl, content).GetAwaiter().GetResult();
-                if (!postResponse.IsSuccessStatusCode)
-                {
-                    string errBody = postResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                    TaskDialog.Show("Arvela Uzatish Xatolik", $"Planshet xatosi: {postResponse.StatusCode}\n{errBody}");
-                    return Result.Failed;
-                }
 
                 ArvelaNetworkManager.SaveDeviceToHistory(targetIp);
 

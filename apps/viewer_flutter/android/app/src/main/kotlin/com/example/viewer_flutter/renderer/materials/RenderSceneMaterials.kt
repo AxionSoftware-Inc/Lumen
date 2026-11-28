@@ -622,7 +622,10 @@ internal object RenderSceneMaterialFactory {
         floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
       }
       baseColorOverride != null -> baseColorOverride
-      else -> RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
+      else -> {
+        val hexCat = if (displayStyle != "solid") RenderSceneStyle.parseHexRgba(category) else null
+        hexCat ?: RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
+      }
     }
 
     val surfaceKind = if (isGlass) 3.0f else RenderSceneStyle.wallSurfaceKind(objectData)

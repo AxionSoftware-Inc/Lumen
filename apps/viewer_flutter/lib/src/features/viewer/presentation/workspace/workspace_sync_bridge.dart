@@ -56,13 +56,18 @@ class WorkspaceSyncBridge {
         project: project,
       );
       if (accepted == true && _isMounted()) {
+        final finalPath =
+            await sync.promoteIncomingProject(project);
+        if (!_isMounted()) return;
         unawaited(
           _onIncomingProjectAccepted(
             project.jsonPayload,
             projectName: project.projectName,
-            sourcePath: project.filePath,
+            sourcePath: finalPath,
           ),
         );
+      } else {
+        unawaited(sync.discardIncomingProject(project));
       }
     });
   }

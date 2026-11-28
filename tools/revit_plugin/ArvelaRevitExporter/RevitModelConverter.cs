@@ -347,8 +347,30 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_RoofSoffit,
                 BuiltInCategory.OST_EdgeSlab,
                 BuiltInCategory.OST_LightingFixtures,
+                BuiltInCategory.OST_LightingDevices,
                 BuiltInCategory.OST_ElectricalFixtures,
+                BuiltInCategory.OST_ElectricalEquipment,
+                BuiltInCategory.OST_CableTray,
+                BuiltInCategory.OST_CableTrayFitting,
+                BuiltInCategory.OST_Conduit,
+                BuiltInCategory.OST_ConduitFitting,
+                BuiltInCategory.OST_FireAlarmDevices,
+                BuiltInCategory.OST_CommunicationDevices,
+                BuiltInCategory.OST_DataDevices,
+                BuiltInCategory.OST_SecurityDevices,
                 BuiltInCategory.OST_MechanicalEquipment,
+                BuiltInCategory.OST_DuctCurves,
+                BuiltInCategory.OST_DuctFitting,
+                BuiltInCategory.OST_DuctAccessory,
+                BuiltInCategory.OST_FlexDuctCurves,
+                BuiltInCategory.OST_DuctTerminal,
+                BuiltInCategory.OST_DuctInsulations,
+                BuiltInCategory.OST_PipeCurves,
+                BuiltInCategory.OST_PipeFitting,
+                BuiltInCategory.OST_PipeAccessory,
+                BuiltInCategory.OST_FlexPipeCurves,
+                BuiltInCategory.OST_PipeInsulations,
+                BuiltInCategory.OST_Sprinklers,
                 BuiltInCategory.OST_Parts,
                 BuiltInCategory.OST_ModelText,
                 BuiltInCategory.OST_Mass
@@ -529,8 +551,21 @@ namespace ArvelaRevitExporter
                     if (matInfo.IsGlass)
                         record.Metadata["is_glass"] = "true";
 
+                    if (elem is Wall revitWall && revitWall.Location is LocationCurve wallCurve && wallCurve.Curve is Line wallLine)
+                    {
+                        var p0 = rootTransform.OfPoint(wallLine.GetEndPoint(0));
+                        var p1 = rootTransform.OfPoint(wallLine.GetEndPoint(1));
+                        record.Metadata["axis_start_x"] = Math.Round(p0.X * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        record.Metadata["axis_start_y"] = Math.Round(p0.Y * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        record.Metadata["axis_end_x"] = Math.Round(p1.X * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        record.Metadata["axis_end_y"] = Math.Round(p1.Y * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        record.Metadata["thickness"] = Math.Round(revitWall.Width * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        record.Metadata["height"] = Math.Round(height, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+
                     CopyElementTypeMetadata(sourceDoc, elem, record.Metadata);
                     CopyParametersToMetadata(elem, record.Metadata);
+                    PopulateMepMetadata(elem, bic, record.Metadata);
 
                     project.Elements.Add(record);
                     summary.ObjectCount++;
@@ -794,6 +829,7 @@ namespace ArvelaRevitExporter
 
             var metaMap = new Dictionary<string, string>();
             CopyParametersToMetadata(elem, metaMap);
+            PopulateMepMetadata(elem, elem.Category?.BuiltInCategory ?? BuiltInCategory.INVALID, metaMap);
             foreach (var kvp in metaMap)
             {
                 writer.WriteString(kvp.Key, kvp.Value);
@@ -1619,14 +1655,70 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_CurtainWallMullions => "#475569",
                 BuiltInCategory.OST_Planting => "#4ADE80",
                 BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#7C9082",
+                BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
+                BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
+                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal or BuiltInCategory.OST_DuctInsulations => "#38BDF8",
+                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment or BuiltInCategory.OST_ElectricalFixtures or BuiltInCategory.OST_LightingDevices or BuiltInCategory.OST_LightingFixtures => "#D97706",
+                BuiltInCategory.OST_MechanicalEquipment => "#64748B",
+                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#8B5CF6",
                 BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#475569",
                 BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter or BuiltInCategory.OST_RoofSoffit or BuiltInCategory.OST_EdgeSlab => "#CBD5E1",
-                BuiltInCategory.OST_LightingFixtures or BuiltInCategory.OST_ElectricalFixtures => "#FBBF24",
-                BuiltInCategory.OST_MechanicalEquipment => "#94A3B8",
                 BuiltInCategory.OST_SpecialityEquipment => "#60A5FA",
                 BuiltInCategory.OST_Entourage => "#F472B6",
                 BuiltInCategory.OST_StairsRailing or BuiltInCategory.OST_StairsRailingBaluster or BuiltInCategory.OST_Railings => "#94A3B8",
                 _ => "#CBD5E1"
+            };
+        }
+
+        private static void PopulateMepMetadata(Element elem, BuiltInCategory bic, Dictionary<string, string> meta)
+        {
+            string? sysClass = elem.get_Parameter(BuiltInParameter.RBS_SYSTEM_CLASSIFICATION_PARAM)?.AsString();
+            string? sysName = elem.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString();
+            string? sizeStr = elem.get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString();
+
+            if (!string.IsNullOrWhiteSpace(sysClass))
+                meta["mep_system_classification"] = sysClass.Trim();
+            if (!string.IsNullOrWhiteSpace(sysName))
+                meta["mep_system_name"] = sysName.Trim();
+            if (!string.IsNullOrWhiteSpace(sizeStr))
+                meta["mep_size"] = sizeStr.Trim();
+
+            string? mepColor = ResolveMepSystemColorHex(sysClass, sysName, bic);
+            if (!string.IsNullOrEmpty(mepColor))
+            {
+                // Apply authentic MEP system color unless an explicit non-default material color was already set
+                if (!meta.TryGetValue("material_color", out var existingHex) ||
+                    string.IsNullOrWhiteSpace(existingHex) ||
+                    existingHex == "#CBD5E1" ||
+                    existingHex == "#94A3B8")
+                {
+                    meta["material_color"] = mepColor;
+                }
+            }
+        }
+
+        private static string? ResolveMepSystemColorHex(string? sysClass, string? sysName, BuiltInCategory bic)
+        {
+            string token = $"{sysClass ?? ""} {sysName ?? ""}".Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(token))
+            {
+                if (token.Contains("hot water") || token.Contains("dhw") || token.Contains("gvs")) return "#DC2626";
+                if (token.Contains("cold water") || token.Contains("dcw") || token.Contains("hvs")) return "#0284C7";
+                if (token.Contains("sanitary") || token.Contains("waste") || token.Contains("vent") || token.Contains("sewer")) return "#16A34A";
+                if (token.Contains("fire") || token.Contains("sprinkler")) return "#EF4444";
+                if (token.Contains("hydronic") || token.Contains("heating")) return "#EA580C";
+                if (token.Contains("supply air")) return "#38BDF8";
+                if (token.Contains("return air")) return "#8B5CF6";
+                if (token.Contains("exhaust air")) return "#F59E0B";
+                if (token.Contains("power") || token.Contains("lighting") || token.Contains("elec")) return "#D97706";
+            }
+            return bic switch
+            {
+                BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves => "#0284C7",
+                BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
+                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal => "#38BDF8",
+                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment => "#D97706",
+                _ => null
             };
         }
     }
