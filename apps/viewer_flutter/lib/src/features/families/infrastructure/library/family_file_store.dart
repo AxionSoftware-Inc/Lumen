@@ -12,6 +12,7 @@ import '../../domain/validation/family_validation.dart';
 import '../catalog/built_in_family_catalog.dart';
 import '../catalog/family_bundled_catalog.dart';
 import '../import/axion_family_package_importer.dart';
+import 'tecf_family_package_codec.dart';
 
 /// Local-file implementation of the reusable Family Library boundary.
 ///
@@ -137,7 +138,11 @@ abstract final class FamilyFileStore {
   static Future<FamilyAssetFile?> open() async {
     const typeGroup = XTypeGroup(
       label: 'BIM family',
-      extensions: <String>[FamilyDocument.fileExtension, 'json'],
+      extensions: <String>[
+        TecfFamilyPackageCodec.fileExtension,
+        FamilyDocument.fileExtension,
+        'json',
+      ],
     );
     final location =
         await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
@@ -183,7 +188,11 @@ abstract final class FamilyFileStore {
     _validateOrThrow(document);
     const typeGroup = XTypeGroup(
       label: 'BIM family',
-      extensions: <String>[FamilyDocument.fileExtension, 'json'],
+      extensions: <String>[
+        TecfFamilyPackageCodec.fileExtension,
+        FamilyDocument.fileExtension,
+        'json',
+      ],
     );
     final location = await getSaveLocation(
       acceptedTypeGroups: <XTypeGroup>[typeGroup],
@@ -271,8 +280,11 @@ abstract final class FamilyFileStore {
     return directory;
   }
 
-  static bool _isFamilyFile(File file) =>
-      file.path.endsWith('.${FamilyDocument.fileExtension}');
+  static bool _isFamilyFile(File file) {
+    final lower = file.path.toLowerCase();
+    return lower.endsWith('.${FamilyDocument.fileExtension}') ||
+        lower.endsWith('.${TecfFamilyPackageCodec.fileExtension}');
+  }
 
   static String _safeFileStem(String name) {
     final safe = name
@@ -287,8 +299,13 @@ abstract final class FamilyFileStore {
     bool throwOnInvalid = false,
   }) async {
     try {
+      final bytes = await file.readAsBytes();
+      if (file.path.toLowerCase().endsWith('.${TecfFamilyPackageCodec.fileExtension}') ||
+          TecfFamilyPackageCodec.isTecfZipBytes(bytes)) {
+        return TecfFamilyPackageCodec.decode(bytes).document;
+      }
       final document = FamilyDocument.fromJson(
-        jsonDecode(await file.readAsString()),
+        jsonDecode(utf8.decode(bytes)),
       );
       if (document == null) {
         if (throwOnInvalid) {

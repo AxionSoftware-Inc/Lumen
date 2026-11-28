@@ -94,13 +94,26 @@ class ViewerRepository
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
 
-    if (sourcePath != null && (sourcePath.endsWith('.bin') || sourcePath.endsWith('.tbe.bin'))) {
+    if (sourcePath != null &&
+        (sourcePath.endsWith('.tec') ||
+            sourcePath.endsWith('.bin') ||
+            sourcePath.endsWith('.tbe.bin'))) {
       final file = File(sourcePath);
       if (file.existsSync()) {
-        final bytes = await file.readAsBytes();
+        var bytes = await file.readAsBytes();
+        var effectiveProjectName = projectName;
+        if (sourcePath.endsWith('.tec') ||
+            TecProjectPackageCodec.isTecZipBytes(bytes)) {
+          final package = TecProjectPackageCodec.decode(bytes);
+          bytes = package.modelBinary;
+          if (package.manifest.name.trim().isNotEmpty) {
+            effectiveProjectName = package.manifest.name.trim();
+            _projectName = effectiveProjectName;
+          }
+        }
         _api.loadProjectBinary(handle, bytes);
         _activeLevelId = _api.primaryLevelId(handle);
-        final snapshot = await _buildSnapshot(handle, projectName);
+        final snapshot = await _buildSnapshot(handle, effectiveProjectName);
         return ViewerLoadResult(
           snapshot: snapshot,
           hitCandidates: const <HitCandidateView>[],

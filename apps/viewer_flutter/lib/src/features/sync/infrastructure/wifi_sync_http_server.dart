@@ -245,12 +245,18 @@ class WifiSyncHttpServer {
         return;
       }
 
-      // Formatni aniqlash (TBEB binary magic: 'T','B','E','B')
-      final isBinary = (bodyBytes.length >= 4 &&
+      // Formatni aniqlash: .tec ZIP ('PK\x03\x04') yoki TBEB binary ('T','B','E','B')
+      final isTecPackage = bodyBytes.length >= 4 &&
+          bodyBytes[0] == 0x50 &&
+          bodyBytes[1] == 0x4B &&
+          bodyBytes[2] == 0x03 &&
+          bodyBytes[3] == 0x04;
+      final isRawBinary = bodyBytes.length >= 4 &&
           bodyBytes[0] == 0x54 &&
           bodyBytes[1] == 0x42 &&
           bodyBytes[2] == 0x45 &&
-          bodyBytes[3] == 0x42);
+          bodyBytes[3] == 0x42;
+      final isBinary = isTecPackage || isRawBinary;
 
       final dir = await AppProjectStorage.projectDirectory();
       final stagingDir = Directory(
@@ -266,8 +272,9 @@ class WifiSyncHttpServer {
       String jsonPayload = '';
 
       if (isBinary) {
+        final ext = isTecPackage ? '.tec' : '.tbe.bin';
         final file = File(
-          '${stagingDir.path}${Platform.pathSeparator}${sanitized}_$stamp.tbe.bin',
+          '${stagingDir.path}${Platform.pathSeparator}${sanitized}_$stamp$ext',
         );
         await file.writeAsBytes(bodyBytes);
         savedFilePath = file.path;
@@ -327,7 +334,10 @@ class WifiSyncHttpServer {
     final dir = await AppProjectStorage.projectDirectory();
     final sanitized =
         incoming.projectName.replaceAll(RegExp(r'[^\w\s\.-]'), '_');
-    final ext = incoming.isBinary ? '.tbe.bin' : '.tbe.json';
+    final lowerPath = staged.path.toLowerCase();
+    final ext = lowerPath.endsWith('.tec')
+        ? '.tec'
+        : (incoming.isBinary ? '.tbe.bin' : '.tbe.json');
     final targetPath = '${dir.path}${Platform.pathSeparator}$sanitized$ext';
     if (staged.path == targetPath) return targetPath;
     final targetFile = File(targetPath);

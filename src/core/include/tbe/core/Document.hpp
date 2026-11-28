@@ -363,6 +363,8 @@ public:
     [[nodiscard]] std::string to_json() const;
     [[nodiscard]] static Document from_json(std::string_view json);
     [[nodiscard]] std::vector<std::uint8_t> to_binary() const;
+    [[nodiscard]] std::vector<std::uint8_t> to_binary_v1() const;
+    [[nodiscard]] std::vector<std::uint8_t> to_binary_v2() const;
     [[nodiscard]] static Document from_binary(std::span<const std::uint8_t> bytes);
 
     [[nodiscard]] const std::vector<Element>& elements() const noexcept;

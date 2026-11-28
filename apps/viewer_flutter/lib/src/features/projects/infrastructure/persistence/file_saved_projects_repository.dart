@@ -47,7 +47,8 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
         final name = entity.uri.pathSegments.last;
         if (systemFiles.contains(name) || name.startsWith('.')) continue;
 
-        final isProjectJson = name.endsWith('.tbe.json') ||
+        final isProjectJson = name.endsWith('.tec') ||
+            name.endsWith('.tbe.json') ||
             name.endsWith('.bim.json') ||
             name.endsWith('.tbe.bin') ||
             name.endsWith('.bin') ||
@@ -163,7 +164,9 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
     }
 
     var base = fileName;
-    if (base.endsWith('.tbe.bin')) {
+    if (base.endsWith('.tec')) {
+      base = base.substring(0, base.length - '.tec'.length);
+    } else if (base.endsWith('.tbe.bin')) {
       base = base.substring(0, base.length - '.tbe.bin'.length);
     } else if (base.endsWith('.bin')) {
       base = base.substring(0, base.length - '.bin'.length);

@@ -3777,6 +3777,51 @@ int main() {
         assert(custom_stair->path_points.size() == 5);
         assert(!custom_stair->mesh.vertices.empty());
         assert(!custom_stair->mesh.indices.empty());
+
+        // 6) TBEB v1 & v2 binary round-trip + unknown chunk skip
+        tbe::core::Document bin_doc{"TBEB Format Test"};
+        const auto blvl = bin_doc.create_level("Level 1", 0.0, 3.2);
+        const auto bwall = bin_doc.create_wall("W1", {{0.0, 0.0}, {5.0, 0.0}}, 0.25, 3.2, blvl);
+        tbe::core::MeshBuffer proxy_mesh;
+        proxy_mesh.vertices = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
+        proxy_mesh.indices = {0, 1, 2};
+        const auto bproxy = bin_doc.create_proxy("Pump-1", blvl, {2.0, 2.0}, 0.8, 0.6, 1.0, proxy_mesh);
+
+        // v1 backward-compatibility round-trip
+        const auto v1_bytes = bin_doc.to_binary_v1();
+        assert(v1_bytes.size() > 12);
+        const auto doc_from_v1 = tbe::core::Document::from_binary(v1_bytes);
+        assert(doc_from_v1.name() == "TBEB Format Test");
+        assert(doc_from_v1.find_ptr(bwall) != nullptr);
+        assert(doc_from_v1.find_ptr(bwall)->kind() == tbe::core::ElementKind::Wall);
+        assert(doc_from_v1.find_ptr(bproxy) != nullptr);
+
+        // v2 chunked round-trip
+        auto v2_bytes = bin_doc.to_binary_v2();
+        assert(v2_bytes.size() > 16);
+        // Verify magic 'TBEB' and version == 2
+        assert(v2_bytes[0] == 'T' && v2_bytes[1] == 'B' && v2_bytes[2] == 'E' && v2_bytes[3] == 'B');
+        assert(v2_bytes[4] == 2 && v2_bytes[5] == 0 && v2_bytes[6] == 0 && v2_bytes[7] == 0);
+
+        const auto doc_from_v2 = tbe::core::Document::from_binary(v2_bytes);
+        assert(doc_from_v2.name() == "TBEB Format Test");
+        const auto* rw = doc_from_v2.find_ptr(bwall);
+        assert(rw != nullptr && rw->wall() != nullptr);
+        assert(near(rw->wall()->axis.end.x, 5.0));
+        assert(near(rw->wall()->thickness_meters, 0.25));
+        assert(doc_from_v2.find_ptr(bproxy) != nullptr);
+
+        // Inject an unknown future chunk 'FUTR' (payload = 5 bytes) before END! (last 16 bytes)
+        std::vector<std::uint8_t> v2_with_unknown;
+        v2_with_unknown.insert(v2_with_unknown.end(), v2_bytes.begin(), v2_bytes.end() - 16);
+        const char futr_hdr[16] = {'F', 'U', 'T', 'R', 0, 0, 1, 0, 5, 0, 0, 0, 0, 0, 0, 0};
+        v2_with_unknown.insert(v2_with_unknown.end(), futr_hdr, futr_hdr + 16);
+        const std::uint8_t futr_payload[5] = {1, 2, 3, 4, 5};
+        v2_with_unknown.insert(v2_with_unknown.end(), futr_payload, futr_payload + 5);
+        v2_with_unknown.insert(v2_with_unknown.end(), v2_bytes.end() - 16, v2_bytes.end());
+        const auto doc_from_future = tbe::core::Document::from_binary(v2_with_unknown);
+        assert(doc_from_future.find_ptr(bwall) != nullptr);
+        assert(doc_from_future.find_ptr(bproxy) != nullptr);
     }
 
     return 0;

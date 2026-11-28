@@ -17,6 +17,7 @@ import '../../../core/infrastructure/io/atomic_file_writer.dart';
 import '../../../core/infrastructure/storage/app_project_storage.dart';
 import '../../../features/elements/application/wall_element_parameters.dart';
 import '../../../features/families/application/family_authoring_gateway.dart';
+import '../../../features/projects/infrastructure/persistence/tec_project_package_codec.dart';
 import '../native_engine_library_loader.dart';
 
 part 'tbe_ffi_structs.dart';
