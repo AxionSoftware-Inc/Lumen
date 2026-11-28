@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
-import 'package:viewer_flutter/src/features/projects/presentation/browser/project_browser_panel.dart';
 import 'package:viewer_flutter/src/features/projects/presentation/browser/project_browser_views.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
@@ -523,36 +522,6 @@ void main() {
 
       await tester.tap(find.byTooltip('Oddiy 3D ga qaytish'));
       expect(returnedTo3d, isTrue);
-    });
-
-    testWidgets('ProjectBrowserPanel omits Categories section', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ProjectBrowserPanel(
-              scene: _sceneWithLevel(),
-              availableKinds: const <String>['wall', 'door'],
-              visibleKinds: const <String>{},
-              activeViewTabId: 'view-3d-default',
-              onClose: () {},
-              onVisibleKindsChanged: (_) {},
-              onOpen3d: () async {},
-              onOpenFloorPlan: (_) async {},
-              onOpenElevation: (_) async {},
-              onOpenSection: (_) async {},
-              viewPresentationById: const {},
-              sheets: const [],
-              onCreateSheet: () {},
-              onOpenSheet: (_) {},
-              onOpenSchedule: (_) {},
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Schedules'), findsOneWidget);
-      expect(find.text('Categories'), findsNothing);
     });
   });
 }

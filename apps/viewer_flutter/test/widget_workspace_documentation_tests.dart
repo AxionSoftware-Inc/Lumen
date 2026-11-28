@@ -179,7 +179,7 @@ void registerWorkspaceDocumentationTests() {
     expect(find.text('Trim / Extend'), findsNothing);
   });
 
-  testWidgets('Project Browser omits categories and object list',
+  testWidgets('Project Browser keeps categories without an object list',
       (WidgetTester tester) async {
     final json = File('assets/render_scene.json').readAsStringSync();
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
@@ -196,7 +196,7 @@ void registerWorkspaceDocumentationTests() {
 
     expect(find.text('Sections (2)'), findsOneWidget);
     expect(find.textContaining('Sheets ('), findsOneWidget);
-    expect(find.text('Categories'), findsNothing);
+    expect(find.text('Categories'), findsOneWidget);
     expect(find.text('Wall #11'), findsNothing);
   });
 

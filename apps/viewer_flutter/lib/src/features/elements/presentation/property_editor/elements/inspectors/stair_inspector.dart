@@ -31,7 +31,6 @@ class _StairPropertiesSection extends StatefulWidget {
 
 class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
   late TextEditingController _width;
-  late TextEditingController _runLength;
   late TextEditingController _landing;
   late int _layoutKind;
   late bool _railingEnabled;
@@ -63,12 +62,6 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
         withUnit: false,
       ),
     );
-    _runLength = TextEditingController(
-      text: widget.units.formatLength(
-        parameters.totalRunMeters ?? 2.8,
-        withUnit: false,
-      ),
-    );
     _landing = TextEditingController(
       text: widget.units.formatLength(
         parameters.landingDepthMeters,
@@ -85,10 +78,6 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
     final parameters = StairElementParameters.fromObject(widget.object);
     _width.text = widget.units.formatLength(
       parameters.widthMeters ?? 1.2,
-      withUnit: false,
-    );
-    _runLength.text = widget.units.formatLength(
-      parameters.totalRunMeters ?? 2.8,
       withUnit: false,
     );
     _landing.text = widget.units.formatLength(
@@ -112,7 +101,6 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
   @override
   void dispose() {
     _width.dispose();
-    _runLength.dispose();
     _landing.dispose();
     super.dispose();
   }
@@ -171,15 +159,8 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
   Future<void> _save({List<RenderScenePoint>? overridePathPoints}) async {
     final stairId = widget.object.elementId;
     final width = _length(_width.text);
-    final runLength = _length(_runLength.text);
     final landing = _length(_landing.text);
-    var nextPath = overridePathPoints ?? _pathPoints;
-    if (overridePathPoints == null &&
-        runLength != null &&
-        runLength >= 0.5 &&
-        nextPath.length >= 2) {
-      nextPath = StairAuthoringGeometry.scalePathToLength(nextPath, runLength);
-    }
+    final nextPath = overridePathPoints ?? _pathPoints;
     final minimumPathPoints = switch (_layoutKind) {
       0 => 0,
       1 => 3,
@@ -308,12 +289,6 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
         _fieldPair(
           'Kengligi (${widget.units.lengthSymbol})',
           _width,
-          'Uzunligi (${widget.units.lengthSymbol})',
-          _runLength,
-          numeric: true,
-          onEditingComplete: _save,
-        ),
-        _field(
           'Maydoncha (${widget.units.lengthSymbol})',
           _landing,
           numeric: true,

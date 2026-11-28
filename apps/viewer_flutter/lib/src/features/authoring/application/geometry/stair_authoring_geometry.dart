@@ -79,36 +79,6 @@ final class StairAuthoringGeometry {
     );
   }
 
-  /// Proportionally scales [points] around [points.first] so the total path
-  /// length equals [targetLengthMeters].
-  static List<RenderScenePoint> scalePathToLength(
-    List<RenderScenePoint> points,
-    double targetLengthMeters,
-  ) {
-    if (points.length < 2 ||
-        !targetLengthMeters.isFinite ||
-        targetLengthMeters <= 0.1) {
-      return points;
-    }
-    var currentLength = 0.0;
-    for (var i = 1; i < points.length; i++) {
-      currentLength += points[i].distanceTo(points[i - 1]);
-    }
-    if (currentLength <= 1e-6) return points;
-    final ratio = targetLengthMeters / currentLength;
-    if ((ratio - 1.0).abs() < 1e-4) return points;
-    final anchor = points.first;
-    return points
-        .map(
-          (p) => RenderScenePoint(
-            x: anchor.x + (p.x - anchor.x) * ratio,
-            y: anchor.y + (p.y - anchor.y) * ratio,
-            z: p.z,
-          ),
-        )
-        .toList(growable: false);
-  }
-
   static StairRunPreview? preview({
     required RenderScenePoint start,
     required RenderScenePoint end,
@@ -169,8 +139,8 @@ final class StairAuthoringGeometry {
     required RenderSceneLevel baseLevel,
     RenderSceneLevel? topLevel,
     double minimumRunMeters = 0.5,
-    double targetRiserMeters = standardRiserHeightMeters,
-    double targetTreadMeters = standardTreadDepthMeters,
+    double targetRiserMeters = 0.18,
+    double targetTreadMeters = 0.28,
     int? explicitTreadCount,
     double? explicitTotalRiseMeters,
   }) {
