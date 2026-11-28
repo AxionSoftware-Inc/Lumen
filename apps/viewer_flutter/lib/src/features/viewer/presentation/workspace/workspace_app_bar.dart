@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/presentation/design_system/arvela_brand.dart';
 import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
-import '../viewport/render_scene_viewport_types.dart';
 
 /// Compact project chrome for the professional Arvela BIM workspace.
 class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -76,13 +75,27 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final Future<void> Function()? onReturnToStart;
   final VoidCallback? onSettings;
 
+  Widget _buildBrandWordmark(BuildContext context) {
+    final baseColor =
+        Theme.of(context).appBarTheme.foregroundColor ??
+        Theme.of(context).colorScheme.onSurface;
+    return Text(
+      ArvelaBrand.name,
+      style: TextStyle(
+        color: baseColor,
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.2,
+        height: 1.05,
+      ),
+    );
+  }
+
   @override
   Size get preferredSize => const Size.fromHeight(64);
 
   @override
-  @override
   Widget build(BuildContext context) {
-    final subtitle = statusMessage?.trim();
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 840;
@@ -90,76 +103,16 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
         return AppBar(
           toolbarHeight: preferredSize.height,
           titleSpacing: 16,
-          title: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (onReturnToStart == null)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF2563EB), Color(0xFF1E3A8A)],
-                        ),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.view_in_ar_rounded,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(ArvelaBrand.name),
-                  ],
-                )
-              else
-                InkWell(
+          title: onReturnToStart == null
+              ? _buildBrandWordmark(context)
+              : InkWell(
                   onTap: busy ? null : () => onReturnToStart?.call(),
                   borderRadius: BorderRadius.circular(8),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF2563EB), Color(0xFF1E3A8A)],
-                            ),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.view_in_ar_rounded,
-                              color: Colors.white,
-                              size: 14,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(ArvelaBrand.name),
-                      ],
-                    ),
+                    child: _buildBrandWordmark(context),
                   ),
                 ),
-              if (subtitle != null && subtitle.isNotEmpty)
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-            ],
-          ),
           actions: <Widget>[
             if (activeSectionName != null && onExitSection != null)
               IconButton(

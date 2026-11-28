@@ -41,43 +41,14 @@ class _StartHeader extends StatelessWidget {
         final isNarrow = constraints.maxWidth < 640;
         return Row(
           children: <Widget>[
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[
-                    Color(0xFF2563EB),
-                    Color(0xFF1E3A8A),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(
-                    color: Color(0x331E40AF),
-                    blurRadius: 8,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.view_in_ar_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-            ),
-            ArvelaSpacing.hGapSm,
             Text(
               ArvelaBrand.name,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontFamily: ArvelaBrand.displayFontFamily,
-                fontFamilyFallback: ArvelaBrand.fontFallback,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
+              style: TextStyle(
+                color: colors.onSurface,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+                height: 1.05,
               ),
             ),
             ArvelaSpacing.hGapSm,

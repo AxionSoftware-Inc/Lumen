@@ -200,34 +200,18 @@ class ProjectBrowserPanel extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const Divider(height: 20),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text('Categories',
-                                style: theme.textTheme.labelLarge),
-                            const SizedBox(height: 6),
-                            if (showDeferredInteriorAction &&
-                                onLoadInterior != null) ...<Widget>[
-                              OutlinedButton.icon(
-                                onPressed: onLoadInterior,
-                                icon: const Icon(Icons.layers_outlined,
-                                    size: 18),
-                                label: const Text('Load interior elements'),
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                            _KindFilterWrap(
-                              availableKinds: availableKinds,
-                              selectedKinds: visibleKinds,
-                              kindCounts: activeScene.kindCounts,
-                              onChanged: onVisibleKindsChanged,
-                            ),
-                          ],
+                      if (showDeferredInteriorAction &&
+                          onLoadInterior != null) ...<Widget>[
+                        const Divider(height: 20),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: OutlinedButton.icon(
+                            onPressed: onLoadInterior,
+                            icon: const Icon(Icons.layers_outlined, size: 18),
+                            label: const Text('Load interior elements'),
+                          ),
                         ),
-                      ),
+                      ],
                       const Divider(height: 20),
                     ],
                   ),
@@ -244,53 +228,6 @@ class ProjectBrowserPanel extends StatelessWidget {
             ],
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _KindFilterWrap extends StatelessWidget {
-  const _KindFilterWrap({
-    required this.availableKinds,
-    required this.selectedKinds,
-    required this.kindCounts,
-    required this.onChanged,
-  });
-
-  final List<String> availableKinds;
-  final Set<String> selectedKinds;
-  final Map<String, int> kindCounts;
-  final ValueChanged<Set<String>> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    if (availableKinds.isEmpty) return const SizedBox.shrink();
-    final allSelected = selectedKinds.isEmpty;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: <Widget>[
-        FilterChip(
-          label: const Text('All'),
-          selected: allSelected,
-          onSelected: (_) => onChanged(<String>{}),
-        ),
-        for (final kind in availableKinds)
-          FilterChip(
-            label: Text('${prettySceneKind(kind)} ${kindCounts[kind] ?? 0}'),
-            selected: allSelected || selectedKinds.contains(kind),
-            onSelected: (selected) {
-              final next =
-                  allSelected ? availableKinds.toSet() : selectedKinds.toSet();
-              if (selected) {
-                next.add(kind);
-              } else {
-                next.remove(kind);
-              }
-              onChanged(
-                  next.length == availableKinds.length ? <String>{} : next);
-            },
-          ),
       ],
     );
   }
