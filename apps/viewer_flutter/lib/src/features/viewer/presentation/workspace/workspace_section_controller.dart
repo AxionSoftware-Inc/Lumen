@@ -118,8 +118,11 @@ class WorkspaceSectionController {
       return;
     }
 
-    final snappedPoint =
-        getSnapDraftToGrid() ? snapPoint(modelPoint) : modelPoint;
+    final snappedPoint = bundle.surfaceEditingHandler.draftLinePoint(
+      rawPoint: modelPoint,
+      referenceStart: draftSession.draftSectionStart,
+      useOrthogonalSnap: true,
+    );
 
     if (draftSession.draftSectionStart == null) {
       notifyState(() {

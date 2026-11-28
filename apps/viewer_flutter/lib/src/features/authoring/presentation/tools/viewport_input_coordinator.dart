@@ -13,6 +13,7 @@ import '../../../viewer/presentation/workspace/viewer_workspace_ui_controller.da
 import '../../../viewer/presentation/workspace/workspace_session_state.dart';
 import '../../application/geometry/plan_sketch_geometry.dart';
 import '../../application/geometry/surface_authoring_geometry.dart';
+import '../../application/geometry/datum_guide_editor.dart';
 import '../../application/scene/render_scene_editor.dart';
 import '../authoring_workspace_bridge.dart';
 import '../viewer_draft_session_controller.dart';
@@ -340,29 +341,76 @@ class ViewportInputCoordinator {
       await selectObject(tappedObject);
       return;
     }
-    if (projectionMode.isElevation) {
-      final picked = pickLevelAtElevation(scene, modelPoint);
-      if (picked != null) {
-        await selectLevel(picked);
+    if (projectionMode.isElevation && modelPoint != null) {
+      final descriptor = projectionMode.planarDescriptor;
+      final elevationAxis = descriptor?.horizontalAxis == RenderSceneAxis.y
+          ? DatumHorizontalAxis.y
+          : DatumHorizontalAxis.x;
+      final guides = DatumGuideEditor.guidesForScene(
+        scene,
+        isPlan: false,
+        isElevation: true,
+        elevationHorizontalAxis: elevationAxis,
+      );
+      final hit = DatumGuideEditor.pickDatumGuide(
+        guides: guides,
+        point: modelPoint,
+        isElevation: true,
+        elevationHorizontalAxis: elevationAxis,
+        endpointTolerance: 0.65,
+        bodyTolerance: 0.35,
+        prioritizedGuideId: viewportController.selectedDatumGuideId,
+      );
+      if (hit != null && hit.guide.level != null) {
+        await selectLevel(hit.guide.level!);
         return;
       }
     }
     if (projectionMode == RenderSceneProjectionMode.topDown &&
         modelPoint != null) {
+      final guides = DatumGuideEditor.guidesForScene(
+        scene,
+        isPlan: true,
+        isElevation: false,
+      );
+      final hit = DatumGuideEditor.pickDatumGuide(
+        guides: guides,
+        point: modelPoint,
+        prioritizedGuideId: viewportController.selectedDatumGuideId,
+      );
+      if (hit != null) {
+        if (hit.guide.kind == DatumGuideKind.section &&
+            hit.guide.section != null) {
+          if (viewportController.selectedDatumGuideId == hit.guide.id) {
+            await openSectionViewTab(hit.guide.section!);
+            notifyState(() {
+              uiController.statusMessage =
+                  '${hit.guide.section!.name} kesimi ochildi.';
+            });
+          } else {
+            viewportController.setSelectedDatumGuideId(hit.guide.id);
+            notifyState(() {
+              uiController.statusMessage =
+                  '${hit.guide.section!.name} tanlandi. Uzaytirish uchun nuqtasini torting, ochish uchun yana bosing.';
+            });
+          }
+          return;
+        }
+        if (hit.guide.kind == DatumGuideKind.grid) {
+          viewportController.setSelectedDatumGuideId(hit.guide.id);
+          notifyState(() {
+            uiController.statusMessage =
+                'Grid ${hit.guide.label} tanlandi. Nuqtasidan tortib uzaytirish/qisqartirish mumkin.';
+          });
+          return;
+        }
+      }
       final pickedElevation = _pickElevationMarkerAt(scene, modelPoint);
       if (pickedElevation != null) {
         await openElevationViewTab(pickedElevation);
         notifyState(() {
           uiController.statusMessage =
               '${pickedElevation.shortLabel} elevation ochildi.';
-        });
-        return;
-      }
-      final pickedSection = _pickSectionMarkerAt(scene, modelPoint);
-      if (pickedSection != null) {
-        await openSectionViewTab(pickedSection);
-        notifyState(() {
-          uiController.statusMessage = '${pickedSection.name} kesimi ochildi.';
         });
         return;
       }

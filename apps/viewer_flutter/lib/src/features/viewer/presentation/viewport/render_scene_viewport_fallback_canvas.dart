@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -146,8 +148,8 @@ class FallbackRenderSceneCanvasStack extends StatelessWidget {
                   ),
                 if (inlineLevel != null && inlineLevelOrigin != null)
                   Positioned(
-                    left: inlineLevelOrigin.dx.clamp(8.0, size.width - 132.0),
-                    top: inlineLevelOrigin.dy.clamp(8.0, size.height - 42.0),
+                    left: inlineLevelOrigin.dx,
+                    top: inlineLevelOrigin.dy,
                     child: InlineLevelElevationField(
                       key: ValueKey<int>(inlineLevel.levelId),
                       level: inlineLevel,

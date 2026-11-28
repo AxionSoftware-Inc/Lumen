@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../authoring/application/geometry/datum_guide_editor.dart';
 import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
@@ -257,31 +258,27 @@ List<RenderSceneLevelOverlayEntry> buildLevelOverlayEntries({
 
   return scene.levels.map((level) {
     final z = level.elevationMeters;
+    final startH = level.extentStart ?? horizontalMin;
+    final endH = level.extentEnd ?? horizontalMax;
     final a = projection.project(
       descriptor.pointOnPlane(
         bounds: bounds,
-        horizontalValue: horizontalMin,
+        horizontalValue: startH,
         verticalValue: z,
       ),
     );
     final b = projection.project(
       descriptor.pointOnPlane(
         bounds: bounds,
-        horizontalValue: horizontalMax,
+        horizontalValue: endH,
         verticalValue: z,
       ),
     );
-    // Prefer the screen-left side, but keep the label visible when the datum
-    // endpoint is already close to the viewport edge. The opposite side can
-    // be covered by the Project Browser in wide section/elevation layouts.
-    final labelEndpoint = a.screen.dx <= b.screen.dx ? a.screen : b.screen;
-    final onLeft = labelEndpoint.dx >= 180;
-    final headCenter = onLeft
-        ? labelEndpoint + const Offset(-12, 0)
-        : labelEndpoint + const Offset(12, 0);
-    final labelOrigin = onLeft
-        ? labelEndpoint + const Offset(-182, -18)
-        : labelEndpoint + const Offset(28, -18);
+    // Keep the datum head and label statically anchored in world space at the
+    // outer left endpoint of the level line so they never jump on pan/zoom.
+    final leftAnchor = a.screen.dx <= b.screen.dx ? a.screen : b.screen;
+    final headCenter = leftAnchor;
+    final labelOrigin = Offset(headCenter.dx + 14.0, headCenter.dy - 18.0);
     return RenderSceneLevelOverlayEntry(
       level: level,
       lineStart: a.screen,
@@ -289,13 +286,143 @@ List<RenderSceneLevelOverlayEntry> buildLevelOverlayEntries({
       labelOrigin: labelOrigin,
       headCenter: headCenter,
       hitBounds: Rect.fromLTWH(
-        onLeft ? labelEndpoint.dx - 192 : labelEndpoint.dx - 4,
-        labelEndpoint.dy - 18,
-        224,
-        36,
+        headCenter.dx - 12.0,
+        headCenter.dy - 18.0,
+        220.0,
+        36.0,
       ),
     );
   }).toList(growable: false);
+}
+
+void paintDraftLevelDatumLine({
+  required Canvas canvas,
+  required RenderSceneProjection projection,
+  required RenderScenePoint start,
+  required RenderScenePoint end,
+  required ProjectUnitSettings units,
+}) {
+  final z = end.z;
+  final pStart = projection
+      .project(RenderScenePoint(x: start.x, y: start.y, z: z))
+      .screen;
+  final pEnd = projection
+      .project(RenderScenePoint(x: end.x, y: end.y, z: z))
+      .screen;
+  final lineStart = Offset(
+    math.min(pStart.dx, pEnd.dx) - 24.0,
+    pStart.dy,
+  );
+  final lineEnd = Offset(
+    math.max(pStart.dx, pEnd.dx) + 24.0,
+    pStart.dy,
+  );
+  const draftColor = Color(0xFF0284C7);
+  _drawLevelDashedLine(
+    canvas,
+    lineStart,
+    lineEnd,
+    Paint()
+      ..color = draftColor
+      ..strokeWidth = 2.4,
+  );
+  final headX = lineStart.dx
+      .clamp(
+        24.0,
+        math.max(24.0, projection.canvasSize.width - 180.0),
+      )
+      .toDouble();
+  _drawLevelDatumHead(
+    canvas,
+    Offset(headX, pStart.dy),
+    draftColor,
+    selected: true,
+  );
+  final label = 'Level · ${units.formatLength(z)}';
+  final tp = TextPainter(
+    text: TextSpan(
+      text: label,
+      style: const TextStyle(
+        color: Color(0xFF0369A1),
+        fontSize: 12,
+        fontWeight: FontWeight.bold,
+        backgroundColor: Color(0xEFFFFFFF),
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  tp.paint(canvas, Offset(headX + 14.0, pStart.dy - 18.0));
+}
+
+/// Draws endpoint handles and live drag preview for the selected Grid, Level,
+/// or Section datum guide using unified [DatumGuideEditor] geometry.
+void paintSelectedDatumGuideHandles({
+  required Canvas canvas,
+  required RenderSceneProjection projection,
+  required RenderScene scene,
+  required RenderSceneProjectionMode projectionMode,
+  String? selectedDatumGuideId,
+  int? selectedLevelId,
+  RenderScenePoint? draftDatumStart,
+  RenderScenePoint? draftDatumEnd,
+  double radius = 7.0,
+}) {
+  void drawHandle(Offset center) {
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = const Color(0xFFFFFFFF)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = const Color(0xFF0284C7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4,
+    );
+  }
+
+  if (draftDatumStart != null && draftDatumEnd != null) {
+    final pStart = projection.project(draftDatumStart).screen;
+    final pEnd = projection.project(draftDatumEnd).screen;
+    _drawLevelDashedLine(
+      canvas,
+      pStart,
+      pEnd,
+      Paint()
+        ..color = const Color(0xFF0284C7)
+        ..strokeWidth = 2.4,
+    );
+    drawHandle(pStart);
+    drawHandle(pEnd);
+    return;
+  }
+
+  final effectiveId = selectedDatumGuideId ??
+      (projectionMode.isElevation && selectedLevelId != null
+          ? 'level:$selectedLevelId'
+          : null);
+  if (effectiveId == null) return;
+
+  final descriptor = projectionMode.planarDescriptor;
+  final elevationAxis = descriptor?.horizontalAxis == RenderSceneAxis.y
+      ? DatumHorizontalAxis.y
+      : DatumHorizontalAxis.x;
+  final guides = DatumGuideEditor.guidesForScene(
+    scene,
+    isPlan: projectionMode == RenderSceneProjectionMode.topDown,
+    isElevation: projectionMode.isElevation,
+    elevationHorizontalAxis: elevationAxis,
+  );
+  for (final guide in guides) {
+    if (guide.id != effectiveId) continue;
+    drawHandle(projection.project(guide.start).screen);
+    drawHandle(projection.project(guide.end).screen);
+    return;
+  }
 }
 
 double _levelAnnotationMargin(

@@ -1,4 +1,6 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../authoring/application/geometry/datum_guide_editor.dart';
+import '../viewport/render_scene_viewport_planar.dart';
 import 'workspace_coordinator_bundle.dart';
 import 'workspace_runtime_context.dart';
 
@@ -18,6 +20,54 @@ class WorkspaceSelectDragCommit {
     final clearDraft = bundle.authoringStateCoordinator.clearDraft;
     final setWallAxisKeepingJoins =
         bundle.wallEditingHandler.setWallAxisKeepingJoins;
+
+    if (draftSession.draftDatumGuide != null &&
+        draftSession.draftDatumStart != null &&
+        draftSession.draftDatumEnd != null) {
+      final guide = draftSession.draftDatumGuide!;
+      final handle = draftSession.draftDatumHandle;
+      final start = draftSession.draftDatumStart!;
+      final end = draftSession.draftDatumEnd!;
+      if (guide.kind == DatumGuideKind.level &&
+          handle == DatumGuideHandle.body &&
+          guide.level != null) {
+        final elevation = end.z;
+        await mutationCoordinator.execute(
+          scene: sessionState.scene,
+          message:
+              'Level elevation updated to ${sessionState.units.formatLength(elevation)}.',
+          engineAction: (commands) => commands.moveLevelElevation(
+            levelId: guide.level!.levelId,
+            elevationMeters: elevation,
+          ),
+        );
+      } else if (sessionState.scene != null) {
+        final axis =
+            sessionState.projectionMode.planarDescriptor?.horizontalAxis ==
+                    RenderSceneAxis.y
+                ? DatumHorizontalAxis.y
+                : DatumHorizontalAxis.x;
+        final nextScene = DatumGuideEditor.applyDatumGuideUpdate(
+          scene: sessionState.scene!,
+          guide: guide,
+          start: start,
+          end: end,
+          elevationHorizontalAxis: axis,
+        );
+        runtime.notifyState(() {
+          sessionState.scene = nextScene;
+          sessionState.projectHasChanges = true;
+          runtime.uiController.statusMessage = '${guide.label} yangilandi.';
+          runtime.uiController.editStatusMessage = null;
+        });
+        await runtime.viewportController.updateRenderScene(
+          bundle.viewStateCoordinator.policy.sceneForViewport(nextScene),
+        );
+      }
+      await clearDraft();
+      return;
+    }
+
     if (draftSession.draftMoveLevelId != null &&
         draftSession.draftWallEnd != null) {
       final levelId = draftSession.draftMoveLevelId!;

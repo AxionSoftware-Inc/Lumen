@@ -14,7 +14,9 @@ import 'room_plan_renderer.dart';
 import 'painters/plan_annotations_mixin.dart';
 import 'painters/plan_stairs_mixin.dart';
 
+import 'render_scene_level_overlay.dart';
 import 'render_scene_native_overlay_handles.dart' as handles;
+import 'render_scene_viewport_planar.dart';
 
 class NativeDraftOverlayPainter extends CustomPainter {
   NativeDraftOverlayPainter({
@@ -183,6 +185,17 @@ class NativeDraftOverlayPainter extends CustomPainter {
       draftWallArc: draftWallArc,
       radius: 7.0,
     );
+    paintSelectedDatumGuideHandles(
+      canvas: canvas,
+      projection: projection,
+      scene: scene,
+      projectionMode: projectionMode,
+      selectedDatumGuideId: controller?.selectedDatumGuideId,
+      selectedLevelId: controller?.selectedLevelId,
+      draftDatumStart: controller?.draftDatumStart,
+      draftDatumEnd: controller?.draftDatumEnd,
+      radius: 7.0,
+    );
 
     final surface = draftSurface;
     if (surface != null && surface.points.isNotEmpty) {
@@ -329,6 +342,20 @@ class NativeDraftOverlayPainter extends CustomPainter {
 
     final start = draftWallStart;
     final end = draftWallEnd;
+    if (start != null &&
+        end != null &&
+        projectionMode.isElevation &&
+        (interactionMode == RenderSceneInteractionMode.addLevel ||
+            interactionMode == RenderSceneInteractionMode.moveLevel)) {
+      paintDraftLevelDatumLine(
+        canvas: canvas,
+        projection: projection,
+        start: start,
+        end: end,
+        units: units,
+      );
+      return;
+    }
     paintDraftWallArc(
       canvas,
       projection,

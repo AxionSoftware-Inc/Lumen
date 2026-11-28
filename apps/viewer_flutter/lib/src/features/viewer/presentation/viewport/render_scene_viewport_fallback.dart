@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
+import '../../../authoring/application/geometry/datum_guide_editor.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import 'render_scene_level_overlay.dart';
 import 'render_scene_touch_predictor.dart';
@@ -232,6 +233,7 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
         RenderSceneInteractionMode.addDoor ||
         RenderSceneInteractionMode.addWindow ||
         RenderSceneInteractionMode.addRoom ||
+        RenderSceneInteractionMode.addLevel ||
         RenderSceneInteractionMode.addSection =>
           true,
         RenderSceneInteractionMode.addFloor ||
@@ -416,11 +418,46 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
                             .firstOrNull
                         : null);
                 _pointerDownObject = picked;
-                _pointerDownModelPoint = handleModelPoint ??
+                final rawDownModelPoint = handleModelPoint ??
                     controller.screenToModelPlan(event.localPosition, size);
+                String? interactionElementId = picked?.elementId?.toString();
+                if (picked == null && rawDownModelPoint != null) {
+                  final isPlan = controller.projectionMode ==
+                      RenderSceneProjectionMode.topDown;
+                  final isElevation = controller.projectionMode.isElevation;
+                  if (isPlan || isElevation) {
+                    final axis = controller.projectionMode.planarDescriptor
+                                ?.horizontalAxis ==
+                            RenderSceneAxis.y
+                        ? DatumHorizontalAxis.y
+                        : DatumHorizontalAxis.x;
+                    final guides = DatumGuideEditor.guidesForScene(
+                      scene,
+                      isPlan: isPlan,
+                      isElevation: isElevation,
+                      elevationHorizontalAxis: axis,
+                    );
+                    final datumHit = DatumGuideEditor.pickDatumGuide(
+                      guides: guides,
+                      point: rawDownModelPoint,
+                      isElevation: isElevation,
+                      elevationHorizontalAxis: axis,
+                      prioritizedGuideId: controller.selectedDatumGuideId,
+                    );
+                    if (datumHit != null) {
+                      interactionElementId = datumHit.guide.id;
+                      if (datumHit.handle == DatumGuideHandle.start) {
+                        handleModelPoint = datumHit.guide.start;
+                      } else if (datumHit.handle == DatumGuideHandle.end) {
+                        handleModelPoint = datumHit.guide.end;
+                      }
+                    }
+                  }
+                }
+                _pointerDownModelPoint = handleModelPoint ?? rawDownModelPoint;
                 _interaction.begin(
                   position: event.localPosition,
-                  elementId: picked?.elementId?.toString(),
+                  elementId: interactionElementId,
                   modifiers: _selectionModifiers(),
                   allowObjectDrag: !controller.projectionMode.is3D &&
                       !widget.annotationGestureMode,
@@ -606,13 +643,8 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
                       event.localPosition,
                       touchFriendly: _usesTouchNavigation(event),
                     );
-                final modelPoint = initialObject != null
-                    ? (_pointerDownModelPoint ??
-                        controller.screenToModelPlan(
-                          event.localPosition,
-                          size,
-                        ))
-                    : controller.screenToModelPlan(event.localPosition, size);
+                final modelPoint = _pointerDownModelPoint ??
+                    controller.screenToModelPlan(event.localPosition, size);
                 final pickedLevel = initialObject == null
                     ? _pickLevelAtPosition(scene, size, event.localPosition)
                     : null;

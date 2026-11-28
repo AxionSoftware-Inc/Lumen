@@ -18,6 +18,36 @@ class WorkspaceSceneCustomizationMerger {
     var nextScene = baseScene;
     final previousScene = sessionState.scene;
 
+    // 0. Preserve client-authored Sections, Grids, and Level horizontal extents
+    // across engine level-switches and staged reloads.
+    if (previousScene != null) {
+      final prevLevelsById = <int, RenderSceneLevel>{
+        for (final lvl in previousScene.levels) lvl.levelId: lvl,
+      };
+      final mergedLevels = nextScene.levels.map((lvl) {
+        final prev = prevLevelsById[lvl.levelId];
+        if (prev == null) return lvl;
+        if (lvl.extentStart == null &&
+            lvl.extentEnd == null &&
+            (prev.extentStart != null || prev.extentEnd != null)) {
+          return lvl.copyWith(
+            extentStart: prev.extentStart,
+            extentEnd: prev.extentEnd,
+          );
+        }
+        return lvl;
+      }).toList(growable: false);
+      nextScene = nextScene.copyWith(
+        sections: nextScene.sections.isNotEmpty
+            ? nextScene.sections
+            : previousScene.sections,
+        grids: nextScene.grids.isNotEmpty
+            ? nextScene.grids
+            : previousScene.grids,
+        levels: mergedLevels,
+      );
+    }
+
     // 1. Restore/merge custom object materials and pattern styles.
     final currentObjectsById = <int, RenderSceneObject>{
       if (previousScene != null)

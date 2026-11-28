@@ -9,6 +9,7 @@ import '../../../authoring/application/geometry/family_wall_snapping.dart';
 import '../../../authoring/application/geometry/plan_sketch_geometry.dart';
 import '../../../authoring/application/geometry/surface_authoring_geometry.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
+import '../../../authoring/application/geometry/datum_guide_editor.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
 import '../../../authoring/application/unified_scene_mutation_coordinator.dart';
 import '../../../authoring/presentation/tools/opening_tool_controller.dart';
@@ -347,6 +348,17 @@ class WorkspaceSceneInteractionCoordinator {
   }
 
   void handleSceneMultiTouchStart() {
+    if (draftSession.interactionMode == RenderSceneInteractionMode.addLevel) {
+      runtime.levelTool.reset();
+      viewportController.setWallDraft(null, null);
+      return;
+    }
+    if (draftSession.interactionMode == RenderSceneInteractionMode.addSection) {
+      draftSession.draftSectionStart = null;
+      draftSession.draftSectionEnd = null;
+      viewportController.setSectionDraft(null);
+      return;
+    }
     if (!isSurfaceAuthoring()) {
       return;
     }
@@ -385,13 +397,18 @@ class WorkspaceSceneInteractionCoordinator {
     switch (draftSession.interactionMode) {
       case RenderSceneInteractionMode.select:
         final level = details.pickedLevel;
-        if (level != null) {
+        if (level != null && details.modelPoint == null) {
           unawaited(selectLevel(level));
           handleMoveLevelStart(
             scene,
             details.modelPoint,
             pickedLevel: level,
           );
+          return;
+        }
+        if ((details.pickedObject == null ||
+                sessionState.projectionMode.isElevation) &&
+            _beginDatumGuideDragIfHit(scene, details.modelPoint)) {
           return;
         }
         final wallCandidate = details.pickedObject?.kindKey == 'wall'
@@ -608,7 +625,11 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.addSection:
         final point = details.modelPoint;
         if (point == null) return;
-        final snapped = getSnapDraftToGrid() ? snapPoint(point) : point;
+        final snapped = draftLinePoint(
+          rawPoint: point,
+          referenceStart: draftSession.draftSectionStart,
+          useOrthogonalSnap: true,
+        );
         if (draftSession.draftSectionStart == null) {
           notifyState(() {
             draftSession.draftSectionStart = snapped;
@@ -626,7 +647,33 @@ class WorkspaceSceneInteractionCoordinator {
         handleMoveWallTap(scene, details.pickedObject, details.modelPoint);
         return;
       case RenderSceneInteractionMode.addLevel:
-        bundle.moveStartHandlers.handleAddLevelTap(details.modelPoint);
+        final point = details.modelPoint;
+        if (point == null) return;
+        if (!sessionState.projectionMode.isElevation) {
+          unawaited(bundle.moveStartHandlers.handleAddLevelTap(point));
+          return;
+        }
+        final snapped = bundle.moveStartHandlers.levelDraftPoint(
+          rawPoint: point,
+          referenceStart: runtime.levelTool.start,
+        );
+        if (runtime.levelTool.start == null) {
+          runtime.levelTool.begin(snapped);
+          viewportController.setWallDraft(snapped, snapped);
+          notifyState(() {
+            uiController.editStatusMessage =
+                'Level balandligi: ${sessionState.units.formatLength(snapped.z)}. Tortib uzunligini belgilang.';
+          });
+        } else {
+          final alignedStart = RenderScenePoint(
+            x: runtime.levelTool.start!.x,
+            y: runtime.levelTool.start!.y,
+            z: snapped.z,
+          );
+          runtime.levelTool.begin(alignedStart);
+          runtime.levelTool.preview(snapped);
+          viewportController.setWallDraft(alignedStart, snapped);
+        }
         return;
       case RenderSceneInteractionMode.moveLevel:
         handleMoveLevelStart(
@@ -654,7 +701,9 @@ class WorkspaceSceneInteractionCoordinator {
     }
     switch (draftSession.interactionMode) {
       case RenderSceneInteractionMode.select:
-        if (draftSession.draftMoveLevelId != null) {
+        if (draftSession.draftDatumGuide != null) {
+          _updateDatumGuideDrag(point);
+        } else if (draftSession.draftMoveLevelId != null) {
           updateMoveLevelPreview(scene: scene, point: point);
         } else {
           final target = draftSession.draftMoveTarget;
@@ -707,8 +756,14 @@ class WorkspaceSceneInteractionCoordinator {
             rawPoint: point,
             referenceStart: levelStart,
           );
+          final alignedStart = RenderScenePoint(
+            x: levelStart.x,
+            y: levelStart.y,
+            z: snapped.z,
+          );
+          runtime.levelTool.begin(alignedStart);
           runtime.levelTool.preview(snapped);
-          viewportController.setWallDraft(levelStart, snapped);
+          viewportController.setWallDraft(alignedStart, snapped);
           notifyState(() {
             uiController.editStatusMessage =
                 'Level balandligi: ${sessionState.units.formatLength(snapped.z)}';
@@ -798,7 +853,11 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.addSection:
         final start = draftSession.draftSectionStart;
         if (start != null) {
-          final snapped = getSnapDraftToGrid() ? snapPoint(point) : point;
+          final snapped = draftLinePoint(
+            rawPoint: point,
+            referenceStart: start,
+            useOrthogonalSnap: true,
+          );
           updateSectionDraftPreview(start, snapped);
         }
         return;
@@ -909,7 +968,11 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.addSection:
         final point = details.modelPoint;
         if (point != null && draftSession.draftSectionStart != null) {
-          final snapped = getSnapDraftToGrid() ? snapPoint(point) : point;
+          final snapped = draftLinePoint(
+            rawPoint: point,
+            referenceStart: draftSession.draftSectionStart,
+            useOrthogonalSnap: true,
+          );
           draftSession.draftSectionEnd = snapped;
         }
         final start = draftSession.draftSectionStart;
@@ -947,4 +1010,77 @@ class WorkspaceSceneInteractionCoordinator {
         bundle: bundle,
       );
 
+  DatumHorizontalAxis get _elevationHorizontalAxis =>
+      sessionState.projectionMode.planarDescriptor?.horizontalAxis ==
+              RenderSceneAxis.y
+          ? DatumHorizontalAxis.y
+          : DatumHorizontalAxis.x;
+
+  bool _beginDatumGuideDragIfHit(
+    RenderScene scene,
+    RenderScenePoint? modelPoint,
+  ) {
+    if (modelPoint == null) return false;
+    final isPlan = sessionState.projectionMode == RenderSceneProjectionMode.topDown;
+    final isElevation = sessionState.projectionMode.isElevation;
+    if (!isPlan && !isElevation) return false;
+    final guides = DatumGuideEditor.guidesForScene(
+      scene,
+      isPlan: isPlan,
+      isElevation: isElevation,
+      elevationHorizontalAxis: _elevationHorizontalAxis,
+    );
+    final hit = DatumGuideEditor.pickDatumGuide(
+      guides: guides,
+      point: modelPoint,
+      isElevation: isElevation,
+      elevationHorizontalAxis: _elevationHorizontalAxis,
+      prioritizedGuideId: viewportController.selectedDatumGuideId,
+    );
+    if (hit == null) return false;
+    viewportController.setSelectedDatumGuideId(hit.guide.id);
+    if (hit.guide.kind == DatumGuideKind.level && hit.guide.level != null) {
+      unawaited(selectLevel(hit.guide.level!));
+    }
+    notifyState(() {
+      draftSession.draftDatumGuide = hit.guide;
+      draftSession.draftDatumHandle = hit.handle;
+      draftSession.moveAnchorPoint = modelPoint;
+      draftSession.draftDatumStart = hit.guide.start;
+      draftSession.draftDatumEnd = hit.guide.end;
+      if (hit.guide.kind == DatumGuideKind.level &&
+          hit.handle == DatumGuideHandle.body &&
+          hit.guide.level != null) {
+        draftSession.draftMoveLevelId = hit.guide.level!.levelId;
+        draftSession.moveLevelOriginalElevation =
+            hit.guide.level!.elevationMeters;
+      }
+      uiController.editStatusMessage = hit.handle == DatumGuideHandle.body
+          ? '${hit.guide.label} siljitilmoqda.'
+          : '${hit.guide.label} uzunligi o\'zgartirilmoqda.';
+    });
+    viewportController.setDatumDraft(hit.guide.start, hit.guide.end);
+    return true;
+  }
+
+  void _updateDatumGuideDrag(RenderScenePoint point) {
+    final guide = draftSession.draftDatumGuide;
+    final handle = draftSession.draftDatumHandle;
+    final anchor = draftSession.moveAnchorPoint;
+    if (guide == null || handle == null || anchor == null) return;
+    final (nextStart, nextEnd) = DatumGuideEditor.computeUpdatedEndpoints(
+      guide: guide,
+      handle: handle,
+      anchor: anchor,
+      current: point,
+      elevationHorizontalAxis: _elevationHorizontalAxis,
+    );
+    draftSession.draftDatumStart = nextStart;
+    draftSession.draftDatumEnd = nextEnd;
+    viewportController.setDatumDraft(nextStart, nextEnd);
+    if (guide.kind == DatumGuideKind.level && handle == DatumGuideHandle.body) {
+      uiController.editStatusMessage =
+          '${guide.label}: ${sessionState.units.formatLength(nextEnd.z)}';
+    }
+  }
 }

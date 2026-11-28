@@ -712,37 +712,53 @@ class _InlineLevelElevationFieldState
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 124,
-      child: TextField(
-        controller: _controller,
-        autofocus: true,
-        keyboardType:
-            const TextInputType.numberWithOptions(decimal: true, signed: true),
-        textInputAction: TextInputAction.done,
-        onTap: () => _controller.selection = TextSelection(
-          baseOffset: 0,
-          extentOffset: _controller.text.length,
-        ),
-        onSubmitted: (_) => _commit(),
-        onEditingComplete: _commit,
-        decoration: InputDecoration(
-          isDense: true,
-          suffixText: widget.units.lengthSymbol,
-          suffixIcon: IconButton(
-            tooltip: 'Apply elevation',
-            onPressed: _isCommitting ? null : _commit,
-            icon: _isCommitting
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.check),
+    return Material(
+      elevation: 4,
+      borderRadius: BorderRadius.circular(8),
+      color: const Color(0xFFFFFFFF),
+      child: SizedBox(
+        width: 172,
+        child: TextField(
+          controller: _controller,
+          autofocus: false,
+          style: const TextStyle(
+            color: Color(0xFF0F172A),
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
           ),
-          filled: true,
-          fillColor: const Color(0xFFFFFFFF),
-          border: const OutlineInputBorder(),
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true, signed: true),
+          textInputAction: TextInputAction.done,
+          onTap: () => _controller.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _controller.text.length,
+          ),
+          onSubmitted: (_) => _commit(),
+          onEditingComplete: _commit,
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            suffixText: widget.units.lengthSymbol,
+            suffixIcon: IconButton(
+              tooltip: 'Apply elevation',
+              onPressed: _isCommitting ? null : _commit,
+              icon: _isCommitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check),
+            ),
+            filled: true,
+            fillColor: const Color(0xFFFFFFFF),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
         ),
       ),
     );

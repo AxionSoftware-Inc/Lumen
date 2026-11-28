@@ -490,7 +490,12 @@ class ViewCommandsController {
       case RenderSceneProjectionMode.southElevation:
       case RenderSceneProjectionMode.eastElevation:
       case RenderSceneProjectionMode.westElevation:
-        return null;
+        return OpenedViewTab(
+          id: 'elevation-${mode.name}',
+          label: mode.shortLabel,
+          kind: OpenedViewKind.elevation,
+          projectionMode: mode,
+        );
     }
   }
 

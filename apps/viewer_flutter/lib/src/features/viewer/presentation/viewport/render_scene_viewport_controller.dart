@@ -45,6 +45,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   Set<String> _selectedElementIds = <String>{};
   String? _activeElementId;
   int? _selectedLevelId;
+  String? _selectedDatumGuideId;
+  RenderScenePoint? _draftDatumStart;
+  RenderScenePoint? _draftDatumEnd;
   int? _activeLevelId;
   String? _highlightedElementId;
   ObjectStyleRegistry? _styleRegistry;
@@ -246,6 +249,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   int? get selectedLevelId => _selectedLevelId;
+
+  String? get selectedDatumGuideId => _selectedDatumGuideId;
+
+  RenderScenePoint? get draftDatumStart => _draftDatumStart;
+
+  RenderScenePoint? get draftDatumEnd => _draftDatumEnd;
 
   /// Compatibility alias. New code should use [activeElementId].
   @override
@@ -590,6 +599,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _selectedElementIds = <String>{};
     _activeElementId = null;
     _selectedLevelId = null;
+    _selectedDatumGuideId = null;
     _highlightedElementId = null;
     _sceneBounds = RenderSceneBounds.zero();
     _sectionBox = null;
@@ -789,6 +799,19 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _scheduleDraftNotification();
   }
 
+  void setSelectedDatumGuideId(String? guideId) {
+    if (_selectedDatumGuideId == guideId) return;
+    _selectedDatumGuideId = guideId;
+    notifyListeners();
+  }
+
+  void setDatumDraft(RenderScenePoint? start, RenderScenePoint? end) {
+    if (_draftDatumStart == start && _draftDatumEnd == end) return;
+    _draftDatumStart = start;
+    _draftDatumEnd = end;
+    _scheduleDraftNotification();
+  }
+
   @override
   void clearDraft() {
     _draftWallStart = null;
@@ -800,6 +823,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _surfaceDraftBridge.reset();
     _surfaceDraftBridge.schedule(null);
     _draftSection = null;
+    _draftDatumStart = null;
+    _draftDatumEnd = null;
     setObjectMoveDraft(null);
     notifyListeners();
   }

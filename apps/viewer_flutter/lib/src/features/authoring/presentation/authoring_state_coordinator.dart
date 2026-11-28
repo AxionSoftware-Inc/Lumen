@@ -174,6 +174,7 @@ class AuthoringStateCoordinator {
   }
 
   Future<void> clearSelection() async {
+    viewportController.setSelectedDatumGuideId(null);
     notifyState(() {
       uiController.showSidePanel = true;
       uiController.sidePanelTab = WorkspaceSidePanelTab.projectBrowser;
@@ -184,6 +185,7 @@ class AuthoringStateCoordinator {
   }
 
   Future<void> selectLevel(RenderSceneLevel level) async {
+    viewportController.setSelectedDatumGuideId('level:${level.levelId}');
     await setActiveLevel(level.levelId);
     if (!isMounted()) {
       return;

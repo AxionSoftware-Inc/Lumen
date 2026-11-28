@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../application/geometry/wall_authoring_geometry.dart';
+import '../application/geometry/datum_guide_editor.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'tools/wall_tool_controller.dart';
 
@@ -25,6 +26,10 @@ class ViewerDraftSessionController extends ChangeNotifier {
   RenderScenePoint? draftMoveElementPoint;
   int? draftMoveLevelId;
   double? moveLevelOriginalElevation;
+  DatumGuide? draftDatumGuide;
+  DatumGuideHandle? draftDatumHandle;
+  RenderScenePoint? draftDatumStart;
+  RenderScenePoint? draftDatumEnd;
   WallMoveMode wallMoveMode = WallMoveMode.translate;
   RenderSceneObject? editingSurfaceTarget;
   int? draggingSurfaceVertexIndex;
@@ -48,6 +53,10 @@ class ViewerDraftSessionController extends ChangeNotifier {
     draftMoveElementPoint = null;
     draftMoveLevelId = null;
     moveLevelOriginalElevation = null;
+    draftDatumGuide = null;
+    draftDatumHandle = null;
+    draftDatumStart = null;
+    draftDatumEnd = null;
     editingSurfaceTarget = null;
     draggingSurfaceVertexIndex = null;
     surfaceBoundaryMultiTouch = false;

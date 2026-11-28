@@ -93,9 +93,6 @@ class ViewportMoveStartHandlers {
         }
       }
     }
-    if (referenceStart != null) {
-      z = referenceStart.z;
-    }
     return RenderScenePoint(x: pt.x, y: pt.y, z: z);
   }
 
@@ -125,18 +122,28 @@ class ViewportMoveStartHandlers {
       levelTool.begin(snappedPoint);
       notifyState(() {
         uiController.editStatusMessage =
-            'Level elevation set at ${sessionState.units.formatLength(snappedPoint.z)}. Tap again to define line length.';
+            'Level balandligi: ${sessionState.units.formatLength(snappedPoint.z)}. Ikkinchi nuqtani bosing yoki torting.';
       });
       viewportController.setWallDraft(snappedPoint, snappedPoint);
       return;
     }
 
+    final alignedStart = RenderScenePoint(
+      x: levelTool.start!.x,
+      y: levelTool.start!.y,
+      z: snappedPoint.z,
+    );
+    levelTool.begin(alignedStart);
     levelTool.preview(snappedPoint);
+    if (alignedStart.distanceTo(snappedPoint) < 0.25) {
+      viewportController.setWallDraft(alignedStart, snappedPoint);
+      return;
+    }
     notifyState(() {
       uiController.editStatusMessage =
-          'Level line ready at ${sessionState.units.formatLength(levelTool.start!.z)}. Creating level...';
+          'Level line ready at ${sessionState.units.formatLength(snappedPoint.z)}. Creating level...';
     });
-    viewportController.setWallDraft(levelTool.start, snappedPoint);
+    viewportController.setWallDraft(alignedStart, snappedPoint);
     await commitLevelDraft();
   }
 

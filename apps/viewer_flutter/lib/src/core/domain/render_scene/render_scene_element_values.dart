@@ -7,18 +7,43 @@ class RenderSceneLevel {
     required this.name,
     required this.elevationMeters,
     required this.defaultWallHeightMeters,
+    this.extentStart,
+    this.extentEnd,
   });
 
   final int levelId;
   final String name;
   final double elevationMeters;
   final double defaultWallHeightMeters;
+  final double? extentStart;
+  final double? extentEnd;
+
+  RenderSceneLevel copyWith({
+    int? levelId,
+    String? name,
+    double? elevationMeters,
+    double? defaultWallHeightMeters,
+    double? extentStart,
+    double? extentEnd,
+  }) {
+    return RenderSceneLevel(
+      levelId: levelId ?? this.levelId,
+      name: name ?? this.name,
+      elevationMeters: elevationMeters ?? this.elevationMeters,
+      defaultWallHeightMeters:
+          defaultWallHeightMeters ?? this.defaultWallHeightMeters,
+      extentStart: extentStart ?? this.extentStart,
+      extentEnd: extentEnd ?? this.extentEnd,
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
         'level_id': levelId,
         'name': name,
         'elevation_meters': elevationMeters,
         'default_wall_height_meters': defaultWallHeightMeters,
+        if (extentStart != null) 'extent_start': extentStart,
+        if (extentEnd != null) 'extent_end': extentEnd,
       };
 
   static RenderSceneLevel? fromJson(Object? value) {
@@ -37,6 +62,8 @@ class RenderSceneLevel {
                 value['defaultWallHeightMeters'],
           ) ??
           3.0,
+      extentStart: _toFiniteDouble(value['extent_start'] ?? value['extentStart']),
+      extentEnd: _toFiniteDouble(value['extent_end'] ?? value['extentEnd']),
     );
   }
 }
