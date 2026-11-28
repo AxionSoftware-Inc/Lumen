@@ -222,6 +222,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderSceneStairDraft? _draftStair;
   RenderSceneObjectMoveDraft? _draftObjectMove;
   RenderSceneSection? _draftSection;
+  RenderSceneCameraDraft? _draftCamera;
+  double? _cameraFovOverride;
   Rect? _selectionRectangle;
   bool _selectionRectangleCrossing = false;
 
@@ -296,6 +298,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   RenderSceneCameraState get camera {
+    final effectiveFov = _cameraFovOverride ?? _settings.cameraFov;
     final cached = _cachedCameraState;
     if (cached != null &&
         cached.center == _orbitCenter &&
@@ -303,7 +306,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         cached.yawRadians == _orbitYawRadians &&
         cached.pitchRadians == _orbitPitchRadians &&
         cached.zoomScale == _orbitZoomScale &&
-        cached.fovDegrees == _settings.cameraFov) {
+        cached.fovDegrees == effectiveFov) {
       return cached;
     }
     return _cachedCameraState = RenderSceneCameraState(
@@ -312,7 +315,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
       yawRadians: _orbitYawRadians,
       pitchRadians: _orbitPitchRadians,
       zoomScale: _orbitZoomScale,
-      fovDegrees: _settings.cameraFov,
+      fovDegrees: effectiveFov,
     );
   }
 
@@ -344,6 +347,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   RenderSceneSection? get draftSection => _draftSection;
+
+  RenderSceneCameraDraft? get draftCamera => _draftCamera;
 
   RenderSceneStairDraft? get draftStair => _draftStair;
 
@@ -621,6 +626,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _draftStair = null;
     _draftObjectMove = null;
     _draftSection = null;
+    _draftCamera = null;
+    _cameraFovOverride = null;
     _objectMoveBridge.reset();
     _selectionRectangle = null;
     _selectionRectangleCrossing = false;
@@ -662,6 +669,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     );
     _orbitDistance = state.distance;
     _orbitZoomScale = state.zoomScale;
+    _cameraFovOverride = state.fovDegrees.clamp(20.0, 90.0);
     _cachedCameraState = null;
     notifyListeners();
     await _runNativeBridgeBatch<void>(
@@ -670,6 +678,15 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         _nativeCameraPayload(forceOrbitCamera: true),
       ),
     );
+  }
+
+  Future<void> setCameraFov(double fovDegrees) async {
+    final clamped = fovDegrees.clamp(20.0, 90.0);
+    if ((_cameraFovOverride ?? _settings.cameraFov) == clamped) return;
+    _cameraFovOverride = clamped;
+    _cachedCameraState = null;
+    notifyListeners();
+    _scheduleNativeCameraSync(forceOrbitCamera: true);
   }
 
   @override
@@ -799,6 +816,12 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _scheduleDraftNotification();
   }
 
+  void setCameraDraft(RenderSceneCameraDraft? draft) {
+    if (_draftCamera == draft) return;
+    _draftCamera = draft;
+    _scheduleDraftNotification();
+  }
+
   void setSelectedDatumGuideId(String? guideId) {
     if (_selectedDatumGuideId == guideId) return;
     _selectedDatumGuideId = guideId;
@@ -823,6 +846,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     _surfaceDraftBridge.reset();
     _surfaceDraftBridge.schedule(null);
     _draftSection = null;
+    _draftCamera = null;
     _draftDatumStart = null;
     _draftDatumEnd = null;
     setObjectMoveDraft(null);

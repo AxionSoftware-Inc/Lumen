@@ -62,6 +62,12 @@ class DraftEditorCard extends StatefulWidget {
     this.onOpeningWidthChanged,
     this.onOpeningHeightChanged,
     this.onOpeningSillHeightChanged,
+    this.cameraEyeOffsetMeters = 1.65,
+    this.cameraTargetOffsetMeters = 1.65,
+    this.cameraFovDegrees = 45.0,
+    this.onCameraEyeOffsetChanged,
+    this.onCameraTargetOffsetChanged,
+    this.onCameraFovChanged,
     required this.trimFirstWall,
     required this.trimSecondWall,
     required this.trimPreview,
@@ -155,6 +161,12 @@ class DraftEditorCard extends StatefulWidget {
   final ValueChanged<double>? onOpeningWidthChanged;
   final ValueChanged<double>? onOpeningHeightChanged;
   final ValueChanged<double>? onOpeningSillHeightChanged;
+  final double cameraEyeOffsetMeters;
+  final double cameraTargetOffsetMeters;
+  final double cameraFovDegrees;
+  final ValueChanged<double>? onCameraEyeOffsetChanged;
+  final ValueChanged<double>? onCameraTargetOffsetChanged;
+  final ValueChanged<double>? onCameraFovChanged;
   final TrimExtendWallSelection? trimFirstWall;
   final TrimExtendWallSelection? trimSecondWall;
   final PlanSketchTrimResult? trimPreview;
@@ -370,6 +382,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
         RenderSceneInteractionMode.addWallOpening =>
           'Finish',
         RenderSceneInteractionMode.addSection => 'Qirqimni saqlash',
+        RenderSceneInteractionMode.addCamera => 'Kamerani ochish',
         _ => 'Confirm',
       };
 
@@ -511,6 +524,43 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
             ),
           ],
         );
+      case RenderSceneInteractionMode.addCamera:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text(
+              'Revit usulida: 1-nuqta kamera turadigan joy, 2-nuqta kamera qaraydigan nishon.',
+            ),
+            const SizedBox(height: 12),
+            _stepperInfoRow(
+              label: 'Kamera balandligi (Eye)',
+              value: widget.cameraEyeOffsetMeters,
+              min: 0.3,
+              max: 30.0,
+              step: 0.25,
+              onChanged: widget.onCameraEyeOffsetChanged,
+            ),
+            const SizedBox(height: 8),
+            _stepperInfoRow(
+              label: 'Nishon balandligi (Target)',
+              value: widget.cameraTargetOffsetMeters,
+              min: 0.0,
+              max: 30.0,
+              step: 0.25,
+              onChanged: widget.onCameraTargetOffsetChanged,
+            ),
+            const SizedBox(height: 8),
+            _stepperInfoRow(
+              label: 'Ko‘rish burchagi (FOV °)',
+              value: widget.cameraFovDegrees,
+              min: 20.0,
+              max: 90.0,
+              step: 5.0,
+              isRawNumber: true,
+              onChanged: widget.onCameraFovChanged,
+            ),
+          ],
+        );
       case RenderSceneInteractionMode.addWallOpening:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -593,6 +643,8 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
     required double value,
     required double min,
     required double max,
+    double step = 0.1,
+    bool isRawNumber = false,
     double? decrementGuardMin,
     required ValueChanged<double>? onChanged,
   }) {
@@ -603,14 +655,16 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
         Expanded(
           child: InfoRow(
             label: label,
-            value: widget.units.formatLength(value),
+            value: isRawNumber
+                ? value.toStringAsFixed(0)
+                : widget.units.formatLength(value),
           ),
         ),
         IconButton.filledTonal(
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.remove, size: 16),
           onPressed: canDecrement
-              ? () => onChanged((value - 0.1).clamp(min, max))
+              ? () => onChanged((value - step).clamp(min, max))
               : null,
         ),
         const SizedBox(width: 4),
@@ -618,7 +672,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.add, size: 16),
           onPressed: onChanged != null
-              ? () => onChanged((value + 0.1).clamp(min, max))
+              ? () => onChanged((value + step).clamp(min, max))
               : null,
         ),
       ],
@@ -644,6 +698,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
         RenderSceneInteractionMode.addLevel ||
         RenderSceneInteractionMode.moveLevel =>
           Icons.straighten_outlined,
+        RenderSceneInteractionMode.addCamera => Icons.videocam_outlined,
         RenderSceneInteractionMode.select => Icons.ads_click_outlined,
       };
 

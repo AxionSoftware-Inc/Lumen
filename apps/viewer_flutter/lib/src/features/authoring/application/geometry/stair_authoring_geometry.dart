@@ -40,6 +40,45 @@ final class StairLayoutMetrics {
 final class StairAuthoringGeometry {
   const StairAuthoringGeometry._();
 
+  static const double standardRiserHeightMeters = 0.175;
+  static const double standardTreadDepthMeters = 0.28;
+
+  /// Required total horizontal run (meters) to reach [riseMeters] with
+  /// [standardTreadDepthMeters] per tread.
+  static double requiredTotalRunMeters({
+    required double riseMeters,
+    int? explicitTreadCount,
+    double riserHeightMeters = standardRiserHeightMeters,
+    double treadDepthMeters = standardTreadDepthMeters,
+  }) {
+    final safeRise = riseMeters > 0.1 ? riseMeters : 3.0;
+    final treads = explicitTreadCount != null && explicitTreadCount > 0
+        ? explicitTreadCount
+        : (safeRise / riserHeightMeters).round().clamp(2, 60);
+    return math.max(0.5, treads * treadDepthMeters);
+  }
+
+  /// Clamps [candidateEnd] so the segment length from [start] does not exceed
+  /// [remainingRunMeters].
+  static RenderScenePoint clampStairSegmentEnd({
+    required RenderScenePoint start,
+    required RenderScenePoint candidateEnd,
+    required double remainingRunMeters,
+  }) {
+    final dx = candidateEnd.x - start.x;
+    final dy = candidateEnd.y - start.y;
+    final dist = math.sqrt(dx * dx + dy * dy);
+    if (!dist.isFinite || dist <= 1e-6) return candidateEnd;
+    final maxLen = math.max(0.0, remainingRunMeters);
+    if (dist <= maxLen) return candidateEnd;
+    final scale = maxLen / dist;
+    return RenderScenePoint(
+      x: start.x + dx * scale,
+      y: start.y + dy * scale,
+      z: candidateEnd.z,
+    );
+  }
+
   static StairRunPreview? preview({
     required RenderScenePoint start,
     required RenderScenePoint end,

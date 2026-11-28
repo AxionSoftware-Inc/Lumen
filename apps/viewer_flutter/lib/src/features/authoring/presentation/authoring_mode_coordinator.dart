@@ -101,7 +101,9 @@ class AuthoringModeCoordinator {
           ? 'Selection mode'
           : mode == RenderSceneInteractionMode.addSection
               ? 'Qirqim (Section) chizish: rejadagi boshlang‘ich nuqtani bosing'
-              : 'Editing mode: ${mode.authoringLabel}';
+              : mode == RenderSceneInteractionMode.addCamera
+                  ? 'Kamera qo‘yish (Revit): rejadagi kamera turadigan nuqtani bosing yoki torting'
+                  : 'Editing mode: ${mode.authoringLabel}';
       uiController.statusMessage = uiController.editStatusMessage;
     });
 

@@ -129,6 +129,7 @@ extension _RenderSceneViewportCamera on RenderSceneViewportController {
       'orbitPitchRadians': _orbitPitchRadians,
       'orbitDistance': _orbitDistance,
       'orbitZoomScale': _orbitZoomScale,
+      'fovDegrees': _cameraFovOverride ?? _settings.cameraFov,
       'planCenter': <String, double>{
         'x': planCenter.x,
         'y': planCenter.y,

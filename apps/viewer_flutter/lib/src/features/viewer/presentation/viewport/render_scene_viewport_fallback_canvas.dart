@@ -108,6 +108,7 @@ class FallbackRenderSceneCanvasStack extends StatelessWidget {
                           draftSurface: controller.draftSurface,
                           draftObjectMove: controller.draftObjectMove,
                           draftSection: controller.draftSection,
+                          draftCamera: controller.draftCamera,
                           draftStair: controller.draftStair,
                           draftWallThicknessMeters:
                               widget.draftWallThicknessMeters,

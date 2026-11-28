@@ -153,6 +153,20 @@ class ViewWorkspaceStore {
     return true;
   }
 
+  bool renameCameraView(String id, String newLabel) {
+    final trimmed = newLabel.trim();
+    if (trimmed.isEmpty) return false;
+    final camIndex = _cameraViews.indexWhere((item) => item.id == id);
+    if (camIndex < 0) return false;
+    final updatedCam = _cameraViews[camIndex].copyWith(label: trimmed);
+    _cameraViews[camIndex] = updatedCam;
+    final tabIndex = _tabs.indexWhere((item) => item.id == id);
+    if (tabIndex >= 0) {
+      _tabs[tabIndex] = _tabs[tabIndex].copyWith(label: trimmed);
+    }
+    return true;
+  }
+
   OpenedViewTab? get activeTab {
     final id = _activeTabId;
     return id == null ? null : tabById(id);

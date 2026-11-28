@@ -7,6 +7,7 @@ import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_projection.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_types.dart';
+import 'package:viewer_flutter/src/features/viewer/presentation/workspace/viewport_settings_inspector_card.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_drawing_renderer.dart';
 import 'package:viewer_flutter/src/plugins/architectural_style_renderer/architectural_render_dialog.dart';
 import 'support/legacy_render_scene_editor.dart';
@@ -426,6 +427,101 @@ void main() {
         ),
       );
       expect(renderNoGround, isNotEmpty);
+    });
+
+    test('RenderSceneCameraState.fromEyeAndTarget round-trips eyePosition and focalLengthMm', () {
+      const eye = RenderScenePoint(x: 2.0, y: -3.0, z: 1.65);
+      const target = RenderScenePoint(x: 7.0, y: 4.0, z: 2.15);
+      final cam = RenderSceneCameraState.fromEyeAndTarget(
+        eye: eye,
+        target: target,
+        fovDegrees: 53.0,
+      );
+
+      final computedEye = cam.eyePosition;
+      expect(computedEye.x, closeTo(eye.x, 1e-4));
+      expect(computedEye.y, closeTo(eye.y, 1e-4));
+      expect(computedEye.z, closeTo(eye.z, 1e-4));
+      expect(cam.center, equals(target));
+      expect(cam.fovDegrees, equals(53.0));
+      expect(cam.focalLengthMm, closeTo(24.0, 1.0));
+    });
+
+    test('ViewWorkspaceStore.renameCameraView updates both camera list and opened tab', () {
+      final store = ViewWorkspaceStore.standard();
+      store.resetForScene(_sceneWithLevel());
+      final cam = OpenedViewTab(
+        id: 'camera-1-rename',
+        label: 'Kamera 1',
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+      );
+      store.addTab(cam);
+
+      expect(store.renameCameraView('camera-1-rename', 'Mehmonxona'), isTrue);
+      expect(store.cameraById('camera-1-rename')?.label, 'Mehmonxona');
+      expect(store.tabById('camera-1-rename')?.label, 'Mehmonxona');
+    });
+
+    testWidgets('ViewportSettingsInspectorCard exposes Revit camera controls and updates state', (tester) async {
+      final camTab = OpenedViewTab(
+        id: 'camera-1-ui',
+        label: 'Kirish perspektivasi',
+        kind: OpenedViewKind.threeD,
+        projectionMode: RenderSceneProjectionMode.isometric,
+      );
+      final initialCam = RenderSceneCameraState.fromEyeAndTarget(
+        eye: const RenderScenePoint(x: 0, y: 0, z: 1.65),
+        target: const RenderScenePoint(x: 5, y: 5, z: 1.65),
+        fovDegrees: 45.0,
+      );
+
+      RenderSceneCameraState? updatedCam;
+      var placeOnPlanTapped = false;
+      var saveCurrentTapped = false;
+      var returnedTo3d = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ViewportSettingsInspectorCard(
+                orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
+                onOrbitProjectionStyleChanged: (_) {},
+                onFitCamera: () {},
+                hasSectionBox: false,
+                onSectionBox: () {},
+                onOpenRender: () {},
+                activeCameraTab: camTab,
+                cameraViews: [camTab],
+                cameraState: initialCam,
+                onPlaceCameraOnPlan: () => placeOnPlanTapped = true,
+                onSaveCurrentCamera: () => saveCurrentTapped = true,
+                onSelectCamera: (_) {},
+                onUpdateCameraState: (next) => updatedCam = next,
+                onReturnToStandard3D: () => returnedTo3d = true,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Kirish perspektivasi'), findsAtLeastNWidgets(1));
+      expect(find.text('KAMERA XUSUSIYATLARI'), findsOneWidget);
+      expect(find.text('Planda qo‘yish'), findsOneWidget);
+      expect(find.text('Kamera saqlash'), findsOneWidget);
+
+      await tester.tap(find.text('Planda qo‘yish'));
+      expect(placeOnPlanTapped, isTrue);
+
+      await tester.tap(find.text('Kamera saqlash'));
+      expect(saveCurrentTapped, isTrue);
+
+      await tester.tap(find.text('24mm'));
+      expect(updatedCam?.fovDegrees, equals(53.0));
+
+      await tester.tap(find.byTooltip('Oddiy 3D ga qaytish'));
+      expect(returnedTo3d, isTrue);
     });
   });
 }

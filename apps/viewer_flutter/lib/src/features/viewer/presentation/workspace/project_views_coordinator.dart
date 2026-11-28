@@ -191,7 +191,7 @@ class ProjectViewsCoordinator {
       tab.orbitProjectionStyle,
     );
     await viewportController.setDisplayStyle(tab.displayStyle);
-    if (tab.cameraState != null) {
+    if (tab.cameraState != null && !tab.isCameraView) {
       await viewportController.setOrbitOrientation(
         yawRadians: tab.cameraState!.yawRadians,
         pitchRadians: tab.cameraState!.pitchRadians,
@@ -199,10 +199,131 @@ class ProjectViewsCoordinator {
     }
   }
 
-  Future<void> createCamera3dViewTab() async {
+  Future<void> startCameraPlacement() async {
+    final scene = sessionState.scene;
+    if (scene == null || uiController.workspaceBusy) return;
+
+    if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
+      await setProjectionModeNow(RenderSceneProjectionMode.topDown);
+    }
+    await bundle.authoringStateCoordinator.setInteractionMode(
+      RenderSceneInteractionMode.addCamera,
+    );
+    final levelElevation =
+        scene.levelById(sessionState.activeLevelId)?.elevationMeters ?? 0.0;
+    notifyState(() {
+      runtime.draftSession.draftCameraEye = null;
+      runtime.draftSession.draftCameraTarget = null;
+      uiController.editStatusMessage =
+          'Kamera qo‘yish (Revit): 1-nuqta — kamera turadigan joy (balandlik ${(levelElevation + runtime.draftSession.draftCameraEyeOffsetMeters).toStringAsFixed(2)} m).';
+      uiController.statusMessage = uiController.editStatusMessage;
+    });
+    viewportController.setCameraDraft(null);
+  }
+
+  void updateCameraDraftPreview(
+    RenderScenePoint eye,
+    RenderScenePoint target,
+  ) {
+    final draft = RenderSceneCameraDraft(
+      eye: eye,
+      target: target,
+      fovDegrees: runtime.draftSession.draftCameraFovDegrees,
+    );
+    runtime.draftSession.draftCameraEye = eye;
+    runtime.draftSession.draftCameraTarget = target;
+    viewportController.setCameraDraft(draft);
+    notifyState(() {
+      final dist = eye.distanceTo(target);
+      uiController.editStatusMessage =
+          'Kamera nishoni: ${sessionState.units.formatLength(dist)} · FOV ${runtime.draftSession.draftCameraFovDegrees.round()}°';
+      uiController.statusMessage = uiController.editStatusMessage;
+    });
+  }
+
+  Future<void> handleAddCameraTap(RenderScenePoint? modelPoint) async {
+    if (modelPoint == null) {
+      notifyState(() {
+        uiController.editStatusMessage =
+            'Kamera nuqtasini belgilash uchun 2D rejani bosing.';
+      });
+      return;
+    }
+    final snapped = bundle.surfaceEditingHandler.draftLinePoint(
+      rawPoint: modelPoint,
+      referenceStart: runtime.draftSession.draftCameraEye,
+      useOrthogonalSnap: false,
+    );
+    if (runtime.draftSession.draftCameraEye == null) {
+      notifyState(() {
+        runtime.draftSession.draftCameraEye = snapped;
+        runtime.draftSession.draftCameraTarget = snapped;
+        uiController.editStatusMessage =
+            'Kamera nuqtasi qo‘yildi. Endi kamera qaraydigan nishon nuqtasini bosing yoki torting.';
+        uiController.statusMessage = uiController.editStatusMessage;
+      });
+      viewportController.setCameraDraft(
+        RenderSceneCameraDraft(
+          eye: snapped,
+          fovDegrees: runtime.draftSession.draftCameraFovDegrees,
+        ),
+      );
+      return;
+    }
+    final eye = runtime.draftSession.draftCameraEye!;
+    if (eye.distanceTo(snapped) < 0.3) {
+      notifyState(() {
+        uiController.editStatusMessage =
+            'Kamera va nishon orasidagi masofa kamida 0.3 m bo‘lishi kerak.';
+      });
+      return;
+    }
+    await commitCameraDraft(eye, snapped);
+  }
+
+  Future<void> commitCameraDraft(
+    RenderScenePoint eyePlan,
+    RenderScenePoint targetPlan,
+  ) async {
+    final scene = sessionState.scene;
+    if (scene == null) return;
+    final levelElevation =
+        scene.levelById(sessionState.activeLevelId)?.elevationMeters ?? 0.0;
+    final eye = RenderScenePoint(
+      x: eyePlan.x,
+      y: eyePlan.y,
+      z: levelElevation + runtime.draftSession.draftCameraEyeOffsetMeters,
+    );
+    final target = RenderScenePoint(
+      x: targetPlan.x,
+      y: targetPlan.y,
+      z: levelElevation + runtime.draftSession.draftCameraTargetOffsetMeters,
+    );
+    final cameraState = RenderSceneCameraState.fromEyeAndTarget(
+      eye: eye,
+      target: target,
+      fovDegrees: runtime.draftSession.draftCameraFovDegrees,
+    );
+
+    viewportController.setCameraDraft(null);
+    notifyState(() {
+      runtime.draftSession.draftCameraEye = null;
+      runtime.draftSession.draftCameraTarget = null;
+      uiController.editStatusMessage = null;
+    });
+    await bundle.authoringStateCoordinator.setInteractionMode(
+      RenderSceneInteractionMode.select,
+    );
+    await createCamera3dViewTab(explicitCamera: cameraState);
+  }
+
+  Future<void> createCamera3dViewTab({
+    String? label,
+    RenderSceneCameraState? explicitCamera,
+  }) async {
     final cameraCount = viewWorkspace.cameraViews.length + 1;
-    var currentCamera = await viewportController.getLiveCamera();
-    if (viewportController.projectionMode.isPlanar) {
+    var currentCamera = explicitCamera ?? await viewportController.getLiveCamera();
+    if (explicitCamera == null && viewportController.projectionMode.isPlanar) {
       final planCenter = viewportController.planCamera.center;
       currentCamera = RenderSceneCameraState(
         center: RenderScenePoint(
@@ -214,15 +335,18 @@ class ProjectViewsCoordinator {
         yawRadians: currentCamera.yawRadians,
         pitchRadians: currentCamera.pitchRadians,
         zoomScale: currentCamera.zoomScale,
+        fovDegrees: currentCamera.fovDegrees,
       );
     }
+    final resolvedLabel =
+        (label != null && label.trim().isNotEmpty) ? label.trim() : 'Kamera $cameraCount';
     final tabId = 'camera-$cameraCount-${DateTime.now().millisecondsSinceEpoch}';
     final tab = OpenedViewTab(
       id: tabId,
-      label: 'Kamera $cameraCount',
+      label: resolvedLabel,
       kind: OpenedViewKind.threeD,
       projectionMode: RenderSceneProjectionMode.isometric,
-      orbitProjectionStyle: sessionState.orbitProjectionStyle,
+      orbitProjectionStyle: RenderSceneOrbitProjectionStyle.perspective,
       displayStyle: sessionState.displayStyle,
       cameraState: currentCamera,
     );
@@ -236,11 +360,30 @@ class ProjectViewsCoordinator {
     ScaffoldMessenger.of(getContext()).showSnackBar(
       SnackBar(
         content: Text(
-          '"Kamera $cameraCount" yaratildi. Viewportda kadrni moslang va Render tugmasini bosing.',
+          '"$resolvedLabel" yaratildi. Kadrni sozlang yoki Render tugmasini bosing.',
         ),
         duration: const Duration(seconds: 3),
       ),
     );
+  }
+
+  void renameCameraView(String cameraId, String newLabel) {
+    if (viewWorkspace.renameCameraView(cameraId, newLabel)) {
+      notifyState(() {
+        uiController.statusMessage = 'Kamera nomi "$newLabel" ga o‘zgartirildi';
+      });
+    }
+  }
+
+  Future<void> updateActiveCameraViewState(RenderSceneCameraState nextCamera) async {
+    await viewportController.restoreCameraState(nextCamera);
+    final activeId = viewWorkspace.activeTabId;
+    if (activeId == null) return;
+    final currentTab = viewWorkspace.tabById(activeId);
+    if (currentTab != null && currentTab.isCameraView) {
+      viewWorkspace.replaceTab(currentTab.copyWith(cameraState: nextCamera));
+      notifyState(() {});
+    }
   }
 
   Future<void> deleteCameraView(String cameraId) async {

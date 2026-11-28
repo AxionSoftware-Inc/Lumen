@@ -6,6 +6,7 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../authoring/application/geometry/wall_authoring_geometry.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../elements/application/parameters/stair_element_parameters.dart';
 import 'render_scene_native_overlay_painter.dart';
 import 'render_scene_viewport_projection.dart';
 import 'render_scene_viewport_types.dart';
@@ -79,6 +80,85 @@ void paintSelectedWallHandles(
       drawHandle(midpoint, false, true);
     }
   }
+
+void paintSelectedStairHandles(
+  Canvas canvas,
+  RenderSceneProjection projection, {
+  required RenderScene scene,
+  required RenderSceneProjectionMode projectionMode,
+  required String? activeElementId,
+  required RenderSceneStairDraft? draftStair,
+  double radius = 7.5,
+}) {
+  if (!projectionMode.supportsPlanFootprintEditing ||
+      activeElementId == null) {
+    return;
+  }
+  final selected = scene.objectByStableId(activeElementId);
+  if (selected == null || selected.kindKey != 'stair') {
+    return;
+  }
+  final pts = draftStair != null && draftStair.pathPoints.length >= 2
+      ? draftStair.pathPoints
+      : StairElementParameters.fromObject(selected).pathPoints;
+  if (pts.length < 2) return;
+
+  final z = selected.bounds.min.z;
+  final screenPts = pts
+      .map((p) => projection.project(RenderScenePoint(x: p.x, y: p.y, z: z)).screen)
+      .toList(growable: false);
+
+  final linePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.0
+    ..color = const Color(0xFF0284C7);
+  for (var i = 1; i < screenPts.length; i++) {
+    canvas.drawLine(screenPts[i - 1], screenPts[i], linePaint);
+  }
+
+  final halo = Paint()
+    ..style = PaintingStyle.fill
+    ..color = const Color(0x33000000);
+  final fill = Paint()
+    ..style = PaintingStyle.fill
+    ..color = const Color(0xFFFFFFFF);
+  final strokeBlue = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.4
+    ..color = const Color(0xFF0284C7);
+  final strokeAmber = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.0
+    ..color = const Color(0xFFF59E0B);
+
+  for (var i = 0; i < screenPts.length; i++) {
+    final s = screenPts[i];
+    canvas.drawCircle(s, radius + 2.0, halo);
+    canvas.drawCircle(s, radius, fill);
+    canvas.drawCircle(s, radius, strokeBlue);
+  }
+
+  // Draw '+' midpoint handles between segments so any straight or L stair
+  // can be bent into a custom multi-flight shape by dragging a midpoint.
+  if (draftStair == null) {
+    for (var i = 1; i < screenPts.length; i++) {
+      final mid = (screenPts[i - 1] + screenPts[i]) * 0.5;
+      if ((screenPts[i] - screenPts[i - 1]).distance < 32.0) continue;
+      canvas.drawCircle(mid, radius * 0.78, fill);
+      canvas.drawCircle(mid, radius * 0.78, strokeAmber);
+      canvas.drawLine(
+        mid + const Offset(-3.5, 0),
+        mid + const Offset(3.5, 0),
+        strokeAmber,
+      );
+      canvas.drawLine(
+        mid + const Offset(0, -3.5),
+        mid + const Offset(0, 3.5),
+        strokeAmber,
+      );
+    }
+  }
+}
 
 void paintSelectedWallDimensions(
     Canvas canvas,

@@ -1,5 +1,6 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../authoring/application/geometry/datum_guide_editor.dart';
+import '../../../elements/application/parameters/stair_element_parameters.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import 'workspace_coordinator_bundle.dart';
 import 'workspace_runtime_context.dart';
@@ -64,6 +65,36 @@ class WorkspaceSelectDragCommit {
           bundle.viewStateCoordinator.policy.sceneForViewport(nextScene),
         );
       }
+      await clearDraft();
+      return;
+    }
+
+    if (draftSession.draftStairEditTarget?.elementId != null &&
+        draftSession.draftStairPathPoints != null &&
+        draftSession.draftStairPathPoints!.length >= 2) {
+      final stair = draftSession.draftStairEditTarget!;
+      final pts = draftSession.draftStairPathPoints!;
+      final params = StairElementParameters.fromObject(stair);
+      final nextLayoutKind = pts.length == 2
+          ? 0
+          : (pts.length == 3 && params.layoutKind == 1)
+              ? 1
+              : (pts.length == 4 && params.layoutKind == 2)
+                  ? 2
+                  : 3;
+      await mutationCoordinator.execute(
+        scene: sessionState.scene,
+        message: "Zina yo'li yangilandi.",
+        engineAction: (commands) => commands.updateStairLayout(
+          stairId: stair.elementId!,
+          pathPoints: pts,
+          widthMeters: params.widthMeters ?? 1.2,
+          landingDepthMeters: params.landingDepthMeters,
+          layoutKind: nextLayoutKind,
+          railingEnabled: params.railingEnabled,
+        ),
+      );
+      runtime.viewportController.setStairDraft(null);
       await clearDraft();
       return;
     }

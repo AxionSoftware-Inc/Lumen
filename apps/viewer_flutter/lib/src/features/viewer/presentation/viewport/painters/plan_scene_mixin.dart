@@ -38,6 +38,7 @@ mixin PlanSceneMixin {
   RenderSceneInteractionMode get interactionMode;
   RenderSceneSurfaceDraft? get draftSurface;
   RenderSceneSection? get draftSection;
+  RenderSceneCameraDraft? get draftCamera;
   bool get shadowsEnabled;
   int get scaleDenominator;
 

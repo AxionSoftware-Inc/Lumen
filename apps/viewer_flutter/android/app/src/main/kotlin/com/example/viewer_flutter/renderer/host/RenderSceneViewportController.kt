@@ -33,6 +33,7 @@ internal class RenderSceneViewportController(
     val fallbackMaterial: Material?
     val hdriSkybox: Skybox?
     val groundReceiver: GroundReceiverEntry?
+    var cameraFovDegrees: Double
     val gridBatch: GridBatchEntry?
     val renderables: Map<Long, FilamentRenderableEntry>
     val faceBatches: List<FaceBatchEntry>
@@ -210,10 +211,14 @@ internal class RenderSceneViewportController(
     }
     val distance = toDouble(payload?.get("orbitDistance"))
     val zoom = toDouble(payload?.get("orbitZoomScale"))
+    val fov = toDouble(payload?.get("fovDegrees"))
+    if (fov != null && fov.isFinite()) {
+      host.cameraFovDegrees = fov.coerceIn(20.0, 90.0)
+    }
     if (distance != null && !host.isPlanarProjection(host.projectionMode) &&
       (!host.nativeOrbitCameraActive || forceOrbitCamera)
     ) {
-      if (host.nativeBimCache == null || distance > 25.0) {
+      if (forceOrbitCamera || host.nativeBimCache == null || distance > 25.0) {
         host.orbitDistance = (distance / (zoom ?: 1.0)).coerceIn(host.minimumOrbitDistance(), 2500.0)
       }
     }

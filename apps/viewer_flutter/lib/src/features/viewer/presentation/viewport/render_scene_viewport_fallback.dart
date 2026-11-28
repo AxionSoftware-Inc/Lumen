@@ -9,6 +9,7 @@ import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../authoring/application/geometry/datum_guide_editor.dart';
 import '../../../authoring/application/scene/render_scene_editor.dart';
+import '../../../elements/application/parameters/stair_element_parameters.dart';
 import 'render_scene_level_overlay.dart';
 import 'render_scene_touch_predictor.dart';
 import 'render_scene_viewport_controller.dart';
@@ -233,8 +234,10 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
         RenderSceneInteractionMode.addDoor ||
         RenderSceneInteractionMode.addWindow ||
         RenderSceneInteractionMode.addRoom ||
+        RenderSceneInteractionMode.addStair ||
         RenderSceneInteractionMode.addLevel ||
-        RenderSceneInteractionMode.addSection =>
+        RenderSceneInteractionMode.addSection ||
+        RenderSceneInteractionMode.addCamera =>
           true,
         RenderSceneInteractionMode.addFloor ||
         RenderSceneInteractionMode.addCeiling ||
@@ -400,6 +403,51 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
                       if (dStart <= hitRadius || dEnd <= hitRadius) {
                         picked = selectedObj;
                         handleModelPoint = dStart <= dEnd ? startPt : endPt;
+                      }
+                    }
+                  } else if (selectedObj != null &&
+                      selectedObj.kindKey == 'stair') {
+                    final pts =
+                        StairElementParameters.fromObject(selectedObj).pathPoints;
+                    if (pts.length >= 2) {
+                      final proj = RenderSceneProjection(
+                        sceneBounds: scene.bounds,
+                        canvasSize: size,
+                        projectionMode: controller.projectionMode,
+                        orbitProjectionStyle: controller.orbitProjectionStyle,
+                        planCamera: controller.planCamera,
+                        camera: controller.camera,
+                        padding: RenderSceneViewportHitTest.padding,
+                      );
+                      final hitRadius = _usesTouchNavigation(event) ? 40.0 : 30.0;
+                      final z = selectedObj.bounds.min.z;
+                      var bestDist = hitRadius;
+                      for (final pt in pts) {
+                        final scr = proj
+                            .project(RenderScenePoint(x: pt.x, y: pt.y, z: z))
+                            .screen;
+                        final d = (event.localPosition - scr).distance;
+                        if (d <= bestDist) {
+                          bestDist = d;
+                          picked = selectedObj;
+                          handleModelPoint = pt;
+                        }
+                      }
+                      if (picked == null) {
+                        for (var i = 1; i < pts.length; i++) {
+                          final mid = RenderScenePoint(
+                            x: (pts[i - 1].x + pts[i].x) * 0.5,
+                            y: (pts[i - 1].y + pts[i].y) * 0.5,
+                            z: z,
+                          );
+                          final scr = proj.project(mid).screen;
+                          final d = (event.localPosition - scr).distance;
+                          if (d <= bestDist) {
+                            bestDist = d;
+                            picked = selectedObj;
+                            handleModelPoint = mid;
+                          }
+                        }
                       }
                     }
                   }

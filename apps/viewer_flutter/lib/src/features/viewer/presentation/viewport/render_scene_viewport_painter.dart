@@ -65,6 +65,7 @@ class FallbackRenderScenePainter extends CustomPainter
     required this.draftSurface,
     this.draftObjectMove,
     this.draftSection,
+    this.draftCamera,
     this.draftStair,
     required this.draftWallThicknessMeters,
     required this.draftWallHeightMeters,
@@ -141,6 +142,8 @@ class FallbackRenderScenePainter extends CustomPainter
   final RenderSceneObjectMoveDraft? draftObjectMove;
   @override
   final RenderSceneSection? draftSection;
+  @override
+  final RenderSceneCameraDraft? draftCamera;
   final RenderSceneStairDraft? draftStair;
   @override
   final double draftWallThicknessMeters;
@@ -433,6 +436,7 @@ class FallbackRenderScenePainter extends CustomPainter
         oldDelegate.draftSurface != draftSurface ||
         oldDelegate.draftObjectMove != draftObjectMove ||
         oldDelegate.draftSection != draftSection ||
+        oldDelegate.draftCamera != draftCamera ||
         oldDelegate.draftStair != draftStair ||
         oldDelegate.draftWallThicknessMeters != draftWallThicknessMeters ||
         oldDelegate.draftWallHeightMeters != draftWallHeightMeters ||

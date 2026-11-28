@@ -106,22 +106,84 @@ void paintPlanStairDraft(
     canvas.drawPath(path, fillPaint);
     canvas.drawPath(path, strokePaint);
 
-    // Draw intermediate landing box at each corner
+    // Draw adaptive polygonal landing connecting incoming & outgoing flights at any angle.
     if (i + 1 < pts.length) {
-      final landingPts = <RenderScenePoint>[
-        RenderScenePoint(x: p1.x - halfW, y: p1.y - halfW, z: z),
-        RenderScenePoint(x: p1.x + halfW, y: p1.y - halfW, z: z),
-        RenderScenePoint(x: p1.x + halfW, y: p1.y + halfW, z: z),
-        RenderScenePoint(x: p1.x - halfW, y: p1.y + halfW, z: z),
-      ].map((pt) => projection.project(pt).screen).toList(growable: false);
-      final lPath = Path()
-        ..moveTo(landingPts[0].dx, landingPts[0].dy)
-        ..lineTo(landingPts[1].dx, landingPts[1].dy)
-        ..lineTo(landingPts[2].dx, landingPts[2].dy)
-        ..lineTo(landingPts[3].dx, landingPts[3].dy)
-        ..close();
-      canvas.drawPath(lPath, fillPaint);
-      canvas.drawPath(lPath, strokePaint);
+      final p2 = pts[i + 1];
+      final dx2 = p2.x - p1.x;
+      final dy2 = p2.y - p1.y;
+      final segLen2 = math.sqrt(dx2 * dx2 + dy2 * dy2);
+      if (segLen2 > 1e-4) {
+        final ux2 = dx2 / segLen2;
+        final uy2 = dy2 / segLen2;
+        final nx2 = -uy2 * halfW;
+        final ny2 = ux2 * halfW;
+        final trimNext = math.min(halfW, segLen2 * 0.35);
+        final sNext = RenderScenePoint(
+          x: p1.x + ux2 * trimNext,
+          y: p1.y + uy2 * trimNext,
+          z: z,
+        );
+        // Cross product determines turn side (+: left turn, -: right turn)
+        final cross = ux * uy2 - uy * ux2;
+        final List<RenderScenePoint> poly;
+        if (cross.abs() < 0.05) {
+          poly = <RenderScenePoint>[
+            RenderScenePoint(x: e.x + nx, y: e.y + ny, z: z),
+            RenderScenePoint(x: sNext.x + nx2, y: sNext.y + ny2, z: z),
+            RenderScenePoint(x: sNext.x - nx2, y: sNext.y - ny2, z: z),
+            RenderScenePoint(x: e.x - nx, y: e.y - ny, z: z),
+          ];
+        } else {
+          final sign = cross > 0 ? -1.0 : 1.0; // outer edge side
+          final o1 = RenderScenePoint(
+            x: e.x + nx * sign,
+            y: e.y + ny * sign,
+            z: z,
+          );
+          final o2 = RenderScenePoint(
+            x: sNext.x + nx2 * sign,
+            y: sNext.y + ny2 * sign,
+            z: z,
+          );
+          final i1 = RenderScenePoint(
+            x: e.x - nx * sign,
+            y: e.y - ny * sign,
+            z: z,
+          );
+          final i2 = RenderScenePoint(
+            x: sNext.x - nx2 * sign,
+            y: sNext.y - ny2 * sign,
+            z: z,
+          );
+          final denom = ux * uy2 - uy * ux2;
+          RenderScenePoint outerCorner = RenderScenePoint(
+            x: (o1.x + o2.x) * 0.5,
+            y: (o1.y + o2.y) * 0.5,
+            z: z,
+          );
+          if (denom.abs() > 0.15) {
+            final t = ((o2.x - o1.x) * uy2 - (o2.y - o1.y) * ux2) / denom;
+            final cand = RenderScenePoint(
+              x: o1.x + ux * t,
+              y: o1.y + uy * t,
+              z: z,
+            );
+            if (cand.distanceTo(p1) <= halfW * 2.4) {
+              outerCorner = cand;
+            }
+          }
+          poly = <RenderScenePoint>[i1, o1, outerCorner, o2, i2];
+        }
+        final lScreen =
+            poly.map((pt) => projection.project(pt).screen).toList();
+        final lPath = Path()..moveTo(lScreen.first.dx, lScreen.first.dy);
+        for (var k = 1; k < lScreen.length; k++) {
+          lPath.lineTo(lScreen[k].dx, lScreen[k].dy);
+        }
+        lPath.close();
+        canvas.drawPath(lPath, fillPaint);
+        canvas.drawPath(lPath, strokePaint);
+      }
     }
 
     // Draw tread lines along flight

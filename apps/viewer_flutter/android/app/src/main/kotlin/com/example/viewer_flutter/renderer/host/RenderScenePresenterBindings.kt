@@ -430,6 +430,9 @@ internal class RenderScenePresenterBindings(
         override var shadowsEnabled: Boolean
           get() = host.shadowsEnabled
           set(value) { host.shadowsEnabled = value }
+        override var cameraFovDegrees: Double
+          get() = cameraController.cameraFovDegrees
+          set(value) { cameraController.cameraFovDegrees = value }
         override var activeLevelId: Long?
           get() = host.activeLevelId
           set(value) { host.activeLevelId = value }

@@ -286,6 +286,7 @@ class ViewportInputCoordinator {
         onTap: (_, details) => handleAddSectionTap(details.modelPoint),
         onHover: _handleAddSectionHover,
       ),
+      RenderSceneInteractionMode.addCamera: const ViewportAuthoringToolHandler(),
     });
   }
 
@@ -585,18 +586,17 @@ class ViewportInputCoordinator {
     final start = stairTool.start;
     if (start == null) return;
     final referencePoint = stairTool.pathPoints.lastOrNull ?? start;
-    final snapped = draftLinePoint(
+    final rawSnapped = draftLinePoint(
       rawPoint: modelPoint,
       referenceStart: referencePoint,
     );
+    final snapped =
+        hub.stair.clampStairPointToLevelRun(referencePoint, rawSnapped);
     stairTool.preview(snapped);
-    viewportController.setWallDraft(
-      stairTool.layoutKind == 0 ? start : referencePoint,
-      snapped,
-    );
+    hub.stair.syncStairDraftPreview();
     notifyState(() {
       uiController.editStatusMessage =
-          'Stair run: ${sessionState.units.formatLength(referencePoint.distanceTo(snapped))}';
+          'Marsh uzunligi: ${sessionState.units.formatLength(referencePoint.distanceTo(snapped))}';
     });
   }
 

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/presentation/design_system/arvela_tokens.dart';
+import '../../application/workspace/opened_view_tab.dart';
 import '../viewport/render_scene_viewport_types.dart';
+import 'workspace_render_camera_actions.dart';
 
 /// Context-sensitive Inspector panel card shown when no BIM element is selected.
 ///
@@ -21,6 +24,16 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
     this.onHumanEyeHeight,
     this.displayStyle = RenderSceneDisplayStyle.solid,
     this.onDisplayStyleChanged,
+    this.activeCameraTab,
+    this.cameraViews = const <OpenedViewTab>[],
+    this.cameraState,
+    this.activeLevelElevationMeters = 0.0,
+    this.onPlaceCameraOnPlan,
+    this.onSaveCurrentCamera,
+    this.onSelectCamera,
+    this.onRenameCamera,
+    this.onUpdateCameraState,
+    this.onReturnToStandard3D,
   });
 
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
@@ -32,6 +45,16 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
   final VoidCallback? onHumanEyeHeight;
   final RenderSceneDisplayStyle displayStyle;
   final ValueChanged<RenderSceneDisplayStyle>? onDisplayStyleChanged;
+  final OpenedViewTab? activeCameraTab;
+  final List<OpenedViewTab> cameraViews;
+  final RenderSceneCameraState? cameraState;
+  final double activeLevelElevationMeters;
+  final VoidCallback? onPlaceCameraOnPlan;
+  final VoidCallback? onSaveCurrentCamera;
+  final ValueChanged<OpenedViewTab>? onSelectCamera;
+  final void Function(String id, String newLabel)? onRenameCamera;
+  final ValueChanged<RenderSceneCameraState>? onUpdateCameraState;
+  final VoidCallback? onReturnToStandard3D;
 
   @override
   Widget build(BuildContext context) {
@@ -71,30 +94,62 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                 ),
                 ArvelaSpacing.hGapSm,
                 Text(
-                  'Kamera & Viewport',
+                  activeCameraTab != null
+                      ? activeCameraTab!.label
+                      : 'Kamera & Viewport',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
                   ),
                 ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: (isDark ? ArvelaColors.slate800 : ArvelaColors.slate100),
-                    borderRadius: BorderRadius.circular(ArvelaRadius.xs),
-                  ),
-                  child: Text(
-                    orbitProjectionStyle == RenderSceneOrbitProjectionStyle.perspective
-                        ? '3D Perspektiv'
-                        : '3D Ortografik',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? ArvelaColors.slate300 : ArvelaColors.slate600,
+                if (activeCameraTab != null && onRenameCamera != null) ...[
+                  const SizedBox(width: 4),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () async {
+                      final next = await WorkspaceRenderCameraActions
+                          .showRenameCameraDialog(
+                        context: context,
+                        initialLabel: activeCameraTab!.label,
+                      );
+                      if (next != null) {
+                        onRenameCamera!(activeCameraTab!.id, next);
+                      }
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(Icons.edit_outlined, size: 14),
                     ),
                   ),
-                ),
+                ],
+                const Spacer(),
+                if (activeCameraTab != null && onReturnToStandard3D != null)
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 15),
+                    tooltip: 'Oddiy 3D ga qaytish',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                    onPressed: onReturnToStandard3D,
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: (isDark ? ArvelaColors.slate800 : ArvelaColors.slate100),
+                      borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                    ),
+                    child: Text(
+                      orbitProjectionStyle == RenderSceneOrbitProjectionStyle.perspective
+                          ? '3D Perspektiv'
+                          : '3D Ortografik',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? ArvelaColors.slate300 : ArvelaColors.slate600,
+                      ),
+                    ),
+                  ),
               ],
             ),
             ArvelaSpacing.vGapMd,
@@ -189,6 +244,94 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
             ),
             ArvelaSpacing.vGapMd,
 
+            // 2b. Revit Camera Tools (Place on Plan / Save Current View)
+            if (onPlaceCameraOnPlan != null || onSaveCurrentCamera != null) ...[
+              Row(
+                children: [
+                  if (onPlaceCameraOnPlan != null)
+                    Expanded(
+                      child: SizedBox(
+                        height: 32,
+                        child: FilledButton.tonalIcon(
+                          onPressed: onPlaceCameraOnPlan,
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                          label: const Text('Planda qo‘yish', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ),
+                    ),
+                  if (onPlaceCameraOnPlan != null && onSaveCurrentCamera != null)
+                    ArvelaSpacing.hGapSm,
+                  if (onSaveCurrentCamera != null)
+                    Expanded(
+                      child: SizedBox(
+                        height: 32,
+                        child: FilledButton.tonalIcon(
+                          onPressed: onSaveCurrentCamera,
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+                            ),
+                          ),
+                          icon: const Icon(Icons.photo_camera_outlined, size: 15),
+                          label: const Text('Kamera saqlash', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              ArvelaSpacing.vGapMd,
+            ],
+
+            // 2c. Revit Camera Properties (Eye Elevation, Target Elevation, Lens / FOV)
+            if (cameraState != null && onUpdateCameraState != null) ...[
+              _RevitCameraPropertiesSection(
+                camera: cameraState!,
+                levelElevationMeters: activeLevelElevationMeters,
+                onCameraChanged: onUpdateCameraState!,
+                borderColor: borderColor,
+                isDark: isDark,
+              ),
+              ArvelaSpacing.vGapMd,
+            ],
+
+            // 2d. Saved Cameras Quick Switcher
+            if (cameraViews.isNotEmpty && onSelectCamera != null) ...[
+              Text(
+                'KAMERALAR (${cameraViews.length})',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
+                ),
+              ),
+              ArvelaSpacing.vGapXs,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final cam in cameraViews)
+                    ChoiceChip(
+                      label: Text(cam.label, style: const TextStyle(fontSize: 11)),
+                      selected: activeCameraTab?.id == cam.id,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onSelected: (_) => onSelectCamera!(cam),
+                    ),
+                ],
+              ),
+              ArvelaSpacing.vGapMd,
+            ],
+
             // 3. Section Box (3D Kesim)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -281,6 +424,198 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _RevitCameraPropertiesSection extends StatelessWidget {
+  const _RevitCameraPropertiesSection({
+    required this.camera,
+    required this.levelElevationMeters,
+    required this.onCameraChanged,
+    required this.borderColor,
+    required this.isDark,
+  });
+
+  final RenderSceneCameraState camera;
+  final double levelElevationMeters;
+  final ValueChanged<RenderSceneCameraState> onCameraChanged;
+  final Color borderColor;
+  final bool isDark;
+
+  void _shiftEyeElevation(double delta) {
+    final eye = camera.eyePosition;
+    final next = RenderSceneCameraState.fromEyeAndTarget(
+      eye: RenderScenePoint(x: eye.x, y: eye.y, z: eye.z + delta),
+      target: camera.center,
+      fovDegrees: camera.fovDegrees,
+      zoomScale: camera.zoomScale,
+    );
+    onCameraChanged(next);
+  }
+
+  void _shiftTargetElevation(double delta) {
+    final eye = camera.eyePosition;
+    final nextTarget = RenderScenePoint(
+      x: camera.center.x,
+      y: camera.center.y,
+      z: camera.center.z + delta,
+    );
+    final next = RenderSceneCameraState.fromEyeAndTarget(
+      eye: eye,
+      target: nextTarget,
+      fovDegrees: camera.fovDegrees,
+      zoomScale: camera.zoomScale,
+    );
+    onCameraChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eyeZ = camera.eyePosition.z - levelElevationMeters;
+    final targetZ = camera.center.z - levelElevationMeters;
+    final focalMm = camera.focalLengthMm;
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: isDark ? ArvelaColors.slate900 : ArvelaColors.slate50,
+        borderRadius: BorderRadius.circular(ArvelaRadius.xs),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                'KAMERA XUSUSIYATLARI',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${focalMm.round()} mm · ${camera.fovDegrees.round()}°',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? ArvelaColors.slate300 : ArvelaColors.slate700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _ElevationRow(
+            label: 'Ko‘z (Eye Z)',
+            valueMeters: eyeZ,
+            onMinus: () => _shiftEyeElevation(-0.25),
+            onPlus: () => _shiftEyeElevation(0.25),
+          ),
+          const SizedBox(height: 4),
+          _ElevationRow(
+            label: 'Nishon (Target Z)',
+            valueMeters: targetZ,
+            onMinus: () => _shiftTargetElevation(-0.25),
+            onPlus: () => _shiftTargetElevation(0.25),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final preset in const <(String, double)>[
+                ('24mm', 53.0),
+                ('35mm', 38.0),
+                ('45°', 45.0),
+                ('50mm', 27.0),
+                ('Keng', 68.0),
+              ])
+                ActionChip(
+                  label: Text(preset.$1, style: const TextStyle(fontSize: 10.5)),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  backgroundColor: (camera.fovDegrees - preset.$2).abs() < 2.0
+                      ? ArvelaColors.primaryContainer
+                      : null,
+                  onPressed: () => onCameraChanged(
+                    camera.copyWith(fovDegrees: preset.$2),
+                  ),
+                ),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              value: camera.fovDegrees.clamp(20.0, 85.0),
+              min: 20.0,
+              max: 85.0,
+              divisions: 13,
+              onChanged: (val) => onCameraChanged(
+                camera.copyWith(fovDegrees: val),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ElevationRow extends StatelessWidget {
+  const _ElevationRow({
+    required this.label,
+    required this.valueMeters,
+    required this.onMinus,
+    required this.onPlus,
+  });
+
+  final String label;
+  final double valueMeters;
+  final VoidCallback onMinus;
+  final VoidCallback onPlus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.remove, size: 15),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+          onPressed: onMinus,
+        ),
+        SizedBox(
+          width: 54,
+          child: Text(
+            '${valueMeters.toStringAsFixed(2)} m',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.add, size: 15),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+          onPressed: onPlus,
+        ),
+      ],
     );
   }
 }

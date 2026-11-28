@@ -89,6 +89,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
   RenderSceneSurfaceDraft? get draftSurface =>
       controller?.draftSurface ?? _draftSurface;
   RenderSceneSection? get draftSection => controller?.draftSection;
+  RenderSceneCameraDraft? get draftCamera => controller?.draftCamera;
   RenderSceneStairDraft? get draftStair => controller?.draftStair;
   String? get activeElementId =>
       controller?.activeElementId ?? _activeElementId;
@@ -103,7 +104,8 @@ class NativeDraftOverlayPainter extends CustomPainter {
       (projectionMode == RenderSceneProjectionMode.topDown &&
           (RoomPlanRenderer.hasRooms(scene) ||
               scene.sections.isNotEmpty ||
-              draftSection != null)) ||
+              draftSection != null ||
+              draftCamera != null)) ||
       pickedWallIds.isNotEmpty ||
       (draftOpening != null && draftOpening!.hostWallId != null) ||
       (draftWallArc != null && projectionMode.supportsPlanFootprintEditing) ||
@@ -167,6 +169,14 @@ class NativeDraftOverlayPainter extends CustomPainter {
           isDraft: true,
         );
       }
+      if (draftCamera != null) {
+        paintPlanCameraDraft(
+          canvas,
+          projection,
+          draftCamera!,
+          sectionZ,
+        );
+      }
       if (draftStair != null && draftStair!.pathPoints.isNotEmpty) {
         paintPlanStairDraft(canvas, projection, draftStair!, sectionZ);
       }
@@ -195,6 +205,15 @@ class NativeDraftOverlayPainter extends CustomPainter {
       draftDatumStart: controller?.draftDatumStart,
       draftDatumEnd: controller?.draftDatumEnd,
       radius: 7.0,
+    );
+    handles.paintSelectedStairHandles(
+      canvas,
+      projection,
+      scene: scene,
+      projectionMode: projectionMode,
+      activeElementId: activeElementId,
+      draftStair: draftStair,
+      radius: 7.5,
     );
 
     final surface = draftSurface;
@@ -675,6 +694,7 @@ class NativeDraftOverlayPainter extends CustomPainter {
         oldDelegate.draftOpening != draftOpening ||
         oldDelegate.draftSurface != draftSurface ||
         oldDelegate.draftSection != draftSection ||
+        oldDelegate.draftCamera != draftCamera ||
         oldDelegate.draftStair != draftStair ||
         !setEquals(oldDelegate.pickedWallIds, pickedWallIds) ||
         oldDelegate.wallThicknessMeters != wallThicknessMeters ||

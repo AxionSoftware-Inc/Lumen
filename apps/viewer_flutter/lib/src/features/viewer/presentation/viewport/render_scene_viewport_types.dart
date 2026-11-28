@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -82,6 +84,7 @@ enum RenderSceneInteractionMode {
   addStair,
   addSection,
   addWallOpening,
+  addCamera,
 }
 
 extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
@@ -102,6 +105,7 @@ extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
         RenderSceneInteractionMode.addStair => 'Stair',
         RenderSceneInteractionMode.addSection => 'Section',
         RenderSceneInteractionMode.addWallOpening => 'Wall opening',
+        RenderSceneInteractionMode.addCamera => 'Camera',
       };
 
   bool get requiresPlanProjection => switch (this) {
@@ -118,6 +122,7 @@ extension RenderSceneInteractionModeX on RenderSceneInteractionMode {
         RenderSceneInteractionMode.addStair => true,
         RenderSceneInteractionMode.addSection => true,
         RenderSceneInteractionMode.addWallOpening => true,
+        RenderSceneInteractionMode.addCamera => true,
         RenderSceneInteractionMode.select => false,
         RenderSceneInteractionMode.addLevel => false,
         RenderSceneInteractionMode.moveLevel => false,
@@ -399,6 +404,58 @@ class RenderSceneCameraState {
   final double zoomScale;
   final double fovDegrees;
 
+  /// Computes the 3D camera eye position matching [buildCameraBasis].
+  RenderScenePoint get eyePosition {
+    final cosPitch = math.cos(pitchRadians);
+    return RenderScenePoint(
+      x: center.x + distance * cosPitch * math.cos(yawRadians),
+      y: center.y - distance * cosPitch * math.sin(yawRadians),
+      z: center.z + distance * math.sin(pitchRadians),
+    );
+  }
+
+  /// Approximates a 35mm full-frame vertical focal length in millimetres
+  /// (24mm vertical sensor height).
+  double get focalLengthMm {
+    final clamped = fovDegrees.clamp(15.0, 120.0);
+    final halfRad = (clamped * 0.5) * math.pi / 180.0;
+    return 12.0 / math.tan(halfRad);
+  }
+
+  /// Converts a 35mm focal length in millimetres to vertical FOV degrees.
+  static double fovFromFocalLengthMm(double focalMm) {
+    final clampedMm = focalMm.clamp(12.0, 100.0);
+    final halfRad = math.atan(12.0 / clampedMm);
+    return (halfRad * 2.0 * 180.0 / math.pi).clamp(20.0, 90.0);
+  }
+
+  /// Builds an orbit camera state from explicit [eye] and [target] positions.
+  factory RenderSceneCameraState.fromEyeAndTarget({
+    required RenderScenePoint eye,
+    required RenderScenePoint target,
+    double fovDegrees = 45.0,
+    double zoomScale = 1.0,
+  }) {
+    final dx = eye.x - target.x;
+    final dy = eye.y - target.y;
+    final dz = eye.z - target.z;
+    final horiz = math.sqrt(dx * dx + dy * dy);
+    final dist = math.max(math.sqrt(dx * dx + dy * dy + dz * dz), 0.3);
+    final pitch = math.atan2(dz, math.max(horiz, 1e-6)).clamp(
+          -math.pi / 2.0 + 0.12,
+          math.pi / 2.0 - 0.12,
+        );
+    final yaw = horiz < 1e-6 ? math.pi / 4 : math.atan2(-dy, dx);
+    return RenderSceneCameraState(
+      center: target,
+      distance: dist,
+      yawRadians: yaw,
+      pitchRadians: pitch,
+      zoomScale: zoomScale,
+      fovDegrees: fovDegrees.clamp(20.0, 90.0),
+    );
+  }
+
   RenderSceneCameraState copyWith({
     RenderScenePoint? center,
     double? distance,
@@ -438,6 +495,31 @@ class RenderSceneCameraState {
         zoomScale,
         fovDegrees,
       );
+}
+
+@immutable
+class RenderSceneCameraDraft {
+  const RenderSceneCameraDraft({
+    required this.eye,
+    this.target,
+    this.fovDegrees = 45.0,
+  });
+
+  final RenderScenePoint eye;
+  final RenderScenePoint? target;
+  final double fovDegrees;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RenderSceneCameraDraft &&
+        other.eye == eye &&
+        other.target == target &&
+        other.fovDegrees == fovDegrees;
+  }
+
+  @override
+  int get hashCode => Object.hash(eye, target, fovDegrees);
 }
 
 @immutable

@@ -17,6 +17,7 @@ import '../../../authoring/presentation/tools/stair_tool_controller.dart';
 import '../../../authoring/presentation/tools/surface_tool_controller.dart';
 import '../../../authoring/presentation/tools/wall_tool_controller.dart';
 import '../../../authoring/presentation/viewer_draft_session_controller.dart';
+import '../../../elements/application/parameters/stair_element_parameters.dart';
 import '../../domain/view/view_configuration.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
@@ -348,6 +349,11 @@ class WorkspaceSceneInteractionCoordinator {
   }
 
   void handleSceneMultiTouchStart() {
+    if (draftSession.interactionMode == RenderSceneInteractionMode.addStair) {
+      stairTool.reset();
+      viewportController.setStairDraft(null);
+      return;
+    }
     if (draftSession.interactionMode == RenderSceneInteractionMode.addLevel) {
       runtime.levelTool.reset();
       viewportController.setWallDraft(null, null);
@@ -357,6 +363,12 @@ class WorkspaceSceneInteractionCoordinator {
       draftSession.draftSectionStart = null;
       draftSession.draftSectionEnd = null;
       viewportController.setSectionDraft(null);
+      return;
+    }
+    if (draftSession.interactionMode == RenderSceneInteractionMode.addCamera) {
+      draftSession.draftCameraEye = null;
+      draftSession.draftCameraTarget = null;
+      viewportController.setCameraDraft(null);
       return;
     }
     if (!isSurfaceAuthoring()) {
@@ -443,7 +455,11 @@ class WorkspaceSceneInteractionCoordinator {
             unawaited(handleMoveWallTap(scene, object, details.modelPoint));
           } else if (object.kindKey == 'door' || object.kindKey == 'window') {
             unawaited(handleMoveOpeningTap(scene, object, details.modelPoint));
-          } else if (object.isFamilyInstance || object.kindKey == 'stair') {
+          } else if (object.kindKey == 'stair') {
+            if (!_beginStairVertexDragIfHit(object, details.modelPoint)) {
+              handleMoveElementStart(scene, object, details.modelPoint);
+            }
+          } else if (object.isFamilyInstance) {
             handleMoveElementStart(scene, object, details.modelPoint);
           } else {
             unawaited(selectObject(object));
@@ -611,10 +627,14 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.addStair:
         final point = details.modelPoint;
         if (point == null) return;
-        final snapped = draftLinePoint(
+        final ref = stairTool.pathPoints.lastOrNull ?? stairTool.start;
+        final rawSnapped = draftLinePoint(
           rawPoint: point,
-          referenceStart: stairTool.start,
+          referenceStart: ref,
         );
+        final snapped = ref == null
+            ? rawSnapped
+            : bundle.stairHandler.clampStairPointToLevelRun(ref, rawSnapped);
         if (!stairTool.hasStart) {
           stairTool.begin(snapped);
         } else {
@@ -641,6 +661,26 @@ class WorkspaceSceneInteractionCoordinator {
           updateSectionDraftPreview(snapped, snapped);
         } else {
           updateSectionDraftPreview(draftSession.draftSectionStart!, snapped);
+        }
+        return;
+      case RenderSceneInteractionMode.addCamera:
+        final point = details.modelPoint;
+        if (point == null) return;
+        final snapped = draftLinePoint(
+          rawPoint: point,
+          referenceStart: draftSession.draftCameraEye,
+          useOrthogonalSnap: false,
+        );
+        if (draftSession.draftCameraEye == null) {
+          notifyState(() {
+            draftSession.draftCameraEye = snapped;
+            draftSession.draftCameraTarget = snapped;
+          });
+          bundle.projectViewsCoordinator
+              .updateCameraDraftPreview(snapped, snapped);
+        } else {
+          bundle.projectViewsCoordinator
+              .updateCameraDraftPreview(draftSession.draftCameraEye!, snapped);
         }
         return;
       case RenderSceneInteractionMode.moveWall:
@@ -703,6 +743,8 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.select:
         if (draftSession.draftDatumGuide != null) {
           _updateDatumGuideDrag(point);
+        } else if (draftSession.draftStairEditTarget != null) {
+          _updateStairVertexDrag(point);
         } else if (draftSession.draftMoveLevelId != null) {
           updateMoveLevelPreview(scene: scene, point: point);
         } else {
@@ -861,6 +903,12 @@ class WorkspaceSceneInteractionCoordinator {
           updateSectionDraftPreview(start, snapped);
         }
         return;
+      case RenderSceneInteractionMode.addCamera:
+        final eye = draftSession.draftCameraEye;
+        if (eye != null) {
+          bundle.projectViewsCoordinator.updateCameraDraftPreview(eye, point);
+        }
+        return;
       default:
         return;
     }
@@ -952,16 +1000,24 @@ class WorkspaceSceneInteractionCoordinator {
         }
         return;
       case RenderSceneInteractionMode.addStair:
-        // Stair paths are tap-to-place points, not one continuous drag.  The
-        // viewport normally routes this mode through onSceneTap; keep this
-        // guard for native/fallback gesture implementations that still emit
-        // a drag end so an incomplete L/U path can never be committed.
+        final point = details.modelPoint;
+        if (point != null && stairTool.hasStart) {
+          final ref = stairTool.pathPoints.lastOrNull ?? stairTool.start;
+          final rawSnapped =
+              draftLinePoint(rawPoint: point, referenceStart: ref);
+          final snapped = ref == null
+              ? rawSnapped
+              : bundle.stairHandler.clampStairPointToLevelRun(ref, rawSnapped);
+          stairTool.addPoint(snapped);
+          bundle.stairHandler.syncStairDraftPreview();
+        }
         if (stairTool.hasCompleteLayout) {
           await commitStairDraft();
         } else if (isMounted()) {
           notifyState(() {
-            uiController.editStatusMessage =
-                'Stair path is incomplete: add ${stairTool.requiredPointCount - stairTool.pathPoints.length} more point(s).';
+            uiController.editStatusMessage = stairTool.layoutKind == 3
+                ? '${stairTool.pathPoints.length} nuqta qo\'shildi. Davom eting yoki Finish (✓) bosing.'
+                : 'Yana ${stairTool.requiredPointCount - stairTool.pathPoints.length} ta nuqta qo\'ying.';
           });
         }
         return;
@@ -979,6 +1035,17 @@ class WorkspaceSceneInteractionCoordinator {
         final end = draftSession.draftSectionEnd;
         if (start != null && end != null && start.distanceTo(end) >= 0.3) {
           await commitSectionDraft(start, end);
+        }
+        return;
+      case RenderSceneInteractionMode.addCamera:
+        final point = details.modelPoint;
+        if (point != null && draftSession.draftCameraEye != null) {
+          draftSession.draftCameraTarget = point;
+        }
+        final eye = draftSession.draftCameraEye;
+        final target = draftSession.draftCameraTarget;
+        if (eye != null && target != null && eye.distanceTo(target) >= 0.3) {
+          await bundle.projectViewsCoordinator.commitCameraDraft(eye, target);
         }
         return;
       case RenderSceneInteractionMode.select:
@@ -1082,5 +1149,99 @@ class WorkspaceSceneInteractionCoordinator {
       uiController.editStatusMessage =
           '${guide.label}: ${sessionState.units.formatLength(nextEnd.z)}';
     }
+  }
+
+  bool _beginStairVertexDragIfHit(
+    RenderSceneObject stair,
+    RenderScenePoint? modelPoint,
+  ) {
+    if (modelPoint == null) return false;
+    final params = StairElementParameters.fromObject(stair);
+    if (params.pathPoints.length < 2) return false;
+    final pts = List<RenderScenePoint>.from(params.pathPoints);
+    final p0 = viewportController.screenToModelPlan(
+      Offset.zero,
+      viewportController.viewportSize,
+    );
+    final p1 = viewportController.screenToModelPlan(
+      const Offset(42.0, 0.0),
+      viewportController.viewportSize,
+    );
+    final tol =
+        math.max(0.55, (p0 != null && p1 != null) ? p0.distanceTo(p1) : 0.65);
+
+    int? vertexIndex;
+    var bestDist = tol;
+    for (var i = 0; i < pts.length; i++) {
+      final d = PlanSketchGeometry.planDistance(pts[i], modelPoint);
+      if (d < bestDist) {
+        bestDist = d;
+        vertexIndex = i;
+      }
+    }
+    if (vertexIndex == null) {
+      for (var i = 1; i < pts.length; i++) {
+        final mid = RenderScenePoint(
+          x: (pts[i - 1].x + pts[i].x) * 0.5,
+          y: (pts[i - 1].y + pts[i].y) * 0.5,
+          z: pts[i].z,
+        );
+        final d = PlanSketchGeometry.planDistance(mid, modelPoint);
+        if (d < bestDist) {
+          bestDist = d;
+          vertexIndex = i;
+          pts.insert(i, mid);
+          break;
+        }
+      }
+    }
+    if (vertexIndex == null) return false;
+
+    notifyState(() {
+      draftSession.draftStairEditTarget = stair;
+      draftSession.draftStairVertexIndex = vertexIndex;
+      draftSession.draftStairPathPoints = pts;
+      uiController.editStatusMessage =
+          "Zina nuqtasi tanlandi. Shaklini o'zgartirish uchun torting.";
+    });
+    viewportController.setStairDraft(
+      RenderSceneStairDraft(
+        pathPoints: pts,
+        widthMeters: params.widthMeters ?? 1.2,
+        landingDepthMeters: params.landingDepthMeters,
+        layoutKind: pts.length == 2 ? 0 : 3,
+        treadCount: params.treadCount ?? 14,
+        label: 'Tahrirlash (${pts.length} nuqta)',
+      ),
+    );
+    return true;
+  }
+
+  void _updateStairVertexDrag(RenderScenePoint point) {
+    final stair = draftSession.draftStairEditTarget;
+    final idx = draftSession.draftStairVertexIndex;
+    final pts = draftSession.draftStairPathPoints;
+    if (stair == null ||
+        idx == null ||
+        pts == null ||
+        idx < 0 ||
+        idx >= pts.length) {
+      return;
+    }
+    final neighbor =
+        idx > 0 ? pts[idx - 1] : (pts.length > 1 ? pts[1] : null);
+    final snapped = draftLinePoint(rawPoint: point, referenceStart: neighbor);
+    pts[idx] = snapped;
+    final params = StairElementParameters.fromObject(stair);
+    viewportController.setStairDraft(
+      RenderSceneStairDraft(
+        pathPoints: List<RenderScenePoint>.from(pts),
+        widthMeters: params.widthMeters ?? 1.2,
+        landingDepthMeters: params.landingDepthMeters,
+        layoutKind: pts.length == 2 ? 0 : 3,
+        treadCount: params.treadCount ?? 14,
+        label: 'Tahrirlash (${pts.length} nuqta)',
+      ),
+    );
   }
 }

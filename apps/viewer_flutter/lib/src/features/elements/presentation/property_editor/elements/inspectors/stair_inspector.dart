@@ -114,6 +114,7 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
   String _layoutLabel(int kind) => switch (kind) {
         1 => 'L-shaped',
         2 => 'U-shaped',
+        3 => 'Custom path',
         _ => 'Straight',
       };
 
@@ -155,23 +156,25 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({List<RenderScenePoint>? overridePathPoints}) async {
     final stairId = widget.object.elementId;
     final width = _length(_width.text);
     final landing = _length(_landing.text);
-    final minimumPathPoints = _layoutKind == 0
-        ? 0
-        : _layoutKind == 1
-            ? 3
-            : 4;
+    final nextPath = overridePathPoints ?? _pathPoints;
+    final minimumPathPoints = switch (_layoutKind) {
+      0 => 0,
+      1 => 3,
+      2 => 4,
+      _ => 2,
+    };
     if (_busy ||
         stairId == null ||
         width == null ||
         width <= 0.0 ||
         landing == null ||
         landing < 0.0 ||
-        (_pathPoints.isNotEmpty && _pathPoints.length < minimumPathPoints) ||
-        (_pathPoints.isEmpty && _layoutKind != 0)) {
+        (nextPath.isNotEmpty && nextPath.length < minimumPathPoints) ||
+        (nextPath.isEmpty && _layoutKind != 0)) {
       _restoreFromObject();
       return;
     }
@@ -179,7 +182,7 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
     try {
       final result = await widget.commands.updateStairLayout(
         stairId: stairId,
-        pathPoints: _pathPoints,
+        pathPoints: nextPath,
         widthMeters: width,
         landingDepthMeters: landing,
         layoutKind: _layoutKind,
@@ -199,15 +202,23 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
 
   void _selectLayout(int? value) {
     if (value == null || _busy) return;
-    final requiredPoints = value == 0
-        ? 2
-        : value == 1
-            ? 3
-            : 4;
+    final requiredPoints = switch (value) {
+      0 => 2,
+      1 => 3,
+      2 => 4,
+      _ => 2,
+    };
     if (_pathPoints.isNotEmpty && _pathPoints.length < requiredPoints) return;
     if (_pathPoints.isEmpty && value != 0) return;
     setState(() => _layoutKind = value);
     unawaited(_save());
+  }
+
+  void _reverseDirection() {
+    if (_busy || _pathPoints.length < 2) return;
+    final reversed = _pathPoints.reversed.toList(growable: false);
+    setState(() => _pathPoints = reversed);
+    unawaited(_save(overridePathPoints: reversed));
   }
 
   @override
@@ -263,6 +274,18 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
         ],
         _row('Asosiy qavat (Base)', baseLevel),
         _row('Yuqori qavat (Top)', topLevel),
+        if (parameters.riserCount != null)
+          _row("Pog'onalar soni", '${parameters.riserCount} ta'),
+        if (parameters.totalRiseMeters != null)
+          _row(
+            'Umumiy balandlik',
+            widget.units.formatLength(parameters.totalRiseMeters!),
+          ),
+        if (parameters.totalRunMeters != null)
+          _row(
+            'Marsh uzunligi',
+            widget.units.formatLength(parameters.totalRunMeters!),
+          ),
         _fieldPair(
           'Kengligi (${widget.units.lengthSymbol})',
           _width,
@@ -271,16 +294,40 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
           numeric: true,
           onEditingComplete: _save,
         ),
+        const SizedBox(height: 6),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed: _busy ? null : _save,
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: const Text("O'lchamlarni qo'llash"),
+              ),
+            ),
+            if (_pathPoints.length >= 2) ...<Widget>[
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: "Yo'nalishni teskari qilish",
+                onPressed: _busy ? null : _reverseDirection,
+                icon: const Icon(Icons.swap_vert_rounded, size: 20),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
         DropdownButtonFormField<int>(
           isExpanded: true,
           initialValue: _layoutKind,
           decoration: _dropdownDecoration('Shakli (Layout)'),
           items: <DropdownMenuItem<int>>[
-            const DropdownMenuItem(value: 0, child: Text('To‘g‘ri (Straight)')),
+            if (!hasEditablePath || _pathPoints.length == 2)
+              const DropdownMenuItem(value: 0, child: Text('To‘g‘ri (Straight)')),
             if (!hasEditablePath || _pathPoints.length >= 3)
               const DropdownMenuItem(value: 1, child: Text('G-simon (L-shaped)')),
             if (!hasEditablePath || _pathPoints.length >= 4)
               const DropdownMenuItem(value: 2, child: Text('P-simon (U-shaped)')),
+            if (hasEditablePath && _pathPoints.length >= 2)
+              const DropdownMenuItem(value: 3, child: Text('Ixtiyoriy (Custom)')),
           ],
           onChanged: _selectLayout,
         ),

@@ -15,6 +15,11 @@ class ViewerDraftSessionController extends ChangeNotifier {
   RenderScenePoint? draftWallEnd;
   RenderScenePoint? draftSectionStart;
   RenderScenePoint? draftSectionEnd;
+  RenderScenePoint? draftCameraEye;
+  RenderScenePoint? draftCameraTarget;
+  double draftCameraEyeOffsetMeters = 1.65;
+  double draftCameraTargetOffsetMeters = 1.65;
+  double draftCameraFovDegrees = 45.0;
   RenderSceneObject? draftMoveTarget;
   RenderSceneObject? draftRoom;
   RenderScenePoint? draftRoomPoint;
@@ -33,6 +38,9 @@ class ViewerDraftSessionController extends ChangeNotifier {
   WallMoveMode wallMoveMode = WallMoveMode.translate;
   RenderSceneObject? editingSurfaceTarget;
   int? draggingSurfaceVertexIndex;
+  RenderSceneObject? draftStairEditTarget;
+  int? draftStairVertexIndex;
+  List<RenderScenePoint>? draftStairPathPoints;
   bool surfaceBoundaryMultiTouch = false;
   bool openingGestureActive = false;
   double? wallOpeningDragStartOffset;
@@ -42,6 +50,8 @@ class ViewerDraftSessionController extends ChangeNotifier {
     draftWallEnd = null;
     draftSectionStart = null;
     draftSectionEnd = null;
+    draftCameraEye = null;
+    draftCameraTarget = null;
     draftMoveTarget = null;
     draftRoom = null;
     draftRoomPoint = null;
@@ -59,6 +69,9 @@ class ViewerDraftSessionController extends ChangeNotifier {
     draftDatumEnd = null;
     editingSurfaceTarget = null;
     draggingSurfaceVertexIndex = null;
+    draftStairEditTarget = null;
+    draftStairVertexIndex = null;
+    draftStairPathPoints = null;
     surfaceBoundaryMultiTouch = false;
     openingGestureActive = false;
     wallOpeningDragStartOffset = null;

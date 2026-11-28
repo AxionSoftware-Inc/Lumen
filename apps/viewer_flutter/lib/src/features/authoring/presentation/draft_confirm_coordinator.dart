@@ -192,6 +192,10 @@ class DraftConfirmCoordinator {
         final start = draftSession.draftSectionStart;
         final end = draftSession.draftSectionEnd;
         return start != null && end != null && start.distanceTo(end) >= 0.3;
+      case RenderSceneInteractionMode.addCamera:
+        final eye = draftSession.draftCameraEye;
+        final target = draftSession.draftCameraTarget;
+        return eye != null && target != null && eye.distanceTo(target) >= 0.3;
     }
   }
 
@@ -319,6 +323,8 @@ class DraftConfirmCoordinator {
         if (start != null && end != null && start.distanceTo(end) >= 0.3) {
           await commitSectionDraft(start, end);
         }
+        return;
+      case RenderSceneInteractionMode.addCamera:
         return;
     }
   }

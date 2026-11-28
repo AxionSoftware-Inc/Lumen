@@ -56,6 +56,7 @@ class OpenedViewTab {
   bool get isCameraView => id.startsWith('camera-');
 
   OpenedViewTab copyWith({
+    String? label,
     RenderSceneProjectionMode? projectionMode,
     RenderSceneDisplayStyle? displayStyle,
     RenderSceneOrbitProjectionStyle? orbitProjectionStyle,
@@ -64,7 +65,7 @@ class OpenedViewTab {
   }) {
     return OpenedViewTab(
       id: id,
-      label: label,
+      label: label ?? this.label,
       kind: kind,
       projectionMode: projectionMode ?? this.projectionMode,
       levelId: levelId,

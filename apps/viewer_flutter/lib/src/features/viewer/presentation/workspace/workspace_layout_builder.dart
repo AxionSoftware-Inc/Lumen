@@ -549,7 +549,25 @@ class WorkspaceLayoutBuilder {
   }
 
   void _showCameraControls() {
-    unawaited(createCamera3dViewTab());
+    unawaited(
+      WorkspaceRenderCameraActions.showCameraMenu(
+        context: getContext(),
+        viewWorkspace: viewWorkspace,
+        isPlanView: sessionState.projectionMode.isPlanar,
+        onPlaceCameraOnPlan:
+            bundle.projectViewsCoordinator.startCameraPlacement,
+        onSaveCurrentViewAsCamera: createCamera3dViewTab,
+        onApplyHumanEyeHeight: applyHumanEyeHeight,
+        onOpenCamera: bundle.projectViewsCoordinator.openViewTab,
+        onRenderCamera: (cam) async {
+          await bundle.projectViewsCoordinator.openViewTab(cam);
+          await openRenderDialog();
+        },
+        onRenameCamera: (id, newLabel) async =>
+            bundle.projectViewsCoordinator.renameCameraView(id, newLabel),
+        onDeleteCamera: bundle.projectViewsCoordinator.deleteCameraView,
+      ),
+    );
   }
 
   Future<void> openRenderDialog() =>
@@ -566,12 +584,18 @@ class WorkspaceLayoutBuilder {
     unawaited(openRenderDialog());
   }
 
-  void applyHumanEyeHeight() =>
-      WorkspaceRenderCameraActions.applyHumanEyeHeight(
-        context: getContext(),
-        viewportController: viewportController,
-        setOrbitProjectionStyle: setOrbitProjectionStyle,
-      );
+  void applyHumanEyeHeight() {
+    final levelElevation = sessionState.scene
+            ?.levelById(sessionState.activeLevelId)
+            ?.elevationMeters ??
+        0.0;
+    WorkspaceRenderCameraActions.applyHumanEyeHeight(
+      context: getContext(),
+      viewportController: viewportController,
+      setOrbitProjectionStyle: setOrbitProjectionStyle,
+      levelElevationMeters: levelElevation,
+    );
+  }
 
 
   Widget _buildViewportPanel(BuildContext context) {

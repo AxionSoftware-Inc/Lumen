@@ -154,6 +154,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
   RenderSceneSurfaceDraft? _structuralDraftSurface;
   RenderSceneObjectMoveDraft? _structuralDraftObjectMove;
   RenderSceneSection? _structuralDraftSection;
+  RenderSceneCameraDraft? _structuralDraftCamera;
   RenderSceneViewportBackend? _structuralBackend;
   bool? _structuralNativeClipOwnsInteraction;
 
@@ -177,6 +178,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     _structuralDraftSurface = c.draftSurface;
     _structuralDraftObjectMove = c.draftObjectMove;
     _structuralDraftSection = c.draftSection;
+    _structuralDraftCamera = c.draftCamera;
     _structuralBackend = c.backend;
     _structuralNativeClipOwnsInteraction = c.nativeOwnsClipGestures;
   }
@@ -201,6 +203,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     if (_structuralDraftSurface != c.draftSurface) return true;
     if (_structuralDraftObjectMove != c.draftObjectMove) return true;
     if (_structuralDraftSection != c.draftSection) return true;
+    if (_structuralDraftCamera != c.draftCamera) return true;
     if (!setEquals(_structuralVisibleKinds, c.visibleKinds)) return true;
     if (!setEquals(_structuralSelectedElementIds, c.selectedElementIds)) return true;
     return false;

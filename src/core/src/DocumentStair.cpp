@@ -140,6 +140,93 @@ void append_oriented_box(
     });
 }
 
+void append_adaptive_landing_prism(
+    MeshBuffer& mesh,
+    Point2 corner,
+    Point2 dir_in,
+    Point2 dir_out,
+    double width,
+    double landing_depth,
+    double z0,
+    double z1
+) {
+    const auto len_in = std::hypot(dir_in.x, dir_in.y);
+    const auto len_out = std::hypot(dir_out.x, dir_out.y);
+    if (len_in <= epsilon || len_out <= epsilon || width <= epsilon || z1 <= z0 + epsilon) {
+        return;
+    }
+    const auto u_in = Point2{.x = dir_in.x / len_in, .y = dir_in.y / len_in};
+    const auto u_out = Point2{.x = dir_out.x / len_out, .y = dir_out.y / len_out};
+    const auto n_in = perpendicular_left(u_in);
+    const auto n_out = perpendicular_left(u_out);
+    const auto half_w = width * 0.5;
+    const auto pad = std::max(half_w, landing_depth * 0.5);
+    const auto trim_in = std::min(pad, len_in * 0.35);
+    const auto trim_out = std::min(pad, len_out * 0.35);
+    const auto e_in = Point2{.x = corner.x - u_in.x * trim_in, .y = corner.y - u_in.y * trim_in};
+    const auto s_out = Point2{.x = corner.x + u_out.x * trim_out, .y = corner.y + u_out.y * trim_out};
+    const auto cross = u_in.x * u_out.y - u_in.y * u_out.x;
+
+    std::vector<Point2> poly;
+    if (std::abs(cross) < 0.05) {
+        poly = {
+            add(e_in, scale(n_in, half_w)),
+            add(s_out, scale(n_out, half_w)),
+            add(s_out, scale(n_out, -half_w)),
+            add(e_in, scale(n_in, -half_w)),
+        };
+    } else {
+        const double sign = cross > 0.0 ? -1.0 : 1.0;
+        const auto o1 = add(e_in, scale(n_in, half_w * sign));
+        const auto o2 = add(s_out, scale(n_out, half_w * sign));
+        const auto i1 = add(e_in, scale(n_in, -half_w * sign));
+        const auto i2 = add(s_out, scale(n_out, -half_w * sign));
+        Point2 outer_corner{
+            .x = (o1.x + o2.x) * 0.5,
+            .y = (o1.y + o2.y) * 0.5,
+        };
+        if (std::abs(cross) > 0.15) {
+            const auto t = ((o2.x - o1.x) * u_out.y - (o2.y - o1.y) * u_out.x) / cross;
+            const Point2 cand{.x = o1.x + u_in.x * t, .y = o1.y + u_in.y * t};
+            if (std::hypot(cand.x - corner.x, cand.y - corner.y) <= half_w * 2.4) {
+                outer_corner = cand;
+            }
+        }
+        poly = {i1, o1, outer_corner, o2, i2};
+    }
+
+    // Ensure counter-clockwise winding for consistent outward normals.
+    double signed_area = 0.0;
+    for (std::size_t k = 0; k < poly.size(); ++k) {
+        const auto& a = poly[k];
+        const auto& b = poly[(k + 1) % poly.size()];
+        signed_area += (a.x * b.y) - (b.x * a.y);
+    }
+    if (signed_area < 0.0) {
+        std::reverse(poly.begin(), poly.end());
+    }
+
+    const auto n = static_cast<std::uint32_t>(poly.size());
+    const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (const auto& p : poly) {
+        mesh.vertices.push_back(Point3{.x = p.x, .y = p.y, .z = z0});
+    }
+    for (const auto& p : poly) {
+        mesh.vertices.push_back(Point3{.x = p.x, .y = p.y, .z = z1});
+    }
+    for (std::uint32_t k = 1; k + 1 < n; ++k) {
+        mesh.indices.insert(mesh.indices.end(), {base, base + k + 1, base + k});
+        mesh.indices.insert(mesh.indices.end(), {base + n, base + n + k, base + n + k + 1});
+    }
+    for (std::uint32_t k = 0; k < n; ++k) {
+        const auto next = (k + 1) % n;
+        mesh.indices.insert(mesh.indices.end(), {
+            base + k, base + next, base + n + next,
+            base + k, base + n + next, base + n + k,
+        });
+    }
+}
+
 MeshBuffer build_straight_assembled_stair_mesh(
     const StairData& stair,
     ElementId core_material_id,
@@ -337,20 +424,21 @@ MeshBuffer build_assembled_stair_mesh(
             const auto next = stair.path_points[index + 1];
             const auto landing_direction = Point2{.x = next.x - end.x, .y = next.y - end.y};
             const auto landing_depth = std::max(stair.landing_depth_meters, stair.width_meters);
-            // Landing timber platform
-            append_oriented_box(
+            // Adaptive timber platform & perimeter steel support
+            append_adaptive_landing_prism(
                 mesh,
                 end,
+                flight.direction,
                 landing_direction,
                 stair.width_meters,
                 landing_depth,
                 current_rise - 0.04,
                 current_rise
             );
-            // Landing perimeter steel support
-            append_oriented_box(
+            append_adaptive_landing_prism(
                 mesh,
                 end,
+                flight.direction,
                 landing_direction,
                 stair.width_meters,
                 landing_depth,
@@ -445,9 +533,10 @@ MeshBuffer build_stair_mesh(const StairData& stair) {
         if (index + 1 < stair.path_points.size()) {
             const auto next = stair.path_points[index + 1];
             const auto landing_direction = Point2{.x = next.x - end.x, .y = next.y - end.y};
-            append_oriented_box(
+            append_adaptive_landing_prism(
                 mesh,
                 end,
+                flight.direction,
                 landing_direction,
                 stair.width_meters,
                 std::max(stair.landing_depth_meters, stair.width_meters),

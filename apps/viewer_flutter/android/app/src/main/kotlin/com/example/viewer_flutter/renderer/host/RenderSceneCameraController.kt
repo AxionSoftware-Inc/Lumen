@@ -51,6 +51,7 @@ internal class RenderSceneCameraController(
   var orbitPitchRadians = Math.toRadians(22.0)
   var orbitDistance = 12.0
   var topDownZoom = 1.0
+  var cameraFovDegrees = 45.0
 
   var edgeGeometryPixelsPerMeter = 0.0
   var isometricCurvedWallEdgeVisible = true
@@ -183,7 +184,7 @@ internal class RenderSceneCameraController(
       "orbitPitchRadians" to orbitPitchRadians,
       "orbitDistance" to orbitDistance,
       "orbitZoomScale" to 1.0,
-      "fovDegrees" to 45.0,
+      "fovDegrees" to cameraFovDegrees,
     )
   }
 
@@ -213,7 +214,7 @@ internal class RenderSceneCameraController(
         "orbitPitchRadians" to orbitPitchRadians,
         "orbitDistance" to orbitDistance,
         "orbitZoomScale" to 1.0,
-        "fovDegrees" to 45.0,
+        "fovDegrees" to cameraFovDegrees,
       ),
     )
   }
@@ -256,7 +257,7 @@ internal class RenderSceneCameraController(
   fun currentIsometricPixelsPerMeter(): Double? {
     if (host.projectionMode != "isometric" || host.surfaceHeight <= 1) return null
     val visibleHalfHeight = if (host.orbitProjectionStyle == "perspective") {
-      orbitDistance * tan(Math.toRadians(45.0) * 0.5)
+      orbitDistance * tan(Math.toRadians(cameraFovDegrees) * 0.5)
     } else {
       max(orbitDistance * 0.6, 2.0)
     }
@@ -352,7 +353,7 @@ internal class RenderSceneCameraController(
       )
       return
     }
-    camera.setProjection(45.0, aspect, near, far, Camera.Fov.VERTICAL)
+    camera.setProjection(cameraFovDegrees, aspect, near, far, Camera.Fov.VERTICAL)
   }
 
   fun applyFittedCameraParameters(bounds: SceneBounds) {

@@ -81,6 +81,17 @@ class StairViewportHandler {
     final treadCount = isShort
         ? stairTool.stepCount
         : ((storyRise > 0.1 ? storyRise : 3.0) / 0.175).round().clamp(2, 60);
+    var drawnRun = 0.0;
+    for (var i = 1; i < pts.length; i++) {
+      drawnRun += pts[i].distanceTo(pts[i - 1]);
+    }
+    final maxRun = StairAuthoringGeometry.requiredTotalRunMeters(
+      riseMeters: storyRise,
+      explicitTreadCount: isShort ? stairTool.stepCount : null,
+    );
+    final placedTreads = maxRun > 1e-4
+        ? ((drawnRun / maxRun) * treadCount).round().clamp(0, treadCount)
+        : 0;
     final shapeLabel = switch (stairTool.layoutKind) {
       1 => 'L-shakl',
       2 => 'U-shakl',
@@ -95,8 +106,48 @@ class StairViewportHandler {
         landingDepthMeters: stairTool.landingDepthMeters,
         layoutKind: stairTool.layoutKind,
         treadCount: treadCount,
-        label: '$shapeLabel · $treadCount pog\'ona',
+        label: '$shapeLabel · $placedTreads/$treadCount pog\'ona',
       ),
+    );
+  }
+
+  /// Clamps [candidateEnd] so total stair run never exceeds the tread run
+  /// required to reach the selected Top Level (or explicit short-step rise).
+  RenderScenePoint clampStairPointToLevelRun(
+    RenderScenePoint start,
+    RenderScenePoint candidateEnd,
+  ) {
+    final scene = sessionState.scene;
+    if (scene == null) return candidateEnd;
+    final active = activeLevel(scene);
+    final base = scene.levelById(stairTool.baseLevelId ?? active?.levelId) ??
+        active;
+    final activeTop =
+        base == null ? null : nextHigherLevel(scene, base.levelId);
+    final top =
+        scene.levelById(stairTool.topLevelId ?? activeTop?.levelId) ??
+            activeTop;
+    final isShort = stairTool.heightMode == StairHeightMode.shortSteps;
+    final storyRise = isShort
+        ? stairTool.customRiseHeightMeters
+        : (base != null && top != null
+            ? (top.elevationMeters - base.elevationMeters).abs()
+            : 3.0);
+    final maxRun = StairAuthoringGeometry.requiredTotalRunMeters(
+      riseMeters: storyRise,
+      explicitTreadCount: isShort ? stairTool.stepCount : null,
+    );
+    var usedRun = 0.0;
+    final committed = stairTool.pathPoints;
+    for (var i = 1; i < committed.length; i++) {
+      usedRun += committed[i].distanceTo(committed[i - 1]);
+    }
+    final remaining = (maxRun - usedRun).clamp(0.0, maxRun);
+    if (remaining < 0.25) return start;
+    return StairAuthoringGeometry.clampStairSegmentEnd(
+      start: start,
+      candidateEnd: candidateEnd,
+      remainingRunMeters: remaining,
     );
   }
 
@@ -117,8 +168,11 @@ class StairViewportHandler {
       return;
     }
     final referencePoint = stairTool.pathPoints.lastOrNull ?? stairTool.start;
-    final point =
+    final rawSnapped =
         draftLinePoint(rawPoint: modelPoint, referenceStart: referencePoint);
+    final point = referencePoint == null
+        ? rawSnapped
+        : clampStairPointToLevelRun(referencePoint, rawSnapped);
     if (!stairTool.hasStart) {
       stairTool.begin(point);
       syncStairDraftPreview();
@@ -168,9 +222,14 @@ class StairViewportHandler {
     final top = scene == null
         ? null
         : scene.levelById(stairTool.topLevelId ?? activeTop?.levelId) ??
-            activeTop ??
-            base;
+            activeTop;
     if (scene == null || start == null || end == null || base == null) return;
+    if (!isShortStair &&
+        (top == null || top.elevationMeters <= base.elevationMeters + 0.05)) {
+      notifyState(() => uiController.editStatusMessage =
+          "Qavatlararo zina uchun Yuqori qavat (Top Level) Asosiy qavatdan baland bo'lishi kerak.");
+      return;
+    }
     if (!isEngineBacked()) {
       notifyState(() => uiController.editStatusMessage =
           'Stair productionda engine-backed mode talab qiladi.');

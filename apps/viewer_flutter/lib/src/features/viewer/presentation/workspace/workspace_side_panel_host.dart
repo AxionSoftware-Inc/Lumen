@@ -413,6 +413,34 @@ class WorkspaceSidePanelBuilder {
                     notifyState(() => openingTool.setSillHeight(value));
                     onSyncOpeningDraft();
                   },
+                  cameraEyeOffsetMeters:
+                      draftSession.draftCameraEyeOffsetMeters,
+                  cameraTargetOffsetMeters:
+                      draftSession.draftCameraTargetOffsetMeters,
+                  cameraFovDegrees: draftSession.draftCameraFovDegrees,
+                  onCameraEyeOffsetChanged: (value) {
+                    notifyState(
+                        () => draftSession.draftCameraEyeOffsetMeters = value);
+                  },
+                  onCameraTargetOffsetChanged: (value) {
+                    notifyState(() =>
+                        draftSession.draftCameraTargetOffsetMeters = value);
+                  },
+                  onCameraFovChanged: (value) {
+                    notifyState(
+                        () => draftSession.draftCameraFovDegrees = value);
+                    final eye = draftSession.draftCameraEye;
+                    final target = draftSession.draftCameraTarget;
+                    if (eye != null && target != null) {
+                      viewportController.setCameraDraft(
+                        RenderSceneCameraDraft(
+                          eye: eye,
+                          target: target,
+                          fovDegrees: value,
+                        ),
+                      );
+                    }
+                  },
                   trimFirstWall: trimTool.first,
                   trimSecondWall: trimTool.second,
                   trimPreview: trimTool.preview,
@@ -544,6 +572,31 @@ class WorkspaceSidePanelBuilder {
                     onHumanEyeHeight: onApplyHumanEyeHeight,
                     displayStyle: sessionState.displayStyle,
                     onDisplayStyleChanged: onSetDisplayStyle,
+                    activeCameraTab: viewWorkspace.activeTab?.isCameraView == true
+                        ? viewWorkspace.activeTab
+                        : null,
+                    cameraViews: viewWorkspace.cameraViews,
+                    cameraState: projectionMode ==
+                            RenderSceneProjectionMode.isometric
+                        ? viewportController.camera
+                        : null,
+                    activeLevelElevationMeters:
+                        activeLevel(scene)?.elevationMeters ?? 0.0,
+                    onPlaceCameraOnPlan: () => unawaited(
+                      bundle.projectViewsCoordinator.startCameraPlacement(),
+                    ),
+                    onSaveCurrentCamera: () => unawaited(onCreateCamera()),
+                    onSelectCamera: (cam) => unawaited(onOpenViewTab(cam)),
+                    onRenameCamera: (id, newLabel) =>
+                        bundle.projectViewsCoordinator.renameCameraView(
+                      id,
+                      newLabel,
+                    ),
+                    onUpdateCameraState: (next) => unawaited(
+                      bundle.projectViewsCoordinator
+                          .updateActiveCameraViewState(next),
+                    ),
+                    onReturnToStandard3D: () => unawaited(onOpen3d()),
                   ),
               ],
             ],

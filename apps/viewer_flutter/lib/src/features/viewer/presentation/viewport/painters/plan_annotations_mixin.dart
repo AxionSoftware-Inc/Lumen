@@ -24,6 +24,146 @@ import 'plan_scene_mixin.dart';
 import 'viewport_painter_models.dart';
 
 
+void paintPlanCameraDraft(
+  Canvas canvas,
+  RenderSceneProjection projection,
+  RenderSceneCameraDraft draft,
+  double z,
+) {
+  final eyeScreen = projection.project(
+    RenderScenePoint(x: draft.eye.x, y: draft.eye.y, z: z),
+  ).screen;
+
+  const accentColor = Color(0xFF0284C7);
+  final target = draft.target;
+  if (target != null && draft.eye.distanceTo(target) >= 0.05) {
+    final dx = target.x - draft.eye.x;
+    final dy = target.y - draft.eye.y;
+    final dist = math.sqrt(dx * dx + dy * dy);
+    final dirAngle = math.atan2(dy, dx);
+    final halfFovRad = (draft.fovDegrees.clamp(20.0, 90.0) * 0.5) * math.pi / 180.0;
+    final rayLength = math.max(dist * 1.25, 2.5);
+
+    final leftWorld = RenderScenePoint(
+      x: draft.eye.x + rayLength * math.cos(dirAngle + halfFovRad),
+      y: draft.eye.y + rayLength * math.sin(dirAngle + halfFovRad),
+      z: z,
+    );
+    final rightWorld = RenderScenePoint(
+      x: draft.eye.x + rayLength * math.cos(dirAngle - halfFovRad),
+      y: draft.eye.y + rayLength * math.sin(dirAngle - halfFovRad),
+      z: z,
+    );
+    final targetScreen = projection
+        .project(RenderScenePoint(x: target.x, y: target.y, z: z))
+        .screen;
+    final leftScreen = projection.project(leftWorld).screen;
+    final rightScreen = projection.project(rightWorld).screen;
+
+    final conePath = Path()
+      ..moveTo(eyeScreen.dx, eyeScreen.dy)
+      ..lineTo(leftScreen.dx, leftScreen.dy)
+      ..lineTo(rightScreen.dx, rightScreen.dy)
+      ..close();
+    canvas.drawPath(
+      conePath,
+      Paint()
+        ..color = accentColor.withValues(alpha: 0.14)
+        ..style = PaintingStyle.fill,
+    );
+
+    final rayPaint = Paint()
+      ..color = accentColor.withValues(alpha: 0.85)
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(eyeScreen, leftScreen, rayPaint);
+    canvas.drawLine(eyeScreen, rightScreen, rayPaint);
+
+    // Center sightline
+    final centerPaint = Paint()
+      ..color = accentColor
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke;
+    final dirScreen = targetScreen - eyeScreen;
+    final screenLen = dirScreen.distance;
+    if (screenLen > 2.0) {
+      final unit = dirScreen / screenLen;
+      const dash = 8.0;
+      const gap = 5.0;
+      var cursor = 0.0;
+      while (cursor < screenLen) {
+        final next = math.min(cursor + dash, screenLen);
+        canvas.drawLine(
+          eyeScreen + unit * cursor,
+          eyeScreen + unit * next,
+          centerPaint,
+        );
+        cursor += dash + gap;
+      }
+    }
+
+    // Target handle
+    canvas.drawCircle(
+      targetScreen,
+      5.5,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      targetScreen,
+      5.5,
+      Paint()
+        ..color = accentColor
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke,
+    );
+
+    // Distance + FOV badge
+    final label = '${dist.toStringAsFixed(1)} m · ${draft.fovDegrees.round()}°';
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final mid = Offset.lerp(eyeScreen, targetScreen, 0.5)! + const Offset(0, -18);
+    final rect = Rect.fromCenter(
+      center: mid,
+      width: tp.width + 12,
+      height: tp.height + 6,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+      Paint()..color = accentColor.withValues(alpha: 0.92),
+    );
+    tp.paint(canvas, mid - Offset(tp.width * 0.5, tp.height * 0.5));
+  }
+
+  // Camera eye marker
+  canvas.drawCircle(
+    eyeScreen,
+    9.0,
+    Paint()..color = accentColor.withValues(alpha: 0.22),
+  );
+  canvas.drawCircle(
+    eyeScreen,
+    6.0,
+    Paint()..color = accentColor,
+  );
+  canvas.drawCircle(
+    eyeScreen,
+    6.0,
+    Paint()
+      ..color = Colors.white
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke,
+  );
+}
+
 void paintPlanSectionGuide(
   Canvas canvas,
   RenderSceneProjection projection,
@@ -192,6 +332,9 @@ mixin PlanAnnotationsMixin on PlanSceneMixin {
         z,
         isDraft: true,
       );
+    }
+    if (draftCamera != null) {
+      paintPlanCameraDraft(canvas, projection, draftCamera!, z);
     }
   }
 
