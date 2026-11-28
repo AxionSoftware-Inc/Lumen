@@ -86,7 +86,8 @@ enum _RenderPreset {
   blueprint('Moviy (Blueprint)', Icons.architecture_outlined),
   clay('Gips (Clay)', Icons.view_in_ar_outlined),
   shaded('Rangli Shaded', Icons.palette_outlined),
-  dark('Qora chizma', Icons.dark_mode_outlined);
+  dark('Qora chizma', Icons.dark_mode_outlined),
+  depthAi('Depth (AI)', Icons.layers_outlined);
 
   const _RenderPreset(this.label, this.icon);
   final String label;
@@ -272,6 +273,12 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
             edgeWidth: 1.30,
             ambientOcclusionIntensity: 0.35,
           );
+        case _RenderPreset.depthAi:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.clay,
+            clayTone: ClayTone.warmPlaster,
+            showEdges: false,
+          );
       }
     });
 
@@ -308,15 +315,27 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
     });
 
     try {
-      final bytes = await widget.drawingRenderer.renderToPngBytes(
-        scene: widget.scene,
-        camera: widget.camera,
-        options: _options,
-        targetSize: _activeResolution.size,
-        orbitProjectionStyle: _projectionStyle,
-        projectName: widget.projectName,
-        cameraLabel: widget.cameraLabel,
-      );
+      final Uint8List bytes;
+      if (_activePreset == _RenderPreset.depthAi) {
+        final result = await widget.drawingRenderer.renderResult(
+          scene: widget.scene,
+          camera: widget.camera,
+          options: _options,
+          targetSize: _activeResolution.size,
+          orbitProjectionStyle: _projectionStyle,
+        );
+        bytes = await result.toDepthPngBytes();
+      } else {
+        bytes = await widget.drawingRenderer.renderToPngBytes(
+          scene: widget.scene,
+          camera: widget.camera,
+          options: _options,
+          targetSize: _activeResolution.size,
+          orbitProjectionStyle: _projectionStyle,
+          projectName: widget.projectName,
+          cameraLabel: widget.cameraLabel,
+        );
+      }
 
       if (!mounted) return;
       setState(() {

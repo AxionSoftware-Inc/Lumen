@@ -12,6 +12,7 @@ export 'architectural_drawing_renderer.dart';
 export 'architectural_render_dialog.dart';
 export 'architectural_render_inspector_card.dart';
 export 'architectural_render_mode.dart';
+export 'architectural_render_output.dart';
 export 'architectural_shader_engine.dart';
 export 'architectural_style_controller.dart';
 export 'architectural_style_painter.dart';

@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -10,64 +10,16 @@ import 'architectural_drawing_decorations.dart';
 import 'architectural_drawing_shadows.dart';
 import 'architectural_edge_extractor.dart';
 import 'architectural_render_mode.dart';
+import 'architectural_render_output.dart';
 import 'architectural_shader_engine.dart';
+import 'architectural_zbuffer_rasterizer.dart';
 
-class _FaceItem {
-  _FaceItem({
-    required this.polygon,
-    required this.depth,
-    required this.fillColor,
-  });
-
-  final List<Offset> polygon;
-  final double depth;
-  final Color fillColor;
-}
-
-class _EdgeCandidate {
-  _EdgeCandidate({
-    required this.start,
-    required this.end,
-    required this.mid,
-    required this.depth,
-    required this.objectId,
-    required this.kind,
-  });
-
-  final Offset start;
-  final Offset end;
-  final Offset mid;
-  final double depth;
-  final int objectId;
-  final String kind;
-}
-
-class _OcclusionFace {
-  _OcclusionFace({
-    required this.bounds,
-    required this.minDepth,
-    required this.pA,
-    required this.pB,
-    required this.pC,
-    required this.zA,
-    required this.zB,
-    required this.zC,
-  });
-
-  final Rect bounds;
-  final double minDepth;
-  final Offset pA;
-  final Offset pB;
-  final Offset pC;
-  final double zA;
-  final double zB;
-  final double zC;
-}
-
-/// Standalone, high-fidelity architectural vector/drawing renderer.
+/// Standalone, pixel-accurate architectural & AI-ready Z-buffer renderer.
 ///
-/// Produces crisp CAD drawings, blueprint schematics, and clay presentation
-/// renders offscreen at full resolution (e.g. 1920x1080) for display and export.
+/// Produces crisp CAD drawings, blueprint schematics, clay plaster studies,
+/// shaded renders, and pixel-aligned depth/normal/edge passes offscreen in a
+/// background isolate so geometry is never distorted by painter's-algorithm
+/// triangle sorting.
 class ArchitecturalDrawingRenderer {
   const ArchitecturalDrawingRenderer({
     this.shaderEngine = const ArchitecturalShaderEngine(),
@@ -81,6 +33,29 @@ class ArchitecturalDrawingRenderer {
   final ArchitecturalDrawingDecorations decorations;
   final ArchitecturalDrawingShadows shadows;
 
+  /// Renders the 3D scene offscreen in a background isolate and returns the
+  /// complete multi-pass [ArchitecturalRenderResult] (RGBA, depthMeters,
+  /// normalized AI depth, world normals, CAD edge mask, and camera metadata).
+  Future<ArchitecturalRenderResult> renderResult({
+    required RenderScene scene,
+    required RenderSceneCameraState camera,
+    required ArchitecturalStyleOptions options,
+    Size targetSize = const Size(1920, 1080),
+    RenderSceneOrbitProjectionStyle orbitProjectionStyle =
+        RenderSceneOrbitProjectionStyle.perspective,
+    Set<String>? visibleKinds,
+  }) {
+    final input = _buildRasterizerInput(
+      scene: scene,
+      camera: camera,
+      options: options,
+      targetSize: targetSize,
+      orbitProjectionStyle: orbitProjectionStyle,
+      visibleKinds: visibleKinds,
+    );
+    return Isolate.run(() => ArchitecturalZBufferRasterizer.rasterize(input));
+  }
+
   /// Renders the 3D scene from the given camera perspective into PNG image bytes.
   Future<Uint8List> renderToPngBytes({
     required RenderScene scene,
@@ -93,40 +68,58 @@ class ArchitecturalDrawingRenderer {
     String? cameraLabel,
     Set<String>? visibleKinds,
   }) async {
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-
-    paintDrawing(
-      canvas: canvas,
-      targetSize: targetSize,
+    final result = await renderResult(
       scene: scene,
       camera: camera,
       options: options,
+      targetSize: targetSize,
       orbitProjectionStyle: orbitProjectionStyle,
-      projectName: projectName,
-      cameraLabel: cameraLabel,
       visibleKinds: visibleKinds,
     );
 
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(
-      targetSize.width.round(),
-      targetSize.height.round(),
-    );
-
-    try {
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        throw StateError('Failed to encode rendered image into PNG format.');
+    if (options.mode == ArchitecturalRenderMode.hiddenLine &&
+        options.clayTone != ClayTone.blueprintCyan) {
+      // Composite crisp paper border around the rasterized Z-buffer image.
+      final descriptor = ui.ImageDescriptor.raw(
+        await ui.ImmutableBuffer.fromUint8List(result.rgbaBytes),
+        width: result.width,
+        height: result.height,
+        pixelFormat: ui.PixelFormat.rgba8888,
+      );
+      final codec = await descriptor.instantiateCodec();
+      final frame = await codec.getNextFrame();
+      final img = frame.image;
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      try {
+        canvas.drawImage(img, Offset.zero, Paint());
+        decorations.drawSubtlePaperBorder(
+          canvas,
+          Size(result.width.toDouble(), result.height.toDouble()),
+        );
+      } finally {
+        img.dispose();
+        codec.dispose();
+        descriptor.dispose();
       }
-      return byteData.buffer.asUint8List();
-    } finally {
-      image.dispose();
-      picture.dispose();
+      final picture = recorder.endRecording();
+      final outImg = await picture.toImage(result.width, result.height);
+      try {
+        final byteData = await outImg.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData == null) {
+          throw StateError('Failed to encode rendered image into PNG format.');
+        }
+        return byteData.buffer.asUint8List();
+      } finally {
+        outImg.dispose();
+        picture.dispose();
+      }
     }
+
+    return result.toColorPngBytes();
   }
 
-  /// Direct canvas painting method for drawing renderer.
+  /// Synchronous canvas painting entry point (uses the same Z-buffer engine).
   void paintDrawing({
     required Canvas canvas,
     required Size targetSize,
@@ -139,47 +132,75 @@ class ArchitecturalDrawingRenderer {
     String? cameraLabel,
     Set<String>? visibleKinds,
   }) {
-    final width = targetSize.width;
-    final height = targetSize.height;
+    final input = _buildRasterizerInput(
+      scene: scene,
+      camera: camera,
+      options: options,
+      targetSize: targetSize,
+      orbitProjectionStyle: orbitProjectionStyle,
+      visibleKinds: visibleKinds,
+    );
+    final result = ArchitecturalZBufferRasterizer.rasterize(input);
+    final w = result.width;
+    final h = result.height;
+    final rgba = result.rgbaBytes;
+    final paint = Paint()..style = PaintingStyle.fill;
 
-    final isBlueprint = options.clayTone == ClayTone.blueprintCyan ||
-        (options.mode == ArchitecturalRenderMode.hiddenLine &&
-            options.clayTone == ClayTone.blueprintCyan);
+    // Emit horizontal RLE color spans onto the Canvas so synchronous tests
+    // receive the exact Z-buffered output.
+    for (var y = 0; y < h; y++) {
+      final rowOff = y * w * 4;
+      var x = 0;
+      while (x < w) {
+        final o = rowOff + x * 4;
+        final r = rgba[o];
+        final g = rgba[o + 1];
+        final b = rgba[o + 2];
+        final a = rgba[o + 3];
+        var runEnd = x + 1;
+        while (runEnd < w) {
+          final no = rowOff + runEnd * 4;
+          if (rgba[no] != r ||
+              rgba[no + 1] != g ||
+              rgba[no + 2] != b ||
+              rgba[no + 3] != a) {
+            break;
+          }
+          runEnd++;
+        }
+        paint.color = Color.fromARGB(a, r, g, b);
+        canvas.drawRect(
+          Rect.fromLTWH(x.toDouble(), y.toDouble(), (runEnd - x).toDouble(), 1.0),
+          paint,
+        );
+        x = runEnd;
+      }
+    }
 
-    // 1. Draw Canvas Background
+    if (options.mode == ArchitecturalRenderMode.hiddenLine &&
+        options.clayTone != ClayTone.blueprintCyan) {
+      decorations.drawSubtlePaperBorder(canvas, targetSize);
+    }
+  }
+
+  RasterizerSceneInput _buildRasterizerInput({
+    required RenderScene scene,
+    required RenderSceneCameraState camera,
+    required ArchitecturalStyleOptions options,
+    required Size targetSize,
+    required RenderSceneOrbitProjectionStyle orbitProjectionStyle,
+    Set<String>? visibleKinds,
+  }) {
+    final width = targetSize.width.round().clamp(1, 8192);
+    final height = targetSize.height.round().clamp(1, 8192);
+
+    final isBlueprint = options.clayTone == ClayTone.blueprintCyan;
     final bgColor = isBlueprint
         ? const Color(0xFF0C2146)
         : options.resolvedBackgroundColor;
 
-    canvas.drawRect(
-      Offset.zero & targetSize,
-      Paint()
-        ..color = bgColor
-        ..style = PaintingStyle.fill,
-    );
-
-    // 2. Blueprint or Technical drafting grid
-    if (isBlueprint) {
-      decorations.drawBlueprintGrid(canvas, targetSize);
-    } else if (options.mode == ArchitecturalRenderMode.hiddenLine) {
-      decorations.drawSubtlePaperBorder(canvas, targetSize);
-    }
-
-    // 3. Build 3D Projection
-    final projection = RenderSceneProjection(
-      sceneBounds: scene.bounds,
-      canvasSize: targetSize,
-      projectionMode: RenderSceneProjectionMode.isometric,
-      orbitProjectionStyle: orbitProjectionStyle,
-      planCamera: RenderScenePlanCameraState(
-        center: camera.center,
-        zoom: 1.0,
-      ),
-      camera: camera,
-      padding: 56.0,
-    );
-
     final filteredObjects = scene.objects.where((object) {
+      if (object.metadata['is_ground_plane'] == true) return false;
       if (visibleKinds != null) {
         return visibleKinds.contains(object.kindKey);
       }
@@ -197,622 +218,190 @@ class ArchitecturalDrawingRenderer {
         material.id: decorations.parseMaterialColor(material.displayColor),
     };
 
-    // 4. Collect Triangles, Faces, and Feature Edges with Backface Culling
     final basis = buildCameraBasis(
       center: camera.center,
       yawRadians: camera.yawRadians,
       pitchRadians: camera.pitchRadians,
       distance: camera.distance,
     );
-    final eye = basis.eye;
 
     final lightVecRaw = options.normalizedLightVector;
-    final lightDir = StyleVector3D(lightVecRaw[0], lightVecRaw[1], lightVecRaw[2]);
 
-    final shadowCasters = options.castShadows
-        ? filteredObjects.where((obj) {
-            final kind = obj.kindKey;
-            return kind == 'roof' || kind == 'slab' || kind == 'wall' || kind == 'floor';
-          }).toList(growable: false)
-        : const <RenderSceneObject>[];
+    final opaquePosList = <double>[];
+    final opaqueColorsList = <int>[];
+    final opaqueObjIdsList = <int>[];
+    final opaqueCasterList = <int>[];
 
-    // --- Pass 1: Solid Faces (Surface Shading & Scene Geometry) ---
-    final solidFaces = <_FaceItem>[];
+    final glassPosList = <double>[];
+    final glassColorsList = <int>[];
 
-    // Track per-object geometry and bounding envelopes for hierarchical occlusion
-    final objectFaces = <int, List<_OcclusionFace>>{};
-    final objectMinDepth = <int, double>{};
-    final objectScreenBounds = <int, Rect>{};
+    final edgeSegList = <double>[];
+    final edgeNormAList = <double>[];
+    final edgeNormBList = <double>[];
+    final edgeBoundaryList = <int>[];
 
     for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
       final object = filteredObjects[objIdx];
-      if (object.kindKey == 'site' || object.metadata['is_ground_plane'] == true) {
-        continue;
-      }
-      final objId = objIdx;
-
       final mesh = object.mesh;
-      final baseMaterialColor = materialColors[object.mesh.triangleMaterialIds.firstOrNull] ??
-          decorations.fallbackObjectColor(object.kindKey);
+      if (!mesh.hasGeometry) continue;
 
-      final faces = <_OcclusionFace>[];
-      var oMinD = double.infinity;
-      double? minX, maxX, minY, maxY;
+      final kind = object.kindKey;
+      final isCaster = (kind == 'wall' || kind == 'roof') ? 1 : 0;
+      final isWindow = kind == 'window';
+      final isExplicitGlass = object.metadata['is_glass'] == true ||
+          object.materialCategory.toLowerCase().contains('glass') ||
+          object.materialCategory.toLowerCase().contains('shisha');
+      final baseMaterialColor =
+          materialColors[mesh.triangleMaterialIds.firstOrNull] ??
+              decorations.fallbackObjectColor(kind);
 
-      if (mesh.hasGeometry) {
-        for (var i = 0; i + 2 < mesh.indices.length; i += 3) {
-          final a = safeMeshPoint(mesh.positions, mesh.indices[i]);
-          final b = safeMeshPoint(mesh.positions, mesh.indices[i + 1]);
-          final c = safeMeshPoint(mesh.positions, mesh.indices[i + 2]);
-          if (a == null || b == null || c == null) continue;
+      final triMatIds = mesh.triangleMaterialIds;
+      final indices = mesh.indices;
+      final positions = mesh.positions;
 
-          final v0 = StyleVector3D(a.x, a.y, a.z);
-          final v1 = StyleVector3D(b.x, b.y, b.z);
-          final v2 = StyleVector3D(c.x, c.y, c.z);
-          final normal = (v1 - v0).cross(v2 - v0).normalized();
-
-          final mx = (a.x + b.x + c.x) / 3.0;
-          final my = (a.y + b.y + c.y) / 3.0;
-          final mz = (a.z + b.z + c.z) / 3.0;
-          final dotVal = normal.x * (mx - eye.x) + normal.y * (my - eye.y) + normal.z * (mz - eye.z);
-          if (dotVal >= -0.0001) continue; // backface culling
-
-          final pa = projection.project(a);
-          final pb = projection.project(b);
-          final pc = projection.project(c);
-
-          if (pa.depth <= 0.05 && pb.depth <= 0.05 && pc.depth <= 0.05) continue;
-
-          final area = triangleArea(pa.screen, pb.screen, pc.screen).abs();
-          if (area < 0.2) continue;
-
-          final minD = math.min(pa.depth, math.min(pb.depth, pc.depth));
-          final avgDepth = (pa.depth + pb.depth + pc.depth) / 3.0;
-          if (minD < oMinD) oMinD = minD;
-
-          final poly = <Offset>[pa.screen, pb.screen, pc.screen];
-          var fMinX = poly[0].dx, fMaxX = poly[0].dx, fMinY = poly[0].dy, fMaxY = poly[0].dy;
-          for (final p in poly) {
-            if (p.dx < fMinX) fMinX = p.dx;
-            if (p.dx > fMaxX) fMaxX = p.dx;
-            if (p.dy < fMinY) fMinY = p.dy;
-            if (p.dy > fMaxY) fMaxY = p.dy;
-          }
-
-          if (minX == null || fMinX < minX) minX = fMinX;
-          if (maxX == null || fMaxX > maxX) maxX = fMaxX;
-          if (minY == null || fMinY < minY) minY = fMinY;
-          if (maxY == null || fMaxY > maxY) maxY = fMaxY;
-
-          final materialId = (i ~/ 3) < mesh.triangleMaterialIds.length
-              ? mesh.triangleMaterialIds[i ~/ 3]
-              : null;
-          final color = materialColors[materialId] ?? baseMaterialColor;
-          final dotLight = normal.dot(lightDir);
-          final inCastShadow = options.castShadows &&
-              dotLight > 0.001 &&
-              shadows.isPointInCastShadow(
-                RenderScenePoint(x: mx, y: my, z: mz),
-                lightDir,
-                shadowCasters,
-                selfObjectId: objId,
-                filteredObjects: filteredObjects,
-              );
-
-          final shadedColor = shaderEngine.shadeFace(
-            normal: normal,
-            originalColor: color,
-            options: options,
-            cavityOcclusion: normal.z < -0.1 ? 0.6 : 0.0,
-            inShadow: inCastShadow,
-          );
-
-          solidFaces.add(
-            _FaceItem(
-              polygon: poly,
-              depth: avgDepth,
-              fillColor: shadedColor,
-            ),
-          );
-
-          faces.add(_OcclusionFace(
-            bounds: Rect.fromLTRB(fMinX, fMinY, fMaxX, fMaxY),
-            minDepth: minD,
-            pA: pa.screen,
-            pB: pb.screen,
-            pC: pc.screen,
-            zA: pa.depth,
-            zB: pb.depth,
-            zC: pc.depth,
-          ));
-        }
-      } else {
-        // Fallback for bounding box BIM elements
-        final min = object.bounds.min;
-        final max = object.bounds.max;
-        if (max.x > min.x && max.y > min.y && max.z >= min.z) {
-          final boxFaces = <({
-            StyleVector3D normal,
-            RenderScenePoint center,
-            List<RenderScenePoint> corners,
-          })>[
-            // Top (+Z)
-            (
-              normal: const StyleVector3D(0, 0, 1),
-              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: max.z),
-              corners: <RenderScenePoint>[
-                RenderScenePoint(x: min.x, y: min.y, z: max.z),
-                RenderScenePoint(x: max.x, y: min.y, z: max.z),
-                RenderScenePoint(x: max.x, y: max.y, z: max.z),
-                RenderScenePoint(x: min.x, y: max.y, z: max.z),
-              ],
-            ),
-            // Bottom (-Z)
-            (
-              normal: const StyleVector3D(0, 0, -1),
-              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: (min.y + max.y) * 0.5, z: min.z),
-              corners: <RenderScenePoint>[
-                RenderScenePoint(x: min.x, y: max.y, z: min.z),
-                RenderScenePoint(x: max.x, y: max.y, z: min.z),
-                RenderScenePoint(x: max.x, y: min.y, z: min.z),
-                RenderScenePoint(x: min.x, y: min.y, z: min.z),
-              ],
-            ),
-            // Front (-Y)
-            (
-              normal: const StyleVector3D(0, -1, 0),
-              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: min.y, z: (min.z + max.z) * 0.5),
-              corners: <RenderScenePoint>[
-                RenderScenePoint(x: min.x, y: min.y, z: min.z),
-                RenderScenePoint(x: max.x, y: min.y, z: min.z),
-                RenderScenePoint(x: max.x, y: min.y, z: max.z),
-                RenderScenePoint(x: min.x, y: min.y, z: max.z),
-              ],
-            ),
-            // Back (+Y)
-            (
-              normal: const StyleVector3D(0, 1, 0),
-              center: RenderScenePoint(x: (min.x + max.x) * 0.5, y: max.y, z: (min.z + max.z) * 0.5),
-              corners: <RenderScenePoint>[
-                RenderScenePoint(x: max.x, y: max.y, z: min.z),
-                RenderScenePoint(x: min.x, y: max.y, z: min.z),
-                RenderScenePoint(x: min.x, y: max.y, z: max.z),
-                RenderScenePoint(x: max.x, y: max.y, z: max.z),
-              ],
-            ),
-            // Left (-X)
-            (
-              normal: const StyleVector3D(-1, 0, 0),
-              center: RenderScenePoint(x: min.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
-              corners: <RenderScenePoint>[
-                RenderScenePoint(x: min.x, y: max.y, z: min.z),
-                RenderScenePoint(x: min.x, y: min.y, z: min.z),
-                RenderScenePoint(x: min.x, y: min.y, z: max.z),
-                RenderScenePoint(x: min.x, y: max.y, z: max.z),
-              ],
-            ),
-            // Right (+X)
-            (
-              normal: const StyleVector3D(1, 0, 0),
-              center: RenderScenePoint(x: max.x, y: (min.y + max.y) * 0.5, z: (min.z + max.z) * 0.5),
-              corners: <RenderScenePoint>[
-                RenderScenePoint(x: max.x, y: min.y, z: min.z),
-                RenderScenePoint(x: max.x, y: max.y, z: min.z),
-                RenderScenePoint(x: max.x, y: max.y, z: max.z),
-                RenderScenePoint(x: max.x, y: min.y, z: max.z),
-              ],
-            ),
-          ];
-
-          for (final face in boxFaces) {
-            final toEyeX = face.center.x - eye.x;
-            final toEyeY = face.center.y - eye.y;
-            final toEyeZ = face.center.z - eye.z;
-            final dotVal = face.normal.x * toEyeX + face.normal.y * toEyeY + face.normal.z * toEyeZ;
-            if (dotVal >= -0.0001) continue;
-
-            final p0 = projection.project(face.corners[0]);
-            final p1 = projection.project(face.corners[1]);
-            final p2 = projection.project(face.corners[2]);
-            final p3 = projection.project(face.corners[3]);
-
-            if (p0.depth <= 0.05 && p1.depth <= 0.05 && p2.depth <= 0.05 && p3.depth <= 0.05) {
-              continue;
-            }
-
-            final minD = math.min(math.min(p0.depth, p1.depth), math.min(p2.depth, p3.depth));
-            final avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25;
-            if (minD < oMinD) oMinD = minD;
-
-            final poly = <Offset>[p0.screen, p1.screen, p2.screen, p3.screen];
-            var fMinX = poly[0].dx, fMaxX = poly[0].dx, fMinY = poly[0].dy, fMaxY = poly[0].dy;
-            for (final p in poly) {
-              if (p.dx < fMinX) fMinX = p.dx;
-              if (p.dx > fMaxX) fMaxX = p.dx;
-              if (p.dy < fMinY) fMinY = p.dy;
-              if (p.dy > fMaxY) fMaxY = p.dy;
-            }
-
-            if (minX == null || fMinX < minX) minX = fMinX;
-            if (maxX == null || fMaxX > maxX) maxX = fMaxX;
-            if (minY == null || fMinY < minY) minY = fMinY;
-            if (maxY == null || fMaxY > maxY) maxY = fMaxY;
-
-            final dotLight = face.normal.dot(lightDir);
-            final inCastShadow = options.castShadows &&
-                dotLight > 0.001 &&
-                shadows.isPointInCastShadow(
-                  face.center,
-                  lightDir,
-                  shadowCasters,
-                  selfObjectId: objId,
-                  filteredObjects: filteredObjects,
-                );
-
-            final shadedColor = shaderEngine.shadeFace(
-              normal: face.normal,
-              originalColor: baseMaterialColor,
-              options: options,
-              cavityOcclusion: face.normal.z < -0.1 ? 0.6 : 0.0,
-              inShadow: inCastShadow,
-            );
-
-            solidFaces.add(
-              _FaceItem(
-                polygon: poly,
-                depth: avgDepth,
-                fillColor: shadedColor,
-              ),
-            );
-
-            final t1Bounds = Rect.fromLTRB(
-              math.min(p0.screen.dx, math.min(p1.screen.dx, p2.screen.dx)),
-              math.min(p0.screen.dy, math.min(p1.screen.dy, p2.screen.dy)),
-              math.max(p0.screen.dx, math.max(p1.screen.dx, p2.screen.dx)),
-              math.max(p0.screen.dy, math.max(p1.screen.dy, p2.screen.dy)),
-            );
-            final t2Bounds = Rect.fromLTRB(
-              math.min(p0.screen.dx, math.min(p2.screen.dx, p3.screen.dx)),
-              math.min(p0.screen.dy, math.min(p2.screen.dy, p3.screen.dy)),
-              math.max(p0.screen.dx, math.max(p2.screen.dx, p3.screen.dx)),
-              math.max(p0.screen.dy, math.max(p2.screen.dy, p3.screen.dy)),
-            );
-            faces.add(_OcclusionFace(
-              bounds: t1Bounds,
-              minDepth: math.min(p0.depth, math.min(p1.depth, p2.depth)),
-              pA: p0.screen,
-              pB: p1.screen,
-              pC: p2.screen,
-              zA: p0.depth,
-              zB: p1.depth,
-              zC: p2.depth,
-            ));
-            faces.add(_OcclusionFace(
-              bounds: t2Bounds,
-              minDepth: math.min(p0.depth, math.min(p2.depth, p3.depth)),
-              pA: p0.screen,
-              pB: p2.screen,
-              pC: p3.screen,
-              zA: p0.depth,
-              zB: p2.depth,
-              zC: p3.depth,
-            ));
-          }
-        }
-      }
-
-      if (faces.isNotEmpty && minX != null) {
-        objectFaces[objId] = faces;
-        objectMinDepth[objId] = oMinD;
-        objectScreenBounds[objId] = Rect.fromLTRB(minX, minY!, maxX!, maxY!);
-      }
-    }
-
-    // --- Pass 0.8: Ground Plane & Directional Cast Shadows ---
-    if (options.groundShadows && options.shadowIntensity > 0.01) {
-      shadows.drawGroundPlaneAndShadows(
-        canvas: canvas,
-        targetSize: targetSize,
-        scene: scene,
-        projection: projection,
-        lightDir: lightDir,
-        filteredObjects: filteredObjects,
-        options: options,
-        isBlueprint: isBlueprint,
-      );
-    }
-
-    // Sort solid faces back-to-front and draw opaque building surfaces (Pass 1)
-    solidFaces.sort((a, b) => b.depth.compareTo(a.depth));
-
-    final path = Path();
-    final fillPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-
-    for (final face in solidFaces) {
-      if (face.polygon.length < 3) continue;
-      path.reset();
-      path.moveTo(face.polygon[0].dx, face.polygon[0].dy);
-      for (var i = 1; i < face.polygon.length; i++) {
-        path.lineTo(face.polygon[i].dx, face.polygon[i].dy);
-      }
-      path.close();
-
-      fillPaint.color = face.fillColor;
-      canvas.drawPath(path, fillPaint);
-    }
-
-    // --- Pass 2: Feature Edges & Line Work with Hierarchical Occlusion ---
-    if (options.showEdges) {
-      final edgeColor = isBlueprint
-          ? const Color(0xFFE0F2FE)
-          : options.resolvedEdgeColor;
-      final baseDim = math.min(width, height);
-      final scaleMultiplier = (baseDim / 1080.0);
-      final edgeWidth = (options.edgeWidth * scaleMultiplier).clamp(1.0, 16.0);
-
-      final edgePaint = Paint()
-        ..color = edgeColor
-        ..strokeWidth = edgeWidth
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..isAntiAlias = true;
-
-      final allCandidateEdges = <_EdgeCandidate>[];
-
-      void addCandidateEdge({
-        required Offset p1,
-        required Offset p2,
-        required double d1,
-        required double d2,
-        required int objectId,
-        required String kind,
-      }) {
-        final dx = p2.dx - p1.dx;
-        final dy = p2.dy - p1.dy;
-        final lenSq = dx * dx + dy * dy;
-        if (lenSq < 0.36) return;
-
-        final len = math.sqrt(lenSq);
-        if (len <= 20.0) {
-          allCandidateEdges.add(_EdgeCandidate(
-            start: p1,
-            end: p2,
-            mid: Offset((p1.dx + p2.dx) * 0.5, (p1.dy + p2.dy) * 0.5),
-            depth: (d1 + d2) * 0.5,
-            objectId: objectId,
-            kind: kind,
-          ));
-          return;
-        }
-
-        final steps = (len / 16.0).ceil().clamp(2, 32);
-        for (var s = 0; s < steps; s++) {
-          final t0 = s / steps;
-          final t1 = (s + 1) / steps;
-          final s0 = Offset(p1.dx + dx * t0, p1.dy + dy * t0);
-          final s1 = Offset(p1.dx + dx * t1, p1.dy + dy * t1);
-          final z0 = d1 + (d2 - d1) * t0;
-          final z1 = d1 + (d2 - d1) * t1;
-          allCandidateEdges.add(_EdgeCandidate(
-            start: s0,
-            end: s1,
-            mid: Offset((s0.dx + s1.dx) * 0.5, (s0.dy + s1.dy) * 0.5),
-            depth: (z0 + z1) * 0.5,
-            objectId: objectId,
-            kind: kind,
-          ));
-        }
-      }
-
-      for (var objIdx = 0; objIdx < filteredObjects.length; objIdx++) {
-        final object = filteredObjects[objIdx];
-        if (object.kindKey == 'site' || object.metadata['is_ground_plane'] == true) {
+      for (var i = 0; i + 2 < indices.length; i += 3) {
+        final ia = indices[i];
+        final ib = indices[i + 1];
+        final ic = indices[i + 2];
+        if (ia < 0 ||
+            ia >= positions.length ||
+            ib < 0 ||
+            ib >= positions.length ||
+            ic < 0 ||
+            ic >= positions.length) {
           continue;
         }
-        final objId = objIdx;
-        final mesh = object.mesh;
+        final a = positions[ia];
+        final b = positions[ib];
+        final c = positions[ic];
+        if (!a.x.isFinite ||
+            !a.y.isFinite ||
+            !a.z.isFinite ||
+            !b.x.isFinite ||
+            !b.y.isFinite ||
+            !b.z.isFinite ||
+            !c.x.isFinite ||
+            !c.y.isFinite ||
+            !c.z.isFinite) {
+          continue;
+        }
 
-        if (object.featureEdges.isNotEmpty) {
-          for (final fe in object.featureEdges) {
-            if (!fe.isFinite) continue;
-            final p1 = projection.project(fe.start);
-            final p2 = projection.project(fe.end);
-            if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
+        final triIdx = i ~/ 3;
+        final matId = triIdx < triMatIds.length ? triMatIds[triIdx] : null;
+        final color = materialColors[matId] ?? baseMaterialColor;
+        final isGlassTri =
+            (isExplicitGlass && !isWindow) || (color.a < 0.96) || (isWindow && color.a < 0.99);
 
-            addCandidateEdge(
-              p1: p1.screen,
-              p2: p2.screen,
-              d1: p1.depth,
-              d2: p2.depth,
-              objectId: objId,
-              kind: object.kindKey,
-            );
-          }
-        } else if (mesh.hasGeometry) {
-          final effectiveCreaseAngle = math.min(options.creaseAngleDegrees, 20.0);
-          final edges = edgeExtractor.extractFromVertices(
-            cacheKey: mesh,
-            vertices: mesh.positions
-                .map((p) => StyleVector3D(p.x, p.y, p.z))
-                .toList(growable: false),
-            indices: mesh.indices,
-            creaseAngleDegrees: effectiveCreaseAngle,
-          );
-
-          for (final edge in edges) {
-            final midX = (edge.start.x + edge.end.x) * 0.5;
-            final midY = (edge.start.y + edge.end.y) * 0.5;
-            final midZ = (edge.start.z + edge.end.z) * 0.5;
-            final vx = midX - eye.x;
-            final vy = midY - eye.y;
-            final vz = midZ - eye.z;
-            if (edge.normalA != null) {
-              final dotA = edge.normalA!.x * vx + edge.normalA!.y * vy + edge.normalA!.z * vz;
-              if (edge.normalB == null) {
-                // Boundary edge whose single face points away from camera
-                if (dotA >= 0.0001) continue;
-              } else {
-                final dotB = edge.normalB!.x * vx + edge.normalB!.y * vy + edge.normalB!.z * vz;
-                if (dotA >= 0.0001 && dotB >= 0.0001) {
-                  // Both adjacent faces point away from the camera
-                  continue;
-                }
-              }
-            }
-
-            final p1 = projection.project(RenderScenePoint(x: edge.start.x, y: edge.start.y, z: edge.start.z));
-            final p2 = projection.project(RenderScenePoint(x: edge.end.x, y: edge.end.y, z: edge.end.z));
-
-            if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
-
-            addCandidateEdge(
-              p1: p1.screen,
-              p2: p2.screen,
-              d1: p1.depth,
-              d2: p2.depth,
-              objectId: objId,
-              kind: object.kindKey,
-            );
-          }
+        if (isGlassTri) {
+          glassPosList.addAll([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
+          glassColorsList.add(color.toARGB32());
         } else {
-          // Bounding box edges fallback
-          final min = object.bounds.min;
-          final max = object.bounds.max;
-          if (max.x > min.x && max.y > min.y && max.z >= min.z) {
-            final corners = <RenderScenePoint>[
-              RenderScenePoint(x: min.x, y: min.y, z: min.z),
-              RenderScenePoint(x: max.x, y: min.y, z: min.z),
-              RenderScenePoint(x: max.x, y: max.y, z: min.z),
-              RenderScenePoint(x: min.x, y: max.y, z: min.z),
-              RenderScenePoint(x: min.x, y: min.y, z: max.z),
-              RenderScenePoint(x: max.x, y: min.y, z: max.z),
-              RenderScenePoint(x: max.x, y: max.y, z: max.z),
-              RenderScenePoint(x: min.x, y: max.y, z: max.z),
-            ];
-            const boxEdgeIndices = <(int, int)>[
-              (0, 1), (1, 2), (2, 3), (3, 0),
-              (4, 5), (5, 6), (6, 7), (7, 4),
-              (0, 4), (1, 5), (2, 6), (3, 7),
-            ];
-            for (final (idx1, idx2) in boxEdgeIndices) {
-              final p1 = projection.project(corners[idx1]);
-              final p2 = projection.project(corners[idx2]);
-              if (p1.depth <= 0.05 && p2.depth <= 0.05) continue;
+          opaquePosList.addAll([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
+          opaqueColorsList.add(color.toARGB32());
+          opaqueObjIdsList.add(objIdx);
+          opaqueCasterList.add(isCaster);
+        }
+      }
 
-              addCandidateEdge(
-                p1: p1.screen,
-                p2: p2.screen,
-                d1: p1.depth,
-                d2: p2.depth,
-                objectId: objId,
-                kind: object.kindKey,
-              );
-            }
+      if (options.edgeWidth > 0.01) {
+        final edges = edgeExtractor.extractFromVertices(
+          cacheKey: mesh,
+          vertices: [
+            for (final p in positions) StyleVector3D(p.x, p.y, p.z),
+          ],
+          indices: indices,
+        );
+        for (final edge in edges) {
+          edgeSegList.addAll([
+            edge.start.x,
+            edge.start.y,
+            edge.start.z,
+            edge.end.x,
+            edge.end.y,
+            edge.end.z,
+          ]);
+          final na = edge.normalA;
+          final nb = edge.normalB;
+          if (na != null) {
+            edgeNormAList.addAll([na.x, na.y, na.z]);
+          } else {
+            edgeNormAList.addAll([0.0, 0.0, 1.0]);
           }
+          if (nb != null) {
+            edgeNormBList.addAll([nb.x, nb.y, nb.z]);
+          } else {
+            edgeNormBList.addAll([0.0, 0.0, 1.0]);
+          }
+          edgeBoundaryList.add(edge.isBoundary || na == null || nb == null ? 1 : 0);
         }
       }
-
-      final candidateObjectIds = objectFaces.keys.toList(growable: false);
-      var occludedCount = 0;
-      var drawnCount = 0;
-      final kindCounts = <String, int>{};
-      for (final edge in allCandidateEdges) {
-        if (_isEdgeOccluded(
-          edge: edge,
-          candidateObjectIds: candidateObjectIds,
-          objectMinDepth: objectMinDepth,
-          objectScreenBounds: objectScreenBounds,
-          objectFaces: objectFaces,
-        )) {
-          occludedCount++;
-          continue;
-        }
-
-        drawnCount++;
-        kindCounts[edge.kind] = (kindCounts[edge.kind] ?? 0) + 1;
-        canvas.drawLine(edge.start, edge.end, edgePaint);
-      }
-      debugPrint('[DRAWING RENDERER] candidate: ${allCandidateEdges.length}, occluded: $occludedCount, drawn: $drawnCount');
-      debugPrint('[DRAWING RENDERER] drawn by kind: $kindCounts');
     }
 
-    // 7. Architectural Title Block & Stamp
-    decorations.drawArchitecturalTitleBlock(
-      canvas: canvas,
-      size: targetSize,
-      projectName: projectName ?? 'Tecton Loyiha',
-      cameraLabel: cameraLabel ?? '3D Kamera',
-      styleModeLabel: isBlueprint ? 'Moviy Chizma (Blueprint)' : options.mode.label,
-      isDark: isBlueprint || options.mode == ArchitecturalRenderMode.clay && options.clayTone == ClayTone.graphite,
+    final modeIndex = switch (options.mode) {
+      ArchitecturalRenderMode.clay => 0,
+      ArchitecturalRenderMode.hiddenLine => 1,
+      ArchitecturalRenderMode.shadedWithEdges => 2,
+    };
+
+    return RasterizerSceneInput(
+      width: width,
+      height: height,
+      isPerspective: orbitProjectionStyle == RenderSceneOrbitProjectionStyle.perspective,
+      fovDegrees: camera.fovDegrees,
+      zoomScale: camera.zoomScale,
+      cameraDistance: camera.distance,
+      eyeX: basis.eye.x,
+      eyeY: basis.eye.y,
+      eyeZ: basis.eye.z,
+      rightX: basis.right.x,
+      rightY: basis.right.y,
+      rightZ: basis.right.z,
+      upX: basis.up.x,
+      upY: basis.up.y,
+      upZ: basis.up.z,
+      fwdX: basis.forward.x,
+      fwdY: basis.forward.y,
+      fwdZ: basis.forward.z,
+      boundsMinX: scene.bounds.min.x,
+      boundsMinY: scene.bounds.min.y,
+      boundsMinZ: scene.bounds.min.z,
+      boundsMaxX: scene.bounds.max.x,
+      boundsMaxY: scene.bounds.max.y,
+      boundsMaxZ: scene.bounds.max.z,
+      lightX: lightVecRaw[0],
+      lightY: lightVecRaw[1],
+      lightZ: lightVecRaw[2],
+      bgArgb: bgColor.toARGB32(),
+      edgeArgb: options.resolvedEdgeColor.toARGB32(),
+      edgeWidthPx: options.edgeWidth * (height / 900.0).clamp(0.85, 2.5),
+      modeIndex: modeIndex,
+      clayBaseArgb: options.clayTone.baseSurfaceColor.toARGB32(),
+      paperArgb: options.paperColor.toARGB32(),
+      isBlueprint: isBlueprint,
+      castShadows: options.castShadows,
+      ambientIntensity: options.ambientLightIntensity,
+      directionalIntensity: options.directionalLightIntensity,
+      aoIntensity: options.ambientOcclusionIntensity,
+      surfaceAlpha: options.surfaceAlpha,
+      opaquePositions: Float32List.fromList(opaquePosList),
+      opaqueColorsArgb: Int32List.fromList(opaqueColorsList),
+      opaqueObjectIds: Int32List.fromList(opaqueObjIdsList),
+      opaqueIsCaster: Uint8List.fromList(opaqueCasterList),
+      glassPositions: Float32List.fromList(glassPosList),
+      glassColorsArgb: Int32List.fromList(glassColorsList),
+      edgeSegments: Float32List.fromList(edgeSegList),
+      edgeNormalsA: Float32List.fromList(edgeNormAList),
+      edgeNormalsB: Float32List.fromList(edgeNormBList),
+      edgeIsBoundary: Uint8List.fromList(edgeBoundaryList),
+      cameraMetadata: <String, Object?>{
+        'projectionStyle': orbitProjectionStyle.name,
+        'fovDegrees': camera.fovDegrees,
+        'distance': camera.distance,
+        'yawRadians': camera.yawRadians,
+        'pitchRadians': camera.pitchRadians,
+        'zoomScale': camera.zoomScale,
+        'center': <double>[camera.center.x, camera.center.y, camera.center.z],
+      },
     );
   }
 }
-
-bool _isEdgeOccluded({
-  required _EdgeCandidate edge,
-  required List<int> candidateObjectIds,
-  required Map<int, double> objectMinDepth,
-  required Map<int, Rect> objectScreenBounds,
-  required Map<int, List<_OcclusionFace>> objectFaces,
-}) {
-  final mid = edge.mid;
-  final eDepth = edge.depth;
-  final eObjId = edge.objectId;
-
-  for (final otherId in candidateObjectIds) {
-    final isSelf = otherId == eObjId;
-    final depthEpsilon = isSelf ? 0.005 : 0.001;
-
-    final otherMinD = objectMinDepth[otherId];
-    if (otherMinD == null || otherMinD >= eDepth - depthEpsilon) {
-      continue;
-    }
-
-    final otherRect = objectScreenBounds[otherId];
-    if (otherRect == null || !otherRect.inflate(2.0).contains(mid)) {
-      continue;
-    }
-
-    final faces = objectFaces[otherId];
-    if (faces == null) continue;
-
-    for (var fIdx = 0; fIdx < faces.length; fIdx++) {
-      final face = faces[fIdx];
-      if (face.minDepth >= eDepth - depthEpsilon) {
-        continue;
-      }
-      if (!face.bounds.inflate(1.5).contains(mid)) {
-        continue;
-      }
-
-      final a = face.pA;
-      final b = face.pB;
-      final c = face.pC;
-
-      final det = (b.dx - a.dx) * (c.dy - a.dy) - (b.dy - a.dy) * (c.dx - a.dx);
-      if (det.abs() < 1e-6) {
-        continue;
-      }
-      final invDet = 1.0 / det;
-      final px = mid.dx - a.dx;
-      final py = mid.dy - a.dy;
-      final wb = (px * (c.dy - a.dy) - py * (c.dx - a.dx)) * invDet;
-      final wc = ((b.dx - a.dx) * py - (b.dy - a.dy) * px) * invDet;
-      final wa = 1.0 - wb - wc;
-      if (wa < -0.005 || wa > 1.005 || wb < -0.005 || wb > 1.005 || wc < -0.005 || wc > 1.005) {
-        continue;
-      }
-
-      final invZ = wa / face.zA + wb / face.zB + wc / face.zC;
-      final faceDepthAtPoint = invZ > 1e-8 ? 1.0 / invZ : (wa * face.zA + wb * face.zB + wc * face.zC);
-      if (faceDepthAtPoint < eDepth - depthEpsilon) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
