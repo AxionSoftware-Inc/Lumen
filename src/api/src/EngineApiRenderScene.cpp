@@ -658,11 +658,21 @@ RenderSceneDTO build_render_scene(
         if (const auto* stair = element.stair(); stair != nullptr) {
             if (!render_scene_stage_includes_kind(stage, ApiElementKind::Stair)) continue;
             std::string path_points;
-            for (std::size_t point_index = 0; point_index < stair->path_points.size(); ++point_index) {
-                if (point_index != 0) path_points += ';';
-                path_points += std::to_string(stair->path_points[point_index].x);
-                path_points += ',';
-                path_points += std::to_string(stair->path_points[point_index].y);
+            if (stair->path_points.empty()) {
+                const auto dir_len = std::hypot(stair->direction.x, stair->direction.y);
+                if (dir_len > 1e-6 && stair->total_run_meters > 1e-6) {
+                    const auto end_x = stair->start.x + (stair->direction.x / dir_len) * stair->total_run_meters;
+                    const auto end_y = stair->start.y + (stair->direction.y / dir_len) * stair->total_run_meters;
+                    path_points = std::to_string(stair->start.x) + ',' + std::to_string(stair->start.y) +
+                        ';' + std::to_string(end_x) + ',' + std::to_string(end_y);
+                }
+            } else {
+                for (std::size_t point_index = 0; point_index < stair->path_points.size(); ++point_index) {
+                    if (point_index != 0) path_points += ';';
+                    path_points += std::to_string(stair->path_points[point_index].x);
+                    path_points += ',';
+                    path_points += std::to_string(stair->path_points[point_index].y);
+                }
             }
             const auto* assembly = stair->assembly_id == 0 ? nullptr : document.get_layered_assembly(stair->assembly_id);
             const std::string stair_type_name = assembly != nullptr ? assembly->name : "Monolithic Stair";
