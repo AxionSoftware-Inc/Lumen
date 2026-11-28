@@ -240,6 +240,45 @@ internal class RenderSceneViewportController(
       host.selectionOverlay.invalidate()
       host.filamentView?.setShadowingEnabled(host.realShadowVisible(host.projectionMode))
       host.updateSunLightDirection(host.projectionMode)
+      host.engine?.let { eng ->
+        val rm = eng.renderableManager
+        var casterCount = 0
+        var receiverCount = 0
+        fun syncEntityShadows(entity: Int, kind: String, isGlass: Boolean) {
+          val inst = rm.getInstance(entity)
+          if (inst == 0) return
+          val cast = shadows && !isGlass && RenderSceneLightingMath.isShadowCasterKind(kind)
+          val receive = shadows && RenderSceneLightingMath.isShadowReceiverKind(kind)
+          if (cast) casterCount++
+          if (receive) receiverCount++
+          rm.setCastShadows(inst, cast)
+          rm.setReceiveShadows(inst, receive)
+        }
+        for (entry in host.renderables.values) {
+          syncEntityShadows(
+            entry.entity,
+            entry.objectData.kind,
+            entry.baseColor.size >= 4 && entry.baseColor[3] < 0.99f,
+          )
+        }
+        for (batch in host.faceBatches) {
+          syncEntityShadows(
+            batch.entity,
+            batch.key.kind,
+            batch.key.materialVariant == "glass",
+          )
+        }
+        for (group in host.instanceFaceGroups) {
+          val isGlass = group.baseColor.size >= 4 && group.baseColor[3] < 0.99f
+          for (entity in group.entities) {
+            syncEntityShadows(entity, group.kind, isGlass)
+          }
+        }
+        android.util.Log.i(
+          "RenderSceneFilamentHost",
+          "Shadow sync: enabled=$shadows visible=${host.realShadowVisible(host.projectionMode)} casters=$casterCount receivers=$receiverCount",
+        )
+      }
       if (host.shadowsEnabled && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady && host.supportsFilamentShadows(host.projectionMode)) {
         host.engine?.let { eng ->
           host.scene?.let { scn ->

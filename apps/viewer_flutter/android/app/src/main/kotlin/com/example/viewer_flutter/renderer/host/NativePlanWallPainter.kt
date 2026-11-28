@@ -40,29 +40,21 @@ internal object NativePlanWallPainter {
 
     if (shadowsEnabled && !wireframe) {
       val density = context.resources.displayMetrics.density
-      val pxPerM = kotlin.math.abs(unitX.x - origin.x).coerceAtLeast(10f)
-      val shadowDistance = (1.4f * pxPerM).coerceIn(24f * density, 55f * density)
+      val pxPerM = kotlin.math.hypot(
+        (unitX.x - origin.x).toDouble(),
+        (unitX.y - origin.y).toDouble(),
+      ).toFloat().coerceAtLeast(10f)
+      val shadowDistance = (0.55f * pxPerM).coerceIn(10f * density, 24f * density)
       val dx = shadowDistance * 0.7071f
       val dy = shadowDistance * 0.7071f
 
-      val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(65, 15, 23, 42)
-        maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
-      }
-      val stepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.BLACK
+        color = Color.argb(95, 15, 23, 42)
       }
-
-      val count = 16
-      canvas.saveLayer(null, layerPaint)
-      for (i in 1..count) {
-        val t = i.toFloat() / count
-        canvas.save()
-        canvas.translate(dx * t, dy * t)
-        canvas.drawPath(screenPath, stepPaint)
-        canvas.restore()
-      }
+      canvas.save()
+      canvas.translate(dx, dy)
+      canvas.drawPath(screenPath, shadowPaint)
       canvas.restore()
     }
 

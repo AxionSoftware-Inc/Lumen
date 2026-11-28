@@ -139,7 +139,7 @@ class ViewportControlDeck extends StatelessWidget {
                   ),
               ],
             ),
-            if (onToggleShadows != null) ...[
+            if (is3D && onToggleShadows != null) ...[
               const SizedBox(width: 4),
               IconButton.filledTonal(
                 tooltip: shadowsEnabled ? 'Soyani o‘chirish' : 'Soyani yoqish',

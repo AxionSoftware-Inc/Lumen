@@ -6,13 +6,13 @@ package com.example.viewer_flutter
 internal object RenderSceneLightingMath {
 
   /**
-   * Only envelope-defining exterior structural elements cast shadows (walls, roofs, slabs, curtain walls).
-   * Interior framing, beams, columns, MEP, furniture, stairs, ceilings and openings are excluded
-   * to keep shadow draw calls and depth pass cost 80-90% lower for large multi-building complexes.
+   * Performance optimization: ONLY walls and roofs cast shadows.
+   * Floors, slabs, openings, stairs, furniture, columns, beams, and millions of
+   * small interior/MEP/site elements are excluded from the shadow depth pass.
    */
   fun isShadowCasterKind(kind: String): Boolean {
     val norm = normalizeKind(kind)
-    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" || norm == "curtain_wall"
+    return norm == "wall" || norm == "roof"
   }
 
   fun isShadowReceiverKind(kind: String): Boolean {
@@ -60,8 +60,9 @@ internal object RenderSceneLightingMath {
       val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
       return floatArrayOf((sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
     } else {
-      // 3D Isometric / Perspective: Revit architectural sun angle
-      return floatArrayOf(-0.577f, -0.707f, 0.408f)
+      // 3D Isometric / Perspective: high-angle architectural sun so ground/eaves cast
+      // clear shadows while all 4 vertical facades stay evenly illuminated.
+      return floatArrayOf(-0.350f, -0.880f, 0.320f)
     }
   }
 
@@ -84,7 +85,7 @@ internal object RenderSceneLightingMath {
       return floatArrayOf((fillX / fillLen).toFloat(), (fillY / fillLen).toFloat(), (fillZ / fillLen).toFloat())
     } else {
       // Counter-sun direction so opposite building facades receive balanced light instead of crushed shadows
-      return floatArrayOf(0.577f, -0.707f, -0.408f)
+      return floatArrayOf(0.350f, -0.880f, -0.320f)
     }
   }
 }

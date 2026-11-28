@@ -7,12 +7,12 @@ import com.google.android.filament.filamat.MaterialPackage
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-// BIM sun preset: balanced directional source (26,000 lx) with soft ambient sky
-// fill (14,000 lx). This prevents the sunlit facade from blowing out into blinding
-// white while ensuring crisp architectural cast shadows and readable shaded sides.
-internal const val BIM_SUN_INTENSITY = 26000.0f
-// Balanced ambient sky illumination for legible, natural architectural shadows.
-internal const val BIM_IBL_INTENSITY = 14000.0f
+// BIM sun preset: balanced directional source (24,000 lx) with equal ambient sky
+// IBL (24,000 lx) so all 4 facades remain evenly bright and materials stay crisp
+// while cast shadows from walls and roofs remain clearly readable.
+internal const val BIM_SUN_INTENSITY = 24000.0f
+// Balanced ambient sky illumination so non-sun-facing walls are never crushed dark.
+internal const val BIM_IBL_INTENSITY = 24000.0f
 internal const val BIM_SUN_ANGULAR_RADIUS = 0.0f
 
 // Architectural PBR Material Model:

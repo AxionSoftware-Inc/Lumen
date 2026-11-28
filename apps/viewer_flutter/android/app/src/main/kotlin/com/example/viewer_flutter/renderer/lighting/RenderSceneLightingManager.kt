@@ -81,11 +81,10 @@ internal class RenderSceneLightingManager(
   fun createFillLight(engine: Engine) {
     val entity = EntityManager.get().create()
     try {
-      LightManager.Builder(LightManager.Type.SUN)
+      LightManager.Builder(LightManager.Type.DIRECTIONAL)
         .color(0.92f, 0.94f, 0.98f)
         .intensity(26000.0f)
         .direction(0.577f, -0.707f, -0.408f)
-        .sunAngularRadius(0.045f)
         .castLight(true)
         .castShadows(false)
         .build(engine, entity)
@@ -137,7 +136,7 @@ internal class RenderSceneLightingManager(
     // Overdriving IBL to 30,000 lx without directional light causes specular
     // scintillation, dithering noise, and quantization grain during camera orbit.
     if (hasIbl) {
-      indirectLight?.intensity = BIM_IBL_INTENSITY
+      indirectLight?.intensity = if (isShadowed) 22000.0f else BIM_IBL_INTENSITY
     }
 
     // Directional architectural sun light:
@@ -147,18 +146,18 @@ internal class RenderSceneLightingManager(
     if (lm != null && sun != null) {
       val sunInst = lm.getInstance(sun)
       if (sunInst != 0) {
-        lm.setIntensity(sunInst, BIM_SUN_INTENSITY)
+        lm.setIntensity(sunInst, if (isShadowed) 32000.0f else BIM_SUN_INTENSITY)
         lm.setShadowCaster(sunInst, isShadowed)
       }
     }
 
     // Balanced fill light (counter-directional):
-    // In shadowed mode, fill is reduced to preserve crisp architectural shadow contrast.
-    // In unshadowed mode, provide gentle fill (12,000 lx) so reverse facades stay readable.
+    // Keep counter-fill closely matched to the sun's horizontal component so all 4
+    // facades have uniform brightness while ground/eave shadows stay crisp.
     if (lm != null && fill != null) {
       val fillInst = lm.getInstance(fill)
       if (fillInst != 0) {
-        val fillIntensity = if (isShadowed) (if (hasIbl) 0.0f else 8000.0f) else 12000.0f
+        val fillIntensity = if (isShadowed) 28000.0f else 24000.0f
         lm.setIntensity(fillInst, fillIntensity)
         lm.setShadowCaster(fillInst, false)
       }
@@ -167,27 +166,20 @@ internal class RenderSceneLightingManager(
 
   fun loadHdriEnvironment(engine: Engine): Boolean {
     return try {
-      val iblBundle = KTX1Loader.createIndirectLight(
-        engine,
-        readAssetBuffer("envs/default/default_env_ibl.ktx"),
-        KTX1Loader.Options(),
-      )
-      val skyboxBundle = KTX1Loader.createSkybox(
-        engine,
-        readAssetBuffer("envs/default/default_env_skybox.ktx"),
-        KTX1Loader.Options(),
-      )
-      indirectLight = iblBundle.indirectLight
-      indirectLightTexture = iblBundle.cubemap
+      // Uniform Band-0 Spherical Harmonic ambient light:
+      // Eliminates directional cubemap hotspots so all 4 building facades receive
+      // identical, crisp ambient illumination without 3 darker walls vs 1 bright wall.
+      indirectLight = IndirectLight.Builder()
+        .irradiance(1, floatArrayOf(1.0f, 1.0f, 1.0f))
+        .intensity(BIM_IBL_INTENSITY)
+        .build(engine)
       applyDisplayLightingPreset()
-      hdriSkybox = skyboxBundle.skybox
-      hdriSkyboxTexture = skyboxBundle.cubemap
       host.scene?.indirectLight = indirectLight
-      host.onStatusUpdate("HDRI environment loaded; stable IBL lighting enabled.")
+      host.onStatusUpdate("Uniform architectural ambient IBL enabled.")
       true
     } catch (error: Throwable) {
-      host.onStatusUpdate("HDRI environment unavailable; using neutral skybox.")
-      Log.w("RenderSceneHostView", "HDRI load failed: ${error.message ?: error::class.java.simpleName}", error)
+      host.onStatusUpdate("Ambient IBL unavailable; using directional lighting.")
+      Log.w("RenderSceneHostView", "Uniform IBL init failed: ${error.message ?: error::class.java.simpleName}", error)
       false
     }
   }
