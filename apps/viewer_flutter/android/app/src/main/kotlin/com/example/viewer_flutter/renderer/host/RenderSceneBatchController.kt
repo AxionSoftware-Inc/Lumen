@@ -268,6 +268,16 @@ internal class RenderSceneBatchController(
       clipActive = host.clipVolume.active,
     )
 
+  fun isWorldPrebakedGeometry(objectData: SceneObject): Boolean {
+    val meta = objectData.metadata
+    return meta.containsKey("revit_id") ||
+      meta["external_mesh"] == "true" ||
+      meta.containsKey("parent_element_id") ||
+      meta.containsKey("ifc_entity") ||
+      meta.containsKey("ifc_proxy") ||
+      meta["source_format"] != null
+  }
+
   private fun shouldBuildEdgeForLargeScene(
     objectData: SceneObject,
     sceneObjectCount: Int,
@@ -972,7 +982,8 @@ internal class RenderSceneBatchController(
       if (isFamilyPlanObject(objectData)) continue
       try {
         val geometry = host.objectGeometry(objectData) ?: continue
-        val normalizedInstance = if (isInstanceCandidate(objectData)) {
+        val isPrebaked = isWorldPrebakedGeometry(objectData)
+        val normalizedInstance = if (!isPrebaked && isInstanceCandidate(objectData)) {
           normalizedInstanceGeometry(objectData, geometry, allocateLocalBuffers = false)
         } else {
           null
@@ -1022,9 +1033,10 @@ internal class RenderSceneBatchController(
       // - High-poly meshes (>= 200 verts) with >= 2 instances qualify for entity instancing,
       //   as long as the global instance entity budget (maxInstanceEntities) is not exceeded.
       // - Everything else folds into faceChunks for massive draw-call reduction.
+      val hasWorldMesh = sources.any { (obj, _) -> isWorldPrebakedGeometry(obj) }
       val isHighPoly = firstVertCount >= 200 || (sources.size * firstVertCount >= 50_000)
       val withinEntityBudget = (activeInstanceEntities + sources.size) <= maxInstanceEntities
-      val useInstancing = sources.size >= 2 && isHighPoly && withinEntityBudget
+      val useInstancing = sources.size >= 2 && isHighPoly && withinEntityBudget && !hasWorldMesh
 
       if (useInstancing) {
         val repNormalized = normalizedInstanceGeometry(

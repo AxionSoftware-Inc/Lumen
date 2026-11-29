@@ -1192,6 +1192,8 @@ namespace ArvelaRevitExporter
                                elem.Category?.BuiltInCategory == BuiltInCategory.OST_EdgeSlab;
 
             bool isViewPriority = isHostSweep ||
+                                  elem is Wall ||
+                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Walls ||
                                   elem is FamilyInstance ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Windows ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Doors ||
