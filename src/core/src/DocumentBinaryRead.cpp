@@ -460,6 +460,8 @@ Element read_element_record(BinaryReader& reader, ElementId& max_id) {
                 wall_data.axis = Line2{Point2{sx, sy}, Point2{ex, ey}};
                 wall_data.thickness_meters = std::max(0.02, thick);
                 wall_data.height_meters = std::max(0.1, h);
+                wall_data.geometry.dirty = false;
+                wall_data.layered_geometry.dirty = false;
                 wall_data.geometry.triangles = static_cast<int>(mesh.indices.size() / 3);
                 wall_data.geometry.mesh = std::move(mesh);
 
@@ -679,6 +681,7 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
         }
 
         document.replace_state(std::move(project_name), std::move(elements), max_id + 1);
+        document.set_automatic_wall_join_enabled(false);
         ensure_default_project_catalog(document);
         return document;
     }
@@ -776,6 +779,8 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
                 wall_data.thickness_meters = std::max(0.02, thickness);
                 wall_data.height_meters = std::max(0.1, height);
                 wall_data.wall_type_id = wall_type_id;
+                wall_data.geometry.dirty = false;
+                wall_data.layered_geometry.dirty = false;
                 wall_data.geometry.triangles = static_cast<int>(mesh.indices.size() / 3);
                 wall_data.geometry.mesh = std::move(mesh);
 
@@ -801,6 +806,7 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
     ElementId next_id = std::max(max_id + 1, explicit_next_id);
     Document document(project_name);
     document.replace_state(std::move(project_name), std::move(elements), next_id);
+    document.set_automatic_wall_join_enabled(false);
     ensure_default_project_catalog(document);
     return document;
 }

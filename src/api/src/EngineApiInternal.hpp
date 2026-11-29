@@ -587,9 +587,18 @@ ApiVoidResult recompute_impl(EngineSession::Impl& impl, ComputeMode mode);
 
 template <typename Fn>
 inline ApiVoidResult apply_mutation(EngineSession::Impl& impl, const std::string& name, Fn&& fn) {
-    const auto before = impl.project.to_json();
+    const auto is_large_scene = impl.document().elements().size() > 500;
+    const auto before = is_large_scene ? std::string{} : impl.project.to_json();
     try {
         fn(impl.document());
+        if (is_large_scene) {
+            impl.redo_stack.clear();
+            impl.mark_all_derived_dirty();
+            if (impl.performance_profile == PerformanceProfile::Performance && impl.compute_mode != ComputeMode::InteractivePreview) {
+                (void)recompute_impl(impl, ComputeMode::Normal);
+            }
+            return success_void();
+        }
         const auto after = impl.project.to_json();
         if (after != before) {
             push_capped_undo_transaction(impl.undo_stack, SessionTransaction{
@@ -611,9 +620,18 @@ inline ApiVoidResult apply_mutation(EngineSession::Impl& impl, const std::string
 
 template <typename T, typename Fn>
 inline ApiResult<T> apply_mutation_with_value(EngineSession::Impl& impl, const std::string& name, T& value, Fn&& fn) {
-    const auto before = impl.project.to_json();
+    const auto is_large_scene = impl.document().elements().size() > 500;
+    const auto before = is_large_scene ? std::string{} : impl.project.to_json();
     try {
         fn(impl.document(), value);
+        if (is_large_scene) {
+            impl.redo_stack.clear();
+            impl.mark_all_derived_dirty();
+            if (impl.performance_profile == PerformanceProfile::Performance && impl.compute_mode != ComputeMode::InteractivePreview) {
+                (void)recompute_impl(impl, ComputeMode::Normal);
+            }
+            return success_result(std::move(value));
+        }
         const auto after = impl.project.to_json();
         if (after != before) {
             push_capped_undo_transaction(impl.undo_stack, SessionTransaction{

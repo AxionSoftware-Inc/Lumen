@@ -12,7 +12,9 @@ internal enum class BimMaterialClass {
   BRICK,
   WOOD,
   ROOF,
-  CONCRETE;
+  CONCRETE,
+  METAL,
+  PLASTER;
 }
 
 /**
@@ -185,13 +187,33 @@ internal object RenderSceneStyle {
     ) {
       return BimMaterialClass.WOOD
     }
+    if (tokens.contains("metal") || tokens.contains("steel") || tokens.contains("aluminum") ||
+      tokens.contains("iron") || tokens.contains("copper") || tokens.contains("brass") ||
+      tokens.contains("bronze") || tokens.contains("chrome") || tokens.contains("mullion") ||
+      tokens.contains("railing") || tokens.contains("po'lat") || tokens.contains("temir") ||
+      tokens.contains("metall")
+    ) {
+      return BimMaterialClass.METAL
+    }
+    if (tokens.contains("plaster") || tokens.contains("gypsum") || tokens.contains("gips") ||
+      tokens.contains("suvoq") || tokens.contains("paint") || tokens.contains("drywall") ||
+      tokens.contains("bo'yoq") || tokens.contains("interior") || tokens.contains("partition")
+    ) {
+      return BimMaterialClass.PLASTER
+    }
     if (rawKind == "window") {
       return BimMaterialClass.WOOD
     }
-    if (tokens.contains("brick") || tokens.contains("g'isht") || tokens.contains("gisht") ||
-      rawKind == "wall"
-    ) {
+    if (tokens.contains("brick") || tokens.contains("g'isht") || tokens.contains("gisht")) {
       return BimMaterialClass.BRICK
+    }
+    if (tokens.contains("concrete") || tokens.contains("beton") || tokens.contains("cement") ||
+      rawKind == "column" || rawKind == "beam"
+    ) {
+      return BimMaterialClass.CONCRETE
+    }
+    if (rawKind == "wall") {
+      return BimMaterialClass.PLASTER
     }
     return BimMaterialClass.CONCRETE
   }
@@ -203,6 +225,8 @@ internal object RenderSceneStyle {
       BimMaterialClass.PAVING -> "tile"
       BimMaterialClass.CONCRETE -> "concrete"
       BimMaterialClass.BRICK -> "brick"
+      BimMaterialClass.METAL -> "concrete"
+      BimMaterialClass.PLASTER -> "plaster"
       else -> {
         val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
         val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
@@ -212,7 +236,7 @@ internal object RenderSceneStyle {
             combined.contains("gips") || combined.contains("plaster") -> "plaster"
           patternType == "tilegrid" || patternType == "herringbone" || combined.contains("tile") ||
             combined.contains("kafel") || combined.contains("plitka") -> "tile"
-          else -> "brick"
+          else -> "plaster"
         }
       }
     }
@@ -241,7 +265,7 @@ internal object RenderSceneStyle {
       BimMaterialClass.GRASS, BimMaterialClass.EARTH, BimMaterialClass.WATER -> 3.0f
       BimMaterialClass.PAVING -> 4.0f
       BimMaterialClass.BRICK, BimMaterialClass.ROOF -> 5.0f
-      BimMaterialClass.CONCRETE, BimMaterialClass.GLASS -> 1.0f
+      BimMaterialClass.CONCRETE, BimMaterialClass.GLASS, BimMaterialClass.METAL, BimMaterialClass.PLASTER -> 1.0f
     }
   }
 
@@ -395,6 +419,7 @@ internal object RenderSceneStyle {
     // Explicit material_color mavjud bo'lsa darhol ustuvor qo'llanadi:
     val customColor = parseHexRgba(objectData.metadata["material_color"])
       ?: parseHexRgba(objectData.metadata["materialColor"])
+      ?: parseHexRgba(objectData.metadata["color"])
       ?: parseHexRgba(objectData.materialCategory)
     if (customColor != null) {
       return customColor
@@ -412,6 +437,8 @@ internal object RenderSceneStyle {
       BimMaterialClass.WOOD -> floatArrayOf(0.72f, 0.50f, 0.30f, 1.0f)    // Issiq yog'och
       BimMaterialClass.ROOF -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)    // Tom qoplamasi
       BimMaterialClass.CONCRETE -> floatArrayOf(0.74f, 0.76f, 0.78f, 1.0f) // Beton konstruksiya
+      BimMaterialClass.METAL -> floatArrayOf(0.65f, 0.68f, 0.72f, 1.0f)   // Me'moriy po'lat / alyuminiy / metall
+      BimMaterialClass.PLASTER -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f) // Me'moriy oqish suvoq / devor
     }
 
     val themeScale = when (viewportTheme) {

@@ -149,9 +149,6 @@ internal class RenderSceneFilamentHostView(
         filamentView?.antiAliasing = savedAa
         antiAliasingBeforeInteraction = null
       }
-      if (batchController.isHeavyScene() || edgeBatches.size > 120 || faceBatches.size > 60 || instanceFaceGroups.size > 20) {
-        syncVisibility()
-      }
       requestRender()
     }
   }
@@ -165,9 +162,6 @@ internal class RenderSceneFilamentHostView(
       antiAliasingBeforeInteraction = filamentView?.antiAliasing
     }
     filamentView?.antiAliasing = View.AntiAliasing.NONE
-    if (batchController.isHeavyScene() || edgeBatches.size > 120 || faceBatches.size > 60 || instanceFaceGroups.size > 20) {
-      syncVisibility()
-    }
   }
 
   internal fun scheduleShadowResume() {

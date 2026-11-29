@@ -332,8 +332,10 @@ void Document::delete_element(ElementId element_id) {
             remove_element(hosted_id);
         }
         remove_element(element_id);
-        auto_join_walls();
-        detect_rooms();
+        if (automatic_wall_join_enabled_) {
+            auto_join_walls();
+            detect_rooms();
+        }
         invalidate_dependency_graph_cache();
         return;
     }
@@ -341,7 +343,9 @@ void Document::delete_element(ElementId element_id) {
     if (const auto* door = element->door()) {
         remove_hosted_opening(door->host_wall_id, element_id);
         remove_element(element_id);
-        detect_rooms();
+        if (automatic_wall_join_enabled_) {
+            detect_rooms();
+        }
         invalidate_dependency_graph_cache();
         return;
     }
@@ -349,19 +353,21 @@ void Document::delete_element(ElementId element_id) {
     if (const auto* window = element->window()) {
         remove_hosted_opening(window->host_wall_id, element_id);
         remove_element(element_id);
-        detect_rooms();
+        if (automatic_wall_join_enabled_) {
+            detect_rooms();
+        }
         invalidate_dependency_graph_cache();
         return;
     }
 
     const auto is_structural = element->column() != nullptr || element->beam() != nullptr;
     remove_element(element_id);
-    if (is_structural) {
+    if (is_structural && automatic_wall_join_enabled_) {
         // Structural cuts and joins are derived, never owned by the deleted
         // element. Re-resolve immediately so no wall retains a stale void.
         auto_join_structural_elements();
     }
-    if (is_level) {
+    if (is_level && automatic_wall_join_enabled_) {
         detect_rooms();
     }
     invalidate_dependency_graph_cache();

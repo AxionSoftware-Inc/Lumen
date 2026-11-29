@@ -123,12 +123,6 @@ internal class RenderSceneBatchController(
     if (!kindVisible(kind) || !levelVisible(objectData.levelId) || !openingVisibleInPlan(kind)) return false
     if (isFamilyPlanObject(objectData)) return false
     if (host.projectionMode == "topDown" && (kind == "wall" || kind == "stair")) return false
-    if (host.isInteracting && (host.faceBatches.size > 60 || host.instanceFaceGroups.size > 20)) {
-      val category = objectData.metadata["category"]?.trim()?.lowercase() ?: ""
-      if (kind in largeSceneInteractionHiddenKinds || category in largeSceneInteractionHiddenCategories) {
-        return false
-      }
-    }
     return true
   }
 
@@ -181,7 +175,6 @@ internal class RenderSceneBatchController(
 
   fun edgeVisible(key: EdgeBatchKey): Boolean =
     (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
-      !(host.isInteracting && host.displayStyle != "wireframe" && (host.edgeBatches.size > 120 || isHeavyScene())) &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
       openingVisibleInPlan(key.kind) &&
@@ -250,7 +243,10 @@ internal class RenderSceneBatchController(
 
   fun faceMaterialVariant(objectData: SceneObject): String {
     val kind = normalizeKind(objectData.kind)
-    val customColor = objectData.metadata["material_color"] ?: ""
+    val customColor = objectData.metadata["material_color"]
+      ?: objectData.metadata["materialColor"]
+      ?: objectData.metadata["color"]
+      ?: ""
     val matClass = RenderSceneStyle.classifyMaterial(objectData).name.lowercase()
     val base = "$kind:$matClass"
     return if (customColor.isNotEmpty()) {
@@ -697,7 +693,7 @@ internal class RenderSceneBatchController(
         entry.attached = false
       }
     }
-    val hideHeavyDetails = host.isInteracting && isHeavyScene()
+    val hideHeavyDetails = false
     for (batch in host.faceBatches) {
       val visible = !is2dPlan && (batch.nativeKindMask?.let { mask ->
         host.nativeCacheBatchVisible(mask, batch.key.levelId) &&

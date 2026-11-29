@@ -429,14 +429,17 @@ void Document::auto_join_structural_elements() {
                     beam_column_joins_.emplace_back(beam_element->id(), col.id);
                     host_relations_.push_back({.host_id = col.id, .guest_id = beam_element->id(), .kind = HostRelationKind::Join, .priority = 100});
 
-                    // Compute coping cutback if the column center is near the start or end endpoint
-                    const auto dist_to_start = std::hypot(col.pos.x - beam->start.x, col.pos.y - beam->start.y);
-                    const auto dist_to_end = std::hypot(col.pos.x - beam->end.x, col.pos.y - beam->end.y);
-                    if (dist_to_start <= col_radius + 0.05) {
-                        auto_start_cutback = std::max(auto_start_cutback, col_radius);
-                    }
-                    if (dist_to_end <= col_radius + 0.05) {
-                        auto_end_cutback = std::max(auto_end_cutback, col_radius);
+                    // Compute coping cutback if the column physically intersects the beam vertically
+                    // and its center is near the start or end endpoint.
+                    if (z_overlap > 0.001) {
+                        const auto dist_to_start = std::hypot(col.pos.x - beam->start.x, col.pos.y - beam->start.y);
+                        const auto dist_to_end = std::hypot(col.pos.x - beam->end.x, col.pos.y - beam->end.y);
+                        if (dist_to_start <= col_radius + 0.05) {
+                            auto_start_cutback = std::max(auto_start_cutback, col_radius);
+                        }
+                        if (dist_to_end <= col_radius + 0.05) {
+                            auto_end_cutback = std::max(auto_end_cutback, col_radius);
+                        }
                     }
                 }
             }

@@ -611,7 +611,16 @@ internal object RenderSceneMaterialFactory {
       }
     }
 
+    val customColor = if (displayStyle != "solid") {
+      RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
+        ?: RenderSceneStyle.parseHexRgba(objectData.metadata["materialColor"])
+        ?: RenderSceneStyle.parseHexRgba(objectData.metadata["color"])
+        ?: RenderSceneStyle.parseHexRgba(objectData.materialCategory)
+    } else null
+
     val baseColor = when {
+      baseColorOverride != null -> baseColorOverride
+      customColor != null -> customColor
       isGlass -> if (displayStyle == "solid") {
         floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
       } else {
@@ -620,9 +629,8 @@ internal object RenderSceneMaterialFactory {
       isWindow -> if (displayStyle == "solid") {
         floatArrayOf(0.40f, 0.42f, 0.45f, 1.0f)
       } else {
-        floatArrayOf(0.24f, 0.26f, 0.28f, 1.0f)
+        floatArrayOf(0.30f, 0.32f, 0.34f, 1.0f)
       }
-      baseColorOverride != null -> baseColorOverride
       else -> {
         val hexCat = if (displayStyle != "solid") RenderSceneStyle.parseHexRgba(category) else null
         hexCat ?: RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
