@@ -306,12 +306,19 @@ RenderSceneLoadResult parseRenderSceneBinary(
         }, growable: false);
       }
 
+      final phaseDemolished = metadata['Phase Demolished'] ??
+          metadata['property.Phase Demolished'] ??
+          metadata['phase_demolished'];
+      final isDemolished = phaseDemolished != null &&
+          phaseDemolished.toString().trim().isNotEmpty &&
+          phaseDemolished.toString().trim().toLowerCase() != 'none';
+
       return RenderSceneObject(
         elementId: elementId == 0 ? null : elementId,
         kind: kind.isNotEmpty ? kind : 'Unknown',
         levelId: levelId == 0 ? null : levelId,
         selectable: selectable,
-        visibleByDefault: visibleByDefault,
+        visibleByDefault: isDemolished ? false : visibleByDefault,
         revision: revision,
         bounds: bounds.isFinite ? bounds : RenderSceneBounds.zero(),
         mesh: RenderSceneMesh(

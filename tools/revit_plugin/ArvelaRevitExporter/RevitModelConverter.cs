@@ -487,6 +487,22 @@ namespace ArvelaRevitExporter
             // 2. Buzilgan (Demolished) yoki kelajak (Future) fazadagi elementlarni o'tkazib yuborish
             try
             {
+                // Agar element allaqachon buzilgan (demolished) bo'lsa, uni eksport qilmaymiz
+                Parameter? phaseDemolishedParam = elem.get_Parameter(BuiltInParameter.PHASE_DEMOLISHED);
+                if (phaseDemolishedParam != null && phaseDemolishedParam.HasValue)
+                {
+                    ElementId demoId = phaseDemolishedParam.AsElementId();
+                    if (demoId != null && demoId != ElementId.InvalidElementId)
+                    {
+                        return false;
+                    }
+                }
+
+                if (elem.DemolishedPhaseId != null && elem.DemolishedPhaseId != ElementId.InvalidElementId)
+                {
+                    return false;
+                }
+
                 if (active3D != null)
                 {
                     Parameter? phaseParam = active3D.get_Parameter(BuiltInParameter.VIEW_PHASE);
@@ -500,10 +516,6 @@ namespace ArvelaRevitExporter
                                 return false;
                         }
                     }
-                }
-                else if (elem.HasPhases() && elem.DemolishedPhaseId != ElementId.InvalidElementId)
-                {
-                    return false;
                 }
             }
             catch { }

@@ -93,12 +93,13 @@ internal object NativeFamilyInstancingPolicy {
     val kind = normalizedKind.trim().lowercase()
     val category = metadata["category"]?.trim()?.lowercase() ?: ""
     val familyName = metadata["family_name"]?.trim()?.lowercase() ?: ""
-    val isMullion = category.contains("mullion") || familyName.contains("mullion")
+    val isCurtainComponent = category.contains("mullion") || familyName.contains("mullion") ||
+      category.contains("panel") || familyName.contains("panel")
 
     if (kind in legacyInstanceKinds) return true
-    if (kind in systemGeometryKinds && !isMullion) return false
+    if (kind in systemGeometryKinds && !isCurtainComponent) return false
 
-    if (category in systemCategoryNames && !isMullion) return false
+    if (category in systemCategoryNames && !isCurtainComponent) return false
 
     if (metadata["family_asset_id"]?.isNotBlank() == true ||
       metadata["property.family_asset_id"]?.isNotBlank() == true ||
@@ -108,7 +109,7 @@ internal object NativeFamilyInstancingPolicy {
       return true
     }
 
-    if (isMullion) return true
+    if (isCurtainComponent) return true
 
     if (kind !in familyInstanceKinds) return false
 

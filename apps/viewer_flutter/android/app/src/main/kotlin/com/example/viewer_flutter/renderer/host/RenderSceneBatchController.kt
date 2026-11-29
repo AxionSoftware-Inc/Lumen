@@ -225,7 +225,7 @@ internal class RenderSceneBatchController(
     val centerZ = (bounds.min.z + bounds.max.z) * 0.5
     return EdgeBatchKey(
       kind = normalizeKind(objectData.kind),
-      levelId = objectData.levelId,
+      levelId = if (host.projectionMode == "topDown") objectData.levelId else null,
       tileX = floor(centerX / tileSizeMeters).toInt(),
       tileZ = floor(centerZ / tileSizeMeters).toInt(),
       curvedWall = normalizeKind(objectData.kind) == "wall" &&
@@ -1006,8 +1006,26 @@ internal class RenderSceneBatchController(
         Log.e(TAG, "Failed to create Filament renderable for ${objectData.kind}", error)
       }
     }
+    var activeInstanceEntities = 0
+    val maxInstanceEntities = when {
+      objects.size >= 3000 -> 64
+      objects.size >= 1000 -> 128
+      else -> 256
+    }
+
     for ((_, sources) in instanceChunks) {
-      val useInstancing = sources.size >= 2
+      val firstVertCount = sources.first().second.vertexCount
+      // Universal Instancing vs Spatial Batching Policy:
+      // Mobile GPUs choke when draw calls exceed ~200-300.
+      // - Low-poly repetitive objects (< 200 verts, like mullions, panels, balusters, sweeps, simple fixtures)
+      //   MUST be folded into faceChunks (spatial combineGeometry) -> 1 draw call per tile, 60 FPS!
+      // - High-poly meshes (>= 200 verts) with >= 2 instances qualify for entity instancing,
+      //   as long as the global instance entity budget (maxInstanceEntities) is not exceeded.
+      // - Everything else folds into faceChunks for massive draw-call reduction.
+      val isHighPoly = firstVertCount >= 200 || (sources.size * firstVertCount >= 50_000)
+      val withinEntityBudget = (activeInstanceEntities + sources.size) <= maxInstanceEntities
+      val useInstancing = sources.size >= 2 && isHighPoly && withinEntityBudget
+
       if (useInstancing) {
         val repNormalized = normalizedInstanceGeometry(
           sources.first().first,
@@ -1017,6 +1035,7 @@ internal class RenderSceneBatchController(
         if (repNormalized != null) {
           sources[0] = Triple(sources[0].first, sources[0].second, repNormalized)
           createInstanceFaceGroup(engine, scene, sources)
+          activeInstanceEntities += sources.size
           continue
         }
       }
@@ -1160,9 +1179,11 @@ internal class RenderSceneBatchController(
         val geometry = if (host.clipVolume.active) host.objectGeometry(objectData) else null
         if (host.clipVolume.active && geometry == null) continue
         val bounds = geometry?.bounds ?: host.toVisualObject(objectData).bounds
-        host.edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
-          edgeChunks.getOrPut(edgeBatchKey(objectData, bounds)) { mutableListOf() }
-            .add(edge)
+        if (shouldBuildEdgeForLargeScene(objectData, sceneState.objects.size)) {
+          host.edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
+            edgeChunks.getOrPut(edgeBatchKey(objectData, bounds)) { mutableListOf() }
+              .add(edge)
+          }
         }
       } catch (error: Throwable) {
         Log.w(TAG, "Failed to refresh edge geometry for ${objectData.kind}", error)

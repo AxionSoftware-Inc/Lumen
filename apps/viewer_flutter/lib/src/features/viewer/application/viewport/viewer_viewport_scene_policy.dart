@@ -169,5 +169,7 @@ final class ViewerViewportScenePolicy {
   }
 
   RenderSceneDisplayStyle get defaultDisplayStyle =>
-      RenderSceneDisplayStyle.solid;
+      projectionMode.isThreeDimensional
+          ? RenderSceneDisplayStyle.shaded
+          : RenderSceneDisplayStyle.solid;
 }

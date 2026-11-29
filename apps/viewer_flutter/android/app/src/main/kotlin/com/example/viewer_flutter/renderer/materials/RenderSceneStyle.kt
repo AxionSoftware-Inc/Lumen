@@ -132,14 +132,15 @@ internal object RenderSceneStyle {
       return BimMaterialClass.GLASS
     }
     val rawKind = normalizeKind(objectData.kind)
-    if (rawKind == "window") return BimMaterialClass.GLASS
 
     val glassTokens = buildString {
       append(objectData.kind).append(' ')
       append(objectData.materialCategory).append(' ')
       append(objectData.metadata["wall_type_name"] ?: "").append(' ')
       append(objectData.metadata["wall_type_category"] ?: "").append(' ')
-      append(objectData.metadata["material_name"] ?: "")
+      append(objectData.metadata["material_name"] ?: "").append(' ')
+      append(objectData.metadata["category"] ?: "").append(' ')
+      append(objectData.metadata["element_name"] ?: "")
     }.lowercase()
     if (glassTokens.contains("glass") || glassTokens.contains("shisha") ||
       glassTokens.contains("vitraj") || glassTokens.contains("curtain") || glassTokens.contains("glazed")
@@ -164,7 +165,9 @@ internal object RenderSceneStyle {
     }
     if (tokens.contains("grass") || tokens.contains("lawn") || tokens.contains("maysazor") ||
       tokens.contains("turf") || tokens.contains("landscape") ||
-      rawKind == "site" || rawKind == "ground"
+      tokens.contains("plant") || tokens.contains("tree") || tokens.contains("daraxt") ||
+      tokens.contains("foliage") || tokens.contains("planting") || tokens.contains("entourage") ||
+      rawKind == "site" || rawKind == "ground" || rawKind == "planting"
     ) {
       return BimMaterialClass.GRASS
     }
@@ -177,8 +180,12 @@ internal object RenderSceneStyle {
       return BimMaterialClass.ROOF
     }
     if (tokens.contains("wood") || tokens.contains("timber") || tokens.contains("laminate") ||
-      tokens.contains("parquet") || tokens.contains("yog'och") || rawKind == "door"
+      tokens.contains("parquet") || tokens.contains("yog'och") || rawKind == "door" ||
+      (rawKind == "window" && !tokens.contains("metal") && !tokens.contains("aluminum"))
     ) {
+      return BimMaterialClass.WOOD
+    }
+    if (rawKind == "window") {
       return BimMaterialClass.WOOD
     }
     if (tokens.contains("brick") || tokens.contains("g'isht") || tokens.contains("gisht") ||
@@ -367,11 +374,14 @@ internal object RenderSceneStyle {
 
     // 1. Solid (Hidden Line) rejimi:
     // Toza, me'moriy monoxrom hidden line ko'rinishi.
-    // Glass yumshoq shaffof havorang, qolgan hamma konstruksiya va relyef esa
+    // Glass yumshoq shaffof havorang, daraxt/ko'kalamzor yashil, qolgan hamma konstruksiya va relyef esa
     // neytral tekis me'moriy yuzada (dark/light theme moslashgan).
     if (displayStyle == "solid") {
       if (materialClass == BimMaterialClass.GLASS) {
         return floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
+      }
+      if (materialClass == BimMaterialClass.GRASS) {
+        return floatArrayOf(0.28f, 0.58f, 0.24f, 1.0f)
       }
       val surface = when (viewportTheme) {
         "standardDark" -> 0.34f
@@ -393,7 +403,7 @@ internal object RenderSceneStyle {
     // Material toifalari bo'yicha tabiiy, yorqin me'moriy ranglar:
     val color = when (materialClass) {
       BimMaterialClass.GLASS -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
-      BimMaterialClass.GRASS -> floatArrayOf(0.38f, 0.62f, 0.28f, 1.0f)   // Tabiiy yashil maysazor
+      BimMaterialClass.GRASS -> floatArrayOf(0.28f, 0.58f, 0.24f, 1.0f)   // Tabiiy yashil maysazor va daraxtlar
       BimMaterialClass.WATER -> floatArrayOf(0.40f, 0.72f, 0.86f, 0.60f)   // Moviy shaffof suv
       BimMaterialClass.ASPHALT -> floatArrayOf(0.24f, 0.25f, 0.26f, 1.0f) // Asfalt / avtoturargoh
       BimMaterialClass.PAVING -> floatArrayOf(0.72f, 0.70f, 0.66f, 1.0f)  // Yo'lak / bruschatka
