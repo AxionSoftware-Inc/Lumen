@@ -217,22 +217,39 @@ internal class RenderSceneBatchController(
       (geometry.bounds.min.y + geometry.bounds.max.y) * 0.5,
       (geometry.bounds.min.z + geometry.bounds.max.z) * 0.5,
     )
+    val rotationRadians = objectData.metadata["revit_rotation_rad"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+    val cosRot = if (rotationRadians != 0.0) kotlin.math.cos(rotationRadians) else 1.0
+    val sinRot = if (rotationRadians != 0.0) kotlin.math.sin(rotationRadians) else 0.0
     val sourceVertices = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
     val localVertexData = ByteBuffer.allocateDirect(geometry.vertexCount * 12).order(ByteOrder.nativeOrder())
+    var minLx = Double.POSITIVE_INFINITY
+    var minLy = Double.POSITIVE_INFINITY
+    var minLz = Double.POSITIVE_INFINITY
+    var maxLx = Double.NEGATIVE_INFINITY
+    var maxLy = Double.NEGATIVE_INFINITY
+    var maxLz = Double.NEGATIVE_INFINITY
     var shapeHash = -0x340d631b7bdddcdbL
     fun mix(value: Long) {
       shapeHash = (shapeHash xor value) * 0x100000001b3L
     }
     repeat(geometry.vertexCount) {
-      val x = sourceVertices.get().toDouble() - translation.x
+      val dx = sourceVertices.get().toDouble() - translation.x
       val y = sourceVertices.get().toDouble() - translation.y
-      val z = sourceVertices.get().toDouble() - translation.z
+      val dz = sourceVertices.get().toDouble() - translation.z
+      val x = if (rotationRadians != 0.0) dx * cosRot - dz * sinRot else dx
+      val z = if (rotationRadians != 0.0) dx * sinRot + dz * cosRot else dz
+      if (x < minLx) minLx = x
+      if (y < minLy) minLy = y
+      if (z < minLz) minLz = z
+      if (x > maxLx) maxLx = x
+      if (y > maxLy) maxLy = y
+      if (z > maxLz) maxLz = z
       localVertexData.putFloat(x.toFloat())
       localVertexData.putFloat(y.toFloat())
       localVertexData.putFloat(z.toFloat())
-      mix(round(x * 10000.0).toLong())
-      mix(round(y * 10000.0).toLong())
-      mix(round(z * 10000.0).toLong())
+      mix(round(x * 1000.0).toLong())
+      mix(round(y * 1000.0).toLong())
+      mix(round(z * 1000.0).toLong())
     }
     localVertexData.flip()
     val sourceIndices = geometry.indexData.duplicate().apply { rewind() }
@@ -244,18 +261,25 @@ internal class RenderSceneBatchController(
       mix(index.toLong())
     }
     localIndexData.flip()
-    val localBounds = SceneBounds(
-      min = ScenePoint(
-        geometry.bounds.min.x - translation.x,
-        geometry.bounds.min.y - translation.y,
-        geometry.bounds.min.z - translation.z,
-      ),
-      max = ScenePoint(
-        geometry.bounds.max.x - translation.x,
-        geometry.bounds.max.y - translation.y,
-        geometry.bounds.max.z - translation.z,
-      ),
-    )
+    val localBounds = if (minLx.isFinite() && maxLx.isFinite()) {
+      SceneBounds(
+        min = ScenePoint(minLx, minLy, minLz),
+        max = ScenePoint(maxLx, maxLy, maxLz),
+      )
+    } else {
+      SceneBounds(
+        min = ScenePoint(
+          geometry.bounds.min.x - translation.x,
+          geometry.bounds.min.y - translation.y,
+          geometry.bounds.min.z - translation.z,
+        ),
+        max = ScenePoint(
+          geometry.bounds.max.x - translation.x,
+          geometry.bounds.max.y - translation.y,
+          geometry.bounds.max.z - translation.z,
+        ),
+      )
+    }
     val key = InstanceFaceKey(
       kind = normalizeKind(objectData.kind),
       materialVariant = faceMaterialVariant(objectData),
@@ -275,6 +299,7 @@ internal class RenderSceneBatchController(
         bounds = localBounds,
       ),
       translation = translation,
+      rotationRadians = rotationRadians,
     )
   }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace ArvelaRevitExporter
@@ -41,7 +42,8 @@ namespace ArvelaRevitExporter
             if (k.Contains("roof") || k == "roofs" || k.Contains("fascia") || k.Contains("gutter") || k.Contains("soffit")) return KindRoof;
             if (k.Contains("column") || k == "columns") return KindColumn;
             if (k.Contains("beam") || k.Contains("framing")) return KindBeam;
-            if (k.Contains("stair") || k == "stairs" || k.Contains("railing") || k.Contains("baluster")) return KindStair;
+            if (k.Contains("stair") || k == "stairs") return KindStair;
+            if (k.Contains("railing") || k.Contains("baluster")) return KindProxy;
             if (k.Contains("ceiling") || k == "ceilings") return KindCeiling;
             if (k.Contains("room") || k == "rooms") return KindRoom;
             return KindProxy;
@@ -136,21 +138,14 @@ namespace ArvelaRevitExporter
                 writer.Write((uint)vertCount);
                 if (vertCount > 0 && elem.Vertices != null)
                 {
-                    // Sequential float32 array
-                    for (int i = 0; i < vertCount; i++)
-                    {
-                        writer.Write(elem.Vertices[i]);
-                    }
+                    writer.Write(MemoryMarshal.AsBytes(elem.Vertices.AsSpan()));
                 }
 
                 int indCount = elem.Indices != null ? elem.Indices.Length : 0;
                 writer.Write((uint)indCount);
                 if (indCount > 0 && elem.Indices != null)
                 {
-                    for (int i = 0; i < indCount; i++)
-                    {
-                        writer.Write(elem.Indices[i]);
-                    }
+                    writer.Write(MemoryMarshal.AsBytes(elem.Indices.AsSpan()));
                 }
 
                 // Metadata dictionary

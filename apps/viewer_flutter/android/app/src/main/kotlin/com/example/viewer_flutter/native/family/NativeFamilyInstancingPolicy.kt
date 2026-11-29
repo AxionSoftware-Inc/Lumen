@@ -26,6 +26,33 @@ internal object NativeFamilyInstancingPolicy {
     "specialtyequipment",
     "specialty_equipment",
     "planting",
+    "curtainwallpanel",
+    "curtainwallpanels",
+    "curtain_wall_panel",
+    "curtainwallmullion",
+    "curtainwallmullions",
+    "curtain_wall_mullion",
+    "electricalfixture",
+    "electricalfixtures",
+    "electrical_fixture",
+    "electricalequipment",
+    "electrical_equipment",
+    "lightingdevice",
+    "lightingdevices",
+    "lighting_device",
+    "firealarmdevice",
+    "firealarmdevices",
+    "sprinkler",
+    "sprinklers",
+    "ductfitting",
+    "ductaccessory",
+    "ductterminal",
+    "pipefitting",
+    "pipeaccessory",
+    "railing",
+    "baluster",
+    "entourage",
+    "parking",
   )
 
   private val systemGeometryKinds = setOf(
@@ -62,7 +89,9 @@ internal object NativeFamilyInstancingPolicy {
     val kind = normalizedKind.trim().lowercase()
     if (kind in legacyInstanceKinds) return true
     if (kind in systemGeometryKinds) return false
-    if (kind !in familyInstanceKinds) return false
+
+    val category = metadata["category"]?.trim()?.lowercase() ?: ""
+    if (category in systemCategoryNames) return false
 
     if (metadata["family_asset_id"]?.isNotBlank() == true ||
       metadata["property.family_asset_id"]?.isNotBlank() == true ||
@@ -72,11 +101,11 @@ internal object NativeFamilyInstancingPolicy {
       return true
     }
 
+    if (kind !in familyInstanceKinds) return false
+
     // Revit-exported FamilyInstance proxies carry family_name + type_name.
     // Exclude system categories (walls, floors, roofs, etc.) so unique host
     // geometry stays in the batched/streamed path.
-    val category = metadata["category"]?.trim()?.lowercase() ?: ""
-    if (category in systemCategoryNames) return false
     return metadata["family_name"]?.isNotBlank() == true &&
       metadata["type_name"]?.isNotBlank() == true
   }

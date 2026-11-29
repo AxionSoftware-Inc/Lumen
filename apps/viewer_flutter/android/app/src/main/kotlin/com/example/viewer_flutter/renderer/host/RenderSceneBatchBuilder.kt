@@ -267,6 +267,16 @@ internal object RenderSceneBatchBuilder {
         normalized.translation.y.toFloat(),
         normalized.translation.z.toFloat(),
       )
+      if (normalized.rotationRadians != 0.0) {
+        Matrix.rotateM(
+          transform,
+          0,
+          Math.toDegrees(normalized.rotationRadians).toFloat(),
+          0f,
+          1f,
+          0f,
+        )
+      }
       transformManager.setTransform(transformInstance, transform)
       if (visible) scene.addEntity(entity)
       entities.add(entity)

@@ -168,6 +168,52 @@ class ProjectStagedLoadingCoordinator {
       )) {
         return;
       }
+      if (sessionState.projectionMode == RenderSceneProjectionMode.topDown) {
+        unawaited(() async {
+          try {
+            final cachePath = await compileNativeBimCacheIfSupported(session);
+            if (cachePath == null ||
+                !_canCommitStagedLoad(
+                  session: session,
+                  generation: generation,
+                  expectedSceneDataRevision: expectedSceneDataRevision,
+                )) {
+              return;
+            }
+            final bridgeReady = await viewportController.waitForNativeBridge();
+            if (!bridgeReady ||
+                !isMounted() ||
+                !_canCommitStagedLoad(
+                  session: session,
+                  generation: generation,
+                  expectedSceneDataRevision: expectedSceneDataRevision,
+                )) {
+              return;
+            }
+            final payload = await viewportController.prepareNativeBimCache(
+              sourceIfcPath: 'session:${session.hashCode}',
+              cachePath: cachePath,
+            );
+            final currentScene = sessionState.scene;
+            if (payload != null && currentScene != null && isMounted()) {
+              await viewportController.setActiveLevelId(
+                sessionState.projectionMode == RenderSceneProjectionMode.topDown
+                    ? sessionState.activeLevelId
+                    : null,
+              );
+              await viewportController.updateRenderScene(
+                sceneForViewport(currentScene),
+                resetView: false,
+                preserveNativeGeometry: true,
+                syncCompatibilitySceneWithNativeGeometry:
+                    sessionState.projectionMode ==
+                        RenderSceneProjectionMode.topDown,
+                visibleKinds: sessionState.visibleKinds,
+              );
+            }
+          } catch (_) {}
+        }());
+      }
       if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
         final alreadyFullPrimary =
             sessionState.scene?.source.contains('full primary') ?? false;
@@ -255,6 +301,7 @@ class ProjectStagedLoadingCoordinator {
               result,
               sourceLabel: '$sourceLabel · openings',
               preserveViewport: true,
+              nativeGeometryAlreadyLoaded: viewportController.hasNativeGeometry,
               expectedSceneDataRevision: expectedSceneDataRevision,
             ),
           );
@@ -332,6 +379,7 @@ class ProjectStagedLoadingCoordinator {
         result,
         sourceLabel: 'Interior details',
         preserveViewport: true,
+        nativeGeometryAlreadyLoaded: viewportController.hasNativeGeometry,
         expectedSceneDataRevision: expectedSceneDataRevision,
       );
       final scene = sessionState.scene;

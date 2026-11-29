@@ -68,7 +68,7 @@ namespace ArvelaRevitExporter
                         double mb = Math.Round(gzBytes.Length / (1024.0 * 1024.0), 2);
                         updateStatus($"Planshetga yuborilmoqda ({mb} MB)...");
 
-                        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+                        using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
                         string uploadUrl = $"http://{targetIp}:{targetPort}/project?name={Uri.EscapeDataString(doc.Title)}&format=binary";
                         using var content = new ByteArrayContent(gzBytes);
                         content.Headers.Add("Content-Encoding", "gzip");

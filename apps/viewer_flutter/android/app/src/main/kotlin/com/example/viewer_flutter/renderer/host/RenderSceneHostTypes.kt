@@ -110,6 +110,7 @@ internal data class NormalizedInstanceGeometry(
   val key: InstanceFaceKey,
   val geometry: GeometryData,
   val translation: ScenePoint,
+  val rotationRadians: Double = 0.0,
 )
 
 

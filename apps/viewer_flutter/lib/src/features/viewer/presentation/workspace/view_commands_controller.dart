@@ -368,7 +368,10 @@ class ViewCommandsController {
       }
       if (mode != RenderSceneProjectionMode.topDown) {
         await viewportController.restoreNativeBimCachePresentation();
-        if (isEngineBacked() && repository != null) {
+        if (isEngineBacked() &&
+            repository != null &&
+            !sessionState.stagedProjectLoading &&
+            (scene?.objectCount ?? 0) < 1500) {
           unawaited(() async {
             try {
               final fullResult = await sceneViews.setFullSceneRenderScope(true);
@@ -450,6 +453,38 @@ class ViewCommandsController {
         await viewportController.setDisplayStyle(sessionState.displayStyle);
         await viewportController.fitCamera();
         return;
+      }
+      if (mode != RenderSceneProjectionMode.topDown &&
+          viewportController.backend == RenderSceneViewportBackend.native &&
+          !viewportController.hasNativeGeometry &&
+          (sessionState.stagedProjectLoading ||
+              (scene?.objectCount ?? 0) >= 1500)) {
+        final cachePath = await bundle.stagedLoadingCoordinator
+            .compileNativeBimCacheIfSupported(repository);
+        if (cachePath != null && isMounted()) {
+          final bridgeReady = await viewportController.waitForNativeBridge();
+          if (bridgeReady && isMounted()) {
+            final payload = await viewportController.prepareNativeBimCache(
+              sourceIfcPath: 'session:${repository.hashCode}',
+              cachePath: cachePath,
+            );
+            if (payload != null && isMounted()) {
+              await viewportController.setProjectionMode(mode);
+              await viewportController.setActiveLevelId(null);
+              await viewportController.restoreNativeBimCachePresentation();
+              if (scene != null) {
+                await viewportController.setVisibleKinds(
+                  sessionState.visibleKinds,
+                );
+              }
+              await viewportController.setDisplayStyle(
+                sessionState.displayStyle,
+              );
+              await viewportController.fitCamera();
+              return;
+            }
+          }
+        }
       }
       final result = await sceneViews.setFullSceneRenderScope(
         scope.useFullScene,
