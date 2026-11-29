@@ -990,8 +990,6 @@ namespace ArvelaRevitExporter
                 case BuiltInCategory.OST_Planting:
                 case BuiltInCategory.OST_Entourage:
                 case BuiltInCategory.OST_Parking:
-                case BuiltInCategory.OST_Columns:
-                case BuiltInCategory.OST_StructuralColumns:
                 case BuiltInCategory.OST_Sprinklers:
                 case BuiltInCategory.OST_FireAlarmDevices:
                 case BuiltInCategory.OST_CommunicationDevices:
@@ -1002,8 +1000,6 @@ namespace ArvelaRevitExporter
                 case BuiltInCategory.OST_PipeFitting:
                 case BuiltInCategory.OST_ConduitFitting:
                 case BuiltInCategory.OST_CableTrayFitting:
-                case BuiltInCategory.OST_CurtainWallMullions:
-                case BuiltInCategory.OST_CurtainWallPanels:
                     return true;
                 default:
                     return false;
@@ -1022,6 +1018,8 @@ namespace ArvelaRevitExporter
             bool isLargeProject)
         {
             if (!(elem is FamilyInstance fi) || fi.Symbol == null || elem.Category == null)
+                return false;
+            if (fi.HasModifiedGeometry())
                 return false;
             if (!IsCacheableSymbolCategory(elem.Category.BuiltInCategory))
                 return false;

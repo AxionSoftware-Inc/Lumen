@@ -207,9 +207,59 @@ internal class RenderSceneBatchController(
       clipActive = host.clipVolume.active,
     )
 
+  private fun shouldBuildEdgeForLargeScene(
+    objectData: SceneObject,
+    sceneObjectCount: Int,
+  ): Boolean {
+    if (sceneObjectCount < 1500 || host.projectionMode == "topDown") return true
+    val kind = normalizeKind(objectData.kind)
+    val category = objectData.metadata["category"]?.trim()?.lowercase() ?: ""
+    return kind !in largeSceneEdgeSkippedKinds && category !in largeSceneEdgeSkippedCategories
+  }
+
+  private val largeSceneEdgeSkippedKinds = setOf(
+    "furniture",
+    "furnituresystems",
+    "planting",
+    "entourage",
+    "parking",
+    "curtainwallmullion",
+    "curtainwallmullions",
+    "railing",
+    "baluster",
+    "electricalfixture",
+    "electricalfixtures",
+    "lightingfixture",
+    "lightingfixtures",
+    "plumbingfixture",
+    "plumbingfixtures",
+    "sprinkler",
+    "sprinklers",
+    "mechanicalequipment",
+    "specialityequipment",
+  )
+
+  private val largeSceneEdgeSkippedCategories = setOf(
+    "furniture",
+    "furniture systems",
+    "planting",
+    "entourage",
+    "parking",
+    "curtain wall mullions",
+    "railings",
+    "balusters",
+    "electrical fixtures",
+    "lighting fixtures",
+    "plumbing fixtures",
+    "sprinklers",
+    "mechanical equipment",
+    "specialty equipment",
+  )
+
   fun normalizedInstanceGeometry(
     objectData: SceneObject,
     geometry: GeometryData,
+    allocateLocalBuffers: Boolean = true,
   ): NormalizedInstanceGeometry? {
     if (geometry.vertexCount <= 0 || geometry.indexCount <= 0) return null
     val translation = ScenePoint(
@@ -221,7 +271,11 @@ internal class RenderSceneBatchController(
     val cosRot = if (rotationRadians != 0.0) kotlin.math.cos(rotationRadians) else 1.0
     val sinRot = if (rotationRadians != 0.0) kotlin.math.sin(rotationRadians) else 0.0
     val sourceVertices = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
-    val localVertexData = ByteBuffer.allocateDirect(geometry.vertexCount * 12).order(ByteOrder.nativeOrder())
+    val localVertexData = if (allocateLocalBuffers) {
+      ByteBuffer.allocateDirect(geometry.vertexCount * 12).order(ByteOrder.nativeOrder())
+    } else {
+      null
+    }
     var minLx = Double.POSITIVE_INFINITY
     var minLy = Double.POSITIVE_INFINITY
     var minLz = Double.POSITIVE_INFINITY
@@ -244,23 +298,27 @@ internal class RenderSceneBatchController(
       if (x > maxLx) maxLx = x
       if (y > maxLy) maxLy = y
       if (z > maxLz) maxLz = z
-      localVertexData.putFloat(x.toFloat())
-      localVertexData.putFloat(y.toFloat())
-      localVertexData.putFloat(z.toFloat())
+      localVertexData?.putFloat(x.toFloat())
+      localVertexData?.putFloat(y.toFloat())
+      localVertexData?.putFloat(z.toFloat())
       mix(round(x * 1000.0).toLong())
       mix(round(y * 1000.0).toLong())
       mix(round(z * 1000.0).toLong())
     }
-    localVertexData.flip()
+    localVertexData?.flip()
     val sourceIndices = geometry.indexData.duplicate().apply { rewind() }
-    val localIndexData = ByteBuffer.allocateDirect(geometry.indexCount * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer()
+    val localIndexData = if (allocateLocalBuffers) {
+      ByteBuffer.allocateDirect(geometry.indexCount * Int.SIZE_BYTES)
+        .order(ByteOrder.nativeOrder()).asIntBuffer()
+    } else {
+      null
+    }
     while (sourceIndices.hasRemaining()) {
       val index = sourceIndices.get()
-      localIndexData.put(index)
+      localIndexData?.put(index)
       mix(index.toLong())
     }
-    localIndexData.flip()
+    localIndexData?.flip()
     val localBounds = if (minLx.isFinite() && maxLx.isFinite()) {
       SceneBounds(
         min = ScenePoint(minLx, minLy, minLz),
@@ -289,15 +347,20 @@ internal class RenderSceneBatchController(
       shapeHash = shapeHash,
       levelId = objectData.levelId,
     )
-    return NormalizedInstanceGeometry(
-      key = key,
-      geometry = GeometryData(
+    val localGeom = if (localVertexData != null && localIndexData != null) {
+      GeometryData(
         vertexCount = geometry.vertexCount,
         indexCount = geometry.indexCount,
         vertexData = localVertexData,
         indexData = localIndexData,
         bounds = localBounds,
-      ),
+      )
+    } else {
+      geometry
+    }
+    return NormalizedInstanceGeometry(
+      key = key,
+      geometry = localGeom,
       translation = translation,
       rotationRadians = rotationRadians,
     )
@@ -820,7 +883,7 @@ internal class RenderSceneBatchController(
       try {
         val geometry = host.objectGeometry(objectData) ?: continue
         val normalizedInstance = if (isInstanceCandidate(objectData)) {
-          normalizedInstanceGeometry(objectData, geometry)
+          normalizedInstanceGeometry(objectData, geometry, allocateLocalBuffers = false)
         } else {
           null
         }
@@ -843,8 +906,10 @@ internal class RenderSceneBatchController(
           entry.attached = true
           host.attachedEntities.add(entry.entity)
         }
-        host.edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
-          edgeChunks.getOrPut(edgeBatchKey(objectData, geometry.bounds)) { mutableListOf() }.add(edge)
+        if (shouldBuildEdgeForLargeScene(objectData, objects.size)) {
+          host.edgeGeometryFor(objectData, geometry, wallJunctionElevations)?.let { edge ->
+            edgeChunks.getOrPut(edgeBatchKey(objectData, geometry.bounds)) { mutableListOf() }.add(edge)
+          }
         }
       } catch (error: Throwable) {
         failedObjects += 1
@@ -852,10 +917,22 @@ internal class RenderSceneBatchController(
       }
     }
     for ((_, sources) in instanceChunks) {
-      if (sources.size >= 2) {
-        createInstanceFaceGroup(engine, scene, sources)
-      } else {
-        val (objectData, geometry, _) = sources.first()
+      val firstVertCount = sources.first().second.vertexCount
+      val useInstancing = sources.size >= 2 &&
+        (firstVertCount >= 120 || sources.size * firstVertCount >= 40_000)
+      if (useInstancing) {
+        val repNormalized = normalizedInstanceGeometry(
+          sources.first().first,
+          sources.first().second,
+          allocateLocalBuffers = true,
+        )
+        if (repNormalized != null) {
+          sources[0] = Triple(sources[0].first, sources[0].second, repNormalized)
+          createInstanceFaceGroup(engine, scene, sources)
+          continue
+        }
+      }
+      for ((objectData, geometry, _) in sources) {
         if (batchFaces) {
           faceChunks.getOrPut(faceBatchKey(objectData, geometry.bounds)) { mutableListOf() }
             .add(objectData to geometry)
