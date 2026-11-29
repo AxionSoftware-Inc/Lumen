@@ -232,7 +232,7 @@ internal class RenderSceneBatchController(
     return FaceBatchKey(
       kind = kind,
       materialVariant = materialVariant,
-      levelId = objectData.levelId,
+      levelId = if (host.projectionMode == "topDown") objectData.levelId else null,
       tileX = floor(centerX / tileSizeMeters).toInt(),
       tileZ = floor(centerZ / tileSizeMeters).toInt(),
     )
@@ -262,11 +262,21 @@ internal class RenderSceneBatchController(
     objectData: SceneObject,
     sceneObjectCount: Int,
   ): Boolean {
-    if (sceneObjectCount < 1500 || host.projectionMode == "topDown") return true
+    if (host.projectionMode == "topDown") return true
+    if (sceneObjectCount < 500) return true
     val kind = normalizeKind(objectData.kind)
     val category = objectData.metadata["category"]?.trim()?.lowercase() ?: ""
-    return kind !in largeSceneEdgeSkippedKinds && category !in largeSceneEdgeSkippedCategories
+    if (category.contains("mullion") || category.contains("panel") ||
+      category.contains("sweep") || category.contains("fixture") ||
+      category.contains("equipment") || category.contains("window") ||
+      category.contains("door") || category.contains("generic")
+    ) {
+      return false
+    }
+    return kind in primaryEdgeKinds && category !in largeSceneEdgeSkippedCategories
   }
+
+  private val primaryEdgeKinds = setOf("wall", "floor", "slab", "roof")
 
   private val largeSceneEdgeSkippedKinds = setOf(
     "furniture",
@@ -333,7 +343,16 @@ internal class RenderSceneBatchController(
     var maxLx = Double.NEGATIVE_INFINITY
     var maxLy = Double.NEGATIVE_INFINITY
     var maxLz = Double.NEGATIVE_INFINITY
-    var shapeHash = -0x340d631b7bdddcdbL
+    val familySymbol = objectData.metadata["family_asset_key"]
+      ?: objectData.metadata["family_name"]?.let { fn ->
+        val tn = objectData.metadata["type_name"] ?: ""
+        "$fn:$tn"
+      }
+    var shapeHash = if (!familySymbol.isNullOrEmpty()) {
+      familySymbol.hashCode().toLong()
+    } else {
+      -0x340d631b7bdddcdbL
+    }
     fun mix(value: Long) {
       shapeHash = (shapeHash xor value) * 0x100000001b3L
     }
@@ -352,9 +371,16 @@ internal class RenderSceneBatchController(
       localVertexData?.putFloat(x.toFloat())
       localVertexData?.putFloat(y.toFloat())
       localVertexData?.putFloat(z.toFloat())
-      mix(round(x * 1000.0).toLong())
-      mix(round(y * 1000.0).toLong())
-      mix(round(z * 1000.0).toLong())
+      if (familySymbol.isNullOrEmpty()) {
+        mix(round(x * 1000.0).toLong())
+        mix(round(y * 1000.0).toLong())
+        mix(round(z * 1000.0).toLong())
+      }
+    }
+    if (!familySymbol.isNullOrEmpty() && minLx.isFinite() && maxLx.isFinite()) {
+      mix(round((maxLx - minLx) * 50.0).toLong())
+      mix(round((maxLy - minLy) * 50.0).toLong())
+      mix(round((maxLz - minLz) * 50.0).toLong())
     }
     localVertexData?.flip()
     val sourceIndices = geometry.indexData.duplicate().apply { rewind() }
@@ -396,7 +422,7 @@ internal class RenderSceneBatchController(
       vertexCount = geometry.vertexCount,
       indexCount = geometry.indexCount,
       shapeHash = shapeHash,
-      levelId = objectData.levelId,
+      levelId = if (host.projectionMode == "topDown") objectData.levelId else null,
     )
     val localGeom = if (localVertexData != null && localIndexData != null) {
       GeometryData(
@@ -970,9 +996,7 @@ internal class RenderSceneBatchController(
       }
     }
     for ((_, sources) in instanceChunks) {
-      val firstVertCount = sources.first().second.vertexCount
-      val useInstancing = sources.size >= 2 &&
-        (firstVertCount >= 120 || sources.size * firstVertCount >= 40_000)
+      val useInstancing = sources.size >= 2
       if (useInstancing) {
         val repNormalized = normalizedInstanceGeometry(
           sources.first().first,

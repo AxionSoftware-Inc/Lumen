@@ -50,9 +50,9 @@ internal data class EdgeSegmentKey(
 internal data class FaceBatchKey(
   val kind: String,
   val materialVariant: String,
-  val levelId: Long?,
   val tileX: Int,
   val tileZ: Int,
+  val levelId: Long? = null,
 )
 
 internal data class FaceBatchEntry(
@@ -103,7 +103,7 @@ internal data class InstanceFaceKey(
   val vertexCount: Int,
   val indexCount: Int,
   val shapeHash: Long,
-  val levelId: Long?,
+  val levelId: Long? = null,
 )
 
 internal data class NormalizedInstanceGeometry(

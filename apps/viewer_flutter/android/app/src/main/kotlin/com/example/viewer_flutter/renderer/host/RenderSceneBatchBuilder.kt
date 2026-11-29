@@ -386,9 +386,9 @@ internal object RenderSceneBatchBuilder {
         key = FaceBatchKey(
           kind = normalizeKind(chunk.kind),
           materialVariant = chunk.materialCategory,
-          levelId = chunk.levelId,
           tileX = 0,
           tileZ = 0,
+          levelId = chunk.levelId,
         ),
         representative = representative,
         entity = entity,

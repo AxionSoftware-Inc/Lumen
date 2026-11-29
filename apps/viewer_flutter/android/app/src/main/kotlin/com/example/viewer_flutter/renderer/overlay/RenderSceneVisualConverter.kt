@@ -83,12 +83,16 @@ internal object RenderSceneVisualConverter {
     }
     var points = sourcePoints
     val triangles = sourceTriangles
-    var featureEdges = RenderSceneEdgeTopology.featureEdges(
-      sourcePoints,
-      sourceTriangles,
-      creaseDotThreshold = if (normalizeKind(objectData.kind) == "roof") 0.995 else 0.90,
-      includeBoundaryEdges = true,
-    )
+    var featureEdges = if (totalSceneObjectCount >= 500 && !isSection) {
+      emptyList()
+    } else {
+      RenderSceneEdgeTopology.featureEdges(
+        sourcePoints,
+        sourceTriangles,
+        creaseDotThreshold = if (normalizeKind(objectData.kind) == "roof") 0.995 else 0.90,
+        includeBoundaryEdges = true,
+      )
+    }
     if (isImportedMesh) {
       featureEdges = RenderSceneEdgeTopology.cleanImportedEdges(sourcePoints, featureEdges)
     }

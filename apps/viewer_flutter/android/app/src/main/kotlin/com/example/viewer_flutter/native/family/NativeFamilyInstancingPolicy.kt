@@ -51,6 +51,11 @@ internal object NativeFamilyInstancingPolicy {
     "pipeaccessory",
     "railing",
     "baluster",
+    "curtainwallmullion",
+    "curtainwallmullions",
+    "curtain_wall_mullion",
+    "mullion",
+    "mullions",
     "entourage",
     "parking",
   )
@@ -73,7 +78,6 @@ internal object NativeFamilyInstancingPolicy {
     "ceilings",
     "roofs",
     "stairs",
-    "railings",
     "ramps",
     "toposolid",
     "topography",
@@ -87,11 +91,14 @@ internal object NativeFamilyInstancingPolicy {
   ): Boolean {
     if (!groupingEnabled || clipActive) return false
     val kind = normalizedKind.trim().lowercase()
-    if (kind in legacyInstanceKinds) return true
-    if (kind in systemGeometryKinds) return false
-
     val category = metadata["category"]?.trim()?.lowercase() ?: ""
-    if (category in systemCategoryNames) return false
+    val familyName = metadata["family_name"]?.trim()?.lowercase() ?: ""
+    val isMullion = category.contains("mullion") || familyName.contains("mullion")
+
+    if (kind in legacyInstanceKinds) return true
+    if (kind in systemGeometryKinds && !isMullion) return false
+
+    if (category in systemCategoryNames && !isMullion) return false
 
     if (metadata["family_asset_id"]?.isNotBlank() == true ||
       metadata["property.family_asset_id"]?.isNotBlank() == true ||
@@ -100,6 +107,8 @@ internal object NativeFamilyInstancingPolicy {
     ) {
       return true
     }
+
+    if (isMullion) return true
 
     if (kind !in familyInstanceKinds) return false
 

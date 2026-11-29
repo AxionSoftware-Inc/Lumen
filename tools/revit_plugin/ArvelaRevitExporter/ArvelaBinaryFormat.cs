@@ -35,6 +35,8 @@ namespace ArvelaRevitExporter
             if (string.IsNullOrWhiteSpace(kind)) return KindProxy;
             string k = kind.Trim().ToLowerInvariant();
             if (k == "level" || k == "levels") return KindLevel;
+            if (k.Contains("mullion") || k.Contains("panel")) return KindProxy;
+            if (k.Contains("railing") || k.Contains("baluster")) return KindProxy;
             if (k.Contains("wall") || k == "walls") return KindWall;
             if (k.Contains("door") || k == "doors") return KindDoor;
             if (k.Contains("window") || k == "windows") return KindWindow;
