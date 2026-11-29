@@ -19,6 +19,7 @@ import kotlin.math.sqrt
 internal data class PlanOpeningSpec(
   val kind: String,
   val elementId: Long?,
+  val levelId: Long? = null,
   val startX: Double,
   val startY: Double,
   val endX: Double,
@@ -41,6 +42,19 @@ internal object NativePlanOpeningPainter {
       .mapNotNull { wall -> wall.elementId?.let { it to wall } }
       .toMap()
     val wallsList = value.filter { normalizeKind(it.kind) == "wall" }
+    val wallSpatialBuckets = mutableMapOf<Long, MutableList<NativeVisualObject>>()
+    for (wall in wallsList) {
+      val minBx = (wall.bounds.min.x / 4.0).toInt()
+      val maxBx = (wall.bounds.max.x / 4.0).toInt()
+      val minBy = (wall.bounds.min.y / 4.0).toInt()
+      val maxBy = (wall.bounds.max.y / 4.0).toInt()
+      for (bx in minBx..maxBx) {
+        for (by in minBy..maxBy) {
+          val key = (bx.toLong() shl 32) or (by.toLong() and 0xFFFFFFFFL)
+          wallSpatialBuckets.getOrPut(key) { mutableListOf() }.add(wall)
+        }
+      }
+    }
     return value.asSequence()
       .filter {
         val k = normalizeKind(it.kind)
@@ -50,11 +64,17 @@ internal object NativePlanOpeningPainter {
         val hostId = (opening.metadata["host_wall_id"]
           ?: opening.metadata["hostWallId"]
           ?: opening.metadata["property.host_wall_id"])?.toLongOrNull()
-        val host = (if (hostId != null) wallsById[hostId] else null) ?: wallsList.firstOrNull { wall ->
-          wall.bounds.min.x <= opening.bounds.max.x + 0.15 &&
-          wall.bounds.max.x >= opening.bounds.min.x - 0.15 &&
-          wall.bounds.min.y <= opening.bounds.max.y + 0.15 &&
-          wall.bounds.max.y >= opening.bounds.min.y - 0.15
+        val host = (if (hostId != null) wallsById[hostId] else null) ?: run {
+          val cx = (opening.bounds.min.x + opening.bounds.max.x) * 0.5
+          val cy = (opening.bounds.min.y + opening.bounds.max.y) * 0.5
+          val oKey = ((cx / 4.0).toInt().toLong() shl 32) or ((cy / 4.0).toInt().toLong() and 0xFFFFFFFFL)
+          val candidateWalls = wallSpatialBuckets[oKey] ?: wallsList
+          candidateWalls.firstOrNull { wall ->
+            wall.bounds.min.x <= opening.bounds.max.x + 0.15 &&
+            wall.bounds.max.x >= opening.bounds.min.x - 0.15 &&
+            wall.bounds.min.y <= opening.bounds.max.y + 0.15 &&
+            wall.bounds.max.y >= opening.bounds.min.y - 0.15
+          }
         } ?: return@mapNotNull null
 
         val wWidth = host.bounds.max.x - host.bounds.min.x
@@ -130,6 +150,7 @@ internal object NativePlanOpeningPainter {
         PlanOpeningSpec(
           kind = normalizedKind,
           elementId = opening.elementId,
+          levelId = opening.levelId ?: opening.metadata["level_id"]?.toLongOrNull(),
           startX = startX,
           startY = startY,
           endX = endX,
@@ -148,6 +169,7 @@ internal object NativePlanOpeningPainter {
     context: Context,
     planOpeningSpecs: List<PlanOpeningSpec>,
     selectedIds: Set<Long>,
+    activeLevelId: Long? = null,
     reusableOpeningCutPath: Path,
     reusableGlassPath: Path,
     reusableArcRect: RectF,
@@ -161,7 +183,10 @@ internal object NativePlanOpeningPainter {
     sourcePlanPoint: (Double, Double) -> ScenePoint,
     project: (ScenePoint) -> PointF?,
   ) {
+    val width = canvas.width.toFloat()
+    val height = canvas.height.toFloat()
     for (opening in planOpeningSpecs) {
+      if (activeLevelId != null && opening.levelId != null && opening.levelId != activeLevelId) continue
       val startX = opening.startX
       val startY = opening.startY
       val endX = opening.endX
@@ -179,6 +204,14 @@ internal object NativePlanOpeningPainter {
       val ny = ux
       val centerX = startX + ux * offset
       val centerY = startY + uy * offset
+
+      if (width > 1f && height > 1f) {
+        val centerProj = project(sourcePlanPoint(centerX, centerY))
+        if (centerProj != null && (centerProj.x < -150f || centerProj.x > width + 150f ||
+            centerProj.y < -150f || centerProj.y > height + 150f)) {
+          continue
+        }
+      }
       val halfWidth = widthMeters * 0.5
       val start = sourcePlanPoint(centerX - ux * halfWidth, centerY - uy * halfWidth)
       val end = sourcePlanPoint(centerX + ux * halfWidth, centerY + uy * halfWidth)

@@ -13,6 +13,13 @@ import android.graphics.PointF
  */
 internal object NativePlanWallPainter {
 
+  private val matrixValues = FloatArray(9)
+  private val modelToScreenMatrix = android.graphics.Matrix()
+  private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    color = Color.argb(95, 15, 23, 42)
+  }
+
   fun drawPlanWallContours(
     canvas: Canvas,
     context: Context,
@@ -28,52 +35,63 @@ internal object NativePlanWallPainter {
     val unitX = project(ScenePoint(1.0, 0.0, 0.0))
     val unitZ = project(ScenePoint(0.0, 0.0, 1.0))
     if (origin == null || unitX == null || unitZ == null) return
-    val modelToScreen = android.graphics.Matrix().apply {
-      setValues(floatArrayOf(
-        unitX.x - origin.x, unitZ.x - origin.x, origin.x,
-        unitX.y - origin.y, unitZ.y - origin.y, origin.y,
-        0f, 0f, 1f,
-      ))
-    }
-    val screenPath = Path()
-    joinedPath.transform(modelToScreen, screenPath)
+
+    matrixValues[0] = unitX.x - origin.x
+    matrixValues[1] = unitZ.x - origin.x
+    matrixValues[2] = origin.x
+    matrixValues[3] = unitX.y - origin.y
+    matrixValues[4] = unitZ.y - origin.y
+    matrixValues[5] = origin.y
+    matrixValues[6] = 0f
+    matrixValues[7] = 0f
+    matrixValues[8] = 1f
+    modelToScreenMatrix.setValues(matrixValues)
+
+    val pxPerM = kotlin.math.hypot(
+      (unitX.x - origin.x).toDouble(),
+      (unitX.y - origin.y).toDouble(),
+    ).toFloat().coerceAtLeast(1e-4f)
+
+    canvas.save()
+    canvas.concat(modelToScreenMatrix)
+
+    val baseOutlineWidth = planWallOutline.strokeWidth
+    planWallOutline.strokeWidth = baseOutlineWidth / pxPerM
 
     if (shadowsEnabled && !wireframe) {
       val density = context.resources.displayMetrics.density
-      val pxPerM = kotlin.math.hypot(
-        (unitX.x - origin.x).toDouble(),
-        (unitX.y - origin.y).toDouble(),
-      ).toFloat().coerceAtLeast(10f)
-      val shadowDistance = (0.55f * pxPerM).coerceIn(10f * density, 24f * density)
-      val dx = shadowDistance * 0.7071f
-      val dy = shadowDistance * 0.7071f
+      val shadowDistance = (0.55f * pxPerM).coerceIn(10f * density, 24f * density) / pxPerM
+      val sDx = shadowDistance * 0.7071f
+      val sDy = shadowDistance * 0.7071f
 
-      val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(95, 15, 23, 42)
-      }
       canvas.save()
-      canvas.translate(dx, dy)
-      canvas.drawPath(screenPath, shadowPaint)
+      canvas.translate(sDx, sDy)
+      canvas.drawPath(joinedPath, shadowPaint)
       canvas.restore()
     }
 
     if (!wireframe) {
-      canvas.drawPath(screenPath, planWallFill)
+      canvas.drawPath(joinedPath, planWallFill)
     }
-    canvas.drawPath(screenPath, planWallOutline)
+    canvas.drawPath(joinedPath, planWallOutline)
+
+    planWallOutline.strokeWidth = baseOutlineWidth
+    canvas.restore()
   }
 
   fun rebuildPlanWallPath(
     allObjects: List<NativeVisualObject>,
     visibleKinds: Set<String>,
+    activeLevelId: Long? = null,
     cachedWallProfiles: MutableList<List<ScenePoint>>,
     sourcePlanPoint: (Double, Double) -> ScenePoint,
   ): Path? {
     cachedWallProfiles.clear()
     if (visibleKinds.isNotEmpty() && !visibleKinds.contains("wall")) return null
 
-    val joinedPath = Path()
+    val joinedPath = Path().apply {
+      fillType = Path.FillType.WINDING
+    }
     var hasJoinedPath = false
 
     fun addFootprint(profile: List<ScenePoint>): Boolean {
@@ -84,17 +102,17 @@ internal object NativePlanWallPainter {
         for (point in profile.drop(1)) lineTo(point.x.toFloat(), point.z.toFloat())
         if (profile.size >= 3) close()
       }
-      if (!hasJoinedPath) {
-        joinedPath.set(wallPath)
-        hasJoinedPath = true
-      } else if (!joinedPath.op(wallPath, Path.Op.UNION)) {
-        joinedPath.addPath(wallPath)
-      }
+      joinedPath.addPath(wallPath)
+      hasJoinedPath = true
       return true
     }
 
     for (objectData in allObjects) {
       if (normalizeKind(objectData.kind) != "wall") continue
+      if (activeLevelId != null) {
+        val objLevel = objectData.levelId ?: objectData.metadata["level_id"]?.toLongOrNull()
+        if (objLevel != null && objLevel != activeLevelId) continue
+      }
       val rawProfile = objectData.metadata["profile_corners"]
       val profile = rawProfile
         ?.split(';')

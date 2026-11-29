@@ -180,6 +180,7 @@ internal data class NativeVisualObject(
   val points: List<ScenePoint>,
   val triangles: List<IntArray>,
   val featureEdges: List<NativeVisualEdge>,
+  val levelId: Long? = null,
 )
 
 internal data class NativePlanSymbolCommand(

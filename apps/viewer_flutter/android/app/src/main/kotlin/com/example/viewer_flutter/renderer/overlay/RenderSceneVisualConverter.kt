@@ -54,7 +54,11 @@ internal object RenderSceneVisualConverter {
         kind = normalizeKind(objectData.kind),
         selectable = objectData.selectable,
         bounds = RenderSceneGeometryUtils.boundsForPoints(sourcePoints),
-        metadata = objectData.metadata,
+        metadata = if (objectData.levelId != null && !objectData.metadata.containsKey("level_id")) {
+          objectData.metadata + ("level_id" to objectData.levelId.toString())
+        } else {
+          objectData.metadata
+        },
         points = points,
         triangles = sourceTriangles,
         featureEdges = objectData.featureEdges.indices.map { index ->
@@ -66,6 +70,7 @@ internal object RenderSceneVisualConverter {
             wallAxis = wallAxis,
           )
         },
+        levelId = objectData.levelId,
       )
       if (elementId != null) {
         visualObjectCache[elementId] = CachedVisualObject(
@@ -135,11 +140,15 @@ internal object RenderSceneVisualConverter {
       bounds = RenderSceneGeometryUtils.boundsForPoints(points),
       metadata = buildMap {
         putAll(objectData.metadata)
+        if (objectData.levelId != null && !containsKey("level_id")) {
+          put("level_id", objectData.levelId.toString())
+        }
         if (isImportedMesh) put("external_mesh", "true")
       },
       points = points,
       triangles = triangles,
       featureEdges = overlayEdges,
+      levelId = objectData.levelId,
     )
     if (elementId != null) {
       visualObjectCache[elementId] = CachedVisualObject(

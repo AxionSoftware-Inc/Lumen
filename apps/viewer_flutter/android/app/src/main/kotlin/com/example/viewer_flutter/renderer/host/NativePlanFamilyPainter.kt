@@ -119,14 +119,20 @@ internal object NativePlanFamilyPainter {
     val selectedStrokeWidthScreen = density * 2.4f
 
     for (objectData in allObjects) {
-      val isFamily = objectData.kind in setOf("column", "proxy", "furniture", "fixture", "casework", "generic") ||
-        !objectData.metadata["family_asset_id"].isNullOrBlank() ||
-        !objectData.metadata["property.family_asset_id"].isNullOrBlank() ||
-        !objectData.metadata["family_plan_svg"].isNullOrBlank()
+      val kind = normalizeKind(objectData.kind)
+      val category = objectData.metadata["category"]?.trim()?.lowercase() ?: ""
+      val hasPlanSvg = !objectData.metadata["family_plan_svg"].isNullOrBlank()
+      val hasFamilyAsset = !objectData.metadata["family_asset_id"].isNullOrBlank() ||
+        !objectData.metadata["property.family_asset_id"].isNullOrBlank()
+      val isExplicitFurniture = kind == "furniture" || kind == "casework" ||
+        category.contains("furniture") || category.contains("casework") ||
+        category.contains("chair") || category.contains("table") || category.contains("desk")
+
+      val isFamily = hasPlanSvg || hasFamilyAsset || kind == "column" || isExplicitFurniture
       if (!isFamily) continue
-      if (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind)) continue
+      if (visibleKinds.isNotEmpty() && !visibleKinds.contains(kind)) continue
       if (activeLevelId != null) {
-        val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
+        val objLevel = objectData.levelId ?: objectData.metadata["level_id"]?.toLongOrNull()
         if (objLevel != null && objLevel != activeLevelId) continue
       }
       val centerObj = ScenePoint(

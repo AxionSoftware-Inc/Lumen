@@ -334,6 +334,7 @@ internal class RenderSceneCachePresenter(
       points = points,
       triangles = RenderSceneStyle.STATIC_SURFACE_TRIANGLES,
       featureEdges = featureEdges,
+      levelId = primitive.levelId,
     )
   }
 }

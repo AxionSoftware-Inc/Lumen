@@ -25,6 +25,7 @@ internal data class PlanStairFlightGeom(
 
 internal data class CachedStairPlan(
   val elementId: Long?,
+  val levelId: Long? = null,
   val landings: List<List<PlanPoint2D>>,
   val flights: List<PlanStairFlightGeom>,
   val cutBreakSegments: List<Pair<PlanPoint2D, PlanPoint2D>>,
@@ -283,6 +284,7 @@ internal object NativePlanStairPainter {
 
       results.add(CachedStairPlan(
         elementId = objectData.elementId,
+        levelId = objectData.levelId ?: objectData.metadata["level_id"]?.toLongOrNull(),
         landings = landings,
         flights = flights,
         cutBreakSegments = cutBreakSegments,
@@ -297,6 +299,7 @@ internal object NativePlanStairPainter {
     context: Context,
     cachedStairPlans: List<CachedStairPlan>?,
     selectedIds: Set<Long>,
+    activeLevelId: Long? = null,
     planStairFill: Paint,
     planStairFillSelected: Paint,
     planStairSolidStringer: Paint,
@@ -313,6 +316,9 @@ internal object NativePlanStairPainter {
   ) {
     val stairs = cachedStairPlans ?: return
     for (stair in stairs) {
+      if (activeLevelId != null && stair.levelId != null && stair.levelId != activeLevelId) {
+        continue
+      }
       val selected = stair.elementId != null && (selectedIds.contains(stair.elementId) ||
         NativeBimCacheBridge.virtualIfcPartSourceId(stair.elementId)?.let { selectedIds.contains(it) } == true)
       val flights = stair.flights

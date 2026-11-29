@@ -67,7 +67,12 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
   private var activeLevelId: Long? = null
 
   fun setActiveLevel(levelId: Long?) {
-    activeLevelId = levelId
+    if (activeLevelId != levelId) {
+      activeLevelId = levelId
+      planWallPathDirty = true
+      cachedStairsDirty = true
+      invalidate()
+    }
   }
   private var movePreviewId: Long? = null
   private var movePreviewDx = 0.0
@@ -720,6 +725,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     joinedPlanWallPath = NativePlanWallPainter.rebuildPlanWallPath(
       allObjects = allObjects,
       visibleKinds = visibleKinds,
+      activeLevelId = activeLevelId,
       cachedWallProfiles = cachedWallProfiles,
       sourcePlanPoint = ::sourcePlanPoint,
     )
@@ -763,6 +769,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       context = context,
       planOpeningSpecs = planOpeningSpecs,
       selectedIds = selectedIds,
+      activeLevelId = activeLevelId,
       reusableOpeningCutPath = reusableOpeningCutPath,
       reusableGlassPath = reusableGlassPath,
       reusableArcRect = reusableArcRect,
@@ -822,6 +829,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       context = context,
       cachedStairPlans = cachedStairPlans,
       selectedIds = selectedIds,
+      activeLevelId = activeLevelId,
       planStairFill = planStairFill,
       planStairFillSelected = planStairFillSelected,
       planStairSolidStringer = planStairSolidStringer,
