@@ -371,7 +371,7 @@ class ViewCommandsController {
         if (isEngineBacked() &&
             repository != null &&
             !sessionState.stagedProjectLoading &&
-            (scene?.objectCount ?? 0) < 1500) {
+            (scene?.objectCount ?? 0) < 12000) {
           unawaited(() async {
             try {
               final fullResult = await sceneViews.setFullSceneRenderScope(true);
@@ -458,7 +458,7 @@ class ViewCommandsController {
           viewportController.backend == RenderSceneViewportBackend.native &&
           !viewportController.hasNativeGeometry &&
           (sessionState.stagedProjectLoading ||
-              (scene?.objectCount ?? 0) >= 1500)) {
+              (scene?.objectCount ?? 0) >= 12000)) {
         final cachePath = await bundle.stagedLoadingCoordinator
             .compileNativeBimCacheIfSupported(repository);
         if (cachePath != null && isMounted()) {
