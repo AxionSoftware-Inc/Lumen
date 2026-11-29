@@ -68,7 +68,7 @@ internal object NativePlanStairPainter {
   fun rebuildPlanStairsCache(allObjects: List<NativeVisualObject>): List<CachedStairPlan> {
     val results = mutableListOf<CachedStairPlan>()
     for (objectData in allObjects) {
-      if (normalizeKind(objectData.kind) != "stair") continue
+      if (resolveVisualKind(objectData.kind, objectData.metadata) != "stair") continue
 
       val width = objectData.metadata["width_meters"]?.toDoubleOrNull()
         ?.takeIf { it.isFinite() && it > 1.0e-6 }
@@ -247,14 +247,18 @@ internal object NativePlanStairPainter {
       } else {
         val dx = objectData.bounds.max.x - objectData.bounds.min.x
         val dz = objectData.bounds.max.z - objectData.bounds.min.z
+        val bimMinY = -objectData.bounds.max.z
+        val bimMaxY = -objectData.bounds.min.z
+        val bimCenterY = (bimMinY + bimMaxY) * 0.5
+        val bimCenterX = (objectData.bounds.min.x + objectData.bounds.max.x) * 0.5
         val s: PlanPoint2D
         val e: PlanPoint2D
         if (dx >= dz) {
-          s = PlanPoint2D(objectData.bounds.min.x, (objectData.bounds.min.z + objectData.bounds.max.z) * 0.5)
-          e = PlanPoint2D(objectData.bounds.max.x, (objectData.bounds.min.z + objectData.bounds.max.z) * 0.5)
+          s = PlanPoint2D(objectData.bounds.min.x, bimCenterY)
+          e = PlanPoint2D(objectData.bounds.max.x, bimCenterY)
         } else {
-          s = PlanPoint2D((objectData.bounds.min.x + objectData.bounds.max.x) * 0.5, objectData.bounds.min.z)
-          e = PlanPoint2D((objectData.bounds.min.x + objectData.bounds.max.x) * 0.5, objectData.bounds.max.z)
+          s = PlanPoint2D(bimCenterX, bimMinY)
+          e = PlanPoint2D(bimCenterX, bimMaxY)
         }
         val run = s.distanceTo(e)
         val cutIdx = (treadCount * 0.45).toInt().coerceIn(2, maxOf(2, treadCount - 2))

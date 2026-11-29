@@ -51,7 +51,7 @@ internal object RenderSceneVisualConverter {
       val points = sourcePoints + edgePoints
       val visual = NativeVisualObject(
         elementId = objectData.elementId,
-        kind = normalizeKind(objectData.kind),
+        kind = resolveVisualKind(objectData.kind, objectData.metadata),
         selectable = objectData.selectable,
         bounds = RenderSceneGeometryUtils.boundsForPoints(sourcePoints),
         metadata = if (objectData.levelId != null && !objectData.metadata.containsKey("level_id")) {
@@ -135,7 +135,7 @@ internal object RenderSceneVisualConverter {
     }
     val visual = NativeVisualObject(
       elementId = objectData.elementId,
-      kind = normalizeKind(objectData.kind),
+      kind = resolveVisualKind(objectData.kind, objectData.metadata),
       selectable = objectData.selectable,
       bounds = RenderSceneGeometryUtils.boundsForPoints(points),
       metadata = buildMap {

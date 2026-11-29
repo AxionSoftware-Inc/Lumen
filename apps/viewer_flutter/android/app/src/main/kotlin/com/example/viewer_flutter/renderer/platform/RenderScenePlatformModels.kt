@@ -123,6 +123,31 @@ internal fun normalizeKind(value: String): String {
   }
 }
 
+internal fun resolveVisualKind(kind: String, metadata: Map<String, String> = emptyMap()): String {
+  val normalized = normalizeKind(kind)
+  if (normalized != "proxy" && normalized != "unknown" && normalized != "generic") {
+    return normalized
+  }
+  val cat = metadata["category"]?.trim()?.lowercase() ?: ""
+  val fam = metadata["family_name"]?.trim()?.lowercase() ?: ""
+  return when {
+    cat.contains("wall") || fam.contains("wall") -> "wall"
+    cat.contains("door") || fam.contains("door") -> "door"
+    cat.contains("window") || fam.contains("window") -> "window"
+    cat.contains("column") || fam.contains("column") -> "column"
+    cat.contains("stair") || fam.contains("stair") -> "stair"
+    cat.contains("floor") || cat.contains("slab") || fam.contains("floor") || fam.contains("slab") -> "floor"
+    cat.contains("roof") || fam.contains("roof") -> "roof"
+    cat.contains("ceiling") || fam.contains("ceiling") -> "ceiling"
+    cat.contains("railing") || fam.contains("railing") -> "railing"
+    cat.contains("furniture") || cat.contains("casework") || cat.contains("chair") ||
+      cat.contains("table") || cat.contains("desk") || fam.contains("furniture") ||
+      fam.contains("casework") || fam.contains("table") || fam.contains("desk") ||
+      fam.contains("chair") -> "furniture"
+    else -> normalized
+  }
+}
+
 internal fun toSceneState(payload: Any?): SceneState? {
   if (payload == null) {
     return null

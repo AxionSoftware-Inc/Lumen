@@ -119,16 +119,19 @@ internal object NativePlanFamilyPainter {
     val selectedStrokeWidthScreen = density * 2.4f
 
     for (objectData in allObjects) {
-      val kind = normalizeKind(objectData.kind)
+      val kind = resolveVisualKind(objectData.kind, objectData.metadata)
       val category = objectData.metadata["category"]?.trim()?.lowercase() ?: ""
+      val famName = objectData.metadata["family_name"]?.trim()?.lowercase() ?: ""
       val hasPlanSvg = !objectData.metadata["family_plan_svg"].isNullOrBlank()
       val hasFamilyAsset = !objectData.metadata["family_asset_id"].isNullOrBlank() ||
         !objectData.metadata["property.family_asset_id"].isNullOrBlank()
       val isExplicitFurniture = kind == "furniture" || kind == "casework" ||
         category.contains("furniture") || category.contains("casework") ||
-        category.contains("chair") || category.contains("table") || category.contains("desk")
+        category.contains("chair") || category.contains("table") || category.contains("desk") ||
+        famName.contains("furniture") || famName.contains("table") || famName.contains("desk") || famName.contains("chair")
+      val isColumn = kind == "column" || category.contains("column") || famName.contains("column")
 
-      val isFamily = hasPlanSvg || hasFamilyAsset || kind == "column" || isExplicitFurniture
+      val isFamily = hasPlanSvg || hasFamilyAsset || isColumn || isExplicitFurniture
       if (!isFamily) continue
       if (visibleKinds.isNotEmpty() && !visibleKinds.contains(kind)) continue
       if (activeLevelId != null) {
@@ -196,7 +199,7 @@ internal object NativePlanFamilyPainter {
       canvas.drawRect(-boxHalfW, -boxHalfD, boxHalfW, boxHalfD, fillPaint)
       canvas.drawRect(-boxHalfW, -boxHalfD, boxHalfW, boxHalfD, strokePaint)
 
-      if (objectData.kind == "column") {
+      if (isColumn) {
         canvas.drawLine(-boxHalfW, 0f, boxHalfW, 0f, strokePaint)
         canvas.drawLine(0f, -boxHalfD, 0f, boxHalfD, strokePaint)
       } else {

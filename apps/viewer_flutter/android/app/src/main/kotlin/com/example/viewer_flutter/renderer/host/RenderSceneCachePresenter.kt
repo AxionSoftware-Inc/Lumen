@@ -316,7 +316,7 @@ internal class RenderSceneCachePresenter(
     }
     return NativeVisualObject(
       elementId = primitive.elementId,
-      kind = normalizeKind(primitive.kind),
+      kind = resolveVisualKind(primitive.kind, primitive.metadata),
       selectable = true,
       bounds = RenderSceneGeometryUtils.transformBounds(primitive.sourceBounds),
       metadata = buildMap {

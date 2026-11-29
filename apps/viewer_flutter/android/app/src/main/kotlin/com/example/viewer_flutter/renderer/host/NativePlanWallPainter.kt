@@ -108,7 +108,7 @@ internal object NativePlanWallPainter {
     }
 
     for (objectData in allObjects) {
-      if (normalizeKind(objectData.kind) != "wall") continue
+      if (resolveVisualKind(objectData.kind, objectData.metadata) != "wall") continue
       if (activeLevelId != null) {
         val objLevel = objectData.levelId ?: objectData.metadata["level_id"]?.toLongOrNull()
         if (objLevel != null && objLevel != activeLevelId) continue
@@ -131,12 +131,12 @@ internal object NativePlanWallPainter {
         continue
       }
 
-      val startX = objectData.metadata["start_x"]?.toDoubleOrNull() ?: continue
-      val startY = objectData.metadata["start_y"]?.toDoubleOrNull() ?: continue
-      val endX = objectData.metadata["end_x"]?.toDoubleOrNull() ?: continue
-      val endY = objectData.metadata["end_y"]?.toDoubleOrNull() ?: continue
-      val thickness = objectData.metadata["thickness_meters"]?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 } ?: continue
+      val startX = (objectData.metadata["start_x"] ?: objectData.metadata["startX"] ?: objectData.metadata["axis_start_x"])?.toDoubleOrNull() ?: continue
+      val startY = (objectData.metadata["start_y"] ?: objectData.metadata["startY"] ?: objectData.metadata["axis_start_y"])?.toDoubleOrNull() ?: continue
+      val endX = (objectData.metadata["end_x"] ?: objectData.metadata["endX"] ?: objectData.metadata["axis_end_x"])?.toDoubleOrNull() ?: continue
+      val endY = (objectData.metadata["end_y"] ?: objectData.metadata["endY"] ?: objectData.metadata["axis_end_y"])?.toDoubleOrNull() ?: continue
+      val thickness = (objectData.metadata["thickness_meters"] ?: objectData.metadata["thicknessMeters"] ?: objectData.metadata["thickness"])?.toDoubleOrNull()
+        ?.takeIf { it > 0.0 } ?: 0.25
       val dx = endX - startX
       val dy = endY - startY
       val length = kotlin.math.hypot(dx, dy)
