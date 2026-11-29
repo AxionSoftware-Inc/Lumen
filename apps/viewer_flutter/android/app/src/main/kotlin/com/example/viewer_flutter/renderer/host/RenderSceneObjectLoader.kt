@@ -122,8 +122,8 @@ internal class RenderSceneObjectLoader(
     host.movePreviewDelta = ScenePoint(0.0, 0.0, 0.0)
     host.selectionOverlay.setMovePreview(null, 0.0, 0.0)
     val isTopDownPlan = (targetProjectionMode == "topDown" || host.projectionMode == "topDown")
-    val keepNativeGeometry = preserveNativeCache && isTopDownPlan &&
-      (host.nativeBimCache != null || host.hasRetainedSceneGeometry())
+    val keepNativeGeometry = preserveNativeCache &&
+      (host.nativeBimCache != null || (isTopDownPlan && host.hasRetainedSceneGeometry()))
     if (!keepNativeGeometry) {
       host.nativeCacheLoadRevision += 1L
       host.closeNativeBimCache()
@@ -144,6 +144,11 @@ internal class RenderSceneObjectLoader(
       host.compatibilityScene = newScene
       host.currentSceneFingerprint = null
       host.resetClipVolumeState()
+      if (!isTopDownPlan && host.nativeBimCache != null) {
+        host.syncVisibility()
+        host.requestRender()
+        return
+      }
       val overlayBounds = host.nativeCacheFullBounds ?: (
         newScene.objects
           .map { it.bounds }

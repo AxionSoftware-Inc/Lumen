@@ -327,6 +327,7 @@ internal class RenderSceneTouchHandler(
         if (activeSectionHandle == null) return false
         activeSectionHandle = null
         touching = false
+        host.scheduleShadowResume()
         host.requestDisallowInterceptTouchEvent(false)
         host.requestRender()
         return true

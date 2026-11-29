@@ -13,12 +13,49 @@ import com.google.android.filament.Scene
 import com.google.android.filament.VertexBuffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.IntBuffer
 import java.util.ArrayList
 
 /**
  * Filament renderable and batch construction for faces, edges, instances, and direct renderables.
  */
 internal object RenderSceneBatchBuilder {
+
+  private fun buildIndexBuffer(
+    engine: Engine,
+    vertexCount: Int,
+    indexCount: Int,
+    sourceIndices: IntBuffer,
+  ): IndexBuffer {
+    val indices = sourceIndices.duplicate().apply { rewind() }
+    return if (vertexCount <= 65535) {
+      val shortBuf = ByteBuffer.allocateDirect(indexCount * 2)
+        .order(ByteOrder.nativeOrder())
+        .asShortBuffer()
+      while (indices.hasRemaining()) {
+        shortBuf.put(indices.get().toShort())
+      }
+      shortBuf.flip()
+      IndexBuffer.Builder()
+        .indexCount(indexCount)
+        .bufferType(IndexBuffer.Builder.IndexType.USHORT)
+        .build(engine)
+        .also { it.setBuffer(engine, shortBuf) }
+    } else {
+      val directIndices = ByteBuffer.allocateDirect(indexCount * 4)
+        .order(ByteOrder.nativeOrder())
+        .asIntBuffer()
+        .apply {
+          put(indices)
+          flip()
+        }
+      IndexBuffer.Builder()
+        .indexCount(indexCount)
+        .bufferType(IndexBuffer.Builder.IndexType.UINT)
+        .build(engine)
+        .also { it.setBuffer(engine, directIndices) }
+    }
+  }
 
   fun createRenderable(
     engine: Engine,
@@ -103,10 +140,7 @@ internal object RenderSceneBatchBuilder {
         .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
         .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
         .build(engine).also { it.setBufferAt(engine, 0, vertexData) }
-      val indexBuffer = IndexBuffer.Builder()
-        .indexCount(geometry.indexCount)
-        .bufferType(IndexBuffer.Builder.IndexType.UINT)
-        .build(engine).also { it.setBuffer(engine, geometry.indexData) }
+      val indexBuffer = buildIndexBuffer(engine, geometry.vertexCount, geometry.indexCount, geometry.indexData)
       val entity = EntityManager.get().create()
       val materialInstance = sharedMaterial.createInstance().also { instance ->
         setupMaterialInstance(instance, representative)
@@ -167,10 +201,7 @@ internal object RenderSceneBatchBuilder {
         .vertexCount(geometry.vertexCount)
         .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
         .build(engine).also { it.setBufferAt(engine, 0, geometry.vertexData) }
-      val indexBuffer = IndexBuffer.Builder()
-        .indexCount(geometry.indexCount)
-        .bufferType(IndexBuffer.Builder.IndexType.UINT)
-        .build(engine).also { it.setBuffer(engine, geometry.indexData) }
+      val indexBuffer = buildIndexBuffer(engine, geometry.vertexCount, geometry.indexCount, geometry.indexData)
       val entity = EntityManager.get().create()
       val materialInstance = activeEdgeMaterial.createInstance().also { instance ->
         setupMaterialInstance(instance)
@@ -182,7 +213,7 @@ internal object RenderSceneBatchBuilder {
       }
       RenderableManager.Builder(1)
         .boundingBox(RenderSceneGeometryUtils.filamentBox(geometry.bounds))
-        .culling(false)
+        .culling(true)
         .priority(7)
         .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
         .material(0, materialInstance)
@@ -229,10 +260,7 @@ internal object RenderSceneBatchBuilder {
       .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
       .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
       .build(engine).also { it.setBufferAt(engine, 0, vertexData) }
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(local.indexCount)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine).also { it.setBuffer(engine, local.indexData) }
+    val indexBuffer = buildIndexBuffer(engine, local.vertexCount, local.indexCount, local.indexData)
     val materialInstance = sharedMaterial.createInstance().also { instance ->
       setupMaterialInstance(instance, representative)
       instance.setParameter(
@@ -334,20 +362,7 @@ internal object RenderSceneBatchBuilder {
         .also { buffer ->
           buffer.setBufferAt(engine, 0, vertexData)
         }
-      val indexBuffer = IndexBuffer.Builder()
-        .indexCount(indexCount)
-        .bufferType(IndexBuffer.Builder.IndexType.UINT)
-        .build(engine)
-        .also { buffer ->
-          val directIndices = ByteBuffer.allocateDirect(indexCount * 4)
-            .order(ByteOrder.nativeOrder())
-            .asIntBuffer()
-            .apply {
-              put(chunk.indices.duplicate().apply { rewind() })
-              flip()
-            }
-          buffer.setBuffer(engine, directIndices)
-        }
+      val indexBuffer = buildIndexBuffer(engine, vertexCount, indexCount, chunk.indices)
       val materialInstance = sharedMaterial.createInstance().also { instance ->
         setupMaterialInstance(instance)
         instance.setParameter(

@@ -24,7 +24,7 @@ namespace ArvelaRevitExporter
             var openDialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Arvela BIM loyihasini ochish",
-                Filter = "Arvela Binary (*.tbe.bin)|*.tbe.bin|Barcha fayllar (*.*)|*.*",
+                Filter = "Arvela loyihalari (*.tbe.bin;*.tec)|*.tbe.bin;*.tec|Arvela Binary (*.tbe.bin)|*.tbe.bin|Arvela Loyiha Paketi (*.tec)|*.tec|Barcha fayllar (*.*)|*.*",
                 DefaultExt = ".tbe.bin"
             };
 
@@ -38,16 +38,47 @@ namespace ArvelaRevitExporter
                 BinaryProjectDocument project;
                 using (var fs = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    // Gzip tekshirish
-                    byte[] header = new byte[2];
-                    fs.Read(header, 0, 2);
+                    byte[] header = new byte[4];
+                    int readBytes = fs.Read(header, 0, 4);
                     fs.Position = 0;
 
-                    if (header[0] == 0x1f && header[1] == 0x8b)
+                    // 1. ZIP / .tec package tekshirish (PK\x03\x04)
+                    if (readBytes >= 4 && header[0] == 0x50 && header[1] == 0x4b && header[2] == 0x03 && header[3] == 0x04)
+                    {
+                        using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+                        var entry = zip.GetEntry("model.tbe.bin");
+                        if (entry == null) throw new InvalidOperationException("ZIP paketida model.tbe.bin topilmadi.");
+                        using var entryStream = entry.Open();
+                        using var memStream = new MemoryStream();
+                        entryStream.CopyTo(memStream);
+                        memStream.Position = 0;
+                        if (memStream.Length >= 2)
+                        {
+                            byte[] subHeader = new byte[2];
+                            memStream.Read(subHeader, 0, 2);
+                            memStream.Position = 0;
+                            if (subHeader[0] == 0x1f && subHeader[1] == 0x8b)
+                            {
+                                using var gz = new GZipStream(memStream, CompressionMode.Decompress);
+                                project = ArvelaBinaryReader.Read(gz);
+                            }
+                            else
+                            {
+                                project = ArvelaBinaryReader.Read(memStream);
+                            }
+                        }
+                        else
+                        {
+                            project = ArvelaBinaryReader.Read(memStream);
+                        }
+                    }
+                    // 2. Gzip tekshirish (0x1f, 0x8b)
+                    else if (readBytes >= 2 && header[0] == 0x1f && header[1] == 0x8b)
                     {
                         using var gz = new GZipStream(fs, CompressionMode.Decompress);
                         project = ArvelaBinaryReader.Read(gz);
                     }
+                    // 3. Xom TBEB binary
                     else
                     {
                         project = ArvelaBinaryReader.Read(fs);

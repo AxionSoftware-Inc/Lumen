@@ -106,6 +106,7 @@ class ProjectStagedLoadingCoordinator {
             result,
             sourceLabel: '$sourceLabel · details',
             preserveViewport: true,
+            nativeGeometryAlreadyLoaded: viewportController.hasNativeGeometry,
             expectedSceneDataRevision: expectedSceneDataRevision,
           ),
         );
@@ -139,14 +140,29 @@ class ProjectStagedLoadingCoordinator {
       if (!await cacheDir.exists()) {
         await cacheDir.create(recursive: true);
       }
+      final cacheFileName = 'session_${session.hashCode}.bimcache';
       final cachePath =
-          '${cacheDir.path}${Platform.pathSeparator}session_${session.hashCode}.bimcache';
+          '${cacheDir.path}${Platform.pathSeparator}$cacheFileName';
       final sourceKey = 'session:${session.hashCode}';
 
       await (session as ViewerBimRuntimeCacheGateway).compileBimRuntimeCache(
         sourceIfcPath: sourceKey,
         cachePath: cachePath,
       );
+      unawaited(() async {
+        try {
+          await for (final entity in cacheDir.list(followLinks: false)) {
+            if (entity is File) {
+              final name = entity.uri.pathSegments.last;
+              if (name.startsWith('session_') &&
+                  name.endsWith('.bimcache') &&
+                  name != cacheFileName) {
+                await entity.delete();
+              }
+            }
+          }
+        } catch (_) {}
+      }());
       return cachePath;
     } catch (_) {
       return null;

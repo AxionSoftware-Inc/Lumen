@@ -111,6 +111,9 @@ class ViewerRepository
             _projectName = effectiveProjectName;
           }
         }
+        if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+          bytes = Uint8List.fromList(gzip.decode(bytes));
+        }
         _api.loadProjectBinary(handle, bytes);
         _activeLevelId = _api.primaryLevelId(handle);
         final snapshot = await _buildSnapshot(handle, effectiveProjectName);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -301,6 +302,48 @@ namespace ArvelaRevitExporter
 
             // Write compact binary format
             ArvelaBinaryWriter.Write(outputStream, project);
+
+            return summary;
+        }
+
+        public static ConversionSummary ExportTecPackage(Document doc, Stream outputStream)
+        {
+            ConversionSummary summary;
+            byte[] binaryBytes;
+            using (var mem = new MemoryStream())
+            {
+                summary = ExportBinaryDocument(doc, mem);
+                binaryBytes = mem.ToArray();
+            }
+
+            using (var archive = new ZipArchive(outputStream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                var manifestEntry = archive.CreateEntry("manifest.json", CompressionLevel.Optimal);
+                using (var entryStream = manifestEntry.Open())
+                using (var writer = new Utf8JsonWriter(entryStream, new JsonWriterOptions { Indented = true }))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("format", "tecton_project");
+                    writer.WriteString("formatVersion", "0.1.0-alpha");
+                    writer.WriteString("minEngineVersion", "0.1.0");
+                    writer.WriteString("appVersion", "0.1.0-alpha");
+                    writer.WriteString("projectId", "revit_" + Guid.NewGuid().ToString("N"));
+                    writer.WriteString("name", doc.Title);
+                    writer.WriteString("createdAt", DateTime.UtcNow.ToString("o"));
+                    writer.WriteString("modifiedAt", DateTime.UtcNow.ToString("o"));
+                    writer.WriteString("entryPoint", "model.tbe.bin");
+                    writer.WriteNumber("binaryVersion", 1);
+                    writer.WriteNumber("levelCount", summary.LevelCount);
+                    writer.WriteNumber("elementCount", summary.ObjectCount);
+                    writer.WriteEndObject();
+                }
+
+                var modelEntry = archive.CreateEntry("model.tbe.bin", CompressionLevel.Optimal);
+                using (var entryStream = modelEntry.Open())
+                {
+                    entryStream.Write(binaryBytes, 0, binaryBytes.Length);
+                }
+            }
 
             return summary;
         }

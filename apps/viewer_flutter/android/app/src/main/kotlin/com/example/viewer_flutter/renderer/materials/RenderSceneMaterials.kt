@@ -565,7 +565,8 @@ internal object RenderSceneMaterialFactory {
     baseColorOverride: FloatArray? = null,
   ): ResolvedObjectMaterial {
     val kind = normalizeKind(kindOverride ?: objectData.kind)
-    val category = (materialCategoryOverride ?: objectData.materialCategory).trim().lowercase()
+    val rawCategory = (materialCategoryOverride ?: objectData.materialCategory).trim()
+    val category = rawCategory.lowercase().removePrefix("detail:")
     val isWindow = kind == "window"
     val isGlass = category.contains("glass") ||
       category.contains("shisha") ||

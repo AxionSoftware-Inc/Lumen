@@ -196,17 +196,29 @@ class ProjectModelImportCoordinator {
         );
       }
 
-      if (runtimeCachePath != null &&
-          source.format.supportsNativeRuntimeCache &&
-          source.format.id == 'ifc' &&
-          viewportController.backend == RenderSceneViewportBackend.native) {
-        _prepareImportedRuntimeCache(
-          sourcePath: source.path,
-          cachePath: runtimeCachePath,
-          session: importedSession,
-          generation: generation,
-          sourceLabel: projectName,
-        );
+      if (viewportController.backend == RenderSceneViewportBackend.native) {
+        if (runtimeCachePath != null &&
+            source.format.supportsNativeRuntimeCache &&
+            source.format.id == 'ifc') {
+          _prepareImportedRuntimeCache(
+            sourcePath: source.path,
+            cachePath: runtimeCachePath,
+            session: importedSession,
+            generation: generation,
+            sourceLabel: projectName,
+          );
+        } else if (staged ||
+            LargeProjectLoadPolicy.shouldStage(
+              sourceBytes: sourceStat.size,
+              scene: initialScene.scene,
+            ) ||
+            (initialScene.scene?.objectCount ?? 0) >= 1500) {
+          _prepareSessionRuntimeCache(
+            session: importedSession,
+            generation: generation,
+            sourceLabel: projectName,
+          );
+        }
       }
     } catch (error) {
       if (!committed) candidate?.session.dispose();
@@ -217,6 +229,81 @@ class ProjectModelImportCoordinator {
         uiController.statusMessage = 'Model import failed.';
       });
     }
+  }
+
+  void _prepareSessionRuntimeCache({
+    required ViewerEngineSession session,
+    required int generation,
+    required String sourceLabel,
+  }) {
+    unawaited(() async {
+      await Future<void>.delayed(Duration.zero);
+      if (!isMounted() ||
+          generation != getLoadGeneration() ||
+          !identical(projectSession.session, session)) {
+        return;
+      }
+      try {
+        final cachePath =
+            await hub.stagedLoading.compileNativeBimCacheIfSupported(session);
+        if (cachePath == null ||
+            !isMounted() ||
+            generation != getLoadGeneration() ||
+            !identical(projectSession.session, session)) {
+          return;
+        }
+        final bridgeReady = await viewportController.waitForNativeBridge();
+        if (!bridgeReady ||
+            !isMounted() ||
+            generation != getLoadGeneration() ||
+            !identical(projectSession.session, session)) {
+          return;
+        }
+        notifyState(() {
+          uiController.statusMessage =
+              '$sourceLabel · optimizing native 3D...';
+        });
+        final payload = await viewportController.prepareNativeBimCache(
+          sourceIfcPath: 'session:${session.hashCode}',
+          cachePath: cachePath,
+        );
+        if (payload == null ||
+            !isMounted() ||
+            generation != getLoadGeneration() ||
+            !identical(projectSession.session, session)) {
+          return;
+        }
+        final semanticScene = sessionState.scene;
+        if (semanticScene != null) {
+          await viewportController.setActiveLevelId(sessionState.activeLevelId);
+          await viewportController.updateRenderScene(
+            sceneForViewport(semanticScene),
+            resetView: false,
+            preserveNativeGeometry: true,
+            syncCompatibilitySceneWithNativeGeometry:
+                sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+            visibleKinds: sessionState.visibleKinds,
+          );
+          await viewportController.setProjectionMode(sessionState.projectionMode);
+          await viewportController.setOrbitProjectionStyle(
+            sessionState.orbitProjectionStyle,
+          );
+          await viewportController.setDisplayStyle(sessionState.displayStyle);
+        }
+        if (isMounted() && generation == getLoadGeneration()) {
+          notifyState(() {
+            uiController.statusMessage = '$sourceLabel · native 3D ready';
+          });
+        }
+      } catch (error) {
+        if (!isMounted() || generation != getLoadGeneration()) return;
+        notifyState(() {
+          uiController.engineLoadDiagnostic =
+              'Native import cache deferred: $error';
+          uiController.statusMessage = '$sourceLabel · semantic model ready';
+        });
+      }
+    }());
   }
 
   void _prepareImportedRuntimeCache({

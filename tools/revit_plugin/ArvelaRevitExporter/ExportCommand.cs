@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -33,7 +34,7 @@ namespace ArvelaRevitExporter
                 var saveDialog = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = "Arvela BIM loyihasini saqlash",
-                    Filter = "Arvela Binary (*.tbe.bin)|*.tbe.bin|Arvela BIM JSON (*.tbe.json)|*.tbe.json|BIM JSON (*.json)|*.json",
+                    Filter = "Arvela Binary (*.tbe.bin)|*.tbe.bin|Arvela Loyiha Paketi (*.tec)|*.tec|Arvela BIM JSON (*.tbe.json)|*.tbe.json|BIM JSON (*.json)|*.json",
                     FileName = Path.GetFileNameWithoutExtension(doc.Title) + ".tbe.bin",
                     DefaultExt = ".tbe.bin"
                 };
@@ -52,9 +53,17 @@ namespace ArvelaRevitExporter
                 ConversionSummary summary;
                 using (var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
                 {
-                    if (targetPath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                    if (targetPath.EndsWith(".tec", StringComparison.OrdinalIgnoreCase))
                     {
-                        summary = RevitModelConverter.ExportBinaryDocument(doc, fs);
+                        summary = RevitModelConverter.ExportTecPackage(doc, fs);
+                    }
+                    else if (targetPath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // GZip orqali siqilgan ixcham ikkilik oqim (Wi-Fi uzatish hajmi bilan bir xil ixcham)
+                        using (var gz = new GZipStream(fs, CompressionLevel.Optimal, leaveOpen: true))
+                        {
+                            summary = RevitModelConverter.ExportBinaryDocument(doc, gz);
+                        }
                     }
                     else
                     {
@@ -75,7 +84,7 @@ namespace ArvelaRevitExporter
                         $"• Qavatlar/Darajalar: {summary.LevelCount}\n" +
                         $"• Fayl hajmi: {sizeMb} MB\n" +
                         $"• Saqlangan joy: {targetPath}\n\n" +
-                        "Ushbu fayl planshet ilovasida to'liq ochiladi."
+                        "Ushbu ixcham fayl planshet ilovasida to'liq va bir zumda ochiladi."
                     );
                 }
 

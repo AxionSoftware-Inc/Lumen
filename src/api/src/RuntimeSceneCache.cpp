@@ -481,27 +481,74 @@ struct ChunkKey {
 
 
 
+std::string normalize_lowercase(std::string_view input) {
+    std::string lower;
+    lower.reserve(input.size());
+    for (unsigned char c : input) {
+        lower.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return lower;
+}
+
+std::string normalize_wall_material_bucket(std::string_view mat_cat, std::string_view category_value) {
+    const auto lower = normalize_lowercase(mat_cat);
+    if (lower.find("glass") != std::string::npos || lower.find("curtain") != std::string::npos) return "glass";
+    if (lower.find("brick") != std::string::npos || lower.find("masonry") != std::string::npos) return "brick";
+    if (lower.find("concrete") != std::string::npos || lower.find("cmu") != std::string::npos) return "concrete";
+    if (lower.find("plaster") != std::string::npos || lower.find("gypsum") != std::string::npos ||
+        lower.find("drywall") != std::string::npos || lower.find("stucco") != std::string::npos) return "plaster";
+    if (lower.find("wood") != std::string::npos || lower.find("timber") != std::string::npos) return "wood";
+    if (lower.find("metal") != std::string::npos || lower.find("steel") != std::string::npos ||
+        lower.find("aluminum") != std::string::npos) return "metal";
+    if (lower.find("stone") != std::string::npos || lower.find("granite") != std::string::npos ||
+        lower.find("marble") != std::string::npos) return "stone";
+    if (lower.find("tile") != std::string::npos || lower.find("ceramic") != std::string::npos) return "tile";
+    const auto cat_lower = normalize_lowercase(category_value);
+    if (cat_lower.find("interior") != std::string::npos || cat_lower.find("partition") != std::string::npos) {
+        return "plaster";
+    }
+    return "generic";
+}
+
+std::string normalize_floor_material_bucket(std::string_view mat_text) {
+    const auto lower = normalize_lowercase(mat_text);
+    if (lower.find("wood") != std::string::npos || lower.find("timber") != std::string::npos ||
+        lower.find("parquet") != std::string::npos || lower.find("laminate") != std::string::npos) return "floor:wood";
+    if (lower.find("tile") != std::string::npos || lower.find("ceramic") != std::string::npos ||
+        lower.find("porcelain") != std::string::npos) return "floor:tile";
+    if (lower.find("concrete") != std::string::npos || lower.find("screed") != std::string::npos) return "floor:concrete";
+    if (lower.find("stone") != std::string::npos || lower.find("marble") != std::string::npos ||
+        lower.find("granite") != std::string::npos || lower.find("paving") != std::string::npos) return "floor:stone";
+    if (lower.find("carpet") != std::string::npos) return "floor:carpet";
+    if (lower.find("grass") != std::string::npos || lower.find("turf") != std::string::npos ||
+        lower.find("lawn") != std::string::npos) return "floor:grass";
+    return "floor";
+}
+
+bool contains_any_token(std::string_view haystack, std::initializer_list<std::string_view> needles) {
+    for (const auto needle : needles) {
+        if (haystack.find(needle) != std::string_view::npos) return true;
+    }
+    return false;
+}
+
 std::string cache_material_category(const RenderSceneObjectDTO& object) {
-    // The interactive scene keeps wall type data in metadata because it is
-    // authoring semantics, not a physical material. Native cache chunks need
-    // the same small semantic hint so the renderer can choose the correct
-    // Solid/Shaded surface without sending the full scene back through JSON.
+    // Consolidate chunk keys into bounded canonical material buckets so large
+    // multi-storey models do not shatter into thousands of tiny GPU draw calls.
     if (object.kind == ApiElementKind::Wall) {
         const auto is_glass = object.metadata.find("is_glass");
         const bool glass = (is_glass != object.metadata.end() && is_glass->second == "true") ||
                            object.material_category == "glass";
+        if (glass) {
+            return "wall:glass";
+        }
         const auto category = object.metadata.find("wall_type_category");
-        const auto name = object.metadata.find("wall_type_name");
         const auto mat_it = object.metadata.find("material_category");
-        std::string mat_cat = mat_it != object.metadata.end() && !mat_it->second.empty()
+        const std::string mat_cat = mat_it != object.metadata.end() && !mat_it->second.empty()
             ? mat_it->second
             : (object.material_category.empty() ? "brick" : object.material_category);
         const std::string category_value = category == object.metadata.end() ? "Generic" : category->second;
-        const std::string name_value = name == object.metadata.end() ? "Generic Wall" : name->second;
-        if (glass) {
-            return "wall:glass|" + name_value;
-        }
-        return "wall:" + category_value + "|" + mat_cat + "|" + name_value;
+        return "wall:" + normalize_wall_material_bucket(mat_cat, category_value);
     }
     if (object.kind == ApiElementKind::Door) {
         return "wood";
@@ -510,64 +557,66 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
         return "roof";
     }
     if (object.kind == ApiElementKind::Slab || object.kind == ApiElementKind::FloorSystem) {
-        const auto floor_type_it = object.metadata.find("floor_type");
-        if (floor_type_it != object.metadata.end() && !floor_type_it->second.empty() && floor_type_it->second != "generic") {
-            return floor_type_it->second;
+        std::string floor_tokens = object.material_category;
+        if (const auto it = object.metadata.find("floor_type"); it != object.metadata.end() && it->second != "generic") {
+            floor_tokens += " " + it->second;
         }
-        const auto mat_name_it = object.metadata.find("material_name");
-        if (mat_name_it != object.metadata.end() && !mat_name_it->second.empty()) {
-            return mat_name_it->second;
+        if (const auto it = object.metadata.find("material_name"); it != object.metadata.end()) {
+            floor_tokens += " " + it->second;
         }
-        if (!object.material_category.empty() && object.material_category != "structural") {
-            return object.material_category;
-        }
-        return "floor";
+        return normalize_floor_material_bucket(floor_tokens);
     }
     if (object.kind == ApiElementKind::Proxy) {
         const auto mep_it = object.metadata.find("mep_system_classification");
         const auto hex_it = object.metadata.find("material_color");
         if (mep_it != object.metadata.end() && hex_it != object.metadata.end() && !hex_it->second.empty()) {
-            return hex_it->second;
+            return "detail:" + hex_it->second;
         }
         std::string search_text;
-        const auto name_it = object.metadata.find("name");
-        if (name_it != object.metadata.end()) search_text += " " + name_it->second;
-        const auto elem_name_it = object.metadata.find("element_name");
-        if (elem_name_it != object.metadata.end()) search_text += " " + elem_name_it->second;
-        const auto cat_it = object.metadata.find("category");
-        if (cat_it != object.metadata.end()) search_text += " " + cat_it->second;
-        const auto cap_cat_it = object.metadata.find("Category");
-        if (cap_cat_it != object.metadata.end()) search_text += " " + cap_cat_it->second;
-        const auto fam_it = object.metadata.find("family_name");
-        if (fam_it != object.metadata.end()) search_text += " " + fam_it->second;
-        const auto type_it = object.metadata.find("type_name");
-        if (type_it != object.metadata.end()) search_text += " " + type_it->second;
-        
-        std::string lower;
-        lower.reserve(search_text.size());
-        for (char c : search_text) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        for (const char* key : {"category", "Category", "family_name", "type_name", "name", "element_name"}) {
+            if (const auto it = object.metadata.find(key); it != object.metadata.end() && !it->second.empty()) {
+                search_text += ' ';
+                search_text += it->second;
+            }
+        }
+        const auto lower = normalize_lowercase(search_text);
+        const auto mat_lower = normalize_lowercase(object.material_category);
 
-        if (lower.find("glass") != std::string::npos || lower.find("glazed") != std::string::npos ||
-            lower.find("curtain") != std::string::npos || lower.find("shisha") != std::string::npos ||
-            lower.find("window") != std::string::npos) {
+        const bool is_detail = contains_any_token(lower, {
+            "furniture", "planting", "tree", "shrub", "entourage", "parking",
+            "mullion", "railing", "baluster", "electrical", "lighting",
+            "plumbing", "sprinkler", "mechanical", "duct", "pipe", "conduit",
+            "cable tray", "specialty equipment", "speciality equipment",
+            "casework", "chair", "table", "desk", "sofa", "bed", "sink",
+            "toilet", "fixture", "appliance", "vehicle", "car"
+        });
+        if (is_detail) {
+            if (contains_any_token(lower, {"glass", "glazed", "shisha"}) || mat_lower == "glass") {
+                return "detail:glass";
+            }
+            if (contains_any_token(lower, {"wood", "timber", "furniture", "casework", "chair", "table", "desk"}) || mat_lower == "wood") {
+                return "detail:wood";
+            }
+            if (contains_any_token(lower, {"metal", "steel", "aluminum", "aluminium", "mullion", "railing", "pipe", "duct"}) || mat_lower == "metal") {
+                return "detail:metal";
+            }
+            return "detail:generic";
+        }
+
+        if (contains_any_token(lower, {"glass", "glazed", "curtain", "shisha", "window"})) {
             return "glass";
         }
-        if (lower.find("door") != std::string::npos || lower.find("flush") != std::string::npos ||
-            lower.find("table") != std::string::npos || lower.find("chair") != std::string::npos ||
-            lower.find("desk") != std::string::npos || lower.find("furniture") != std::string::npos ||
-            lower.find("wood") != std::string::npos || lower.find("timber") != std::string::npos) {
+        if (contains_any_token(lower, {"door", "flush", "wood", "timber"})) {
             return "wood";
         }
         if (lower.find("roof") != std::string::npos) {
             return "roof";
         }
-        if (lower.find("floor") != std::string::npos || lower.find("slab") != std::string::npos) {
+        if (contains_any_token(lower, {"floor", "slab"})) {
             return "floor";
         }
-        if (lower.find("wall") != std::string::npos || lower.find("partition") != std::string::npos ||
-            lower.find("rainscreen") != std::string::npos || lower.find("brick") != std::string::npos) {
-            const auto elem_name = elem_name_it != object.metadata.end() ? elem_name_it->second : "Proxy Wall";
-            return "wall:brick|brick|" + elem_name;
+        if (contains_any_token(lower, {"wall", "partition", "rainscreen", "brick"})) {
+            return "wall:brick";
         }
         if (lower.find("stair") != std::string::npos) {
             return "stair";
@@ -671,35 +720,68 @@ BimCacheSceneDTO compile(
             }
             chunk.indices.push_back(static_cast<std::uint32_t>(vertex_offset + index));
         };
+        const auto is_valid_triangle = [&](std::uint32_t i0, std::uint32_t i1, std::uint32_t i2) {
+            if (i0 >= object.mesh.positions.size() ||
+                i1 >= object.mesh.positions.size() ||
+                i2 >= object.mesh.positions.size()) {
+                throw std::runtime_error("BIM cache compiler received an invalid mesh index");
+            }
+            if (i0 == i1 || i1 == i2 || i2 == i0) return false;
+            const auto& p0 = object.mesh.positions[i0];
+            const auto& p1 = object.mesh.positions[i1];
+            const auto& p2 = object.mesh.positions[i2];
+            const auto c = cross(subtract(p1, p0), subtract(p2, p0));
+            return dot(c, c) >= 1.0e-12;
+        };
         const auto parts = split_compound_ifc_proxy(object);
         if (parts.empty()) {
-            for (const auto index : object.mesh.indices) append_index(index);
-            chunk.primitives.push_back(BimCachePrimitiveDTO{
-                .element_id = object.element_id,
-                .kind = object.kind,
-                .revision = object.revision,
-                .first_index = static_cast<std::uint32_t>(first_index),
-                .index_count = static_cast<std::uint32_t>(object.mesh.indices.size()),
-                .bounds = object.bounds,
-                .feature_edges = object.feature_edges,
-                .metadata = cache_primitive_metadata(object),
-            });
+            for (std::size_t idx = 0; idx + 2 < object.mesh.indices.size(); idx += 3) {
+                const auto i0 = object.mesh.indices[idx];
+                const auto i1 = object.mesh.indices[idx + 1];
+                const auto i2 = object.mesh.indices[idx + 2];
+                if (!is_valid_triangle(i0, i1, i2)) continue;
+                append_index(i0);
+                append_index(i1);
+                append_index(i2);
+            }
+            for (std::size_t idx = (object.mesh.indices.size() / 3) * 3; idx < object.mesh.indices.size(); ++idx) {
+                append_index(object.mesh.indices[idx]);
+            }
+            const auto emitted_index_count = chunk.indices.size() - first_index;
+            if (emitted_index_count > 0) {
+                chunk.primitives.push_back(BimCachePrimitiveDTO{
+                    .element_id = object.element_id,
+                    .kind = object.kind,
+                    .revision = object.revision,
+                    .first_index = static_cast<std::uint32_t>(first_index),
+                    .index_count = static_cast<std::uint32_t>(emitted_index_count),
+                    .bounds = object.bounds,
+                    .feature_edges = object.feature_edges,
+                    .metadata = cache_primitive_metadata(object),
+                });
+            }
         } else {
             for (std::size_t part_index = 0; part_index < parts.size(); ++part_index) {
                 const auto& part = parts[part_index];
                 const auto part_first_index = chunk.indices.size();
                 for (const auto triangle_index : part.triangle_indices) {
                     const auto source_index = static_cast<std::size_t>(triangle_index) * 3;
-                    append_index(object.mesh.indices[source_index]);
-                    append_index(object.mesh.indices[source_index + 1]);
-                    append_index(object.mesh.indices[source_index + 2]);
+                    const auto i0 = object.mesh.indices[source_index];
+                    const auto i1 = object.mesh.indices[source_index + 1];
+                    const auto i2 = object.mesh.indices[source_index + 2];
+                    if (!is_valid_triangle(i0, i1, i2)) continue;
+                    append_index(i0);
+                    append_index(i1);
+                    append_index(i2);
                 }
+                const auto part_index_count = chunk.indices.size() - part_first_index;
+                if (part_index_count == 0) continue;
                 chunk.primitives.push_back(BimCachePrimitiveDTO{
                     .element_id = virtual_ifc_part_id(object.element_id, part_index),
                     .kind = object.kind,
                     .revision = object.revision,
                     .first_index = static_cast<std::uint32_t>(part_first_index),
-                    .index_count = static_cast<std::uint32_t>(part.triangle_indices.size() * 3),
+                    .index_count = static_cast<std::uint32_t>(part_index_count),
                     .bounds = part.bounds,
                 });
             }

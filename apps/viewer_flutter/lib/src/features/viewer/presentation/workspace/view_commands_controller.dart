@@ -368,10 +368,12 @@ class ViewCommandsController {
       }
       if (mode != RenderSceneProjectionMode.topDown) {
         await viewportController.restoreNativeBimCachePresentation();
+        final isLargeScene = (scene?.objectCount ?? 0) >= 1500 ||
+            ((scene?.indexCount ?? 0) ~/ 3) >= 250000;
         if (isEngineBacked() &&
             repository != null &&
             !sessionState.stagedProjectLoading &&
-            (scene?.objectCount ?? 0) < 12000) {
+            !isLargeScene) {
           unawaited(() async {
             try {
               final fullResult = await sceneViews.setFullSceneRenderScope(true);
@@ -454,11 +456,12 @@ class ViewCommandsController {
         await viewportController.fitCamera();
         return;
       }
+      final isLargeSceneForCache = (scene?.objectCount ?? 0) >= 1500 ||
+          ((scene?.indexCount ?? 0) ~/ 3) >= 250000;
       if (mode != RenderSceneProjectionMode.topDown &&
           viewportController.backend == RenderSceneViewportBackend.native &&
           !viewportController.hasNativeGeometry &&
-          (sessionState.stagedProjectLoading ||
-              (scene?.objectCount ?? 0) >= 12000)) {
+          (sessionState.stagedProjectLoading || isLargeSceneForCache)) {
         final cachePath = await bundle.stagedLoadingCoordinator
             .compileNativeBimCacheIfSupported(repository);
         if (cachePath != null && isMounted()) {

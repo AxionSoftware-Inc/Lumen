@@ -11,6 +11,7 @@ abstract final class LargeProjectLoadPolicy {
   // so the structural shell is immediately interactive without waiting for
   // interior fittings or opening boolean cuts.
   static const int minimumSceneObjects = 120;
+  static const int minimumSceneTriangles = 250000;
 
   static const Set<String> structuralKinds = <String>{
     'wall',
@@ -25,8 +26,10 @@ abstract final class LargeProjectLoadPolicy {
   static const Set<String> openingKinds = <String>{'door', 'window'};
 
   static bool shouldStage({int? sourceBytes, RenderScene? scene}) {
+    final triangleCount = (scene?.indexCount ?? 0) ~/ 3;
     return (sourceBytes ?? 0) >= minimumSourceBytes ||
-        (scene?.objectCount ?? 0) >= minimumSceneObjects;
+        (scene?.objectCount ?? 0) >= minimumSceneObjects ||
+        triangleCount >= minimumSceneTriangles;
   }
 
   static Set<String> initialKinds(

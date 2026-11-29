@@ -84,11 +84,26 @@ internal class RenderSceneNativeCacheStreamer(
     nativeCacheEdgeBudgetRemaining -= amount
   }
 
-  private fun shouldGenerateNativeChunkEdges(
+  private var cachedIsLargeCache: Boolean? = null
+  private var cachedIsLargeCacheRef: NativeBimCacheBridge.NativeBimCache? = null
+
+  private fun isLargeCache(cache: NativeBimCacheBridge.NativeBimCache): Boolean {
+    if (cachedIsLargeCacheRef === cache) {
+      cachedIsLargeCache?.let { return it }
+    }
+    val large = cache.chunks.size > 60 ||
+      cache.chunks.sumOf { it.estimatedIndexCount.toLong() } > 450_000L
+    cachedIsLargeCacheRef = cache
+    cachedIsLargeCache = large
+    return large
+  }
+
+  fun shouldGenerateNativeChunkEdges(
     cache: NativeBimCacheBridge.NativeBimCache,
     chunk: NativeBimCacheChunk,
   ): Boolean {
-    if (cache.chunks.size <= 120 || host.projectionMode == "topDown") return true
+    if (!isLargeCache(cache) || host.projectionMode == "topDown") return true
+    if (chunk.materialCategory.startsWith("detail:", ignoreCase = true)) return false
     val kind = normalizeKind(chunk.kind)
     return kind !in skippedLargeCacheEdgeKinds
   }

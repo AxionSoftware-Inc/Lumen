@@ -103,6 +103,27 @@ internal class RenderSceneViewportController(
 
   companion object {
     private const val TAG = "RenderSceneFilamentHost"
+    private val LARGE_CACHE_SKIPPED_EDGE_KINDS = setOf(
+      "furniture",
+      "furnituresystems",
+      "planting",
+      "entourage",
+      "parking",
+      "curtainwallmullion",
+      "curtainwallmullions",
+      "railing",
+      "baluster",
+      "electricalfixture",
+      "electricalfixtures",
+      "lightingfixture",
+      "lightingfixtures",
+      "plumbingfixture",
+      "plumbingfixtures",
+      "sprinkler",
+      "sprinklers",
+      "mechanicalequipment",
+      "specialityequipment",
+    )
   }
 
   fun setProjectionMode(mode: String) {
@@ -130,7 +151,7 @@ internal class RenderSceneViewportController(
     }
     if (familyFaceRepresentationNeedsRefresh && host.materialBuilderReady) {
       host.rebuildScene()
-    } else if (edgeGeometryNeedsRefresh && host.currentScene != null && host.materialBuilderReady) {
+    } else if (edgeGeometryNeedsRefresh && host.nativeBimCache == null && host.currentScene != null && host.materialBuilderReady) {
       host.rebuildEdgeBatchesForProjection()
       host.syncVisibility()
       host.refreshTintState()
@@ -342,9 +363,15 @@ internal class RenderSceneViewportController(
     host.edgeGeometryScaleRefreshPending = false
     host.resetNativeCacheEdgeBudget(cache)
     host.destroyEdgeBatches(engine, scene)
+    val largeCache = cache.chunks.size > 60 ||
+      cache.chunks.sumOf { it.estimatedIndexCount.toLong() } > 450_000L
     val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
     host.nativeCacheResidentChunks.forEach { index ->
       val chunk = cache.chunks.getOrNull(index) ?: return@forEach
+      if (largeCache && host.projectionMode != "topDown") {
+        if (chunk.materialCategory.startsWith("detail:", ignoreCase = true)) return@forEach
+        if (normalizeKind(chunk.kind) in LARGE_CACHE_SKIPPED_EDGE_KINDS) return@forEach
+      }
       host.nativeCacheEdgeGeometry(chunk)?.let { geometry ->
         val key = EdgeBatchKey(
           kind = normalizeKind(chunk.kind),

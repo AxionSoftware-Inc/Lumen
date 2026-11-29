@@ -139,12 +139,17 @@ internal class RenderSceneFilamentHostView(
   private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
   internal val displayHelper = DisplayHelper(context, Handler(Looper.getMainLooper()))
   internal val sectionBoxHandler = Handler(Looper.getMainLooper())
+  private var antiAliasingBeforeInteraction: View.AntiAliasing? = null
   private val shadowResume = Runnable {
     if (!touching && !orbitInertiaActive) {
       if (lightingManager.realShadowVisible(projectionMode)) {
         filamentView?.setShadowingEnabled(true)
       }
-      if (edgeBatches.size > 120) {
+      antiAliasingBeforeInteraction?.let { savedAa ->
+        filamentView?.antiAliasing = savedAa
+        antiAliasingBeforeInteraction = null
+      }
+      if (batchController.isHeavyScene() || edgeBatches.size > 120 || faceBatches.size > 60 || instanceFaceGroups.size > 20) {
         syncVisibility()
       }
       requestRender()
@@ -156,16 +161,18 @@ internal class RenderSceneFilamentHostView(
     if (lightingManager.realShadowVisible(projectionMode)) {
       filamentView?.setShadowingEnabled(false)
     }
-    if (edgeBatches.size > 120) {
+    if (antiAliasingBeforeInteraction == null) {
+      antiAliasingBeforeInteraction = filamentView?.antiAliasing
+    }
+    filamentView?.antiAliasing = View.AntiAliasing.NONE
+    if (batchController.isHeavyScene() || edgeBatches.size > 120 || faceBatches.size > 60 || instanceFaceGroups.size > 20) {
       syncVisibility()
     }
   }
 
   internal fun scheduleShadowResume() {
     sectionBoxHandler.removeCallbacks(shadowResume)
-    if (lightingManager.realShadowVisible(projectionMode) || edgeBatches.size > 120) {
-      sectionBoxHandler.postDelayed(shadowResume, 180L)
-    }
+    sectionBoxHandler.postDelayed(shadowResume, 180L)
   }
   private var fitSectionBoxOnNextRebuild: Boolean
     get() = clipController.fitSectionBoxOnNextRebuild
@@ -456,7 +463,7 @@ internal class RenderSceneFilamentHostView(
       filamentView?.bloomOptions = bloomOptions
       val dynResOptions = View.DynamicResolutionOptions().apply {
         enabled = true
-        minScale = 0.55f
+        minScale = 0.50f
         maxScale = 1.0f
         sharpness = 0.9f
       }

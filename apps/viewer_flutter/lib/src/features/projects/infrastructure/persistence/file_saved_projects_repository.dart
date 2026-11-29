@@ -92,6 +92,12 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
 
   @override
   Future<String> readJson(SavedProjectSummary entry) async {
+    final lower = entry.path.toLowerCase();
+    if (lower.endsWith('.tec') ||
+        lower.endsWith('.bin') ||
+        lower.endsWith('.tbe.bin')) {
+      return '';
+    }
     final file = File(entry.path);
     return file.readAsString();
   }

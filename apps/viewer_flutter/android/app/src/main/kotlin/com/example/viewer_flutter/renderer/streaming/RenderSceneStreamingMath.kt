@@ -118,7 +118,7 @@ internal object RenderSceneStreamingMath {
     return maxOf(
       NATIVE_CACHE_EDGE_SEGMENT_BUDGET,
       chunkCount * 64,
-    ).coerceAtMost(350_000)
+    ).coerceAtMost(80_000)
   }
 
   fun applyCacheCoordinateTransform(engine: Engine, entity: Int) {

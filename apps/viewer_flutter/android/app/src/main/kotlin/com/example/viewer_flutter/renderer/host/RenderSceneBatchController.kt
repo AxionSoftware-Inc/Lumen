@@ -116,21 +116,71 @@ internal class RenderSceneBatchController(
     host.projectionMode != "topDown" || host.activeLevelId == null ||
       levelId == null || levelId == 0L || levelId == host.activeLevelId
 
-  fun faceVisible(objectData: SceneObject): Boolean =
-    host.displayStyle != "wireframe" && kindVisible(normalizeKind(objectData.kind)) &&
-      levelVisible(objectData.levelId) &&
-      openingVisibleInPlan(normalizeKind(objectData.kind)) &&
-      !isFamilyPlanObject(objectData) &&
-      !(host.projectionMode == "topDown" && (normalizeKind(objectData.kind) == "wall" || normalizeKind(objectData.kind) == "stair"))
+  fun faceVisible(objectData: SceneObject): Boolean {
+    if (host.displayStyle == "wireframe") return false
+    val kind = normalizeKind(objectData.kind)
+    if (!kindVisible(kind) || !levelVisible(objectData.levelId) || !openingVisibleInPlan(kind)) return false
+    if (isFamilyPlanObject(objectData)) return false
+    if (host.projectionMode == "topDown" && (kind == "wall" || kind == "stair")) return false
+    if (host.isInteracting && (host.faceBatches.size > 60 || host.instanceFaceGroups.size > 20)) {
+      val category = objectData.metadata["category"]?.trim()?.lowercase() ?: ""
+      if (kind in largeSceneInteractionHiddenKinds || category in largeSceneInteractionHiddenCategories) {
+        return false
+      }
+    }
+    return true
+  }
+
+  private val largeSceneInteractionHiddenKinds = setOf(
+    "lightingfixture",
+    "lightingfixtures",
+    "lightingdevice",
+    "plumbingfixture",
+    "plumbingfixtures",
+    "electricalfixture",
+    "electricalfixtures",
+    "electricalequipment",
+    "mechanicalequipment",
+    "furniture",
+    "furnituresystems",
+    "specialityequipment",
+    "sprinkler",
+    "sprinklers",
+    "baluster",
+  )
+
+  private val largeSceneInteractionHiddenCategories = setOf(
+    "lighting fixtures",
+    "lighting devices",
+    "plumbing fixtures",
+    "electrical fixtures",
+    "electrical equipment",
+    "mechanical equipment",
+    "furniture",
+    "furniture systems",
+    "specialty equipment",
+    "sprinklers",
+    "balusters",
+  )
 
   fun edgeVisible(kind: String): Boolean =
     (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
       kindVisible(kind) && openingVisibleInPlan(kind) &&
       !(host.projectionMode == "topDown" && (kind == "wall" || kind == "stair"))
 
+  fun isHeavyScene(): Boolean =
+    host.sceneMetrics.indexCount / 3 > 250_000 ||
+      host.faceBatches.size > 60 ||
+      host.instanceFaceGroups.size > 20 ||
+      host.faceBatches.sumOf { it.indexCount.toLong() } / 3L > 250_000L
+
+  fun isDetailBatch(kind: String, materialVariant: String): Boolean =
+    materialVariant.startsWith("detail:", ignoreCase = true) ||
+      normalizeKind(kind) in largeSceneInteractionHiddenKinds
+
   fun edgeVisible(key: EdgeBatchKey): Boolean =
     (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
-      !(host.edgeBatches.size > 120 && host.displayStyle != "wireframe" && host.isInteracting) &&
+      !(host.isInteracting && host.displayStyle != "wireframe" && (host.edgeBatches.size > 120 || isHeavyScene())) &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
       openingVisibleInPlan(key.kind) &&
@@ -601,10 +651,12 @@ internal class RenderSceneBatchController(
         entry.attached = false
       }
     }
+    val hideHeavyDetails = host.isInteracting && isHeavyScene()
     for (batch in host.faceBatches) {
       val visible = !is2dPlan && (batch.nativeKindMask?.let { mask ->
         host.nativeCacheBatchVisible(mask, batch.key.levelId) &&
-          openingVisibleInPlan(batch.key.kind)
+          openingVisibleInPlan(batch.key.kind) &&
+          !(hideHeavyDetails && isDetailBatch(batch.key.kind, batch.key.materialVariant))
       }
         ?: faceVisible(batch.representative))
       if (visible && !batch.attached) {
