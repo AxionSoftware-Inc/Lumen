@@ -547,7 +547,15 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     this.perspective = perspective
     this.showNativeLevels = showNativeLevels
     this.visualViewProjection = viewProjection?.copyOf()
-    invalidate()
+    if (topDown ||
+      sectionBoxEnabled ||
+      selectedIds.isNotEmpty() ||
+      wireframe ||
+      draftSurface != null ||
+      (showNativeLevels && levels.isNotEmpty())
+    ) {
+      invalidate()
+    }
   }
 
   override fun onDraw(canvas: Canvas) {

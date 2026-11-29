@@ -191,11 +191,10 @@ internal class RenderSceneBatchController(
   fun faceMaterialVariant(objectData: SceneObject): String {
     val kind = normalizeKind(objectData.kind)
     val customColor = objectData.metadata["material_color"] ?: ""
-    val customMaterial = objectData.metadata["material_name"] ?: ""
     val matClass = RenderSceneStyle.classifyMaterial(objectData).name.lowercase()
     val base = "$kind:$matClass"
-    return if (customColor.isNotEmpty() || customMaterial.isNotEmpty()) {
-      "$base:$customColor:$customMaterial"
+    return if (customColor.isNotEmpty()) {
+      "$base:$customColor"
     } else {
       base
     }

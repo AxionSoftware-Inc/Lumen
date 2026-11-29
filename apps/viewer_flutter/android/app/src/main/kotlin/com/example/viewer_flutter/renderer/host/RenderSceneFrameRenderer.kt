@@ -72,6 +72,9 @@ internal class RenderSceneFrameRenderer(
   var renderDirty: Boolean = true
     internal set
 
+  var cameraDirty: Boolean = false
+    internal set
+
   var frameWatchdogPosted: Boolean = false
     internal set
 
@@ -251,6 +254,12 @@ internal class RenderSceneFrameRenderer(
     lastFrameCallbackElapsedRealtimeMs = SystemClock.elapsedRealtime()
     host.updateOrbitInertia(frameTimeNanos)
     host.driveAutomatedBenchmark(frameTimeNanos)
+    if (cameraDirty) {
+      cameraDirty = false
+      host.configureCameraProjection()
+      host.updateOrbitCamera()
+      renderDirty = true
+    }
     host.emitLiveCameraStateIfNeeded()
     val renderer = host.renderer
     val view = host.filamentView
@@ -273,7 +282,9 @@ internal class RenderSceneFrameRenderer(
         lastRenderedFrameNanos = frameTimeNanos
         renderDirty = false
         host.recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
-        sampleTelemetry()
+        if (!interactive) {
+          sampleTelemetry()
+        }
       } else {
         // Do not consume the dirty bit when the swapchain rejects a frame.
         // The old code could then go idle permanently, leaving a stale
@@ -345,13 +356,10 @@ internal class RenderSceneFrameRenderer(
       recoverSwapChain()
     }
     if (surfaceReady) {
-      // TextureView does not always invalidate itself after Flutter moves or
-      // resizes the PlatformView (notably when the Inspector opens). Keep the
-      // explicit Filament frame request and the TextureView invalidation in
-      // lockstep so a native camera update cannot leave the old model tile on
-      // screen while the Android overlay continues to repaint.
-      host.renderSurface.postInvalidateOnAnimation()
-      scheduleFrame()
+      if (!framePosted) {
+        host.renderSurface.postInvalidateOnAnimation()
+        scheduleFrame()
+      }
       postFrameWatchdog()
     }
   }

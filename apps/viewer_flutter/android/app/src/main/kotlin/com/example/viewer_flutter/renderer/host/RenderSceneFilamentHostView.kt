@@ -140,9 +140,23 @@ internal class RenderSceneFilamentHostView(
   internal val displayHelper = DisplayHelper(context, Handler(Looper.getMainLooper()))
   internal val sectionBoxHandler = Handler(Looper.getMainLooper())
   private val shadowResume = Runnable {
-    if (!touching && lightingManager.realShadowVisible(projectionMode)) {
+    if (!touching && !orbitInertiaActive && lightingManager.realShadowVisible(projectionMode)) {
       filamentView?.setShadowingEnabled(true)
       requestRender()
+    }
+  }
+
+  internal fun pauseShadowsDuringInteraction() {
+    sectionBoxHandler.removeCallbacks(shadowResume)
+    if (lightingManager.realShadowVisible(projectionMode)) {
+      filamentView?.setShadowingEnabled(false)
+    }
+  }
+
+  internal fun scheduleShadowResume() {
+    sectionBoxHandler.removeCallbacks(shadowResume)
+    if (lightingManager.realShadowVisible(projectionMode)) {
+      sectionBoxHandler.postDelayed(shadowResume, 180L)
     }
   }
   private var fitSectionBoxOnNextRebuild: Boolean
@@ -432,6 +446,13 @@ internal class RenderSceneFilamentHostView(
         enabled = false
       }
       filamentView?.bloomOptions = bloomOptions
+      val dynResOptions = View.DynamicResolutionOptions().apply {
+        enabled = true
+        minScale = 0.65f
+        maxScale = 1.0f
+        sharpness = 0.9f
+      }
+      filamentView?.dynamicResolutionOptions = dynResOptions
       // 2. High-precision 16-bit half-float HDR color buffer (RGBA16F).
       // QualityLevel.LOW forces 8-bit integer buffers which causes color banding,
       // truncation dithering, and sparkly quantization noise during 3D camera rotation.

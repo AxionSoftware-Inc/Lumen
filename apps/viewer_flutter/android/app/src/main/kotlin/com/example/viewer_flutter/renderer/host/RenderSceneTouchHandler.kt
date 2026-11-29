@@ -51,6 +51,9 @@ internal class RenderSceneTouchHandler(
     fun onObjectTapped(elementId: Long?)
     fun requestDisallowInterceptTouchEvent(disallow: Boolean)
     fun markRenderDirty()
+    fun markCameraDirty()
+    fun pauseShadowsDuringInteraction()
+    fun scheduleShadowResume()
     fun emitLiveCameraStateIfNeeded(force: Boolean = false)
   }
 
@@ -131,19 +134,8 @@ internal class RenderSceneTouchHandler(
             host.orbitDistance = nextDistance.coerceIn(host.minimumOrbitDistance(), 250.0)
           }
         }
-        host.configureCameraProjection()
-        host.updateOrbitCamera()
-        host.updateStatus(
-          if (host.projectionMode == "topDown") {
-            "Plan zoom ${host.topDownZoom.format(2)}m"
-          } else if (host.isPlanarProjection()) {
-            "Elevation zoom ${host.orbitDistance.format(2)}m"
-          } else {
-            "Orbit zoom ${host.orbitDistance.format(2)}m"
-          }
-        )
+        host.markCameraDirty()
         host.requestRender(250L)
-        host.invalidate()
         return true
       }
     },
@@ -167,6 +159,7 @@ internal class RenderSceneTouchHandler(
         touchDownY = event.y
         touchMoved = false
         touching = true
+        host.pauseShadowsDuringInteraction()
         host.requestRender(250L)
         activeSectionHandle = host.selectionOverlay.hitSectionHandle(event.x, event.y)
         return true
@@ -200,18 +193,14 @@ internal class RenderSceneTouchHandler(
               if (focusDx != 0f || focusDy != 0f) {
                 if (host.projectionMode == "isometric") {
                   host.panOrbitCamera(focusDx, focusDy)
-                  host.configureCameraProjection()
-                  host.updateOrbitCamera()
+                  host.markCameraDirty()
                   host.requestRender(250L)
-                  host.invalidate()
                 } else if (host.isPlanarProjection()) {
                   // Enable two-finger translation (pan) on hardware level for 2D planar
                   // views (topDown, elevations, sections) at native 60/120fps display rate.
                   host.panPlanarCamera(focusDx, focusDy)
-                  host.updateOrbitCamera()
-                  host.syncVisualOverlay()
+                  host.markCameraDirty()
                   host.requestRender(250L)
-                  host.invalidate()
                 }
               }
               multiTouchFocusX = focusX
@@ -250,10 +239,8 @@ internal class RenderSceneTouchHandler(
             host.orbitYawRadians += dx * 0.01
             host.orbitPitchRadians = (host.orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
           }
-          host.configureCameraProjection()
-          host.updateOrbitCamera()
+          host.markCameraDirty()
           host.requestRender(250L)
-          host.invalidate()
         }
         return true
       }
@@ -302,6 +289,9 @@ internal class RenderSceneTouchHandler(
         multiTouchFocusValid = false
         lastOrbitMotionTimeMs = 0L
         touching = false
+        if (!orbitInertiaActive) {
+          host.scheduleShadowResume()
+        }
         host.syncVisualOverlay()
         host.emitLiveCameraStateIfNeeded(force = true)
         host.requestRender()
@@ -320,6 +310,7 @@ internal class RenderSceneTouchHandler(
         lastTouchY = event.y
         host.requestDisallowInterceptTouchEvent(true)
         touching = true
+        host.pauseShadowsDuringInteraction()
         host.requestRender(250L)
         return true
       }
@@ -379,6 +370,9 @@ internal class RenderSceneTouchHandler(
     lastInertiaFrameNanos = 0L
     orbitYawVelocity = 0.0
     orbitPitchVelocity = 0.0
+    if (!touching) {
+      host.scheduleShadowResume()
+    }
   }
 
   fun startOrbitInertia() {

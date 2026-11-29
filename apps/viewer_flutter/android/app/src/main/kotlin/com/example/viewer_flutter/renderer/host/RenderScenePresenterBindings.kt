@@ -150,6 +150,9 @@ internal class RenderScenePresenterBindings(
           host.parent?.requestDisallowInterceptTouchEvent(disallow)
         }
         override fun markRenderDirty() { frameRenderer.renderDirty = true }
+        override fun markCameraDirty() { frameRenderer.cameraDirty = true }
+        override fun pauseShadowsDuringInteraction() = host.pauseShadowsDuringInteraction()
+        override fun scheduleShadowResume() = host.scheduleShadowResume()
         override fun emitLiveCameraStateIfNeeded(force: Boolean) = cameraController.emitLiveCameraStateIfNeeded(force)
       }
     )
