@@ -21,24 +21,6 @@ namespace ArvelaRevitExporter
     {
         public const double FeetToMeters = 0.3048;
 
-        private class ExtractedMeshPart
-        {
-            public List<double> Positions { get; } = new List<double>();
-            public List<int> Indices { get; } = new List<int>();
-            public double MinX = double.MaxValue, MinY = double.MaxValue, MinZ = double.MaxValue;
-            public double MaxX = double.MinValue, MaxY = double.MinValue, MaxZ = double.MinValue;
-            public ElementId MaterialId = ElementId.InvalidElementId;
-
-            public void Clear()
-            {
-                Positions.Clear();
-                Indices.Clear();
-                MinX = double.MaxValue; MinY = double.MaxValue; MinZ = double.MaxValue;
-                MaxX = double.MinValue; MaxY = double.MinValue; MaxZ = double.MinValue;
-                MaterialId = ElementId.InvalidElementId;
-            }
-        }
-
         public static ConversionSummary ExportDocument(Document doc, Stream outputStream)
         {
             var summary = new ConversionSummary();
@@ -50,7 +32,7 @@ namespace ArvelaRevitExporter
 
             foreach (Level lvl in levelCollector)
             {
-                long lvlId = lvl.Id.GetId();
+                long lvlId = lvl.Id.Value;
                 double elevMeters = Math.Round(lvl.Elevation * FeetToMeters, 4);
                 levelElevMap[lvlId] = elevMeters;
                 levelList.Add((lvlId, lvl.Name, elevMeters));
@@ -71,243 +53,7 @@ namespace ArvelaRevitExporter
             summary.LevelCount = levelList.Count;
 
             // 2. Modeldagi elementlarni yig'ish
-            var categories = GetExportCategories();
-            var catFilters = new List<ElementFilter>();
-            foreach (var cat in categories)
-            {
-                catFilters.Add(new ElementCategoryFilter(cat));
-            }
-
-            var multiFilter = new LogicalOrFilter(catFilters);
-
-            View3D? default3D = FindBest3DView(doc);
-
-            var geomOptions = new Options
-            {
-                DetailLevel = ViewDetailLevel.Fine,
-                ComputeReferences = false,
-                IncludeNonVisibleObjects = false
-            };
-
-            var jsonOptions = new JsonWriterOptions
-            {
-                Indented = false,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            };
-
-            using (var writer = new Utf8JsonWriter(outputStream, jsonOptions))
-            {
-                writer.WriteStartObject(); // root
-                writer.WriteString("format", "arvela_bim");
-                writer.WriteNumber("version", 1);
-                writer.WriteString("generator", "ArvelaRevitExporter");
-                writer.WriteString("exported_at", DateTime.UtcNow.ToString("o"));
-
-                writer.WriteStartObject("document");
-                writer.WriteString("title", doc.Title);
-                writer.WriteNumber("element_count_hint", 0);
-
-                // Levels
-                writer.WriteStartArray("levels");
-                foreach (var lvl in levelList)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteNumber("id", lvl.Id);
-                    writer.WriteString("name", lvl.Name);
-                    writer.WriteNumber("elevation", lvl.Elevation);
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndArray();
-
-                // Elements
-                writer.WriteStartArray("elements");
-
-                long maxId = 100000;
-                foreach (var lvl in levelList)
-                {
-                    if (lvl.Id > maxId) maxId = lvl.Id;
-                }
-
-                var usedIds = new HashSet<long>(levelElevMap.Keys);
-
-                WriteElementsFromDocument(
-                    doc,
-                    multiFilter,
-                    Transform.Identity,
-                    geomOptions,
-                    default3D,
-                    levelElevMap,
-                    levelList,
-                    fallbackLevelId,
-                    usedIds,
-                    ref maxId,
-                    writer,
-                    summary,
-                    isLinked: false);
-
-                // Bog'langan modellar (faqat Site / Topo / Context / Arch linklar; Structural va MEP o'tkazib yuboriladi)
-                var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
-                var linkMultiFilter = GetLinkMultiFilter();
-
-                foreach (RevitLinkInstance linkInst in linkCollector)
-                {
-                    if (default3D != null && linkInst.IsHidden(default3D)) continue;
-                    Document? linkDoc = null;
-                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                    if (linkDoc == null || !IsSiteOrContextLink(linkInst, linkDoc)) continue;
-
-                    Transform linkTransform = Transform.Identity;
-                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
-
-                    View3D? link3D = FindBest3DView(linkDoc);
-
-                    WriteElementsFromDocument(
-                        linkDoc,
-                        linkMultiFilter,
-                        linkTransform,
-                        geomOptions,
-                        link3D,
-                        levelElevMap,
-                        levelList,
-                        fallbackLevelId,
-                        usedIds,
-                        ref maxId,
-                        writer,
-                        summary,
-                        isLinked: true);
-                }
-
-                writer.WriteEndArray(); // elements
-                writer.WriteEndObject(); // document
-                writer.WriteEndObject(); // root
-
-                writer.Flush();
-            }
-
-            return summary;
-        }
-
-        public static ConversionSummary ExportBinaryDocument(Document doc, Stream outputStream)
-        {
-            var summary = new ConversionSummary();
-            var project = new BinaryProjectDocument
-            {
-                ProjectName = doc.Title
-            };
-
-            // 1. Darajalar (Levels) yig'ish
-            var levelCollector = new FilteredElementCollector(doc).OfClass(typeof(Level));
-            var levelElevMap = new Dictionary<long, double>();
-            var levelList = new List<(long Id, string Name, double Elevation)>();
-
-            foreach (Level lvl in levelCollector)
-            {
-                long lvlId = lvl.Id.GetId();
-                double elevMeters = Math.Round(lvl.Elevation * FeetToMeters, 4);
-                levelElevMap[lvlId] = elevMeters;
-                levelList.Add((lvlId, lvl.Name, elevMeters));
-                project.Levels.Add((lvlId, lvl.Name, elevMeters));
-            }
-
-            long fallbackLevelId = 1;
-            if (levelList.Count > 0)
-            {
-                fallbackLevelId = levelList[0].Id;
-            }
-            else
-            {
-                fallbackLevelId = 1;
-                levelElevMap[fallbackLevelId] = 0.0;
-                levelList.Add((fallbackLevelId, "Ground Level", 0.0));
-                project.Levels.Add((fallbackLevelId, "Ground Level", 0.0));
-            }
-
-            summary.LevelCount = levelList.Count;
-
-            // 2. Modeldagi elementlarni yig'ish
-            var categories = GetExportCategories();
-            var catFilters = new List<ElementFilter>();
-            foreach (var cat in categories)
-            {
-                catFilters.Add(new ElementCategoryFilter(cat));
-            }
-
-            var multiFilter = new LogicalOrFilter(catFilters);
-
-            View3D? default3D = FindBest3DView(doc);
-
-            var geomOptions = new Options
-            {
-                DetailLevel = ViewDetailLevel.Fine,
-                ComputeReferences = false,
-                IncludeNonVisibleObjects = false
-            };
-
-            long maxId = 100000;
-            foreach (var lvl in levelList)
-            {
-                if (lvl.Id > maxId) maxId = lvl.Id;
-            }
-
-            var usedIds = new HashSet<long>(levelElevMap.Keys);
-
-            // 2a. Asosiy loyiha elementlarini yig'ish
-            CollectBinaryElements(
-                doc,
-                multiFilter,
-                Transform.Identity,
-                geomOptions,
-                default3D,
-                levelElevMap,
-                levelList,
-                fallbackLevelId,
-                usedIds,
-                ref maxId,
-                project,
-                summary,
-                isLinked: false);
-
-            // 2b. Bog'langan (Linked) modellar: faqat Site / Topo / Context / Arch linklar eksport qilinadi
-            var linkMultiFilter = GetLinkMultiFilter();
-            var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
-
-            foreach (RevitLinkInstance linkInst in linkCollector)
-            {
-                if (default3D != null && linkInst.IsHidden(default3D)) continue;
-                Document? linkDoc = null;
-                try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                if (linkDoc == null || !IsSiteOrContextLink(linkInst, linkDoc)) continue;
-
-                Transform linkTransform = Transform.Identity;
-                try { linkTransform = linkInst.GetTotalTransform(); } catch { }
-
-                View3D? link3D = FindBest3DView(linkDoc);
-
-                CollectBinaryElements(
-                    linkDoc,
-                    linkMultiFilter,
-                    linkTransform,
-                    geomOptions,
-                    link3D,
-                    levelElevMap,
-                    levelList,
-                    fallbackLevelId,
-                    usedIds,
-                    ref maxId,
-                    project,
-                    summary,
-                    isLinked: true);
-            }
-
-            // Write compact binary format
-            ArvelaBinaryWriter.Write(outputStream, project);
-
-            return summary;
-        }
-
-        private static List<BuiltInCategory> GetExportCategories()
-        {
-            return new List<BuiltInCategory>
+            var categories = new List<BuiltInCategory>
             {
                 BuiltInCategory.OST_Walls,
                 BuiltInCategory.OST_Doors,
@@ -317,7 +63,6 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Columns,
                 BuiltInCategory.OST_StructuralColumns,
                 BuiltInCategory.OST_StructuralFraming,
-                BuiltInCategory.OST_StructuralFoundation,
                 BuiltInCategory.OST_Furniture,
                 BuiltInCategory.OST_FurnitureSystems,
                 BuiltInCategory.OST_PlumbingFixtures,
@@ -349,188 +94,347 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_RoofSoffit,
                 BuiltInCategory.OST_EdgeSlab,
                 BuiltInCategory.OST_LightingFixtures,
-                BuiltInCategory.OST_LightingDevices,
                 BuiltInCategory.OST_ElectricalFixtures,
-                BuiltInCategory.OST_ElectricalEquipment,
-                BuiltInCategory.OST_CableTray,
-                BuiltInCategory.OST_CableTrayFitting,
-                BuiltInCategory.OST_Conduit,
-                BuiltInCategory.OST_ConduitFitting,
-                BuiltInCategory.OST_FireAlarmDevices,
-                BuiltInCategory.OST_CommunicationDevices,
-                BuiltInCategory.OST_DataDevices,
-                BuiltInCategory.OST_SecurityDevices,
                 BuiltInCategory.OST_MechanicalEquipment,
-                BuiltInCategory.OST_DuctCurves,
-                BuiltInCategory.OST_DuctFitting,
-                BuiltInCategory.OST_DuctAccessory,
-                BuiltInCategory.OST_FlexDuctCurves,
-                BuiltInCategory.OST_DuctTerminal,
-                BuiltInCategory.OST_DuctInsulations,
-                BuiltInCategory.OST_PipeCurves,
-                BuiltInCategory.OST_PipeFitting,
-                BuiltInCategory.OST_PipeAccessory,
-                BuiltInCategory.OST_FlexPipeCurves,
-                BuiltInCategory.OST_PipeInsulations,
-                BuiltInCategory.OST_Sprinklers,
-                BuiltInCategory.OST_ModelText,
-                BuiltInCategory.OST_Mass
+                BuiltInCategory.OST_Parts,
+                BuiltInCategory.OST_ModelText
             };
-        }
 
-        private static bool IsSiteOrContextLink(RevitLinkInstance linkInst, Document linkDoc)
-        {
-            string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
-            if (combined.Contains("struct") || combined.Contains("mep") ||
-                combined.Contains("hvac") || combined.Contains("elec") ||
-                combined.Contains("plumb") || combined.Contains("fire") ||
-                combined.Contains("mech") || combined.Contains("pip") ||
-                combined.Contains("duct") || combined.Contains("rebar"))
+            var catFilters = new List<ElementFilter>();
+            foreach (var cat in categories)
             {
-                return false;
+                catFilters.Add(new ElementCategoryFilter(cat));
             }
-            return true;
+
+            var multiFilter = new LogicalOrFilter(catFilters);
+
+            View3D? default3D = new FilteredElementCollector(doc)
+                .OfClass(typeof(View3D))
+                .Cast<View3D>()
+                .FirstOrDefault(v => !v.IsTemplate);
+
+            var geomOptions = new Options
+            {
+                DetailLevel = ViewDetailLevel.Fine,
+                ComputeReferences = false
+            };
+
+            long maxId = 100000;
+            foreach (var lvl in levelList)
+            {
+                if (lvl.Id > maxId) maxId = lvl.Id;
+            }
+
+            // Stream orqali xotirani tejab to'g'ridan-to'g'ri yozish
+            var writerOptions = new JsonWriterOptions
+            {
+                Indented = false,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            };
+
+            using (var writer = new Utf8JsonWriter(outputStream, writerOptions))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("schema", "tbe.project.v1");
+                writer.WriteNumber("schema_version", 1);
+                writer.WriteString("engine_version", "1.0");
+                writer.WriteString("project_name", doc.Title);
+
+                writer.WriteStartObject("document");
+                writer.WriteString("schema", "tbe.document.v1");
+                writer.WriteString("name", doc.Title);
+                writer.WriteNumber("next_id", maxId + 100000);
+
+                writer.WriteStartArray("elements");
+
+                // Darajalarni yozish
+                foreach (var lvl in levelList)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("id", lvl.Id);
+                    writer.WriteString("kind", "Level");
+                    writer.WriteString("name", lvl.Name);
+                    writer.WriteNumber("revision", 0);
+
+                    writer.WriteStartObject("level");
+                    writer.WriteString("name", lvl.Name);
+                    writer.WriteNumber("elevation", lvl.Elevation);
+                    writer.WriteNumber("default_wall_height", 3.0);
+                    writer.WriteBoolean("is_story", true);
+                    writer.WriteEndObject(); // level
+
+                    writer.WriteEndObject(); // element
+                }
+
+                var posList = new List<double>();
+                var indList = new List<int>();
+                var usedIds = new HashSet<long>(levelElevMap.Keys);
+
+                // 2a. Asosiy loyiha elementlarini yozish
+                WriteElementsFromDocument(
+                    doc,
+                    multiFilter,
+                    Transform.Identity,
+                    geomOptions,
+                    default3D,
+                    levelElevMap,
+                    levelList,
+                    fallbackLevelId,
+                    usedIds,
+                    ref maxId,
+                    posList,
+                    indList,
+                    writer,
+                    summary,
+                    isLinked: false);
+
+                // 2b. Bog'langan (Linked) Revit modellardan faqat topos, sayt, yo'l, ko'kalamzorlashtirish va dekoratsiyalarni yozish
+                // (butun MEP/konstruktiv linklarni tortib faylni 200+ MB ga shishirmaslik uchun)
+                var linkCategories = new List<BuiltInCategory>
+                {
+                    BuiltInCategory.OST_Toposolid,
+                    BuiltInCategory.OST_Topography,
+                    BuiltInCategory.OST_Site,
+                    BuiltInCategory.OST_SiteProperty,
+                    BuiltInCategory.OST_BuildingPad,
+                    BuiltInCategory.OST_Roads,
+                    BuiltInCategory.OST_Parking,
+                    BuiltInCategory.OST_Planting,
+                    BuiltInCategory.OST_Entourage
+                };
+                var linkCatFilters = new List<ElementFilter>();
+                foreach (var lcat in linkCategories)
+                {
+                    linkCatFilters.Add(new ElementCategoryFilter(lcat));
+                }
+                var linkMultiFilter = new LogicalOrFilter(linkCatFilters);
+
+                var linkCollector = new FilteredElementCollector(doc)
+                    .OfClass(typeof(RevitLinkInstance));
+
+                foreach (RevitLinkInstance linkInst in linkCollector)
+                {
+                    Document? linkDoc = null;
+                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                    if (linkDoc == null) continue;
+
+                    Transform linkTransform = Transform.Identity;
+                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
+
+                    WriteElementsFromDocument(
+                        linkDoc,
+                        linkMultiFilter,
+                        linkTransform,
+                        geomOptions,
+                        default3D: null,
+                        levelElevMap,
+                        levelList,
+                        fallbackLevelId,
+                        usedIds,
+                        ref maxId,
+                        posList,
+                        indList,
+                        writer,
+                        summary,
+                        isLinked: true);
+                }
+
+                writer.WriteEndArray(); // elements
+                writer.WriteEndObject(); // document
+                writer.WriteEndObject(); // root
+
+                writer.Flush();
+            }
+
+            return summary;
         }
 
-        private static LogicalOrFilter GetLinkMultiFilter()
+        public static ConversionSummary ExportBinaryDocument(Document doc, Stream outputStream)
         {
-            var linkCategories = GetExportCategories();
+            var summary = new ConversionSummary();
+            var project = new BinaryProjectDocument
+            {
+                ProjectName = doc.Title
+            };
+
+            // 1. Darajalar (Levels) yig'ish
+            var levelCollector = new FilteredElementCollector(doc).OfClass(typeof(Level));
+            var levelElevMap = new Dictionary<long, double>();
+            var levelList = new List<(long Id, string Name, double Elevation)>();
+
+            foreach (Level lvl in levelCollector)
+            {
+                long lvlId = lvl.Id.Value;
+                double elevMeters = Math.Round(lvl.Elevation * FeetToMeters, 4);
+                levelElevMap[lvlId] = elevMeters;
+                levelList.Add((lvlId, lvl.Name, elevMeters));
+                project.Levels.Add((lvlId, lvl.Name, elevMeters));
+            }
+
+            long fallbackLevelId = 1;
+            if (levelList.Count > 0)
+            {
+                fallbackLevelId = levelList[0].Id;
+            }
+            else
+            {
+                fallbackLevelId = 1;
+                levelElevMap[fallbackLevelId] = 0.0;
+                levelList.Add((fallbackLevelId, "Ground Level", 0.0));
+                project.Levels.Add((fallbackLevelId, "Ground Level", 0.0));
+            }
+
+            summary.LevelCount = levelList.Count;
+
+            // 2. Modeldagi elementlarni yig'ish
+            var categories = new List<BuiltInCategory>
+            {
+                BuiltInCategory.OST_Walls,
+                BuiltInCategory.OST_Doors,
+                BuiltInCategory.OST_Windows,
+                BuiltInCategory.OST_Floors,
+                BuiltInCategory.OST_Roofs,
+                BuiltInCategory.OST_Columns,
+                BuiltInCategory.OST_StructuralColumns,
+                BuiltInCategory.OST_StructuralFraming,
+                BuiltInCategory.OST_Furniture,
+                BuiltInCategory.OST_FurnitureSystems,
+                BuiltInCategory.OST_PlumbingFixtures,
+                BuiltInCategory.OST_Casework,
+                BuiltInCategory.OST_Stairs,
+                BuiltInCategory.OST_GenericModel,
+                BuiltInCategory.OST_CurtainWallPanels,
+                BuiltInCategory.OST_CurtainWallMullions,
+                BuiltInCategory.OST_CurtaSystem,
+                BuiltInCategory.OST_StairsRailing,
+                BuiltInCategory.OST_StairsRailingBaluster,
+                BuiltInCategory.OST_Railings,
+                BuiltInCategory.OST_Planting,
+                BuiltInCategory.OST_Ceilings,
+                BuiltInCategory.OST_Toposolid,
+                BuiltInCategory.OST_Topography,
+                BuiltInCategory.OST_Site,
+                BuiltInCategory.OST_SiteProperty,
+                BuiltInCategory.OST_Roads,
+                BuiltInCategory.OST_Ramps,
+                BuiltInCategory.OST_Fascia,
+                BuiltInCategory.OST_Gutter,
+                BuiltInCategory.OST_Cornices,
+                BuiltInCategory.OST_Reveals,
+                BuiltInCategory.OST_SpecialityEquipment,
+                BuiltInCategory.OST_Entourage,
+                BuiltInCategory.OST_BuildingPad,
+                BuiltInCategory.OST_Parking,
+                BuiltInCategory.OST_RoofSoffit,
+                BuiltInCategory.OST_EdgeSlab,
+                BuiltInCategory.OST_LightingFixtures,
+                BuiltInCategory.OST_ElectricalFixtures,
+                BuiltInCategory.OST_MechanicalEquipment,
+                BuiltInCategory.OST_Parts,
+                BuiltInCategory.OST_ModelText
+            };
+
+            var catFilters = new List<ElementFilter>();
+            foreach (var cat in categories)
+            {
+                catFilters.Add(new ElementCategoryFilter(cat));
+            }
+
+            var multiFilter = new LogicalOrFilter(catFilters);
+
+            View3D? default3D = new FilteredElementCollector(doc)
+                .OfClass(typeof(View3D))
+                .Cast<View3D>()
+                .FirstOrDefault(v => !v.IsTemplate);
+
+            var geomOptions = new Options
+            {
+                DetailLevel = ViewDetailLevel.Fine,
+                ComputeReferences = false
+            };
+
+            long maxId = 100000;
+            foreach (var lvl in levelList)
+            {
+                if (lvl.Id > maxId) maxId = lvl.Id;
+            }
+
+            var posList = new List<double>();
+            var indList = new List<int>();
+            var usedIds = new HashSet<long>(levelElevMap.Keys);
+
+            // 2a. Asosiy loyiha elementlarini yig'ish
+            CollectBinaryElements(
+                doc,
+                multiFilter,
+                Transform.Identity,
+                geomOptions,
+                default3D,
+                levelElevMap,
+                levelList,
+                fallbackLevelId,
+                usedIds,
+                ref maxId,
+                posList,
+                indList,
+                project,
+                summary,
+                isLinked: false);
+
+            // 2b. Bog'langan (Linked) modellar
+            var linkCategories = new List<BuiltInCategory>
+            {
+                BuiltInCategory.OST_Toposolid,
+                BuiltInCategory.OST_Topography,
+                BuiltInCategory.OST_Site,
+                BuiltInCategory.OST_SiteProperty,
+                BuiltInCategory.OST_BuildingPad,
+                BuiltInCategory.OST_Roads,
+                BuiltInCategory.OST_Parking,
+                BuiltInCategory.OST_Planting,
+                BuiltInCategory.OST_Entourage
+            };
             var linkCatFilters = new List<ElementFilter>();
             foreach (var lcat in linkCategories)
             {
                 linkCatFilters.Add(new ElementCategoryFilter(lcat));
             }
-            return new LogicalOrFilter(linkCatFilters);
-        }
+            var linkMultiFilter = new LogicalOrFilter(linkCatFilters);
 
-        private static View3D? FindBest3DView(Document doc)
-        {
-            try
+            var linkCollector = new FilteredElementCollector(doc)
+                .OfClass(typeof(RevitLinkInstance));
+
+            foreach (RevitLinkInstance linkInst in linkCollector)
             {
-                if (doc.ActiveView is View3D active3D && !active3D.IsTemplate)
-                {
-                    return active3D;
-                }
+                Document? linkDoc = null;
+                try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                if (linkDoc == null) continue;
 
-                var views = new FilteredElementCollector(doc)
-                    .OfClass(typeof(View3D))
-                    .Cast<View3D>()
-                    .Where(v => !v.IsTemplate)
-                    .ToList();
+                Transform linkTransform = Transform.Identity;
+                try { linkTransform = linkInst.GetTotalTransform(); } catch { }
 
-                var defaultView = views.FirstOrDefault(v => v.Name.Contains("{3D}"));
-                if (defaultView != null) return defaultView;
-
-                return views.FirstOrDefault();
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static bool ShouldExportElement(Document sourceDoc, Element elem, View3D? active3D)
-        {
-            if (elem.Category == null) return false;
-
-            // 1. Faol bo'lmagan Design Option lardagi elementlarni chiqarib tashlash
-            try
-            {
-                if (elem.DesignOption != null && !elem.DesignOption.IsPrimary)
-                    return false;
-            }
-            catch { }
-
-            // 2. Buzilgan (Demolished) yoki kelajak (Future) fazadagi elementlarni o'tkazib yuborish
-            try
-            {
-                if (active3D != null)
-                {
-                    Parameter? phaseParam = active3D.get_Parameter(BuiltInParameter.VIEW_PHASE);
-                    if (phaseParam != null && phaseParam.HasValue)
-                    {
-                        ElementId phaseId = phaseParam.AsElementId();
-                        if (phaseId != null && phaseId != ElementId.InvalidElementId)
-                        {
-                            ElementOnPhaseStatus status = elem.GetPhaseStatus(phaseId);
-                            if (status == ElementOnPhaseStatus.Demolished || status == ElementOnPhaseStatus.Future)
-                                return false;
-                        }
-                    }
-                }
-                else if (elem.HasPhases() && elem.DemolishedPhaseId != ElementId.InvalidElementId)
-                {
-                    return false;
-                }
-            }
-            catch { }
-
-            // 3. Faol 3D ko'rinishda yashirilgan element va kategoriyalarni o'tkazib yuborish
-            if (active3D != null)
-            {
-                try
-                {
-                    if (elem.IsHidden(active3D)) return false;
-                    if (active3D.GetCategoryHidden(elem.Category.Id)) return false;
-                }
-                catch { }
+                CollectBinaryElements(
+                    linkDoc,
+                    linkMultiFilter,
+                    linkTransform,
+                    geomOptions,
+                    default3D: null,
+                    levelElevMap,
+                    levelList,
+                    fallbackLevelId,
+                    usedIds,
+                    ref maxId,
+                    posList,
+                    indList,
+                    project,
+                    summary,
+                    isLinked: true);
             }
 
-            // 4. Curtain Wall (vitraj) va Stacked Wall ota-elementlarini solid devor qilib chiqarmaslik:
-            // Vitraj panel va mullionlari alohida eksport qilinadi, aks holda ochiq joyda yopiq devor paydo bo'ladi.
-            if (elem is Wall wall)
-            {
-                try
-                {
-                    if (wall.IsStackedWall) return false;
-                    if (wall.WallType != null && wall.WallType.Kind == WallKind.Curtain)
-                        return false;
-                }
-                catch { }
-            }
+            // Write compact binary format
+            ArvelaBinaryWriter.Write(outputStream, project);
 
-            return true;
-        }
-
-        private static List<Element> GetAllExportableElements(Document sourceDoc, ElementFilter multiFilter, View3D? active3D)
-        {
-            var baseList = new FilteredElementCollector(sourceDoc)
-                .WherePasses(multiFilter)
-                .WhereElementIsNotElementType()
-                .ToElements();
-
-            var result = new List<Element>(baseList.Count);
-            var seenIds = new HashSet<long>();
-
-            foreach (var elem in baseList)
-            {
-                if (!ShouldExportElement(sourceDoc, elem, active3D)) continue;
-                if (seenIds.Add(elem.Id.GetId()))
-                {
-                    result.Add(elem);
-                }
-            }
-
-            // WallSweep (karnizlar, profillar) ni sinf darajasida ham kafolatli yig'ish
-            try
-            {
-                var sweeps = new FilteredElementCollector(sourceDoc)
-                    .OfClass(typeof(WallSweep))
-                    .WhereElementIsNotElementType()
-                    .ToElements();
-
-                foreach (var sw in sweeps)
-                {
-                    if (!ShouldExportElement(sourceDoc, sw, active3D)) continue;
-                    if (seenIds.Add(sw.Id.GetId()))
-                    {
-                        result.Add(sw);
-                    }
-                }
-            }
-            catch { }
-
-            return result;
+            return summary;
         }
 
         private static void CollectBinaryElements(
@@ -544,204 +448,140 @@ namespace ArvelaRevitExporter
             long fallbackLevelId,
             HashSet<long> usedIds,
             ref long maxId,
+            List<double> posList,
+            List<int> indList,
             BinaryProjectDocument project,
             ConversionSummary summary,
             bool isLinked)
         {
-            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D);
-            bool isLargeProject = elements.Count > 3000;
-            Options effectiveGeomOptions = isLargeProject
-                ? new Options
-                {
-                    DetailLevel = ViewDetailLevel.Medium,
-                    ComputeReferences = false,
-                    IncludeNonVisibleObjects = false
-                }
-                : geomOptions;
-            var glassCache = new Dictionary<long, bool>();
-            var symbolMeshCache = new Dictionary<long, CachedSymbolMesh?>();
+            var elementCollector = new FilteredElementCollector(sourceDoc)
+                .WherePasses(multiFilter)
+                .WhereElementIsNotElementType();
 
             Options? fallbackViewOptions = default3D != null
                 ? new Options
                 {
                     ComputeReferences = false,
-                    View = default3D,
-                    IncludeNonVisibleObjects = false
+                    View = default3D
                 }
                 : null;
 
-            var opaquePart = new ExtractedMeshPart();
-            var glassPart = new ExtractedMeshPart();
-
-            foreach (Element elem in elements)
+            foreach (Element elem in elementCollector)
             {
                 if (elem.Category == null) continue;
 
-                opaquePart.Clear();
-                glassPart.Clear();
+                posList.Clear();
+                indList.Clear();
+                double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+                double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
 
-                if (!TryExtractCachedSymbolGeometry(
-                        sourceDoc, elem, rootTransform, effectiveGeomOptions,
-                        opaquePart, glassPart, glassCache, symbolMeshCache, isLargeProject))
+                GeometryElement? geomElem = null;
+                try { geomElem = elem.get_Geometry(geomOptions); } catch { }
+                if (geomElem != null)
                 {
-                    ExtractElementGeometryParts(sourceDoc, elem, rootTransform, effectiveGeomOptions, fallbackViewOptions, opaquePart, glassPart, glassCache, isLargeProject);
+                    ExtractSolidGeometry(elem, geomElem, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                 }
 
-                bool hasOpaque = opaquePart.Positions.Count > 0 && opaquePart.Indices.Count > 0;
-                bool hasGlass = glassPart.Positions.Count > 0 && glassPart.Indices.Count > 0;
+                if ((posList.Count == 0 || indList.Count == 0) && fallbackViewOptions != null)
+                {
+                    posList.Clear();
+                    indList.Clear();
+                    minX = double.MaxValue; minY = double.MaxValue; minZ = double.MaxValue;
+                    maxX = double.MinValue; maxY = double.MinValue; maxZ = double.MinValue;
+                    try
+                    {
+                        GeometryElement? viewGeom = elem.get_Geometry(fallbackViewOptions);
+                        if (viewGeom != null)
+                        {
+                            ExtractSolidGeometry(elem, viewGeom, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        }
+                    }
+                    catch { }
+                }
 
-                if (!hasOpaque && !hasGlass) continue;
+                if (posList.Count == 0 || indList.Count == 0) continue;
 
-                long rawElemId = elem.Id.GetId();
+                long rawElemId = elem.Id.Value;
+                long elemId = isLinked || usedIds.Contains(rawElemId) ? ++maxId : rawElemId;
+                if (elemId > maxId) maxId = elemId;
+                usedIds.Add(elemId);
+
+                long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (minZ + maxZ) * 0.5, fallbackLevelId);
+                double levelElevation = levelElevMap[assignedLevelId];
+
+                double width = Math.Max(0.01, Math.Round(maxX - minX, 4));
+                double depth = Math.Max(0.01, Math.Round(maxY - minY, 4));
+                double height = Math.Max(0.01, Math.Round(maxZ - minZ, 4));
+                double posX = Math.Round((minX + maxX) * 0.5, 4);
+                double posY = Math.Round((minY + maxY) * 0.5, 4);
+
                 string catName = elem.Category.Name;
-                BuiltInCategory bic = elem.Category.BuiltInCategory;
+                string catColor = GetCategoryColor(elem.Category.BuiltInCategory);
 
-                // 1. OPAQUE (Asosiy / Qattiq) komponentni eksport qilish
-                if (hasOpaque)
+                int vertCount = posList.Count / 3;
+                float[] vertArray = new float[posList.Count];
+                for (int i = 0; i < posList.Count; i += 3)
                 {
-                    long elemId = isLinked || usedIds.Contains(rawElemId) ? ++maxId : rawElemId;
-                    if (elemId > maxId) maxId = elemId;
-                    usedIds.Add(elemId);
-
-                    long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (opaquePart.MinZ + opaquePart.MaxZ) * 0.5, fallbackLevelId);
-                    double levelElevation = levelElevMap[assignedLevelId];
-
-                    double width = Math.Max(0.01, Math.Round(opaquePart.MaxX - opaquePart.MinX, 4));
-                    double depth = Math.Max(0.01, Math.Round(opaquePart.MaxY - opaquePart.MinY, 4));
-                    double height = Math.Max(0.01, Math.Round(opaquePart.MaxZ - opaquePart.MinZ, 4));
-                    double posX = Math.Round((opaquePart.MinX + opaquePart.MaxX) * 0.5, 4);
-                    double posY = Math.Round((opaquePart.MinY + opaquePart.MaxY) * 0.5, 4);
-
-                    var matInfo = ResolveMaterialInfo(sourceDoc, elem, opaquePart.MaterialId, bic, forceGlass: false);
-
-                    float[] vertArray = new float[opaquePart.Positions.Count];
-                    for (int i = 0; i < opaquePart.Positions.Count; i += 3)
-                    {
-                        vertArray[i] = (float)Math.Round(opaquePart.Positions[i], 4);
-                        vertArray[i + 1] = (float)Math.Round(opaquePart.Positions[i + 1], 4);
-                        vertArray[i + 2] = (float)Math.Round(opaquePart.Positions[i + 2] - levelElevation, 4);
-                    }
-
-                    string elemName = hasGlass ? elem.Name + " (Frame)" : elem.Name;
-
-                    var record = new BinaryElementRecord
-                    {
-                        Id = elemId,
-                        Kind = ArvelaBinaryConstants.StringToKind(catName),
-                        Name = elemName,
-                        Revision = 0,
-                        LevelId = assignedLevelId,
-                        PosX = posX,
-                        PosY = posY,
-                        PosZ = 0.0,
-                        Width = width,
-                        Depth = depth,
-                        Height = height,
-                        Vertices = vertArray,
-                        Indices = opaquePart.Indices.ToArray(),
-                        Metadata = new Dictionary<string, string>
-                        {
-                            { "category", catName },
-                            { "material_name", matInfo.Name },
-                            { "material_color", matInfo.ColorHex },
-                            { "material_category", matInfo.Category },
-                            { "element_name", elem.Name },
-                            { "revit_id", rawElemId.ToString() }
-                        }
-                    };
-
-                    if (matInfo.Transparency > 0)
-                        record.Metadata["transparency"] = matInfo.Transparency.ToString();
-                    if (matInfo.IsGlass)
-                        record.Metadata["is_glass"] = "true";
-
-                    if (elem is Wall revitWall && revitWall.Location is LocationCurve wallCurve && wallCurve.Curve is Line wallLine)
-                    {
-                        var p0 = rootTransform.OfPoint(wallLine.GetEndPoint(0));
-                        var p1 = rootTransform.OfPoint(wallLine.GetEndPoint(1));
-                        record.Metadata["axis_start_x"] = Math.Round(p0.X * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        record.Metadata["axis_start_y"] = Math.Round(p0.Y * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        record.Metadata["axis_end_x"] = Math.Round(p1.X * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        record.Metadata["axis_end_y"] = Math.Round(p1.Y * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        record.Metadata["thickness"] = Math.Round(revitWall.Width * FeetToMeters, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        record.Metadata["height"] = Math.Round(height, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    }
-
-                    CopyElementTypeMetadata(sourceDoc, elem, record.Metadata);
-                    CopyParametersToMetadata(elem, record.Metadata, isLargeProject);
-                    PopulateMepMetadata(elem, bic, record.Metadata);
-
-                    project.Elements.Add(record);
-                    summary.ObjectCount++;
-                    summary.TotalVertices += vertArray.Length / 3;
-                    summary.TotalTriangles += opaquePart.Indices.Count / 3;
+                    vertArray[i] = (float)Math.Round(posList[i], 4);
+                    vertArray[i + 1] = (float)Math.Round(posList[i + 1], 4);
+                    vertArray[i + 2] = (float)Math.Round(posList[i + 2] - levelElevation, 4);
                 }
 
-                // 2. GLASS (Shaffof / Oyna) komponentni eksport qilish
-                if (hasGlass)
+                var record = new BinaryElementRecord
                 {
-                    long glassElemId = (!hasOpaque && !isLinked && !usedIds.Contains(rawElemId)) ? rawElemId : ++maxId;
-                    if (glassElemId > maxId) maxId = glassElemId;
-                    usedIds.Add(glassElemId);
-
-                    long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (glassPart.MinZ + glassPart.MaxZ) * 0.5, fallbackLevelId);
-                    double levelElevation = levelElevMap[assignedLevelId];
-
-                    double width = Math.Max(0.01, Math.Round(glassPart.MaxX - glassPart.MinX, 4));
-                    double depth = Math.Max(0.01, Math.Round(glassPart.MaxY - glassPart.MinY, 4));
-                    double height = Math.Max(0.01, Math.Round(glassPart.MaxZ - glassPart.MinZ, 4));
-                    double posX = Math.Round((glassPart.MinX + glassPart.MaxX) * 0.5, 4);
-                    double posY = Math.Round((glassPart.MinY + glassPart.MaxY) * 0.5, 4);
-
-                    var matInfo = ResolveMaterialInfo(sourceDoc, elem, glassPart.MaterialId, bic, forceGlass: true);
-
-                    float[] vertArray = new float[glassPart.Positions.Count];
-                    for (int i = 0; i < glassPart.Positions.Count; i += 3)
+                    Id = elemId,
+                    Kind = ArvelaBinaryConstants.StringToKind(catName),
+                    Name = elem.Name,
+                    Revision = 0,
+                    LevelId = assignedLevelId,
+                    PosX = posX,
+                    PosY = posY,
+                    PosZ = 0.0,
+                    Width = width,
+                    Depth = depth,
+                    Height = height,
+                    Vertices = vertArray,
+                    Indices = indList.ToArray(),
+                    Metadata = new Dictionary<string, string>
                     {
-                        vertArray[i] = (float)Math.Round(glassPart.Positions[i], 4);
-                        vertArray[i + 1] = (float)Math.Round(glassPart.Positions[i + 1], 4);
-                        vertArray[i + 2] = (float)Math.Round(glassPart.Positions[i + 2] - levelElevation, 4);
+                        { "category", catName },
+                        { "material_color", catColor },
+                        { "element_name", elem.Name },
+                        { "revit_id", rawElemId.ToString() }
                     }
+                };
 
-                    string glassName = hasOpaque ? elem.Name + " (Glass)" : elem.Name;
-
-                    var glassRecord = new BinaryElementRecord
-                    {
-                        Id = glassElemId,
-                        Kind = ArvelaBinaryConstants.KindWindow,
-                        Name = glassName,
-                        Revision = 0,
-                        LevelId = assignedLevelId,
-                        PosX = posX,
-                        PosY = posY,
-                        PosZ = 0.0,
-                        Width = width,
-                        Depth = depth,
-                        Height = height,
-                        Vertices = vertArray,
-                        Indices = glassPart.Indices.ToArray(),
-                        Metadata = new Dictionary<string, string>
-                        {
-                            { "category", catName },
-                            { "material_name", matInfo.Name },
-                            { "material_color", matInfo.ColorHex },
-                            { "material_category", "glass" },
-                            { "is_glass", "true" },
-                            { "transparency", matInfo.Transparency.ToString() },
-                            { "element_name", elem.Name },
-                            { "revit_id", rawElemId.ToString() },
-                            { "parent_element_id", rawElemId.ToString() }
-                        }
-                    };
-
-                    CopyElementTypeMetadata(sourceDoc, elem, glassRecord.Metadata);
-                    CopyParametersToMetadata(elem, glassRecord.Metadata, isLargeProject);
-
-                    project.Elements.Add(glassRecord);
-                    summary.ObjectCount++;
-                    summary.TotalVertices += vertArray.Length / 3;
-                    summary.TotalTriangles += glassPart.Indices.Count / 3;
+                ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
+                if (elemType != null)
+                {
+                    if (!string.IsNullOrEmpty(elemType.FamilyName))
+                        record.Metadata["family_name"] = elemType.FamilyName;
+                    if (!string.IsNullOrEmpty(elemType.Name))
+                        record.Metadata["type_name"] = elemType.Name;
                 }
+
+                foreach (Parameter param in elem.Parameters)
+                {
+                    if (param.HasValue && !string.IsNullOrWhiteSpace(param.Definition.Name))
+                    {
+                        string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
+                        val = val.Replace("°", " deg");
+                        if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
+                        {
+                            string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
+                            if (!string.IsNullOrEmpty(cleanKey) && !record.Metadata.ContainsKey(cleanKey))
+                            {
+                                record.Metadata[cleanKey] = val;
+                            }
+                        }
+                    }
+                }
+
+                project.Elements.Add(record);
+
+                summary.ObjectCount++;
+                summary.TotalVertices += vertCount;
+                summary.TotalTriangles += indList.Count / 3;
             }
         }
 
@@ -756,792 +596,395 @@ namespace ArvelaRevitExporter
             long fallbackLevelId,
             HashSet<long> usedIds,
             ref long maxId,
+            List<double> posList,
+            List<int> indList,
             Utf8JsonWriter writer,
             ConversionSummary summary,
             bool isLinked)
         {
-            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D);
-            bool isLargeProject = elements.Count > 3000;
-            Options effectiveGeomOptions = isLargeProject
-                ? new Options
-                {
-                    DetailLevel = ViewDetailLevel.Medium,
-                    ComputeReferences = false,
-                    IncludeNonVisibleObjects = false
-                }
-                : geomOptions;
-            var glassCache = new Dictionary<long, bool>();
-            var symbolMeshCache = new Dictionary<long, CachedSymbolMesh?>();
+            var elementCollector = new FilteredElementCollector(sourceDoc)
+                .WherePasses(multiFilter)
+                .WhereElementIsNotElementType();
 
             Options? fallbackViewOptions = default3D != null
                 ? new Options
                 {
                     ComputeReferences = false,
-                    View = default3D,
-                    IncludeNonVisibleObjects = false
+                    View = default3D
                 }
                 : null;
 
-            var opaquePart = new ExtractedMeshPart();
-            var glassPart = new ExtractedMeshPart();
-
-            foreach (Element elem in elements)
+            foreach (Element elem in elementCollector)
             {
                 if (elem.Category == null) continue;
 
-                opaquePart.Clear();
-                glassPart.Clear();
+                posList.Clear();
+                indList.Clear();
+                double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+                double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
 
-                if (!TryExtractCachedSymbolGeometry(
-                        sourceDoc, elem, rootTransform, effectiveGeomOptions,
-                        opaquePart, glassPart, glassCache, symbolMeshCache, isLargeProject))
+                GeometryElement? geomElem = null;
+                try { geomElem = elem.get_Geometry(geomOptions); } catch { }
+                if (geomElem != null)
                 {
-                    ExtractElementGeometryParts(sourceDoc, elem, rootTransform, effectiveGeomOptions, fallbackViewOptions, opaquePart, glassPart, glassCache, isLargeProject);
+                    ExtractSolidGeometry(elem, geomElem, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                 }
 
-                bool hasOpaque = opaquePart.Positions.Count > 0 && opaquePart.Indices.Count > 0;
-                bool hasGlass = glassPart.Positions.Count > 0 && glassPart.Indices.Count > 0;
-
-                if (!hasOpaque && !hasGlass) continue;
-
-                long rawElemId = elem.Id.GetId();
-                string catName = elem.Category.Name;
-                BuiltInCategory bic = elem.Category.BuiltInCategory;
-
-                if (hasOpaque)
+                // Agar standart options bilan geometriya chiqmagan bo'lsa (masalan arkali deraza/dekoratsiya), 3D view orqali sinab ko'ramiz
+                if ((posList.Count == 0 || indList.Count == 0) && fallbackViewOptions != null)
                 {
-                    long elemId = isLinked || usedIds.Contains(rawElemId) ? ++maxId : rawElemId;
-                    if (elemId > maxId) maxId = elemId;
-                    usedIds.Add(elemId);
-
-                    long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (opaquePart.MinZ + opaquePart.MaxZ) * 0.5, fallbackLevelId);
-                    double levelElevation = levelElevMap[assignedLevelId];
-
-                    var matInfo = ResolveMaterialInfo(sourceDoc, elem, opaquePart.MaterialId, bic, forceGlass: false);
-
-                    WriteSingleJsonElement(
-                        writer,
-                        elemId,
-                        rawElemId,
-                        hasGlass ? elem.Name + " (Frame)" : elem.Name,
-                        assignedLevelId,
-                        levelElevation,
-                        opaquePart,
-                        catName,
-                        matInfo,
-                        sourceDoc,
-                        elem,
-                        summary);
-                }
-
-                if (hasGlass)
-                {
-                    long glassElemId = (!hasOpaque && !isLinked && !usedIds.Contains(rawElemId)) ? rawElemId : ++maxId;
-                    if (glassElemId > maxId) maxId = glassElemId;
-                    usedIds.Add(glassElemId);
-
-                    long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (glassPart.MinZ + glassPart.MaxZ) * 0.5, fallbackLevelId);
-                    double levelElevation = levelElevMap[assignedLevelId];
-
-                    var matInfo = ResolveMaterialInfo(sourceDoc, elem, glassPart.MaterialId, bic, forceGlass: true);
-
-                    WriteSingleJsonElement(
-                        writer,
-                        glassElemId,
-                        rawElemId,
-                        hasOpaque ? elem.Name + " (Glass)" : elem.Name,
-                        assignedLevelId,
-                        levelElevation,
-                        glassPart,
-                        catName,
-                        matInfo,
-                        sourceDoc,
-                        elem,
-                        summary,
-                        parentElemId: rawElemId);
-                }
-            }
-        }
-
-        private static void WriteSingleJsonElement(
-            Utf8JsonWriter writer,
-            long elemId,
-            long rawElemId,
-            string elementName,
-            long assignedLevelId,
-            double levelElevation,
-            ExtractedMeshPart part,
-            string catName,
-            (string Name, string ColorHex, string Category, int Transparency, bool IsGlass) matInfo,
-            Document sourceDoc,
-            Element elem,
-            ConversionSummary summary,
-            long? parentElemId = null)
-        {
-            double width = Math.Max(0.01, Math.Round(part.MaxX - part.MinX, 4));
-            double depth = Math.Max(0.01, Math.Round(part.MaxY - part.MinY, 4));
-            double height = Math.Max(0.01, Math.Round(part.MaxZ - part.MinZ, 4));
-            double posX = Math.Round((part.MinX + part.MaxX) * 0.5, 4);
-            double posY = Math.Round((part.MinY + part.MaxY) * 0.5, 4);
-
-            writer.WriteStartObject();
-            writer.WriteNumber("id", elemId);
-            writer.WriteString("name", elementName);
-            writer.WriteNumber("revision", 0);
-
-            writer.WriteStartObject("proxy");
-            writer.WriteNumber("level_id", assignedLevelId);
-
-            writer.WriteStartObject("position");
-            writer.WriteNumber("x", posX);
-            writer.WriteNumber("y", posY);
-            writer.WriteEndObject();
-
-            writer.WriteNumber("width", width);
-            writer.WriteNumber("depth", depth);
-            writer.WriteNumber("height", height);
-
-            writer.WriteStartObject("mesh");
-            writer.WriteStartArray("vertices");
-            int vertCount = part.Positions.Count / 3;
-            for (int i = 0; i < part.Positions.Count; i += 3)
-            {
-                writer.WriteStartObject();
-                writer.WriteNumber("x", Math.Round(part.Positions[i], 4));
-                writer.WriteNumber("y", Math.Round(part.Positions[i + 1], 4));
-                writer.WriteNumber("z", Math.Round(part.Positions[i + 2] - levelElevation, 4));
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-
-            writer.WriteStartArray("indices");
-            foreach (int index in part.Indices)
-            {
-                writer.WriteNumberValue(index);
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject(); // mesh
-            writer.WriteEndObject(); // proxy
-
-            writer.WriteStartObject("metadata");
-            writer.WriteString("category", catName);
-            writer.WriteString("material_name", matInfo.Name);
-            writer.WriteString("material_color", matInfo.ColorHex);
-            writer.WriteString("material_category", matInfo.Category);
-            writer.WriteString("element_name", elem.Name);
-            writer.WriteString("revit_id", rawElemId.ToString());
-
-            if (parentElemId.HasValue)
-                writer.WriteString("parent_element_id", parentElemId.Value.ToString());
-            if (matInfo.Transparency > 0)
-                writer.WriteString("transparency", matInfo.Transparency.ToString());
-            if (matInfo.IsGlass)
-                writer.WriteString("is_glass", "true");
-
-            ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
-            if (elemType != null)
-            {
-                if (!string.IsNullOrEmpty(elemType.FamilyName))
-                    writer.WriteString("family_name", elemType.FamilyName);
-                if (!string.IsNullOrEmpty(elemType.Name))
-                    writer.WriteString("type_name", elemType.Name);
-            }
-
-            var metaMap = new Dictionary<string, string>();
-            CopyParametersToMetadata(elem, metaMap);
-            PopulateMepMetadata(elem, elem.Category?.BuiltInCategory ?? BuiltInCategory.INVALID, metaMap);
-            foreach (var kvp in metaMap)
-            {
-                writer.WriteString(kvp.Key, kvp.Value);
-            }
-
-            writer.WriteEndObject(); // metadata
-            writer.WriteEndObject(); // element
-
-            summary.ObjectCount++;
-            summary.TotalVertices += vertCount;
-            summary.TotalTriangles += part.Indices.Count / 3;
-        }
-
-        private sealed class CachedSymbolMesh
-        {
-            public float[] OpaquePositions = Array.Empty<float>();
-            public int[] OpaqueIndices = Array.Empty<int>();
-            public ElementId OpaqueMaterialId = ElementId.InvalidElementId;
-            public float[] GlassPositions = Array.Empty<float>();
-            public int[] GlassIndices = Array.Empty<int>();
-            public ElementId GlassMaterialId = ElementId.InvalidElementId;
-        }
-
-        private static bool IsCacheableSymbolCategory(BuiltInCategory bic)
-        {
-            switch (bic)
-            {
-                case BuiltInCategory.OST_Furniture:
-                case BuiltInCategory.OST_FurnitureSystems:
-                case BuiltInCategory.OST_Casework:
-                case BuiltInCategory.OST_PlumbingFixtures:
-                case BuiltInCategory.OST_LightingFixtures:
-                case BuiltInCategory.OST_LightingDevices:
-                case BuiltInCategory.OST_ElectricalFixtures:
-                case BuiltInCategory.OST_ElectricalEquipment:
-                case BuiltInCategory.OST_MechanicalEquipment:
-                case BuiltInCategory.OST_SpecialityEquipment:
-                case BuiltInCategory.OST_Planting:
-                case BuiltInCategory.OST_Entourage:
-                case BuiltInCategory.OST_Parking:
-                case BuiltInCategory.OST_Columns:
-                case BuiltInCategory.OST_StructuralColumns:
-                case BuiltInCategory.OST_Sprinklers:
-                case BuiltInCategory.OST_FireAlarmDevices:
-                case BuiltInCategory.OST_CommunicationDevices:
-                case BuiltInCategory.OST_DataDevices:
-                case BuiltInCategory.OST_SecurityDevices:
-                case BuiltInCategory.OST_DuctTerminal:
-                case BuiltInCategory.OST_DuctFitting:
-                case BuiltInCategory.OST_PipeFitting:
-                case BuiltInCategory.OST_ConduitFitting:
-                case BuiltInCategory.OST_CableTrayFitting:
-                case BuiltInCategory.OST_CurtainWallMullions:
-                case BuiltInCategory.OST_CurtainWallPanels:
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        private static bool TryExtractCachedSymbolGeometry(
-            Document sourceDoc,
-            Element elem,
-            Transform rootTransform,
-            Options geomOptions,
-            ExtractedMeshPart opaquePart,
-            ExtractedMeshPart glassPart,
-            Dictionary<long, bool> glassCache,
-            Dictionary<long, CachedSymbolMesh?> symbolMeshCache,
-            bool isLargeProject)
-        {
-            if (!(elem is FamilyInstance fi) || fi.Symbol == null || elem.Category == null)
-                return false;
-            if (!IsCacheableSymbolCategory(elem.Category.BuiltInCategory))
-                return false;
-
-            long symId = fi.Symbol.Id.GetId();
-            if (!symbolMeshCache.TryGetValue(symId, out CachedSymbolMesh? cached))
-            {
-                // Faqat bir marta local Symbol geometriyasini tesselyatsiya qilish
-                var localOpaque = new ExtractedMeshPart();
-                var localGlass = new ExtractedMeshPart();
-                try
-                {
-                    GeometryElement? symGeom = fi.Symbol.get_Geometry(geomOptions);
-                    if (symGeom != null)
-                    {
-                        ExtractSolidGeometry(
-                            sourceDoc, elem, symGeom, Transform.Identity,
-                            localOpaque, localGlass,
-                            glassCache: glassCache, isLargeProject: isLargeProject);
-                    }
-                }
-                catch { }
-
-                if (localOpaque.Positions.Count == 0 && localGlass.Positions.Count == 0)
-                {
-                    symbolMeshCache[symId] = null;
-                    return false;
-                }
-
-                cached = new CachedSymbolMesh
-                {
-                    OpaquePositions = localOpaque.Positions.Select(d => (float)d).ToArray(),
-                    OpaqueIndices = localOpaque.Indices.ToArray(),
-                    OpaqueMaterialId = localOpaque.MaterialId,
-                    GlassPositions = localGlass.Positions.Select(d => (float)d).ToArray(),
-                    GlassIndices = localGlass.Indices.ToArray(),
-                    GlassMaterialId = localGlass.MaterialId
-                };
-                symbolMeshCache[symId] = cached;
-            }
-
-            if (cached == null) return false;
-
-            Transform totalT;
-            try { totalT = rootTransform.Multiply(fi.GetTotalTransform()); }
-            catch { return false; }
-
-            // CachedSymbolMesh ichidagi nuqtalar metrda (FeetToMeters ko'paytirilgan),
-            // shuning uchun transform basis/origin ni ham metrda qo'llaymiz:
-            XYZ bx = totalT.BasisX;
-            XYZ by = totalT.BasisY;
-            XYZ bz = totalT.BasisZ;
-            double ox = totalT.Origin.X * FeetToMeters;
-            double oy = totalT.Origin.Y * FeetToMeters;
-            double oz = totalT.Origin.Z * FeetToMeters;
-
-            if (cached.OpaquePositions.Length > 0 && cached.OpaqueIndices.Length > 0)
-            {
-                opaquePart.MaterialId = cached.OpaqueMaterialId;
-                for (int i = 0; i < cached.OpaquePositions.Length; i += 3)
-                {
-                    double lx = cached.OpaquePositions[i];
-                    double ly = cached.OpaquePositions[i + 1];
-                    double lz = cached.OpaquePositions[i + 2];
-                    double wx = lx * bx.X + ly * by.X + lz * bz.X + ox;
-                    double wy = lx * bx.Y + ly * by.Y + lz * bz.Y + oy;
-                    double wz = lx * bx.Z + ly * by.Z + lz * bz.Z + oz;
-                    opaquePart.Positions.Add(wx);
-                    opaquePart.Positions.Add(wy);
-                    opaquePart.Positions.Add(wz);
-                    UpdateBounds(opaquePart, wx, wy, wz);
-                }
-                opaquePart.Indices.AddRange(cached.OpaqueIndices);
-            }
-
-            if (cached.GlassPositions.Length > 0 && cached.GlassIndices.Length > 0)
-            {
-                glassPart.MaterialId = cached.GlassMaterialId;
-                for (int i = 0; i < cached.GlassPositions.Length; i += 3)
-                {
-                    double lx = cached.GlassPositions[i];
-                    double ly = cached.GlassPositions[i + 1];
-                    double lz = cached.GlassPositions[i + 2];
-                    double wx = lx * bx.X + ly * by.X + lz * bz.X + ox;
-                    double wy = lx * bx.Y + ly * by.Y + lz * bz.Y + oy;
-                    double wz = lx * bx.Z + ly * by.Z + lz * bz.Z + oz;
-                    glassPart.Positions.Add(wx);
-                    glassPart.Positions.Add(wy);
-                    glassPart.Positions.Add(wz);
-                    UpdateBounds(glassPart, wx, wy, wz);
-                }
-                glassPart.Indices.AddRange(cached.GlassIndices);
-            }
-
-            return true;
-        }
-
-        private static void ExtractElementGeometryParts(
-            Document sourceDoc,
-            Element elem,
-            Transform rootTransform,
-            Options geomOptions,
-            Options? fallbackViewOptions,
-            ExtractedMeshPart opaquePart,
-            ExtractedMeshPart glassPart,
-            Dictionary<long, bool>? glassCache = null,
-            bool isLargeProject = false)
-        {
-            bool isHostSweep = elem is WallSweep ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Cornices ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Reveals ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Fascia ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Gutter ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_RoofSoffit ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_EdgeSlab;
-
-            bool isViewPriority = isHostSweep ||
-                                  elem is FamilyInstance ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Windows ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Doors ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_GenericModel ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Site ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid;
-
-            // 1. Agar element View talab qilsa (karniz, sweep, deraza, fasad dekoratsiyasi) va fallbackViewOptions mavjud bo'lsa:
-            if (isViewPriority && fallbackViewOptions != null)
-            {
-                try
-                {
-                    GeometryElement? viewGeom = elem.get_Geometry(fallbackViewOptions);
-                    if (viewGeom != null)
-                    {
-                        ExtractSolidGeometry(sourceDoc, elem, viewGeom, rootTransform, opaquePart, glassPart, glassCache: glassCache, isLargeProject: isLargeProject);
-                    }
-                }
-                catch { }
-            }
-
-            // 2. Standart Fine options orqali geometriya olish (agar view berilmagan yoki bo'sh bo'lsa)
-            if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0)
-            {
-                try
-                {
-                    GeometryElement? geomElem = elem.get_Geometry(geomOptions);
-                    if (geomElem != null)
-                    {
-                        ExtractSolidGeometry(sourceDoc, elem, geomElem, rootTransform, opaquePart, glassPart);
-                    }
-                }
-                catch { }
-            }
-
-            // 3. Fallback View options (3D view) orqali geometriya olish
-            if ((opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0) && fallbackViewOptions != null)
-            {
-                try
-                {
-                    GeometryElement? viewGeom = elem.get_Geometry(fallbackViewOptions);
-                    if (viewGeom != null)
-                    {
-                        ExtractSolidGeometry(sourceDoc, elem, viewGeom, rootTransform, opaquePart, glassPart, glassCache: glassCache, isLargeProject: isLargeProject);
-                    }
-                }
-                catch { }
-            }
-
-            // 4. FamilyInstance (arkali deraza, eshik, dekoratsiya) qirqilmagan bo'lsa yoki cut muvaffaqiyatsiz bo'lsa:
-            // GetOriginalGeometry va Symbol orqali geometriya olish
-            if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0 && elem is FamilyInstance fi)
-            {
-                Options activeOpt = fallbackViewOptions ?? geomOptions;
-                try
-                {
-                    GeometryElement? origGeom = fi.GetOriginalGeometry(activeOpt);
-                    if (origGeom != null)
-                    {
-                        Transform totalT = rootTransform.Multiply(fi.GetTotalTransform());
-                        ExtractSolidGeometry(sourceDoc, elem, origGeom, totalT, opaquePart, glassPart, glassCache: glassCache, isLargeProject: isLargeProject);
-                    }
-                }
-                catch { }
-
-                if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0 && fi.Symbol != null)
-                {
+                    posList.Clear();
+                    indList.Clear();
+                    minX = double.MaxValue; minY = double.MaxValue; minZ = double.MaxValue;
+                    maxX = double.MinValue; maxY = double.MinValue; maxZ = double.MinValue;
                     try
                     {
-                        GeometryElement? symGeom = fi.Symbol.get_Geometry(activeOpt);
-                        if (symGeom != null)
+                        GeometryElement? viewGeom = elem.get_Geometry(fallbackViewOptions);
+                        if (viewGeom != null)
                         {
-                            Transform totalT = rootTransform.Multiply(fi.GetTotalTransform());
-                            ExtractSolidGeometry(sourceDoc, elem, symGeom, totalT, opaquePart, glassPart, glassCache: glassCache, isLargeProject: isLargeProject);
+                            ExtractSolidGeometry(elem, viewGeom, rootTransform, posList, indList, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                         }
                     }
                     catch { }
                 }
+
+                if (posList.Count == 0 || indList.Count == 0) continue;
+
+                long rawElemId = elem.Id.Value;
+                long elemId = isLinked || usedIds.Contains(rawElemId) ? ++maxId : rawElemId;
+                if (elemId > maxId) maxId = elemId;
+                usedIds.Add(elemId);
+
+                long assignedLevelId = GetElementLevelId(elem, levelElevMap, levelList, (minZ + maxZ) * 0.5, fallbackLevelId);
+                double levelElevation = levelElevMap[assignedLevelId];
+
+                double width = Math.Max(0.01, Math.Round(maxX - minX, 4));
+                double depth = Math.Max(0.01, Math.Round(maxY - minY, 4));
+                double height = Math.Max(0.01, Math.Round(maxZ - minZ, 4));
+                double posX = Math.Round((minX + maxX) * 0.5, 4);
+                double posY = Math.Round((minY + maxY) * 0.5, 4);
+
+                string catName = elem.Category.Name;
+                string catColor = GetCategoryColor(elem.Category.BuiltInCategory);
+
+                writer.WriteStartObject();
+                writer.WriteNumber("id", elemId);
+                writer.WriteString("kind", "Proxy");
+                writer.WriteString("name", elem.Name);
+                writer.WriteNumber("revision", 0);
+
+                // Proxy obyekti
+                writer.WriteStartObject("proxy");
+                writer.WriteNumber("level_id", assignedLevelId);
+
+                writer.WriteStartObject("position");
+                writer.WriteNumber("x", posX);
+                writer.WriteNumber("y", posY);
+                writer.WriteEndObject(); // position
+
+                writer.WriteNumber("width", width);
+                writer.WriteNumber("depth", depth);
+                writer.WriteNumber("height", height);
+
+                // Mesh buferi
+                writer.WriteStartObject("mesh");
+                writer.WriteStartArray("vertices");
+                int vertCount = posList.Count / 3;
+                for (int i = 0; i < posList.Count; i += 3)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("x", Math.Round(posList[i], 4));
+                    writer.WriteNumber("y", Math.Round(posList[i + 1], 4));
+                    writer.WriteNumber("z", Math.Round(posList[i + 2] - levelElevation, 4));
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray(); // vertices
+
+                writer.WriteStartArray("indices");
+                foreach (int index in indList)
+                {
+                    writer.WriteNumberValue(index);
+                }
+                writer.WriteEndArray(); // indices
+                writer.WriteEndObject(); // mesh
+
+                writer.WriteEndObject(); // proxy
+
+                // Metadata
+                writer.WriteStartObject("metadata");
+                writer.WriteString("category", catName);
+                writer.WriteString("material_color", catColor);
+                writer.WriteString("element_name", elem.Name);
+                writer.WriteString("revit_id", rawElemId.ToString());
+
+                ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
+                if (elemType != null)
+                {
+                    if (!string.IsNullOrEmpty(elemType.FamilyName))
+                        writer.WriteString("family_name", elemType.FamilyName);
+                    if (!string.IsNullOrEmpty(elemType.Name))
+                        writer.WriteString("type_name", elemType.Name);
+                }
+
+                foreach (Parameter param in elem.Parameters)
+                {
+                    if (param.HasValue && !string.IsNullOrWhiteSpace(param.Definition.Name))
+                    {
+                        string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
+                        val = val.Replace("°", " deg");
+                        if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
+                        {
+                            string cleanKey = param.Definition.Name.Replace("\"", "").Trim();
+                            if (!string.IsNullOrEmpty(cleanKey) &&
+                                cleanKey != "category" &&
+                                cleanKey != "material_color" &&
+                                cleanKey != "element_name" &&
+                                cleanKey != "revit_id" &&
+                                cleanKey != "family_name" &&
+                                cleanKey != "type_name")
+                            {
+                                try
+                                {
+                                    writer.WriteString(cleanKey, val);
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                }
+
+                writer.WriteEndObject(); // metadata
+
+                writer.WriteEndObject(); // element
+
+                summary.ObjectCount++;
+                summary.TotalVertices += vertCount;
+                summary.TotalTriangles += indList.Count / 3;
             }
         }
 
+        private static long GetElementLevelId(
+            Element elem,
+            Dictionary<long, double> levelElevMap,
+            List<(long Id, string Name, double Elevation)> levelList,
+            double elemCenterZ,
+            long fallbackLevelId)
+        {
+            // 1. Elementning to'g'ridan-to'g'ri LevelId si
+            if (elem.LevelId != null && elem.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(elem.LevelId.Value))
+            {
+                return elem.LevelId.Value;
+            }
+
+            // 2. Agar FamilyInstance bo'lsa (eshik, deraza va h.k.) va uning Host'i (devor) bo'lsa
+            if (elem is FamilyInstance fi && fi.Host != null && fi.Host.LevelId != null && fi.Host.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(fi.Host.LevelId.Value))
+            {
+                return fi.Host.LevelId.Value;
+            }
+
+            // 3. Built-in parametrlar orqali darajani qidirish
+            BuiltInParameter[] levelParams = new[]
+            {
+                BuiltInParameter.FAMILY_LEVEL_PARAM,
+                BuiltInParameter.SCHEDULE_LEVEL_PARAM,
+                BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
+                BuiltInParameter.ROOM_LEVEL_ID
+            };
+
+            foreach (var bp in levelParams)
+            {
+                var param = elem.get_Parameter(bp);
+                if (param != null && param.HasValue)
+                {
+                    ElementId id = param.AsElementId();
+                    if (id != null && id != ElementId.InvalidElementId && levelElevMap.ContainsKey(id.Value))
+                    {
+                        return id.Value;
+                    }
+                }
+            }
+
+            // 4. Balandlik (Z) bo'yicha eng mos qavatni aniqlash
+            if (levelList.Count > 0)
+            {
+                long bestId = fallbackLevelId;
+                double minDiff = double.MaxValue;
+                foreach (var lvl in levelList)
+                {
+                    double diff = Math.Abs(elemCenterZ - lvl.Elevation);
+                    if (diff < minDiff)
+                    {
+                        minDiff = diff;
+                        bestId = lvl.Id;
+                    }
+                }
+                return bestId;
+            }
+
+            return fallbackLevelId;
+        }
+
         private static void ExtractSolidGeometry(
-            Document doc,
             Element elem,
             GeometryElement geomElem,
             Transform transform,
-            ExtractedMeshPart opaquePart,
-            ExtractedMeshPart glassPart,
-            bool isNestedInstance = false,
-            Dictionary<long, bool>? glassCache = null,
-            bool isLargeProject = false)
+            List<double> positions,
+            List<int> indices,
+            ref double minX, ref double minY, ref double minZ,
+            ref double maxX, ref double maxY, ref double maxZ)
         {
             foreach (GeometryObject geomObj in geomElem)
             {
                 if (geomObj is Solid solid && !solid.Faces.IsEmpty)
                 {
-                    bool isGlass = IsSolidGlass(doc, solid, glassCache);
-                    ExtractedMeshPart targetPart = isGlass ? glassPart : opaquePart;
-
-                    if (targetPart.MaterialId == ElementId.InvalidElementId)
-                    {
-                        ElementId sMatId = GetSolidMaterialId(solid);
-                        if (sMatId != ElementId.InvalidElementId)
-                        {
-                            targetPart.MaterialId = sMatId;
-                        }
-                    }
-
-                    ExtractSolidFaces(solid, transform, targetPart, isLargeProject);
+                    ExtractFaces(solid, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                 }
                 else if (geomObj is Mesh mesh && mesh.NumTriangles > 0)
                 {
-                    ExtractMesh(mesh, transform, opaquePart.Positions, opaquePart.Indices,
-                        ref opaquePart.MinX, ref opaquePart.MinY, ref opaquePart.MinZ,
-                        ref opaquePart.MaxX, ref opaquePart.MaxY, ref opaquePart.MaxZ);
+                    // TopographySurface va to'g'ridan-to'g'ri to'r (Mesh) elementlari uchun
+                    ExtractMesh(mesh, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
-                    int countBefore = opaquePart.Positions.Count + glassPart.Positions.Count;
+                    int countBefore = positions.Count;
 
-                    // 1. GetInstanceGeometry() orqali to'liq koordinata va qirqishlarni olish
-                    GeometryElement? instGeom = null;
-                    try { instGeom = instance.GetInstanceGeometry(); } catch { }
-
-                    if (instGeom != null)
+                    // 1. Agar ildiz darajasida bo'lsak (transform.IsIdentity):
+                    // instance.GetInstanceGeometry() Revit tomonidan butun elementni (eshik, deraza, mebel va h.k.)
+                    // barcha qirqishlar, flip va devorga birikishlar bilan birga
+                    // to'g'ridan-to'g'ri loyiha (world) koordinatalarida beradi.
+                    if (transform.IsIdentity)
                     {
-                        ExtractSolidGeometry(doc, elem, instGeom, transform, opaquePart, glassPart, isNestedInstance: true, glassCache: glassCache, isLargeProject: isLargeProject);
+                        GeometryElement? instGeom = null;
+                        try
+                        {
+                            instGeom = instance.GetInstanceGeometry();
+                        }
+                        catch { }
+
+                        if (instGeom != null)
+                        {
+                            ExtractSolidGeometry(elem, instGeom, Transform.Identity, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
+                        }
                     }
 
-                    // 2. Agar GetInstanceGeometry() bo'sh qaytgan bo'lsa:
+                    // 2. Agar GetInstanceGeometry() bo'sh qaytgan bo'lsa yoki ichki (nested) instance bo'lsa:
                     // SymbolGeometry olinib, unga transform.Multiply(instance.Transform) qo'llaniladi.
-                    if (opaquePart.Positions.Count + glassPart.Positions.Count == countBefore)
+                    // DIQQAT: fi.GetTotalTransform() ISHLATILMAYDI! Chunki SymbolGeometry aynan instance.Transform
+                    // orqali to'g'ri loyiha koordinatalariga o'tadi.
+                    if (positions.Count == countBefore)
                     {
                         GeometryElement? symGeom = null;
-                        try { symGeom = instance.GetSymbolGeometry(); } catch { }
+                        try
+                        {
+                            symGeom = instance.GetSymbolGeometry();
+                        }
+                        catch { }
 
                         if (symGeom != null)
                         {
                             Transform nextTransform = transform.Multiply(instance.Transform);
-                            ExtractSolidGeometry(doc, elem, symGeom, nextTransform, opaquePart, glassPart, isNestedInstance: true, glassCache: glassCache, isLargeProject: isLargeProject);
+                            ExtractSolidGeometry(elem, symGeom, nextTransform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
                         }
                     }
                 }
             }
         }
 
-        private static bool IsSolidGlass(Document doc, Solid solid, Dictionary<long, bool>? glassCache = null)
-        {
-            foreach (Face face in solid.Faces)
-            {
-                if (face.MaterialElementId != null && face.MaterialElementId != ElementId.InvalidElementId)
-                {
-                    long matId = face.MaterialElementId.GetId();
-                    if (glassCache != null && glassCache.TryGetValue(matId, out bool cached))
-                    {
-                        if (cached) return true;
-                        continue;
-                    }
-                    bool isGlassMat = false;
-                    if (doc.GetElement(face.MaterialElementId) is Material mat)
-                    {
-                        string lower = mat.Name.ToLowerInvariant();
-                        isGlassMat = mat.Transparency > 15 ||
-                            lower.Contains("glass") || lower.Contains("shisha") ||
-                            lower.Contains("oyna") || lower.Contains("vitraj") ||
-                            lower.Contains("glaz");
-                    }
-                    if (glassCache != null) glassCache[matId] = isGlassMat;
-                    if (isGlassMat) return true;
-                }
-            }
-            return false;
-        }
-
-        private static ElementId GetSolidMaterialId(Solid solid)
-        {
-            foreach (Face face in solid.Faces)
-            {
-                if (face.MaterialElementId != null && face.MaterialElementId != ElementId.InvalidElementId)
-                {
-                    return face.MaterialElementId;
-                }
-            }
-            return ElementId.InvalidElementId;
-        }
-
-        private static void ExtractSolidFaces(
+        private static void ExtractFaces(
             Solid solid,
             Transform transform,
-            ExtractedMeshPart part,
-            bool isLargeProject = false)
+            List<double> positions,
+            List<int> indices,
+            ref double minX, ref double minY, ref double minZ,
+            ref double maxX, ref double maxY, ref double maxZ)
         {
-            int countBefore = part.Positions.Count;
-
-            // Arkalar, silindrlar, aylanma va nostandart egri yuzalar borligini aniqlash
-            bool hasCurvedFace = false;
+            int countBefore = positions.Count;
             foreach (Face face in solid.Faces)
             {
-                if (!(face is PlanarFace))
+                Mesh? revitMesh = null;
+                try
                 {
-                    hasCurvedFace = true;
-                    break;
+                    revitMesh = face.Triangulate();
                 }
+                catch { }
+
+                // Arkali yoki egri yuzalarda (arched windows/sweeps) standart triangulyatsiya
+                // bo'sh qaytsa, 0.5, 0.1, 0.0, 1.0 darajali triangulyatsiya ishlatamiz
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(0.5); } catch { }
+                }
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(0.1); } catch { }
+                }
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(0.0); } catch { }
+                }
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    try { revitMesh = face.Triangulate(1.0); } catch { }
+                }
+
+                if (revitMesh == null || revitMesh.NumTriangles == 0) continue;
+
+                ExtractMesh(revitMesh, transform, positions, indices, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ);
             }
 
-            bool tessellated = false;
-
-            // Arkali derazalar va karniz / dekoratsiyalar uchun SolidUtils.TessellateSolidOrShell
-            if (hasCurvedFace && solid.Volume > 1e-7)
+            // Agar face.Triangulate arkali yoki murakkab solidni triangulyatsiya qila olmasa,
+            // butun solidni TessellateSolidOrShell orqali yechamiz
+            if (positions.Count == countBefore)
             {
                 try
                 {
                     var controls = new SolidOrShellTessellationControls
                     {
-                        LevelOfDetail = isLargeProject ? 0.25 : 0.5
+                        LevelOfDetail = 0.25,
+                        MinAngleInTriangle = 0.1,
+                        MinExternalAngleBetweenTriangles = 0.25
                     };
-                    TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, controls);
-                    AddTessellatedShell(shell, transform, part);
-                    tessellated = part.Positions.Count > countBefore;
-                }
-                catch
-                {
-                    try
+                    TriangulatedSolidOrShell tessellated = SolidUtils.TessellateSolidOrShell(solid, controls);
+                    bool isFlipped = transform.Determinant < 0;
+                    for (int c = 0; c < tessellated.ShellComponentCount; c++)
                     {
-                        var fallbackControls = new SolidOrShellTessellationControls
+                        TriangulatedShellComponent comp = tessellated.GetShellComponent(c);
+                        int baseIndex = positions.Count / 3;
+                        for (int v = 0; v < comp.VertexCount; v++)
                         {
-                            LevelOfDetail = 0.1
-                        };
-                        TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, fallbackControls);
-                        AddTessellatedShell(shell, transform, part);
-                        tessellated = part.Positions.Count > countBefore;
-                    }
-                    catch { }
-                }
-            }
-
-            // Agar solidda egri yuzalar bo'lmasa yoki SolidUtils o'xshamasa:
-            // Yuzama-yuza triangulyatsiya
-            if (!tessellated)
-            {
-                foreach (Face face in solid.Faces)
-                {
-                    Mesh? revitMesh = null;
-                    try { revitMesh = face.Triangulate(); } catch { }
-
-                    if (revitMesh == null || revitMesh.NumTriangles == 0)
-                    {
-                        double[] lods = new[] { 0.5, 0.2, 0.8, 1.0, 0.1, 0.05, 0.01 };
-                        foreach (var lod in lods)
-                        {
-                            try { revitMesh = face.Triangulate(lod); } catch { }
-                            if (revitMesh != null && revitMesh.NumTriangles > 0) break;
+                            XYZ pt = transform.OfPoint(comp.GetVertex(v));
+                            double mx = pt.X * FeetToMeters;
+                            double my = pt.Y * FeetToMeters;
+                            double mz = pt.Z * FeetToMeters;
+                            positions.Add(mx);
+                            positions.Add(my);
+                            positions.Add(mz);
+                            if (mx < minX) minX = mx;
+                            if (my < minY) minY = my;
+                            if (mz < minZ) minZ = mz;
+                            if (mx > maxX) maxX = mx;
+                            if (my > maxY) maxY = my;
+                            if (mz > maxZ) maxZ = mz;
                         }
-                    }
-
-                    if (revitMesh != null && revitMesh.NumTriangles > 0)
-                    {
-                        ExtractMesh(revitMesh, transform, part.Positions, part.Indices,
-                            ref part.MinX, ref part.MinY, ref part.MinZ,
-                            ref part.MaxX, ref part.MaxY, ref part.MaxZ);
-                    }
-                    else
-                    {
-                        // Arkali murakkab yuzalar (face.Triangulate null bo'lganda):
-                        // Qirralardan (Edge curve loops) to'liq triangulyatsiya
-                        try
+                        for (int t = 0; t < comp.TriangleCount; t++)
                         {
-                            ExtractFaceFromEdges(face, transform, part);
-                        }
-                        catch { }
-                    }
-                }
-            }
-        }
-
-        private static void ExtractFaceFromEdges(Face face, Transform transform, ExtractedMeshPart part)
-        {
-            var loops = face.GetEdgesAsCurveLoops();
-            if (loops == null || loops.Count == 0) return;
-
-            foreach (var loop in loops)
-            {
-                var pts = new List<XYZ>();
-                foreach (Curve curve in loop)
-                {
-                    IList<XYZ> tess = curve.Tessellate();
-                    if (tess != null && tess.Count > 0)
-                    {
-                        for (int i = 0; i < tess.Count - 1; i++)
-                        {
-                            pts.Add(tess[i]);
+                            TriangleInShellComponent tri = comp.GetTriangle(t);
+                            if (isFlipped)
+                            {
+                                indices.Add(baseIndex + tri.VertexIndex0);
+                                indices.Add(baseIndex + tri.VertexIndex2);
+                                indices.Add(baseIndex + tri.VertexIndex1);
+                            }
+                            else
+                            {
+                                indices.Add(baseIndex + tri.VertexIndex0);
+                                indices.Add(baseIndex + tri.VertexIndex1);
+                                indices.Add(baseIndex + tri.VertexIndex2);
+                            }
                         }
                     }
                 }
-
-                if (pts.Count < 3) continue;
-
-                // Centroid (markaziy nuqta)
-                double cx = 0, cy = 0, cz = 0;
-                foreach (var p in pts)
-                {
-                    cx += p.X; cy += p.Y; cz += p.Z;
-                }
-                cx /= pts.Count; cy /= pts.Count; cz /= pts.Count;
-                XYZ center = new XYZ(cx, cy, cz);
-
-                int baseIdx = part.Positions.Count / 3;
-
-                XYZ ptCenter = transform.OfPoint(center);
-                double mcx = ptCenter.X * FeetToMeters;
-                double mcy = ptCenter.Y * FeetToMeters;
-                double mcz = ptCenter.Z * FeetToMeters;
-                part.Positions.Add(mcx);
-                part.Positions.Add(mcy);
-                part.Positions.Add(mcz);
-                UpdateBounds(part, mcx, mcy, mcz);
-
-                for (int i = 0; i < pts.Count; i++)
-                {
-                    XYZ ptTrans = transform.OfPoint(pts[i]);
-                    double mx = ptTrans.X * FeetToMeters;
-                    double my = ptTrans.Y * FeetToMeters;
-                    double mz = ptTrans.Z * FeetToMeters;
-                    part.Positions.Add(mx);
-                    part.Positions.Add(my);
-                    part.Positions.Add(mz);
-                    UpdateBounds(part, mx, my, mz);
-                }
-
-                bool isFlipped = transform.Determinant < 0;
-                for (int i = 0; i < pts.Count; i++)
-                {
-                    int next = (i + 1) % pts.Count;
-                    if (isFlipped)
-                    {
-                        part.Indices.Add(baseIdx);
-                        part.Indices.Add(baseIdx + 1 + next);
-                        part.Indices.Add(baseIdx + 1 + i);
-                    }
-                    else
-                    {
-                        part.Indices.Add(baseIdx);
-                        part.Indices.Add(baseIdx + 1 + i);
-                        part.Indices.Add(baseIdx + 1 + next);
-                    }
-                }
-            }
-        }
-
-        private static void UpdateBounds(ExtractedMeshPart part, double x, double y, double z)
-        {
-            if (x < part.MinX) part.MinX = x;
-            if (y < part.MinY) part.MinY = y;
-            if (z < part.MinZ) part.MinZ = z;
-            if (x > part.MaxX) part.MaxX = x;
-            if (y > part.MaxY) part.MaxY = y;
-            if (z > part.MaxZ) part.MaxZ = z;
-        }
-
-        private static void AddTessellatedShell(
-            TriangulatedSolidOrShell tessellated,
-            Transform transform,
-            ExtractedMeshPart part)
-        {
-            bool isFlipped = transform.Determinant < 0;
-            for (int c = 0; c < tessellated.ShellComponentCount; c++)
-            {
-                TriangulatedShellComponent comp = tessellated.GetShellComponent(c);
-                int baseIndex = part.Positions.Count / 3;
-                for (int v = 0; v < comp.VertexCount; v++)
-                {
-                    XYZ pt = transform.OfPoint(comp.GetVertex(v));
-                    double mx = pt.X * FeetToMeters;
-                    double my = pt.Y * FeetToMeters;
-                    double mz = pt.Z * FeetToMeters;
-                    part.Positions.Add(mx);
-                    part.Positions.Add(my);
-                    part.Positions.Add(mz);
-
-                    if (mx < part.MinX) part.MinX = mx;
-                    if (my < part.MinY) part.MinY = my;
-                    if (mz < part.MinZ) part.MinZ = mz;
-                    if (mx > part.MaxX) part.MaxX = mx;
-                    if (my > part.MaxY) part.MaxY = my;
-                    if (mz > part.MaxZ) part.MaxZ = mz;
-                }
-
-                for (int t = 0; t < comp.TriangleCount; t++)
-                {
-                    TriangleInShellComponent tri = comp.GetTriangle(t);
-                    if (isFlipped)
-                    {
-                        part.Indices.Add(baseIndex + tri.VertexIndex0);
-                        part.Indices.Add(baseIndex + tri.VertexIndex2);
-                        part.Indices.Add(baseIndex + tri.VertexIndex1);
-                    }
-                    else
-                    {
-                        part.Indices.Add(baseIndex + tri.VertexIndex0);
-                        part.Indices.Add(baseIndex + tri.VertexIndex1);
-                        part.Indices.Add(baseIndex + tri.VertexIndex2);
-                    }
-                }
+                catch { }
             }
         }
 
@@ -1594,354 +1037,6 @@ namespace ArvelaRevitExporter
             }
         }
 
-        public static (string Name, string ColorHex, string Category, int Transparency, bool IsGlass) ResolveMaterialInfo(
-            Document doc,
-            Element elem,
-            ElementId preferredMatId,
-            BuiltInCategory defaultCat,
-            bool forceGlass = false)
-        {
-            Material? mat = null;
-
-            if (preferredMatId != null && preferredMatId != ElementId.InvalidElementId)
-            {
-                mat = doc.GetElement(preferredMatId) as Material;
-            }
-
-            if (mat == null)
-            {
-                try
-                {
-                    var matIds = elem.GetMaterialIds(false);
-                    if (matIds != null && matIds.Count > 0)
-                    {
-                        foreach (var mid in matIds)
-                        {
-                            if (mid != ElementId.InvalidElementId)
-                            {
-                                var candidate = doc.GetElement(mid) as Material;
-                                if (candidate != null)
-                                {
-                                    if (forceGlass)
-                                    {
-                                        string cName = candidate.Name.ToLowerInvariant();
-                                        if (candidate.Transparency > 15 || cName.Contains("glass") || cName.Contains("shisha") || cName.Contains("oyna"))
-                                        {
-                                            mat = candidate;
-                                            break;
-                                        }
-                                    }
-                                    else
-                                    {
-                                        mat = candidate;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            if (mat == null)
-            {
-                var param = elem.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM)
-                            ?? elem.get_Parameter(BuiltInParameter.MATERIAL_ID_PARAM);
-                if (param != null && param.HasValue && param.AsElementId() != ElementId.InvalidElementId)
-                {
-                    mat = doc.GetElement(param.AsElementId()) as Material;
-                }
-            }
-
-            if (mat == null)
-            {
-                if (elem is Wall wall)
-                {
-                    try
-                    {
-                        var cs = wall.WallType.GetCompoundStructure();
-                        if (cs != null)
-                        {
-                            var layers = cs.GetLayers();
-                            for (int l = 0; l < layers.Count; l++)
-                            {
-                                var layer = layers[l];
-                                if (layer.MaterialId != ElementId.InvalidElementId)
-                                {
-                                    mat = doc.GetElement(layer.MaterialId) as Material;
-                                    if (mat != null) break;
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-                else if (elem is Floor floor)
-                {
-                    try
-                    {
-                        var cs = floor.FloorType.GetCompoundStructure();
-                        if (cs != null)
-                        {
-                            foreach (var layer in cs.GetLayers())
-                            {
-                                if (layer.MaterialId != ElementId.InvalidElementId)
-                                {
-                                    mat = doc.GetElement(layer.MaterialId) as Material;
-                                    if (mat != null) break;
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-                else if (elem is RoofBase roof)
-                {
-                    try
-                    {
-                        if (roof.RoofType != null)
-                        {
-                            var cs = roof.RoofType.GetCompoundStructure();
-                            if (cs != null)
-                            {
-                                foreach (var layer in cs.GetLayers())
-                                {
-                                    if (layer.MaterialId != ElementId.InvalidElementId)
-                                    {
-                                        mat = doc.GetElement(layer.MaterialId) as Material;
-                                        if (mat != null) break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-
-            if (mat == null)
-            {
-                try
-                {
-                    if (elem.Category?.Material != null)
-                    {
-                        mat = elem.Category.Material;
-                    }
-                }
-                catch { }
-            }
-
-            string defaultCatColor = GetCategoryColor(defaultCat);
-
-            if (mat != null)
-            {
-                string matName = mat.Name;
-                string lower = matName.ToLowerInvariant();
-                int transparency = mat.Transparency;
-                bool isGlass = forceGlass || transparency > 15 ||
-                               lower.Contains("glass") || lower.Contains("shisha") ||
-                               lower.Contains("oyna") || lower.Contains("vitraj") ||
-                               lower.Contains("glaz");
-
-                string matCategory = "default";
-                if (isGlass) matCategory = "glass";
-                else if (lower.Contains("brick") || lower.Contains("g'isht") || lower.Contains("gisht")) matCategory = "brick";
-                else if (lower.Contains("wood") || lower.Contains("timber") || lower.Contains("yog'och") || lower.Contains("eman") || lower.Contains("laminate") || lower.Contains("parquet")) matCategory = "wood";
-                else if (lower.Contains("concrete") || lower.Contains("beton") || lower.Contains("cement")) matCategory = "concrete";
-                else if (lower.Contains("stone") || lower.Contains("marble") || lower.Contains("granite") || lower.Contains("marmar") || lower.Contains("tosh")) matCategory = "stone";
-                else if (lower.Contains("tile") || lower.Contains("ceramic") || lower.Contains("kafel")) matCategory = "ceramic";
-                else if (lower.Contains("metal") || lower.Contains("steel") || lower.Contains("aluminum") || lower.Contains("temir") || lower.Contains("po'lat")) matCategory = "metal";
-                else if (lower.Contains("plaster") || lower.Contains("gypsum") || lower.Contains("gips") || lower.Contains("suvoq")) matCategory = "plaster";
-                else if (lower.Contains("paint") || lower.Contains("bo'yoq")) matCategory = "paint";
-                else if (lower.Contains("roof") || lower.Contains("shingle") || lower.Contains("cherepitsa")) matCategory = "roof";
-                else if (lower.Contains("asphalt") || lower.Contains("bitumen")) matCategory = "asphalt";
-                else if (lower.Contains("grass") || lower.Contains("lawn") || lower.Contains("maysazor")) matCategory = "grass";
-                else if (lower.Contains("water") || lower.Contains("suv") || lower.Contains("lake") || lower.Contains("pond") || lower.Contains("pool")) { matCategory = "water"; isGlass = true; if (transparency <= 0) transparency = 40; }
-                else if (lower.Contains("earth") || lower.Contains("soil") || lower.Contains("yer") || lower.Contains("tuproq")) matCategory = "earth";
-
-                Color revColor = mat.Color;
-                string colorHex;
-                bool isBlackOrUnset = (revColor.Red == 0 && revColor.Green == 0 && revColor.Blue == 0) || !revColor.IsValid;
-
-                if (isGlass)
-                {
-                    if (transparency <= 0) transparency = 70;
-                    int alpha = (int)Math.Clamp(Math.Round((1.0 - transparency / 100.0) * 255.0), 30, 240);
-                    if (isBlackOrUnset)
-                    {
-                        colorHex = matCategory == "water" ? $"#{alpha:X2}6CC3D9" : $"#{alpha:X2}93C5FD"; // Suv yoki oyna rangi
-                    }
-                    else
-                    {
-                        colorHex = $"#{alpha:X2}{revColor.Red:X2}{revColor.Green:X2}{revColor.Blue:X2}";
-                    }
-                }
-                else
-                {
-                    if (isBlackOrUnset && !lower.Contains("black") && !lower.Contains("qora") && !lower.Contains("asphalt") && !lower.Contains("bitumen"))
-                    {
-                        if (matCategory == "grass") colorHex = "#688942";
-                        else if (matCategory == "earth") colorHex = "#503A26";
-                        else colorHex = defaultCatColor;
-                    }
-                    else
-                    {
-                        colorHex = $"#{revColor.Red:X2}{revColor.Green:X2}{revColor.Blue:X2}";
-                    }
-                }
-
-                return (matName, colorHex, matCategory, transparency, isGlass);
-            }
-
-            if (forceGlass)
-            {
-                return ("Glass", "#3093C5FD", "glass", 75, true);
-            }
-
-            return (elem.Category?.Name ?? "Default", defaultCatColor, "default", 0, false);
-        }
-
-        private static void CopyElementTypeMetadata(Document sourceDoc, Element elem, Dictionary<string, string> metadata)
-        {
-            try
-            {
-                ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
-                if (elemType != null)
-                {
-                    if (!string.IsNullOrEmpty(elemType.FamilyName))
-                        metadata["family_name"] = elemType.FamilyName;
-                    if (!string.IsNullOrEmpty(elemType.Name))
-                        metadata["type_name"] = elemType.Name;
-                    if (elem is FamilyInstance fi)
-                    {
-                        metadata["family_asset_key"] = $"revit_symbol:{elemType.Id.GetId()}";
-                        try
-                        {
-                            Transform tr = fi.GetTotalTransform();
-                            double rot = Math.Atan2(tr.BasisX.Y, tr.BasisX.X);
-                            metadata["revit_rotation_rad"] = Math.Round(rot, 5).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        }
-                        catch { }
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private static readonly HashSet<string> _essentialParamNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "Mark", "Type Mark", "Comments", "Area", "Volume", "Length", "Width", "Height",
-            "Perimeter", "Thickness", "Elevation", "Offset", "Base Constraint", "Top Constraint",
-            "Level", "Fire Rating", "Model", "Manufacturer", "Phase Created", "Phase Demolished",
-            "Sill Height", "Head Height", "Slope", "System Name", "System Classification"
-        };
-
-        private static void CopyParametersToMetadata(Element elem, Dictionary<string, string> metadata, bool isLargeProject = false)
-        {
-            foreach (Parameter param in elem.Parameters)
-            {
-                string? defName = param.Definition?.Name;
-                if (string.IsNullOrWhiteSpace(defName) || !param.HasValue) continue;
-                if (isLargeProject && !_essentialParamNames.Contains(defName.Trim())) continue;
-                string val = param.AsValueString() ?? param.AsString() ?? string.Empty;
-                val = val.Replace("°", " deg");
-                if (!string.IsNullOrEmpty(val) && val.Length < 100 && !val.Contains('\n'))
-                {
-                    string cleanKey = defName.Replace("\"", "").Trim();
-                    if (!string.IsNullOrEmpty(cleanKey) && !metadata.ContainsKey(cleanKey))
-                    {
-                        metadata[cleanKey] = val;
-                    }
-                }
-            }
-        }
-
-        private static long GetElementLevelId(
-            Element elem,
-            Dictionary<long, double> levelElevMap,
-            List<(long Id, string Name, double Elevation)> levelList,
-            double elemCenterZ,
-            long fallbackLevelId)
-        {
-            // 1. Elementning to'g'ridan-to'g'ri LevelId si
-            if (elem.LevelId != null && elem.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(elem.LevelId.GetId()))
-            {
-                return elem.LevelId.GetId();
-            }
-
-            // 2. Agar FamilyInstance bo'lsa va uning Host'i bo'lsa
-            if (elem is FamilyInstance fi && fi.Host != null && fi.Host.LevelId != null && fi.Host.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(fi.Host.LevelId.GetId()))
-            {
-                return fi.Host.LevelId.GetId();
-            }
-
-            // 3. Agar WallSweep bo'lsa va hosti bo'lsa
-            if (elem is WallSweep ws)
-            {
-                try
-                {
-                    var hostIds = ws.GetHostIds();
-                    if (hostIds != null && hostIds.Count > 0)
-                    {
-                        foreach (var hostId in hostIds)
-                        {
-                            if (hostId != null && hostId != ElementId.InvalidElementId)
-                            {
-                                Element host = elem.Document.GetElement(hostId);
-                                if (host != null && host.LevelId != null && levelElevMap.ContainsKey(host.LevelId.GetId()))
-                                {
-                                    return host.LevelId.GetId();
-                                }
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            // 4. Built-in parametrlar orqali darajani qidirish
-            BuiltInParameter[] levelParams = new[]
-            {
-                BuiltInParameter.FAMILY_LEVEL_PARAM,
-                BuiltInParameter.SCHEDULE_LEVEL_PARAM,
-                BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
-                BuiltInParameter.ROOM_LEVEL_ID
-            };
-
-            foreach (var bp in levelParams)
-            {
-                var param = elem.get_Parameter(bp);
-                if (param != null && param.HasValue)
-                {
-                    ElementId id = param.AsElementId();
-                    if (id != null && id != ElementId.InvalidElementId && levelElevMap.ContainsKey(id.Value))
-                    {
-                        return id.Value;
-                    }
-                }
-            }
-
-            // 5. Balandlik (Z) bo'yicha eng mos qavatni aniqlash
-            if (levelList.Count > 0)
-            {
-                long bestId = fallbackLevelId;
-                double minDiff = double.MaxValue;
-                foreach (var lvl in levelList)
-                {
-                    double diff = Math.Abs(elemCenterZ - lvl.Elevation);
-                    if (diff < minDiff)
-                    {
-                        minDiff = diff;
-                        bestId = lvl.Id;
-                    }
-                }
-                return bestId;
-            }
-
-            return fallbackLevelId;
-        }
-
         public static string GetCategoryColor(BuiltInCategory cat)
         {
             return cat switch
@@ -1961,70 +1056,14 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_CurtainWallMullions => "#475569",
                 BuiltInCategory.OST_Planting => "#4ADE80",
                 BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#7C9082",
-                BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
-                BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
-                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal or BuiltInCategory.OST_DuctInsulations => "#38BDF8",
-                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment or BuiltInCategory.OST_ElectricalFixtures or BuiltInCategory.OST_LightingDevices or BuiltInCategory.OST_LightingFixtures => "#D97706",
-                BuiltInCategory.OST_MechanicalEquipment => "#64748B",
-                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#8B5CF6",
                 BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#475569",
                 BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter or BuiltInCategory.OST_RoofSoffit or BuiltInCategory.OST_EdgeSlab => "#CBD5E1",
+                BuiltInCategory.OST_LightingFixtures or BuiltInCategory.OST_ElectricalFixtures => "#FBBF24",
+                BuiltInCategory.OST_MechanicalEquipment => "#94A3B8",
                 BuiltInCategory.OST_SpecialityEquipment => "#60A5FA",
                 BuiltInCategory.OST_Entourage => "#F472B6",
                 BuiltInCategory.OST_StairsRailing or BuiltInCategory.OST_StairsRailingBaluster or BuiltInCategory.OST_Railings => "#94A3B8",
                 _ => "#CBD5E1"
-            };
-        }
-
-        private static void PopulateMepMetadata(Element elem, BuiltInCategory bic, Dictionary<string, string> meta)
-        {
-            string? sysClass = elem.get_Parameter(BuiltInParameter.RBS_SYSTEM_CLASSIFICATION_PARAM)?.AsString();
-            string? sysName = elem.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString();
-            string? sizeStr = elem.get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString();
-
-            if (!string.IsNullOrWhiteSpace(sysClass))
-                meta["mep_system_classification"] = sysClass.Trim();
-            if (!string.IsNullOrWhiteSpace(sysName))
-                meta["mep_system_name"] = sysName.Trim();
-            if (!string.IsNullOrWhiteSpace(sizeStr))
-                meta["mep_size"] = sizeStr.Trim();
-
-            string? mepColor = ResolveMepSystemColorHex(sysClass, sysName, bic);
-            if (!string.IsNullOrEmpty(mepColor))
-            {
-                // Apply authentic MEP system color unless an explicit non-default material color was already set
-                if (!meta.TryGetValue("material_color", out var existingHex) ||
-                    string.IsNullOrWhiteSpace(existingHex) ||
-                    existingHex == "#CBD5E1" ||
-                    existingHex == "#94A3B8")
-                {
-                    meta["material_color"] = mepColor;
-                }
-            }
-        }
-
-        private static string? ResolveMepSystemColorHex(string? sysClass, string? sysName, BuiltInCategory bic)
-        {
-            string token = $"{sysClass ?? ""} {sysName ?? ""}".Trim().ToLowerInvariant();
-            if (!string.IsNullOrEmpty(token))
-            {
-                if (token.Contains("hot water") || token.Contains("dhw") || token.Contains("gvs")) return "#DC2626";
-                if (token.Contains("cold water") || token.Contains("dcw") || token.Contains("hvs")) return "#0284C7";
-                if (token.Contains("sanitary") || token.Contains("waste") || token.Contains("vent") || token.Contains("sewer")) return "#16A34A";
-                if (token.Contains("fire") || token.Contains("sprinkler")) return "#EF4444";
-                if (token.Contains("hydronic") || token.Contains("heating")) return "#EA580C";
-                if (token.Contains("supply air")) return "#38BDF8";
-                if (token.Contains("return air")) return "#8B5CF6";
-                if (token.Contains("exhaust air")) return "#F59E0B";
-                if (token.Contains("power") || token.Contains("lighting") || token.Contains("elec")) return "#D97706";
-            }
-            return bic switch
-            {
-                BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves => "#0284C7",
-                BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
-                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal => "#38BDF8",
-                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment => "#D97706",
-                _ => null
             };
         }
     }
