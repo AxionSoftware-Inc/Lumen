@@ -7,11 +7,11 @@ import com.google.android.filament.Material
 import com.google.android.filament.Scene
 import java.util.ArrayDeque
 
-internal const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 128
-internal const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 64
-internal const val NATIVE_CACHE_UPLOAD_DELAY_MS = 8L
+internal const val NATIVE_CACHE_INITIAL_UPLOAD_CHUNKS = 24
+internal const val NATIVE_CACHE_STEADY_UPLOAD_CHUNKS = 12
+internal const val NATIVE_CACHE_UPLOAD_DELAY_MS = 12L
 internal const val NATIVE_CACHE_REPRIORITIZE_DELAY_MS = 56L
-internal const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 120_000
+internal const val NATIVE_CACHE_EDGE_SEGMENT_BUDGET = 60_000
 
 /**
  * Manages chunk streaming, residency, prioritization, and GPU lifecycle for native BIM caches.
@@ -83,6 +83,37 @@ internal class RenderSceneNativeCacheStreamer(
   fun consumeEdgeBudget(amount: Int) {
     nativeCacheEdgeBudgetRemaining -= amount
   }
+
+  private fun shouldGenerateNativeChunkEdges(
+    cache: NativeBimCacheBridge.NativeBimCache,
+    chunk: NativeBimCacheChunk,
+  ): Boolean {
+    if (cache.chunks.size <= 120 || host.projectionMode == "topDown") return true
+    val kind = normalizeKind(chunk.kind)
+    return kind !in skippedLargeCacheEdgeKinds
+  }
+
+  private val skippedLargeCacheEdgeKinds = setOf(
+    "furniture",
+    "furnituresystems",
+    "planting",
+    "entourage",
+    "parking",
+    "curtainwallmullion",
+    "curtainwallmullions",
+    "railing",
+    "baluster",
+    "electricalfixture",
+    "electricalfixtures",
+    "lightingfixture",
+    "lightingfixtures",
+    "plumbingfixture",
+    "plumbingfixtures",
+    "sprinkler",
+    "sprinklers",
+    "mechanicalequipment",
+    "specialityequipment",
+  )
 
   fun nativeCacheChunkVisible(chunk: NativeBimCacheChunk): Boolean =
     RenderSceneStreamingMath.nativeCacheKindMaskVisible(chunk.kindMask, host.visibleKinds) &&
@@ -168,7 +199,7 @@ internal class RenderSceneNativeCacheStreamer(
       if (host.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)) {
         nativeCacheResidentChunks.add(index)
         val chunk = cache.chunks.getOrNull(index)
-        if (chunk != null) {
+        if (chunk != null && shouldGenerateNativeChunkEdges(cache, chunk)) {
           host.nativeCacheEdgeGeometry(chunk)?.let { geometry ->
             val key = EdgeBatchKey(
               kind = normalizeKind(chunk.kind),
@@ -223,8 +254,7 @@ internal class RenderSceneNativeCacheStreamer(
       }
       val pendingCount = nativeCachePendingChunks.size
       val steadyChunks = when {
-        pendingCount > 2000 -> 128
-        pendingCount > 500 -> 96
+        pendingCount > 500 -> 20
         else -> NATIVE_CACHE_STEADY_UPLOAD_CHUNKS
       }
       uploadNativeBimCacheChunks(

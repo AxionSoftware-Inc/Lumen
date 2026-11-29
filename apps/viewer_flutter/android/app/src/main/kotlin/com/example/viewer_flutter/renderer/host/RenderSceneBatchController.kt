@@ -130,6 +130,7 @@ internal class RenderSceneBatchController(
 
   fun edgeVisible(key: EdgeBatchKey): Boolean =
     (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
+      !(host.edgeBatches.size > 120 && host.displayStyle != "wireframe" && host.isInteracting) &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
       openingVisibleInPlan(key.kind) &&

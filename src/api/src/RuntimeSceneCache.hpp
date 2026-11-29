@@ -14,16 +14,15 @@ inline constexpr std::uint32_t kBimCacheFormatVersion = 3;
 // Bumped when cached render geometry or the interactive chunk/proxy policy
 // changes. Existing device caches must be rebuilt so stale wall/opening meshes
 // or legacy opening-profile texture hints cannot survive an APK update.
-inline constexpr std::uint32_t kBimCacheSceneCompilerVersion = 14;
+inline constexpr std::uint32_t kBimCacheSceneCompilerVersion = 15;
 inline constexpr std::uint32_t kBimCacheObjectMappingVersion = 4;
 inline constexpr std::uint32_t kBimCacheFormatFlags = 0x00000001u;
 
-// A 24 m seed tile gives the compiler a predictable spatial starting point,
-// but it is deliberately policy rather than a permanent format rule. Dense
-// tiles are refined after seed compilation using these hard element/triangle/
-// GPU-buffer limits while keeping the serialized cache contract stable.
+// A 96 m seed tile avoids shattering large Revit models into hundreds of tiny
+// draw calls while dense tiles are still refined using the element/triangle/
+// GPU-buffer limits below.
 struct BimCacheChunkingPolicy {
-    double seed_tile_size_meters{24.0};
+    double seed_tile_size_meters{96.0};
     std::size_t max_elements_per_chunk{4096};
     std::size_t max_triangles_per_chunk{250000};
     std::size_t max_gpu_buffer_bytes{16ull * 1024ull * 1024ull};
