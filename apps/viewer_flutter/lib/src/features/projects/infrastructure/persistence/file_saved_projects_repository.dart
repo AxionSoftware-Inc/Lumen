@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import '../../../../core/infrastructure/storage/app_project_storage.dart';
 import '../../application/start_screen/saved_projects_repository.dart';
 import '../../application/start_screen/start_screen_models.dart';
@@ -13,6 +15,7 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
   const FileSavedProjectsRepository();
 
   static List<SavedProjectSummary>? _memoryCache;
+  static bool _bundledProjectsChecked = false;
 
   /// Synchronously returns saved projects cached in memory during this session.
   static List<SavedProjectSummary> get cachedProjects =>
@@ -27,6 +30,29 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
     _memoryCache = null;
   }
 
+  static Future<void> _ensureBundledDefaultProjects(Directory directory) async {
+    if (_bundledProjectsChecked) return;
+    _bundledProjectsChecked = true;
+    try {
+      const defaultFileName = 'Snowdon Towers Sample Architectural.tbe.bin';
+      final defaultTarget = File(
+        '${directory.path}${Platform.pathSeparator}$defaultFileName',
+      );
+      if (!await defaultTarget.exists()) {
+        final byteData = await rootBundle.load(
+          'assets/projects/$defaultFileName',
+        );
+        final bytes = byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        );
+        await defaultTarget.writeAsBytes(bytes, flush: true);
+      }
+    } catch (_) {
+      // Bundled assets are optional or might not exist in headless environments
+    }
+  }
+
   @override
   Future<List<SavedProjectSummary>> list() async {
     try {
@@ -35,6 +61,8 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
         _memoryCache = const <SavedProjectSummary>[];
         return const <SavedProjectSummary>[];
       }
+
+      await _ensureBundledDefaultProjects(directory);
 
       final entries = <SavedProjectSummary>[];
       final systemFiles = <String>{

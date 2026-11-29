@@ -30,4 +30,5 @@ flutter:
   assets:
     - assets/sample_project.json
     - assets/render_scene.json
+    - assets/projects/
     - assets/families/

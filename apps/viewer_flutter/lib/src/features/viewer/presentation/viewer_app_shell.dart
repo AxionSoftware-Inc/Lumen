@@ -482,7 +482,14 @@ class _StartScreenGateState extends State<_StartScreenGate> {
       } catch (_) {
         return null;
       }
-      if (json.isEmpty || !mounted || _launch.state.hasLaunchTarget) return null;
+      final isBinaryPackage = entry.path.endsWith('.tec') ||
+          entry.path.endsWith('.bin') ||
+          entry.path.endsWith('.tbe.bin');
+      if ((json.isEmpty && !isBinaryPackage) ||
+          !mounted ||
+          _launch.state.hasLaunchTarget) {
+        return null;
+      }
 
       final session = _previewSession ??= await sessionFactory.create();
       if (!mounted || _launch.state.hasLaunchTarget) {

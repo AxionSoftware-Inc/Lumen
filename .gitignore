@@ -19,6 +19,7 @@ test_*.png
 test_*.jpg
 test_*.bin
 *.tbe.bin
+!apps/viewer_flutter/assets/projects/*.tbe.bin
 *.pth
 __pycache__/
 run_arch_render.py

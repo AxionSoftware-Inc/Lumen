@@ -1,10 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
-import '../../../app/settings/app_settings_model.dart';
-import '../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../core/application/engine/viewer_project_session.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/units/project_unit_settings.dart';
+import '../../../core/infrastructure/storage/app_project_storage.dart';
 import '../../viewer/application/scene_view_service.dart';
 import '../../viewer/infrastructure/render_scene_source.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
@@ -181,6 +182,30 @@ class ProjectSamplesCoordinator {
     });
 
     try {
+      if (templateName == 'default3') {
+        try {
+          final directory = await AppProjectStorage.projectDirectory();
+          final defaultFile = File(
+            '${directory.path}${Platform.pathSeparator}Snowdon Towers Sample Architectural.tbe.bin',
+          );
+          if (defaultFile.existsSync()) {
+            final launch = await projectLifecycle.loadJson(
+              projectName: 'Snowdon Towers Sample Architectural',
+              json: '',
+              sourcePath: defaultFile.path,
+            );
+            if (!isMounted()) {
+              if (launch.createdSession) launch.session.dispose();
+              return;
+            }
+            await _commitEngineLaunch(launch, sourceLabel: 'Snowdon Towers (Default)');
+            return;
+          }
+        } catch (_) {
+          // Fall back to residential template generation below
+        }
+      }
+
       final previousRepository = getEngineRepository();
       final launch = showcaseKind == null
           ? await projectLifecycle.createResidentialTemplate(
