@@ -594,6 +594,10 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
             if (contains_any_token(lower, {"glass", "glazed", "shisha"}) || mat_lower == "glass") {
                 return "detail:glass";
             }
+            if (contains_any_token(lower, {"plant", "planting", "tree", "shrub", "entourage", "bush", "foliage", "leaf", "leaves", "daraxt", "buta", "flower", "vegetation", "flora"}) ||
+                contains_any_token(mat_lower, {"plant", "planting", "tree", "shrub", "foliage", "leaf", "leaves", "grass"})) {
+                return "detail:foliage";
+            }
             if (contains_any_token(lower, {"wood", "timber", "furniture", "casework", "chair", "table", "desk"}) || mat_lower == "wood") {
                 return "detail:wood";
             }

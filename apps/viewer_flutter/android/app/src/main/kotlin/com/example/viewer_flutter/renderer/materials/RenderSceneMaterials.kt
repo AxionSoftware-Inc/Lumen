@@ -595,15 +595,26 @@ internal object RenderSceneMaterialFactory {
           materials.floorMaterial ?: materials.solidFloorMaterial ?: fallback
         kind == "roof" -> materials.roofMaterial ?: fallback
         kind == "column" || kind == "beam" || kind == "stair" || kind == "proxy" -> {
-          val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
-            objectData.metadata["material_name"]?.isNotBlank() == true
-          if (hasPattern) {
-            val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
-            if (variant == "brick" || variant == "tile") materials.wallMaterial ?: materials.concreteMaterial ?: fallback
-            else if (variant == "wood") materials.woodMaterial ?: materials.concreteMaterial ?: fallback
-            else materials.concreteMaterial ?: fallback
-          } else {
-            materials.concreteMaterial ?: fallback
+          val matClass = RenderSceneStyle.classifyMaterial(objectData)
+          when (matClass) {
+            BimMaterialClass.FOLIAGE, BimMaterialClass.GRASS ->
+              materials.solidFloorMaterial ?: materials.floorMaterial ?: fallback
+            BimMaterialClass.WOOD -> materials.woodMaterial ?: fallback
+            BimMaterialClass.PLASTER -> materials.plasterMaterial ?: fallback
+            BimMaterialClass.BRICK -> materials.wallMaterial ?: fallback
+            BimMaterialClass.METAL -> materials.solidMaterial ?: materials.concreteMaterial ?: fallback
+            else -> {
+              val hasPattern = objectData.metadata["pattern_type"]?.isNotBlank() == true ||
+                objectData.metadata["material_name"]?.isNotBlank() == true
+              if (hasPattern) {
+                val variant = RenderSceneStyle.wallSurfaceVariant(objectData)
+                if (variant == "brick" || variant == "tile") materials.wallMaterial ?: materials.concreteMaterial ?: fallback
+                else if (variant == "wood") materials.woodMaterial ?: materials.concreteMaterial ?: fallback
+                else materials.concreteMaterial ?: fallback
+              } else {
+                materials.concreteMaterial ?: fallback
+              }
+            }
           }
         }
         kind == "ceiling" -> materials.plasterMaterial ?: fallback

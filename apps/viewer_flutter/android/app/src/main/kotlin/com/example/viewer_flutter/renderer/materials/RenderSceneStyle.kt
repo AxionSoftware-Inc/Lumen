@@ -5,6 +5,7 @@ import com.google.android.filament.MaterialInstance
 internal enum class BimMaterialClass {
   GLASS,
   GRASS,
+  FOLIAGE,
   WATER,
   ASPHALT,
   PAVING,
@@ -156,22 +157,35 @@ internal object RenderSceneStyle {
     ) {
       return BimMaterialClass.WATER
     }
+    if (tokens.contains("plant") || tokens.contains("planting") ||
+      tokens.contains("tree") || tokens.contains("shrub") ||
+      tokens.contains("bush") || tokens.contains("buta") ||
+      tokens.contains("daraxt") || tokens.contains("foliage") ||
+      tokens.contains("leaf") || tokens.contains("leaves") ||
+      tokens.contains("flower") || tokens.contains("gul") ||
+      tokens.contains("vegetation") || tokens.contains("flora") ||
+      tokens.contains("entourage") || tokens.contains("deciduous") ||
+      tokens.contains("conifer") || tokens.contains("hedgerow") ||
+      tokens.contains("ko'kalamzor") || rawKind == "planting"
+    ) {
+      return BimMaterialClass.FOLIAGE
+    }
+    if (tokens.contains("grass") || tokens.contains("lawn") || tokens.contains("maysazor") ||
+      tokens.contains("turf") || tokens.contains("landscape") ||
+      rawKind == "site" || rawKind == "ground"
+    ) {
+      return BimMaterialClass.GRASS
+    }
     if (tokens.contains("asphalt") || tokens.contains("bitumen")) {
       return BimMaterialClass.ASPHALT
     }
     if (tokens.contains("paving") || tokens.contains("walkway") || tokens.contains("sidewalk") ||
       tokens.contains("paver") || tokens.contains("bruschatka") || tokens.contains("yo'lka") ||
-      tokens.contains("tile") || tokens.contains("kafel") || tokens.contains("plitka")
+      tokens.contains("tile") || tokens.contains("kafel") || tokens.contains("plitka") ||
+      tokens.contains("sink") || tokens.contains("toilet") || tokens.contains("bath") ||
+      tokens.contains("sanitary") || tokens.contains("porcelain") || tokens.contains("ceramic")
     ) {
       return BimMaterialClass.PAVING
-    }
-    if (tokens.contains("grass") || tokens.contains("lawn") || tokens.contains("maysazor") ||
-      tokens.contains("turf") || tokens.contains("landscape") ||
-      tokens.contains("plant") || tokens.contains("tree") || tokens.contains("daraxt") ||
-      tokens.contains("foliage") || tokens.contains("planting") || tokens.contains("entourage") ||
-      rawKind == "site" || rawKind == "ground" || rawKind == "planting"
-    ) {
-      return BimMaterialClass.GRASS
     }
     if (tokens.contains("earth") || tokens.contains("soil") || tokens.contains("tuproq") ||
       tokens.contains("yer")
@@ -182,7 +196,10 @@ internal object RenderSceneStyle {
       return BimMaterialClass.ROOF
     }
     if (tokens.contains("wood") || tokens.contains("timber") || tokens.contains("laminate") ||
-      tokens.contains("parquet") || tokens.contains("yog'och") || rawKind == "door" ||
+      tokens.contains("parquet") || tokens.contains("yog'och") || tokens.contains("furniture") ||
+      tokens.contains("casework") || tokens.contains("chair") || tokens.contains("table") ||
+      tokens.contains("desk") || tokens.contains("sofa") || tokens.contains("cabinet") ||
+      tokens.contains("shelf") || rawKind == "door" ||
       (rawKind == "window" && !tokens.contains("metal") && !tokens.contains("aluminum"))
     ) {
       return BimMaterialClass.WOOD
@@ -190,14 +207,15 @@ internal object RenderSceneStyle {
     if (tokens.contains("metal") || tokens.contains("steel") || tokens.contains("aluminum") ||
       tokens.contains("iron") || tokens.contains("copper") || tokens.contains("brass") ||
       tokens.contains("bronze") || tokens.contains("chrome") || tokens.contains("mullion") ||
-      tokens.contains("railing") || tokens.contains("po'lat") || tokens.contains("temir") ||
-      tokens.contains("metall")
+      tokens.contains("railing") || tokens.contains("baluster") || tokens.contains("pipe") ||
+      tokens.contains("duct") || tokens.contains("conduit") || tokens.contains("po'lat") ||
+      tokens.contains("temir") || tokens.contains("metall")
     ) {
       return BimMaterialClass.METAL
     }
     if (tokens.contains("plaster") || tokens.contains("gypsum") || tokens.contains("gips") ||
-      tokens.contains("suvoq") || tokens.contains("paint") || tokens.contains("drywall") ||
-      tokens.contains("bo'yoq") || tokens.contains("interior") || tokens.contains("partition")
+      tokens.contains("suvoq") || tokens.contains("drywall") ||
+      ((rawKind == "wall" || rawKind == "ceiling") && (tokens.contains("paint") || tokens.contains("bo'yoq") || tokens.contains("interior") || tokens.contains("partition")))
     ) {
       return BimMaterialClass.PLASTER
     }
@@ -227,6 +245,7 @@ internal object RenderSceneStyle {
       BimMaterialClass.BRICK -> "brick"
       BimMaterialClass.METAL -> "concrete"
       BimMaterialClass.PLASTER -> "plaster"
+      BimMaterialClass.FOLIAGE, BimMaterialClass.GRASS -> "concrete"
       else -> {
         val patternType = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
         val category = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
@@ -262,7 +281,7 @@ internal object RenderSceneStyle {
     return when (classifyMaterial(objectData)) {
       BimMaterialClass.ASPHALT -> 0.0f
       BimMaterialClass.WOOD -> 2.0f
-      BimMaterialClass.GRASS, BimMaterialClass.EARTH, BimMaterialClass.WATER -> 3.0f
+      BimMaterialClass.GRASS, BimMaterialClass.FOLIAGE, BimMaterialClass.EARTH, BimMaterialClass.WATER -> 3.0f
       BimMaterialClass.PAVING -> 4.0f
       BimMaterialClass.BRICK, BimMaterialClass.ROOF -> 5.0f
       BimMaterialClass.CONCRETE, BimMaterialClass.GLASS, BimMaterialClass.METAL, BimMaterialClass.PLASTER -> 1.0f
@@ -369,12 +388,14 @@ internal object RenderSceneStyle {
     if (rawKind != "proxy") return rawKind
     val matCat = objectData.materialCategory.trim().lowercase()
     if (matCat.startsWith("wall:")) return "wall"
-    if (matCat == "wood") return "door"
+    if (matCat == "wood" || matCat == "detail:wood") return "door"
     if (matCat == "roof") return "roof"
     if (matCat == "floor") return "floor"
     if (matCat == "stair") return "stair"
-    if (matCat == "glass") return "window"
-    if (matCat == "grass" || matCat == "earth" || matCat == "soil" || matCat == "water") return "site"
+    if (matCat == "glass" || matCat == "detail:glass") return "window"
+    if (matCat == "grass" || matCat == "earth" || matCat == "soil" || matCat == "water" ||
+      matCat == "foliage" || matCat == "detail:foliage" || matCat == "planting"
+    ) return "site"
     val metaCat = (objectData.metadata["category"] ?: objectData.metadata["Category"] ?: objectData.metadata["element_name"] ?: objectData.metadata["name"] ?: "").lowercase()
     return when {
       metaCat.contains("glass") || metaCat.contains("glazed") || metaCat.contains("curtain") || metaCat.contains("window") -> "window"
@@ -383,7 +404,9 @@ internal object RenderSceneStyle {
       metaCat.contains("floor") || metaCat.contains("slab") -> "floor"
       metaCat.contains("wall") || metaCat.contains("partition") || metaCat.contains("rainscreen") -> "wall"
       metaCat.contains("stair") -> "stair"
-      metaCat.contains("site") || metaCat.contains("topo") || metaCat.contains("grass") || metaCat.contains("water") -> "site"
+      metaCat.contains("site") || metaCat.contains("topo") || metaCat.contains("grass") || metaCat.contains("water") ||
+        metaCat.contains("tree") || metaCat.contains("plant") || metaCat.contains("shrub") || metaCat.contains("bush") ||
+        metaCat.contains("foliage") || metaCat.contains("entourage") -> "site"
       else -> "proxy"
     }
   }
@@ -404,7 +427,7 @@ internal object RenderSceneStyle {
       if (materialClass == BimMaterialClass.GLASS) {
         return floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
       }
-      if (materialClass == BimMaterialClass.GRASS) {
+      if (materialClass == BimMaterialClass.GRASS || materialClass == BimMaterialClass.FOLIAGE) {
         return floatArrayOf(0.28f, 0.58f, 0.24f, 1.0f)
       }
       val surface = when (viewportTheme) {
@@ -416,11 +439,31 @@ internal object RenderSceneStyle {
     }
 
     // 2. Shaded / Realistic rejimi:
-    // Explicit material_color mavjud bo'lsa darhol ustuvor qo'llanadi:
-    val customColor = parseHexRgba(objectData.metadata["material_color"])
+    // Explicit material_color mavjud bo'lsa:
+    val rawCustomColor = parseHexRgba(objectData.metadata["material_color"])
       ?: parseHexRgba(objectData.metadata["materialColor"])
       ?: parseHexRgba(objectData.metadata["color"])
       ?: parseHexRgba(objectData.materialCategory)
+
+    // Revidan kelgan daraxt va o'simliklar uchun: agar rang kulrang (#808080 va h.k.) yoki yashil bo'lmasa,
+    // uni tabiiy botanik yam-yashil rang bilan almashtiramiz:
+    val isCustomGreen = rawCustomColor != null &&
+      rawCustomColor[1] > 0.15f &&
+      rawCustomColor[1] > rawCustomColor[0] * 1.05f &&
+      rawCustomColor[1] > rawCustomColor[2] * 1.05f
+
+    val isDullGray = rawCustomColor != null &&
+      Math.abs(rawCustomColor[0] - rawCustomColor[1]) < 0.05f &&
+      Math.abs(rawCustomColor[1] - rawCustomColor[2]) < 0.05f
+
+    val customColor = when {
+      rawCustomColor == null -> null
+      materialClass == BimMaterialClass.FOLIAGE -> if (isCustomGreen) rawCustomColor else null
+      materialClass == BimMaterialClass.GRASS -> if (isCustomGreen) rawCustomColor else null
+      materialClass == BimMaterialClass.WOOD -> if (!isDullGray) rawCustomColor else null
+      else -> rawCustomColor
+    }
+
     if (customColor != null) {
       return customColor
     }
@@ -428,16 +471,17 @@ internal object RenderSceneStyle {
     // Material toifalari bo'yicha tabiiy, yorqin me'moriy ranglar:
     val color = when (materialClass) {
       BimMaterialClass.GLASS -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
-      BimMaterialClass.GRASS -> floatArrayOf(0.28f, 0.58f, 0.24f, 1.0f)   // Tabiiy yashil maysazor va daraxtlar
+      BimMaterialClass.FOLIAGE -> floatArrayOf(0.18f, 0.48f, 0.16f, 1.0f) // Yam-yashil daraxtlar va butalar
+      BimMaterialClass.GRASS -> floatArrayOf(0.34f, 0.60f, 0.24f, 1.0f)   // Tabiiy yashil maysazor
       BimMaterialClass.WATER -> floatArrayOf(0.40f, 0.72f, 0.86f, 0.60f)   // Moviy shaffof suv
       BimMaterialClass.ASPHALT -> floatArrayOf(0.24f, 0.25f, 0.26f, 1.0f) // Asfalt / avtoturargoh
-      BimMaterialClass.PAVING -> floatArrayOf(0.72f, 0.70f, 0.66f, 1.0f)  // Yo'lak / bruschatka
+      BimMaterialClass.PAVING -> floatArrayOf(0.72f, 0.70f, 0.66f, 1.0f)  // Yo'lak / bruschatka / kafel
       BimMaterialClass.EARTH -> floatArrayOf(0.46f, 0.36f, 0.28f, 1.0f)   // Tuproq / yer
       BimMaterialClass.BRICK -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)   // Me'moriy qizil g'isht
-      BimMaterialClass.WOOD -> floatArrayOf(0.72f, 0.50f, 0.30f, 1.0f)    // Issiq yog'och
+      BimMaterialClass.WOOD -> floatArrayOf(0.70f, 0.48f, 0.28f, 1.0f)    // Issiq me'moriy yog'och
       BimMaterialClass.ROOF -> floatArrayOf(0.52f, 0.38f, 0.34f, 1.0f)    // Tom qoplamasi
       BimMaterialClass.CONCRETE -> floatArrayOf(0.74f, 0.76f, 0.78f, 1.0f) // Beton konstruksiya
-      BimMaterialClass.METAL -> floatArrayOf(0.65f, 0.68f, 0.72f, 1.0f)   // Me'moriy po'lat / alyuminiy / metall
+      BimMaterialClass.METAL -> floatArrayOf(0.42f, 0.45f, 0.49f, 1.0f)   // Me'moriy po'lat / alyuminiy / metall
       BimMaterialClass.PLASTER -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f) // Me'moriy oqish suvoq / devor
     }
 
