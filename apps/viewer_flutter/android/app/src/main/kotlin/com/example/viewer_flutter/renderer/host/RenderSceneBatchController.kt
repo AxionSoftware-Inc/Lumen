@@ -117,6 +117,7 @@ internal class RenderSceneBatchController(
       levelId == null || levelId == 0L || levelId == host.activeLevelId
 
   fun faceVisible(objectData: SceneObject): Boolean {
+    if (isDemolished(objectData)) return false
     if (host.displayStyle == "wireframe") return false
     val kind = normalizeKind(objectData.kind)
     if (!kindVisible(kind) || !levelVisible(objectData.levelId) || !openingVisibleInPlan(kind)) return false
@@ -187,6 +188,15 @@ internal class RenderSceneBatchController(
       !(host.projectionMode == "topDown" && (key.kind == "wall" || key.kind == "stair")) &&
       (host.displayStyle == "wireframe" || host.projectionMode != "isometric" ||
         !key.curvedWall || host.isometricCurvedWallEdgeVisible)
+
+  fun isDemolished(objectData: SceneObject): Boolean {
+    val phaseDemolished = objectData.metadata["Phase Demolished"]
+      ?: objectData.metadata["property.Phase Demolished"]
+      ?: objectData.metadata["phase_demolished"]
+    return phaseDemolished != null &&
+      phaseDemolished.isNotBlank() &&
+      !phaseDemolished.equals("none", ignoreCase = true)
+  }
 
   fun isFamilyPlanObject(objectData: SceneObject): Boolean =
     host.projectionMode == "topDown" &&
@@ -958,6 +968,7 @@ internal class RenderSceneBatchController(
     val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
     resetImportedMeshEdgeBudget()
     for (objectData in objects) {
+      if (isDemolished(objectData)) continue
       if (isFamilyPlanObject(objectData)) continue
       try {
         val geometry = host.objectGeometry(objectData) ?: continue
@@ -1143,6 +1154,7 @@ internal class RenderSceneBatchController(
     }
     val edgeChunks = linkedMapOf<EdgeBatchKey, MutableList<GeometryData>>()
     for (objectData in sceneState.objects) {
+      if (isDemolished(objectData)) continue
       if (isFamilyPlanObject(objectData)) continue
       try {
         val geometry = if (host.clipVolume.active) host.objectGeometry(objectData) else null
