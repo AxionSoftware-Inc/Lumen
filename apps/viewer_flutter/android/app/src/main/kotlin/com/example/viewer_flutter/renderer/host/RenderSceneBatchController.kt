@@ -49,6 +49,7 @@ internal class RenderSceneBatchController(
     val activeLevelId: Long?
     val visibleKinds: MutableSet<String>
     val shadowsEnabled: Boolean
+    val isInteracting: Boolean
     val clipVolume: ClipVolumeState
     val clipPlanes: List<ClipPlane>
     val isometricCurvedWallEdgeVisible: Boolean
@@ -129,6 +130,7 @@ internal class RenderSceneBatchController(
 
   fun edgeVisible(key: EdgeBatchKey): Boolean =
     (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
+      !(host.nativeBimCache != null && host.edgeBatches.size > 150 && host.displayStyle != "wireframe" && host.isInteracting) &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
       openingVisibleInPlan(key.kind) &&

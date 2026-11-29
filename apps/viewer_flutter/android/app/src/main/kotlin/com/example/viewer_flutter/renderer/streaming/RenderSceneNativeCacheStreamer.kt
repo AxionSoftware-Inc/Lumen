@@ -240,6 +240,9 @@ internal class RenderSceneNativeCacheStreamer(
 
   fun scheduleNativeBimCacheReprioritization() {
     val cache = host.nativeBimCache ?: return
+    if (host.isInteracting && host.edgeBatches.size > 150) {
+      host.syncVisibility()
+    }
     if (nativeCacheReprioritizePosted) return
     val revision = nativeCacheUploadRevision
     nativeCacheReprioritizePosted = true

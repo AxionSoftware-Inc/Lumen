@@ -145,8 +145,37 @@ namespace ArvelaRevitExporter
                     summary,
                     isLinked: false);
 
-                // Bog'langan modellar (vaqtincha o'chirilgan — faqat asosiy arxitektura eksport qilinadi)
-                // var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
+                // Bog'langan modellar (faqat Site / Topo / Context / Arch linklar; Structural va MEP o'tkazib yuboriladi)
+                var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
+                var linkMultiFilter = GetLinkMultiFilter();
+
+                foreach (RevitLinkInstance linkInst in linkCollector)
+                {
+                    if (default3D != null && linkInst.IsHidden(default3D)) continue;
+                    Document? linkDoc = null;
+                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                    if (linkDoc == null || !IsSiteOrContextLink(linkInst, linkDoc)) continue;
+
+                    Transform linkTransform = Transform.Identity;
+                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
+
+                    View3D? link3D = FindBest3DView(linkDoc);
+
+                    WriteElementsFromDocument(
+                        linkDoc,
+                        linkMultiFilter,
+                        linkTransform,
+                        geomOptions,
+                        link3D,
+                        levelElevMap,
+                        levelList,
+                        fallbackLevelId,
+                        usedIds,
+                        ref maxId,
+                        writer,
+                        summary,
+                        isLinked: true);
+                }
 
                 writer.WriteEndArray(); // elements
                 writer.WriteEndObject(); // document
@@ -238,7 +267,37 @@ namespace ArvelaRevitExporter
                 summary,
                 isLinked: false);
 
-            // 2b. Bog'langan (Linked) modellar vaqtincha o'chirilgan — faqat asosiy arxitektura eksport qilinadi.
+            // 2b. Bog'langan (Linked) modellar: faqat Site / Topo / Context / Arch linklar eksport qilinadi
+            var linkMultiFilter = GetLinkMultiFilter();
+            var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
+
+            foreach (RevitLinkInstance linkInst in linkCollector)
+            {
+                if (default3D != null && linkInst.IsHidden(default3D)) continue;
+                Document? linkDoc = null;
+                try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                if (linkDoc == null || !IsSiteOrContextLink(linkInst, linkDoc)) continue;
+
+                Transform linkTransform = Transform.Identity;
+                try { linkTransform = linkInst.GetTotalTransform(); } catch { }
+
+                View3D? link3D = FindBest3DView(linkDoc);
+
+                CollectBinaryElements(
+                    linkDoc,
+                    linkMultiFilter,
+                    linkTransform,
+                    geomOptions,
+                    link3D,
+                    levelElevMap,
+                    levelList,
+                    fallbackLevelId,
+                    usedIds,
+                    ref maxId,
+                    project,
+                    summary,
+                    isLinked: true);
+            }
 
             // Write compact binary format
             ArvelaBinaryWriter.Write(outputStream, project);
@@ -314,8 +373,23 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_FlexPipeCurves,
                 BuiltInCategory.OST_PipeInsulations,
                 BuiltInCategory.OST_Sprinklers,
-                BuiltInCategory.OST_ModelText
+                BuiltInCategory.OST_ModelText,
+                BuiltInCategory.OST_Mass
             };
+        }
+
+        private static bool IsSiteOrContextLink(RevitLinkInstance linkInst, Document linkDoc)
+        {
+            string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
+            if (combined.Contains("struct") || combined.Contains("mep") ||
+                combined.Contains("hvac") || combined.Contains("elec") ||
+                combined.Contains("plumb") || combined.Contains("fire") ||
+                combined.Contains("mech") || combined.Contains("pip") ||
+                combined.Contains("duct") || combined.Contains("rebar"))
+            {
+                return false;
+            }
+            return true;
         }
 
         private static LogicalOrFilter GetLinkMultiFilter()
