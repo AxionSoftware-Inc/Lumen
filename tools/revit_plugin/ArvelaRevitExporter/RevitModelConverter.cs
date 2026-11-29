@@ -97,7 +97,8 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_ElectricalFixtures,
                 BuiltInCategory.OST_MechanicalEquipment,
                 BuiltInCategory.OST_Parts,
-                BuiltInCategory.OST_ModelText
+                BuiltInCategory.OST_ModelText,
+                BuiltInCategory.OST_Mass
             };
 
             var catFilters = new List<ElementFilter>();
@@ -188,35 +189,19 @@ namespace ArvelaRevitExporter
                     summary,
                     isLinked: false);
 
-                // 2b. Bog'langan (Linked) Revit modellardan faqat topos, sayt, yo'l, ko'kalamzorlashtirish va dekoratsiyalarni yozish
-                // (butun MEP/konstruktiv linklarni tortib faylni 200+ MB ga shishirmaslik uchun)
-                var linkCategories = new List<BuiltInCategory>
-                {
-                    BuiltInCategory.OST_Toposolid,
-                    BuiltInCategory.OST_Topography,
-                    BuiltInCategory.OST_Site,
-                    BuiltInCategory.OST_SiteProperty,
-                    BuiltInCategory.OST_BuildingPad,
-                    BuiltInCategory.OST_Roads,
-                    BuiltInCategory.OST_Parking,
-                    BuiltInCategory.OST_Planting,
-                    BuiltInCategory.OST_Entourage
-                };
-                var linkCatFilters = new List<ElementFilter>();
-                foreach (var lcat in linkCategories)
-                {
-                    linkCatFilters.Add(new ElementCategoryFilter(lcat));
-                }
-                var linkMultiFilter = new LogicalOrFilter(linkCatFilters);
+                // 2b. Bog'langan (Linked) Revit modellardan faqat topos, sayt, atrof binolar va arxitektura linklarni yozish
+                // (MEP va konstruktiv/structural linklar o'tkazib yuboriladi)
+                var linkMultiFilter = GetLinkMultiFilter();
 
                 var linkCollector = new FilteredElementCollector(doc)
                     .OfClass(typeof(RevitLinkInstance));
 
                 foreach (RevitLinkInstance linkInst in linkCollector)
                 {
+                    if (default3D != null && linkInst.IsHidden(default3D)) continue;
                     Document? linkDoc = null;
                     try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                    if (linkDoc == null) continue;
+                    if (linkDoc == null || !IsArchitectureOrSiteLink(linkInst, linkDoc)) continue;
 
                     Transform linkTransform = Transform.Identity;
                     try { linkTransform = linkInst.GetTotalTransform(); } catch { }
@@ -331,7 +316,8 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_ElectricalFixtures,
                 BuiltInCategory.OST_MechanicalEquipment,
                 BuiltInCategory.OST_Parts,
-                BuiltInCategory.OST_ModelText
+                BuiltInCategory.OST_ModelText,
+                BuiltInCategory.OST_Mass
             };
 
             var catFilters = new List<ElementFilter>();
@@ -381,34 +367,18 @@ namespace ArvelaRevitExporter
                 summary,
                 isLinked: false);
 
-            // 2b. Bog'langan (Linked) modellar
-            var linkCategories = new List<BuiltInCategory>
-            {
-                BuiltInCategory.OST_Toposolid,
-                BuiltInCategory.OST_Topography,
-                BuiltInCategory.OST_Site,
-                BuiltInCategory.OST_SiteProperty,
-                BuiltInCategory.OST_BuildingPad,
-                BuiltInCategory.OST_Roads,
-                BuiltInCategory.OST_Parking,
-                BuiltInCategory.OST_Planting,
-                BuiltInCategory.OST_Entourage
-            };
-            var linkCatFilters = new List<ElementFilter>();
-            foreach (var lcat in linkCategories)
-            {
-                linkCatFilters.Add(new ElementCategoryFilter(lcat));
-            }
-            var linkMultiFilter = new LogicalOrFilter(linkCatFilters);
+            // 2b. Bog'langan (Linked) modellar (MEP va konstruktiv linklarsiz, faqat site/topos/atrof binolar)
+            var linkMultiFilter = GetLinkMultiFilter();
 
             var linkCollector = new FilteredElementCollector(doc)
                 .OfClass(typeof(RevitLinkInstance));
 
             foreach (RevitLinkInstance linkInst in linkCollector)
             {
+                if (default3D != null && linkInst.IsHidden(default3D)) continue;
                 Document? linkDoc = null;
                 try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                if (linkDoc == null) continue;
+                if (linkDoc == null || !IsArchitectureOrSiteLink(linkInst, linkDoc)) continue;
 
                 Transform linkTransform = Transform.Identity;
                 try { linkTransform = linkInst.GetTotalTransform(); } catch { }
@@ -1063,8 +1033,51 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_SpecialityEquipment => "#60A5FA",
                 BuiltInCategory.OST_Entourage => "#F472B6",
                 BuiltInCategory.OST_StairsRailing or BuiltInCategory.OST_StairsRailingBaluster or BuiltInCategory.OST_Railings => "#94A3B8",
+                BuiltInCategory.OST_Mass => "#CBD5E1",
                 _ => "#CBD5E1"
             };
+        }
+
+        private static bool IsArchitectureOrSiteLink(RevitLinkInstance linkInst, Document linkDoc)
+        {
+            string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
+            if (combined.Contains("struct") || combined.Contains("mep") ||
+                combined.Contains("hvac") || combined.Contains("elec") ||
+                combined.Contains("plumb") || combined.Contains("fire") ||
+                combined.Contains("mech") || combined.Contains("pip") ||
+                combined.Contains("duct") || combined.Contains("rebar") ||
+                combined.Contains("konstr") || combined.Contains("armatur"))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        private static LogicalOrFilter GetLinkMultiFilter()
+        {
+            var linkCategories = new List<BuiltInCategory>
+            {
+                BuiltInCategory.OST_Toposolid,
+                BuiltInCategory.OST_Topography,
+                BuiltInCategory.OST_Site,
+                BuiltInCategory.OST_SiteProperty,
+                BuiltInCategory.OST_BuildingPad,
+                BuiltInCategory.OST_Roads,
+                BuiltInCategory.OST_Parking,
+                BuiltInCategory.OST_Planting,
+                BuiltInCategory.OST_Entourage,
+                BuiltInCategory.OST_Mass,
+                BuiltInCategory.OST_GenericModel,
+                BuiltInCategory.OST_Walls,
+                BuiltInCategory.OST_Roofs,
+                BuiltInCategory.OST_Floors
+            };
+            var linkCatFilters = new List<ElementFilter>(linkCategories.Count);
+            foreach (var lcat in linkCategories)
+            {
+                linkCatFilters.Add(new ElementCategoryFilter(lcat));
+            }
+            return new LogicalOrFilter(linkCatFilters);
         }
     }
 }
