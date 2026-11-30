@@ -71,6 +71,7 @@ internal data class FaceBatchEntry(
   val nativeKindMask: Long? = null,
   val nativeChunkIndex: Int? = null,
   var attached: Boolean = false,
+  val elementIds: Set<Long> = emptySet(),
 )
 
 /**
@@ -94,6 +95,7 @@ internal data class InstanceFaceGroupEntry(
   val vertexCount: Int,
   val indexCount: Int,
   var attached: Boolean = false,
+  val elementIds: Set<Long> = emptySet(),
 )
 
 internal data class InstanceFaceKey(
@@ -123,6 +125,7 @@ internal data class EdgeBatchEntry(
   val vertexCount: Int,
   val indexCount: Int,
   var attached: Boolean = false,
+  val elementIds: Set<Long> = emptySet(),
 )
 
 /**

@@ -590,6 +590,42 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
         visibleKinds: visibleKinds,
       );
 
+  Future<bool> removeSceneElements(Set<int> elementIds) async {
+    if (elementIds.isEmpty) return true;
+    final currentScene = _scene;
+    if (_backend == RenderSceneViewportBackend.native && _channel != null) {
+      final removedNatively = await _runNativeBridgeBatch<bool>(() async {
+        final channel = _channel;
+        if (channel == null || _backend != RenderSceneViewportBackend.native) {
+          return false;
+        }
+        try {
+          return await channel.invokeMethod<bool>(
+                'removeSceneElements',
+                elementIds.toList(growable: false),
+              ) ??
+              false;
+        } on MissingPluginException {
+          return false;
+        } on PlatformException {
+          return false;
+        }
+      });
+      if (!removedNatively) {
+        return false;
+      }
+    }
+    if (currentScene != null) {
+      final remaining = currentScene.objects
+          .where((o) => o.elementId == null || !elementIds.contains(o.elementId))
+          .toList(growable: false);
+      _scene = currentScene.copyWith(objects: remaining);
+      _sceneRevision += 1;
+      notifyListeners();
+    }
+    return true;
+  }
+
   @override
   Future<void> clearScene() async {
     _nativeSceneTransactionRevision += 1;

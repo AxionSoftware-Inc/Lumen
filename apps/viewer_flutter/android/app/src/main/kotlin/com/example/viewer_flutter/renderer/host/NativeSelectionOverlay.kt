@@ -356,6 +356,20 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     invalidate()
   }
 
+  fun removeElements(ids: Set<Long>) {
+    if (ids.isEmpty()) return
+    allObjects = allObjects.filterNot { it.elementId != null && ids.contains(it.elementId) }
+    objects = objects.filterNot { it.elementId != null && ids.contains(it.elementId) }
+    planOpeningSpecs = planOpeningSpecs.filterNot { it.elementId != null && ids.contains(it.elementId) }
+    selectedIds = selectedIds - ids
+    if (activeId != null && ids.contains(activeId)) {
+      activeId = null
+    }
+    planWallPathDirty = true
+    cachedStairsDirty = true
+    invalidate()
+  }
+
   fun boundsForSelection(ids: Set<Long>): SceneBounds? {
     return allObjects
       .asSequence()

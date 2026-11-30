@@ -718,5 +718,11 @@ mixin _ViewerRepositoryAuthoringMixin
         () => _mutations.deleteElement(elementId: elementId),
       );
 
+  @override
+  Future<int> deleteElementsWithoutRefresh({required List<int> elementIds}) =>
+      _authoringQueue.run(
+        () => _mutations.deleteElementsWithoutRefresh(elementIds: elementIds),
+      );
+
 
 }

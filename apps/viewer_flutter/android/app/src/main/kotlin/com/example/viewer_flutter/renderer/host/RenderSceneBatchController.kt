@@ -38,7 +38,9 @@ internal class RenderSceneBatchController(
     val solidWindowMaterial: Material?
     val windowMaterial: Material?
     val materialBuilderReady: Boolean
-    val currentScene: SceneState?
+    var currentScene: SceneState?
+    var compatibilityScene: SceneState?
+    var currentSceneFingerprint: Long?
     val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
     val selectionOverlay: NativeSelectionOverlay
     val sceneMetrics: FilamentSceneMetrics
@@ -65,6 +67,7 @@ internal class RenderSceneBatchController(
     val selectedElementIds: Set<Long>
     val highlightedElementId: Long?
     val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry>
+    val visualObjectCache: MutableMap<Long, CachedVisualObject>
     var importedMeshEdgeBudgetRemaining: Int
     var edgeGeometryPixelsPerMeter: Double
     var edgeGeometryScaleRefreshPending: Boolean
@@ -94,6 +97,7 @@ internal class RenderSceneBatchController(
     fun updateMetrics()
     fun updateStatus(customMessage: String? = null)
     fun requestRender(keepAliveMs: Long = 0L)
+    fun invalidate()
   }
 
   companion object {
@@ -885,40 +889,52 @@ internal class RenderSceneBatchController(
     host.attachedEntities.remove(entry.entity)
   }
 
+  fun destroyFaceBatchEntry(engine: Engine, scene: Scene?, batch: FaceBatchEntry) {
+    if (batch.attached) scene?.removeEntity(batch.entity)
+    engine.destroyEntity(batch.entity)
+    engine.destroyMaterialInstance(batch.materialInstance)
+    engine.destroyVertexBuffer(batch.vertexBuffer)
+    engine.destroyIndexBuffer(batch.indexBuffer)
+    EntityManager.get().destroy(batch.entity)
+  }
+
   fun destroyFaceBatches(engine: Engine, scene: Scene?) {
     for (batch in host.faceBatches) {
-      if (batch.attached) scene?.removeEntity(batch.entity)
-      engine.destroyEntity(batch.entity)
-      engine.destroyMaterialInstance(batch.materialInstance)
-      engine.destroyVertexBuffer(batch.vertexBuffer)
-      engine.destroyIndexBuffer(batch.indexBuffer)
-      EntityManager.get().destroy(batch.entity)
+      destroyFaceBatchEntry(engine, scene, batch)
     }
     host.faceBatches.clear()
   }
 
+  fun destroyInstanceFaceGroupEntry(engine: Engine, scene: Scene?, group: InstanceFaceGroupEntry) {
+    for (entity in group.entities) {
+      if (group.attached) scene?.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+    }
+    engine.destroyMaterialInstance(group.materialInstance)
+    engine.destroyVertexBuffer(group.vertexBuffer)
+    engine.destroyIndexBuffer(group.indexBuffer)
+  }
+
   fun destroyInstanceFaceGroups(engine: Engine, scene: Scene?) {
     for (group in host.instanceFaceGroups) {
-      for (entity in group.entities) {
-        if (group.attached) scene?.removeEntity(entity)
-        engine.destroyEntity(entity)
-        EntityManager.get().destroy(entity)
-      }
-      engine.destroyMaterialInstance(group.materialInstance)
-      engine.destroyVertexBuffer(group.vertexBuffer)
-      engine.destroyIndexBuffer(group.indexBuffer)
+      destroyInstanceFaceGroupEntry(engine, scene, group)
     }
     host.instanceFaceGroups.clear()
   }
 
+  fun destroyEdgeBatchEntry(engine: Engine, scene: Scene?, batch: EdgeBatchEntry) {
+    if (batch.attached) scene?.removeEntity(batch.entity)
+    engine.destroyEntity(batch.entity)
+    engine.destroyMaterialInstance(batch.materialInstance)
+    engine.destroyVertexBuffer(batch.vertexBuffer)
+    engine.destroyIndexBuffer(batch.indexBuffer)
+    EntityManager.get().destroy(batch.entity)
+  }
+
   fun destroyEdgeBatches(engine: Engine, scene: Scene?) {
     for (batch in host.edgeBatches) {
-      if (batch.attached) scene?.removeEntity(batch.entity)
-      engine.destroyEntity(batch.entity)
-      engine.destroyMaterialInstance(batch.materialInstance)
-      engine.destroyVertexBuffer(batch.vertexBuffer)
-      engine.destroyIndexBuffer(batch.indexBuffer)
-      EntityManager.get().destroy(batch.entity)
+      destroyEdgeBatchEntry(engine, scene, batch)
     }
     host.edgeBatches.clear()
   }
@@ -1084,6 +1100,108 @@ internal class RenderSceneBatchController(
     }
   }
 
+  fun removeSceneElements(elementIds: Set<Long>): Boolean {
+    if (elementIds.isEmpty()) return true
+    val engine = host.engine ?: return false
+    val filamentScene = host.scene ?: return false
+    if (host.nativeBimCache != null) return false
+    val current = host.currentScene ?: return false
+
+    val removedIds = LinkedHashSet<Long>(elementIds.size * 2)
+    removedIds.addAll(elementIds)
+    for (obj in current.objects) {
+      val hostWallId = (obj.metadata["host_wall_id"] ?: obj.metadata["hostWallId"])?.toLongOrNull()
+      if (hostWallId != null && hostWallId in elementIds && obj.elementId != null) {
+        removedIds.add(obj.elementId)
+      }
+    }
+
+    val remainingObjects = current.objects.filterNot { it.elementId != null && it.elementId in removedIds }
+    if (remainingObjects.size == current.objects.size) return true
+
+    val updatedScene = current.copy(
+      objects = remainingObjects,
+      objectCount = remainingObjects.size,
+      vertexCount = remainingObjects.sumOf { it.mesh.vertexCount },
+      indexCount = remainingObjects.sumOf { it.mesh.indexCount },
+    )
+    host.currentScene = updatedScene
+    host.compatibilityScene = updatedScene
+    host.currentSceneFingerprint = null
+
+    for (id in removedIds) {
+      if (host.renderables.containsKey(id)) {
+        destroyRenderable(id)
+      }
+    }
+
+    val remainingById = remainingObjects.mapNotNull { o -> o.elementId?.let { it to o } }.toMap()
+    val rebuiltChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
+
+    val affectedFaceBatches = host.faceBatches.filter { batch ->
+      batch.elementIds.any { it in removedIds }
+    }
+    if (affectedFaceBatches.isNotEmpty()) {
+      host.faceBatches.removeAll(affectedFaceBatches)
+      for (batch in affectedFaceBatches) {
+        destroyFaceBatchEntry(engine, filamentScene, batch)
+        for (id in batch.elementIds) {
+          if (id in removedIds) continue
+          val obj = remainingById[id] ?: continue
+          if (isDemolished(obj) || isFamilyPlanObject(obj)) continue
+          val geom = host.objectGeometry(obj) ?: continue
+          rebuiltChunks.getOrPut(batch.key) { mutableListOf() }.add(obj to geom)
+        }
+      }
+    }
+
+    val affectedGroups = host.instanceFaceGroups.filter { group ->
+      group.elementIds.any { it in removedIds }
+    }
+    if (affectedGroups.isNotEmpty()) {
+      val fallbackMaterial = host.material
+      host.instanceFaceGroups.removeAll(affectedGroups)
+      for (group in affectedGroups) {
+        destroyInstanceFaceGroupEntry(engine, filamentScene, group)
+        for (id in group.elementIds) {
+          if (id in removedIds) continue
+          val obj = remainingById[id] ?: continue
+          if (isDemolished(obj) || isFamilyPlanObject(obj)) continue
+          val geom = host.objectGeometry(obj) ?: continue
+          if (remainingObjects.size >= 64) {
+            rebuiltChunks.getOrPut(faceBatchKey(obj, geom.bounds)) { mutableListOf() }.add(obj to geom)
+          } else if (fallbackMaterial != null) {
+            val objectMaterial = RenderSceneMaterialFactory.materialForObject(
+              host.materials, obj, host.displayStyle, fallbackMaterial,
+            )
+            val entry = createRenderable(engine, objectMaterial, obj, geom) ?: continue
+            host.renderables[id] = entry
+            filamentScene.addEntity(entry.entity)
+            entry.attached = true
+            host.attachedEntities.add(entry.entity)
+          }
+        }
+      }
+    }
+
+    if (rebuiltChunks.isNotEmpty()) {
+      createFaceBatches(engine, filamentScene, rebuiltChunks)
+    }
+    if (host.edgeBatches.isNotEmpty()) {
+      rebuildEdgeBatchesForProjection()
+    }
+    host.visualObjectCache.keys.removeAll(removedIds)
+    host.edgeGeometryCache.keys.removeAll(removedIds)
+    host.selectionOverlay.removeElements(removedIds)
+    host.updateMetrics()
+    syncVisibility()
+    host.renderDirty = true
+    host.requestRender()
+    host.invalidate()
+    Log.i(TAG, "GPU incremental remove: removed=${removedIds.size}, rebuiltTiles=${affectedFaceBatches.size}/${host.faceBatches.size}")
+    return true
+  }
+
   fun applyIncrementalSceneUpdate(
     previousScene: SceneState?,
     newScene: SceneState,
@@ -1091,8 +1209,7 @@ internal class RenderSceneBatchController(
     val engine = host.engine ?: return null
     val filamentScene = host.scene ?: return null
     if (previousScene == null || host.nativeBimCache != null || host.clipVolume.active) return null
-    if (host.faceBatches.isNotEmpty() || host.staticShadowBatch != null) return null
-    if (previousScene.objects.size >= 64 || newScene.objects.size >= 64) return null
+    if (host.staticShadowBatch != null) return null
 
     val previousObjects = previousScene.objects.mapNotNull { objectData ->
       objectData.elementId?.let { it to objectData }
@@ -1112,6 +1229,61 @@ internal class RenderSceneBatchController(
     changedIds.addAll(nextById.keys)
     changedIds.removeAll { id -> previousById[id] == nextById[id] }
     if (changedIds.isEmpty()) return 0
+
+    if (host.faceBatches.isNotEmpty()) {
+      if (changedIds.size > 64) return null
+      if (host.instanceFaceGroups.any { group -> group.elementIds.any { it in changedIds } }) {
+        return null
+      }
+
+      val changedKeys = changedIds.mapNotNull { id ->
+        nextById[id]?.let { obj -> faceBatchKey(obj, host.transformBounds(obj.bounds)) }
+      }.toSet()
+      val affectedFaceBatches = host.faceBatches.filter { batch ->
+        batch.elementIds.any { it in changedIds } || batch.key in changedKeys
+      }
+
+      val rebuildIds = linkedSetOf<Long>()
+      rebuildIds.addAll(changedIds)
+      if (affectedFaceBatches.isNotEmpty()) {
+        host.faceBatches.removeAll(affectedFaceBatches)
+        for (batch in affectedFaceBatches) {
+          rebuildIds.addAll(batch.elementIds)
+          destroyFaceBatchEntry(engine, filamentScene, batch)
+        }
+      }
+      for (id in changedIds) {
+        if (host.renderables.containsKey(id)) {
+          destroyRenderable(id)
+        }
+      }
+
+      val survivingBatchIds = HashSet<Long>()
+      for (batch in host.faceBatches) survivingBatchIds.addAll(batch.elementIds)
+      for (group in host.instanceFaceGroups) survivingBatchIds.addAll(group.elementIds)
+
+      val rebuiltChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
+      for (id in rebuildIds) {
+        if (id in survivingBatchIds) continue
+        val obj = nextById[id] ?: continue
+        if (isDemolished(obj) || isFamilyPlanObject(obj)) continue
+        val geom = host.objectGeometry(obj) ?: continue
+        val key = faceBatchKey(obj, geom.bounds)
+        rebuiltChunks.getOrPut(key) { mutableListOf() }.add(obj to geom)
+      }
+      if (rebuiltChunks.isNotEmpty()) {
+        createFaceBatches(engine, filamentScene, rebuiltChunks)
+      }
+      if (host.edgeBatches.isNotEmpty()) {
+        rebuildEdgeBatchesForProjection()
+      }
+      host.updateMetrics()
+      host.renderDirty = true
+      Log.i(TAG, "GPU batched incremental update: changed=${changedIds.size}, rebuiltTiles=${affectedFaceBatches.size}/${host.faceBatches.size}")
+      return changedIds.size
+    }
+
+    if (previousScene.objects.size >= 64 || newScene.objects.size >= 64) return null
 
     val changedInstance = changedIds.any { id ->
       (previousById[id] ?: nextById[id])?.let(::isInstanceCandidate) == true

@@ -296,6 +296,56 @@ class AuthoringElementActions {
               .where(
                   (id) => id != RenderSceneGroundHelper.defaultGroundElementId)
               .toList(growable: false);
+      if (idsToDelete.isNotEmpty && scene.objects.length >= 64) {
+        final allRemovedIds = <int>{...idsToDelete};
+        for (final obj in scene.objects) {
+          final hostId = int.tryParse(
+            (obj.metadata['host_wall_id'] ?? obj.metadata['hostWallId'] ?? '')
+                .toString(),
+          );
+          if (hostId != null &&
+              idsToDelete.contains(hostId) &&
+              obj.elementId != null) {
+            allRemovedIds.add(obj.elementId!);
+          }
+        }
+        final deletedCount = await repository.deleteElementsWithoutRefresh(
+          elementIds: idsToDelete,
+        );
+        if (deletedCount > 0) {
+          await viewportController.selectElements(const <String>{});
+          await viewportController.highlightElement(null);
+          final removedNatively =
+              await viewportController.removeSceneElements(allRemovedIds);
+          if (removedNatively) {
+            final nextScene = scene.copyWith(
+              objects: scene.objects
+                  .where((o) =>
+                      o.elementId == null ||
+                      !allRemovedIds.contains(o.elementId))
+                  .toList(growable: false),
+            );
+            notifyState(() {
+              sessionState.scene = nextScene;
+              sessionState.projectHasChanges = true;
+              uiController.statusMessage =
+                  '${allRemovedIds.length} object(s) deleted.';
+              uiController.editStatusMessage =
+                  '${allRemovedIds.length} object(s) deleted.';
+            });
+            return;
+          }
+          if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
+            repository.setFullSceneRenderScopePreference(true);
+          }
+          final result = await repository.currentRenderScene();
+          await applyEngineSceneResult(
+            result,
+            message: '${allRemovedIds.length} object(s) deleted.',
+          );
+          return;
+        }
+      }
       if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
         repository.setFullSceneRenderScopePreference(true);
       }

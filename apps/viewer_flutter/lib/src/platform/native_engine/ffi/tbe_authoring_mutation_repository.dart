@@ -787,6 +787,20 @@ final class TbeAuthoringMutationRepository {
     return _afterMutation();
   }
 
+  Future<int> deleteElementsWithoutRefresh({
+    required List<int> elementIds,
+  }) async {
+    final handle = _requireHandle();
+    var deletedCount = 0;
+    for (final elementId in elementIds) {
+      try {
+        _api.deleteElement(handle, elementId);
+        deletedCount += 1;
+      } catch (_) {}
+    }
+    return deletedCount;
+  }
+
   Future<RenderSceneLoadResult> _afterMutation() async {
     await _warmSnapshot();
     return _refresh();

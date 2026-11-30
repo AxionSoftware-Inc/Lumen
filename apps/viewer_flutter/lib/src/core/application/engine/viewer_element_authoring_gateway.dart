@@ -28,4 +28,8 @@ abstract interface class ViewerElementAuthoringGateway {
   Future<RenderSceneLoadResult> deleteElement({
     required int elementId,
   });
+
+  Future<int> deleteElementsWithoutRefresh({
+    required List<int> elementIds,
+  });
 }

@@ -177,6 +177,7 @@ internal object RenderSceneBatchBuilder {
           vertexCount = geometry.vertexCount,
           indexCount = geometry.indexCount,
           attached = visible,
+          elementIds = sources.mapNotNull { it.first.elementId }.toSet(),
         )
       )
     }
@@ -325,6 +326,7 @@ internal object RenderSceneBatchBuilder {
         vertexCount = local.vertexCount,
         indexCount = local.indexCount,
         attached = visible,
+        elementIds = sources.mapNotNull { it.first.elementId }.toSet(),
       )
     )
   }

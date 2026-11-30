@@ -102,6 +102,11 @@ internal class RenderScenePlatformView(
         result.success(null)
       }
 
+      "removeSceneElements" -> {
+        val ids = (call.arguments as? List<*>)?.mapNotNull(::toLong)?.toSet() ?: emptySet()
+        result.success(view.removeSceneElements(ids))
+      }
+
       "loadNativeBimCache" -> {
         val payload = call.arguments as? Map<*, *>
         val cachePath = payload?.get("cachePath") as? String

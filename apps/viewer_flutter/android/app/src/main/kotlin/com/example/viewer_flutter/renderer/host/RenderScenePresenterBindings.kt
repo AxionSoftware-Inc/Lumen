@@ -550,7 +550,15 @@ internal class RenderScenePresenterBindings(
         override val solidWindowMaterial: Material? get() = host.solidWindowMaterial
         override val windowMaterial: Material? get() = host.windowMaterial
         override val materialBuilderReady: Boolean get() = host.materialBuilderReady
-        override val currentScene: SceneState? get() = host.currentScene
+        override var currentScene: SceneState?
+          get() = host.currentScene
+          set(value) { host.currentScene = value }
+        override var compatibilityScene: SceneState?
+          get() = host.compatibilityScene
+          set(value) { host.compatibilityScene = value }
+        override var currentSceneFingerprint: Long?
+          get() = host.currentSceneFingerprint
+          set(value) { host.currentSceneFingerprint = value }
         override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = host.nativeBimCache
         override val selectionOverlay: NativeSelectionOverlay get() = host.selectionOverlay
         override val sceneMetrics: FilamentSceneMetrics get() = host.sceneMetrics
@@ -587,6 +595,7 @@ internal class RenderScenePresenterBindings(
         override val selectedElementIds: Set<Long> get() = authoringPresenter.selectedElementIds
         override val highlightedElementId: Long? get() = authoringPresenter.highlightedElementId
         override val edgeGeometryCache: MutableMap<Long, CachedEdgeGeometry> get() = host.edgeGeometryCache
+        override val visualObjectCache: MutableMap<Long, CachedVisualObject> get() = host.visualObjectCache
         override var importedMeshEdgeBudgetRemaining: Int
           get() = host.importedMeshEdgeBudgetRemaining
           set(value) { host.importedMeshEdgeBudgetRemaining = value }
@@ -643,6 +652,7 @@ internal class RenderScenePresenterBindings(
         override fun updateMetrics() = diagnosticsPresenter.updateMetrics()
         override fun updateStatus(customMessage: String?) = diagnosticsPresenter.updateStatus(customMessage)
         override fun requestRender(keepAliveMs: Long) = frameRenderer.requestRender(keepAliveMs)
+        override fun invalidate() = host.invalidate()
       }
     )
   }
