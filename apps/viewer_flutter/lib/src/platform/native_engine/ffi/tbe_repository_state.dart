@@ -10,6 +10,7 @@ final class TbeRepositoryState {
   String? projectName;
   int activeLevelId = 0;
   bool fullSceneRenderScope = false;
+  int lastKnownObjectCount = 0;
   String? currentJson;
   String? currentJsonPath;
   String? currentPackagePath;

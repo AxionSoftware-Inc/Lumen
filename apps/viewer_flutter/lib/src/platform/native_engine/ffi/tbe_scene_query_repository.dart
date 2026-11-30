@@ -11,15 +11,18 @@ final class TbeSceneQueryRepository {
     required ffi.Pointer<ffi.Void>? Function() handle,
     required int Function() activeLevelId,
     required bool Function() fullSceneRenderScope,
+    void Function(int objectCount)? onObjectCountObserved,
   })  : _api = api,
         _handle = handle,
         _activeLevelId = activeLevelId,
-        _fullSceneRenderScope = fullSceneRenderScope;
+        _fullSceneRenderScope = fullSceneRenderScope,
+        _onObjectCountObserved = onObjectCountObserved;
 
   final TbeViewerApi _api;
   final ffi.Pointer<ffi.Void>? Function() _handle;
   final int Function() _activeLevelId;
   final bool Function() _fullSceneRenderScope;
+  final void Function(int objectCount)? _onObjectCountObserved;
 
   Future<RenderSceneLoadResult> _loadScene({
     required String label,
@@ -33,13 +36,23 @@ final class TbeSceneQueryRepository {
       timer.stop();
       final source = 'engine:$label (bin) · '
           '${timer.elapsedMilliseconds} ms · ${bytes.length ~/ 1024} KiB';
-      return parseRenderSceneBinaryAsync(bytes, source: source);
+      final result = await parseRenderSceneBinaryAsync(bytes, source: source);
+      final count = result.scene?.objects.length;
+      if (count != null) {
+        _onObjectCountObserved?.call(count);
+      }
+      return result;
     }
     final json = jsonCall(handle);
     timer.stop();
     final source = 'engine:$label · '
         '${timer.elapsedMilliseconds} ms · ${json.length ~/ 1024} KiB';
-    return parseRenderSceneJsonAsync(json, source: source);
+    final result = await parseRenderSceneJsonAsync(json, source: source);
+    final count = result.scene?.objects.length;
+    if (count != null) {
+      _onObjectCountObserved?.call(count);
+    }
+    return result;
   }
 
   Future<RenderSceneLoadResult> currentRenderScene() async {

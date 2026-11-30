@@ -370,6 +370,29 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     invalidate()
   }
 
+  fun patchElements(removedIds: Set<Long>, updatedObjects: List<NativeVisualObject>) {
+    if (removedIds.isEmpty() && updatedObjects.isEmpty()) return
+    val touchedIds = LinkedHashSet<Long>(removedIds.size + updatedObjects.size)
+    touchedIds.addAll(removedIds)
+    for (obj in updatedObjects) {
+      obj.elementId?.let(touchedIds::add)
+    }
+    allObjects = allObjects.filterNot { it.elementId != null && touchedIds.contains(it.elementId) } + updatedObjects
+    objects = objects.filterNot { it.elementId != null && touchedIds.contains(it.elementId) } + updatedObjects
+    planOpeningSpecs = planOpeningSpecs.filterNot {
+      it.elementId != null && touchedIds.contains(it.elementId)
+    } + buildPlanOpeningSpecs(updatedObjects)
+    if (removedIds.isNotEmpty()) {
+      selectedIds = selectedIds - removedIds
+      if (activeId != null && removedIds.contains(activeId)) {
+        activeId = null
+      }
+    }
+    planWallPathDirty = true
+    cachedStairsDirty = true
+    invalidate()
+  }
+
   fun boundsForSelection(ids: Set<Long>): SceneBounds? {
     return allObjects
       .asSequence()
@@ -458,6 +481,33 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       perspective = perspective,
       topDownZoom = topDownZoom,
     )
+
+  fun pickOverriddenByLiveCameraRay(
+    x: Float,
+    y: Float,
+    visibleKinds: Set<String>,
+    overrideIds: Set<Long>,
+  ): Long? {
+    if (overrideIds.isEmpty()) return null
+    val subset = allObjects.filter { it.elementId != null && it.elementId in overrideIds }
+    if (subset.isEmpty()) return null
+    return NativeSelectionPicker.pickByLiveCameraRay(
+      x = x,
+      y = y,
+      visibleKinds = visibleKinds,
+      allObjects = subset,
+      topDown = topDown,
+      activeLevelId = activeLevelId,
+      width = width,
+      height = height,
+      center = center,
+      distance = distance,
+      pitchRadians = pitchRadians,
+      yawRadians = yawRadians,
+      perspective = perspective,
+      topDownZoom = topDownZoom,
+    )
+  }
 
   fun clearVisualScene() {
     objects = emptyList()

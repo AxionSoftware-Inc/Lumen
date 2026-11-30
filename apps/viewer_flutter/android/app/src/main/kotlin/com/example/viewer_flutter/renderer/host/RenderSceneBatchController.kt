@@ -1263,6 +1263,199 @@ internal class RenderSceneBatchController(
     return true
   }
 
+  fun patchSceneElements(
+    removedIds: Set<Long>,
+    updatedObjects: List<SceneObject>,
+  ): Boolean {
+    if (removedIds.isEmpty() && updatedObjects.isEmpty()) return true
+    val engine = host.engine ?: return false
+    val filamentScene = host.scene ?: return false
+    val fallbackMaterial = host.material ?: return false
+
+    val allTouchedIds = LinkedHashSet<Long>(removedIds.size + updatedObjects.size * 2)
+    allTouchedIds.addAll(removedIds)
+    for (obj in updatedObjects) {
+      obj.elementId?.let(allTouchedIds::add)
+    }
+
+    val cache = host.nativeBimCache
+    if (cache != null) {
+      if (removedIds.isNotEmpty()) {
+        for (prim in cache.semanticPrimitives()) {
+          val hostWallId = (prim.metadata["host_wall_id"] ?: prim.metadata["hostWallId"])?.toLongOrNull()
+          if (hostWallId != null && hostWallId in removedIds) {
+            allTouchedIds.add(prim.elementId)
+          }
+        }
+      }
+      cache.hiddenElementIds.addAll(allTouchedIds)
+      val affectedChunks = cache.chunkIndicesForElements(allTouchedIds)
+      if (affectedChunks.isNotEmpty()) {
+        val faceIter = host.faceBatches.iterator()
+        while (faceIter.hasNext()) {
+          val batch = faceIter.next()
+          if (batch.nativeChunkIndex != null && batch.nativeChunkIndex in affectedChunks) {
+            destroyFaceBatchEntry(engine, filamentScene, batch)
+            faceIter.remove()
+          }
+        }
+        val edgeIter = host.edgeBatches.iterator()
+        while (edgeIter.hasNext()) {
+          val batch = edgeIter.next()
+          if (batch.key.nativeChunkIndex != null && batch.key.nativeChunkIndex in affectedChunks) {
+            destroyEdgeBatchEntry(engine, filamentScene, batch)
+            edgeIter.remove()
+          }
+        }
+        for (chunkIdx in affectedChunks) {
+          createNativeBimCacheChunk(engine, filamentScene, cache, fallbackMaterial, chunkIdx)
+        }
+      }
+      for (id in allTouchedIds) {
+        if (host.renderables.containsKey(id)) {
+          destroyRenderable(id)
+        }
+      }
+      for (obj in updatedObjects) {
+        val id = obj.elementId ?: continue
+        if (isDemolished(obj) || isFamilyPlanObject(obj)) continue
+        val geom = host.objectGeometry(obj) ?: continue
+        val objectMaterial = RenderSceneMaterialFactory.materialForObject(
+          host.materials,
+          obj,
+          host.displayStyle,
+          fallbackMaterial,
+        )
+        val entry = createRenderable(engine, objectMaterial, obj, geom) ?: continue
+        host.renderables[id] = entry
+        filamentScene.addEntity(entry.entity)
+        entry.attached = true
+        host.attachedEntities.add(entry.entity)
+      }
+      host.currentScene?.let { cur ->
+        val rem = cur.objects.filterNot { it.elementId != null && it.elementId in allTouchedIds } + updatedObjects
+        host.currentScene = cur.copy(objects = rem, objectCount = rem.size)
+      }
+      host.compatibilityScene?.let { cur ->
+        val rem = cur.objects.filterNot { it.elementId != null && it.elementId in allTouchedIds } + updatedObjects
+        host.compatibilityScene = cur.copy(objects = rem, objectCount = rem.size)
+      }
+      host.visualObjectCache.keys.removeAll(allTouchedIds)
+      host.edgeGeometryCache.keys.removeAll(allTouchedIds)
+      host.selectionOverlay.patchElements(allTouchedIds, updatedObjects.map(host::toVisualObject))
+      host.updateMetrics()
+      syncVisibility()
+      refreshTintState()
+      host.renderDirty = true
+      host.requestRender()
+      host.invalidate()
+      Log.i(
+        TAG,
+        "GPU native cache incremental patch: removed=${removedIds.size}, updated=${updatedObjects.size}, rebuiltChunks=${affectedChunks.size}/${cache.chunks.size}",
+      )
+      return true
+    }
+
+    if (host.clipVolume.active || host.staticShadowBatch != null || allTouchedIds.size > 64) {
+      return false
+    }
+    if (host.instanceFaceGroups.any { group -> group.elementIds.any { it in allTouchedIds } }) {
+      return false
+    }
+    val current = host.currentScene ?: return false
+    if (removedIds.isNotEmpty()) {
+      for (obj in current.objects) {
+        val hostWallId = (obj.metadata["host_wall_id"] ?: obj.metadata["hostWallId"])?.toLongOrNull()
+        if (hostWallId != null && hostWallId in removedIds && obj.elementId != null) {
+          allTouchedIds.add(obj.elementId)
+        }
+      }
+    }
+    val nextObjects = current.objects.filterNot { it.elementId != null && it.elementId in allTouchedIds } + updatedObjects
+    val updatedScene = current.copy(
+      objects = nextObjects,
+      objectCount = nextObjects.size,
+      vertexCount = nextObjects.sumOf { it.mesh.vertexCount },
+      indexCount = nextObjects.sumOf { it.mesh.indexCount },
+    )
+    host.currentScene = updatedScene
+    host.compatibilityScene = updatedScene
+    host.currentSceneFingerprint = null
+
+    for (id in allTouchedIds) {
+      if (host.renderables.containsKey(id)) {
+        destroyRenderable(id)
+      }
+    }
+
+    if (host.faceBatches.isNotEmpty() || nextObjects.size >= 64) {
+      val nextById = nextObjects.mapNotNull { o -> o.elementId?.let { it to o } }.toMap()
+      val updatedKeys = updatedObjects.mapNotNull { obj ->
+        host.objectGeometry(obj)?.let { geom -> faceBatchKey(obj, geom.bounds) }
+      }.toSet()
+      val affectedFaceBatches = host.faceBatches.filter { batch ->
+        batch.elementIds.any { it in allTouchedIds } || batch.key in updatedKeys
+      }
+      val rebuildIds = LinkedHashSet<Long>()
+      for (obj in updatedObjects) {
+        obj.elementId?.let(rebuildIds::add)
+      }
+      if (affectedFaceBatches.isNotEmpty()) {
+        host.faceBatches.removeAll(affectedFaceBatches)
+        for (batch in affectedFaceBatches) {
+          rebuildIds.addAll(batch.elementIds)
+          destroyFaceBatchEntry(engine, filamentScene, batch)
+        }
+      }
+      val survivingIds = HashSet<Long>()
+      for (batch in host.faceBatches) survivingIds.addAll(batch.elementIds)
+      for (group in host.instanceFaceGroups) survivingIds.addAll(group.elementIds)
+      val rebuiltChunks = linkedMapOf<FaceBatchKey, MutableList<Pair<SceneObject, GeometryData>>>()
+      for (id in rebuildIds) {
+        if (id in survivingIds) continue
+        val obj = nextById[id] ?: continue
+        if (isDemolished(obj) || isFamilyPlanObject(obj)) continue
+        val geom = host.objectGeometry(obj) ?: continue
+        rebuiltChunks.getOrPut(faceBatchKey(obj, geom.bounds)) { mutableListOf() }.add(obj to geom)
+      }
+      if (rebuiltChunks.isNotEmpty()) {
+        createFaceBatches(engine, filamentScene, rebuiltChunks)
+      }
+    } else {
+      for (obj in updatedObjects) {
+        val id = obj.elementId ?: continue
+        if (isDemolished(obj) || isFamilyPlanObject(obj)) continue
+        val geom = host.objectGeometry(obj) ?: continue
+        val objectMaterial = RenderSceneMaterialFactory.materialForObject(
+          host.materials,
+          obj,
+          host.displayStyle,
+          fallbackMaterial,
+        )
+        val entry = createRenderable(engine, objectMaterial, obj, geom) ?: continue
+        host.renderables[id] = entry
+        filamentScene.addEntity(entry.entity)
+        entry.attached = true
+        host.attachedEntities.add(entry.entity)
+      }
+    }
+
+    if (host.edgeBatches.isNotEmpty()) {
+      rebuildEdgeBatchesForProjection()
+    }
+    host.visualObjectCache.keys.removeAll(allTouchedIds)
+    host.edgeGeometryCache.keys.removeAll(allTouchedIds)
+    host.selectionOverlay.patchElements(allTouchedIds, updatedObjects.map(host::toVisualObject))
+    host.updateMetrics()
+    syncVisibility()
+    refreshTintState()
+    host.renderDirty = true
+    host.requestRender()
+    host.invalidate()
+    Log.i(TAG, "GPU batched incremental patch: removed=${removedIds.size}, updated=${updatedObjects.size}")
+    return true
+  }
+
   fun applyIncrementalSceneUpdate(
     previousScene: SceneState?,
     newScene: SceneState,

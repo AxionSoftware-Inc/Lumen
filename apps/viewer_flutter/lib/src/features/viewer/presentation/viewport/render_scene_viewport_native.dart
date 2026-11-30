@@ -234,66 +234,17 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     }
 
     final isTopDown = effectiveProjectionMode == RenderSceneProjectionMode.topDown;
-    final emptyMeshPayload = <String, Object?>{
-      'flat_positions': Float32List(0),
-      'indices': Int32List(0),
-    };
-
-    Map<String, Object?> nativeMeshPayload(RenderSceneMesh mesh) {
-      if (!mesh.hasGeometry) {
-        return emptyMeshPayload;
-      }
-      return <String, Object?>{
-        'flat_positions': mesh.toFlatPositions(),
-        'indices': mesh.toInt32Indices(),
-        if (mesh.triangleMaterialIds.isNotEmpty)
-          'triangle_material_ids': mesh.triangleMaterialIds,
-      };
-    }
-
-    Float32List? flatFeatureEdges(List<RenderSceneFeatureEdge> edges) {
-      if (edges.isEmpty) return null;
-      final buffer = Float32List(edges.length * 7);
-      var offset = 0;
-      for (final edge in edges) {
-        buffer[offset++] = edge.role == 'opening_contour' ? 1.0 : 0.0;
-        buffer[offset++] = edge.start.x.toDouble();
-        buffer[offset++] = edge.start.y.toDouble();
-        buffer[offset++] = edge.start.z.toDouble();
-        buffer[offset++] = edge.end.x.toDouble();
-        buffer[offset++] = edge.end.y.toDouble();
-        buffer[offset++] = edge.end.z.toDouble();
-      }
-      return buffer;
-    }
-
-    Map<String, Object?> nativeObjectPayload(RenderSceneObject object, {bool emptyMesh = false}) {
-      return <String, Object?>{
-        if (object.elementId != null) 'element_id': object.elementId,
-        'kind': object.kind,
-        if (object.levelId != null) 'level_id': object.levelId,
-        'selectable': object.selectable,
-        'visible_by_default': object.visibleByDefault,
-        'revision': object.revision,
-        'bounds': object.bounds.toJson(),
-        'mesh': emptyMesh ? emptyMeshPayload : nativeMeshPayload(object.mesh),
-        'material_category': object.materialCategory,
-        if (object.metadata.isNotEmpty) 'metadata': object.metadata,
-        if (object.featureEdges.isNotEmpty)
-          'flat_feature_edges': flatFeatureEdges(object.featureEdges),
-      };
-    }
 
     final objects = <Map<String, Object?>>[];
     var vertexCount = 0;
     var indexCount = 0;
     for (final object in scene.objects) {
       if (isTopDown && _isFamilyPlanObject(object)) {
-        objects.add(nativeObjectPayload(object, emptyMesh: true));
+        objects.add(encodeNativeRenderSceneObject(object, emptyMesh: true));
       } else {
         vertexCount += object.mesh.positions.length;
         indexCount += object.mesh.indices.length;
-        objects.add(nativeObjectPayload(object));
+        objects.add(encodeNativeRenderSceneObject(object));
       }
     }
     return <String, Object?>{
@@ -451,5 +402,58 @@ extension RenderSceneViewportNativeOperations on RenderSceneViewportController {
       }
     });
   }
+}
+
+final Map<String, Object?> _emptyNativeMeshPayload = <String, Object?>{
+  'flat_positions': Float32List(0),
+  'indices': Int32List(0),
+};
+
+Map<String, Object?> encodeNativeRenderSceneObject(
+  RenderSceneObject object, {
+  bool emptyMesh = false,
+}) {
+  Float32List? flatFeatureEdges(List<RenderSceneFeatureEdge> edges) {
+    if (edges.isEmpty) return null;
+    final buffer = Float32List(edges.length * 7);
+    var offset = 0;
+    for (final edge in edges) {
+      buffer[offset++] = edge.role == 'opening_contour' ? 1.0 : 0.0;
+      buffer[offset++] = edge.start.x.toDouble();
+      buffer[offset++] = edge.start.y.toDouble();
+      buffer[offset++] = edge.start.z.toDouble();
+      buffer[offset++] = edge.end.x.toDouble();
+      buffer[offset++] = edge.end.y.toDouble();
+      buffer[offset++] = edge.end.z.toDouble();
+    }
+    return buffer;
+  }
+
+  Map<String, Object?> meshPayload(RenderSceneMesh mesh) {
+    if (!mesh.hasGeometry) {
+      return _emptyNativeMeshPayload;
+    }
+    return <String, Object?>{
+      'flat_positions': mesh.toFlatPositions(),
+      'indices': mesh.toInt32Indices(),
+      if (mesh.triangleMaterialIds.isNotEmpty)
+        'triangle_material_ids': mesh.triangleMaterialIds,
+    };
+  }
+
+  return <String, Object?>{
+    if (object.elementId != null) 'element_id': object.elementId,
+    'kind': object.kind,
+    if (object.levelId != null) 'level_id': object.levelId,
+    'selectable': object.selectable,
+    'visible_by_default': object.visibleByDefault,
+    'revision': object.revision,
+    'bounds': object.bounds.toJson(),
+    'mesh': emptyMesh ? _emptyNativeMeshPayload : meshPayload(object.mesh),
+    'material_category': object.materialCategory,
+    if (object.metadata.isNotEmpty) 'metadata': object.metadata,
+    if (object.featureEdges.isNotEmpty)
+      'flat_feature_edges': flatFeatureEdges(object.featureEdges),
+  };
 }
 

@@ -794,6 +794,11 @@ internal class RenderSceneFilamentHostView(
   fun removeSceneElements(elementIds: Set<Long>): Boolean =
     batchController.removeSceneElements(elementIds)
 
+  fun patchSceneElements(
+    removedIds: Set<Long>,
+    updatedObjects: List<SceneObject>,
+  ): Boolean = batchController.patchSceneElements(removedIds, updatedObjects)
+
   internal fun rebuildEdgeBatchesForProjection() = batchController.rebuildEdgeBatchesForProjection()
 
   internal fun materialForObject(objectData: SceneObject, fallback: Material): Material =

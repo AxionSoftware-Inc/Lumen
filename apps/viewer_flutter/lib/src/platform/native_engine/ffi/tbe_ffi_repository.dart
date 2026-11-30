@@ -23,11 +23,18 @@ class ViewerRepository
   final AsyncSerialQueue _authoringQueue = AsyncSerialQueue();
   late final TbeProjectPersistenceRepository _persistence =
       TbeProjectPersistenceRepository(api: _api, state: _state);
+  static const int _megaScaleObjectThreshold = 15000;
+
   late final TbeSceneQueryRepository _sceneQueries = TbeSceneQueryRepository(
     api: _api,
     handle: () => _handle,
     activeLevelId: () => _activeLevelId,
     fullSceneRenderScope: () => _fullSceneRenderScope,
+    onObjectCountObserved: (count) {
+      if (count > _state.lastKnownObjectCount) {
+        _state.lastKnownObjectCount = count;
+      }
+    },
   );
   @override
   late final TbeAuthoringMutationRepository _mutations =
@@ -90,6 +97,7 @@ class ViewerRepository
     _currentPackagePath = null;
     _activeLevelId = 0;
     _fullSceneRenderScope = false;
+    _state.lastKnownObjectCount = 0;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
@@ -169,6 +177,7 @@ class ViewerRepository
     _currentPackagePath = packagePath;
     _activeLevelId = 0;
     _fullSceneRenderScope = false;
+    _state.lastKnownObjectCount = 0;
     _handle ??= _api.createSession();
     final handle = _handle!;
     _api.configureInteractiveSession(handle);
@@ -496,15 +505,13 @@ class ViewerRepository
     );
   }
 
+  bool get _isMegaScaleProject =>
+      _state.lastKnownObjectCount >= _megaScaleObjectThreshold;
+
   @override
   Future<RenderSceneLoadResult> currentRenderScene() =>
       _authoringQueue.run(() async {
-        final isLarge = _projectName != null &&
-            (_projectName!.contains('Megatown') ||
-             _projectName!.contains('Megacity') ||
-             _projectName!.contains('Town') ||
-             _projectName!.contains('Campus'));
-        if (isLarge && _fullSceneRenderScope) {
+        if (_isMegaScaleProject && _fullSceneRenderScope) {
           return _sceneQueries.currentPrimaryRenderScene();
         }
         return _currentRenderSceneNow();
@@ -560,12 +567,7 @@ class ViewerRepository
   Future<RenderSceneLoadResult> setFullSceneRenderScope(bool enabled) async {
     return _authoringQueue.run(() async {
       _fullSceneRenderScope = enabled;
-      final isLarge = _projectName != null &&
-          (_projectName!.contains('Megatown') ||
-           _projectName!.contains('Megacity') ||
-           _projectName!.contains('Town') ||
-           _projectName!.contains('Campus'));
-      if (isLarge) {
+      if (_isMegaScaleProject) {
         return _sceneQueries.currentPrimaryRenderScene();
       }
       return _currentRenderSceneNow();

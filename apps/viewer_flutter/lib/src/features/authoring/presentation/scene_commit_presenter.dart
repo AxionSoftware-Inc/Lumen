@@ -147,28 +147,42 @@ class AuthoringSceneCommitPresenter {
 
     final hasNativeGeometry = viewportController.hasNativeGeometry ||
         viewportController.hasRetainedNativeScene;
-    final isGroundOnlyDelete = wasElementDeleted &&
-        sessionState.groundPlaneDeleted &&
-        nextScene.objects
-                .where((o) =>
-                    o.kindKey != 'site' &&
-                    o.metadata['is_ground_plane'] != true)
-                .length ==
-            previousScene?.objects
-                .where((o) =>
-                    o.kindKey != 'site' &&
-                    o.metadata['is_ground_plane'] != true)
-                .length;
-    final preserveNative = (!wasElementDeleted || isGroundOnlyDelete) &&
-        sessionState.projectionMode == RenderSceneProjectionMode.topDown &&
-        hasNativeGeometry;
-    await viewportController.updateRenderScene(
-      nextViewportScene,
-      preserveNativeGeometry: preserveNative,
-      syncCompatibilitySceneWithNativeGeometry: preserveNative &&
-          sessionState.projectionMode == RenderSceneProjectionMode.topDown,
-      visibleKinds: sessionState.visibleKinds,
-    );
+    var appliedIncrementalPatch = false;
+    if (previousScene != null && viewportController.hasNativeGeometry) {
+      final previousViewportScene = sceneForViewport(previousScene);
+      final diff = _computeSceneDiff(previousViewportScene, nextViewportScene);
+      if (diff != null) {
+        appliedIncrementalPatch = await viewportController.patchSceneElements(
+          removedIds: diff.removedIds,
+          updatedObjects: diff.updatedObjects,
+          nextScene: nextViewportScene,
+        );
+      }
+    }
+    if (!appliedIncrementalPatch) {
+      final isGroundOnlyDelete = wasElementDeleted &&
+          sessionState.groundPlaneDeleted &&
+          nextScene.objects
+                  .where((o) =>
+                      o.kindKey != 'site' &&
+                      o.metadata['is_ground_plane'] != true)
+                  .length ==
+              previousScene?.objects
+                  .where((o) =>
+                      o.kindKey != 'site' &&
+                      o.metadata['is_ground_plane'] != true)
+                  .length;
+      final preserveNative = (!wasElementDeleted || isGroundOnlyDelete) &&
+          sessionState.projectionMode == RenderSceneProjectionMode.topDown &&
+          hasNativeGeometry;
+      await viewportController.updateRenderScene(
+        nextViewportScene,
+        preserveNativeGeometry: preserveNative,
+        syncCompatibilitySceneWithNativeGeometry: preserveNative &&
+            sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+        visibleKinds: sessionState.visibleKinds,
+      );
+    }
 
     if (selectElementId != null &&
         nextScene.objectById(selectElementId) != null) {
@@ -244,4 +258,100 @@ class AuthoringSceneCommitPresenter {
       selectElementId: selectElementId,
     );
   }
+
+  static const int _maxIncrementalPatchObjects = 64;
+
+  static _SceneDiff? _computeSceneDiff(
+    RenderScene previousScene,
+    RenderScene nextScene,
+  ) {
+    final prevById = <int, RenderSceneObject>{};
+    for (final obj in previousScene.objects) {
+      final id = obj.elementId;
+      if (id == null) return null;
+      prevById[id] = obj;
+    }
+    final nextById = <int, RenderSceneObject>{};
+    for (final obj in nextScene.objects) {
+      final id = obj.elementId;
+      if (id == null) return null;
+      nextById[id] = obj;
+    }
+    final removedIds = <int>{};
+    for (final id in prevById.keys) {
+      if (!nextById.containsKey(id)) {
+        removedIds.add(id);
+        if (removedIds.length > _maxIncrementalPatchObjects) return null;
+      }
+    }
+    final updatedObjects = <RenderSceneObject>[];
+    for (final entry in nextById.entries) {
+      final prev = prevById[entry.key];
+      if (prev == null || !_sameRenderSceneObject(prev, entry.value)) {
+        updatedObjects.add(entry.value);
+        if (removedIds.length + updatedObjects.length >
+            _maxIncrementalPatchObjects) {
+          return null;
+        }
+      }
+    }
+    return _SceneDiff(
+      removedIds: removedIds,
+      updatedObjects: updatedObjects,
+    );
+  }
+
+  static bool _sameRenderSceneObject(
+    RenderSceneObject a,
+    RenderSceneObject b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.revision != b.revision ||
+        a.kind != b.kind ||
+        a.levelId != b.levelId ||
+        a.selectable != b.selectable ||
+        a.visibleByDefault != b.visibleByDefault ||
+        a.materialCategory != b.materialCategory) {
+      return false;
+    }
+    final ab = a.bounds;
+    final bb = b.bounds;
+    if (ab.min.x != bb.min.x ||
+        ab.min.y != bb.min.y ||
+        ab.min.z != bb.min.z ||
+        ab.max.x != bb.max.x ||
+        ab.max.y != bb.max.y ||
+        ab.max.z != bb.max.z) {
+      return false;
+    }
+    if (a.mesh.positions.length != b.mesh.positions.length ||
+        a.mesh.indices.length != b.mesh.indices.length ||
+        a.metadata.length != b.metadata.length) {
+      return false;
+    }
+    for (final entry in a.metadata.entries) {
+      if (!b.metadata.containsKey(entry.key) ||
+          b.metadata[entry.key] != entry.value) {
+        return false;
+      }
+    }
+    for (var i = 0; i < a.mesh.positions.length; i++) {
+      final ap = a.mesh.positions[i];
+      final bp = b.mesh.positions[i];
+      if (ap.x != bp.x || ap.y != bp.y || ap.z != bp.z) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+class _SceneDiff {
+  const _SceneDiff({
+    required this.removedIds,
+    required this.updatedObjects,
+  });
+
+  final Set<int> removedIds;
+  final List<RenderSceneObject> updatedObjects;
 }

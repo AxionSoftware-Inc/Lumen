@@ -115,6 +115,7 @@ internal class RenderScenePresenterBindings(
         override val movePreviewElementId: Long? get() = authoringPresenter.movePreviewElementId
         override val filamentView: View? get() = host.filamentView
         override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = host.nativeBimCache
+        override val overriddenRenderableIds: Set<Long> get() = host.renderables.keys
         override val visibleKinds: Set<String> get() = host.visibleKinds
 
         override var orbitCenter: ScenePoint

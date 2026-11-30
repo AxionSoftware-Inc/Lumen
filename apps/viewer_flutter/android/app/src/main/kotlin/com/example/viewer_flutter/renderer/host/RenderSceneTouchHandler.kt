@@ -28,6 +28,7 @@ internal class RenderSceneTouchHandler(
     val movePreviewElementId: Long?
     val filamentView: View?
     val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
+    val overriddenRenderableIds: Set<Long>
     val visibleKinds: Set<String>
 
     var orbitCenter: ScenePoint
@@ -407,6 +408,21 @@ internal class RenderSceneTouchHandler(
     // The ray is evaluated against Filament's live view/projection matrices,
     // therefore it remains correct after a native orbit.
     val activeCache = host.nativeBimCache
+    val overriddenHit = if (activeCache != null && host.overriddenRenderableIds.isNotEmpty()) {
+      host.selectionOverlay.pickOverriddenByLiveCameraRay(
+        x,
+        y,
+        host.visibleKinds,
+        host.overriddenRenderableIds,
+      )
+    } else {
+      null
+    }
+    if (overriddenHit != null) {
+      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overriddenHit) ?: overriddenHit
+      host.onObjectTapped(resolved)
+      return
+    }
     val rayElementId = if (activeCache != null) {
       host.selectionOverlay.liveCameraRay(x, y)?.let { ray ->
         activeCache.pick(ray.origin, ray.direction, host.visibleKinds)

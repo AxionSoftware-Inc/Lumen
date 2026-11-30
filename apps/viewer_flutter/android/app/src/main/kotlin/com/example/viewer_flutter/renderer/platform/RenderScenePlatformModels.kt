@@ -148,6 +148,33 @@ internal fun resolveVisualKind(kind: String, metadata: Map<String, String> = emp
   }
 }
 
+internal fun toSceneObject(
+  entry: Any?,
+  warnings: MutableList<String> = mutableListOf(),
+): SceneObject? {
+  val objectMap = entry as? Map<*, *> ?: return null
+  val mesh = parseMesh(objectMap["mesh"], warnings)
+  val bounds = parseBounds(objectMap["bounds"]) ?: boundsFromPoints(mesh.positions)
+  return SceneObject(
+    elementId = toLong(objectMap["element_id"]),
+    kind = toStringValue(objectMap["kind"], "Unknown"),
+    levelId = toLong(objectMap["level_id"]),
+    selectable = objectMap["selectable"] != false,
+    visibleByDefault = objectMap["visible_by_default"] != false,
+    revision = toInt(objectMap["revision"]) ?: 0,
+    bounds = if (isFinite(bounds)) bounds else SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
+    mesh = mesh,
+    featureEdges = parseFeatureEdges(
+      objectMap["flat_feature_edges"] ?: objectMap["feature_edges"] ?: objectMap["featureEdges"]
+    ),
+    materialCategory = toStringValue(objectMap["material_category"], "generic"),
+    metadata = (objectMap["metadata"] as? Map<*, *>)
+      ?.entries
+      ?.associate { (key, value) -> key.toString() to value.toString() }
+      ?: emptyMap(),
+  )
+}
+
 internal fun toSceneState(payload: Any?): SceneState? {
   if (payload == null) {
     return null
@@ -180,29 +207,7 @@ internal fun toSceneState(payload: Any?): SceneState? {
   val rawObjects = sceneRoot["objects"]
   if (rawObjects is List<*>) {
     for (entry in rawObjects) {
-      val objectMap = entry as? Map<*, *> ?: continue
-      val mesh = parseMesh(objectMap["mesh"], warnings)
-      val bounds = parseBounds(objectMap["bounds"]) ?: boundsFromPoints(mesh.positions)
-      objects.add(
-        SceneObject(
-          elementId = toLong(objectMap["element_id"]),
-          kind = toStringValue(objectMap["kind"], "Unknown"),
-          levelId = toLong(objectMap["level_id"]),
-          selectable = objectMap["selectable"] != false,
-          visibleByDefault = objectMap["visible_by_default"] != false,
-          revision = toInt(objectMap["revision"]) ?: 0,
-          bounds = if (isFinite(bounds)) bounds else SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
-          mesh = mesh,
-          featureEdges = parseFeatureEdges(
-            objectMap["flat_feature_edges"] ?: objectMap["feature_edges"] ?: objectMap["featureEdges"]
-          ),
-          materialCategory = toStringValue(objectMap["material_category"], "generic"),
-          metadata = (objectMap["metadata"] as? Map<*, *>)
-            ?.entries
-            ?.associate { (key, value) -> key.toString() to value.toString() }
-            ?: emptyMap(),
-        )
-      )
+      toSceneObject(entry, warnings)?.let(objects::add)
     }
   } else {
     errors.add("Missing object list.")

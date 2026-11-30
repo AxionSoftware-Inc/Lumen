@@ -626,6 +626,68 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     return true;
   }
 
+  Future<bool> patchSceneElements({
+    required Set<int> removedIds,
+    required List<RenderSceneObject> updatedObjects,
+    RenderScene? nextScene,
+  }) async {
+    if (removedIds.isEmpty && updatedObjects.isEmpty) return true;
+    final currentScene = _scene;
+    if (_backend == RenderSceneViewportBackend.native && _channel != null) {
+      final isTopDown = _projectionMode == RenderSceneProjectionMode.topDown;
+      final patchedNatively = await _runNativeBridgeBatch<bool>(() async {
+        final channel = _channel;
+        if (channel == null || _backend != RenderSceneViewportBackend.native) {
+          return false;
+        }
+        try {
+          return await channel.invokeMethod<bool>(
+                'patchNativeSceneElements',
+                <String, Object?>{
+                  'removedIds': removedIds.toList(growable: false),
+                  'updatedObjects': updatedObjects
+                      .map((obj) => encodeNativeRenderSceneObject(
+                            obj,
+                            emptyMesh: isTopDown &&
+                                (obj.kindKey == 'column' || obj.kindKey == 'proxy'),
+                          ))
+                      .toList(growable: false),
+                },
+              ) ??
+              false;
+        } on MissingPluginException {
+          return false;
+        } on PlatformException {
+          return false;
+        }
+      });
+      if (!patchedNatively) {
+        return false;
+      }
+    }
+    if (nextScene != null) {
+      _scene = nextScene;
+      _sceneRevision += 1;
+      notifyListeners();
+    } else if (currentScene != null) {
+      final touchedIds = <int>{
+        ...removedIds,
+        for (final obj in updatedObjects)
+          if (obj.elementId != null) obj.elementId!,
+      };
+      final remaining = currentScene.objects
+          .where((o) => o.elementId == null || !touchedIds.contains(o.elementId))
+          .toList(growable: false);
+      _scene = currentScene.copyWith(objects: <RenderSceneObject>[
+        ...remaining,
+        ...updatedObjects,
+      ]);
+      _sceneRevision += 1;
+      notifyListeners();
+    }
+    return true;
+  }
+
   @override
   Future<void> clearScene() async {
     _nativeSceneTransactionRevision += 1;

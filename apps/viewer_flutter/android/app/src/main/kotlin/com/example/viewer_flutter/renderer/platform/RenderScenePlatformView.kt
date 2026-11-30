@@ -107,6 +107,14 @@ internal class RenderScenePlatformView(
         result.success(view.removeSceneElements(ids))
       }
 
+      "patchNativeSceneElements" -> {
+        val payload = call.arguments as? Map<*, *>
+        val removedIds = (payload?.get("removedIds") as? List<*>)?.mapNotNull(::toLong)?.toSet() ?: emptySet()
+        val updatedRaw = payload?.get("updatedObjects") as? List<*> ?: emptyList<Any?>()
+        val updatedObjects = updatedRaw.mapNotNull { toSceneObject(it) }
+        result.success(view.patchSceneElements(removedIds, updatedObjects))
+      }
+
       "loadNativeBimCache" -> {
         val payload = call.arguments as? Map<*, *>
         val cachePath = payload?.get("cachePath") as? String
