@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/application/engine/viewer_project_session.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../viewer/domain/view/view_configuration.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_types.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
@@ -295,6 +296,9 @@ class AuthoringElementActions {
               .where(
                   (id) => id != RenderSceneGroundHelper.defaultGroundElementId)
               .toList(growable: false);
+      if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
+        repository.setFullSceneRenderScopePreference(true);
+      }
       RenderSceneLoadResult? result;
       for (final elementId in idsToDelete) {
         try {

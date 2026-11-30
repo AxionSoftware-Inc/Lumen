@@ -7,6 +7,7 @@ import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/units/project_unit_settings.dart';
 import '../../../core/infrastructure/storage/app_project_storage.dart';
 import '../../viewer/application/scene_view_service.dart';
+import '../../viewer/domain/view/view_configuration.dart';
 import '../../viewer/infrastructure/render_scene_source.dart';
 import '../../viewer/presentation/viewport/render_scene_viewport_controller.dart';
 import '../../viewer/presentation/workspace/viewer_workspace_ui_controller.dart';
@@ -288,6 +289,9 @@ class ProjectSamplesCoordinator {
 
     final generation = getLoadGeneration();
     if (fastCachePath != null) {
+      if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
+        launch.session.setFullSceneRenderScopePreference(true);
+      }
       final sourceKey = 'session:${launch.session.hashCode}';
       final bridgeReady = await viewportController.waitForNativeBridge();
       if (bridgeReady && isMounted()) {

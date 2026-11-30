@@ -107,6 +107,11 @@ class _RecordingSceneGateway implements ViewerSceneGateway {
   }
 
   @override
+  void setFullSceneRenderScopePreference(bool enabled) {
+    fullSceneEnabled = enabled;
+  }
+
+  @override
   Future<RenderSceneLoadResult> setFullSceneRenderScope(bool enabled) async {
     fullSceneEnabled = enabled;
     return result;

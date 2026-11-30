@@ -552,6 +552,11 @@ class ViewerRepository
   }
 
   @override
+  void setFullSceneRenderScopePreference(bool enabled) {
+    _fullSceneRenderScope = enabled;
+  }
+
+  @override
   Future<RenderSceneLoadResult> setFullSceneRenderScope(bool enabled) async {
     return _authoringQueue.run(() async {
       _fullSceneRenderScope = enabled;

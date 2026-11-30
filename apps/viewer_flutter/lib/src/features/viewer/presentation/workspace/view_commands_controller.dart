@@ -268,6 +268,11 @@ class ViewCommandsController {
               ...BimElementRegistry.standard.architecturalKinds,
             };
           }
+          if (isEngineBacked() &&
+              getEngineRepository() != null &&
+              mode != RenderSceneProjectionMode.topDown) {
+            sceneViews.setFullSceneRenderScopePreference(true);
+          }
           await viewportController.restoreNativeBimCachePresentation();
           await viewportController.setVisibleKinds(sessionState.visibleKinds);
           await viewportController.setProjectionMode(mode);
@@ -390,6 +395,11 @@ class ViewCommandsController {
           }());
         }
       }
+      if (isEngineBacked() && repository != null) {
+        sceneViews.setFullSceneRenderScopePreference(
+          mode != RenderSceneProjectionMode.topDown,
+        );
+      }
       if (scene != null) {
         await viewportController.setVisibleKinds(sessionState.visibleKinds);
       }
@@ -451,6 +461,7 @@ class ViewCommandsController {
         } else {
           await viewportController.setVisibleKinds(sessionState.visibleKinds);
         }
+        sceneViews.setFullSceneRenderScopePreference(scope.useFullScene);
         await viewportController.setProjectionMode(mode);
         await viewportController.setDisplayStyle(sessionState.displayStyle);
         await viewportController.fitCamera();
@@ -472,6 +483,7 @@ class ViewCommandsController {
               cachePath: cachePath,
             );
             if (payload != null && isMounted()) {
+              sceneViews.setFullSceneRenderScopePreference(scope.useFullScene);
               await viewportController.setProjectionMode(mode);
               await viewportController.setActiveLevelId(null);
               await viewportController.restoreNativeBimCachePresentation();

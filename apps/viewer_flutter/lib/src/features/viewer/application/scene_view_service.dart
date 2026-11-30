@@ -60,6 +60,9 @@ class SceneViewService {
   Future<RenderSceneLoadResult> setFullSceneRenderScope(bool enabled) =>
       _resolver.requireSceneGateway().setFullSceneRenderScope(enabled);
 
+  void setFullSceneRenderScopePreference(bool enabled) =>
+      _resolver.requireSceneGateway().setFullSceneRenderScopePreference(enabled);
+
   Future<RenderSceneLoadResult> section(
     RenderScenePoint start,
     RenderScenePoint end,
