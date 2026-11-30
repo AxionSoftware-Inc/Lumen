@@ -62,10 +62,13 @@ void materialVertex(inout MaterialVertexInputs material) {
     float len = length(screenDelta);
     float2 screenDir = len > 1e-3 ? (screenDelta / len) : float2(1.0, 0.0);
     float2 screenPerp = float2(-screenDir.y, screenDir.x);
-    float halfWidthPx = 0.72;
+    float halfWidthPx = 0.85;
     float2 offsetNdc = screenPerp * (sideSign * (halfWidthPx * 2.0) / res);
     clipA.xy += offsetNdc * wA;
-    clipA.z -= 0.00022 * abs(wA);
+    // Filament uses a reversed-Z depth buffer (near = 1, far = 0), so a tiny
+    // positive clipA.z bias clears 24-bit surface z-fighting without bleeding
+    // hidden edges through occluding walls.
+    clipA.z += 0.00004 * abs(wA);
     material.worldPosition = getWorldFromClipMatrix() * clipA;
 }
 """
