@@ -52,6 +52,8 @@ internal class RenderSceneBatchController(
     val visibleKinds: MutableSet<String>
     val shadowsEnabled: Boolean
     val isInteracting: Boolean
+    val orbitDistance: Double
+    val orbitCenter: ScenePoint
     val clipVolume: ClipVolumeState
     val clipPlanes: List<ClipPlane>
     val isometricCurvedWallEdgeVisible: Boolean
@@ -176,6 +178,38 @@ internal class RenderSceneBatchController(
   fun isDetailBatch(kind: String, materialVariant: String): Boolean =
     materialVariant.startsWith("detail:", ignoreCase = true) ||
       normalizeKind(kind) in largeSceneInteractionHiddenKinds
+
+  fun isDetailEdgeKind(kind: String): Boolean =
+    normalizeKind(kind) in largeSceneInteractionHiddenKinds ||
+      normalizeKind(kind) == "proxy" ||
+      normalizeKind(kind) == "casework" ||
+      normalizeKind(kind) == "generic"
+
+  fun isWithinDetailLod(
+    bounds: SceneBounds,
+    kind: String,
+    materialVariant: String,
+    isEdge: Boolean,
+  ): Boolean {
+    if (host.projectionMode != "isometric") return true
+    if (isEdge) {
+      if (!isDetailEdgeKind(kind)) return true
+    } else if (!isDetailBatch(kind, materialVariant)) {
+      return true
+    }
+    val dist = host.orbitDistance
+    if (dist <= 28.0) return true
+    val dx = bounds.max.x - bounds.min.x
+    val dy = bounds.max.y - bounds.min.y
+    val dz = bounds.max.z - bounds.min.z
+    val diag = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+    val cx = (bounds.min.x + bounds.max.x) * 0.5 - host.orbitCenter.x
+    val cy = (bounds.min.y + bounds.max.y) * 0.5 - host.orbitCenter.y
+    val cz = (bounds.min.z + bounds.max.z) * 0.5 - host.orbitCenter.z
+    val effectiveDist = kotlin.math.max(dist + kotlin.math.sqrt(cx * cx + cy * cy + cz * cz) * 0.35, 1.0)
+    val ratio = diag / effectiveDist
+    return if (isEdge) ratio >= 0.055 else ratio >= 0.030
+  }
 
   fun edgeVisible(key: EdgeBatchKey): Boolean =
     (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
@@ -703,9 +737,11 @@ internal class RenderSceneBatchController(
       val visible = !is2dPlan && (batch.nativeKindMask?.let { mask ->
         host.nativeCacheBatchVisible(mask, batch.key.levelId) &&
           openingVisibleInPlan(batch.key.kind) &&
-          !(hideHeavyDetails && isDetailBatch(batch.key.kind, batch.key.materialVariant))
+          !(hideHeavyDetails && isDetailBatch(batch.key.kind, batch.key.materialVariant)) &&
+          isWithinDetailLod(batch.bounds, batch.key.kind, batch.key.materialVariant, isEdge = false)
       }
-        ?: faceVisible(batch.representative))
+        ?: (faceVisible(batch.representative) &&
+          isWithinDetailLod(batch.bounds, batch.key.kind, batch.key.materialVariant, isEdge = false)))
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)
         batch.attached = true
@@ -725,7 +761,8 @@ internal class RenderSceneBatchController(
       }
     }
     for (batch in host.edgeBatches) {
-      val visible = !is2dPlan && edgeVisible(batch.key)
+      val visible = !is2dPlan && edgeVisible(batch.key) &&
+        isWithinDetailLod(batch.bounds, batch.key.kind, "", isEdge = true)
       if (visible && !batch.attached) {
         scene.addEntity(batch.entity)
         batch.attached = true

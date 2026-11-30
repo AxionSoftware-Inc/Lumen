@@ -200,7 +200,24 @@ internal object RenderSceneBatchBuilder {
       val vertexBuffer = VertexBuffer.Builder()
         .bufferCount(1)
         .vertexCount(geometry.vertexCount)
-        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
+        .attribute(
+          VertexBuffer.VertexAttribute.POSITION,
+          0,
+          VertexBuffer.AttributeType.FLOAT3,
+          0,
+          geometry.vertexStrideBytes,
+        )
+        .apply {
+          if (geometry.vertexStrideBytes == 28) {
+            attribute(
+              VertexBuffer.VertexAttribute.CUSTOM0,
+              0,
+              VertexBuffer.AttributeType.FLOAT4,
+              12,
+              28,
+            )
+          }
+        }
         .build(engine).also { it.setBufferAt(engine, 0, geometry.vertexData) }
       val indexBuffer = buildIndexBuffer(engine, geometry.vertexCount, geometry.indexCount, geometry.indexData)
       val entity = EntityManager.get().create()
@@ -230,6 +247,7 @@ internal object RenderSceneBatchBuilder {
           materialInstance = materialInstance,
           vertexCount = geometry.vertexCount,
           indexCount = geometry.indexCount,
+          bounds = geometry.bounds,
           attached = visible,
         )
       )

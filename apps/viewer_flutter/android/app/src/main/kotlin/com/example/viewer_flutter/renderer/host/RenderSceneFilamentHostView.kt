@@ -166,7 +166,7 @@ internal class RenderSceneFilamentHostView(
 
   internal fun scheduleShadowResume() {
     sectionBoxHandler.removeCallbacks(shadowResume)
-    sectionBoxHandler.postDelayed(shadowResume, 180L)
+    sectionBoxHandler.postDelayed(shadowResume, 100L)
   }
   private var fitSectionBoxOnNextRebuild: Boolean
     get() = clipController.fitSectionBoxOnNextRebuild
@@ -440,6 +440,10 @@ internal class RenderSceneFilamentHostView(
       // depth on the tablet while zooming and orbiting.
       filamentView?.isTransparentPickingEnabled = true
       filamentView?.antiAliasing = View.AntiAliasing.FXAA
+      filamentView?.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
+        enabled = true
+        sampleCount = 4
+      }
       filamentView?.dithering = View.Dithering.NONE
       // [FIX: 3D Orbit Viewport Noise / SSAO Grain Elimination]
       // 1. Configure high-quality bilateral filter for ambient occlusion to prevent raw stochastic noise.
@@ -457,9 +461,9 @@ internal class RenderSceneFilamentHostView(
       filamentView?.bloomOptions = bloomOptions
       val dynResOptions = View.DynamicResolutionOptions().apply {
         enabled = true
-        minScale = 0.50f
+        minScale = 0.78f
         maxScale = 1.0f
-        sharpness = 0.9f
+        sharpness = 0.95f
       }
       filamentView?.dynamicResolutionOptions = dynResOptions
       // 2. High-precision 16-bit half-float HDR color buffer (RGBA16F).

@@ -575,6 +575,8 @@ internal class RenderScenePresenterBindings(
         override val visibleKinds: MutableSet<String> get() = host.visibleKinds
         override val shadowsEnabled: Boolean get() = host.shadowsEnabled
         override val isInteracting: Boolean get() = host.touching || host.multiTouching || host.orbitInertiaActive
+        override val orbitDistance: Double get() = host.orbitDistance
+        override val orbitCenter: ScenePoint get() = host.orbitCenter
         override val clipVolume: ClipVolumeState get() = host.clipVolume
         override val clipPlanes: List<ClipPlane> get() = host.clipPlanes
         override val isometricCurvedWallEdgeVisible: Boolean get() = host.isometricCurvedWallEdgeVisible

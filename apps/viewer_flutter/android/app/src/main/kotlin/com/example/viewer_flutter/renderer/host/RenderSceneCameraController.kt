@@ -59,6 +59,7 @@ internal class RenderSceneCameraController(
   var liveCameraStateDirty = false
   var edgeGeometryScaleRefreshPending = false
   var edgeGeometryRefreshPosted = false
+  private var lastLodOrbitDistance = -1.0
 
   val edgeGeometryRefresh = Runnable {
     edgeGeometryRefreshPosted = false
@@ -142,7 +143,12 @@ internal class RenderSceneCameraController(
         0.0,
         -1.0,
       )
-      if (updateIsometricEdgeDetailVisibility()) host.syncVisibility()
+      if (updateIsometricEdgeDetailVisibility() ||
+      kotlin.math.abs(orbitDistance - lastLodOrbitDistance) > kotlin.math.max(lastLodOrbitDistance * 0.12, 1.5)
+    ) {
+      lastLodOrbitDistance = orbitDistance
+      host.syncVisibility()
+    }
       syncVisualOverlay()
       host.scheduleNativeBimCacheReprioritization()
       markLiveCameraStateDirty()
@@ -166,7 +172,12 @@ internal class RenderSceneCameraController(
     if (updateIsometricEdgeWidthScale()) {
       scheduleEdgeGeometryRefresh()
     }
-    if (updateIsometricEdgeDetailVisibility()) host.syncVisibility()
+    if (updateIsometricEdgeDetailVisibility() ||
+      kotlin.math.abs(orbitDistance - lastLodOrbitDistance) > kotlin.math.max(lastLodOrbitDistance * 0.12, 1.5)
+    ) {
+      lastLodOrbitDistance = orbitDistance
+      host.syncVisibility()
+    }
     syncVisualOverlay()
     host.scheduleNativeBimCacheReprioritization()
     markLiveCameraStateDirty()
@@ -227,31 +238,9 @@ internal class RenderSceneCameraController(
   }
 
   fun updateIsometricEdgeWidthScale(): Boolean {
-    if (host.projectionMode != "isometric" || host.surfaceHeight <= 1) return false
-    val current = currentIsometricPixelsPerMeter() ?: return false
-    val previous = edgeGeometryPixelsPerMeter
-    if (!previous.isFinite() || previous <= 0.0) {
-      edgeGeometryPixelsPerMeter = current
-      return true
-    }
-    if (host.sceneObjectCount > 200 || host.hasNativeBimCache) {
-      edgeGeometryPixelsPerMeter = current
-      return false
-    }
-    val ratio = max(current / previous, previous / current)
-    if (!ratio.isFinite() || ratio < EDGE_WIDTH_REBUILD_RATIO) return false
-    val previousRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale("wall", 1.0, previous)
-    val currentRadiusScale = RenderSceneEdgeGeometry.adaptiveRadiusScale("wall", 1.0, current)
-    val scaleRatio = max(
-      currentRadiusScale / max(previousRadiusScale, 1e-6),
-      previousRadiusScale / max(currentRadiusScale, 1e-6),
-    )
-    if (!scaleRatio.isFinite() || scaleRatio < 1.15) {
-      edgeGeometryPixelsPerMeter = current
-      return false
-    }
-    edgeGeometryScaleRefreshPending = true
-    return true
+    // 3D edges now use the GPU screen-space vertex shader, so zoom changes
+    // stay razor-sharp at ~1.35 px without CPU edge geometry rebuilds.
+    return false
   }
 
   fun currentIsometricPixelsPerMeter(): Double? {

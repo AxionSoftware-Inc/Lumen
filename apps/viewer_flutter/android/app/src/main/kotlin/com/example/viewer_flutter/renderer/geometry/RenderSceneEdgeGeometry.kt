@@ -19,6 +19,7 @@ internal data class GeometryData(
   val points: List<ScenePoint> = emptyList(),
   val triangles: List<IntArray> = emptyList(),
   val rawIndexBuffer: ByteBuffer? = null,
+  val vertexStrideBytes: Int = 12,
 )
 
 internal object RenderSceneEdgeGeometry {
@@ -448,9 +449,11 @@ internal object RenderSceneEdgeGeometry {
     // visible side contours at corners and can cross the near plane while
     // zooming, which is the source of the doubled lines and large artifacts
     // seen on the tablet.
+    val useScreenSpaceEdges = !isFloorPlan
+    val vertexStrideBytes = if (useScreenSpaceEdges) 28 else 12
     val verticesPerEdge = 4
     val indicesPerEdge = 6
-    val vertexData = ByteBuffer.allocateDirect(renderEdges.size * verticesPerEdge * 12)
+    val vertexData = ByteBuffer.allocateDirect(renderEdges.size * verticesPerEdge * vertexStrideBytes)
       .order(ByteOrder.nativeOrder())
     val indexData = ByteBuffer.allocateDirect(renderEdges.size * indicesPerEdge * Int.SIZE_BYTES)
       .order(ByteOrder.nativeOrder()).asIntBuffer()
@@ -764,6 +767,44 @@ internal object RenderSceneEdgeGeometry {
       } else {
         ScenePoint(joinedSecond.x - widthVector.x, joinedSecond.y - widthVector.y, joinedSecond.z - widthVector.z)
       }
+      if (useScreenSpaceEdges) {
+        // Keep the edge glued to the corner (tiny 0.8 mm normal lift + clip-space depth pull in shader)
+        // and let the vertex shader expand it to a crisp ~1.35 px screen-space stroke.
+        val tinyLiftScale = 0.12
+        val edgeA = ScenePoint(
+          sourceFirst.x + (faceOffset.x + surfaceOffset.x) * tinyLiftScale,
+          sourceFirst.y + (junctionOffset + faceOffset.y + surfaceOffset.y) * tinyLiftScale,
+          sourceFirst.z + (faceOffset.z + surfaceOffset.z) * tinyLiftScale,
+        )
+        val edgeB = ScenePoint(
+          sourceSecond.x + (faceOffset.x + surfaceOffset.x) * tinyLiftScale,
+          sourceSecond.y + (junctionOffset + faceOffset.y + surfaceOffset.y) * tinyLiftScale,
+          sourceSecond.z + (faceOffset.z + surfaceOffset.z) * tinyLiftScale,
+        )
+        includeGeneratedPoint(edgeA)
+        includeGeneratedPoint(edgeB)
+        fun putScreenVertex(pos: ScenePoint, other: ScenePoint, sideSign: Float) {
+          vertexData.putFloat(pos.x.toFloat())
+          vertexData.putFloat(pos.y.toFloat())
+          vertexData.putFloat(pos.z.toFloat())
+          vertexData.putFloat(other.x.toFloat())
+          vertexData.putFloat(other.y.toFloat())
+          vertexData.putFloat(other.z.toFloat())
+          vertexData.putFloat(sideSign)
+        }
+        putScreenVertex(edgeA, edgeB, 1.0f)
+        putScreenVertex(edgeA, edgeB, -1.0f)
+        putScreenVertex(edgeB, edgeA, 1.0f)
+        putScreenVertex(edgeB, edgeA, -1.0f)
+        indexData.put(vertexOffset)
+        indexData.put(vertexOffset + 1)
+        indexData.put(vertexOffset + 2)
+        indexData.put(vertexOffset + 2)
+        indexData.put(vertexOffset + 1)
+        indexData.put(vertexOffset + 3)
+        vertexOffset += 4
+        continue
+      }
       val ribbonPoints = listOf(p0, p1, p2, p3)
       for (point in ribbonPoints) {
         includeGeneratedPoint(point)
@@ -793,7 +834,14 @@ internal object RenderSceneEdgeGeometry {
       ScenePoint(generatedMinX, generatedMinY, generatedMinZ),
       ScenePoint(generatedMaxX, generatedMaxY, generatedMaxZ),
     )
-    return GeometryData(vertexOffset, (vertexOffset / 4) * indicesPerEdge, vertexData, indexData, bounds)
+    return GeometryData(
+      vertexOffset,
+      (vertexOffset / 4) * indicesPerEdge,
+      vertexData,
+      indexData,
+      bounds,
+      vertexStrideBytes = vertexStrideBytes,
+    )
   }
 
   private fun wallFaceOffset(point: ScenePoint, bounds: SceneBounds): ScenePoint {

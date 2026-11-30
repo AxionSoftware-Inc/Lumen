@@ -124,6 +124,7 @@ internal data class EdgeBatchEntry(
   val materialInstance: MaterialInstance,
   val vertexCount: Int,
   val indexCount: Int,
+  val bounds: SceneBounds = SceneBounds(ScenePoint(0.0, 0.0, 0.0), ScenePoint(0.0, 0.0, 0.0)),
   var attached: Boolean = false,
   val elementIds: Set<Long> = emptySet(),
 )

@@ -154,25 +154,37 @@ internal object RenderSceneGeometryUtils {
       else -> first.z < second.z
     }
 
+    val screenSpace = geometries.all { it.vertexStrideBytes == 28 }
+    val floatsPerVertex = if (screenSpace) 7 else 3
+    val floatsPerRibbon = floatsPerVertex * 4
     val ribbons = linkedMapOf<EdgeSegmentKey, FloatArray>()
     for (geometry in geometries) {
+      if (geometry.vertexStrideBytes != (if (screenSpace) 28 else 12)) continue
       val source = geometry.vertexData.duplicate()
         .order(ByteOrder.nativeOrder())
         .apply { rewind() }
         .asFloatBuffer()
       repeat(geometry.vertexCount / 4) {
-        val ribbon = FloatArray(12)
+        val ribbon = FloatArray(floatsPerRibbon)
         source.get(ribbon)
-        val first = pointKey(
-          (ribbon[0] + ribbon[3]) * 0.5,
-          (ribbon[1] + ribbon[4]) * 0.5,
-          (ribbon[2] + ribbon[5]) * 0.5,
-        )
-        val second = pointKey(
-          (ribbon[6] + ribbon[9]) * 0.5,
-          (ribbon[7] + ribbon[10]) * 0.5,
-          (ribbon[8] + ribbon[11]) * 0.5,
-        )
+        val first = if (screenSpace) {
+          pointKey(ribbon[0].toDouble(), ribbon[1].toDouble(), ribbon[2].toDouble())
+        } else {
+          pointKey(
+            (ribbon[0] + ribbon[3]) * 0.5,
+            (ribbon[1] + ribbon[4]) * 0.5,
+            (ribbon[2] + ribbon[5]) * 0.5,
+          )
+        }
+        val second = if (screenSpace) {
+          pointKey(ribbon[14].toDouble(), ribbon[15].toDouble(), ribbon[16].toDouble())
+        } else {
+          pointKey(
+            (ribbon[6] + ribbon[9]) * 0.5,
+            (ribbon[7] + ribbon[10]) * 0.5,
+            (ribbon[8] + ribbon[11]) * 0.5,
+          )
+        }
         if (first == second) return@repeat
         val key = if (comesBefore(first, second)) {
           EdgeSegmentKey(first, second)
@@ -187,9 +199,10 @@ internal object RenderSceneGeometryUtils {
     if (ribbons.isEmpty()) return null
     emittedSegments += ribbons.keys
 
+    val strideBytes = floatsPerVertex * Float.SIZE_BYTES
     val vertexCount = ribbons.size * 4
     val indexCount = ribbons.size * 6
-    val vertexData = ByteBuffer.allocateDirect(vertexCount * 12)
+    val vertexData = ByteBuffer.allocateDirect(vertexCount * strideBytes)
       .order(ByteOrder.nativeOrder())
     val rawIndexData = ByteBuffer.allocateDirect(indexCount * Int.SIZE_BYTES)
       .order(ByteOrder.nativeOrder())
@@ -208,7 +221,15 @@ internal object RenderSceneGeometryUtils {
     vertexData.flip()
     indexData.flip()
     val bounds = geometries.map { it.bounds }.reduce(::unionBounds)
-    return GeometryData(vertexCount, indexCount, vertexData, indexData, bounds, rawIndexBuffer = rawIndexData)
+    return GeometryData(
+      vertexCount,
+      indexCount,
+      vertexData,
+      indexData,
+      bounds,
+      rawIndexBuffer = rawIndexData,
+      vertexStrideBytes = strideBytes,
+    )
   }
 
   fun vertexDataWithTangents(geometry: GeometryData): ByteBuffer {
