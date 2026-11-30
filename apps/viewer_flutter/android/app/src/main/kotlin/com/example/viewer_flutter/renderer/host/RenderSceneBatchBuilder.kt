@@ -346,11 +346,13 @@ internal object RenderSceneBatchBuilder {
     isShadowCaster: Boolean,
     isShadowReceiver: Boolean,
     transformedBounds: SceneBounds,
+    overrideIndices: IntBuffer? = null,
     setupMaterialInstance: (MaterialInstance) -> Unit,
   ): FaceBatchEntry? {
+    val activeIndices = overrideIndices ?: chunk.indices
     val filamentPositions = RenderSceneGeometryUtils.nativeCacheFilamentPositions(chunk)
     val vertexCount = filamentPositions.capacity() / 12
-    val indexCount = chunk.indices.capacity()
+    val indexCount = activeIndices.capacity()
     if (vertexCount <= 0 || indexCount < 3) return null
 
     return try {
@@ -364,7 +366,7 @@ internal object RenderSceneBatchBuilder {
         .also { buffer ->
           buffer.setBufferAt(engine, 0, vertexData)
         }
-      val indexBuffer = buildIndexBuffer(engine, vertexCount, indexCount, chunk.indices)
+      val indexBuffer = buildIndexBuffer(engine, vertexCount, indexCount, activeIndices)
       val materialInstance = sharedMaterial.createInstance().also { instance ->
         setupMaterialInstance(instance)
         instance.setParameter(

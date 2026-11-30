@@ -671,6 +671,7 @@ internal class RenderSceneBatchController(
       isShadowCaster = RenderSceneLightingMath.isShadowCasterKind(chunk.kind),
       isShadowReceiver = RenderSceneLightingMath.isShadowReceiverKind(chunk.kind),
       transformedBounds = host.transformBounds(chunk.sourceBounds),
+      overrideIndices = cache.filteredIndicesForChunk(index),
       setupMaterialInstance = { instance ->
         RenderSceneMaterialFactory.applyParameters(
           instance = instance,
@@ -1104,7 +1105,67 @@ internal class RenderSceneBatchController(
     if (elementIds.isEmpty()) return true
     val engine = host.engine ?: return false
     val filamentScene = host.scene ?: return false
-    if (host.nativeBimCache != null) return false
+    val cache = host.nativeBimCache
+    if (cache != null) {
+      val removedIds = LinkedHashSet<Long>(elementIds.size * 2)
+      removedIds.addAll(elementIds)
+      for (prim in cache.semanticPrimitives()) {
+        val hostWallId = (prim.metadata["host_wall_id"] ?: prim.metadata["hostWallId"])?.toLongOrNull()
+        if (hostWallId != null && hostWallId in elementIds) {
+          removedIds.add(prim.elementId)
+        }
+      }
+      cache.hiddenElementIds.addAll(removedIds)
+      val affectedChunks = cache.chunkIndicesForElements(removedIds)
+      val fallbackMaterial = host.material
+      if (affectedChunks.isNotEmpty() && fallbackMaterial != null) {
+        val faceIter = host.faceBatches.iterator()
+        while (faceIter.hasNext()) {
+          val batch = faceIter.next()
+          if (batch.nativeChunkIndex != null && batch.nativeChunkIndex in affectedChunks) {
+            destroyFaceBatchEntry(engine, filamentScene, batch)
+            faceIter.remove()
+          }
+        }
+        val edgeIter = host.edgeBatches.iterator()
+        while (edgeIter.hasNext()) {
+          val batch = edgeIter.next()
+          if (batch.key.nativeChunkIndex != null && batch.key.nativeChunkIndex in affectedChunks) {
+            destroyEdgeBatchEntry(engine, filamentScene, batch)
+            edgeIter.remove()
+          }
+        }
+        for (chunkIdx in affectedChunks) {
+          createNativeBimCacheChunk(engine, filamentScene, cache, fallbackMaterial, chunkIdx)
+        }
+      }
+      host.currentScene?.let { cur ->
+        if (cur.objects.isNotEmpty()) {
+          val rem = cur.objects.filterNot { it.elementId != null && it.elementId in removedIds }
+          if (rem.size != cur.objects.size) {
+            host.currentScene = cur.copy(objects = rem, objectCount = rem.size)
+          }
+        }
+      }
+      host.compatibilityScene?.let { cur ->
+        if (cur.objects.isNotEmpty()) {
+          val rem = cur.objects.filterNot { it.elementId != null && it.elementId in removedIds }
+          if (rem.size != cur.objects.size) {
+            host.compatibilityScene = cur.copy(objects = rem, objectCount = rem.size)
+          }
+        }
+      }
+      host.visualObjectCache.keys.removeAll(removedIds)
+      host.edgeGeometryCache.keys.removeAll(removedIds)
+      host.selectionOverlay.removeElements(removedIds)
+      host.updateMetrics()
+      syncVisibility()
+      host.renderDirty = true
+      host.requestRender()
+      host.invalidate()
+      Log.i(TAG, "GPU native cache incremental remove: removed=${removedIds.size}, rebuiltChunks=${affectedChunks.size}/${cache.chunks.size}")
+      return true
+    }
     val current = host.currentScene ?: return false
 
     val removedIds = LinkedHashSet<Long>(elementIds.size * 2)

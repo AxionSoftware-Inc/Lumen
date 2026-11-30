@@ -117,6 +117,7 @@ internal object NativeBimCacheBridge {
           // Read only the compact range triplets needed for retained counts and
           // streaming byte estimates. The array is discarded before the next
           // chunk; metadata/feature edges remain untouched in the mmap.
+          val firstPrimitiveIndex = primitiveCount
           val rangeValues = nativeChunkPrimitiveRanges(handle, index) ?: LongArray(0)
           val rangeCount = rangeValues.size / 3
           primitiveCount += rangeCount
@@ -139,6 +140,8 @@ internal object NativeBimCacheBridge {
               kind = primaryKindFromMask(kindMask),
               sourceBounds = sceneBounds(bounds),
               estimatedIndexCount = estimatedIndexCount,
+              firstPrimitiveIndex = firstPrimitiveIndex,
+              primitiveCount = rangeCount,
               primitiveRanges = emptyList(),
               primitiveRangeLoader = {
                 // Only consumers that need semantic linework/plan metadata pay
@@ -657,6 +660,88 @@ internal object NativeBimCacheBridge {
       }
     }
 
+    val hiddenElementIds: MutableSet<Long> = linkedSetOf()
+
+    fun isHidden(elementId: Long): Boolean {
+      if (hiddenElementIds.isEmpty()) return false
+      if (elementId in hiddenElementIds) return true
+      val sourceId = virtualIfcPartSourceId(elementId) ?: return false
+      return sourceId in hiddenElementIds
+    }
+
+    fun chunkIndicesForElements(elementIds: Set<Long>): Set<Int> {
+      if (closed || elementIds.isEmpty()) return emptySet()
+      val prims = semanticPrimitives()
+      val result = linkedSetOf<Int>()
+      for (chunkIdx in chunks.indices) {
+        val chunk = chunks[chunkIdx]
+        val start = chunk.firstPrimitiveIndex.coerceIn(0, prims.size)
+        val end = (chunk.firstPrimitiveIndex + chunk.primitiveCount).coerceIn(start, prims.size)
+        for (i in start until end) {
+          val id = prims[i].elementId
+          val sourceId = virtualIfcPartSourceId(id)
+          if (id in elementIds || (sourceId != null && sourceId in elementIds)) {
+            result.add(chunkIdx)
+            break
+          }
+        }
+      }
+      return result
+    }
+
+    fun filteredIndicesForChunk(chunkIndex: Int): IntBuffer? {
+      if (closed || hiddenElementIds.isEmpty()) return null
+      val chunk = chunks.getOrNull(chunkIndex) ?: return null
+      val prims = semanticPrimitives()
+      val start = chunk.firstPrimitiveIndex.coerceIn(0, prims.size)
+      val end = (chunk.firstPrimitiveIndex + chunk.primitiveCount).coerceIn(start, prims.size)
+      var hasHidden = false
+      for (i in start until end) {
+        if (isHidden(prims[i].elementId)) {
+          hasHidden = true
+          break
+        }
+      }
+      if (!hasHidden) return null
+
+      val ranges = chunk.primitiveRanges
+      val count = minOf(ranges.size, end - start)
+      val srcIndices = chunk.indices.duplicate().apply { rewind() }
+      val srcCapacity = srcIndices.capacity()
+      var keptCount = 0
+      for (i in 0 until count) {
+        if (isHidden(prims[start + i].elementId)) continue
+        val range = ranges[i]
+        if (range.firstIndex >= 0 && range.indexCount > 0 && range.firstIndex + range.indexCount <= srcCapacity) {
+          keptCount += range.indexCount
+        }
+      }
+      if (keptCount < 3) {
+        return EMPTY_INT_BUFFER.duplicate()
+      }
+      val dst = ByteBuffer.allocateDirect(keptCount * Int.SIZE_BYTES)
+        .order(ByteOrder.nativeOrder())
+        .asIntBuffer()
+      val scratch = IntArray(4096)
+      for (i in 0 until count) {
+        if (isHidden(prims[start + i].elementId)) continue
+        val range = ranges[i]
+        if (range.firstIndex < 0 || range.indexCount <= 0 || range.firstIndex + range.indexCount > srcCapacity) {
+          continue
+        }
+        srcIndices.position(range.firstIndex)
+        var remaining = range.indexCount
+        while (remaining > 0) {
+          val step = minOf(remaining, scratch.size)
+          srcIndices.get(scratch, 0, step)
+          dst.put(scratch, 0, step)
+          remaining -= step
+        }
+      }
+      dst.flip()
+      return dst
+    }
+
     fun pick(origin: ScenePoint, direction: ScenePoint, visibleKinds: Set<String>): Long? {
       if (closed) return null
       val elementId = nativePick(
@@ -669,7 +754,7 @@ internal object NativeBimCacheBridge {
         direction.y,
         visibleKindMask(visibleKinds),
       )
-      return elementId.takeIf { it != 0L }
+      return elementId.takeIf { it != 0L && !isHidden(it) }
     }
 
     override fun close() {
@@ -705,6 +790,8 @@ internal class NativeBimCacheChunk(
   val kind: String,
   val sourceBounds: SceneBounds,
   val estimatedIndexCount: Int,
+  val firstPrimitiveIndex: Int = 0,
+  val primitiveCount: Int = 0,
   primitiveRanges: List<NativeBimCachePrimitiveRange> = emptyList(),
   private val primitiveRangeLoader: (() -> List<NativeBimCachePrimitiveRange>)? = null,
   private val geometryLoader: () -> NativeBimCacheGeometry?,

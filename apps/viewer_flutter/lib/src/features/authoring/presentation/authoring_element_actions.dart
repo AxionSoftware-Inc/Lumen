@@ -296,7 +296,8 @@ class AuthoringElementActions {
               .where(
                   (id) => id != RenderSceneGroundHelper.defaultGroundElementId)
               .toList(growable: false);
-      if (idsToDelete.isNotEmpty && scene.objects.length >= 64) {
+      if (idsToDelete.isNotEmpty &&
+          (scene.objects.length >= 64 || viewportController.hasNativeGeometry)) {
         final allRemovedIds = <int>{...idsToDelete};
         for (final obj in scene.objects) {
           final hostId = int.tryParse(
