@@ -111,13 +111,20 @@ internal object RenderSceneHostEdgeBuilder {
   ): GeometryData? {
     val kind = normalizeKind(chunk.kind)
     if (kind == "ceiling") return null
-    if (nativeCacheEdgeBudgetRemaining <= 0) return null
+    val isCoreArchitectural = kind in setOf(
+      "wall", "roof", "floor", "slab", "column", "beam", "stair", "door", "window", "curtainwall",
+    )
+    if (!isCoreArchitectural && nativeCacheEdgeBudgetRemaining <= 0) return null
 
     val vertexCount = chunk.positions.capacity() / 12
     val indexCount = chunk.indices.capacity()
     if (vertexCount <= 0 || indexCount < 3) return null
 
-    var remainingBudget = nativeCacheEdgeBudgetRemaining
+    var remainingBudget = if (isCoreArchitectural) {
+      max(nativeCacheEdgeBudgetRemaining, 4096)
+    } else {
+      nativeCacheEdgeBudgetRemaining
+    }
     fun consume(amount: Int) {
       remainingBudget -= amount
       onBudgetConsumed(amount)

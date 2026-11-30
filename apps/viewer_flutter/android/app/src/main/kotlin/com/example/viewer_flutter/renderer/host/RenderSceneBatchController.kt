@@ -180,10 +180,7 @@ internal class RenderSceneBatchController(
       normalizeKind(kind) in largeSceneInteractionHiddenKinds
 
   fun isDetailEdgeKind(kind: String): Boolean =
-    normalizeKind(kind) in largeSceneInteractionHiddenKinds ||
-      normalizeKind(kind) == "proxy" ||
-      normalizeKind(kind) == "casework" ||
-      normalizeKind(kind) == "generic"
+    normalizeKind(kind) in largeSceneInteractionHiddenKinds
 
   fun isWithinDetailLod(
     bounds: SceneBounds,
@@ -198,7 +195,7 @@ internal class RenderSceneBatchController(
       return true
     }
     val dist = host.orbitDistance
-    if (dist <= 28.0) return true
+    if (dist <= 45.0) return true
     val dx = bounds.max.x - bounds.min.x
     val dy = bounds.max.y - bounds.min.y
     val dz = bounds.max.z - bounds.min.z
@@ -208,7 +205,7 @@ internal class RenderSceneBatchController(
     val cz = (bounds.min.z + bounds.max.z) * 0.5 - host.orbitCenter.z
     val effectiveDist = kotlin.math.max(dist + kotlin.math.sqrt(cx * cx + cy * cy + cz * cz) * 0.35, 1.0)
     val ratio = diag / effectiveDist
-    return if (isEdge) ratio >= 0.055 else ratio >= 0.030
+    return if (isEdge) ratio >= 0.035 else ratio >= 0.025
   }
 
   fun edgeVisible(key: EdgeBatchKey): Boolean =

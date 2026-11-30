@@ -43,13 +43,14 @@ void material(inout MaterialInputs material) {
 
 // Screen-space constant-pixel architectural edge shader:
 // Expands each edge segment in clip space by a fixed pixel half-width
-// (~0.68 px -> ~1.36 px crisp line) regardless of camera zoom, with a small
+// (~0.70 px -> ~1.4 px crisp line) regardless of camera zoom, with a small
 // clip-space depth pull to eliminate z-fighting without floating gaps.
-internal const val SCREEN_SPACE_EDGE_MAT = """
+internal const val SCREEN_SPACE_EDGE_VERTEX_MAT = """
 void materialVertex(inout MaterialVertexInputs material) {
     float3 posA = material.worldPosition.xyz;
-    float3 posB = material.custom0.xyz;
-    float sideSign = material.custom0.w;
+    float4 c0 = getCustom0();
+    float3 posB = c0.xyz;
+    float sideSign = c0.w;
     float4 clipA = getClipFromWorldMatrix() * float4(posA, 1.0);
     float4 clipB = getClipFromWorldMatrix() * float4(posB, 1.0);
     float2 res = max(getResolution().xy, float2(1.0, 1.0));
@@ -61,13 +62,15 @@ void materialVertex(inout MaterialVertexInputs material) {
     float len = length(screenDelta);
     float2 screenDir = len > 1e-3 ? (screenDelta / len) : float2(1.0, 0.0);
     float2 screenPerp = float2(-screenDir.y, screenDir.x);
-    float halfWidthPx = 0.68;
+    float halfWidthPx = 0.72;
     float2 offsetNdc = screenPerp * (sideSign * (halfWidthPx * 2.0) / res);
     clipA.xy += offsetNdc * wA;
     clipA.z -= 0.00022 * abs(wA);
     material.worldPosition = getWorldFromClipMatrix() * clipA;
 }
+"""
 
+internal const val SCREEN_SPACE_EDGE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = materialParams.baseColor;
@@ -260,6 +263,7 @@ internal data class CompiledMaterialKey(
   val depthCulling: Boolean,
   val depthWrite: Boolean,
   val screenSpaceEdge: Boolean = false,
+  val vertexSource: String? = null,
 )
 
 internal val compiledMaterialPackages =
@@ -275,6 +279,7 @@ internal fun compileMaterialPackage(
   depthCulling: Boolean = true,
   depthWrite: Boolean = true,
   screenSpaceEdge: Boolean = false,
+  vertexSource: String? = null,
 ): ByteBuffer? {
   val cacheKey = CompiledMaterialKey(
     source = source,
@@ -284,6 +289,7 @@ internal fun compileMaterialPackage(
     depthCulling = depthCulling,
     depthWrite = depthWrite,
     screenSpaceEdge = screenSpaceEdge,
+    vertexSource = vertexSource,
   )
   compiledMaterialPackages[cacheKey]?.let { buffer ->
     return synchronized(buffer) {
@@ -318,6 +324,9 @@ internal fun compileMaterialPackage(
       .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridFadeStart")
       .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMinorStep")
       .uniformParameter(MaterialBuilder.UniformType.FLOAT, "gridMajorStep")
+  }
+  if (!vertexSource.isNullOrBlank()) {
+    builder.materialVertex(vertexSource)
   }
   builder.material(source)
   builder.depthCulling(depthCulling).depthWrite(depthWrite)
@@ -461,6 +470,7 @@ internal fun buildMaterial(
   depthCulling: Boolean = true,
   depthWrite: Boolean = true,
   screenSpaceEdge: Boolean = false,
+  vertexSource: String? = null,
 ): Material? {
   val cacheKey = CompiledMaterialKey(
     source = source,
@@ -470,6 +480,7 @@ internal fun buildMaterial(
     depthCulling = depthCulling,
     depthWrite = depthWrite,
     screenSpaceEdge = screenSpaceEdge,
+    vertexSource = vertexSource,
   )
   val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
     synchronized(buffer) {
@@ -485,6 +496,7 @@ internal fun buildMaterial(
     depthCulling = depthCulling,
     depthWrite = depthWrite,
     screenSpaceEdge = screenSpaceEdge,
+    vertexSource = vertexSource,
   )?.let { buffer ->
     synchronized(buffer) {
       buffer.duplicate().apply { rewind() }
@@ -572,6 +584,7 @@ internal object RenderSceneMaterialFactory {
       lit = false,
       depthWrite = false,
       screenSpaceEdge = true,
+      vertexSource = SCREEN_SPACE_EDGE_VERTEX_MAT,
     ) ?: buildMaterial(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false) ?: return null
     val planEdgeMaterial = buildMaterial(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false) ?: return null
     val gridMaterial = buildMaterial(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true) ?: return null
