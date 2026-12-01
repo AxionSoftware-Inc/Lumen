@@ -122,6 +122,7 @@ enum AnnotationDraftKind {
   chainDimension,
   angularDimension,
   radialDimension,
+  hatchRegion,
   detailLine,
   leaderNote,
   revisionCloud,

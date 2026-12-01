@@ -30,15 +30,15 @@ class AnnotationSelectionControls extends StatelessWidget {
   final VoidCallback? onDuplicate;
 
   String get _kindLabel => switch (kind) {
-        AnnotationKind.text => 'Text',
-        AnnotationKind.linearDimension => 'Dimension',
-        AnnotationKind.tag => 'Tag',
-        AnnotationKind.detailLine => 'Detail line',
-        AnnotationKind.symbol => 'Symbol',
-        AnnotationKind.leaderNote => 'Leader note',
-        AnnotationKind.spotElevation => 'Spot elevation',
-        AnnotationKind.revisionCloud => 'Revision cloud',
-        null => 'Annotation',
+        AnnotationKind.text => 'Matn',
+        AnnotationKind.linearDimension => 'O‘lcham',
+        AnnotationKind.tag => 'Teg',
+        AnnotationKind.detailLine => 'Chiziq',
+        AnnotationKind.symbol => 'Belgi',
+        AnnotationKind.leaderNote => 'Izoh o‘qi',
+        AnnotationKind.spotElevation => 'Balandlik',
+        AnnotationKind.revisionCloud => 'Bulutcha',
+        null => 'Annotatsiya',
       };
 
   IconData get _kindIcon => switch (kind) {
@@ -95,7 +95,7 @@ class AnnotationSelectionControls extends StatelessWidget {
                   IconButton(
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
-                    tooltip: 'Edit label',
+                    tooltip: 'Matnni tahrirlash',
                     onPressed: onEditLabel,
                     icon: const Icon(Icons.edit_outlined),
                   ),
@@ -103,7 +103,7 @@ class AnnotationSelectionControls extends StatelessWidget {
                   IconButton(
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
-                    tooltip: 'Duplicate annotation',
+                    tooltip: 'Nusxa ko‘chirish',
                     onPressed: onDuplicate,
                     icon: const Icon(Icons.control_point_duplicate_outlined),
                   ),
@@ -111,8 +111,8 @@ class AnnotationSelectionControls extends StatelessWidget {
                   constraints:
                       const BoxConstraints(minWidth: 48, minHeight: 48),
                   tooltip: moveArmed
-                      ? 'Cancel annotation move'
-                      : 'Move annotation',
+                      ? 'Ko‘chirishni bekor qilish'
+                      : 'Ko‘chirish',
                   isSelected: moveArmed,
                   onPressed: onMove,
                   icon: Icon(

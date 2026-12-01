@@ -69,8 +69,23 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
         tool != AnnotationWorkspaceTool.detailLine &&
         tool != AnnotationWorkspaceTool.leaderNote &&
         tool != AnnotationWorkspaceTool.revisionCloud &&
-        AnnotationWorkspaceRuntime.draftStart != null) {
-      AnnotationWorkspaceRuntime.cancelDraft();
+        tool != AnnotationWorkspaceTool.hatchRegion &&
+        tool != AnnotationWorkspaceTool.radialDimension &&
+        tool != AnnotationWorkspaceTool.chainDimension &&
+        tool != AnnotationWorkspaceTool.angularDimension) {
+      if (AnnotationWorkspaceRuntime.draftStart != null ||
+          _chainPoints.isNotEmpty ||
+          _angularPoints.isNotEmpty) {
+        AnnotationWorkspaceRuntime.cancelDraft();
+        _clearAnnotationInteractionPreview();
+      }
+    }
+    if (tool != AnnotationWorkspaceTool.chainDimension && _chainPoints.isNotEmpty) {
+      _chainPoints.clear();
+      _chainRefIds.clear();
+    }
+    if (tool != AnnotationWorkspaceTool.angularDimension && _angularPoints.isNotEmpty) {
+      _angularPoints.clear();
     }
 
     switch (tool) {
@@ -184,11 +199,23 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
       case AnnotationWorkspaceTool.angularDimension:
         _angularPoints.add(point);
         if (_angularPoints.length == 1) {
-          _showAnnotationMessage('Angle vertex set. Tap point along ray 1.');
+          AnnotationWorkspaceRuntime.draftStart = AnnotationDraftPoint(
+            kind: AnnotationDraftKind.angularDimension,
+            point: point,
+            referenceElementId: pickedId,
+          );
+          _annotationDraftStartScreen =
+              snap?.screenPoint ?? details.screenPosition;
+          _annotationDraftEndScreen = _annotationDraftStartScreen;
+          _annotationSnapPreview = snap;
+          _showAnnotationMessage('Burchak uchi belgilandi. 1-nur nuqtasini bosing.');
           _rebuildViewport();
           return;
         } else if (_angularPoints.length == 2) {
-          _showAnnotationMessage('Ray 1 point set. Tap point along ray 2.');
+          _annotationDraftEndScreen =
+              snap?.screenPoint ?? details.screenPosition;
+          _annotationSnapPreview = snap;
+          _showAnnotationMessage('1-nur belgilandi. 2-nur nuqtasini bosing.');
           _rebuildViewport();
           return;
         }
@@ -201,6 +228,7 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
           point1: p1,
           point2: p2,
         );
+        AnnotationWorkspaceRuntime.cancelDraft();
         _clearAnnotationInteractionPreview();
 
         if (outcome != null) {
@@ -233,7 +261,7 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
             endY: p2.y,
             endZ: p2.z,
           );
-          _showAnnotationMessage('Angular dimension placed: ${outcome.label}');
+          _showAnnotationMessage('Burchak o‘lchami qo‘yildi: ${outcome.label}');
         }
         return;
 
@@ -250,7 +278,7 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
           _annotationDraftEndScreen = _annotationDraftStartScreen;
           _annotationSnapPreview = snap;
           _rebuildViewport();
-          _showAnnotationMessage('Arc center set. Tap curve rim point.');
+          _showAnnotationMessage('Markaz belgilandi. Yoy chetini bosing.');
           return;
         }
         AnnotationWorkspaceRuntime.cancelDraft();
@@ -275,13 +303,14 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
           targetElementId: start.referenceElementId ?? pickedId,
         );
         _clearAnnotationInteractionPreview();
-        _showAnnotationMessage('Radial dimension placed: ${outcome.label}');
+        _showAnnotationMessage('Radius qo‘yildi: ${outcome.label}');
         return;
 
       case AnnotationWorkspaceTool.roomTag:
-        final object = details.pickedObject;
+        final object = details.pickedObject ??
+            _resolveFallbackElementForTag(point, preferRoom: true);
         if (object == null) {
-          _showAnnotationMessage('Tap a room or floor surface to place Room Tag.');
+          _showAnnotationMessage('Xona yoki pol yuzasini bosing.');
           return;
         }
         final outcome = RoomAreaCalculator.calculate(object: object);
@@ -296,46 +325,47 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
         );
         _clearAnnotationInteractionPreview();
         _showAnnotationMessage(
-            'Room Tag placed: ${outcome.roomName} (${outcome.areaSquareMeters.toStringAsFixed(1)} m²)');
+            'Xona tegi: ${outcome.roomName} (${outcome.areaSquareMeters.toStringAsFixed(1)} m²)');
         return;
 
       case AnnotationWorkspaceTool.hatchRegion:
         final object = details.pickedObject;
-        final bounds = object?.bounds ??
-            RenderSceneBounds(
-              min: RenderScenePoint(x: point.x - 0.5, y: point.y - 0.5, z: point.z),
-              max: RenderScenePoint(x: point.x + 0.5, y: point.y + 0.5, z: point.z),
-            );
-        final poly = <Offset>[
-          Offset(bounds.min.x, bounds.min.y),
-          Offset(bounds.max.x, bounds.min.y),
-          Offset(bounds.max.x, bounds.max.y),
-          Offset(bounds.min.x, bounds.max.y),
-        ];
-        final patternKind = object?.kindKey == 'wall'
-            ? HatchPattern.brick
-            : (object?.kindKey == 'floor' || object?.kindKey == 'slab'
-                ? HatchPattern.concrete
-                : HatchPattern.diagonal);
-        final hatchResult = HatchGeometryEngine.generate(
-          polygon: poly,
-          pattern: patternKind,
-        );
-        for (final seg in hatchResult.segments.take(64)) {
-          AnnotationWorkspaceRuntime.document.addDetailLine(
+        if (object != null && AnnotationWorkspaceRuntime.draftStart == null) {
+          _placeHatchRectangle(
             viewId: viewId,
             levelId: levelId,
-            startX: seg.start.dx,
-            startY: seg.start.dy,
-            startZ: point.z,
-            endX: seg.end.dx,
-            endY: seg.end.dy,
-            endZ: point.z,
+            p1: object.bounds.min,
+            p2: object.bounds.max,
+            overridePattern: object.kindKey == 'wall'
+                ? HatchPattern.brick
+                : (object.kindKey == 'floor' || object.kindKey == 'slab'
+                    ? HatchPattern.concrete
+                    : _selectedHatchPattern),
           );
+          return;
         }
-        _clearAnnotationInteractionPreview();
-        _showAnnotationMessage(
-            'Hatch region generated (${hatchResult.segments.length} lines).');
+        final start = AnnotationWorkspaceRuntime.draftStart;
+        if (start == null || start.kind != AnnotationDraftKind.hatchRegion) {
+          AnnotationWorkspaceRuntime.draftStart = AnnotationDraftPoint(
+            kind: AnnotationDraftKind.hatchRegion,
+            point: point,
+            referenceElementId: pickedId,
+          );
+          _annotationDraftStartScreen =
+              snap?.screenPoint ?? details.screenPosition;
+          _annotationDraftEndScreen = _annotationDraftStartScreen;
+          _annotationSnapPreview = snap;
+          _rebuildViewport();
+          _showAnnotationMessage('Shtrix 1-burchagi belgilandi. Qarama-qarshi burchakni bosing.');
+          return;
+        }
+        AnnotationWorkspaceRuntime.cancelDraft();
+        _placeHatchRectangle(
+          viewId: viewId,
+          levelId: levelId,
+          p1: start.point,
+          p2: point,
+        );
         return;
       case AnnotationWorkspaceTool.leaderNote:
         final start = AnnotationWorkspaceRuntime.draftStart;
@@ -383,25 +413,37 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
         _clearAnnotationInteractionPreview();
         _showAnnotationMessage('Leader note placed.');
       case AnnotationWorkspaceTool.spotElevation:
+        var elevMeters = point.z;
+        if (details.pickedObject != null) {
+          elevMeters = details.pickedObject!.bounds.max.z;
+        } else if (elevMeters.abs() < 1e-4 && widget.controller.scene != null) {
+          for (final lvl in widget.controller.scene!.levels) {
+            if (lvl.levelId == levelId) {
+              elevMeters = lvl.elevationMeters;
+              break;
+            }
+          }
+        }
         AnnotationWorkspaceRuntime.document.addSpotElevation(
           viewId: viewId,
           levelId: levelId,
           x: point.x,
           y: point.y,
           z: point.z,
-          elevationMeters: point.z,
+          elevationMeters: elevMeters,
           prefix: 'EL. ',
           leaderEndX: point.x + 0.35,
           leaderEndY: point.y + 0.35,
           leaderEndZ: point.z,
         );
         _clearAnnotationInteractionPreview();
-        _showAnnotationMessage('Spot elevation placed.');
+        _showAnnotationMessage('Balandlik belgisi qo‘yildi.');
       case AnnotationWorkspaceTool.tag:
-        final object = details.pickedObject;
+        final object = details.pickedObject ??
+            _resolveFallbackElementForTag(point, preferRoom: false);
         final elementId = object?.elementId;
         if (object == null || elementId == null) {
-          _showAnnotationMessage('Tap a BIM element to place a tag.');
+          _showAnnotationMessage('Teg qo‘yish uchun BIM elementni bosing.');
           return;
         }
         final label = DynamicTagResolver.resolveTagLabel(
@@ -417,7 +459,7 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
           targetElementId: elementId,
           label: label,
         );
-        _showAnnotationMessage('Tag placed: $label');
+        _showAnnotationMessage('Teg qo‘yildi: $label');
         _clearAnnotationInteractionPreview();
       case AnnotationWorkspaceTool.revisionCloud:
         final start = AnnotationWorkspaceRuntime.draftStart;
@@ -501,15 +543,60 @@ extension _RenderSceneViewportAnnotationTapHandler on _RenderSceneViewportState 
           x: point.x,
           y: point.y,
           z: point.z,
-          // Keep the first placement one-tap on a touch device. The marker is
-          // the built-in, renderer-independent fallback; a future symbol
-          // library can add a picker without putting a raw asset key in the
-          // primary placement flow.
-          assetKey: 'builtin:marker',
+          assetKey: _selectedSymbolKey,
         );
         _clearAnnotationInteractionPreview();
-        _showAnnotationMessage('Symbol placed.');
+        _showAnnotationMessage('Belgi qo‘yildi.');
     }
+  }
+
+  void _placeHatchRectangle({
+    required int viewId,
+    required int levelId,
+    required RenderScenePoint p1,
+    required RenderScenePoint p2,
+    HatchPattern? overridePattern,
+  }) {
+    final minX = math.min(p1.x, p2.x);
+    final maxX = math.max(p1.x, p2.x);
+    final minY = math.min(p1.y, p2.y);
+    final maxY = math.max(p1.y, p2.y);
+    if ((maxX - minX) < 0.05 || (maxY - minY) < 0.05) {
+      _clearAnnotationInteractionPreview();
+      _showAnnotationMessage('Shtrix hududi juda kichik.');
+      return;
+    }
+    final poly = <Offset>[
+      Offset(minX, minY),
+      Offset(maxX, minY),
+      Offset(maxX, maxY),
+      Offset(minX, maxY),
+    ];
+    final hatchResult = HatchGeometryEngine.generate(
+      polygon: poly,
+      pattern: overridePattern ?? _selectedHatchPattern,
+    );
+    for (final seg in hatchResult.segments.take(80)) {
+      AnnotationWorkspaceRuntime.document.addDetailLine(
+        viewId: viewId,
+        levelId: levelId,
+        startX: seg.start.dx,
+        startY: seg.start.dy,
+        startZ: p1.z,
+        endX: seg.end.dx,
+        endY: seg.end.dy,
+        endZ: p1.z,
+      );
+    }
+    _clearAnnotationInteractionPreview();
+    _showAnnotationMessage('Shtrix chizildi (${hatchResult.segments.length} chiziq).');
+  }
+
+  void _finishChainDimension() {
+    AnnotationWorkspaceRuntime.cancelDraft();
+    _clearAnnotationInteractionPreview();
+    _rebuildViewport();
+    _showAnnotationMessage('Zanjir o‘lcham yakunlandi.');
   }
 
   int? _selectedAnnotationIndex() {

@@ -205,8 +205,66 @@ extension _RenderSceneViewportAnnotationSnapping on _RenderSceneViewportState {
   RenderScenePoint? _annotationModelPoint(
     RenderSceneTapDetails details, {
     AnnotationSnapResult? snap,
-  }) =>
-      snap?.modelPoint ?? details.modelPoint;
+  }) {
+    final direct = snap?.modelPoint ?? details.modelPoint;
+    if (direct != null) return direct;
+    final unprojected = _annotationProjection()?.unprojectPlan(details.screenPosition);
+    if (unprojected == null) return null;
+    final scene = widget.controller.scene;
+    final activeLvlId = AnnotationWorkspaceRuntime.activeLevelId;
+    var z = unprojected.z;
+    if (scene != null && activeLvlId != 0) {
+      for (final lvl in scene.levels) {
+        if (lvl.levelId == activeLvlId) {
+          z = lvl.elevationMeters;
+          break;
+        }
+      }
+    }
+    return RenderScenePoint(x: unprojected.x, y: unprojected.y, z: z);
+  }
+
+  RenderSceneObject? _resolveFallbackElementForTag(
+    RenderScenePoint point, {
+    required bool preferRoom,
+  }) {
+    final scene = widget.controller.scene;
+    if (scene == null) return null;
+    final activeLvlId = AnnotationWorkspaceRuntime.activeLevelId;
+
+    if (preferRoom) {
+      for (final obj in scene.objects) {
+        if (obj.kindKey != 'room') continue;
+        if (activeLvlId != 0 && obj.levelId != null && obj.levelId != activeLvlId) continue;
+        if (point.x >= obj.bounds.min.x &&
+            point.x <= obj.bounds.max.x &&
+            point.y >= obj.bounds.min.y &&
+            point.y <= obj.bounds.max.y) {
+          return obj;
+        }
+      }
+    }
+
+    RenderSceneObject? best;
+    var bestDist2 = 1.44; // 1.2m radius
+    for (final obj in scene.objects) {
+      if (obj.elementId == null) continue;
+      if (activeLvlId != 0 && obj.levelId != null && obj.levelId != activeLvlId) continue;
+      if (preferRoom && obj.kindKey != 'room' && obj.kindKey != 'floor' && obj.kindKey != 'slab') {
+        continue;
+      }
+      final cx = point.x.clamp(obj.bounds.min.x, obj.bounds.max.x);
+      final cy = point.y.clamp(obj.bounds.min.y, obj.bounds.max.y);
+      final dx = point.x - cx;
+      final dy = point.y - cy;
+      final d2 = dx * dx + dy * dy;
+      if (d2 < bestDist2) {
+        bestDist2 = d2;
+        best = obj;
+      }
+    }
+    return best;
+  }
 
   int _annotationLevelId(RenderSceneTapDetails details) {
     final scene = widget.controller.scene;

@@ -78,16 +78,16 @@ final class _AnnotationInteractionPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     if (draftStart != null && draftEnd != null) {
-      if (draftKind == 'revisionCloud') {
+      if (draftKind == 'revisionCloud' || draftKind == 'hatchRegion') {
         final rect = Rect.fromPoints(draftStart!, draftEnd!);
         canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(8)),
+          RRect.fromRectAndRadius(rect, Radius.circular(draftKind == 'revisionCloud' ? 8 : 2)),
           Paint()
-            ..color = color.withValues(alpha: 0.12)
+            ..color = color.withValues(alpha: 0.14)
             ..style = PaintingStyle.fill,
         );
         canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(8)),
+          RRect.fromRectAndRadius(rect, Radius.circular(draftKind == 'revisionCloud' ? 8 : 2)),
           linePaint,
         );
       } else if (draftKind == 'leaderNote') {

@@ -135,6 +135,8 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
   final List<RenderScenePoint> _chainPoints = <RenderScenePoint>[];
   final List<int?> _chainRefIds = <int?>[];
   final List<RenderScenePoint> _angularPoints = <RenderScenePoint>[];
+  HatchPattern _selectedHatchPattern = HatchPattern.diagonal;
+  String _selectedSymbolKey = 'builtin:marker';
 
   RenderScene? _structuralScene;
   RenderSceneProjectionMode? _structuralProjectionMode;
@@ -245,6 +247,138 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
       AnnotationWorkspaceRuntime.annotativeScale =
           AnnotativeScale.fromRatio(newScale);
     }
+  }
+
+  Widget _buildAnnotationGuidanceBar(BuildContext context) {
+    final tool = WorkspaceToolSelection.annotationTool;
+    final colors = Theme.of(context).colorScheme;
+    final hasDraft = AnnotationWorkspaceRuntime.draftStart != null ||
+        _chainPoints.isNotEmpty ||
+        _angularPoints.isNotEmpty;
+
+    final String hintText = switch (tool) {
+      AnnotationWorkspaceTool.select =>
+        AnnotationWorkspaceRuntime.moveSelectedArmed.value
+            ? 'Yangi joyni bosing'
+            : 'Tanlash uchun annotatsiyani bosing',
+      AnnotationWorkspaceTool.dimension =>
+        AnnotationWorkspaceRuntime.draftStart?.kind == AnnotationDraftKind.dimension
+            ? '2-nuqtani bosing (yoki torting)'
+            : 'O‘lcham: 1-nuqtani bosing',
+      AnnotationWorkspaceTool.chainDimension => _chainPoints.isEmpty
+          ? 'Zanjir o‘lcham: boshlang‘ich nuqtani bosing'
+          : 'Zanjir (${_chainPoints.length} nuqta): keyingi nuqta',
+      AnnotationWorkspaceTool.angularDimension => switch (_angularPoints.length) {
+          0 => 'Burchak: uchini (vertex) bosing',
+          1 => 'Burchak: 1-nur nuqtasini bosing',
+          _ => 'Burchak: 2-nur nuqtasini bosing',
+        },
+      AnnotationWorkspaceTool.radialDimension =>
+        AnnotationWorkspaceRuntime.draftStart?.kind == AnnotationDraftKind.radialDimension
+            ? 'Yoy chetini bosing'
+            : 'Radius: markazni bosing',
+      AnnotationWorkspaceTool.roomTag => 'Xona yoki pol yuzasini bosing',
+      AnnotationWorkspaceTool.hatchRegion =>
+        AnnotationWorkspaceRuntime.draftStart?.kind == AnnotationDraftKind.hatchRegion
+            ? 'Qarama-qarshi burchakni bosing'
+            : 'Shtrix: elementni yoki 1-burchakni bosing',
+      AnnotationWorkspaceTool.leaderNote =>
+        AnnotationWorkspaceRuntime.draftStart?.kind == AnnotationDraftKind.leaderNote
+            ? 'Matn joylashadigan nuqtani bosing'
+            : 'Izoh o‘qi: strelka uchini bosing',
+      AnnotationWorkspaceTool.spotElevation => 'Balandlik belgisini qo‘yish uchun bosing',
+      AnnotationWorkspaceTool.tag => 'Teglash uchun BIM elementni bosing',
+      AnnotationWorkspaceTool.revisionCloud =>
+        AnnotationWorkspaceRuntime.draftStart?.kind == AnnotationDraftKind.revisionCloud
+            ? 'Qarama-qarshi burchakni bosing'
+            : 'Bulutcha: 1-burchakni bosing',
+      AnnotationWorkspaceTool.text => 'Matn qo‘yish uchun ekranni bosing',
+      AnnotationWorkspaceTool.detailLine =>
+        AnnotationWorkspaceRuntime.draftStart?.kind == AnnotationDraftKind.detailLine
+            ? 'Chiziq tugash nuqtasini bosing'
+            : 'Detal chizig‘i: boshlang‘ich nuqta',
+      AnnotationWorkspaceTool.symbol => 'Belgi qo‘yish uchun bosing',
+    };
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: SafeArea(
+        minimum: const EdgeInsets.only(top: 10, left: 12, right: 12),
+        child: Material(
+          elevation: 4,
+          color: colors.surface.withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.center,
+              children: <Widget>[
+                Icon(Icons.edit_note, size: 18, color: colors.primary),
+                Text(
+                  hintText,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                if (tool == AnnotationWorkspaceTool.hatchRegion)
+                  for (final entry in <(String, HatchPattern)>[
+                    ('Diagonal', HatchPattern.diagonal),
+                    ('G‘isht', HatchPattern.brick),
+                    ('Beton', HatchPattern.concrete),
+                    ('To‘r', HatchPattern.crossHatch),
+                  ])
+                    ChoiceChip(
+                      label: Text(entry.$1, style: const TextStyle(fontSize: 11.5)),
+                      selected: _selectedHatchPattern.kind == entry.$2.kind,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _selectedHatchPattern = entry.$2),
+                    ),
+                if (tool == AnnotationWorkspaceTool.symbol)
+                  for (final entry in <(String, String)>[
+                    ('Marker', 'builtin:marker'),
+                    ('Shimol', 'builtin:north'),
+                    ('Kesim', 'builtin:section'),
+                    ('Nishab', 'builtin:slope'),
+                    ('Markaz', 'builtin:centerline'),
+                  ])
+                    ChoiceChip(
+                      label: Text(entry.$1, style: const TextStyle(fontSize: 11.5)),
+                      selected: _selectedSymbolKey == entry.$2,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _selectedSymbolKey = entry.$2),
+                    ),
+                if (tool == AnnotationWorkspaceTool.chainDimension && _chainPoints.length >= 2)
+                  FilledButton.tonal(
+                    onPressed: _finishChainDimension,
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: const Text('Tugatish'),
+                  ),
+                if (hasDraft)
+                  TextButton(
+                    onPressed: () {
+                      AnnotationWorkspaceRuntime.cancelDraft();
+                      _clearAnnotationInteractionPreview();
+                      _rebuildViewport();
+                    },
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: colors.error,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('Bekor qilish'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -392,6 +526,7 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
               dragEnd: _annotationDragEndScreen,
             ),
           AnnotationHistoryControls(visible: _annotationModeActive),
+          if (_annotationModeActive) _buildAnnotationGuidanceBar(context),
           AnnotationSelectionControls(
             visible: _annotationModeActive &&
                 annotationTool == AnnotationWorkspaceTool.select &&

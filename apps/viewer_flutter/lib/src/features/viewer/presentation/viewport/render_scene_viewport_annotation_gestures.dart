@@ -6,18 +6,23 @@ extension _RenderSceneViewportAnnotationGestures on _RenderSceneViewportState {
       widget.onSceneDragStart?.call(details);
       return;
     }
-    _clearAnnotationInteractionPreview();
     final tool = WorkspaceToolSelection.annotationTool;
+    if (tool != AnnotationWorkspaceTool.chainDimension &&
+        tool != AnnotationWorkspaceTool.angularDimension) {
+      _clearAnnotationInteractionPreview();
+    }
     if (tool == AnnotationWorkspaceTool.dimension ||
         tool == AnnotationWorkspaceTool.detailLine ||
         tool == AnnotationWorkspaceTool.leaderNote ||
-        tool == AnnotationWorkspaceTool.revisionCloud) {
+        tool == AnnotationWorkspaceTool.revisionCloud ||
+        tool == AnnotationWorkspaceTool.hatchRegion) {
       final kind = switch (tool) {
         AnnotationWorkspaceTool.dimension => AnnotationDraftKind.dimension,
         AnnotationWorkspaceTool.detailLine => AnnotationDraftKind.detailLine,
         AnnotationWorkspaceTool.leaderNote => AnnotationDraftKind.leaderNote,
         AnnotationWorkspaceTool.revisionCloud =>
           AnnotationDraftKind.revisionCloud,
+        AnnotationWorkspaceTool.hatchRegion => AnnotationDraftKind.hatchRegion,
         _ => AnnotationDraftKind.detailLine,
       };
       final existing = AnnotationWorkspaceRuntime.draftStart;
@@ -152,6 +157,13 @@ extension _RenderSceneViewportAnnotationGestures on _RenderSceneViewportState {
             endZ: point.z,
           );
           _showAnnotationMessage('Detail line placed and aligned.');
+        } else if (draft.kind == AnnotationDraftKind.hatchRegion) {
+          _placeHatchRectangle(
+            viewId: AnnotationWorkspaceRuntime.activeViewId,
+            levelId: levelId,
+            p1: draft.point,
+            p2: point,
+          );
         } else if (draft.kind == AnnotationDraftKind.leaderNote) {
           unawaited(_finishLeaderNoteDrag(
             draft: draft,
