@@ -108,7 +108,10 @@ internal class RenderSceneCameraController(
       projectionMode = host.projectionMode,
       topDownZoom = topDownZoom,
       orbitDistance = orbitDistance,
+      surfaceWidth = host.surfaceWidth,
       surfaceHeight = host.surfaceHeight,
+      orbitPitchRadians = orbitPitchRadians,
+      orbitYawRadians = orbitYawRadians,
       currentCenter = orbitCenter,
     )
   }
@@ -202,11 +205,11 @@ internal class RenderSceneCameraController(
   private var lastCameraEmitUptimeMs: Long = 0L
 
   fun markLiveCameraStateDirty() {
-    if (host.projectionMode == "isometric") liveCameraStateDirty = true
+    liveCameraStateDirty = true
   }
 
   fun emitLiveCameraStateIfNeeded(force: Boolean = false) {
-    if (!liveCameraStateDirty || host.projectionMode != "isometric") return
+    if (!liveCameraStateDirty) return
     val now = SystemClock.uptimeMillis()
     if (!force && host.isInteracting && now - lastCameraEmitUptimeMs < 75L) {
       return
@@ -226,6 +229,8 @@ internal class RenderSceneCameraController(
         "orbitDistance" to orbitDistance,
         "orbitZoomScale" to 1.0,
         "fovDegrees" to cameraFovDegrees,
+        "topDownZoom" to topDownZoom,
+        "surfaceHeight" to host.surfaceHeight,
       ),
     )
   }

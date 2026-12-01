@@ -75,26 +75,36 @@ internal object RenderSceneCameraMath {
     projectionMode: String,
     topDownZoom: Double,
     orbitDistance: Double,
+    surfaceWidth: Int,
     surfaceHeight: Int,
+    orbitPitchRadians: Double,
+    orbitYawRadians: Double,
     currentCenter: ScenePoint,
   ): ScenePoint {
-    val halfHeight = if (projectionMode == "topDown") topDownZoom else max(orbitDistance * 0.6, 2.0)
-    val metersPerPixel = (halfHeight * 2.0) / max(surfaceHeight.toDouble(), 1.0)
-    return when (projectionMode) {
-      "topDown" -> currentCenter.copy(
+    if (projectionMode == "topDown") {
+      val metersPerPixel = (topDownZoom * 2.0) / max(surfaceHeight.toDouble(), 1.0)
+      return currentCenter.copy(
         x = currentCenter.x - dx * metersPerPixel,
         z = currentCenter.z + dy * metersPerPixel,
       )
-      "northElevation", "southElevation", "section" -> currentCenter.copy(
-        x = currentCenter.x - dx * metersPerPixel,
-        y = currentCenter.y + dy * metersPerPixel,
-      )
-      "eastElevation", "westElevation" -> currentCenter.copy(
-        z = currentCenter.z + dx * metersPerPixel,
-        y = currentCenter.y + dy * metersPerPixel,
-      )
-      else -> currentCenter
     }
+    if (projectionMode == "northElevation" || projectionMode == "southElevation" ||
+      projectionMode == "eastElevation" || projectionMode == "westElevation" ||
+      projectionMode == "section"
+    ) {
+      return panOrbitCamera(
+        dx = dx,
+        dy = dy,
+        surfaceWidth = surfaceWidth,
+        surfaceHeight = surfaceHeight,
+        orbitPitchRadians = orbitPitchRadians,
+        orbitYawRadians = orbitYawRadians,
+        orbitProjectionStyle = "orthographic",
+        orbitDistance = orbitDistance,
+        currentCenter = currentCenter,
+      )
+    }
+    return currentCenter
   }
 
   fun panOrbitCamera(

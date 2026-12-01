@@ -24,7 +24,7 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
   }
 
   void _adoptNativeCamera(Map<Object?, Object?> payload) {
-    if (_disposed || _projectionMode != RenderSceneProjectionMode.isometric) {
+    if (_disposed) {
       return;
     }
 
@@ -36,12 +36,36 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     final pitch = _nativeNumber(payload['orbitPitchRadians']);
     final distance = _nativeNumber(payload['orbitDistance']);
     final zoomScale = _nativeNumber(payload['orbitZoomScale']);
+    final topDownZoom = _nativeNumber(payload['topDownZoom']);
     if (center == null ||
         yaw == null ||
         pitch == null ||
         distance == null ||
         !distance.isFinite ||
         distance <= 0.0) {
+      return;
+    }
+
+    if (_projectionMode.isPlanar) {
+      final halfHeight = _projectionMode == RenderSceneProjectionMode.topDown
+          ? (topDownZoom ?? math.max(distance * 0.6, 2.0))
+          : math.max(distance * 0.6, 2.0);
+      final viewportH = _viewportSize.height > 1.0 ? _viewportSize.height : 800.0;
+      final nextPlanZoom = (viewportH / (2.0 * math.max(halfHeight, 0.25))).clamp(0.1, 2000.0);
+      final changed = !_sameCameraPoint(_planCamera.center, center) ||
+          !_sameCameraValue(_planCamera.zoom, nextPlanZoom) ||
+          !_sameCameraPoint(_orbitCenter, center);
+      if (!changed) return;
+      _planCamera = RenderScenePlanCameraState(
+        center: center,
+        zoom: nextPlanZoom,
+      );
+      _orbitCenter = center;
+      _orbitYawRadians = yaw;
+      _orbitPitchRadians = pitch;
+      _orbitDistance = distance;
+      _cameraChanges.value++;
+      _scheduleCameraNotification();
       return;
     }
 
