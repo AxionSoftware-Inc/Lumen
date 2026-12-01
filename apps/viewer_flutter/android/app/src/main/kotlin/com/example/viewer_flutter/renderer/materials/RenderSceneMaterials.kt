@@ -25,7 +25,10 @@ internal const val BIM_SUN_ANGULAR_RADIUS = 0.0f
 internal const val FLAT_COLOR_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.baseColor = materialParams.baseColor;
+    float3 n = getWorldGeometricNormalVector();
+    float sky = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    float hemi = mix(0.88, 1.03, sky);
+    material.baseColor = float4(materialParams.baseColor.rgb * hemi, materialParams.baseColor.a);
     material.roughness = materialParams.pbrParams.x;
     material.metallic = materialParams.pbrParams.y;
     material.reflectance = materialParams.pbrParams.z;
@@ -262,7 +265,10 @@ void material(inout MaterialInputs material) {
 internal const val ARCHITECTURAL_SHADED_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.baseColor = materialParams.baseColor;
+    float3 n = getWorldGeometricNormalVector();
+    float sky = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    float hemi = mix(0.87, 1.04, sky);
+    material.baseColor = float4(materialParams.baseColor.rgb * hemi, materialParams.baseColor.a);
     material.roughness = materialParams.pbrParams.x;
     material.metallic = materialParams.pbrParams.y;
     material.reflectance = materialParams.pbrParams.z;
@@ -700,9 +706,6 @@ internal object RenderSceneMaterialFactory {
       when {
         isGlass -> materials.solidWindowGlassMaterial ?: materials.solidWallGlassMaterial ?: fallback
         isWindow -> materials.solidWindowMaterial ?: fallback
-        kind == "floor" || kind == "slab" || kind == "site" || kind == "ground" ->
-          materials.solidFloorMaterial ?: materials.floorMaterial ?: materials.solidMaterial ?: fallback
-        kind == "wall" -> materials.wallMaterial ?: materials.solidWallMaterial ?: fallback
         else -> materials.solidMaterial ?: fallback
       }
     } else {

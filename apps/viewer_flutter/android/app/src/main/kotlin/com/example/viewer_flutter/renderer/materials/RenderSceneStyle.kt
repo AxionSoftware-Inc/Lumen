@@ -420,22 +420,29 @@ internal object RenderSceneStyle {
     val kind = effectiveKind(objectData)
 
     // 1. Solid (Hidden Line) rejimi:
-    // Toza, me'moriy monoxrom hidden line ko'rinishi.
-    // Glass yumshoq shaffof havorang, daraxt/ko'kalamzor yashil, qolgan hamma konstruksiya va relyef esa
-    // neytral tekis me'moriy yuzada (dark/light theme moslashgan).
+    // Toza, me'moriy Revit Hidden Line ko'rinishi:
+    // Oq/och yuzalar, yumshoq kulrang landshaft va daraxtlar, shaffof havorang oyna.
     if (displayStyle == "solid") {
       if (materialClass == BimMaterialClass.GLASS) {
-        return floatArrayOf(0.70f, 0.85f, 0.95f, 0.30f)
+        return floatArrayOf(0.76f, 0.87f, 0.96f, 0.28f)
       }
+      val isDarkTheme = viewportTheme == "standardDark" || viewportTheme == "amoledBlack"
       if (materialClass == BimMaterialClass.GRASS || materialClass == BimMaterialClass.FOLIAGE) {
-        return floatArrayOf(0.28f, 0.58f, 0.24f, 1.0f)
+        return if (isDarkTheme) floatArrayOf(0.24f, 0.27f, 0.25f, 1.0f)
+        else floatArrayOf(0.76f, 0.78f, 0.80f, 1.0f)
       }
-      val surface = when (viewportTheme) {
-        "standardDark" -> 0.34f
-        "amoledBlack" -> 0.24f
-        else -> 0.82f
+      if (kind == "site" || kind == "ground" || materialClass == BimMaterialClass.EARTH) {
+        return when (viewportTheme) {
+          "standardDark" -> floatArrayOf(0.22f, 0.24f, 0.27f, 1.0f)
+          "amoledBlack" -> floatArrayOf(0.16f, 0.17f, 0.20f, 1.0f)
+          else -> floatArrayOf(0.86f, 0.87f, 0.89f, 1.0f)
+        }
       }
-      return floatArrayOf(surface, surface, surface, 1.0f)
+      return when (viewportTheme) {
+        "standardDark" -> floatArrayOf(0.32f, 0.34f, 0.37f, 1.0f)
+        "amoledBlack" -> floatArrayOf(0.24f, 0.26f, 0.29f, 1.0f)
+        else -> floatArrayOf(0.95f, 0.955f, 0.965f, 1.0f)
+      }
     }
 
     // 2. Shaded / Realistic rejimi:
