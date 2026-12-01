@@ -486,6 +486,9 @@ internal class RenderScenePresenterBindings(
         override fun supportsFilamentShadows(mode: String): Boolean = lightingManager.supportsFilamentShadows(mode)
         override fun applyDisplayLightingPreset() = lightingManager.applyDisplayLightingPreset()
         override fun updateSunLightDirection(mode: String) = lightingManager.updateSunLightDirection(mode)
+        override fun updateSunSettings(azimuthDegrees: Double?, altitudeDegrees: Double?, intensity: Double?): Boolean =
+          lightingManager.updateSunSettings(azimuthDegrees, altitudeDegrees, intensity)
+        override fun updateShadowRange() = lightingManager.updateShadowRange(host.sceneMetrics.bounds)
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
           batchController.createGroundReceiver(engine, scene, sceneState)
         override fun destroyGroundReceiver(engine: Engine, scene: Scene) =

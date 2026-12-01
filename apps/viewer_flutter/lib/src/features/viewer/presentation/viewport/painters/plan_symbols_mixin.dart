@@ -211,14 +211,22 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
         }
         if (symbol.isClosed) {
           if (shadowsEnabled && displayStyle != RenderSceneDisplayStyle.wireframe) {
-            final fOffset = (projection.planCamera.zoom * 0.08).clamp(2.0, 6.0);
+            final azRad = settings.sunAzimuthDegrees * math.pi / 180.0;
+            final altRad = settings.sunAltitudeDegrees * math.pi / 180.0;
+            final cotAlt =
+                (math.cos(altRad) / math.max(math.sin(altRad), 0.15))
+                    .clamp(0.25, 2.2);
+            final fDist = (projection.planCamera.zoom * 0.08 * cotAlt)
+                .clamp(2.0, 9.0);
+            final fAlpha =
+                (settings.shadowIntensity * 140).round().clamp(12, 110);
             canvas.save();
-            canvas.translate(fOffset, fOffset);
+            canvas.translate(math.cos(azRad) * fDist, math.sin(azRad) * fDist);
             canvas.drawPath(
               path,
               Paint()
                 ..style = PaintingStyle.fill
-                ..color = const Color(0x14000000),
+                ..color = Color.fromARGB(fAlpha, 15, 23, 42),
             );
             canvas.restore();
           }

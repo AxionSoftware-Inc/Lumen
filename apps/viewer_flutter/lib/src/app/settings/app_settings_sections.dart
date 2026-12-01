@@ -572,8 +572,62 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
             contentPadding: EdgeInsets.zero,
             value: _current.dynamicShadows,
             title: const Text('Dinamik quyosh soyalari (Dynamic Shadows)'),
-            subtitle: const Text('Binoning zamin va devorlarga tushuvchi haqiqiy quyosh soyalari'),
+            subtitle: const Text('3D va 2D planlarda binoning quyosh soyalari'),
             onChanged: (val) => _applyChange(_current.copyWith(dynamicShadows: val)),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Quyosh yo‘nalishi (Azimut)'),
+            subtitle: Text('${_current.sunAzimuthDegrees.round()}° (Standart: 135°)'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.sunAzimuthDegrees.clamp(0.0, 360.0),
+                min: 0.0,
+                max: 360.0,
+                divisions: 24,
+                label: '${_current.sunAzimuthDegrees.round()}°',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(sunAzimuthDegrees: val),
+                ),
+              ),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Quyosh balandligi (Altitude)'),
+            subtitle: Text('${_current.sunAltitudeDegrees.round()}° (Past = uzun soya)'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.sunAltitudeDegrees.clamp(15.0, 80.0),
+                min: 15.0,
+                max: 80.0,
+                divisions: 13,
+                label: '${_current.sunAltitudeDegrees.round()}°',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(sunAltitudeDegrees: val),
+                ),
+              ),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Soya to‘qligi (Shadow Intensity)'),
+            subtitle: Text('${(_current.shadowIntensity * 100).round()}%'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.shadowIntensity.clamp(0.10, 0.75),
+                min: 0.10,
+                max: 0.75,
+                divisions: 13,
+                label: '${(_current.shadowIntensity * 100).round()}%',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(shadowIntensity: val),
+                ),
+              ),
+            ),
           ),
           const Divider(),
           SwitchListTile.adaptive(

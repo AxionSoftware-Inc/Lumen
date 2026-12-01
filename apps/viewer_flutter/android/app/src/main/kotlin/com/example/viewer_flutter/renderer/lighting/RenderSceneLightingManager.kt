@@ -44,6 +44,52 @@ internal class RenderSceneLightingManager(
     private set
   var fillLightEntity: Int? = null
     private set
+  var sunAzimuthDegrees: Double = 135.0
+    private set
+  var sunAltitudeDegrees: Double = 45.0
+    private set
+  var shadowIntensity: Double = 0.38
+    private set
+  private var lastShadowFar: Float = 140.0f
+
+  fun updateSunSettings(
+    azimuthDegrees: Double? = null,
+    altitudeDegrees: Double? = null,
+    intensity: Double? = null,
+  ): Boolean {
+    var changed = false
+    if (azimuthDegrees != null && kotlin.math.abs(sunAzimuthDegrees - azimuthDegrees) > 1e-3) {
+      sunAzimuthDegrees = azimuthDegrees.coerceIn(0.0, 360.0)
+      changed = true
+    }
+    if (altitudeDegrees != null && kotlin.math.abs(sunAltitudeDegrees - altitudeDegrees) > 1e-3) {
+      sunAltitudeDegrees = altitudeDegrees.coerceIn(15.0, 80.0)
+      changed = true
+    }
+    if (intensity != null && kotlin.math.abs(shadowIntensity - intensity) > 1e-3) {
+      shadowIntensity = intensity.coerceIn(0.10, 0.75)
+      changed = true
+    }
+    if (changed) {
+      updateSunLightDirection(host.projectionMode)
+      applyDisplayLightingPreset()
+    }
+    return changed
+  }
+
+  fun updateShadowRange(bounds: SceneBounds?) {
+    val engine = host.engine ?: return
+    val targetFar = RenderSceneLightingMath.calculateDynamicShadowFar(bounds)
+    if (kotlin.math.abs(targetFar - lastShadowFar) < 24.0f) return
+    lastShadowFar = targetFar
+    sunLightEntity?.let { entity ->
+      host.scene?.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+      sunLightEntity = null
+    }
+    createSunLight(engine)
+  }
 
   fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
@@ -53,8 +99,8 @@ internal class RenderSceneLightingManager(
       constantBias = 0.002f
       normalBias = 1.0f
       shadowNearHint = 0.1f
-      shadowFarHint = 80.0f
-      shadowFar = 100.0f
+      shadowFarHint = lastShadowFar * 0.85f
+      shadowFar = lastShadowFar
       stable = true
       lispsm = false
       screenSpaceContactShadows = false
@@ -103,7 +149,12 @@ internal class RenderSceneLightingManager(
     if (sunEntity != null) {
       val instance = lm.getInstance(sunEntity)
       if (instance != 0) {
-        val dir = RenderSceneLightingMath.calculateSunDirection(mode, host.orbitYawRadians)
+        val dir = RenderSceneLightingMath.calculateSunDirection(
+          mode,
+          host.orbitYawRadians,
+          sunAzimuthDegrees,
+          sunAltitudeDegrees,
+        )
         lm.setDirection(instance, dir[0], dir[1], dir[2])
       }
     }
@@ -111,7 +162,12 @@ internal class RenderSceneLightingManager(
     if (fillEntity != null) {
       val fillInstance = lm.getInstance(fillEntity)
       if (fillInstance != 0) {
-        val fillDir = RenderSceneLightingMath.calculateFillDirection(mode, host.orbitYawRadians)
+        val fillDir = RenderSceneLightingMath.calculateFillDirection(
+          mode,
+          host.orbitYawRadians,
+          sunAzimuthDegrees,
+          sunAltitudeDegrees,
+        )
         lm.setDirection(fillInstance, fillDir[0], fillDir[1], fillDir[2])
       }
     }
@@ -133,31 +189,30 @@ internal class RenderSceneLightingManager(
     val hasIbl = indirectLight != null
 
     // Keep ambient IBL lighting balanced and stable across all modes.
-    // Overdriving IBL to 30,000 lx without directional light causes specular
-    // scintillation, dithering noise, and quantization grain during camera orbit.
+    // When shadows are enabled, scale ambient IBL & fill contrast by shadowIntensity
+    // so users can tune crisp Revit shadow depth without crushing shaded facades.
     if (hasIbl) {
-      indirectLight?.intensity = if (isShadowed) 22000.0f else BIM_IBL_INTENSITY
+      val shadowIbl = (26000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(14000.0f, 24000.0f)
+      indirectLight?.intensity = if (isShadowed) shadowIbl else BIM_IBL_INTENSITY
     }
 
-    // Directional architectural sun light:
-    // Direct light (Lambertian diffuse N.L) provides clean, static facet shading
-    // in world space that is completely stable during camera orbit.
-    // Shadows are toggled via setShadowCaster and filamentView.setShadowingEnabled.
     if (lm != null && sun != null) {
       val sunInst = lm.getInstance(sun)
       if (sunInst != 0) {
-        lm.setIntensity(sunInst, if (isShadowed) 32000.0f else BIM_SUN_INTENSITY)
+        val shadowSun = (28000.0f + (shadowIntensity.toFloat() * 14000.0f)).coerceIn(28000.0f, 40000.0f)
+        lm.setIntensity(sunInst, if (isShadowed) shadowSun else BIM_SUN_INTENSITY)
         lm.setShadowCaster(sunInst, isShadowed)
       }
     }
 
-    // Balanced fill light (counter-directional):
-    // Keep counter-fill closely matched to the sun's horizontal component so all 4
-    // facades have uniform brightness while ground/eave shadows stay crisp.
     if (lm != null && fill != null) {
       val fillInst = lm.getInstance(fill)
       if (fillInst != 0) {
-        val fillIntensity = if (isShadowed) 28000.0f else 24000.0f
+        val fillIntensity = if (isShadowed) {
+          (30000.0f - (shadowIntensity.toFloat() * 12000.0f)).coerceIn(18000.0f, 28000.0f)
+        } else {
+          24000.0f
+        }
         lm.setIntensity(fillInst, fillIntensity)
         lm.setShadowCaster(fillInst, false)
       }

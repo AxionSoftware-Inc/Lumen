@@ -280,6 +280,9 @@ internal class RenderScenePlatformView(
         val targetFps = (payload?.get("targetFps") as? Number)?.toInt()
         val edgeLineStyle = payload?.get("edgeLineStyle") as? String
         val edgeLineWidth = (payload?.get("edgeLineWidth") as? Number)?.toFloat()
+        val sunAzimuthDegrees = (payload?.get("sunAzimuthDegrees") as? Number)?.toDouble()
+        val sunAltitudeDegrees = (payload?.get("sunAltitudeDegrees") as? Number)?.toDouble()
+        val shadowIntensity = (payload?.get("shadowIntensity") as? Number)?.toDouble()
         view.setRenderPerformanceSettings(
           shadows = dynamicShadows,
           ambientOcclusion = ambientOcclusion,
@@ -287,6 +290,9 @@ internal class RenderScenePlatformView(
           targetFps = targetFps,
           edgeLineStyle = edgeLineStyle,
           edgeLineWidth = edgeLineWidth,
+          sunAzimuthDegrees = sunAzimuthDegrees,
+          sunAltitudeDegrees = sunAltitudeDegrees,
+          shadowIntensity = shadowIntensity,
         )
         result.success(null)
       }

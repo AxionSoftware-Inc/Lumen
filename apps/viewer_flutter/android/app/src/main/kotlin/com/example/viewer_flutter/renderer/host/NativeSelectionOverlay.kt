@@ -44,6 +44,9 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     invalidate()
   }
   var shadowsEnabled: Boolean = false
+  var sunAzimuthDegrees: Double = 135.0
+  var sunAltitudeDegrees: Double = 45.0
+  var shadowIntensity: Double = 0.38
     set(value) {
       if (field != value) {
         field = value
@@ -58,6 +61,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
   // Build it only when the visual scene or category filter changes; camera
   // motion only applies the cheap model-to-screen transform.
   private var joinedPlanWallPath: Path? = null
+  private var planShadowPaths: NativePlanWallPainter.PlanShadowPaths? = null
   private val cachedWallProfiles = mutableListOf<List<ScenePoint>>()
   private var planWallPathDirty = true
   private var cachedStairPlans: List<CachedStairPlan>? = null
@@ -776,8 +780,12 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       canvas = canvas,
       context = context,
       joinedPath = joinedPlanWallPath,
+      shadowPaths = planShadowPaths,
       shadowsEnabled = shadowsEnabled,
       wireframe = wireframe,
+      sunAzimuthDegrees = sunAzimuthDegrees,
+      sunAltitudeDegrees = sunAltitudeDegrees,
+      shadowIntensity = shadowIntensity,
       planWallFill = planWallFill,
       planWallOutline = planWallOutline,
       project = ::project,
@@ -792,6 +800,12 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
       activeLevelId = activeLevelId,
       cachedWallProfiles = cachedWallProfiles,
       sourcePlanPoint = ::sourcePlanPoint,
+    )
+    planShadowPaths = NativePlanWallPainter.rebuildPlanShadowPaths(
+      allObjects = allObjects,
+      visibleKinds = visibleKinds,
+      activeLevelId = activeLevelId,
+      wallPath = joinedPlanWallPath,
     )
   }
 

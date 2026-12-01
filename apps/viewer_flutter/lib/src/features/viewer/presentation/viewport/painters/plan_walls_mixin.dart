@@ -62,20 +62,26 @@ mixin PlanWallsMixin on PlanSceneMixin {
     );
 
     // Revit-style 2D floor plan directional ambient shadows:
-    // When shadows are enabled in floor plans, cut walls cast crisp directional
-    // shadows (Azimuth 135 deg: Top-Left to Bottom-Right) onto floors and ground.
+    // Driven by unified Sun Azimuth / Altitude / Intensity settings.
     if (shadowsEnabled && displayStyle != RenderSceneDisplayStyle.wireframe) {
       final zoom = projection.planCamera.zoom;
-      final shadowOffset = (zoom * 0.22).clamp(3.0, 14.0);
+      final azRad = settings.sunAzimuthDegrees * math.pi / 180.0;
+      final altRad = settings.sunAltitudeDegrees * math.pi / 180.0;
+      final cotAlt = (math.cos(altRad) / math.max(math.sin(altRad), 0.15))
+          .clamp(0.25, 2.2);
+      final shadowDist = (zoom * 0.22 * cotAlt).clamp(3.0, 22.0);
+      final sDx = math.cos(azRad) * shadowDist;
+      final sDy = math.sin(azRad) * shadowDist;
+      final alpha = (settings.shadowIntensity * 255).round().clamp(16, 180);
 
       // Single hardware-accelerated pass without expensive offscreen Gaussian blur buffers
       canvas.save();
-      canvas.translate(shadowOffset, shadowOffset);
+      canvas.translate(sDx, sDy);
       canvas.drawPath(
         joinedWallPath,
         Paint()
           ..style = PaintingStyle.fill
-          ..color = const Color(0x22000000),
+          ..color = Color.fromARGB(alpha, 15, 23, 42),
       );
       canvas.restore();
 

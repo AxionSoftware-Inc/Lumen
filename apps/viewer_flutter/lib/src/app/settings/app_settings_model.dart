@@ -83,6 +83,9 @@ final class ViewerAppSettings {
     this.cacheWorkingSetMb = 512,
     this.edgeLineStyle = 'revit',
     this.edgeLineWidthPx = 0.85,
+    this.sunAzimuthDegrees = 135.0,
+    this.sunAltitudeDegrees = 45.0,
+    this.shadowIntensity = 0.38,
     // 9. Tablet & Stylus
     this.palmRejection = true,
     this.stylusDoubleTapAction = 'undo',
@@ -145,6 +148,9 @@ final class ViewerAppSettings {
         cacheWorkingSetMb = 512,
         edgeLineStyle = 'revit',
         edgeLineWidthPx = 0.85,
+        sunAzimuthDegrees = 135.0,
+        sunAltitudeDegrees = 45.0,
+        shadowIntensity = 0.38,
         palmRejection = true,
         stylusDoubleTapAction = 'undo',
         pressureSensitivity = false,
@@ -219,6 +225,9 @@ final class ViewerAppSettings {
   final int cacheWorkingSetMb;
   final String edgeLineStyle;
   final double edgeLineWidthPx;
+  final double sunAzimuthDegrees;
+  final double sunAltitudeDegrees;
+  final double shadowIntensity;
 
   // 9. Tablet & Stylus
   final bool palmRejection;
@@ -282,6 +291,9 @@ final class ViewerAppSettings {
     int? cacheWorkingSetMb,
     String? edgeLineStyle,
     double? edgeLineWidthPx,
+    double? sunAzimuthDegrees,
+    double? sunAltitudeDegrees,
+    double? shadowIntensity,
     bool? palmRejection,
     String? stylusDoubleTapAction,
     bool? pressureSensitivity,
@@ -342,6 +354,9 @@ final class ViewerAppSettings {
       cacheWorkingSetMb: cacheWorkingSetMb ?? this.cacheWorkingSetMb,
       edgeLineStyle: edgeLineStyle ?? this.edgeLineStyle,
       edgeLineWidthPx: edgeLineWidthPx ?? this.edgeLineWidthPx,
+      sunAzimuthDegrees: sunAzimuthDegrees ?? this.sunAzimuthDegrees,
+      sunAltitudeDegrees: sunAltitudeDegrees ?? this.sunAltitudeDegrees,
+      shadowIntensity: shadowIntensity ?? this.shadowIntensity,
       palmRejection: palmRejection ?? this.palmRejection,
       stylusDoubleTapAction:
           stylusDoubleTapAction ?? this.stylusDoubleTapAction,
@@ -405,6 +420,9 @@ final class ViewerAppSettings {
         'cacheWorkingSetMb': cacheWorkingSetMb,
         'edgeLineStyle': edgeLineStyle,
         'edgeLineWidthPx': edgeLineWidthPx,
+        'sunAzimuthDegrees': sunAzimuthDegrees,
+        'sunAltitudeDegrees': sunAltitudeDegrees,
+        'shadowIntensity': shadowIntensity,
         'palmRejection': palmRejection,
         'stylusDoubleTapAction': stylusDoubleTapAction,
         'pressureSensitivity': pressureSensitivity,
@@ -494,6 +512,15 @@ final class ViewerAppSettings {
       edgeLineWidthPx:
           ((json['edgeLineWidthPx'] as num?)?.toDouble() ?? 0.85)
               .clamp(0.40, 1.80),
+      sunAzimuthDegrees:
+          ((json['sunAzimuthDegrees'] as num?)?.toDouble() ?? 135.0)
+              .clamp(0.0, 360.0),
+      sunAltitudeDegrees:
+          ((json['sunAltitudeDegrees'] as num?)?.toDouble() ?? 45.0)
+              .clamp(15.0, 80.0),
+      shadowIntensity:
+          ((json['shadowIntensity'] as num?)?.toDouble() ?? 0.38)
+              .clamp(0.10, 0.75),
       palmRejection: json['palmRejection'] != false,
       stylusDoubleTapAction:
           json['stylusDoubleTapAction']?.toString() ?? 'undo',

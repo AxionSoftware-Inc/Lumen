@@ -15,17 +15,31 @@ internal object NativePlanWallPainter {
 
   private val matrixValues = FloatArray(9)
   private val modelToScreenMatrix = android.graphics.Matrix()
+  data class PlanShadowPaths(
+    val tallPath: Path?,
+    val mediumPath: Path?,
+    val lowPath: Path?,
+  )
+
   private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.FILL
     color = Color.argb(95, 15, 23, 42)
+  }
+  private val wallUnderlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    color = Color.WHITE
   }
 
   fun drawPlanWallContours(
     canvas: Canvas,
     context: Context,
     joinedPath: Path?,
+    shadowPaths: PlanShadowPaths? = null,
     shadowsEnabled: Boolean,
     wireframe: Boolean,
+    sunAzimuthDegrees: Double = 135.0,
+    sunAltitudeDegrees: Double = 45.0,
+    shadowIntensity: Double = 0.38,
     planWallFill: Paint,
     planWallOutline: Paint,
     project: (ScenePoint) -> PointF?,
@@ -60,14 +74,35 @@ internal object NativePlanWallPainter {
 
     if (shadowsEnabled && !wireframe) {
       val density = context.resources.displayMetrics.density
-      val shadowDistance = (0.55f * pxPerM).coerceIn(10f * density, 24f * density) / pxPerM
-      val sDx = shadowDistance * 0.7071f
-      val sDy = shadowDistance * 0.7071f
+      val azRad = Math.toRadians(sunAzimuthDegrees)
+      val altRad = Math.toRadians(sunAltitudeDegrees.coerceIn(15.0, 80.0))
+      val cotAlt = (kotlin.math.cos(altRad) / kotlin.math.max(kotlin.math.sin(altRad), 0.15))
+        .coerceIn(0.25, 2.2)
+      val shadowDistance = (0.55f * cotAlt.toFloat() * pxPerM)
+        .coerceIn(8f * density, 32f * density) / pxPerM
+      val sDx = shadowDistance * kotlin.math.cos(azRad).toFloat()
+      val sDy = shadowDistance * kotlin.math.sin(azRad).toFloat()
+      shadowPaint.color = Color.argb(
+        (shadowIntensity * 255.0).toInt().coerceIn(20, 180),
+        15,
+        23,
+        42,
+      )
 
-      canvas.save()
-      canvas.translate(sDx, sDy)
-      canvas.drawPath(joinedPath, shadowPaint)
-      canvas.restore()
+      fun drawTierShadow(path: Path?, scale: Float) {
+        if (path == null) return
+        canvas.save()
+        canvas.translate(sDx * scale, sDy * scale)
+        canvas.drawPath(path, shadowPaint)
+        canvas.restore()
+      }
+
+      drawTierShadow(shadowPaths?.lowPath, 0.25f)
+      drawTierShadow(shadowPaths?.mediumPath, 0.55f)
+      drawTierShadow(shadowPaths?.tallPath ?: joinedPath, 1.0f)
+
+      // Solid background underlay prevents shadows from darkening wall interiors
+      canvas.drawPath(joinedPath, wallUnderlayPaint)
     }
 
     if (!wireframe) {
@@ -153,5 +188,63 @@ internal object NativePlanWallPainter {
       )
     }
     return if (hasJoinedPath) joinedPath else null
+  }
+
+  fun rebuildPlanShadowPaths(
+    allObjects: List<NativeVisualObject>,
+    visibleKinds: Set<String>,
+    activeLevelId: Long? = null,
+    wallPath: Path?,
+  ): PlanShadowPaths {
+    val tallPath = Path().apply { fillType = Path.FillType.WINDING }
+    val mediumPath = Path().apply { fillType = Path.FillType.WINDING }
+    val lowPath = Path().apply { fillType = Path.FillType.WINDING }
+    var hasTall = false
+    var hasMedium = false
+    var hasLow = false
+
+    if (wallPath != null) {
+      tallPath.addPath(wallPath)
+      hasTall = true
+    }
+
+    for (objectData in allObjects) {
+      val kind = resolveVisualKind(objectData.kind, objectData.metadata)
+      if (kind == "wall" || kind == "floor" || kind == "slab" || kind == "ceiling" || kind == "roof" || kind == "site" || kind == "room") {
+        continue
+      }
+      if (visibleKinds.isNotEmpty() && !visibleKinds.contains(kind)) continue
+      if (activeLevelId != null) {
+        val objLevel = objectData.levelId ?: objectData.metadata["level_id"]?.toLongOrNull()
+        if (objLevel != null && objLevel != activeLevelId) continue
+      }
+      val minX = objectData.bounds.min.x.toFloat()
+      val maxX = objectData.bounds.max.x.toFloat()
+      val minZ = objectData.bounds.min.z.toFloat()
+      val maxZ = objectData.bounds.max.z.toFloat()
+      if (!minX.isFinite() || !maxX.isFinite() || !minZ.isFinite() || !maxZ.isFinite()) continue
+      if (maxX - minX < 0.02f || maxZ - minZ < 0.02f) continue
+
+      when (kind) {
+        "column" -> {
+          tallPath.addRect(minX, minZ, maxX, maxZ, Path.Direction.CW)
+          hasTall = true
+        }
+        "stair" -> {
+          mediumPath.addRect(minX, minZ, maxX, maxZ, Path.Direction.CW)
+          hasMedium = true
+        }
+        "furniture", "casework", "equipment", "fixture" -> {
+          lowPath.addRect(minX, minZ, maxX, maxZ, Path.Direction.CW)
+          hasLow = true
+        }
+      }
+    }
+
+    return PlanShadowPaths(
+      tallPath = if (hasTall) tallPath else null,
+      mediumPath = if (hasMedium) mediumPath else null,
+      lowPath = if (hasLow) lowPath else null,
+    )
   }
 }

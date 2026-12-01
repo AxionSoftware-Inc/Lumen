@@ -632,6 +632,9 @@ internal class RenderSceneFilamentHostView(
     targetFps: Int?,
     edgeLineStyle: String? = null,
     edgeLineWidth: Float? = null,
+    sunAzimuthDegrees: Double? = null,
+    sunAltitudeDegrees: Double? = null,
+    shadowIntensity: Double? = null,
   ) = viewportController.setRenderPerformanceSettings(
     shadows,
     ambientOcclusion,
@@ -639,6 +642,9 @@ internal class RenderSceneFilamentHostView(
     targetFps,
     edgeLineStyle,
     edgeLineWidth,
+    sunAzimuthDegrees,
+    sunAltitudeDegrees,
+    shadowIntensity,
   )
 
   internal fun applyEdgeParams(instance: MaterialInstance) {
@@ -876,7 +882,10 @@ internal class RenderSceneFilamentHostView(
   internal fun destroyGridBatch(engine: Engine?, scene: Scene?) =
     batchController.destroyGridBatch(engine, scene)
 
-  internal fun updateMetrics() = diagnosticsPresenter.updateMetrics()
+  internal fun updateMetrics() {
+    diagnosticsPresenter.updateMetrics()
+    lightingManager.updateShadowRange(sceneMetrics.bounds)
+  }
 
   internal fun updateStatus(customMessage: String? = null) = diagnosticsPresenter.updateStatus(customMessage)
 

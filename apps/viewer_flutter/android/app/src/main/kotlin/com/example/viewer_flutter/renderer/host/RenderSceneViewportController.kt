@@ -67,6 +67,8 @@ internal class RenderSceneViewportController(
     fun supportsFilamentShadows(mode: String): Boolean
     fun applyDisplayLightingPreset()
     fun updateSunLightDirection(mode: String)
+    fun updateSunSettings(azimuthDegrees: Double?, altitudeDegrees: Double?, intensity: Double?): Boolean
+    fun updateShadowRange()
     fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState)
     fun destroyGroundReceiver(engine: Engine, scene: Scene)
     fun createGridBatch(engine: Engine, scene: Scene, sceneState: SceneState)
@@ -263,6 +265,9 @@ internal class RenderSceneViewportController(
     targetFps: Int?,
     edgeLineStyle: String? = null,
     edgeLineWidth: Float? = null,
+    sunAzimuthDegrees: Double? = null,
+    sunAltitudeDegrees: Double? = null,
+    shadowIntensity: Double? = null,
   ) {
     if (shadows != null && host.shadowsEnabled != shadows) {
       host.shadowsEnabled = shadows
@@ -350,6 +355,23 @@ internal class RenderSceneViewportController(
     if (edgeStyleChanged) {
       host.syncVisibility()
       host.refreshTintState()
+    }
+    var sunChanged = false
+    if (sunAzimuthDegrees != null) {
+      host.selectionOverlay.sunAzimuthDegrees = sunAzimuthDegrees
+      sunChanged = true
+    }
+    if (sunAltitudeDegrees != null) {
+      host.selectionOverlay.sunAltitudeDegrees = sunAltitudeDegrees
+      sunChanged = true
+    }
+    if (shadowIntensity != null) {
+      host.selectionOverlay.shadowIntensity = shadowIntensity
+      sunChanged = true
+    }
+    if (host.updateSunSettings(sunAzimuthDegrees, sunAltitudeDegrees, shadowIntensity) || sunChanged) {
+      host.updateShadowRange()
+      host.selectionOverlay.invalidate()
     }
     host.requestRender(250L)
     host.invalidate()

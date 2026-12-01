@@ -212,6 +212,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
           'targetFps': _settings.targetFps,
           'edgeLineStyle': _settings.edgeLineStyle,
           'edgeLineWidth': _settings.edgeLineWidthPx,
+          'sunAzimuthDegrees': _settings.sunAzimuthDegrees,
+          'sunAltitudeDegrees': _settings.sunAltitudeDegrees,
+          'shadowIntensity': _settings.shadowIntensity,
         },
       ).catchError((_) {}),
     );
