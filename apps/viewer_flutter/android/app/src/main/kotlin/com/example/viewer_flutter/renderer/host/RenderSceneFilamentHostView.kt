@@ -344,6 +344,18 @@ internal class RenderSceneFilamentHostView(
   internal var viewportTheme = "light"
   internal var shadowsEnabled = false
   internal var hdriVisible = false
+  internal var shadowSoftness: String = "balanced"
+  internal var sectionCutFillColor: String = "charcoal"
+  internal var sectionCutEdgeWidth: Float = 1.8f
+  internal var sectionSunCutThrough: Boolean = true
+
+  internal fun sectionCutCapRgba(): FloatArray = when (sectionCutFillColor) {
+    "black" -> floatArrayOf(0.06f, 0.07f, 0.08f, 1.0f)
+    "slate" -> floatArrayOf(0.39f, 0.45f, 0.55f, 1.0f)
+    "light" -> floatArrayOf(0.89f, 0.91f, 0.94f, 1.0f)
+    "terracotta" -> floatArrayOf(0.55f, 0.23f, 0.17f, 1.0f)
+    else -> floatArrayOf(0.12f, 0.13f, 0.14f, 1.0f)
+  }
   internal var clipVolume: ClipVolumeState
     get() = clipController.clipVolume
     set(value) { clipController.clipVolume = value }
@@ -635,6 +647,10 @@ internal class RenderSceneFilamentHostView(
     sunAzimuthDegrees: Double? = null,
     sunAltitudeDegrees: Double? = null,
     shadowIntensity: Double? = null,
+    shadowSoftness: String? = null,
+    sectionCutFillColor: String? = null,
+    sectionCutEdgeWidth: Float? = null,
+    sectionSunCutThrough: Boolean? = null,
   ) = viewportController.setRenderPerformanceSettings(
     shadows,
     ambientOcclusion,
@@ -645,6 +661,10 @@ internal class RenderSceneFilamentHostView(
     sunAzimuthDegrees,
     sunAltitudeDegrees,
     shadowIntensity,
+    shadowSoftness,
+    sectionCutFillColor,
+    sectionCutEdgeWidth,
+    sectionSunCutThrough,
   )
 
   internal fun applyEdgeParams(instance: MaterialInstance) {

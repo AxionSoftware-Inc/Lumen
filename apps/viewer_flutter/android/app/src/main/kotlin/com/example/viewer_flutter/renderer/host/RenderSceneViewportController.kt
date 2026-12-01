@@ -61,13 +61,22 @@ internal class RenderSceneViewportController(
     var edgeGeometryScaleRefreshPending: Boolean
     var edgeLineStyle: String
     var edgeLineWidth: Float
+    var sectionCutFillColor: String
+    var sectionCutEdgeWidth: Float
+    fun sectionCutCapRgba(): FloatArray
     var renderDirty: Boolean
 
     fun realShadowVisible(mode: String): Boolean
     fun supportsFilamentShadows(mode: String): Boolean
     fun applyDisplayLightingPreset()
     fun updateSunLightDirection(mode: String)
-    fun updateSunSettings(azimuthDegrees: Double?, altitudeDegrees: Double?, intensity: Double?): Boolean
+    fun updateSunSettings(
+      azimuthDegrees: Double?,
+      altitudeDegrees: Double?,
+      intensity: Double?,
+      softness: String?,
+      sunCutThrough: Boolean?,
+    ): Boolean
     fun updateShadowRange()
     fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState)
     fun destroyGroundReceiver(engine: Engine, scene: Scene)
@@ -268,6 +277,10 @@ internal class RenderSceneViewportController(
     sunAzimuthDegrees: Double? = null,
     sunAltitudeDegrees: Double? = null,
     shadowIntensity: Double? = null,
+    shadowSoftness: String? = null,
+    sectionCutFillColor: String? = null,
+    sectionCutEdgeWidth: Float? = null,
+    sectionSunCutThrough: Boolean? = null,
   ) {
     if (shadows != null && host.shadowsEnabled != shadows) {
       host.shadowsEnabled = shadows
@@ -330,6 +343,14 @@ internal class RenderSceneViewportController(
       host.applyDisplayLightingPreset()
     }
     if (ambientOcclusion != null) {
+      host.filamentView?.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+        enabled = ambientOcclusion
+        quality = View.QualityLevel.HIGH
+        upsampling = View.QualityLevel.HIGH
+        bilateralThreshold = 0.05f
+        intensity = 1.15f
+        radius = 0.45f
+      }
       host.filamentView?.ambientOcclusion =
         if (ambientOcclusion) View.AmbientOcclusion.SSAO else View.AmbientOcclusion.NONE
     }
@@ -369,7 +390,60 @@ internal class RenderSceneViewportController(
       host.selectionOverlay.shadowIntensity = shadowIntensity
       sunChanged = true
     }
-    if (host.updateSunSettings(sunAzimuthDegrees, sunAltitudeDegrees, shadowIntensity) || sunChanged) {
+    if (shadowSoftness != null) {
+      host.filamentView?.setShadowType(
+        if (shadowSoftness == "soft") View.ShadowType.VSM else View.ShadowType.PCF,
+      )
+      if (shadowSoftness == "soft") {
+        host.filamentView?.vsmShadowOptions = View.VsmShadowOptions().apply {
+          anisotropy = 0
+          mipmapping = true
+          msaaSamples = 4
+          highPrecision = true
+        }
+      }
+    }
+    var rebuildForSectionStyle = false
+    if (sectionCutFillColor != null && host.sectionCutFillColor != sectionCutFillColor) {
+      val switchedMaterialMode =
+        (host.sectionCutFillColor == "material") != (sectionCutFillColor == "material")
+      host.sectionCutFillColor = sectionCutFillColor
+      if (switchedMaterialMode) {
+        rebuildForSectionStyle = true
+      } else {
+        val rgba = host.sectionCutCapRgba()
+        for (batch in host.faceBatches) {
+          if (batch.key.kind == "sectioncap") {
+            batch.materialInstance.setParameter("baseColor", rgba[0], rgba[1], rgba[2], rgba[3])
+          }
+        }
+      }
+    }
+    if (sectionCutEdgeWidth != null) {
+      val clamped = sectionCutEdgeWidth.coerceIn(0.8f, 3.0f)
+      if (kotlin.math.abs(host.sectionCutEdgeWidth - clamped) > 1e-4f) {
+        host.sectionCutEdgeWidth = clamped
+        val cutHalfWidth = (host.edgeLineWidth * clamped).coerceIn(0.6f, 4.5f)
+        for (batch in host.edgeBatches) {
+          if (batch.key.kind == "sectioncutedge" && batch.materialInstance.material.hasParameter("edgeParams")) {
+            batch.materialInstance.setParameter("edgeParams", cutHalfWidth, 0.0f, 0.0f, 0.0f)
+          }
+        }
+      }
+    }
+    if (rebuildForSectionStyle) {
+      host.rebuildScene()
+      host.syncVisibility()
+      host.refreshTintState()
+    }
+    if (host.updateSunSettings(
+        sunAzimuthDegrees,
+        sunAltitudeDegrees,
+        shadowIntensity,
+        shadowSoftness,
+        sectionSunCutThrough,
+      ) || sunChanged
+    ) {
       host.updateShadowRange()
       host.selectionOverlay.invalidate()
     }

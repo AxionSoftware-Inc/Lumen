@@ -57,6 +57,10 @@ internal class RenderSceneBatchController(
     val orbitCenter: ScenePoint
     val clipVolume: ClipVolumeState
     val clipPlanes: List<ClipPlane>
+    val edgeLineWidth: Float
+    val sectionCutFillColor: String
+    val sectionCutEdgeWidth: Float
+    fun sectionCutCapRgba(): FloatArray
     val isometricCurvedWallEdgeVisible: Boolean
     val renderables: MutableMap<Long, FilamentRenderableEntry>
     val faceBatches: MutableList<FaceBatchEntry>
@@ -128,6 +132,7 @@ internal class RenderSceneBatchController(
     if (isDemolished(objectData)) return false
     if (host.displayStyle == "wireframe") return false
     val kind = normalizeKind(objectData.kind)
+    if (kind == "sectioncap") return true
     if (!kindVisible(kind) || !levelVisible(objectData.levelId) || !openingVisibleInPlan(kind)) return false
     if (isFamilyPlanObject(objectData)) return false
     if (host.projectionMode == "topDown" && (kind == "wall" || kind == "stair")) return false
@@ -210,8 +215,12 @@ internal class RenderSceneBatchController(
     return if (isEdge) ratio >= 0.035 else ratio >= 0.025
   }
 
-  fun edgeVisible(key: EdgeBatchKey): Boolean =
-    (host.projectionMode == "topDown" || host.edgeLineStyle != "off") &&
+  fun edgeVisible(key: EdgeBatchKey): Boolean {
+    if (key.kind == "sectioncutedge") {
+      return host.projectionMode != "topDown" && host.edgeLineStyle != "off" &&
+        (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded")
+    }
+    return (host.projectionMode == "topDown" || host.edgeLineStyle != "off") &&
       (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
@@ -219,6 +228,7 @@ internal class RenderSceneBatchController(
       !(host.projectionMode == "topDown" && (key.kind == "wall" || key.kind == "stair")) &&
       (host.displayStyle == "wireframe" || host.projectionMode != "isometric" ||
         !key.curvedWall || host.isometricCurvedWallEdgeVisible)
+  }
 
   fun isDemolished(objectData: SceneObject): Boolean {
     val phaseDemolished = objectData.metadata["Phase Demolished"]
@@ -511,9 +521,16 @@ internal class RenderSceneBatchController(
       shadowsEnabled = host.shadowsEnabled,
       instanceFaceGroups = host.instanceFaceGroups,
       resolveMaterial = { objectData, fb ->
-        RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+        if (objectData.kind.equals("sectionCap", ignoreCase = true)) fb
+        else RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
       },
-      displayBaseColor = host::displayBaseColor,
+      displayBaseColor = { objectData ->
+        if (objectData.kind.equals("sectionCap", ignoreCase = true) && host.sectionCutFillColor != "material") {
+          host.sectionCutCapRgba()
+        } else {
+          host.displayBaseColor(objectData)
+        }
+      },
       setupMaterialInstance = { instance, representative ->
         host.applySectionBoxState(instance)
         host.applyDisplayStyle(instance)
@@ -547,9 +564,16 @@ internal class RenderSceneBatchController(
       shadowsEnabled = host.shadowsEnabled,
       faceBatches = host.faceBatches,
       resolveMaterial = { objectData, fb ->
-        RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+        if (objectData.kind.equals("sectionCap", ignoreCase = true)) fb
+        else RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
       },
-      displayBaseColor = host::displayBaseColor,
+      displayBaseColor = { objectData ->
+        if (objectData.kind.equals("sectionCap", ignoreCase = true) && host.sectionCutFillColor != "material") {
+          host.sectionCutCapRgba()
+        } else {
+          host.displayBaseColor(objectData)
+        }
+      },
       setupMaterialInstance = { instance, representative ->
         host.applySectionBoxState(instance)
         host.applyDisplayStyle(instance)
@@ -592,6 +616,15 @@ internal class RenderSceneBatchController(
       },
       edgeVisible = ::edgeVisible,
     )
+    val cutEdgeHalfWidth = (host.edgeLineWidth * host.sectionCutEdgeWidth).coerceIn(0.6f, 4.5f)
+    for (batch in host.edgeBatches) {
+      if (batch.key.kind == "sectioncutedge") {
+        if (batch.materialInstance.material.hasParameter("edgeParams")) {
+          batch.materialInstance.setParameter("edgeParams", cutEdgeHalfWidth, 0.0f, 0.0f, 0.0f)
+        }
+        batch.materialInstance.setParameter("baseColor", 0.05f, 0.06f, 0.08f, 1.0f)
+      }
+    }
   }
 
   fun createGroundReceiver(
@@ -1064,6 +1097,48 @@ internal class RenderSceneBatchController(
             edgeChunks.getOrPut(edgeBatchKey(objectData, geometry.bounds)) { mutableListOf() }.add(edge)
           }
         }
+        if (host.clipPlanes.isNotEmpty()) {
+          val capNormKind = normalizeKind(objectData.kind)
+          val supportsCap = capNormKind == "wall" || capNormKind == "floor" || capNormKind == "slab" ||
+            capNormKind == "roof" || capNormKind == "column" || capNormKind == "beam" ||
+            capNormKind == "stair" || capNormKind == "ceiling"
+          if (supportsCap) {
+            val visual = host.toVisualObject(objectData)
+            val capResult = RenderSceneGeometryUtils.extractSectionCutCapGeometry(
+              visual.points,
+              visual.triangles,
+              host.clipPlanes,
+            )
+            capResult.capGeometry?.let { capGeo ->
+              val capObj = objectData.copy(
+                elementId = null,
+                kind = "sectionCap",
+              )
+              val capKey = FaceBatchKey(
+                kind = "sectioncap",
+                materialVariant = if (host.sectionCutFillColor == "material") {
+                  faceMaterialVariant(objectData)
+                } else {
+                  "poche:${host.sectionCutFillColor}"
+                },
+                levelId = null,
+                tileX = 0,
+                tileZ = 0,
+              )
+              faceChunks.getOrPut(capKey) { mutableListOf() }.add(capObj to capGeo)
+            }
+            capResult.cutEdgeGeometry?.let { cutEdgeGeo ->
+              val cutEdgeKey = EdgeBatchKey(
+                kind = "sectioncutedge",
+                levelId = null,
+                tileX = 0,
+                tileZ = 0,
+                curvedWall = false,
+              )
+              edgeChunks.getOrPut(cutEdgeKey) { mutableListOf() }.add(cutEdgeGeo)
+            }
+          }
+        }
       } catch (error: Throwable) {
         failedObjects += 1
         Log.e(TAG, "Failed to create Filament renderable for ${objectData.kind}", error)
@@ -1117,7 +1192,7 @@ internal class RenderSceneBatchController(
         }
       }
     }
-    if (batchFaces) createFaceBatches(engine, scene, faceChunks)
+    if (batchFaces || faceChunks.isNotEmpty()) createFaceBatches(engine, scene, faceChunks)
     createEdgeBatches(engine, scene, edgeChunks)
     if (host.projectionMode == "isometric") {
       createGridBatch(engine, scene, sceneState)

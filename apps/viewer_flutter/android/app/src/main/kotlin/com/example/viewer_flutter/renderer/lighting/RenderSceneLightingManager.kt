@@ -50,14 +50,21 @@ internal class RenderSceneLightingManager(
     private set
   var shadowIntensity: Double = 0.38
     private set
+  var shadowSoftness: String = "balanced"
+    private set
+  var sectionSunCutThrough: Boolean = true
+    private set
   private var lastShadowFar: Float = 140.0f
 
   fun updateSunSettings(
     azimuthDegrees: Double? = null,
     altitudeDegrees: Double? = null,
     intensity: Double? = null,
+    softness: String? = null,
+    sunCutThrough: Boolean? = null,
   ): Boolean {
     var changed = false
+    var recreateSun = false
     if (azimuthDegrees != null && kotlin.math.abs(sunAzimuthDegrees - azimuthDegrees) > 1e-3) {
       sunAzimuthDegrees = azimuthDegrees.coerceIn(0.0, 360.0)
       changed = true
@@ -67,8 +74,29 @@ internal class RenderSceneLightingManager(
       changed = true
     }
     if (intensity != null && kotlin.math.abs(shadowIntensity - intensity) > 1e-3) {
-      shadowIntensity = intensity.coerceIn(0.10, 0.75)
+      shadowIntensity = intensity.coerceIn(0.10, 0.90)
       changed = true
+    }
+    if (softness != null && shadowSoftness != softness) {
+      shadowSoftness = softness
+      changed = true
+      recreateSun = true
+    }
+    if (sunCutThrough != null && sectionSunCutThrough != sunCutThrough) {
+      sectionSunCutThrough = sunCutThrough
+      changed = true
+    }
+    if (recreateSun) {
+      val engine = host.engine
+      if (engine != null) {
+        sunLightEntity?.let { entity ->
+          host.scene?.removeEntity(entity)
+          engine.destroyEntity(entity)
+          EntityManager.get().destroy(entity)
+          sunLightEntity = null
+        }
+        createSunLight(engine)
+      }
     }
     if (changed) {
       updateSunLightDirection(host.projectionMode)
@@ -93,11 +121,13 @@ internal class RenderSceneLightingManager(
 
   fun createSunLight(engine: Engine) {
     val entity = EntityManager.get().create()
+    val isSharp = shadowSoftness == "sharp"
+    val isSoft = shadowSoftness == "soft"
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 1024
-      shadowCascades = 1
-      constantBias = 0.002f
-      normalBias = 1.0f
+      mapSize = if (isSoft) 1024 else 2048
+      shadowCascades = 2
+      constantBias = if (isSharp) 0.001f else if (isSoft) 0.002f else 0.0015f
+      normalBias = if (isSharp) 0.6f else if (isSoft) 1.0f else 0.8f
       shadowNearHint = 0.1f
       shadowFarHint = lastShadowFar * 0.85f
       shadowFar = lastShadowFar
@@ -105,12 +135,17 @@ internal class RenderSceneLightingManager(
       lispsm = false
       screenSpaceContactShadows = false
     }
+    val angularRadius = when (shadowSoftness) {
+      "sharp" -> 0.54f
+      "soft" -> 6.0f
+      else -> 2.2f
+    }
     try {
       LightManager.Builder(LightManager.Type.SUN)
         .color(1.0f, 0.97f, 0.92f)
         .intensity(BIM_SUN_INTENSITY)
         .direction(-0.577f, -0.707f, 0.408f)
-        .sunAngularRadius(BIM_SUN_ANGULAR_RADIUS)
+        .sunAngularRadius(angularRadius)
         .castShadows(host.shadowsEnabled)
         .shadowOptions(shadowOptions)
         .build(engine, entity)
@@ -154,6 +189,7 @@ internal class RenderSceneLightingManager(
           host.orbitYawRadians,
           sunAzimuthDegrees,
           sunAltitudeDegrees,
+          sectionSunCutThrough,
         )
         lm.setDirection(instance, dir[0], dir[1], dir[2])
       }

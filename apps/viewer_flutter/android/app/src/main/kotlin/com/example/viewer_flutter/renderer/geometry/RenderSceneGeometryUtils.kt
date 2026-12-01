@@ -1015,6 +1015,239 @@ internal object RenderSceneGeometryUtils {
       triangles = triangles,
     )
   }
+
+  internal data class SectionCutCapResult(
+    val capGeometry: GeometryData?,
+    val cutEdgeGeometry: GeometryData?,
+  )
+
+  fun extractSectionCutCapGeometry(
+    sourcePoints: List<ScenePoint>,
+    sourceTriangles: List<IntArray>,
+    clipPlanes: List<ClipPlane>,
+  ): SectionCutCapResult {
+    if (clipPlanes.isEmpty() || sourcePoints.isEmpty() || sourceTriangles.isEmpty()) {
+      return SectionCutCapResult(null, null)
+    }
+
+    val capPoints = mutableListOf<ScenePoint>()
+    val capTriangles = mutableListOf<IntArray>()
+    val edgePoints = mutableListOf<ScenePoint>()
+    val edgeList = mutableListOf<NativeVisualEdge>()
+
+    fun snapKey(p: ScenePoint): String =
+      "${round(p.x * 2000.0).toLong()}:${round(p.y * 2000.0).toLong()}:${round(p.z * 2000.0).toLong()}"
+
+    for (plane in clipPlanes) {
+      val segments = mutableListOf<Pair<ScenePoint, ScenePoint>>()
+      for (tri in sourceTriangles) {
+        if (tri.size != 3 || tri.any { it !in sourcePoints.indices }) continue
+        val p0 = sourcePoints[tri[0]]
+        val p1 = sourcePoints[tri[1]]
+        val p2 = sourcePoints[tri[2]]
+        val d0 = plane.distance(p0)
+        val d1 = plane.distance(p1)
+        val d2 = plane.distance(p2)
+
+        val eps = 1e-5
+        val s0 = if (abs(d0) <= eps) 0 else if (d0 > 0) 1 else -1
+        val s1 = if (abs(d1) <= eps) 0 else if (d1 > 0) 1 else -1
+        val s2 = if (abs(d2) <= eps) 0 else if (d2 > 0) 1 else -1
+        if ((s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0)) continue
+
+        val hits = mutableListOf<ScenePoint>()
+        fun intersectEdge(a: ScenePoint, da: Double, b: ScenePoint, db: Double) {
+          if ((da > eps && db < -eps) || (da < -eps && db > eps)) {
+            val t = da / (da - db)
+            hits.add(ScenePoint(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t))
+          } else if (abs(da) <= eps) {
+            hits.add(a)
+          }
+        }
+        intersectEdge(p0, d0, p1, d1)
+        intersectEdge(p1, d1, p2, d2)
+        intersectEdge(p2, d2, p0, d0)
+
+        if (hits.size >= 2) {
+          val a = hits[0]
+          val b = hits.lastOrNull {
+            val dx = it.x - a.x; val dy = it.y - a.y; val dz = it.z - a.z
+            dx * dx + dy * dy + dz * dz > 1e-8
+          }
+          if (b != null) {
+            segments.add(a to b)
+          }
+        }
+      }
+
+      if (segments.isEmpty()) continue
+
+      // Chain segments into closed loops
+      val adj = linkedMapOf<String, MutableList<Pair<Int, ScenePoint>>>()
+      val segStarts = Array(segments.size) { snapKey(segments[it].first) }
+      val segEnds = Array(segments.size) { snapKey(segments[it].second) }
+      for (i in segments.indices) {
+        adj.getOrPut(segStarts[i]) { mutableListOf() }.add(i to segments[i].second)
+        adj.getOrPut(segEnds[i]) { mutableListOf() }.add(i to segments[i].first)
+      }
+
+      val used = BooleanArray(segments.size)
+      val loops = mutableListOf<List<ScenePoint>>()
+      for (startIdx in segments.indices) {
+        if (used[startIdx]) continue
+        used[startIdx] = true
+        val loop = mutableListOf(segments[startIdx].first, segments[startIdx].second)
+        var currKey = segEnds[startIdx]
+        val startKey = segStarts[startIdx]
+        var guard = 0
+        while (currKey != startKey && guard++ < segments.size + 4) {
+          val neighbors = adj[currKey] ?: break
+          val nextEdge = neighbors.firstOrNull { !used[it.first] } ?: break
+          used[nextEdge.first] = true
+          val nextPt = nextEdge.second
+          val nextKey = snapKey(nextPt)
+          if (nextKey == startKey) break
+          loop.add(nextPt)
+          currKey = nextKey
+        }
+        if (loop.size >= 3 && currKey == startKey) {
+          loops.add(loop)
+        }
+      }
+
+      if (loops.isEmpty()) continue
+
+      // Build 2D basis (u, v) on plane
+      val nLen = sqrt(plane.normal.x * plane.normal.x + plane.normal.y * plane.normal.y + plane.normal.z * plane.normal.z).coerceAtLeast(1e-6)
+      val nx = plane.normal.x / nLen
+      val ny = plane.normal.y / nLen
+      val nz = plane.normal.z / nLen
+      val rx = if (abs(ny) < 0.9) 0.0 else 1.0
+      val ry = if (abs(ny) < 0.9) 1.0 else 0.0
+      val rz = 0.0
+      val uxRaw = ry * nz - rz * ny
+      val uyRaw = rz * nx - rx * nz
+      val uzRaw = rx * ny - ry * nx
+      val uLen = sqrt(uxRaw * uxRaw + uyRaw * uyRaw + uzRaw * uzRaw).coerceAtLeast(1e-6)
+      val ux = uxRaw / uLen; val uy = uyRaw / uLen; val uz = uzRaw / uLen
+      val vx = ny * uz - nz * uy
+      val vy = nz * ux - nx * uz
+      val vz = nx * uy - ny * ux
+      val origin = loops[0][0]
+
+      for (loop in loops) {
+        // Add bold cut-boundary edges
+        val eBase = edgePoints.size
+        edgePoints.addAll(loop)
+        for (i in loop.indices) {
+          val j = (i + 1) % loop.size
+          edgeList.add(
+            NativeVisualEdge(
+              first = eBase + i,
+              second = eBase + j,
+              triangleIndices = IntArray(0),
+              sharp = true,
+            ),
+          )
+        }
+
+        // Project to 2D (u, v) and triangulate via ear clipping
+        val pts2d = loop.map { p ->
+          val dx = p.x - origin.x; val dy = p.y - origin.y; val dz = p.z - origin.z
+          (dx * ux + dy * uy + dz * uz) to (dx * vx + dy * vy + dz * vz)
+        }
+        var signedArea = 0.0
+        for (i in pts2d.indices) {
+          val j = (i + 1) % pts2d.size
+          signedArea += pts2d[i].first * pts2d[j].second - pts2d[j].first * pts2d[i].second
+        }
+        if (abs(signedArea) < 1e-4) continue
+
+        val orderedLoop = if (signedArea > 0) loop else loop.reversed()
+        val ordered2d = if (signedArea > 0) pts2d else pts2d.reversed()
+
+        val cBase = capPoints.size
+        capPoints.addAll(orderedLoop)
+
+        val remaining = ordered2d.indices.toMutableList()
+        var earGuard = 0
+        val maxIter = remaining.size * remaining.size + 8
+        while (remaining.size >= 3 && earGuard++ < maxIter) {
+          var clippedEar = false
+          val count = remaining.size
+          for (i in 0 until count) {
+            val iPrev = remaining[(i + count - 1) % count]
+            val iCurr = remaining[i]
+            val iNext = remaining[(i + 1) % count]
+            val ax = ordered2d[iPrev].first; val ay = ordered2d[iPrev].second
+            val bx = ordered2d[iCurr].first; val by = ordered2d[iCurr].second
+            val cx = ordered2d[iNext].first; val cy = ordered2d[iNext].second
+            val cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+            if (cross <= 1e-7) continue
+
+            var containsPoint = false
+            for (k in remaining) {
+              if (k == iPrev || k == iCurr || k == iNext) continue
+              val px = ordered2d[k].first; val py = ordered2d[k].second
+              val c1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+              val c2 = (cx - bx) * (py - by) - (cy - by) * (px - bx)
+              val c3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx)
+              if (c1 >= -1e-7 && c2 >= -1e-7 && c3 >= -1e-7) {
+                containsPoint = true
+                break
+              }
+            }
+            if (!containsPoint) {
+              capTriangles.add(intArrayOf(cBase + iPrev, cBase + iCurr, cBase + iNext))
+              remaining.removeAt(i)
+              clippedEar = true
+              break
+            }
+          }
+          if (!clippedEar) break
+        }
+      }
+    }
+
+    val capGeo = if (capPoints.isNotEmpty() && capTriangles.isNotEmpty()) {
+      val vBuf = ByteBuffer.allocateDirect(capPoints.size * 12).order(ByteOrder.nativeOrder())
+      for (p in capPoints) {
+        vBuf.putFloat(p.x.toFloat()); vBuf.putFloat(p.y.toFloat()); vBuf.putFloat(p.z.toFloat())
+      }
+      vBuf.flip()
+      val rawIBuf = ByteBuffer.allocateDirect(capTriangles.size * 3 * Int.SIZE_BYTES).order(ByteOrder.nativeOrder())
+      val iBuf = rawIBuf.asIntBuffer()
+      for (t in capTriangles) {
+        iBuf.put(t[0]); iBuf.put(t[1]); iBuf.put(t[2])
+      }
+      iBuf.flip()
+      GeometryData(
+        vertexCount = capPoints.size,
+        indexCount = capTriangles.size * 3,
+        vertexData = vBuf,
+        indexData = iBuf,
+        rawIndexBuffer = rawIBuf,
+        bounds = boundsForPoints(capPoints),
+        points = capPoints,
+        triangles = capTriangles,
+      )
+    } else null
+
+    val cutEdgeGeo = if (edgePoints.isNotEmpty() && edgeList.isNotEmpty()) {
+      RenderSceneEdgeGeometry.build(
+        "section",
+        edgePoints,
+        edgeList,
+        emptyList(),
+        wallEdgePass = false,
+        wallJunctionEdges = false,
+        radiusScale = 1.0,
+        edgeKind = "sectionCut",
+      )
+    } else null
+
+    return SectionCutCapResult(capGeo, cutEdgeGeo)
+  }
 }
 
 

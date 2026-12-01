@@ -86,6 +86,10 @@ final class ViewerAppSettings {
     this.sunAzimuthDegrees = 135.0,
     this.sunAltitudeDegrees = 45.0,
     this.shadowIntensity = 0.38,
+    this.shadowSoftness = 'balanced',
+    this.sectionCutFillColor = 'charcoal',
+    this.sectionCutEdgeWidth = 1.8,
+    this.sectionSunCutThrough = true,
     // 9. Tablet & Stylus
     this.palmRejection = true,
     this.stylusDoubleTapAction = 'undo',
@@ -151,6 +155,10 @@ final class ViewerAppSettings {
         sunAzimuthDegrees = 135.0,
         sunAltitudeDegrees = 45.0,
         shadowIntensity = 0.38,
+        shadowSoftness = 'balanced',
+        sectionCutFillColor = 'charcoal',
+        sectionCutEdgeWidth = 1.8,
+        sectionSunCutThrough = true,
         palmRejection = true,
         stylusDoubleTapAction = 'undo',
         pressureSensitivity = false,
@@ -228,6 +236,10 @@ final class ViewerAppSettings {
   final double sunAzimuthDegrees;
   final double sunAltitudeDegrees;
   final double shadowIntensity;
+  final String shadowSoftness;
+  final String sectionCutFillColor;
+  final double sectionCutEdgeWidth;
+  final bool sectionSunCutThrough;
 
   // 9. Tablet & Stylus
   final bool palmRejection;
@@ -294,6 +306,10 @@ final class ViewerAppSettings {
     double? sunAzimuthDegrees,
     double? sunAltitudeDegrees,
     double? shadowIntensity,
+    String? shadowSoftness,
+    String? sectionCutFillColor,
+    double? sectionCutEdgeWidth,
+    bool? sectionSunCutThrough,
     bool? palmRejection,
     String? stylusDoubleTapAction,
     bool? pressureSensitivity,
@@ -357,6 +373,10 @@ final class ViewerAppSettings {
       sunAzimuthDegrees: sunAzimuthDegrees ?? this.sunAzimuthDegrees,
       sunAltitudeDegrees: sunAltitudeDegrees ?? this.sunAltitudeDegrees,
       shadowIntensity: shadowIntensity ?? this.shadowIntensity,
+      shadowSoftness: shadowSoftness ?? this.shadowSoftness,
+      sectionCutFillColor: sectionCutFillColor ?? this.sectionCutFillColor,
+      sectionCutEdgeWidth: sectionCutEdgeWidth ?? this.sectionCutEdgeWidth,
+      sectionSunCutThrough: sectionSunCutThrough ?? this.sectionSunCutThrough,
       palmRejection: palmRejection ?? this.palmRejection,
       stylusDoubleTapAction:
           stylusDoubleTapAction ?? this.stylusDoubleTapAction,
@@ -423,6 +443,10 @@ final class ViewerAppSettings {
         'sunAzimuthDegrees': sunAzimuthDegrees,
         'sunAltitudeDegrees': sunAltitudeDegrees,
         'shadowIntensity': shadowIntensity,
+        'shadowSoftness': shadowSoftness,
+        'sectionCutFillColor': sectionCutFillColor,
+        'sectionCutEdgeWidth': sectionCutEdgeWidth,
+        'sectionSunCutThrough': sectionSunCutThrough,
         'palmRejection': palmRejection,
         'stylusDoubleTapAction': stylusDoubleTapAction,
         'pressureSensitivity': pressureSensitivity,
@@ -520,7 +544,14 @@ final class ViewerAppSettings {
               .clamp(15.0, 80.0),
       shadowIntensity:
           ((json['shadowIntensity'] as num?)?.toDouble() ?? 0.38)
-              .clamp(0.10, 0.75),
+              .clamp(0.10, 0.90),
+      shadowSoftness: json['shadowSoftness']?.toString() ?? 'balanced',
+      sectionCutFillColor:
+          json['sectionCutFillColor']?.toString() ?? 'charcoal',
+      sectionCutEdgeWidth:
+          ((json['sectionCutEdgeWidth'] as num?)?.toDouble() ?? 1.8)
+              .clamp(0.8, 3.0),
+      sectionSunCutThrough: json['sectionSunCutThrough'] != false,
       palmRejection: json['palmRejection'] != false,
       stylusDoubleTapAction:
           json['stylusDoubleTapAction']?.toString() ?? 'undo',

@@ -618,16 +618,27 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
             trailing: SizedBox(
               width: 210,
               child: Slider(
-                value: _current.shadowIntensity.clamp(0.10, 0.75),
+                value: _current.shadowIntensity.clamp(0.10, 0.90),
                 min: 0.10,
-                max: 0.75,
-                divisions: 13,
+                max: 0.90,
+                divisions: 16,
                 label: '${(_current.shadowIntensity * 100).round()}%',
                 onChanged: (val) => _applyChange(
                   _current.copyWith(shadowIntensity: val),
                 ),
               ),
             ),
+          ),
+          _dropdownTile<String>(
+            title: 'Soya cheti uslubi (Shadow Softness)',
+            subtitle: 'Qirrali keskin soya yoki atrofga yumshoq yoyilgan soya',
+            value: _current.shadowSoftness,
+            items: const [
+              DropdownMenuItem(value: 'sharp', child: Text('Qirrali / Keskin (Sharp — Aniq)')),
+              DropdownMenuItem(value: 'balanced', child: Text('Muvozanatli (Balanced — Tavsiya)')),
+              DropdownMenuItem(value: 'soft', child: Text('Yumshoq / Yoyilgan (Soft Penumbra)')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(shadowSoftness: val)),
           ),
           const SizedBox(height: 8),
           _SunGroundPicker(
@@ -661,6 +672,46 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
               DropdownMenuItem(value: 'off', child: Text('Chiziqlarsiz (Faqat yuzalar)')),
             ],
             onChanged: (val) => _applyChange(_current.copyWith(edgeLineStyle: val)),
+          ),
+          const Divider(),
+          _dropdownTile<String>(
+            title: '3D Qirqim kesilgan yuza rangi (Section Cut Poché)',
+            subtitle: 'Section Box va Section View kesgan devor/plita yuzasi rangi',
+            value: _current.sectionCutFillColor,
+            items: const [
+              DropdownMenuItem(value: 'charcoal', child: Text('To‘q ko‘mir (Revit Dark) — Tavsiya')),
+              DropdownMenuItem(value: 'black', child: Text('Qora (Pure Black)')),
+              DropdownMenuItem(value: 'slate', child: Text('Kulrang (Slate Gray)')),
+              DropdownMenuItem(value: 'light', child: Text('Och kulrang (Light Gray)')),
+              DropdownMenuItem(value: 'terracotta', child: Text('G‘isht / Terrakota (Brick)')),
+              DropdownMenuItem(value: 'material', child: Text('Element rangi (Material Color)')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(sectionCutFillColor: val)),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Qirqim chekkasi qalinligi (Section Cut Edge)'),
+            subtitle: Text('${_current.sectionCutEdgeWidth.toStringAsFixed(1)}×'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.sectionCutEdgeWidth.clamp(0.8, 3.0),
+                min: 0.8,
+                max: 3.0,
+                divisions: 11,
+                label: '${_current.sectionCutEdgeWidth.toStringAsFixed(1)}×',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(sectionCutEdgeWidth: val),
+                ),
+              ),
+            ),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _current.sectionSunCutThrough,
+            title: const Text('Qirqim ichiga quyosh nuri va soya tushishi'),
+            subtitle: const Text('Section ochilgan xonalarga quyosh burchagi bo‘yicha real soya tushiradi'),
+            onChanged: (val) => _applyChange(_current.copyWith(sectionSunCutThrough: val)),
           ),
           const Divider(),
           ListTile(

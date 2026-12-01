@@ -12,12 +12,15 @@ internal object RenderSceneLightingMath {
    */
   fun isShadowCasterKind(kind: String): Boolean {
     val norm = normalizeKind(kind)
-    return norm == "wall" || norm == "roof"
+    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" ||
+      norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling"
   }
 
   fun isShadowReceiverKind(kind: String): Boolean {
     val norm = normalizeKind(kind)
-    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" || norm == "site" || norm == "ground"
+    return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" ||
+      norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling" ||
+      norm == "furniture" || norm == "casework" || norm == "door" || norm == "site" || norm == "ground"
   }
 
   /**
@@ -54,9 +57,11 @@ internal object RenderSceneLightingMath {
     orbitYawRadians: Double,
     azimuthDegrees: Double = 135.0,
     altitudeDegrees: Double = 45.0,
+    sectionSunCutThrough: Boolean = true,
   ): FloatArray {
-    val isElevationOrSection = RenderSceneCameraMath.isElevationProjection(mode) || mode == "section"
-    if (isElevationOrSection) {
+    val isElevationOnly = RenderSceneCameraMath.isElevationProjection(mode) ||
+      (mode == "section" && !sectionSunCutThrough)
+    if (isElevationOnly) {
       val cosYaw = kotlin.math.cos(orbitYawRadians)
       val sinYaw = kotlin.math.sin(orbitYawRadians)
       val forwardX = -cosYaw

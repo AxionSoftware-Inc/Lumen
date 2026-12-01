@@ -215,6 +215,10 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
           'sunAzimuthDegrees': _settings.sunAzimuthDegrees,
           'sunAltitudeDegrees': _settings.sunAltitudeDegrees,
           'shadowIntensity': _settings.shadowIntensity,
+          'shadowSoftness': _settings.shadowSoftness,
+          'sectionCutFillColor': _settings.sectionCutFillColor,
+          'sectionCutEdgeWidth': _settings.sectionCutEdgeWidth,
+          'sectionSunCutThrough': _settings.sectionSunCutThrough,
         },
       ).catchError((_) {}),
     );

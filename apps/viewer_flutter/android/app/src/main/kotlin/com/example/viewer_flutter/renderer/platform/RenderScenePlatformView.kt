@@ -283,6 +283,10 @@ internal class RenderScenePlatformView(
         val sunAzimuthDegrees = (payload?.get("sunAzimuthDegrees") as? Number)?.toDouble()
         val sunAltitudeDegrees = (payload?.get("sunAltitudeDegrees") as? Number)?.toDouble()
         val shadowIntensity = (payload?.get("shadowIntensity") as? Number)?.toDouble()
+        val shadowSoftness = payload?.get("shadowSoftness") as? String
+        val sectionCutFillColor = payload?.get("sectionCutFillColor") as? String
+        val sectionCutEdgeWidth = (payload?.get("sectionCutEdgeWidth") as? Number)?.toFloat()
+        val sectionSunCutThrough = payload?.get("sectionSunCutThrough") as? Boolean
         view.setRenderPerformanceSettings(
           shadows = dynamicShadows,
           ambientOcclusion = ambientOcclusion,
@@ -293,6 +297,10 @@ internal class RenderScenePlatformView(
           sunAzimuthDegrees = sunAzimuthDegrees,
           sunAltitudeDegrees = sunAltitudeDegrees,
           shadowIntensity = shadowIntensity,
+          shadowSoftness = shadowSoftness,
+          sectionCutFillColor = sectionCutFillColor,
+          sectionCutEdgeWidth = sectionCutEdgeWidth,
+          sectionSunCutThrough = sectionSunCutThrough,
         )
         result.success(null)
       }

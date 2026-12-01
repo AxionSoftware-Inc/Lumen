@@ -478,6 +478,13 @@ internal class RenderScenePresenterBindings(
         override var edgeLineWidth: Float
           get() = host.edgeLineWidth
           set(value) { host.edgeLineWidth = value }
+        override var sectionCutFillColor: String
+          get() = host.sectionCutFillColor
+          set(value) { host.sectionCutFillColor = value }
+        override var sectionCutEdgeWidth: Float
+          get() = host.sectionCutEdgeWidth
+          set(value) { host.sectionCutEdgeWidth = value }
+        override fun sectionCutCapRgba(): FloatArray = host.sectionCutCapRgba()
         override var renderDirty: Boolean
           get() = frameRenderer.renderDirty
           set(value) { frameRenderer.renderDirty = value }
@@ -486,8 +493,14 @@ internal class RenderScenePresenterBindings(
         override fun supportsFilamentShadows(mode: String): Boolean = lightingManager.supportsFilamentShadows(mode)
         override fun applyDisplayLightingPreset() = lightingManager.applyDisplayLightingPreset()
         override fun updateSunLightDirection(mode: String) = lightingManager.updateSunLightDirection(mode)
-        override fun updateSunSettings(azimuthDegrees: Double?, altitudeDegrees: Double?, intensity: Double?): Boolean =
-          lightingManager.updateSunSettings(azimuthDegrees, altitudeDegrees, intensity)
+        override fun updateSunSettings(
+          azimuthDegrees: Double?,
+          altitudeDegrees: Double?,
+          intensity: Double?,
+          softness: String?,
+          sunCutThrough: Boolean?,
+        ): Boolean =
+          lightingManager.updateSunSettings(azimuthDegrees, altitudeDegrees, intensity, softness, sunCutThrough)
         override fun updateShadowRange() = lightingManager.updateShadowRange(host.sceneMetrics.bounds)
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
           batchController.createGroundReceiver(engine, scene, sceneState)
@@ -589,6 +602,10 @@ internal class RenderScenePresenterBindings(
         override val orbitCenter: ScenePoint get() = host.orbitCenter
         override val clipVolume: ClipVolumeState get() = host.clipVolume
         override val clipPlanes: List<ClipPlane> get() = host.clipPlanes
+        override val edgeLineWidth: Float get() = host.edgeLineWidth
+        override val sectionCutFillColor: String get() = host.sectionCutFillColor
+        override val sectionCutEdgeWidth: Float get() = host.sectionCutEdgeWidth
+        override fun sectionCutCapRgba(): FloatArray = host.sectionCutCapRgba()
         override val isometricCurvedWallEdgeVisible: Boolean get() = host.isometricCurvedWallEdgeVisible
         override val renderables: MutableMap<Long, FilamentRenderableEntry> get() = host.renderables
         override val faceBatches: MutableList<FaceBatchEntry> get() = host.faceBatches
