@@ -157,10 +157,17 @@ internal class RenderSceneCameraController(
       markLiveCameraStateDirty()
       return
     }
+    val isOrtho = host.projectionMode != "isometric" || host.orbitProjectionStyle == "orthographic"
+    val bounds = host.sceneBounds
+    val sceneSpan = max(
+      bounds.max.x - bounds.min.x,
+      max(bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z),
+    ).coerceAtLeast(10.0)
+    val effectiveEyeDist = if (isOrtho) max(orbitDistance, max(sceneSpan * 2.5, 450.0)) else orbitDistance
     val cosPitch = cos(orbitPitchRadians)
-    val eyeX = center.x + orbitDistance * cosPitch * cos(orbitYawRadians)
-    val eyeZ = center.z + orbitDistance * cosPitch * sin(orbitYawRadians)
-    val eyeY = center.y + orbitDistance * sin(orbitPitchRadians)
+    val eyeX = center.x + effectiveEyeDist * cosPitch * cos(orbitYawRadians)
+    val eyeZ = center.z + effectiveEyeDist * cosPitch * sin(orbitYawRadians)
+    val eyeY = center.y + effectiveEyeDist * sin(orbitPitchRadians)
     camera.lookAt(
       eyeX,
       eyeY,
@@ -334,16 +341,34 @@ internal class RenderSceneCameraController(
     val (near, sceneFar) = cameraDepthRange(bounds, sceneSpan)
     val far = sceneFar
     if (host.projectionMode != "isometric" || host.orbitProjectionStyle == "orthographic") {
-      val halfHeight = if (host.projectionMode == "topDown") topDownZoom else max(orbitDistance * 0.6, 2.0)
+      if (host.projectionMode == "topDown") {
+        val halfHeight = topDownZoom
+        val halfWidth = halfHeight * aspect
+        camera.setProjection(
+          Camera.Projection.ORTHO,
+          -halfWidth,
+          halfWidth,
+          -halfHeight,
+          halfHeight,
+          near,
+          far,
+        )
+        return
+      }
+      val halfHeight = max(orbitDistance * 0.6, 0.5)
       val halfWidth = halfHeight * aspect
+      val safeSpan = max(sceneSpan, 10.0)
+      val orthoEyeDist = max(orbitDistance, max(safeSpan * 2.5, 450.0))
+      val orthoNear = 0.5
+      val orthoFar = orthoEyeDist * 2.5 + safeSpan * 2.0
       camera.setProjection(
         Camera.Projection.ORTHO,
         -halfWidth,
         halfWidth,
         -halfHeight,
         halfHeight,
-        near,
-        far,
+        orthoNear,
+        orthoFar,
       )
       return
     }

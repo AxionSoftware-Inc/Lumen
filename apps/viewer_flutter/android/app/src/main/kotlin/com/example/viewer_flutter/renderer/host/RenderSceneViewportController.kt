@@ -353,18 +353,27 @@ internal class RenderSceneViewportController(
         enabled = ambientOcclusion
         quality = View.QualityLevel.HIGH
         upsampling = View.QualityLevel.HIGH
-        bilateralThreshold = 0.05f
-        intensity = 1.15f
-        radius = 0.45f
+        bilateralThreshold = 0.03f
+        intensity = 0.50f
+        radius = 0.25f
       }
       host.filamentView?.ambientOcclusion =
         if (ambientOcclusion) View.AmbientOcclusion.SSAO else View.AmbientOcclusion.NONE
     }
     if (antiAliasing != null) {
-      host.filamentView?.antiAliasing = when (antiAliasing) {
-        "msaa2x", "msaa4x" -> View.AntiAliasing.FXAA
-        "off" -> View.AntiAliasing.NONE
-        else -> View.AntiAliasing.FXAA
+      val samples = when (antiAliasing) {
+        "msaa4x" -> 4
+        "msaa2x" -> 2
+        else -> 1
+      }
+      host.filamentView?.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
+        enabled = samples > 1
+        sampleCount = samples
+      }
+      host.filamentView?.antiAliasing = if (antiAliasing == "fxaa") {
+        View.AntiAliasing.FXAA
+      } else {
+        View.AntiAliasing.NONE
       }
     }
     var edgeStyleChanged = false

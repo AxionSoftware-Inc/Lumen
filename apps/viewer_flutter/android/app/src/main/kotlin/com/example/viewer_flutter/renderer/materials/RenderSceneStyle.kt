@@ -429,19 +429,19 @@ internal object RenderSceneStyle {
       val isDarkTheme = viewportTheme == "standardDark" || viewportTheme == "amoledBlack"
       if (materialClass == BimMaterialClass.GRASS || materialClass == BimMaterialClass.FOLIAGE) {
         return if (isDarkTheme) floatArrayOf(0.24f, 0.27f, 0.25f, 1.0f)
-        else floatArrayOf(0.76f, 0.78f, 0.80f, 1.0f)
+        else floatArrayOf(0.84f, 0.86f, 0.88f, 1.0f)
       }
       if (kind == "site" || kind == "ground" || materialClass == BimMaterialClass.EARTH) {
         return when (viewportTheme) {
           "standardDark" -> floatArrayOf(0.22f, 0.24f, 0.27f, 1.0f)
           "amoledBlack" -> floatArrayOf(0.16f, 0.17f, 0.20f, 1.0f)
-          else -> floatArrayOf(0.86f, 0.87f, 0.89f, 1.0f)
+          else -> floatArrayOf(0.91f, 0.92f, 0.93f, 1.0f)
         }
       }
       return when (viewportTheme) {
         "standardDark" -> floatArrayOf(0.32f, 0.34f, 0.37f, 1.0f)
         "amoledBlack" -> floatArrayOf(0.24f, 0.26f, 0.29f, 1.0f)
-        else -> floatArrayOf(0.95f, 0.955f, 0.965f, 1.0f)
+        else -> floatArrayOf(0.985f, 0.988f, 0.992f, 1.0f)
       }
     }
 
@@ -540,7 +540,7 @@ internal object RenderSceneStyle {
 
   fun viewportEdgeColor(theme: String): FloatArray =
     if (theme == "light") {
-      floatArrayOf(0.22f, 0.25f, 0.29f, 0.85f)
+      floatArrayOf(0.16f, 0.19f, 0.23f, 0.78f)
     } else {
       floatArrayOf(0.72f, 0.77f, 0.80f, 0.88f)
     }

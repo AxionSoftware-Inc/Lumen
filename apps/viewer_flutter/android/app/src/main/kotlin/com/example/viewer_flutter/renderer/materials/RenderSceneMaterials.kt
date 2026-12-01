@@ -27,7 +27,7 @@ void material(inout MaterialInputs material) {
     prepareMaterial(material);
     float3 n = getWorldGeometricNormalVector();
     float sky = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-    float hemi = mix(0.88, 1.03, sky);
+    float hemi = mix(0.94, 1.02, sky);
     material.baseColor = float4(materialParams.baseColor.rgb * hemi, materialParams.baseColor.a);
     material.roughness = materialParams.pbrParams.x;
     material.metallic = materialParams.pbrParams.y;
@@ -88,7 +88,7 @@ void materialVertex(inout MaterialVertexInputs material) {
     // Filament uses a reversed-Z depth buffer (near = 1, far = 0), so a tiny
     // positive clipA.z bias clears 24-bit surface z-fighting without bleeding
     // hidden edges through occluding walls.
-    clipA.z += 0.00004 * abs(wA);
+    clipA.z += 0.000008 * abs(wA);
     material.worldPosition = getWorldFromClipMatrix() * clipA;
 }
 """

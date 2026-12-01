@@ -241,7 +241,7 @@ internal class RenderSceneFilamentHostView(
   internal val nativeCacheResidentChunks: LinkedHashSet<Int> get() = nativeCacheStreamer.nativeCacheResidentChunks
   internal var nativeCacheFullBounds: SceneBounds? = null
   internal var edgeLineStyle: String = "revit"
-  internal var edgeLineWidth: Float = 0.85f
+  internal var edgeLineWidth: Float = 0.52f
   internal var currentSceneFingerprint: Long? = null
   internal var selectedElementId: Long?
     get() = authoringPresenter.selectedElementId
@@ -342,11 +342,11 @@ internal class RenderSceneFilamentHostView(
   // scale; they do not switch to an unoccluded wireframe-like pass.
   internal var displayStyle = "shaded"
   internal var viewportTheme = "light"
-  internal var shadowsEnabled = false
+  internal var shadowsEnabled = true
   internal var hdriVisible = false
-  internal var shadowSoftness: String = "balanced"
-  internal var sectionCutFillColor: String = "charcoal"
-  internal var sectionCutEdgeWidth: Float = 1.8f
+  internal var shadowSoftness: String = "sharp"
+  internal var sectionCutFillColor: String = "black"
+  internal var sectionCutEdgeWidth: Float = 2.4f
   internal var sectionSunCutThrough: Boolean = true
   internal var edgeLineColorMode: String = "dark"
 
@@ -454,7 +454,7 @@ internal class RenderSceneFilamentHostView(
       // Transparency here caused the window faces to fight the wall/opening
       // depth on the tablet while zooming and orbiting.
       filamentView?.isTransparentPickingEnabled = true
-      filamentView?.antiAliasing = View.AntiAliasing.FXAA
+      filamentView?.antiAliasing = View.AntiAliasing.NONE
       filamentView?.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
         enabled = true
         sampleCount = 4
@@ -466,7 +466,9 @@ internal class RenderSceneFilamentHostView(
         enabled = false
         quality = View.QualityLevel.HIGH
         upsampling = View.QualityLevel.HIGH
-        bilateralThreshold = 0.05f
+        bilateralThreshold = 0.03f
+        intensity = 0.50f
+        radius = 0.25f
       }
       filamentView?.ambientOcclusionOptions = aoOptions
       filamentView?.ambientOcclusion = View.AmbientOcclusion.NONE
@@ -475,8 +477,8 @@ internal class RenderSceneFilamentHostView(
       }
       filamentView?.bloomOptions = bloomOptions
       val dynResOptions = View.DynamicResolutionOptions().apply {
-        enabled = true
-        minScale = 0.78f
+        enabled = false
+        minScale = 1.0f
         maxScale = 1.0f
         sharpness = 0.95f
       }

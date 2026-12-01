@@ -44,13 +44,13 @@ internal class RenderSceneLightingManager(
     private set
   var fillLightEntity: Int? = null
     private set
-  var sunAzimuthDegrees: Double = 135.0
+  var sunAzimuthDegrees: Double = 215.0
     private set
-  var sunAltitudeDegrees: Double = 45.0
+  var sunAltitudeDegrees: Double = 42.0
     private set
-  var shadowIntensity: Double = 0.38
+  var shadowIntensity: Double = 0.45
     private set
-  var shadowSoftness: String = "balanced"
+  var shadowSoftness: String = "sharp"
     private set
   var sectionSunCutThrough: Boolean = true
     private set
@@ -133,8 +133,8 @@ internal class RenderSceneLightingManager(
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = if (isSoft) 1024 else 2048
       shadowCascades = 1
-      constantBias = if (isSharp) 0.0005f else if (isSoft) 0.0015f else 0.001f
-      normalBias = if (isSharp) 0.4f else if (isSoft) 0.8f else 0.6f
+      constantBias = if (isSharp) 0.0004f else if (isSoft) 0.0015f else 0.001f
+      normalBias = if (isSharp) 0.35f else if (isSoft) 0.8f else 0.6f
       shadowNearHint = 1.0f
       shadowFarHint = 100.0f
       shadowFar = 0.0f
@@ -239,9 +239,9 @@ internal class RenderSceneLightingManager(
     val ambScale = ambientLightIntensity.toFloat().coerceIn(0.5f, 1.6f)
     if (hasIbl) {
       val shadowIbl = if (isSolid) {
-        (20000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(7000.0f, 19000.0f)
+        (26000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(13000.0f, 25000.0f)
       } else {
-        (19000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(6000.0f, 18000.0f)
+        (22000.0f - (shadowIntensity.toFloat() * 13000.0f)).coerceIn(10000.0f, 21000.0f)
       }
       indirectLight?.intensity = (if (isShadowed) shadowIbl else BIM_IBL_INTENSITY) * ambScale
     }
@@ -250,9 +250,9 @@ internal class RenderSceneLightingManager(
       val sunInst = lm.getInstance(sun)
       if (sunInst != 0) {
         val shadowSun = if (isSolid) {
-          (62000.0f + (shadowIntensity.toFloat() * 40000.0f)).coerceIn(62000.0f, 102000.0f)
+          (75000.0f + (shadowIntensity.toFloat() * 45000.0f)).coerceIn(75000.0f, 120000.0f)
         } else {
-          (56000.0f + (shadowIntensity.toFloat() * 40000.0f)).coerceIn(56000.0f, 96000.0f)
+          (65000.0f + (shadowIntensity.toFloat() * 42000.0f)).coerceIn(65000.0f, 108000.0f)
         }
         lm.setIntensity(sunInst, if (isShadowed) shadowSun else BIM_SUN_INTENSITY)
         lm.setShadowCaster(sunInst, isShadowed)
@@ -263,7 +263,7 @@ internal class RenderSceneLightingManager(
       val fillInst = lm.getInstance(fill)
       if (fillInst != 0) {
         val fillIntensity = if (isShadowed) {
-          (15000.0f - (shadowIntensity.toFloat() * 11000.0f)).coerceIn(4500.0f, 14000.0f) * ambScale
+          (12000.0f - (shadowIntensity.toFloat() * 8000.0f)).coerceIn(4500.0f, 11000.0f) * ambScale
         } else {
           24000.0f * ambScale
         }
