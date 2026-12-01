@@ -560,6 +560,10 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
     final useNativeForCurrentProjection = useNativeAndroidView &&
         widget.controller.projectionMode != RenderSceneProjectionMode.topDown;
     final nativeClipOwnsInteraction = widget.controller.nativeOwnsClipGestures;
+    final nativeNavigationActive = useNativeForCurrentProjection &&
+        !_annotationModeActive &&
+        (widget.controller.projectionMode.is3D ||
+            widget.interactionMode == RenderSceneInteractionMode.select);
     return FallbackRenderSceneView(
       controller: widget.controller,
       interactionMode: widget.interactionMode,
@@ -589,13 +593,12 @@ class _RenderSceneViewportState extends State<RenderSceneViewport> {
           ? Offstage(
               offstage: !useNativeForCurrentProjection,
               child: IgnorePointer(
-                // Native Filament owns gestures only for the 3D Section Box.
-                // Planar 2D topDown views use Flutter's cached 2D canvas path
-                // while keeping the PlatformView mounted for instant 2D<->3D switch.
+                // Native Filament owns gestures for 3D views and planar
+                // Section/Elevation select navigation; 2D topDown & authoring/
+                // annotation modes keep pointer ownership in Flutter.
                 ignoring: !useNativeForCurrentProjection ||
                     _annotationModeActive ||
-                    (!nativeClipOwnsInteraction &&
-                        !widget.controller.projectionMode.is3D),
+                    (!nativeClipOwnsInteraction && !nativeNavigationActive),
                 child: AndroidRenderSceneView(controller: widget.controller),
               ),
             )

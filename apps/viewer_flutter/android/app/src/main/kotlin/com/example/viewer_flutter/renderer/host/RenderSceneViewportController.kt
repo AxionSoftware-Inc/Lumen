@@ -233,7 +233,7 @@ internal class RenderSceneViewportController(
         if (host.projectionMode == "topDown") {
           host.topDownZoom = halfHeight
         } else {
-          host.orbitDistance = (halfHeight / 0.6).coerceIn(host.minimumPlanarOrbitDistance(), 250.0)
+          host.orbitDistance = (halfHeight / 0.6).coerceIn(host.minimumPlanarOrbitDistance(), 1200.0)
         }
       }
     } else if (orbitCenterPayload != null &&
@@ -406,17 +406,7 @@ internal class RenderSceneViewportController(
       sunChanged = true
     }
     if (shadowSoftness != null) {
-      host.filamentView?.setShadowType(
-        if (shadowSoftness == "soft") View.ShadowType.VSM else View.ShadowType.PCF,
-      )
-      if (shadowSoftness == "soft") {
-        host.filamentView?.vsmShadowOptions = View.VsmShadowOptions().apply {
-          anisotropy = 0
-          mipmapping = true
-          msaaSamples = 4
-          highPrecision = true
-        }
-      }
+      host.filamentView?.setShadowType(View.ShadowType.PCF)
     }
     var rebuildForSectionStyle = false
     if (sectionCutFillColor != null && host.sectionCutFillColor != sectionCutFillColor) {

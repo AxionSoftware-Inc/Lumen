@@ -142,7 +142,7 @@ internal object RenderSceneCameraMath {
     val visibleHalfHeight = if (orbitProjectionStyle == "perspective") {
       orbitDistance * tan(Math.toRadians(45.0) * 0.5)
     } else {
-      max(orbitDistance * 0.6, 2.0)
+      max(orbitDistance * 0.6, 0.5)
     }
     val metersPerPixel = (visibleHalfHeight * 2.0) / surfaceHeight.toDouble()
     return currentCenter.copy(

@@ -12,6 +12,7 @@ import 'render_scene_viewport_controller.dart';
 import 'render_scene_viewport_fallback.dart';
 import 'render_scene_viewport_painter.dart';
 import 'render_scene_viewport_planar.dart';
+import 'render_scene_viewport_types.dart';
 import 'viewport_view_cube.dart';
 
 /// Android PlatformView wrapper and fallback gesture/authoring surface.
@@ -38,7 +39,8 @@ class AndroidRenderSceneView extends StatelessWidget {
       creationParams: const <String, Object?>{},
       creationParamsCodec: const StandardMessageCodec(),
       gestureRecognizers:
-          nativeClipOwnsInteraction || controller.projectionMode.is3D
+          nativeClipOwnsInteraction ||
+                  controller.projectionMode != RenderSceneProjectionMode.topDown
               ? <Factory<OneSequenceGestureRecognizer>>{
                   Factory<OneSequenceGestureRecognizer>(
                     () => EagerGestureRecognizer(),

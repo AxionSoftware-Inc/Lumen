@@ -84,7 +84,7 @@ internal class RenderSceneCameraController(
   }
 
   fun minimumOrbitDistance(): Double = 0.12
-  fun minimumPlanarOrbitDistance(): Double = 0.5
+  fun minimumPlanarOrbitDistance(): Double = 0.25
 
   fun isPlanarProjection(mode: String = host.projectionMode): Boolean =
     RenderSceneCameraMath.isPlanarProjection(mode)

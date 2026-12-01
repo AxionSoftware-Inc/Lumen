@@ -113,7 +113,7 @@ internal class RenderSceneTouchHandler(
             host.topDownZoom = (host.topDownZoom / detector.scaleFactor.toDouble()).coerceIn(0.5, 200.0)
           } else {
             host.orbitDistance = (host.orbitDistance / detector.scaleFactor.toDouble())
-              .coerceIn(host.minimumPlanarOrbitDistance(), 250.0)
+              .coerceIn(host.minimumPlanarOrbitDistance(), 1200.0)
           }
         } else {
           val scale = detector.scaleFactor.toDouble()
@@ -132,10 +132,13 @@ internal class RenderSceneTouchHandler(
             )
             host.orbitDistance = maxOf(nextDistance, host.minimumOrbitDistance())
           } else {
-            host.orbitDistance = nextDistance.coerceIn(host.minimumOrbitDistance(), 250.0)
+            host.orbitDistance = nextDistance.coerceIn(host.minimumOrbitDistance(), 1200.0)
           }
         }
         host.markCameraDirty()
+        if (host.isPlanarProjection()) {
+          host.emitLiveCameraStateIfNeeded()
+        }
         host.requestRender(250L)
         return true
       }
@@ -147,6 +150,7 @@ internal class RenderSceneTouchHandler(
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         cancelOrbitInertia()
+        host.requestDisallowInterceptTouchEvent(true)
         if (host.projectionMode == "isometric") {
           host.nativeOrbitCameraActive = true
         }
@@ -170,6 +174,7 @@ internal class RenderSceneTouchHandler(
         // is still responsible for pinch distance, but on some tablet builds
         // it does not emit onScale for a pure focus translation.
         cancelOrbitInertia()
+        activeSectionHandle = null
         multiTouching = true
         multiTouchPinchActive = true
         multiTouchFocusX = RenderSceneCameraMath.pointerFocusX(event)
@@ -201,6 +206,7 @@ internal class RenderSceneTouchHandler(
                   // views (topDown, elevations, sections) at native 60/120fps display rate.
                   host.panPlanarCamera(focusDx, focusDy)
                   host.markCameraDirty()
+                  host.emitLiveCameraStateIfNeeded()
                   host.requestRender(250L)
                 }
               }
@@ -241,6 +247,9 @@ internal class RenderSceneTouchHandler(
             host.orbitPitchRadians = (host.orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
           }
           host.markCameraDirty()
+          if (host.isPlanarProjection()) {
+            host.emitLiveCameraStateIfNeeded()
+          }
           host.requestRender(250L)
         }
         return true
@@ -262,9 +271,10 @@ internal class RenderSceneTouchHandler(
         } else {
           multiTouchFocusValid = false
           multiTouching = false
-          // Keep pinch suppression active so releasing the remaining finger
-          // does not register as single-finger orbit or trigger inertia.
-          multiTouchPinchActive = true
+          // Keep pinch suppression active in 3D orbit so releasing the remaining
+          // finger does not register as single-finger orbit or trigger inertia.
+          // In planar views (Section / Elevation / Plan), allow immediate 1-finger pan.
+          multiTouchPinchActive = !host.isPlanarProjection()
         }
         val remainingIndex = (0 until event.pointerCount)
           .firstOrNull { index -> index != releasedIndex }
@@ -284,6 +294,7 @@ internal class RenderSceneTouchHandler(
         } else {
           cancelOrbitInertia()
         }
+        host.requestDisallowInterceptTouchEvent(false)
         activeSectionHandle = null
         multiTouching = false
         multiTouchPinchActive = false

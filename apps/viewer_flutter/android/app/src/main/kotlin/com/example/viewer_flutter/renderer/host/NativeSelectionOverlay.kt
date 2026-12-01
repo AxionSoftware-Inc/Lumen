@@ -313,7 +313,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     NativeSectionBoxHelper.hitSectionHandle(
       x = x,
       y = y,
-      enabled = sectionBoxEnabled,
+      enabled = sectionBoxEnabled && showSectionBoxFrame,
       topDown = topDown,
       density = resources.displayMetrics.density,
       minPoint = sectionBoxMin,

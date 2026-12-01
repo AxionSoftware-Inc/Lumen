@@ -131,7 +131,11 @@ internal class RenderSceneLightingManager(
     val isSharp = shadowSoftness == "sharp"
     val isSoft = shadowSoftness == "soft"
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = if (isSoft) 1024 else 2048
+      mapSize = when (shadowSoftness) {
+        "soft" -> 1024
+        "sharp" -> 2048
+        else -> 1536
+      }
       shadowCascades = 1
       constantBias = if (isSharp) 0.0004f else if (isSoft) 0.0015f else 0.001f
       normalBias = if (isSharp) 0.35f else if (isSoft) 0.8f else 0.6f

@@ -263,7 +263,11 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
         // could also reach Flutter's camera controller and replay a stale orbit
         // snapshot when the pinch ended.
         final nativeOwnedInteraction = widget.nativeRenderer &&
-            controller.projectionMode.is3D &&
+            (controller.projectionMode.is3D ||
+                (controller.projectionMode !=
+                        RenderSceneProjectionMode.topDown &&
+                    widget.interactionMode ==
+                        RenderSceneInteractionMode.select)) &&
             !widget.annotationGestureMode;
         controller.setViewportSize(size);
         RenderSceneLevel? inlineLevel;

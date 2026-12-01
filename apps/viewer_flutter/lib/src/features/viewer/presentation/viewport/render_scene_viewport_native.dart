@@ -48,8 +48,8 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
 
     if (_projectionMode.isPlanar) {
       final halfHeight = _projectionMode == RenderSceneProjectionMode.topDown
-          ? (topDownZoom ?? math.max(distance * 0.6, 2.0))
-          : math.max(distance * 0.6, 2.0);
+          ? (topDownZoom ?? math.max(distance * 0.6, 0.5))
+          : math.max(distance * 0.6, 0.5);
       final viewportH = _viewportSize.height > 1.0 ? _viewportSize.height : 800.0;
       final nextPlanZoom = (viewportH / (2.0 * math.max(halfHeight, 0.25))).clamp(0.1, 2000.0);
       final changed = !_sameCameraPoint(_planCamera.center, center) ||
