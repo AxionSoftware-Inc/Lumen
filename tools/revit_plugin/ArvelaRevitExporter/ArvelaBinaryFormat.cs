@@ -140,14 +140,26 @@ namespace ArvelaRevitExporter
                 writer.Write((uint)vertCount);
                 if (vertCount > 0 && elem.Vertices != null)
                 {
+#if NET8_0_OR_GREATER || NETCOREAPP
                     writer.Write(MemoryMarshal.AsBytes(elem.Vertices.AsSpan()));
+#else
+                    var vBytes = new byte[vertCount * sizeof(float)];
+                    Buffer.BlockCopy(elem.Vertices, 0, vBytes, 0, vBytes.Length);
+                    writer.Write(vBytes);
+#endif
                 }
 
                 int indCount = elem.Indices != null ? elem.Indices.Length : 0;
                 writer.Write((uint)indCount);
                 if (indCount > 0 && elem.Indices != null)
                 {
+#if NET8_0_OR_GREATER || NETCOREAPP
                     writer.Write(MemoryMarshal.AsBytes(elem.Indices.AsSpan()));
+#else
+                    var iBytes = new byte[indCount * sizeof(int)];
+                    Buffer.BlockCopy(elem.Indices, 0, iBytes, 0, iBytes.Length);
+                    writer.Write(iBytes);
+#endif
                 }
 
                 // Metadata dictionary

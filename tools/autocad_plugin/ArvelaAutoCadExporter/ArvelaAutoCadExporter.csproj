@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Default AutoCAD version if not specified via -p:AutoCadVersion=... -->
+    <AutoCadVersion Condition="'$(AutoCadVersion)' == ''">2025</AutoCadVersion>
+
+    <!-- AutoCAD 2025+ uses .NET 8; AutoCAD 2021-2024 uses .NET Framework 4.8 -->
+    <TargetFramework Condition="$(AutoCadVersion) &gt;= 2025">net8.0-windows</TargetFramework>
+    <TargetFramework Condition="$(AutoCadVersion) &lt; 2025">net48</TargetFramework>
+    <AssetTargetFallback Condition="$(AutoCadVersion) &gt;= 2025">$(AssetTargetFallback);net10.0</AssetTargetFallback>
+
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>ArvelaAutoCadExporter</AssemblyName>
+    <AssemblyTitle>Arvela BIM AutoCAD Connector</AssemblyTitle>
+    <Company>Arvela BIM Systems</Company>
+    <Product>Arvela BIM Connector for Autodesk AutoCAD</Product>
+    <Version>1.0.0</Version>
+    <Authors>Arvela BIM Systems</Authors>
+    <Description>High-speed wireless synchronization and .tbe.bin/.tec export between Autodesk AutoCAD and Arvela Mobile/Tablet BIM.</Description>
+    <Copyright>Copyright © 2026 Arvela BIM</Copyright>
+
+    <DefineConstants>$(DefineConstants);AUTOCAD$(AutoCadVersion)</DefineConstants>
+    <DefineConstants Condition="$(AutoCadVersion) &gt;= 2025">$(DefineConstants);AUTOCAD2025_OR_GREATER</DefineConstants>
+
+    <UseAutoCadNuGet Condition="'$(UseAutoCadNuGet)' == '' and !Exists('C:\Program Files\Autodesk\AutoCAD $(AutoCadVersion)\acdbmgd.dll')">true</UseAutoCadNuGet>
+
+    <!-- Map marketing year (2021-2026) to AutoCAD.NET NuGet package version (24.x-26.x) -->
+    <AutoCadNuGetVersion Condition="'$(AutoCadVersion)' == '2026'">26.*</AutoCadNuGetVersion>
+    <AutoCadNuGetVersion Condition="'$(AutoCadVersion)' == '2025'">25.0.*</AutoCadNuGetVersion>
+    <AutoCadNuGetVersion Condition="'$(AutoCadVersion)' == '2024'">24.3.*</AutoCadNuGetVersion>
+    <AutoCadNuGetVersion Condition="'$(AutoCadVersion)' == '2023'">24.2.*</AutoCadNuGetVersion>
+    <AutoCadNuGetVersion Condition="'$(AutoCadVersion)' == '2022'">24.1.*</AutoCadNuGetVersion>
+    <AutoCadNuGetVersion Condition="'$(AutoCadVersion)' == '2021'">24.0.*</AutoCadNuGetVersion>
+    <AutoCadNuGetVersion Condition="'$(AutoCadNuGetVersion)' == ''">25.*</AutoCadNuGetVersion>
+  </PropertyGroup>
+
+  <!-- Reuse platform-agnostic TBEB binary format, models, and Wi-Fi sync UI from Revit connector -->
+  <ItemGroup>
+    <Compile Include="..\..\revit_plugin\ArvelaRevitExporter\ArvelaModels.cs" Link="Shared\ArvelaModels.cs" />
+    <Compile Include="..\..\revit_plugin\ArvelaRevitExporter\ArvelaBinaryFormat.cs" Link="Shared\ArvelaBinaryFormat.cs" />
+    <Compile Include="..\..\revit_plugin\ArvelaRevitExporter\ArvelaNetworkManager.cs" Link="Shared\ArvelaNetworkManager.cs" />
+    <Compile Include="..\..\revit_plugin\ArvelaRevitExporter\ArvelaConnectDialog.cs" Link="Shared\ArvelaConnectDialog.cs" />
+    <Compile Include="..\..\revit_plugin\ArvelaRevitExporter\ArvelaTransferProgressDialog.cs" Link="Shared\ArvelaTransferProgressDialog.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseAutoCadNuGet)' == 'true'">
+    <PackageReference Include="AutoCAD.NET" Version="$(AutoCadNuGetVersion)" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseAutoCadNuGet)' != 'true'">
+    <Reference Include="accoremgd">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD $(AutoCadVersion)\accoremgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="acdbmgd">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD $(AutoCadVersion)\acdbmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="acmgd">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD $(AutoCadVersion)\acmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="acdbmgdbrep">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD $(AutoCadVersion)\acdbmgdbrep.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="$(AutoCadVersion) &lt; 2025">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="System.Net.Http" Version="4.3.4" />
+  </ItemGroup>
+</Project>

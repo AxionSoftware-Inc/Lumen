@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage
+  SchemaVersion="1.0"
+  AutodeskProduct="AutoCAD"
+  ProductType="Application"
+  Name="Arvela BIM AutoCAD Connector"
+  Description="Export DWG 2D/3D models to .tbe.bin/.tec and wirelessly sync with Arvela BIM Tablet."
+  AppVersion="1.0.0"
+  Author="Arvela BIM Systems"
+  ProductCode="{B8A2D4F1-6C3E-4E91-9A2B-4F7D8E123456}"
+  UpgradeCode="{C9E1F3A2-7D4B-4F02-8B3C-5E8A9F234567}">
+
+  <CompanyDetails Name="Arvela BIM Systems" />
+
+  <Components Description="AutoCAD 2021-2024 (.NET Framework 4.8)">
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R24.0" SeriesMax="R24.3" />
+    <ComponentEntry
+      AppName="ArvelaAutoCadExporter"
+      Version="1.0.0"
+      ModuleName="./Contents/2024/ArvelaAutoCadExporter.dll"
+      AppDescription="Arvela BIM AutoCAD Connector"
+      LoadOnAutoCADStartup="True"
+      LoadOnCommandInvocation="True">
+      <Commands GroupName="ARVELA_BIM">
+        <Command Local="ARVELAEXPORT" Global="ARVELAEXPORT" />
+        <Command Local="ARVELAWIFISYNC" Global="ARVELAWIFISYNC" />
+        <Command Local="ARVELAWIFIPULL" Global="ARVELAWIFIPULL" />
+        <Command Local="ARVELAINFO" Global="ARVELAINFO" />
+      </Commands>
+    </ComponentEntry>
+  </Components>
+
+  <Components Description="AutoCAD 2025-2026 (.NET 8)">
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R25.0" SeriesMax="R25.9" />
+    <ComponentEntry
+      AppName="ArvelaAutoCadExporter"
+      Version="1.0.0"
+      ModuleName="./Contents/2025/ArvelaAutoCadExporter.dll"
+      AppDescription="Arvela BIM AutoCAD Connector"
+      LoadOnAutoCADStartup="True"
+      LoadOnCommandInvocation="True">
+      <Commands GroupName="ARVELA_BIM">
+        <Command Local="ARVELAEXPORT" Global="ARVELAEXPORT" />
+        <Command Local="ARVELAWIFISYNC" Global="ARVELAWIFISYNC" />
+        <Command Local="ARVELAWIFIPULL" Global="ARVELAWIFIPULL" />
+        <Command Local="ARVELAINFO" Global="ARVELAINFO" />
+      </Commands>
+    </ComponentEntry>
+  </Components>
+</ApplicationPackage>
