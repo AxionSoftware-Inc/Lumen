@@ -361,6 +361,8 @@ internal class RenderScenePresenterBindings(
         override val currentScene: SceneState? get() = host.currentScene
         override val materialBuilderReady: Boolean get() = host.materialBuilderReady
         override val shadowsEnabled: Boolean get() = host.shadowsEnabled
+        override val sectionCutFillColor: String get() = host.sectionCutFillColor
+        override fun sectionCutCapRgba(): FloatArray = host.sectionCutCapRgba()
         override val groundReceiver: GroundReceiverEntry? get() = host.groundReceiver
         override val sceneMetrics: FilamentSceneMetrics get() = host.sceneMetrics
         override var projectionMode: String
@@ -513,7 +515,10 @@ internal class RenderScenePresenterBindings(
             sunCutThrough,
             ambientIntensity,
           )
-        override fun updateShadowRange() = lightingManager.updateShadowRange(host.sceneMetrics.bounds)
+        override fun updateShadowRange() = lightingManager.updateShadowRange(
+          if (host.sectionBoxEnabled) SceneBounds(host.sectionBoxMin, host.sectionBoxMax)
+          else host.sceneMetrics.bounds,
+        )
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
           batchController.createGroundReceiver(engine, scene, sceneState)
         override fun destroyGroundReceiver(engine: Engine, scene: Scene) =

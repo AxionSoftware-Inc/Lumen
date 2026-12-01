@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/settings/app_settings_model.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/presentation/design_system/arvela_tokens.dart';
 import '../../application/workspace/opened_view_tab.dart';
@@ -34,6 +35,8 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
     this.onRenameCamera,
     this.onUpdateCameraState,
     this.onReturnToStandard3D,
+    this.settings,
+    this.onUpdateSettings,
   });
 
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
@@ -55,6 +58,8 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
   final void Function(String id, String newLabel)? onRenameCamera;
   final ValueChanged<RenderSceneCameraState>? onUpdateCameraState;
   final VoidCallback? onReturnToStandard3D;
+  final ViewerAppSettings? settings;
+  final ValueChanged<ViewerAppSettings>? onUpdateSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -396,6 +401,142 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
               ),
             ),
             ArvelaSpacing.vGapMd,
+
+            if (settings != null && onUpdateSettings != null) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? ArvelaColors.slate800.withValues(alpha: 0.45)
+                      : ArvelaColors.slate100,
+                  borderRadius: BorderRadius.circular(ArvelaRadius.sm),
+                  border: Border.all(
+                    color: isDark ? ArvelaColors.slate700 : ArvelaColors.slate200,
+                    width: 0.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Qirqim va Soya',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? ArvelaColors.slate200 : ArvelaColors.slate800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final item in <(String, String, Color)>[
+                          ('charcoal', 'Ko‘mir', const Color(0xFF1E2022)),
+                          ('black', 'Qora', const Color(0xFF0F1115)),
+                          ('slate', 'Kulrang', const Color(0xFF64748B)),
+                          ('light', 'Och', const Color(0xFFE2E8F0)),
+                          ('terracotta', 'G‘isht', const Color(0xFF8B3A2B)),
+                          ('material', 'Material', ArvelaColors.primary),
+                        ])
+                          InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => onUpdateSettings!(
+                              settings!.copyWith(sectionCutFillColor: item.$1),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                color: settings!.sectionCutFillColor == item.$1
+                                    ? ArvelaColors.primary.withValues(alpha: 0.16)
+                                    : Colors.transparent,
+                                border: Border.all(
+                                  color: settings!.sectionCutFillColor == item.$1
+                                      ? ArvelaColors.primary
+                                      : (isDark ? ArvelaColors.slate700 : ArvelaColors.slate300),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: item.$3,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.black26, width: 0.5),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(item.$2, style: const TextStyle(fontSize: 10.5)),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Ramka', style: TextStyle(fontSize: 11)),
+                        ),
+                        Switch.adaptive(
+                          value: settings!.showSectionBoxFrame,
+                          onChanged: (v) => onUpdateSettings!(
+                            settings!.copyWith(showSectionBoxFrame: v),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text(
+                          'Soya ${(settings!.shadowIntensity * 100).round()}%',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: settings!.shadowIntensity.clamp(0.10, 0.90),
+                            min: 0.10,
+                            max: 0.90,
+                            divisions: 16,
+                            onChanged: (v) => onUpdateSettings!(
+                              settings!.copyWith(shadowIntensity: v),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        for (final soft in <(String, String)>[
+                          ('sharp', 'Qirrali'),
+                          ('balanced', 'O‘rta'),
+                          ('soft', 'Yumshoq'),
+                        ])
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 2),
+                              child: ChoiceChip(
+                                label: Text(soft.$2, style: const TextStyle(fontSize: 10.5)),
+                                selected: settings!.shadowSoftness == soft.$1,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (_) => onUpdateSettings!(
+                                  settings!.copyWith(shadowSoftness: soft.$1),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              ArvelaSpacing.vGapMd,
+            ],
 
             // 4. Architectural Render Launch Button
             SizedBox(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../app/settings/app_settings_store.dart';
 import '../../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
@@ -597,6 +598,12 @@ class WorkspaceSidePanelBuilder {
                           .updateActiveCameraViewState(next),
                     ),
                     onReturnToStandard3D: () => unawaited(onOpen3d()),
+                    settings: sessionState.settings,
+                    onUpdateSettings: (next) {
+                      runtime.applySettingsToWorkspace(next);
+                      unawaited(ViewerAppSettingsStore.save(next));
+                      runtime.notifyState(() {});
+                    },
                   ),
               ],
             ],

@@ -236,14 +236,14 @@ internal class RenderSceneLightingManager(
     // so users can tune crisp Revit shadow depth without crushing shaded facades.
     val ambScale = ambientLightIntensity.toFloat().coerceIn(0.5f, 1.6f)
     if (hasIbl) {
-      val shadowIbl = (26000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(14000.0f, 24000.0f)
+      val shadowIbl = (22000.0f - (shadowIntensity.toFloat() * 16000.0f)).coerceIn(7000.0f, 20000.0f)
       indirectLight?.intensity = (if (isShadowed) shadowIbl else BIM_IBL_INTENSITY) * ambScale
     }
 
     if (lm != null && sun != null) {
       val sunInst = lm.getInstance(sun)
       if (sunInst != 0) {
-        val shadowSun = (28000.0f + (shadowIntensity.toFloat() * 14000.0f)).coerceIn(28000.0f, 40000.0f)
+        val shadowSun = (48000.0f + (shadowIntensity.toFloat() * 42000.0f)).coerceIn(48000.0f, 88000.0f)
         lm.setIntensity(sunInst, if (isShadowed) shadowSun else BIM_SUN_INTENSITY)
         lm.setShadowCaster(sunInst, isShadowed)
       }
@@ -253,9 +253,9 @@ internal class RenderSceneLightingManager(
       val fillInst = lm.getInstance(fill)
       if (fillInst != 0) {
         val fillIntensity = if (isShadowed) {
-          (30000.0f - (shadowIntensity.toFloat() * 12000.0f)).coerceIn(18000.0f, 28000.0f)
+          (20000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(6000.0f, 18000.0f) * ambScale
         } else {
-          24000.0f
+          24000.0f * ambScale
         }
         lm.setIntensity(fillInst, fillIntensity)
         lm.setShadowCaster(fillInst, false)

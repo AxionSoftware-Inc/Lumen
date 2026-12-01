@@ -30,6 +30,8 @@ internal class RenderSceneClipController(
     val currentScene: SceneState?
     val materialBuilderReady: Boolean
     val shadowsEnabled: Boolean
+    val sectionCutFillColor: String
+    fun sectionCutCapRgba(): FloatArray
     val groundReceiver: GroundReceiverEntry?
     val sceneMetrics: FilamentSceneMetrics
     var projectionMode: String
@@ -223,6 +225,11 @@ internal class RenderSceneClipController(
     instance.setParameter("sectionBoxEnabled", if (sectionBoxEnabled) 1.0f else 0.0f)
     instance.setParameter("sectionBoxMin", sectionBoxMin.x.toFloat(), sectionBoxMin.y.toFloat(), sectionBoxMin.z.toFloat(), 0.0f)
     instance.setParameter("sectionBoxMax", sectionBoxMax.x.toFloat(), sectionBoxMax.y.toFloat(), sectionBoxMax.z.toFloat(), 0.0f)
+    if (instance.material.hasParameter("sectionCutColor")) {
+      val rgba = host.sectionCutCapRgba()
+      val alpha = if (host.sectionCutFillColor == "material") 0.0f else 1.0f
+      instance.setParameter("sectionCutColor", rgba[0], rgba[1], rgba[2], alpha)
+    }
   }
 
   fun cancelRebuild() {

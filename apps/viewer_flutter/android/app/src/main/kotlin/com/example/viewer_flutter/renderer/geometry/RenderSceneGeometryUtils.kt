@@ -3,6 +3,7 @@ package com.example.viewer_flutter
 import com.google.android.filament.Box
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.IntBuffer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -1247,6 +1248,136 @@ internal object RenderSceneGeometryUtils {
     } else null
 
     return SectionCutCapResult(capGeo, cutEdgeGeo)
+  }
+
+  internal data class ClippedChunkResult(
+    val empty: Boolean = false,
+    val vertexData: ByteBuffer? = null,
+    val indexBuffer: IntBuffer? = null,
+    val vertexCount: Int = 0,
+    val indexCount: Int = 0,
+    val capResult: SectionCutCapResult? = null,
+  )
+
+  fun clipNativeCacheChunk(
+    filamentPositions: ByteBuffer,
+    indices: IntBuffer,
+    bounds: SceneBounds,
+    clipPlanes: List<ClipPlane>,
+    generateCap: Boolean,
+  ): ClippedChunkResult? {
+    if (clipPlanes.isEmpty()) return null
+    val corners = boxCorners(bounds)
+    var anyStraddles = false
+    for (plane in clipPlanes) {
+      var anyIn = false
+      var anyOut = false
+      for (c in corners) {
+        if (plane.distance(c) >= -1e-4) anyIn = true else anyOut = true
+      }
+      if (!anyIn) return ClippedChunkResult(empty = true)
+      if (anyOut) anyStraddles = true
+    }
+    if (!anyStraddles) return null
+
+    val vCount = filamentPositions.capacity() / 12
+    val iCount = indices.capacity()
+    if (vCount <= 0 || iCount < 3) return ClippedChunkResult(empty = true)
+
+    val posFloats = FloatArray(vCount * 3)
+    filamentPositions.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer().get(posFloats)
+    val points = List(vCount) { idx ->
+      val o = idx * 3
+      ScenePoint(posFloats[o].toDouble(), posFloats[o + 1].toDouble(), posFloats[o + 2].toDouble())
+    }
+
+    val idxInts = IntArray(iCount)
+    indices.duplicate().apply { rewind() }.get(idxInts)
+    val sourceTriangles = ArrayList<IntArray>(iCount / 3)
+    for (i in 0 until iCount - 2 step 3) {
+      sourceTriangles.add(intArrayOf(idxInts[i], idxInts[i + 1], idxInts[i + 2]))
+    }
+
+    val capResult = if (generateCap) {
+      extractSectionCutCapGeometry(points, sourceTriangles, clipPlanes)
+    } else null
+
+    val outPoints = mutableListOf<ScenePoint>()
+    val outTris = mutableListOf<IntArray>()
+    for (tri in sourceTriangles) {
+      if (tri.any { it !in points.indices }) continue
+      var poly = listOf(points[tri[0]], points[tri[1]], points[tri[2]])
+      for (plane in clipPlanes) {
+        if (poly.isEmpty()) break
+        val clipped = mutableListOf<ScenePoint>()
+        for (idx in poly.indices) {
+          val a = poly[idx]
+          val b = poly[(idx + 1) % poly.size]
+          val da = plane.distance(a)
+          val db = plane.distance(b)
+          val inA = da >= -1e-6
+          val inB = db >= -1e-6
+          if (inA != inB) {
+            val denom = da - db
+            val t = if (abs(denom) <= 1e-12) 0.0 else da / denom
+            clipped.add(ScenePoint(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t))
+          }
+          if (inB) clipped.add(b)
+        }
+        poly = clipped
+      }
+      if (poly.size >= 3) {
+        val base = outPoints.size
+        outPoints.addAll(poly)
+        for (k in 1 until poly.size - 1) {
+          outTris.add(intArrayOf(base, base + k, base + k + 1))
+        }
+      }
+    }
+
+    if (outPoints.isEmpty() || outTris.isEmpty()) {
+      return ClippedChunkResult(empty = true, capResult = capResult)
+    }
+
+    val outPosBuf = ByteBuffer.allocateDirect(outPoints.size * 12).order(ByteOrder.nativeOrder())
+    for (p in outPoints) {
+      outPosBuf.putFloat(p.x.toFloat()); outPosBuf.putFloat(p.y.toFloat()); outPosBuf.putFloat(p.z.toFloat())
+    }
+    outPosBuf.flip()
+
+    val outRawIdxBuf = ByteBuffer.allocateDirect(outTris.size * 3 * Int.SIZE_BYTES).order(ByteOrder.nativeOrder())
+    val outIdxBuf = outRawIdxBuf.asIntBuffer()
+    for (t in outTris) {
+      outIdxBuf.put(t[0]); outIdxBuf.put(t[1]); outIdxBuf.put(t[2])
+    }
+    outIdxBuf.flip()
+
+    val vertexData = ByteBuffer.allocateDirect(outPoints.size * 28).order(ByteOrder.nativeOrder())
+    val ok = try {
+      NativeBimCacheBridge.nativeComputeVertexDataWithTangents(
+        outPosBuf,
+        outPoints.size,
+        outRawIdxBuf,
+        outTris.size * 3,
+        vertexData,
+      )
+    } catch (_: Throwable) {
+      false
+    }
+    if (!ok) {
+      return ClippedChunkResult(empty = true, capResult = capResult)
+    }
+    vertexData.position(0)
+    vertexData.limit(outPoints.size * 28)
+
+    return ClippedChunkResult(
+      empty = false,
+      vertexData = vertexData,
+      indexBuffer = outIdxBuf,
+      vertexCount = outPoints.size,
+      indexCount = outTris.size * 3,
+      capResult = capResult,
+    )
   }
 }
 

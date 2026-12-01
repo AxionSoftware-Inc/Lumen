@@ -418,9 +418,23 @@ internal class RenderSceneViewportController(
         rebuildForSectionStyle = true
       } else {
         val rgba = host.sectionCutCapRgba()
+        val alpha = if (sectionCutFillColor == "material") 0.0f else 1.0f
         for (batch in host.faceBatches) {
           if (batch.key.kind == "sectioncap") {
             batch.materialInstance.setParameter("baseColor", rgba[0], rgba[1], rgba[2], rgba[3])
+          }
+          if (batch.materialInstance.material.hasParameter("sectionCutColor")) {
+            batch.materialInstance.setParameter("sectionCutColor", rgba[0], rgba[1], rgba[2], alpha)
+          }
+        }
+        for (entry in host.renderables.values) {
+          if (entry.materialInstance.material.hasParameter("sectionCutColor")) {
+            entry.materialInstance.setParameter("sectionCutColor", rgba[0], rgba[1], rgba[2], alpha)
+          }
+        }
+        for (group in host.instanceFaceGroups) {
+          if (group.materialInstance.material.hasParameter("sectionCutColor")) {
+            group.materialInstance.setParameter("sectionCutColor", rgba[0], rgba[1], rgba[2], alpha)
           }
         }
       }

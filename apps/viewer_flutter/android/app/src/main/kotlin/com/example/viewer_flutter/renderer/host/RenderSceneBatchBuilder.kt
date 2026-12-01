@@ -365,16 +365,38 @@ internal object RenderSceneBatchBuilder {
     isShadowReceiver: Boolean,
     transformedBounds: SceneBounds,
     overrideIndices: IntBuffer? = null,
+    clipPlanes: List<ClipPlane> = emptyList(),
+    onSectionCap: ((RenderSceneGeometryUtils.SectionCutCapResult) -> Unit)? = null,
     setupMaterialInstance: (MaterialInstance) -> Unit,
   ): FaceBatchEntry? {
     val activeIndices = overrideIndices ?: chunk.indices
     val filamentPositions = RenderSceneGeometryUtils.nativeCacheFilamentPositions(chunk)
-    val vertexCount = filamentPositions.capacity() / 12
-    val indexCount = activeIndices.capacity()
+    val normKind = normalizeKind(chunk.kind)
+    val supportsCap = normKind == "wall" || normKind == "floor" || normKind == "slab" ||
+      normKind == "roof" || normKind == "column" || normKind == "beam" ||
+      normKind == "stair" || normKind == "ceiling" || normKind == "generic" || normKind == "proxy"
+    val clipped = if (clipPlanes.isNotEmpty()) {
+      RenderSceneGeometryUtils.clipNativeCacheChunk(
+        filamentPositions = filamentPositions,
+        indices = activeIndices,
+        bounds = transformedBounds,
+        clipPlanes = clipPlanes,
+        generateCap = supportsCap,
+      )
+    } else null
+    if (clipped?.capResult != null) {
+      onSectionCap?.invoke(clipped.capResult)
+    }
+    if (clipped?.empty == true) return null
+
+    val vertexCount = clipped?.vertexCount ?: (filamentPositions.capacity() / 12)
+    val indexCount = clipped?.indexCount ?: activeIndices.capacity()
     if (vertexCount <= 0 || indexCount < 3) return null
 
     return try {
-      val vertexData = RenderSceneGeometryUtils.nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
+      val vertexData = clipped?.vertexData
+        ?: RenderSceneGeometryUtils.nativeCacheFilamentVertexDataWithTangents(chunk, filamentPositions)
+      val effectiveIndices = clipped?.indexBuffer ?: activeIndices
       val vertexBuffer = VertexBuffer.Builder()
         .bufferCount(1)
         .vertexCount(vertexCount)
@@ -384,7 +406,7 @@ internal object RenderSceneBatchBuilder {
         .also { buffer ->
           buffer.setBufferAt(engine, 0, vertexData)
         }
-      val indexBuffer = buildIndexBuffer(engine, vertexCount, indexCount, activeIndices)
+      val indexBuffer = buildIndexBuffer(engine, vertexCount, indexCount, effectiveIndices)
       val materialInstance = sharedMaterial.createInstance().also { instance ->
         setupMaterialInstance(instance)
         instance.setParameter(

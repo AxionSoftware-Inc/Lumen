@@ -724,6 +724,8 @@ internal class RenderSceneBatchController(
       kindOverride = chunk.kind,
       materialCategoryOverride = chunk.materialCategory,
     )
+    val transformedBounds = host.transformBounds(chunk.sourceBounds)
+    var chunkCapResult: RenderSceneGeometryUtils.SectionCutCapResult? = null
     val entry = RenderSceneBatchBuilder.createNativeBimCacheChunk(
       engine = engine,
       scene = scene,
@@ -738,8 +740,10 @@ internal class RenderSceneBatchController(
       isGlass = resolved.isGlass,
       isShadowCaster = RenderSceneLightingMath.isShadowCasterKind(chunk.kind),
       isShadowReceiver = RenderSceneLightingMath.isShadowReceiverKind(chunk.kind),
-      transformedBounds = host.transformBounds(chunk.sourceBounds),
+      transformedBounds = transformedBounds,
       overrideIndices = cache.filteredIndicesForChunk(index),
+      clipPlanes = host.clipPlanes,
+      onSectionCap = { cap -> chunkCapResult = cap },
       setupMaterialInstance = { instance ->
         RenderSceneMaterialFactory.applyParameters(
           instance = instance,
@@ -748,7 +752,35 @@ internal class RenderSceneBatchController(
           applySectionBoxState = host::applySectionBoxState,
         )
       },
-    ) ?: return false
+    )
+    chunkCapResult?.let { cap ->
+      cap.capGeometry?.let { capGeo ->
+        val capObj = representative.copy(elementId = null, kind = "sectionCap")
+        val capKey = FaceBatchKey(
+          kind = "sectioncap",
+          materialVariant = if (host.sectionCutFillColor == "material") {
+            faceMaterialVariant(representative)
+          } else {
+            "poche:${host.sectionCutFillColor}"
+          },
+          levelId = null,
+          tileX = 0,
+          tileZ = 0,
+        )
+        createFaceBatches(engine, scene, mapOf(capKey to listOf(capObj to capGeo)))
+      }
+      cap.cutEdgeGeometry?.let { cutEdgeGeo ->
+        val cutEdgeKey = EdgeBatchKey(
+          kind = "sectioncutedge",
+          levelId = null,
+          tileX = 0,
+          tileZ = 0,
+          curvedWall = false,
+        )
+        createEdgeBatches(engine, scene, mapOf(cutEdgeKey to listOf(cutEdgeGeo)))
+      }
+    }
+    if (entry == null) return false
     host.faceBatches.add(entry)
     return true
   }

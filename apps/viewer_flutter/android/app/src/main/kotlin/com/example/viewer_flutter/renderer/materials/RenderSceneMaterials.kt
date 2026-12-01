@@ -337,6 +337,7 @@ internal fun compileMaterialPackage(
     .uniformParameter(MaterialBuilder.UniformType.FLOAT, "sectionBoxEnabled")
     .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMin")
     .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMax")
+    .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionCutColor")
     .targetApi(MaterialBuilder.TargetApi.OPENGL)
     .platform(MaterialBuilder.Platform.MOBILE)
     .optimization(MaterialBuilder.Optimization.NONE)
@@ -359,7 +360,33 @@ internal fun compileMaterialPackage(
   if (!vertexSource.isNullOrBlank()) {
     builder.materialVertex(vertexSource)
   }
-  builder.material(source)
+  val effectiveSource = if (!grid) {
+    val backfacePoche = if (!transparent && !screenSpaceEdge) {
+      """
+      if (materialParams.sectionBoxEnabled > 0.5 && !gl_FrontFacing && materialParams.sectionCutColor.a > 0.5) {
+          material.baseColor = float4(materialParams.sectionCutColor.rgb, 1.0);
+          return;
+      }
+      """.trimIndent()
+    } else ""
+    source.replace(
+      "prepareMaterial(material);",
+      """
+      prepareMaterial(material);
+      if (materialParams.sectionBoxEnabled > 0.5) {
+          float3 secW = getUserWorldPosition();
+          if (secW.x < materialParams.sectionBoxMin.x || secW.y < materialParams.sectionBoxMin.y || secW.z < materialParams.sectionBoxMin.z ||
+              secW.x > materialParams.sectionBoxMax.x || secW.y > materialParams.sectionBoxMax.y || secW.z > materialParams.sectionBoxMax.z) {
+              discard;
+          }
+      }
+      $backfacePoche
+      """.trimIndent(),
+    )
+  } else {
+    source
+  }
+  builder.material(effectiveSource)
   builder.depthCulling(depthCulling).depthWrite(depthWrite)
   if (transparent) {
     builder
