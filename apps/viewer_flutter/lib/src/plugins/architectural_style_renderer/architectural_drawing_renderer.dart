@@ -374,6 +374,7 @@ class ArchitecturalDrawingRenderer {
       bgArgb: bgColor.toARGB32(),
       edgeArgb: options.resolvedEdgeColor.toARGB32(),
       edgeWidthPx: options.edgeWidth * (height / 900.0).clamp(0.85, 2.5),
+      sketchyEdges: options.sketchyEdges,
       modeIndex: modeIndex,
       clayBaseArgb: options.clayTone.baseSurfaceColor.toARGB32(),
       paperArgb: options.paperColor.toARGB32(),

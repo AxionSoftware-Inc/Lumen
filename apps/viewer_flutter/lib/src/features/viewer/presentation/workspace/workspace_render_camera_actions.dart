@@ -85,6 +85,9 @@ class WorkspaceRenderCameraActions {
           ? viewportSize
           : null,
       displayStyle: sessionState.displayStyle,
+      appSettings: viewportController.settings,
+      shadowsEnabled: viewportController.shadowsEnabled,
+      visibleKinds: sessionState.visibleKinds,
     );
   }
 

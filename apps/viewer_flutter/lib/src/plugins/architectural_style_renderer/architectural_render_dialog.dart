@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../app/settings/app_settings_model.dart';
 import '../../core/application/render_scene/render_scene_models.dart';
 import '../../features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'architectural_drawing_renderer.dart';
@@ -26,6 +27,9 @@ class ArchitecturalRenderDialog extends StatefulWidget {
     this.orbitProjectionStyle = RenderSceneOrbitProjectionStyle.perspective,
     this.viewportSize,
     this.displayStyle,
+    this.appSettings,
+    this.shadowsEnabled,
+    this.visibleKinds,
   });
 
   final RenderScene scene;
@@ -38,6 +42,9 @@ class ArchitecturalRenderDialog extends StatefulWidget {
   final RenderSceneOrbitProjectionStyle orbitProjectionStyle;
   final Size? viewportSize;
   final RenderSceneDisplayStyle? displayStyle;
+  final ViewerAppSettings? appSettings;
+  final bool? shadowsEnabled;
+  final Set<String>? visibleKinds;
 
   static Future<void> show({
     required BuildContext context,
@@ -50,6 +57,9 @@ class ArchitecturalRenderDialog extends StatefulWidget {
         RenderSceneOrbitProjectionStyle.perspective,
     Size? viewportSize,
     RenderSceneDisplayStyle? displayStyle,
+    ViewerAppSettings? appSettings,
+    bool? shadowsEnabled,
+    Set<String>? visibleKinds,
   }) {
     return showDialog<void>(
       context: context,
@@ -70,6 +80,9 @@ class ArchitecturalRenderDialog extends StatefulWidget {
             orbitProjectionStyle: orbitProjectionStyle,
             viewportSize: viewportSize,
             displayStyle: displayStyle,
+            appSettings: appSettings,
+            shadowsEnabled: shadowsEnabled,
+            visibleKinds: visibleKinds,
           ),
         ),
       ),
@@ -87,7 +100,9 @@ enum _RenderPreset {
   clay('Gips (Clay)', Icons.view_in_ar_outlined),
   shaded('Rangli Shaded', Icons.palette_outlined),
   dark('Qora chizma', Icons.dark_mode_outlined),
-  depthAi('Depth (AI)', Icons.layers_outlined);
+  depthAi('Depth (AI)', Icons.layers_outlined),
+  normalAi('Normal (AI)', Icons.gradient_outlined),
+  edgeAi('Kontur (Edge AI)', Icons.polyline_outlined);
 
   const _RenderPreset(this.label, this.icon);
   final String label;
@@ -186,14 +201,34 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
       _activeResolution = _resolutions[1];
     }
 
+    final app = widget.appSettings;
+    final initialShowEdges = app != null ? app.edgeLineStyle != 'off' : true;
+    final initialSketchy = app?.edgeLineStyle == 'sketchy';
+    final initialEdgeWidth =
+        app != null ? (app.edgeLineWidthPx * 1.4).clamp(0.6, 3.0) : 1.15;
+    _options = _options.copyWith(
+      castShadows: widget.shadowsEnabled ?? app?.dynamicShadows ?? _options.castShadows,
+      lightAzimuthDegrees: app?.sunAzimuthDegrees ?? _options.lightAzimuthDegrees,
+      lightElevationDegrees:
+          app?.sunAltitudeDegrees ?? _options.lightElevationDegrees,
+      shadowIntensity: app?.shadowIntensity ?? _options.shadowIntensity,
+      showEdges: initialShowEdges,
+      sketchyEdges: initialSketchy,
+      edgeWidth: initialEdgeWidth,
+    );
+
     final style = widget.displayStyle;
-    if (style == RenderSceneDisplayStyle.shaded ||
+    if (style == RenderSceneDisplayStyle.wireframe) {
+      _activePreset = _RenderPreset.hiddenLine;
+      _options = _options.copyWith(
+        mode: ArchitecturalRenderMode.hiddenLine,
+        showEdges: true,
+      );
+    } else if (style == RenderSceneDisplayStyle.shaded ||
         style == RenderSceneDisplayStyle.solid) {
       _activePreset = _RenderPreset.shaded;
       _options = _options.copyWith(
         mode: ArchitecturalRenderMode.shadedWithEdges,
-        showEdges: true,
-        edgeWidth: 1.15,
         ambientOcclusionIntensity: 0.25,
       );
     } else if (_options.clayTone == ClayTone.blueprintCyan) {
@@ -274,10 +309,16 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
             ambientOcclusionIntensity: 0.35,
           );
         case _RenderPreset.depthAi:
+        case _RenderPreset.normalAi:
           _options = _options.copyWith(
             mode: ArchitecturalRenderMode.clay,
             clayTone: ClayTone.warmPlaster,
             showEdges: false,
+          );
+        case _RenderPreset.edgeAi:
+          _options = _options.copyWith(
+            mode: ArchitecturalRenderMode.hiddenLine,
+            showEdges: true,
           );
       }
     });
@@ -316,15 +357,22 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
 
     try {
       final Uint8List bytes;
-      if (_activePreset == _RenderPreset.depthAi) {
+      if (_activePreset == _RenderPreset.depthAi ||
+          _activePreset == _RenderPreset.normalAi ||
+          _activePreset == _RenderPreset.edgeAi) {
         final result = await widget.drawingRenderer.renderResult(
           scene: widget.scene,
           camera: widget.camera,
           options: _options,
           targetSize: _activeResolution.size,
           orbitProjectionStyle: _projectionStyle,
+          visibleKinds: widget.visibleKinds,
         );
-        bytes = await result.toDepthPngBytes();
+        bytes = switch (_activePreset) {
+          _RenderPreset.normalAi => await result.toNormalPngBytes(),
+          _RenderPreset.edgeAi => await result.toEdgePngBytes(),
+          _ => await result.toDepthPngBytes(),
+        };
       } else {
         bytes = await widget.drawingRenderer.renderToPngBytes(
           scene: widget.scene,
@@ -334,6 +382,7 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
           orbitProjectionStyle: _projectionStyle,
           projectName: widget.projectName,
           cameraLabel: widget.cameraLabel,
+          visibleKinds: widget.visibleKinds,
         );
       }
 
@@ -703,6 +752,102 @@ class _ArchitecturalRenderDialogState extends State<ArchitecturalRenderDialog> {
                           ],
                         ),
                         const SizedBox(height: 12),
+
+                        // Edge Toggles
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          value: _options.showEdges,
+                          title: const Text('Burchak chiziqlari',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600)),
+                          onChanged: (val) {
+                            setState(() {
+                              _options = _options.copyWith(showEdges: val);
+                            });
+                            widget.controller.updateOptions(_options);
+                            _scheduleRender();
+                          },
+                        ),
+                        if (_options.showEdges)
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: _options.sketchyEdges,
+                            title: const Text('Qo‘lda chizilgan (Sketchy)',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600)),
+                            onChanged: (val) {
+                              setState(() {
+                                _options =
+                                    _options.copyWith(sketchyEdges: val);
+                              });
+                              widget.controller.updateOptions(_options);
+                              _scheduleRender();
+                            },
+                          ),
+                        const Divider(height: 20),
+
+                        // Sun & Shadows Controls
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          value: _options.castShadows,
+                          title: const Text('Quyosh soyalari',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600)),
+                          onChanged: (val) {
+                            setState(() {
+                              _options = _options.copyWith(castShadows: val);
+                            });
+                            widget.controller.updateOptions(_options);
+                            _scheduleRender();
+                          },
+                        ),
+                        if (_options.castShadows) ...[
+                          Text(
+                            'Quyosh azimuti: ${_options.lightAzimuthDegrees.round()}°',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Slider(
+                            value: _options.lightAzimuthDegrees.clamp(0.0, 360.0),
+                            min: 0.0,
+                            max: 360.0,
+                            divisions: 24,
+                            onChanged: (val) {
+                              setState(() {
+                                _options = _options.copyWith(
+                                    lightAzimuthDegrees: val);
+                              });
+                              widget.controller.updateOptions(_options);
+                              _scheduleRender();
+                            },
+                          ),
+                          Text(
+                            'Quyosh balandligi: ${_options.lightElevationDegrees.round()}°',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Slider(
+                            value:
+                                _options.lightElevationDegrees.clamp(15.0, 80.0),
+                            min: 15.0,
+                            max: 80.0,
+                            divisions: 13,
+                            onChanged: (val) {
+                              setState(() {
+                                _options = _options.copyWith(
+                                    lightElevationDegrees: val);
+                              });
+                              widget.controller.updateOptions(_options);
+                              _scheduleRender();
+                            },
+                          ),
+                        ],
+                        const Divider(height: 20),
 
                         // Shadows / Contrast Slider
                         Text(

@@ -36,6 +36,7 @@ class RasterizerSceneInput {
     required this.bgArgb,
     required this.edgeArgb,
     required this.edgeWidthPx,
+    this.sketchyEdges = false,
     required this.modeIndex,
     required this.clayBaseArgb,
     required this.paperArgb,
@@ -74,6 +75,7 @@ class RasterizerSceneInput {
   final int bgArgb;
   final int edgeArgb;
   final double edgeWidthPx;
+  final bool sketchyEdges;
   final int modeIndex;
   final int clayBaseArgb;
   final int paperArgb;
@@ -986,8 +988,27 @@ class ArchitecturalZBufferRasterizer {
     final sx0 = p0[0], sy0 = p0[1], d0 = p0[2];
     final sx1 = p1[0], sy1 = p1[1], d1 = p1[2];
 
-    final dx = sx1 - sx0;
-    final dy = sy1 - sy0;
+    var startX = sx0, startY = sy0;
+    var endX = sx1, endY = sy1;
+    var dx = endX - startX;
+    var dy = endY - startY;
+    final rawLen = math.sqrt(dx * dx + dy * dy);
+    if (input.sketchyEdges && rawLen > 6.0) {
+      final h1 = ((math.sin(ax * 12.9898 + ay * 78.233 + az * 37.719) * 43758.5453) % 1.0).abs() - 0.5;
+      final h2 = ((math.sin(bx * 39.346 + by * 11.135 + bz * 83.155) * 43758.5453) % 1.0).abs() - 0.5;
+      final dirX = dx / rawLen;
+      final dirY = dy / rawLen;
+      final perpX = -dirY;
+      final perpY = dirX;
+      final overshoot = rawLen > 18.0 ? 3.5 * input.edgeWidthPx : 0.0;
+      startX += -dirX * overshoot * h1.abs() + perpX * (h1 * 2.2);
+      startY += -dirY * overshoot * h1.abs() + perpY * (h1 * 2.2);
+      endX += dirX * overshoot * h2.abs() + perpX * (h2 * 2.2);
+      endY += dirY * overshoot * h2.abs() + perpY * (h2 * 2.2);
+      dx = endX - startX;
+      dy = endY - startY;
+    }
+
     final steps = math.max(dx.abs(), dy.abs()).ceil();
     if (steps <= 0 || steps > 16384) return;
 
@@ -997,8 +1018,13 @@ class ArchitecturalZBufferRasterizer {
 
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;
-      final fx = sx0 + dx * t;
-      final fy = sy0 + dy * t;
+      var fx = startX + dx * t;
+      var fy = startY + dy * t;
+      if (input.sketchyEdges && rawLen > 12.0) {
+        final wobble = math.sin(t * math.pi * 3.0 + ax + by) * 0.65;
+        fx += (-dy / rawLen) * wobble;
+        fy += (dx / rawLen) * wobble;
+      }
       final px = fx.round();
       final py = fy.round();
       if (px < -rCeil || px >= w + rCeil || py < -rCeil || py >= h + rCeil) continue;

@@ -97,6 +97,7 @@ class ArchitecturalStyleOptions {
     this.showEdges = true,
     this.edgeColor,
     this.edgeWidth = 1.25,
+    this.sketchyEdges = false,
     this.creaseAngleDegrees = 20.0,
     this.ambientOcclusionIntensity = 0.35,
     this.ambientLightIntensity = 0.40,
@@ -125,6 +126,9 @@ class ArchitecturalStyleOptions {
 
   /// Stroke thickness for feature edges in logical screen pixels.
   final double edgeWidth;
+
+  /// Whether feature edges are rendered with a hand-drawn / sketchy style.
+  final bool sketchyEdges;
 
   /// Minimum angle between adjacent face normals to form a crease edge line.
   final double creaseAngleDegrees;
@@ -229,6 +233,7 @@ class ArchitecturalStyleOptions {
     bool? showEdges,
     Color? edgeColor,
     double? edgeWidth,
+    bool? sketchyEdges,
     double? creaseAngleDegrees,
     double? ambientOcclusionIntensity,
     double? ambientLightIntensity,
@@ -248,6 +253,7 @@ class ArchitecturalStyleOptions {
       showEdges: showEdges ?? this.showEdges,
       edgeColor: edgeColor ?? this.edgeColor,
       edgeWidth: edgeWidth ?? this.edgeWidth,
+      sketchyEdges: sketchyEdges ?? this.sketchyEdges,
       creaseAngleDegrees: creaseAngleDegrees ?? this.creaseAngleDegrees,
       ambientOcclusionIntensity:
           ambientOcclusionIntensity ?? this.ambientOcclusionIntensity,
@@ -276,6 +282,7 @@ class ArchitecturalStyleOptions {
         other.showEdges == showEdges &&
         other.edgeColor == edgeColor &&
         other.edgeWidth == edgeWidth &&
+        other.sketchyEdges == sketchyEdges &&
         other.creaseAngleDegrees == creaseAngleDegrees &&
         other.ambientOcclusionIntensity == ambientOcclusionIntensity &&
         other.ambientLightIntensity == ambientLightIntensity &&
@@ -297,6 +304,7 @@ class ArchitecturalStyleOptions {
         showEdges,
         edgeColor,
         edgeWidth,
+        sketchyEdges,
         creaseAngleDegrees,
         ambientOcclusionIntensity,
         ambientLightIntensity,
