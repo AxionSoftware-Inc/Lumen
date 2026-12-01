@@ -533,87 +533,18 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionHeader('Unumdorlik va Batareya (Hardware & Performance)',
-            'Google Filament rendereri, kadr chastotasi va GPU kesh parametrlari'),
+        _sectionHeader('Grafika, Soya va Qirqim',
+            'Yoritish, soya, 3D qirqim ko‘rinishi va render sifati'),
         _cardContainer([
-          _dropdownTile<int>(
-            title: 'Maqsadli kadr tezligi (Target Framerate)',
-            subtitle: 'Grafik protsessorning silliqlik va qizish balansi',
-            value: _current.targetFps,
-            items: const [
-              DropdownMenuItem(value: 30, child: Text('30 FPS (Batareyani maksimal tejash, qizimaydi)')),
-              DropdownMenuItem(value: 60, child: Text('60 FPS (Standart silliq harakat) — Tavsiya')),
-              DropdownMenuItem(value: 120, child: Text('120 FPS (Ultra Pro 120Hz planshetlar uchun)')),
-            ],
-            onChanged: (val) => _applyChange(_current.copyWith(targetFps: val)),
-          ),
-          const Divider(),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            value: _current.batterySaver,
-            title: const Text('Quvvat tejash rejimi (Battery Saver)'),
-            subtitle: const Text('Statik chizmada keraksiz render sikllarini to‘xtatadi'),
-            onChanged: (val) => _applyChange(_current.copyWith(batterySaver: val)),
-          ),
-          const Divider(),
-          _dropdownTile<String>(
-            title: 'Qirralarni tekislash (Anti-Aliasing)',
-            subtitle: '3D burchaklardagi zinalanishni (jagged edges) yo‘qotish',
-            value: _current.antiAliasing,
-            items: const [
-              DropdownMenuItem(value: 'off', child: Text('O‘chirilgan (Maksimal tezlik)')),
-              DropdownMenuItem(value: 'msaa2x', child: Text('2x MSAA (Optimal)')),
-              DropdownMenuItem(value: 'msaa4x', child: Text('4x MSAA (Maksimal sifat) — Tavsiya')),
-            ],
-            onChanged: (val) => _applyChange(_current.copyWith(antiAliasing: val)),
-          ),
-          const Divider(),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             value: _current.dynamicShadows,
-            title: const Text('Dinamik quyosh soyalari (Dynamic Shadows)'),
-            subtitle: const Text('3D va 2D planlarda binoning quyosh soyalari'),
+            title: const Text('Quyosh soyalari'),
             onChanged: (val) => _applyChange(_current.copyWith(dynamicShadows: val)),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Quyosh yo‘nalishi (Azimut)'),
-            subtitle: Text('${_current.sunAzimuthDegrees.round()}° (Standart: 135°)'),
-            trailing: SizedBox(
-              width: 210,
-              child: Slider(
-                value: _current.sunAzimuthDegrees.clamp(0.0, 360.0),
-                min: 0.0,
-                max: 360.0,
-                divisions: 24,
-                label: '${_current.sunAzimuthDegrees.round()}°',
-                onChanged: (val) => _applyChange(
-                  _current.copyWith(sunAzimuthDegrees: val),
-                ),
-              ),
-            ),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Quyosh balandligi (Altitude)'),
-            subtitle: Text('${_current.sunAltitudeDegrees.round()}° (Past = uzun soya)'),
-            trailing: SizedBox(
-              width: 210,
-              child: Slider(
-                value: _current.sunAltitudeDegrees.clamp(15.0, 80.0),
-                min: 15.0,
-                max: 80.0,
-                divisions: 13,
-                label: '${_current.sunAltitudeDegrees.round()}°',
-                onChanged: (val) => _applyChange(
-                  _current.copyWith(sunAltitudeDegrees: val),
-                ),
-              ),
-            ),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Soya to‘qligi (Shadow Intensity)'),
+            title: const Text('Soya to‘qligi'),
             subtitle: Text('${(_current.shadowIntensity * 100).round()}%'),
             trailing: SizedBox(
               width: 210,
@@ -630,15 +561,50 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
             ),
           ),
           _dropdownTile<String>(
-            title: 'Soya cheti uslubi (Shadow Softness)',
-            subtitle: 'Qirrali keskin soya yoki atrofga yumshoq yoyilgan soya',
+            title: 'Soya cheti',
             value: _current.shadowSoftness,
             items: const [
-              DropdownMenuItem(value: 'sharp', child: Text('Qirrali / Keskin (Sharp — Aniq)')),
-              DropdownMenuItem(value: 'balanced', child: Text('Muvozanatli (Balanced — Tavsiya)')),
-              DropdownMenuItem(value: 'soft', child: Text('Yumshoq / Yoyilgan (Soft Penumbra)')),
+              DropdownMenuItem(value: 'sharp', child: Text('Qirrali (Keskin)')),
+              DropdownMenuItem(value: 'balanced', child: Text('Muvozanatli')),
+              DropdownMenuItem(value: 'soft', child: Text('Yumshoq (Yoyilgan)')),
             ],
             onChanged: (val) => _applyChange(_current.copyWith(shadowSoftness: val)),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Quyosh yo‘nalishi (Azimut)'),
+            subtitle: Text('${_current.sunAzimuthDegrees.round()}°'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.sunAzimuthDegrees.clamp(0.0, 360.0),
+                min: 0.0,
+                max: 360.0,
+                divisions: 24,
+                label: '${_current.sunAzimuthDegrees.round()}°',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(sunAzimuthDegrees: val),
+                ),
+              ),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Quyosh balandligi'),
+            subtitle: Text('${_current.sunAltitudeDegrees.round()}°'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.sunAltitudeDegrees.clamp(15.0, 80.0),
+                min: 15.0,
+                max: 80.0,
+                divisions: 13,
+                label: '${_current.sunAltitudeDegrees.round()}°',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(sunAltitudeDegrees: val),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 8),
           _SunGroundPicker(
@@ -656,41 +622,46 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             value: _current.ambientOcclusion,
-            title: const Text('Hajm soyalari (Screen-space Ambient Occlusion — SSAO)'),
-            subtitle: const Text('Burchaklar va chuqurliklarda yumshoq tabiiy soya effektlari'),
+            title: const Text('Burchak soyalari (SSAO)'),
             onChanged: (val) => _applyChange(_current.copyWith(ambientOcclusion: val)),
           ),
-          const Divider(),
-          _dropdownTile<String>(
-            title: 'Burchak chiziqlari uslubi (Edge Style)',
-            subtitle: '3D model qirralari va me’moriy konturlar ko‘rinishi',
-            value: _current.edgeLineStyle,
-            items: const [
-              DropdownMenuItem(value: 'revit', child: Text('Standart (Revit — Aniq chiziq) — Tavsiya')),
-              DropdownMenuItem(value: 'sketchy', child: Text('Qo‘lda chizilgan (Sketchy — Eskiz)')),
-              DropdownMenuItem(value: 'technical', child: Text('Texnik chizma (To‘q kontrast)')),
-              DropdownMenuItem(value: 'off', child: Text('Chiziqlarsiz (Faqat yuzalar)')),
-            ],
-            onChanged: (val) => _applyChange(_current.copyWith(edgeLineStyle: val)),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Umumiy yorug‘lik'),
+            subtitle: Text('${(_current.ambientLightIntensity * 100).round()}%'),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.ambientLightIntensity.clamp(0.5, 1.6),
+                min: 0.5,
+                max: 1.6,
+                divisions: 11,
+                label: '${(_current.ambientLightIntensity * 100).round()}%',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(ambientLightIntensity: val),
+                ),
+              ),
+            ),
           ),
-          const Divider(),
+        ]),
+        const SizedBox(height: 14),
+        _cardContainer([
           _dropdownTile<String>(
-            title: '3D Qirqim kesilgan yuza rangi (Section Cut Poché)',
-            subtitle: 'Section Box va Section View kesgan devor/plita yuzasi rangi',
+            title: '3D Qirqim kesilgan yuza rangi',
             value: _current.sectionCutFillColor,
             items: const [
-              DropdownMenuItem(value: 'charcoal', child: Text('To‘q ko‘mir (Revit Dark) — Tavsiya')),
-              DropdownMenuItem(value: 'black', child: Text('Qora (Pure Black)')),
-              DropdownMenuItem(value: 'slate', child: Text('Kulrang (Slate Gray)')),
-              DropdownMenuItem(value: 'light', child: Text('Och kulrang (Light Gray)')),
-              DropdownMenuItem(value: 'terracotta', child: Text('G‘isht / Terrakota (Brick)')),
-              DropdownMenuItem(value: 'material', child: Text('Element rangi (Material Color)')),
+              DropdownMenuItem(value: 'charcoal', child: Text('To‘q ko‘mir')),
+              DropdownMenuItem(value: 'black', child: Text('Qora')),
+              DropdownMenuItem(value: 'slate', child: Text('Kulrang')),
+              DropdownMenuItem(value: 'light', child: Text('Och kulrang')),
+              DropdownMenuItem(value: 'terracotta', child: Text('G‘isht / Terrakota')),
+              DropdownMenuItem(value: 'material', child: Text('Material rangi')),
             ],
             onChanged: (val) => _applyChange(_current.copyWith(sectionCutFillColor: val)),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Qirqim chekkasi qalinligi (Section Cut Edge)'),
+            title: const Text('Qirqim chekkasi qalinligi'),
             subtitle: Text('${_current.sectionCutEdgeWidth.toStringAsFixed(1)}×'),
             trailing: SizedBox(
               width: 210,
@@ -709,18 +680,44 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             value: _current.sectionSunCutThrough,
-            title: const Text('Qirqim ichiga quyosh nuri va soya tushishi'),
-            subtitle: const Text('Section ochilgan xonalarga quyosh burchagi bo‘yicha real soya tushiradi'),
+            title: const Text('Qirqim ichiga quyosh nuri tushishi'),
             onChanged: (val) => _applyChange(_current.copyWith(sectionSunCutThrough: val)),
           ),
-          const Divider(),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _current.showSectionBoxFrame,
+            title: const Text('Section Box ramkasini ko‘rsatish'),
+            onChanged: (val) => _applyChange(_current.copyWith(showSectionBoxFrame: val)),
+          ),
+        ]),
+        const SizedBox(height: 14),
+        _cardContainer([
+          _dropdownTile<String>(
+            title: 'Burchak chiziqlari uslubi',
+            value: _current.edgeLineStyle,
+            items: const [
+              DropdownMenuItem(value: 'revit', child: Text('Aniq (Revit)')),
+              DropdownMenuItem(value: 'sketchy', child: Text('Qo‘lda chizilgan (Eskiz)')),
+              DropdownMenuItem(value: 'technical', child: Text('Texnik kontrast')),
+              DropdownMenuItem(value: 'off', child: Text('Chiziqlarsiz')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(edgeLineStyle: val)),
+          ),
+          _dropdownTile<String>(
+            title: 'Chiziq rangi',
+            value: _current.edgeLineColorMode,
+            items: const [
+              DropdownMenuItem(value: 'dark', child: Text('Qora')),
+              DropdownMenuItem(value: 'charcoal', child: Text('To‘q ko‘mir')),
+              DropdownMenuItem(value: 'soft', child: Text('Yumshoq kulrang')),
+              DropdownMenuItem(value: 'blue', child: Text('Ko‘k chizma')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(edgeLineColorMode: val)),
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Burchak chiziqlari qalinligi (Edge Thickness)'),
-            subtitle: Text(
-              '${(_current.edgeLineWidthPx * 2.0).toStringAsFixed(1)} px'
-              '${(_current.edgeLineWidthPx - 0.85).abs() < 0.03 ? ' (Standart)' : ''}',
-            ),
+            title: const Text('Chiziq qalinligi'),
+            subtitle: Text('${(_current.edgeLineWidthPx * 2.0).toStringAsFixed(1)} px'),
             trailing: SizedBox(
               width: 210,
               child: Slider(
@@ -735,15 +732,42 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
               ),
             ),
           ),
-          const Divider(),
+        ]),
+        const SizedBox(height: 14),
+        _cardContainer([
           _dropdownTile<int>(
-            title: 'BIM keshlash xotirasi (Native BIM Chunk Cache)',
-            subtitle: 'Katta IFC modellarni xotirada tezkor saqlash hajmi',
+            title: 'Kadr tezligi',
+            value: _current.targetFps,
+            items: const [
+              DropdownMenuItem(value: 30, child: Text('30 FPS')),
+              DropdownMenuItem(value: 60, child: Text('60 FPS')),
+              DropdownMenuItem(value: 120, child: Text('120 FPS')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(targetFps: val)),
+          ),
+          _dropdownTile<String>(
+            title: 'Qirralarni tekislash (AA)',
+            value: _current.antiAliasing,
+            items: const [
+              DropdownMenuItem(value: 'off', child: Text('O‘chirilgan')),
+              DropdownMenuItem(value: 'msaa2x', child: Text('2x MSAA')),
+              DropdownMenuItem(value: 'msaa4x', child: Text('4x MSAA')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(antiAliasing: val)),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _current.batterySaver,
+            title: const Text('Quvvat tejash rejimi'),
+            onChanged: (val) => _applyChange(_current.copyWith(batterySaver: val)),
+          ),
+          _dropdownTile<int>(
+            title: 'BIM kesh xotirasi',
             value: _current.cacheWorkingSetMb,
             items: const [
-              DropdownMenuItem(value: 256, child: Text('256 MB (Kam quvvatli qurilmalar)')),
-              DropdownMenuItem(value: 512, child: Text('512 MB (Standart planshetlar) — Tavsiya')),
-              DropdownMenuItem(value: 1024, child: Text('1024 MB / 1 GB (Katta shahar modellari)')),
+              DropdownMenuItem(value: 256, child: Text('256 MB')),
+              DropdownMenuItem(value: 512, child: Text('512 MB')),
+              DropdownMenuItem(value: 1024, child: Text('1024 MB')),
             ],
             onChanged: (val) => _applyChange(_current.copyWith(cacheWorkingSetMb: val)),
           ),

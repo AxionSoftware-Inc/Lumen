@@ -484,6 +484,10 @@ internal class RenderScenePresenterBindings(
         override var sectionCutEdgeWidth: Float
           get() = host.sectionCutEdgeWidth
           set(value) { host.sectionCutEdgeWidth = value }
+        override var edgeLineColorMode: String
+          get() = host.edgeLineColorMode
+          set(value) { host.edgeLineColorMode = value }
+        override fun viewportEdgeColor(): FloatArray = host.viewportEdgeColor()
         override fun sectionCutCapRgba(): FloatArray = host.sectionCutCapRgba()
         override var renderDirty: Boolean
           get() = frameRenderer.renderDirty
@@ -499,8 +503,16 @@ internal class RenderScenePresenterBindings(
           intensity: Double?,
           softness: String?,
           sunCutThrough: Boolean?,
+          ambientIntensity: Double?,
         ): Boolean =
-          lightingManager.updateSunSettings(azimuthDegrees, altitudeDegrees, intensity, softness, sunCutThrough)
+          lightingManager.updateSunSettings(
+            azimuthDegrees,
+            altitudeDegrees,
+            intensity,
+            softness,
+            sunCutThrough,
+            ambientIntensity,
+          )
         override fun updateShadowRange() = lightingManager.updateShadowRange(host.sceneMetrics.bounds)
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
           batchController.createGroundReceiver(engine, scene, sceneState)

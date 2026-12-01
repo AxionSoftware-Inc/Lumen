@@ -219,6 +219,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
           'sectionCutFillColor': _settings.sectionCutFillColor,
           'sectionCutEdgeWidth': _settings.sectionCutEdgeWidth,
           'sectionSunCutThrough': _settings.sectionSunCutThrough,
+          'ambientLightIntensity': _settings.ambientLightIntensity,
+          'edgeLineColorMode': _settings.edgeLineColorMode,
+          'showSectionBoxFrame': _settings.showSectionBoxFrame,
         },
       ).catchError((_) {}),
     );

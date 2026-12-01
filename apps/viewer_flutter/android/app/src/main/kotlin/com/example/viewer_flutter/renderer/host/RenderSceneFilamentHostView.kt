@@ -348,6 +348,7 @@ internal class RenderSceneFilamentHostView(
   internal var sectionCutFillColor: String = "charcoal"
   internal var sectionCutEdgeWidth: Float = 1.8f
   internal var sectionSunCutThrough: Boolean = true
+  internal var edgeLineColorMode: String = "dark"
 
   internal fun sectionCutCapRgba(): FloatArray = when (sectionCutFillColor) {
     "black" -> floatArrayOf(0.06f, 0.07f, 0.08f, 1.0f)
@@ -651,6 +652,9 @@ internal class RenderSceneFilamentHostView(
     sectionCutFillColor: String? = null,
     sectionCutEdgeWidth: Float? = null,
     sectionSunCutThrough: Boolean? = null,
+    ambientLightIntensity: Double? = null,
+    edgeLineColorMode: String? = null,
+    showSectionBoxFrame: Boolean? = null,
   ) = viewportController.setRenderPerformanceSettings(
     shadows,
     ambientOcclusion,
@@ -665,6 +669,9 @@ internal class RenderSceneFilamentHostView(
     sectionCutFillColor,
     sectionCutEdgeWidth,
     sectionSunCutThrough,
+    ambientLightIntensity,
+    edgeLineColorMode,
+    showSectionBoxFrame,
   )
 
   internal fun applyEdgeParams(instance: MaterialInstance) {
@@ -686,7 +693,12 @@ internal class RenderSceneFilamentHostView(
 
   private fun applyViewportTheme() = viewportController.applyViewportTheme()
 
-  internal fun viewportEdgeColor(): FloatArray = RenderSceneStyle.viewportEdgeColor(viewportTheme)
+  internal fun viewportEdgeColor(): FloatArray = when (edgeLineColorMode) {
+    "charcoal" -> floatArrayOf(0.20f, 0.25f, 0.33f, 1.0f)
+    "soft" -> floatArrayOf(0.39f, 0.45f, 0.55f, 1.0f)
+    "blue" -> floatArrayOf(0.12f, 0.23f, 0.54f, 1.0f)
+    else -> RenderSceneStyle.viewportEdgeColor(viewportTheme)
+  }
   internal fun viewportGridColor(): FloatArray = RenderSceneStyle.viewportGridColor(viewportTheme)
   internal fun viewportGroundColor(): FloatArray = RenderSceneStyle.viewportGroundColor(viewportTheme)
 

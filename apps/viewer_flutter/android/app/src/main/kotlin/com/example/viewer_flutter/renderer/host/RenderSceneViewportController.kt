@@ -63,6 +63,8 @@ internal class RenderSceneViewportController(
     var edgeLineWidth: Float
     var sectionCutFillColor: String
     var sectionCutEdgeWidth: Float
+    var edgeLineColorMode: String
+    fun viewportEdgeColor(): FloatArray
     fun sectionCutCapRgba(): FloatArray
     var renderDirty: Boolean
 
@@ -76,6 +78,7 @@ internal class RenderSceneViewportController(
       intensity: Double?,
       softness: String?,
       sunCutThrough: Boolean?,
+      ambientIntensity: Double?,
     ): Boolean
     fun updateShadowRange()
     fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState)
@@ -281,6 +284,9 @@ internal class RenderSceneViewportController(
     sectionCutFillColor: String? = null,
     sectionCutEdgeWidth: Float? = null,
     sectionSunCutThrough: Boolean? = null,
+    ambientLightIntensity: Double? = null,
+    edgeLineColorMode: String? = null,
+    showSectionBoxFrame: Boolean? = null,
   ) {
     if (shadows != null && host.shadowsEnabled != shadows) {
       host.shadowsEnabled = shadows
@@ -436,12 +442,26 @@ internal class RenderSceneViewportController(
       host.syncVisibility()
       host.refreshTintState()
     }
+    if (edgeLineColorMode != null && host.edgeLineColorMode != edgeLineColorMode) {
+      host.edgeLineColorMode = edgeLineColorMode
+      val edgeColor = host.viewportEdgeColor()
+      for (batch in host.edgeBatches) {
+        if (batch.key.kind != "sectioncutedge") {
+          batch.materialInstance.setParameter("baseColor", edgeColor[0], edgeColor[1], edgeColor[2], edgeColor[3])
+        }
+      }
+    }
+    if (showSectionBoxFrame != null && host.selectionOverlay.showSectionBoxFrame != showSectionBoxFrame) {
+      host.selectionOverlay.showSectionBoxFrame = showSectionBoxFrame
+      host.selectionOverlay.invalidate()
+    }
     if (host.updateSunSettings(
         sunAzimuthDegrees,
         sunAltitudeDegrees,
         shadowIntensity,
         shadowSoftness,
         sectionSunCutThrough,
+        ambientLightIntensity,
       ) || sunChanged
     ) {
       host.updateShadowRange()

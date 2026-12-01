@@ -12,22 +12,22 @@ export 'app_settings_theme.dart';
 part 'app_settings_sections.dart';
 
 enum _SettingsCategory {
-  general('Umumiy', 'General & Workspace', Icons.tune_outlined),
-  units('O‘lchov birliklari', 'Units & Precision (Revit UN)', Icons.straighten_outlined),
-  snaps('Chizish va Pritsepka', 'Drafting & Snaps (Revit SO)', Icons.gps_fixed_outlined),
-  grid('Modul to‘ri', 'Reference Grid & Work Plane', Icons.grid_4x4_outlined),
-  arch2d('2D Me‘moriy grafika', '2D Architectural Graphics', Icons.architecture_outlined),
-  viewport3d('3D Kamera va Fazoviy', '3D Viewport & Navigation', Icons.view_in_ar_outlined),
-  appearance('Tashqi ko‘rinish', 'Appearance & Themes', Icons.palette_outlined),
-  performance('Unumdorlik va Batareya', 'Hardware, Render & FPS', Icons.speed_outlined),
-  stylus('Planshet va Qalam', 'Tablet & Stylus / Pen', Icons.draw_outlined),
-  bim('BIM & IFC standartlari', 'BIM & IFC Data Exchange', Icons.account_tree_outlined),
-  about('Dastur haqida', 'About & System Diagnostics', Icons.info_outline);
+  general('Umumiy', 'General Workspace', Icons.tune_outlined),
+  units('O‘lchov birliklari', 'Units Precision', Icons.straighten_outlined),
+  snaps('Chizish va bog‘lash', 'Drafting Snaps', Icons.gps_fixed_outlined),
+  grid('Modul to‘ri', 'Grid Work Plane', Icons.grid_4x4_outlined),
+  arch2d('2D Grafika', '2D Architectural', Icons.architecture_outlined),
+  viewport3d('3D Kamera', '3D Viewport Camera', Icons.view_in_ar_outlined),
+  appearance('Ko‘rinish', 'Appearance Themes', Icons.palette_outlined),
+  performance('Grafika, Soya va Qirqim', 'Render Shadow Section Edge', Icons.auto_awesome_outlined),
+  stylus('Planshet va Qalam', 'Tablet Stylus Pen', Icons.draw_outlined),
+  bim('BIM standartlari', 'BIM IFC Exchange', Icons.account_tree_outlined),
+  about('Dastur haqida', 'About System', Icons.info_outline);
 
-  const _SettingsCategory(this.titleUz, this.subtitleEn, this.icon);
+  const _SettingsCategory(this.titleUz, this.searchKeywords, this.icon);
 
   final String titleUz;
-  final String subtitleEn;
+  final String searchKeywords;
   final IconData icon;
 }
 
@@ -165,13 +165,13 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Sozlamalar tizimi (Preferences)',
+                          'Sozlamalar',
                           style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
-                          'Arvela BIM Professional • Loyiha va Dastur parametrlari',
+                          'Arvela BIM',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -180,7 +180,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                     ),
                     const Spacer(),
                     IconButton(
-                      tooltip: 'Yopish (Close)',
+                      tooltip: 'Yopish',
                       icon: const Icon(Icons.close),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -246,19 +246,19 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                                 for (final cat in _SettingsCategory.values)
                                   if (_searchFilter.isEmpty ||
                                       cat.titleUz.toLowerCase().contains(_searchFilter) ||
-                                      cat.subtitleEn.toLowerCase().contains(_searchFilter))
+                                      cat.searchKeywords.toLowerCase().contains(_searchFilter))
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 2),
+                                      padding: const EdgeInsets.only(bottom: 3),
                                       child: ListTile(
                                         dense: true,
                                         visualDensity: VisualDensity.compact,
                                         shape: ArvelaRadius.shapeSm,
                                         selected: _selectedCategory == cat,
-                                        selectedTileColor: colorScheme.primary.withValues(alpha: 0.14),
+                                        selectedTileColor: colorScheme.primary.withValues(alpha: 0.12),
                                         selectedColor: colorScheme.primary,
                                         leading: Icon(
                                           cat.icon,
-                                          size: 20,
+                                          size: 19,
                                           color: _selectedCategory == cat
                                               ? colorScheme.primary
                                               : colorScheme.onSurfaceVariant,
@@ -266,19 +266,10 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                                         title: Text(
                                           cat.titleUz,
                                           style: TextStyle(
-                                            fontSize: 13,
+                                            fontSize: 13.5,
                                             fontWeight: _selectedCategory == cat
-                                                ? FontWeight.bold
-                                                : FontWeight.normal,
-                                          ),
-                                        ),
-                                        subtitle: Text(
-                                          cat.subtitleEn,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
                                           ),
                                         ),
                                         onTap: () => setState(() => _selectedCategory = cat),
@@ -320,7 +311,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                   children: [
                     TextButton.icon(
                       icon: const Icon(Icons.restore_outlined, size: 18),
-                      label: const Text('Standartga qaytarish (Reset All)'),
+                      label: const Text('Standartga qaytarish'),
                       style: TextButton.styleFrom(
                         foregroundColor: colorScheme.error,
                       ),
@@ -333,7 +324,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
                         shape: ArvelaRadius.shapeSm,
                       ),
-                      child: const Text('Tayyor (Saqlash)'),
+                      child: const Text('Tayyor'),
                     ),
                   ],
                 ),

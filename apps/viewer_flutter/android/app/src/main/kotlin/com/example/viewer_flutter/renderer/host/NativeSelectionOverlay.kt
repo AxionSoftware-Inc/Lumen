@@ -44,6 +44,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     invalidate()
   }
   var shadowsEnabled: Boolean = false
+  var showSectionBoxFrame: Boolean = true
   var sunAzimuthDegrees: Double = 135.0
   var sunAltitudeDegrees: Double = 45.0
   var shadowIntensity: Double = 0.38
@@ -666,6 +667,7 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
   }
 
   private fun drawSectionBox(canvas: Canvas) {
+    if (!showSectionBoxFrame) return
     NativeSectionBoxHelper.drawSectionBox(
       canvas = canvas,
       enabled = sectionBoxEnabled,

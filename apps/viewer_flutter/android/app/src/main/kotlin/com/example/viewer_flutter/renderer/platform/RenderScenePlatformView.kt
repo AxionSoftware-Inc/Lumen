@@ -287,6 +287,9 @@ internal class RenderScenePlatformView(
         val sectionCutFillColor = payload?.get("sectionCutFillColor") as? String
         val sectionCutEdgeWidth = (payload?.get("sectionCutEdgeWidth") as? Number)?.toFloat()
         val sectionSunCutThrough = payload?.get("sectionSunCutThrough") as? Boolean
+        val ambientLightIntensity = (payload?.get("ambientLightIntensity") as? Number)?.toDouble()
+        val edgeLineColorMode = payload?.get("edgeLineColorMode") as? String
+        val showSectionBoxFrame = payload?.get("showSectionBoxFrame") as? Boolean
         view.setRenderPerformanceSettings(
           shadows = dynamicShadows,
           ambientOcclusion = ambientOcclusion,
@@ -301,6 +304,9 @@ internal class RenderScenePlatformView(
           sectionCutFillColor = sectionCutFillColor,
           sectionCutEdgeWidth = sectionCutEdgeWidth,
           sectionSunCutThrough = sectionSunCutThrough,
+          ambientLightIntensity = ambientLightIntensity,
+          edgeLineColorMode = edgeLineColorMode,
+          showSectionBoxFrame = showSectionBoxFrame,
         )
         result.success(null)
       }

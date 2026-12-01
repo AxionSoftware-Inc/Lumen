@@ -90,6 +90,9 @@ final class ViewerAppSettings {
     this.sectionCutFillColor = 'charcoal',
     this.sectionCutEdgeWidth = 1.8,
     this.sectionSunCutThrough = true,
+    this.ambientLightIntensity = 1.0,
+    this.edgeLineColorMode = 'dark',
+    this.showSectionBoxFrame = true,
     // 9. Tablet & Stylus
     this.palmRejection = true,
     this.stylusDoubleTapAction = 'undo',
@@ -159,6 +162,9 @@ final class ViewerAppSettings {
         sectionCutFillColor = 'charcoal',
         sectionCutEdgeWidth = 1.8,
         sectionSunCutThrough = true,
+        ambientLightIntensity = 1.0,
+        edgeLineColorMode = 'dark',
+        showSectionBoxFrame = true,
         palmRejection = true,
         stylusDoubleTapAction = 'undo',
         pressureSensitivity = false,
@@ -240,6 +246,9 @@ final class ViewerAppSettings {
   final String sectionCutFillColor;
   final double sectionCutEdgeWidth;
   final bool sectionSunCutThrough;
+  final double ambientLightIntensity;
+  final String edgeLineColorMode;
+  final bool showSectionBoxFrame;
 
   // 9. Tablet & Stylus
   final bool palmRejection;
@@ -310,6 +319,9 @@ final class ViewerAppSettings {
     String? sectionCutFillColor,
     double? sectionCutEdgeWidth,
     bool? sectionSunCutThrough,
+    double? ambientLightIntensity,
+    String? edgeLineColorMode,
+    bool? showSectionBoxFrame,
     bool? palmRejection,
     String? stylusDoubleTapAction,
     bool? pressureSensitivity,
@@ -377,6 +389,10 @@ final class ViewerAppSettings {
       sectionCutFillColor: sectionCutFillColor ?? this.sectionCutFillColor,
       sectionCutEdgeWidth: sectionCutEdgeWidth ?? this.sectionCutEdgeWidth,
       sectionSunCutThrough: sectionSunCutThrough ?? this.sectionSunCutThrough,
+      ambientLightIntensity:
+          ambientLightIntensity ?? this.ambientLightIntensity,
+      edgeLineColorMode: edgeLineColorMode ?? this.edgeLineColorMode,
+      showSectionBoxFrame: showSectionBoxFrame ?? this.showSectionBoxFrame,
       palmRejection: palmRejection ?? this.palmRejection,
       stylusDoubleTapAction:
           stylusDoubleTapAction ?? this.stylusDoubleTapAction,
@@ -447,6 +463,9 @@ final class ViewerAppSettings {
         'sectionCutFillColor': sectionCutFillColor,
         'sectionCutEdgeWidth': sectionCutEdgeWidth,
         'sectionSunCutThrough': sectionSunCutThrough,
+        'ambientLightIntensity': ambientLightIntensity,
+        'edgeLineColorMode': edgeLineColorMode,
+        'showSectionBoxFrame': showSectionBoxFrame,
         'palmRejection': palmRejection,
         'stylusDoubleTapAction': stylusDoubleTapAction,
         'pressureSensitivity': pressureSensitivity,
@@ -552,6 +571,11 @@ final class ViewerAppSettings {
           ((json['sectionCutEdgeWidth'] as num?)?.toDouble() ?? 1.8)
               .clamp(0.8, 3.0),
       sectionSunCutThrough: json['sectionSunCutThrough'] != false,
+      ambientLightIntensity:
+          ((json['ambientLightIntensity'] as num?)?.toDouble() ?? 1.0)
+              .clamp(0.5, 1.6),
+      edgeLineColorMode: json['edgeLineColorMode']?.toString() ?? 'dark',
+      showSectionBoxFrame: json['showSectionBoxFrame'] != false,
       palmRejection: json['palmRejection'] != false,
       stylusDoubleTapAction:
           json['stylusDoubleTapAction']?.toString() ?? 'undo',

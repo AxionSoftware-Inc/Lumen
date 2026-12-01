@@ -54,6 +54,8 @@ internal class RenderSceneLightingManager(
     private set
   var sectionSunCutThrough: Boolean = true
     private set
+  var ambientLightIntensity: Double = 1.0
+    private set
   private var lastShadowFar: Float = 140.0f
 
   fun updateSunSettings(
@@ -62,6 +64,7 @@ internal class RenderSceneLightingManager(
     intensity: Double? = null,
     softness: String? = null,
     sunCutThrough: Boolean? = null,
+    ambientIntensity: Double? = null,
   ): Boolean {
     var changed = false
     var recreateSun = false
@@ -84,6 +87,10 @@ internal class RenderSceneLightingManager(
     }
     if (sunCutThrough != null && sectionSunCutThrough != sunCutThrough) {
       sectionSunCutThrough = sunCutThrough
+      changed = true
+    }
+    if (ambientIntensity != null && kotlin.math.abs(ambientLightIntensity - ambientIntensity) > 1e-3) {
+      ambientLightIntensity = ambientIntensity.coerceIn(0.5, 1.6)
       changed = true
     }
     if (recreateSun) {
@@ -227,9 +234,10 @@ internal class RenderSceneLightingManager(
     // Keep ambient IBL lighting balanced and stable across all modes.
     // When shadows are enabled, scale ambient IBL & fill contrast by shadowIntensity
     // so users can tune crisp Revit shadow depth without crushing shaded facades.
+    val ambScale = ambientLightIntensity.toFloat().coerceIn(0.5f, 1.6f)
     if (hasIbl) {
       val shadowIbl = (26000.0f - (shadowIntensity.toFloat() * 14000.0f)).coerceIn(14000.0f, 24000.0f)
-      indirectLight?.intensity = if (isShadowed) shadowIbl else BIM_IBL_INTENSITY
+      indirectLight?.intensity = (if (isShadowed) shadowIbl else BIM_IBL_INTENSITY) * ambScale
     }
 
     if (lm != null && sun != null) {
