@@ -629,6 +629,18 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          _SunGroundPicker(
+            azimuthDegrees: _current.sunAzimuthDegrees,
+            altitudeDegrees: _current.sunAltitudeDegrees,
+            shadowIntensity: _current.shadowIntensity,
+            onChanged: (azimuth, altitude) => _applyChange(
+              _current.copyWith(
+                sunAzimuthDegrees: azimuth,
+                sunAltitudeDegrees: altitude,
+              ),
+            ),
+          ),
           const Divider(),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -817,5 +829,208 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
       ],
     );
   }
+}
 
+/// Interactive ground-plane sun & shadow angle picker inside Settings.
+///
+/// Tapping or dragging anywhere on the ground sets where the cast shadow falls
+/// (azimuth `0°–360°` and shadow length / sun altitude `15°–80°`).
+class _SunGroundPicker extends StatelessWidget {
+  const _SunGroundPicker({
+    required this.azimuthDegrees,
+    required this.altitudeDegrees,
+    required this.shadowIntensity,
+    required this.onChanged,
+  });
+
+  final double azimuthDegrees;
+  final double altitudeDegrees;
+  final double shadowIntensity;
+  final void Function(double azimuthDegrees, double altitudeDegrees) onChanged;
+
+  void _handlePoint(Offset localPosition, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final delta = localPosition - center;
+    final maxRadius = math.min(size.width, size.height) * 0.44;
+    if (maxRadius <= 1.0) return;
+    final distance = delta.distance;
+    var azimuth = math.atan2(delta.dy, delta.dx) * 180.0 / math.pi;
+    if (azimuth < 0) azimuth += 360.0;
+    final norm = (distance / maxRadius).clamp(0.0, 1.0);
+    // Closer to center = high noon sun (80°, short shadow); edge = low sun (15°, long shadow)
+    final altitude = (80.0 - norm * 65.0).clamp(15.0, 80.0);
+    onChanged(azimuth, altitude);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.explore_outlined, size: 18, color: colorScheme.primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Yerni bosib soya tushish burchagini tanlang',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              ),
+              Text(
+                '${azimuthDegrees.round()}° · ${altitudeDegrees.round()}°',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const size = Size(220, 180);
+                return GestureDetector(
+                  onTapDown: (details) =>
+                      _handlePoint(details.localPosition, size),
+                  onPanUpdate: (details) =>
+                      _handlePoint(details.localPosition, size),
+                  child: SizedBox(
+                    width: size.width,
+                    height: size.height,
+                    child: CustomPaint(
+                      painter: _SunGroundPainter(
+                        azimuthDegrees: azimuthDegrees,
+                        altitudeDegrees: altitudeDegrees,
+                        shadowIntensity: shadowIntensity,
+                        accentColor: colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SunGroundPainter extends CustomPainter {
+  const _SunGroundPainter({
+    required this.azimuthDegrees,
+    required this.altitudeDegrees,
+    required this.shadowIntensity,
+    required this.accentColor,
+  });
+
+  final double azimuthDegrees;
+  final double altitudeDegrees;
+  final double shadowIntensity;
+  final Color accentColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final maxRadius = math.min(size.width, size.height) * 0.44;
+
+    // Ground plane background
+    final bgRect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(10),
+    );
+    canvas.drawRRect(
+      bgRect,
+      Paint()..color = const Color(0xFFF4F6F8),
+    );
+
+    // Subtle ground grid
+    final gridPaint = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..strokeWidth = 1.0;
+    for (var x = 22.0; x < size.width; x += 22.0) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (var y = 22.0; y < size.height; y += 22.0) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    // Compass ring
+    canvas.drawCircle(
+      center,
+      maxRadius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = const Color(0xFFCBD5E1)
+        ..strokeWidth = 1.0,
+    );
+
+    // Compute shadow vector from azimuth & altitude
+    final azRad = azimuthDegrees * math.pi / 180.0;
+    final normLen = ((80.0 - altitudeDegrees) / 65.0).clamp(0.0, 1.0);
+    final shadowDist = 10.0 + normLen * (maxRadius - 12.0);
+    final shadowVec = Offset(
+      math.cos(azRad) * shadowDist,
+      math.sin(azRad) * shadowDist,
+    );
+
+    // Center building footprint
+    final buildingRect = Rect.fromCenter(center: center, width: 34, height: 24);
+    final shadowRect = buildingRect.shift(shadowVec);
+    final shadowAlpha = (shadowIntensity * 255).round().clamp(30, 190);
+    canvas.drawRect(
+      shadowRect,
+      Paint()..color = Color.fromARGB(shadowAlpha, 15, 23, 42),
+    );
+    canvas.drawRect(
+      buildingRect,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawRect(
+      buildingRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = const Color(0xFF334155)
+        ..strokeWidth = 1.6,
+    );
+
+    // Sun indicator (opposite side of shadow) and shadow target dot
+    final shadowTarget = center + shadowVec;
+    final sunPos = center - shadowVec * 0.85;
+    canvas.drawLine(
+      sunPos,
+      shadowTarget,
+      Paint()
+        ..color = accentColor.withValues(alpha: 0.45)
+        ..strokeWidth = 1.4,
+    );
+    canvas.drawCircle(
+      sunPos,
+      7,
+      Paint()..color = const Color(0xFFF59E0B),
+    );
+    canvas.drawCircle(
+      shadowTarget,
+      5,
+      Paint()..color = accentColor,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SunGroundPainter oldDelegate) =>
+      oldDelegate.azimuthDegrees != azimuthDegrees ||
+      oldDelegate.altitudeDegrees != altitudeDegrees ||
+      oldDelegate.shadowIntensity != shadowIntensity ||
+      oldDelegate.accentColor != accentColor;
 }
