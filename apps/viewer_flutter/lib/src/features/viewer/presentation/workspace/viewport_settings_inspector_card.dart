@@ -493,6 +493,51 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                     ),
                     Row(
                       children: [
+                        const Expanded(
+                          child: Text('Soya', style: TextStyle(fontSize: 11)),
+                        ),
+                        Switch.adaptive(
+                          value: settings!.dynamicShadows,
+                          onChanged: (v) => onUpdateSettings!(
+                            settings!.copyWith(dynamicShadows: v),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Burchak soyasi (SSAO)', style: TextStyle(fontSize: 11)),
+                        ),
+                        Switch.adaptive(
+                          value: settings!.ambientOcclusion,
+                          onChanged: (v) => onUpdateSettings!(
+                            settings!.copyWith(ambientOcclusion: v),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text(
+                          'Quyosh ${settings!.sunAzimuthDegrees.round()}°',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: settings!.sunAzimuthDegrees.clamp(0.0, 360.0),
+                            min: 0.0,
+                            max: 360.0,
+                            divisions: 36,
+                            onChanged: (v) => onUpdateSettings!(
+                              settings!.copyWith(sunAzimuthDegrees: v),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
                         Text(
                           'Soya ${(settings!.shadowIntensity * 100).round()}%',
                           style: const TextStyle(fontSize: 11),

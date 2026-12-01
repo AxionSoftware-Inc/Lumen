@@ -367,26 +367,17 @@ internal fun compileMaterialPackage(
     builder.materialVertex(vertexSource)
   }
   val effectiveSource = if (!grid) {
-    val backfacePoche = if (!transparent && !screenSpaceEdge) {
-      """
-      if (materialParams.sectionBoxEnabled > 0.5 && !gl_FrontFacing && materialParams.sectionCutColor.a > 0.5) {
-          material.baseColor = float4(materialParams.sectionCutColor.rgb, 1.0);
-          return;
-      }
-      """.trimIndent()
-    } else ""
     source.replace(
       "prepareMaterial(material);",
       """
       prepareMaterial(material);
       if (materialParams.sectionBoxEnabled > 0.5) {
           float3 secW = getUserWorldPosition();
-          if (secW.x < materialParams.sectionBoxMin.x || secW.y < materialParams.sectionBoxMin.y || secW.z < materialParams.sectionBoxMin.z ||
-              secW.x > materialParams.sectionBoxMax.x || secW.y > materialParams.sectionBoxMax.y || secW.z > materialParams.sectionBoxMax.z) {
+          if (secW.x < materialParams.sectionBoxMin.x - 0.004 || secW.y < materialParams.sectionBoxMin.y - 0.004 || secW.z < materialParams.sectionBoxMin.z - 0.004 ||
+              secW.x > materialParams.sectionBoxMax.x + 0.004 || secW.y > materialParams.sectionBoxMax.y + 0.004 || secW.z > materialParams.sectionBoxMax.z + 0.004) {
               discard;
           }
       }
-      $backfacePoche
       """.trimIndent(),
     )
   } else {
@@ -594,6 +585,7 @@ internal data class RenderSceneMaterialBundle(
   val gridMaterial: Material,
   val groundMaterial: Material,
   val shadowMaterial: Material,
+  val sectionCapMaterial: Material,
 ) {
   val allMaterials: List<Material>
     get() = listOf(
@@ -601,7 +593,7 @@ internal data class RenderSceneMaterialBundle(
       plasterMaterial, woodMaterial, floorMaterial, roofMaterial, concreteMaterial,
       solidMaterial, solidFloorMaterial, solidWallMaterial, solidWallGlassMaterial,
       solidWindowMaterial, solidWindowGlassMaterial, edgeMaterial, planEdgeMaterial,
-      gridMaterial, groundMaterial, shadowMaterial,
+      gridMaterial, groundMaterial, shadowMaterial, sectionCapMaterial,
     )
 
   fun destroy(engine: Engine) {
@@ -654,6 +646,7 @@ internal object RenderSceneMaterialFactory {
     val gridMaterial = buildMaterial(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true) ?: return null
     val groundMaterial = buildMaterial(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true) ?: return null
     val shadowMaterial = buildMaterial(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false) ?: return null
+    val sectionCapMaterial = buildMaterial(engine, "RenderSceneSectionCap", UNLIT_COLOR_MAT, lit = false, depthCulling = true, depthWrite = true) ?: return null
 
     return RenderSceneMaterialBundle(
       material = material,
@@ -677,6 +670,7 @@ internal object RenderSceneMaterialFactory {
       gridMaterial = gridMaterial,
       groundMaterial = groundMaterial,
       shadowMaterial = shadowMaterial,
+      sectionCapMaterial = sectionCapMaterial,
     )
   }
 

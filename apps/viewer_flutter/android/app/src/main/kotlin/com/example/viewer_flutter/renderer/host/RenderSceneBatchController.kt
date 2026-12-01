@@ -521,8 +521,11 @@ internal class RenderSceneBatchController(
       shadowsEnabled = host.shadowsEnabled,
       instanceFaceGroups = host.instanceFaceGroups,
       resolveMaterial = { objectData, fb ->
-        if (objectData.kind.equals("sectionCap", ignoreCase = true)) fb
-        else RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+        if (objectData.kind.equals("sectionCap", ignoreCase = true)) {
+          host.materials?.sectionCapMaterial ?: fb
+        } else {
+          RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+        }
       },
       displayBaseColor = { objectData ->
         if (objectData.kind.equals("sectionCap", ignoreCase = true) && host.sectionCutFillColor != "material") {
@@ -532,18 +535,27 @@ internal class RenderSceneBatchController(
         }
       },
       setupMaterialInstance = { instance, representative ->
-        host.applySectionBoxState(instance)
+        val isSectionCap = representative.kind.equals("sectionCap", ignoreCase = true)
+        if (isSectionCap) {
+          instance.setParameter("sectionBoxEnabled", 0.0f)
+        } else {
+          host.applySectionBoxState(instance)
+        }
         host.applyDisplayStyle(instance)
         host.applyWallSurfaceKind(instance, representative)
         host.applyFloorSurfaceKind(instance, representative)
-        val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
-          materials = host.materials,
-          objectData = representative,
-          displayStyle = host.displayStyle,
-          viewportTheme = host.viewportTheme,
-          fallback = fallback,
-        )
-        if (resolved.lit) RenderSceneStyle.applyPbrParams(instance, representative)
+        if (!isSectionCap) {
+          val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+            materials = host.materials,
+            objectData = representative,
+            displayStyle = host.displayStyle,
+            viewportTheme = host.viewportTheme,
+            fallback = fallback,
+          )
+          if (resolved.lit && instance.material.hasParameter("pbrParams")) {
+            RenderSceneStyle.applyPbrParams(instance, representative)
+          }
+        }
       },
       faceVisible = ::faceVisible,
       wallSurfaceVariant = RenderSceneStyle::wallSurfaceVariant,
@@ -564,8 +576,11 @@ internal class RenderSceneBatchController(
       shadowsEnabled = host.shadowsEnabled,
       faceBatches = host.faceBatches,
       resolveMaterial = { objectData, fb ->
-        if (objectData.kind.equals("sectionCap", ignoreCase = true)) fb
-        else RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+        if (objectData.kind.equals("sectionCap", ignoreCase = true)) {
+          host.materials?.sectionCapMaterial ?: fb
+        } else {
+          RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+        }
       },
       displayBaseColor = { objectData ->
         if (objectData.kind.equals("sectionCap", ignoreCase = true) && host.sectionCutFillColor != "material") {
@@ -575,18 +590,27 @@ internal class RenderSceneBatchController(
         }
       },
       setupMaterialInstance = { instance, representative ->
-        host.applySectionBoxState(instance)
+        val isSectionCap = representative.kind.equals("sectionCap", ignoreCase = true)
+        if (isSectionCap) {
+          instance.setParameter("sectionBoxEnabled", 0.0f)
+        } else {
+          host.applySectionBoxState(instance)
+        }
         host.applyDisplayStyle(instance)
         host.applyWallSurfaceKind(instance, representative)
         host.applyFloorSurfaceKind(instance, representative)
-        val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
-          materials = host.materials,
-          objectData = representative,
-          displayStyle = host.displayStyle,
-          viewportTheme = host.viewportTheme,
-          fallback = fallback,
-        )
-        if (resolved.lit) RenderSceneStyle.applyPbrParams(instance, representative)
+        if (!isSectionCap) {
+          val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+            materials = host.materials,
+            objectData = representative,
+            displayStyle = host.displayStyle,
+            viewportTheme = host.viewportTheme,
+            fallback = fallback,
+          )
+          if (resolved.lit && instance.material.hasParameter("pbrParams")) {
+            RenderSceneStyle.applyPbrParams(instance, representative)
+          }
+        }
       },
       faceVisible = ::faceVisible,
     )
@@ -619,10 +643,11 @@ internal class RenderSceneBatchController(
     val cutEdgeHalfWidth = (host.edgeLineWidth * host.sectionCutEdgeWidth).coerceIn(0.6f, 4.5f)
     for (batch in host.edgeBatches) {
       if (batch.key.kind == "sectioncutedge") {
+        batch.materialInstance.setParameter("sectionBoxEnabled", 0.0f)
         if (batch.materialInstance.material.hasParameter("edgeParams")) {
           batch.materialInstance.setParameter("edgeParams", cutEdgeHalfWidth, 0.0f, 0.0f, 0.0f)
         }
-        batch.materialInstance.setParameter("baseColor", 0.05f, 0.06f, 0.08f, 1.0f)
+        batch.materialInstance.setParameter("baseColor", Colors.RgbaType.LINEAR, 0.015f, 0.018f, 0.024f, 1.0f)
       }
     }
   }
@@ -915,6 +940,17 @@ internal class RenderSceneBatchController(
       )
     }
     for (batch in host.faceBatches) {
+      if (batch.key.kind == "sectioncap") {
+        batch.materialInstance.setParameter("sectionBoxEnabled", 0.0f)
+        if (host.sectionCutFillColor != "material") {
+          val rgba = host.sectionCutCapRgba()
+          batch.materialInstance.setParameter(
+            "baseColor", Colors.RgbaType.LINEAR,
+            rgba[0], rgba[1], rgba[2], rgba[3],
+          )
+        }
+        continue
+      }
       val color = host.displayBaseColor(batch.representative)
       host.applyDisplayStyle(batch.materialInstance)
       batch.materialInstance.setParameter(
@@ -923,6 +959,19 @@ internal class RenderSceneBatchController(
       )
     }
     for (batch in host.edgeBatches) {
+      if (batch.key.kind == "sectioncutedge") {
+        batch.materialInstance.setParameter("sectionBoxEnabled", 0.0f)
+        if (batch.materialInstance.material.hasParameter("edgeParams")) {
+          val cutHalfWidth = (host.edgeLineWidth * host.sectionCutEdgeWidth).coerceIn(0.6f, 4.5f)
+          batch.materialInstance.setParameter("edgeParams", cutHalfWidth, 0.0f, 0.0f, 0.0f)
+        }
+        batch.materialInstance.setParameter(
+          "baseColor",
+          Colors.RgbaType.LINEAR,
+          0.015f, 0.018f, 0.024f, 1.0f,
+        )
+        continue
+      }
       host.applyDisplayStyle(batch.materialInstance)
       host.applyEdgeParams(batch.materialInstance)
       val edgeColor = host.viewportEdgeColor()

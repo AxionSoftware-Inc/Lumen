@@ -613,6 +613,9 @@ internal class RenderSceneFilamentHostView(
     val cacheBounds = nativeCacheFullBounds
     val boundsToFit = if (selBounds != null && selBounds.max.x > selBounds.min.x) {
       selBounds
+    } else if (sectionBoxEnabled && projectionMode == "isometric" &&
+      sectionBoxMax.x > sectionBoxMin.x && sectionBoxMax.y > sectionBoxMin.y && sectionBoxMax.z > sectionBoxMin.z) {
+      SceneBounds(sectionBoxMin, sectionBoxMax)
     } else if (nativeBimCache != null && cacheBounds != null &&
       cacheBounds.max.x > cacheBounds.min.x) {
       cacheBounds

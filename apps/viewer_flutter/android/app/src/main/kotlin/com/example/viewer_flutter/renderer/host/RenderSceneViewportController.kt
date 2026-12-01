@@ -421,7 +421,11 @@ internal class RenderSceneViewportController(
         val alpha = if (sectionCutFillColor == "material") 0.0f else 1.0f
         for (batch in host.faceBatches) {
           if (batch.key.kind == "sectioncap") {
-            batch.materialInstance.setParameter("baseColor", rgba[0], rgba[1], rgba[2], rgba[3])
+            batch.materialInstance.setParameter(
+              "baseColor",
+              Colors.RgbaType.LINEAR,
+              rgba[0], rgba[1], rgba[2], rgba[3],
+            )
           }
           if (batch.materialInstance.material.hasParameter("sectionCutColor")) {
             batch.materialInstance.setParameter("sectionCutColor", rgba[0], rgba[1], rgba[2], alpha)
@@ -614,6 +618,7 @@ internal class RenderSceneViewportController(
       entry.materialInstance = replacement
     }
     for (batch in host.faceBatches) {
+      if (batch.key.kind == "sectioncap") continue
       val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
         materials = host.materials,
         objectData = batch.representative,

@@ -374,7 +374,9 @@ internal object RenderSceneBatchBuilder {
     val normKind = normalizeKind(chunk.kind)
     val supportsCap = normKind == "wall" || normKind == "floor" || normKind == "slab" ||
       normKind == "roof" || normKind == "column" || normKind == "beam" ||
-      normKind == "stair" || normKind == "ceiling" || normKind == "generic" || normKind == "proxy"
+      normKind == "stair" || normKind == "ceiling" || normKind == "generic" || normKind == "proxy" ||
+      normKind == "foundation" || normKind == "structuralfoundation" || normKind == "structuralframing" ||
+      normKind == "structuralcolumn" || normKind == "ramp" || normKind == "pad" || normKind == "casework"
     val clipped = if (clipPlanes.isNotEmpty()) {
       RenderSceneGeometryUtils.clipNativeCacheChunk(
         filamentPositions = filamentPositions,

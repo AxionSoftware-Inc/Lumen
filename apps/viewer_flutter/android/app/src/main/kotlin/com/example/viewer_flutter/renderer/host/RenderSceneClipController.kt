@@ -214,9 +214,21 @@ internal class RenderSceneClipController(
     for (entry in host.renderables.values) {
       applySectionBoxState(entry.materialInstance)
     }
-    for (batch in host.faceBatches) applySectionBoxState(batch.materialInstance)
+    for (batch in host.faceBatches) {
+      if (batch.key.kind == "sectioncap") {
+        batch.materialInstance.setParameter("sectionBoxEnabled", 0.0f)
+      } else {
+        applySectionBoxState(batch.materialInstance)
+      }
+    }
     for (group in host.instanceFaceGroups) applySectionBoxState(group.materialInstance)
-    for (batch in host.edgeBatches) applySectionBoxState(batch.materialInstance)
+    for (batch in host.edgeBatches) {
+      if (batch.key.kind == "sectioncutedge") {
+        batch.materialInstance.setParameter("sectionBoxEnabled", 0.0f)
+      } else {
+        applySectionBoxState(batch.materialInstance)
+      }
+    }
     host.gridBatch?.let { batch -> applySectionBoxState(batch.materialInstance) }
     host.requestRender()
   }

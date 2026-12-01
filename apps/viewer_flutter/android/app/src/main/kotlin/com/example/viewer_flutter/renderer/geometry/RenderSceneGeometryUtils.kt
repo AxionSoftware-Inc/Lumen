@@ -1037,9 +1037,42 @@ internal object RenderSceneGeometryUtils {
     val edgeList = mutableListOf<NativeVisualEdge>()
 
     fun snapKey(p: ScenePoint): String =
-      "${round(p.x * 2000.0).toLong()}:${round(p.y * 2000.0).toLong()}:${round(p.z * 2000.0).toLong()}"
+      "${round(p.x * 500.0).toLong()}:${round(p.y * 500.0).toLong()}:${round(p.z * 500.0).toLong()}"
+
+    fun clipSegmentAgainstOtherPlanes(
+      start: ScenePoint,
+      end: ScenePoint,
+      currentPlane: ClipPlane,
+    ): Pair<ScenePoint, ScenePoint>? {
+      var a = start
+      var b = end
+      for (other in clipPlanes) {
+        if (other === currentPlane) continue
+        val da = other.distance(a)
+        val db = other.distance(b)
+        val inA = da >= -1e-3
+        val inB = db >= -1e-3
+        if (!inA && !inB) return null
+        if (inA != inB) {
+          val denom = da - db
+          val t = if (abs(denom) <= 1e-12) 0.0 else (da / denom).coerceIn(0.0, 1.0)
+          val hit = ScenePoint(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+          if (inA) b = hit else a = hit
+        }
+      }
+      val dx = b.x - a.x
+      val dy = b.y - a.y
+      val dz = b.z - a.z
+      if (dx * dx + dy * dy + dz * dz < 1e-7) return null
+      return a to b
+    }
 
     for (plane in clipPlanes) {
+      val nLen = sqrt(plane.normal.x * plane.normal.x + plane.normal.y * plane.normal.y + plane.normal.z * plane.normal.z).coerceAtLeast(1e-6)
+      val nx = plane.normal.x / nLen
+      val ny = plane.normal.y / nLen
+      val nz = plane.normal.z / nLen
+
       val segments = mutableListOf<Pair<ScenePoint, ScenePoint>>()
       for (tri in sourceTriangles) {
         if (tri.size != 3 || tri.any { it !in sourcePoints.indices }) continue
@@ -1076,12 +1109,29 @@ internal object RenderSceneGeometryUtils {
             dx * dx + dy * dy + dz * dz > 1e-8
           }
           if (b != null) {
-            segments.add(a to b)
+            clipSegmentAgainstOtherPlanes(a, b, plane)?.let { clipped ->
+              segments.add(clipped)
+            }
           }
         }
       }
 
       if (segments.isEmpty()) continue
+
+      // Always emit bold cut-boundary edges for all clipped cut segments
+      for ((sa, sb) in segments) {
+        val eBase = edgePoints.size
+        edgePoints.add(ScenePoint(sa.x - nx * 0.004, sa.y - ny * 0.004, sa.z - nz * 0.004))
+        edgePoints.add(ScenePoint(sb.x - nx * 0.004, sb.y - ny * 0.004, sb.z - nz * 0.004))
+        edgeList.add(
+          NativeVisualEdge(
+            first = eBase,
+            second = eBase + 1,
+            triangleIndices = IntArray(0),
+            sharp = true,
+          ),
+        )
+      }
 
       // Chain segments into closed loops
       val adj = linkedMapOf<String, MutableList<Pair<Int, ScenePoint>>>()
@@ -1094,6 +1144,7 @@ internal object RenderSceneGeometryUtils {
 
       val used = BooleanArray(segments.size)
       val loops = mutableListOf<List<ScenePoint>>()
+      val closeDistSq = 0.015 * 0.015
       for (startIdx in segments.indices) {
         if (used[startIdx]) continue
         used[startIdx] = true
@@ -1101,28 +1152,37 @@ internal object RenderSceneGeometryUtils {
         var currKey = segEnds[startIdx]
         val startKey = segStarts[startIdx]
         var guard = 0
-        while (currKey != startKey && guard++ < segments.size + 4) {
+        var closed = currKey == startKey
+        while (!closed && guard++ < segments.size + 4) {
           val neighbors = adj[currKey] ?: break
           val nextEdge = neighbors.firstOrNull { !used[it.first] } ?: break
           used[nextEdge.first] = true
           val nextPt = nextEdge.second
           val nextKey = snapKey(nextPt)
-          if (nextKey == startKey) break
+          val dx = nextPt.x - loop[0].x
+          val dy = nextPt.y - loop[0].y
+          val dz = nextPt.z - loop[0].z
+          if (nextKey == startKey || (loop.size >= 3 && (dx * dx + dy * dy + dz * dz) <= closeDistSq)) {
+            closed = true
+            break
+          }
           loop.add(nextPt)
           currKey = nextKey
         }
-        if (loop.size >= 3 && currKey == startKey) {
-          loops.add(loop)
+        if (loop.size >= 3) {
+          val last = loop.last()
+          val dx = last.x - loop[0].x
+          val dy = last.y - loop[0].y
+          val dz = last.z - loop[0].z
+          if (closed || (dx * dx + dy * dy + dz * dz) <= closeDistSq) {
+            loops.add(loop)
+          }
         }
       }
 
       if (loops.isEmpty()) continue
 
       // Build 2D basis (u, v) on plane
-      val nLen = sqrt(plane.normal.x * plane.normal.x + plane.normal.y * plane.normal.y + plane.normal.z * plane.normal.z).coerceAtLeast(1e-6)
-      val nx = plane.normal.x / nLen
-      val ny = plane.normal.y / nLen
-      val nz = plane.normal.z / nLen
       val rx = if (abs(ny) < 0.9) 0.0 else 1.0
       val ry = if (abs(ny) < 0.9) 1.0 else 0.0
       val rz = 0.0
@@ -1137,21 +1197,6 @@ internal object RenderSceneGeometryUtils {
       val origin = loops[0][0]
 
       for (loop in loops) {
-        // Add bold cut-boundary edges
-        val eBase = edgePoints.size
-        edgePoints.addAll(loop)
-        for (i in loop.indices) {
-          val j = (i + 1) % loop.size
-          edgeList.add(
-            NativeVisualEdge(
-              first = eBase + i,
-              second = eBase + j,
-              triangleIndices = IntArray(0),
-              sharp = true,
-            ),
-          )
-        }
-
         // Project to 2D (u, v) and triangulate via ear clipping
         val pts2d = loop.map { p ->
           val dx = p.x - origin.x; val dy = p.y - origin.y; val dz = p.z - origin.z
@@ -1168,7 +1213,11 @@ internal object RenderSceneGeometryUtils {
         val ordered2d = if (signedArea > 0) pts2d else pts2d.reversed()
 
         val cBase = capPoints.size
-        capPoints.addAll(orderedLoop)
+        capPoints.addAll(
+          orderedLoop.map { p ->
+            ScenePoint(p.x - nx * 0.003, p.y - ny * 0.003, p.z - nz * 0.003)
+          },
+        )
 
         val remaining = ordered2d.indices.toMutableList()
         var earGuard = 0
