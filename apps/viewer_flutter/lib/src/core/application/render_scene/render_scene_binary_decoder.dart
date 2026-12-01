@@ -217,7 +217,7 @@ RenderSceneLoadResult parseRenderSceneBinary(
         ],
       );
     }
-    final objects = List<RenderSceneObject>.generate(objectCount, (_) {
+    final rawObjects = List<RenderSceneObject>.generate(objectCount, (_) {
       final elementId = reader.readUint64();
       final kind = reader.readString();
       final levelId = reader.readUint64();
@@ -313,9 +313,15 @@ RenderSceneLoadResult parseRenderSceneBinary(
           phaseDemolished.toString().trim().isNotEmpty &&
           phaseDemolished.toString().trim().toLowerCase() != 'none';
 
+      final arvelaType =
+          metadata['arvela_type']?.toString().toLowerCase() ?? '';
+      final resolvedKind = arvelaType == 'room'
+          ? 'Room'
+          : (kind.isNotEmpty ? kind : 'Unknown');
+
       return RenderSceneObject(
         elementId: elementId == 0 ? null : elementId,
-        kind: kind.isNotEmpty ? kind : 'Unknown',
+        kind: resolvedKind,
         levelId: levelId == 0 ? null : levelId,
         selectable: selectable,
         visibleByDefault: isDemolished ? false : visibleByDefault,
@@ -335,6 +341,57 @@ RenderSceneLoadResult parseRenderSceneBinary(
         featureEdges: featureEdges,
       );
     }, growable: false);
+
+    final extractedGrids = <RenderSceneGridAxis>[];
+    final filteredObjects = <RenderSceneObject>[];
+    for (final obj in rawObjects) {
+      final arvelaType =
+          obj.metadata['arvela_type']?.toString().toLowerCase() ?? '';
+      if (arvelaType == 'grid') {
+        final sx = double.tryParse(obj.metadata['start_x']?.toString() ?? '');
+        final sy = double.tryParse(obj.metadata['start_y']?.toString() ?? '');
+        final ex = double.tryParse(obj.metadata['end_x']?.toString() ?? '');
+        final ey = double.tryParse(obj.metadata['end_y']?.toString() ?? '');
+        final tag = obj.metadata['tag']?.toString() ??
+            obj.metadata['element_name']?.toString() ??
+            '';
+        if (sx != null && sy != null && ex != null && ey != null && tag.isNotEmpty) {
+          extractedGrids.add(
+            RenderSceneGridAxis(
+              id: 'revit_grid_${obj.elementId ?? extractedGrids.length}',
+              tag: tag,
+              start: RenderScenePoint(x: sx, y: sy, z: 0.0),
+              end: RenderScenePoint(x: ex, y: ey, z: 0.0),
+            ),
+          );
+        }
+        continue;
+      }
+      if (arvelaType == 'section') {
+        final sx = double.tryParse(obj.metadata['start_x']?.toString() ?? '');
+        final sy = double.tryParse(obj.metadata['start_y']?.toString() ?? '');
+        final ex = double.tryParse(obj.metadata['end_x']?.toString() ?? '');
+        final ey = double.tryParse(obj.metadata['end_y']?.toString() ?? '');
+        final sName = obj.metadata['element_name']?.toString() ??
+            obj.metadata['name']?.toString() ??
+            'Section';
+        if (sx != null && sy != null && ex != null && ey != null) {
+          sections.add(
+            RenderSceneSection(
+              name: sName,
+              start: RenderScenePoint(x: sx, y: sy, z: 0.0),
+              end: RenderScenePoint(x: ex, y: ey, z: 0.0),
+            ),
+          );
+        }
+        continue;
+      }
+      if (arvelaType == 'floor_plan') {
+        continue;
+      }
+      filteredObjects.add(obj);
+    }
+    final objects = List<RenderSceneObject>.unmodifiable(filteredObjects);
 
     final derivedBounds = RenderSceneBounds.union(
       objects.map((object) => object.bounds),
@@ -410,7 +467,7 @@ RenderSceneLoadResult parseRenderSceneBinary(
         floorTypes: floorTypes,
         roofTypes: roofTypes,
         stairTypes: stairTypes,
-        grids: const <RenderSceneGridAxis>[],
+        grids: List<RenderSceneGridAxis>.unmodifiable(extractedGrids),
         sections: sections,
         source: source,
         diagnostics: diagnostics,
