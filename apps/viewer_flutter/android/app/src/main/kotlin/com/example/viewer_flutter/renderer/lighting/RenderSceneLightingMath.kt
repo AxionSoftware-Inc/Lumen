@@ -13,14 +13,17 @@ internal object RenderSceneLightingMath {
   fun isShadowCasterKind(kind: String): Boolean {
     val norm = normalizeKind(kind)
     return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" ||
-      norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling"
+      norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling" ||
+      norm == "proxy" || norm == "generic" || norm == "door" || norm == "casework" ||
+      norm == "planting"
   }
 
   fun isShadowReceiverKind(kind: String): Boolean {
     val norm = normalizeKind(kind)
     return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" ||
       norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling" ||
-      norm == "furniture" || norm == "casework" || norm == "door" || norm == "site" || norm == "ground"
+      norm == "furniture" || norm == "casework" || norm == "door" || norm == "site" ||
+      norm == "ground" || norm == "proxy" || norm == "generic"
   }
 
   /**
@@ -59,33 +62,15 @@ internal object RenderSceneLightingMath {
     altitudeDegrees: Double = 45.0,
     sectionSunCutThrough: Boolean = true,
   ): FloatArray {
-    val isElevationOnly = RenderSceneCameraMath.isElevationProjection(mode) ||
-      (mode == "section" && !sectionSunCutThrough)
-    if (isElevationOnly) {
-      val cosYaw = kotlin.math.cos(orbitYawRadians)
-      val sinYaw = kotlin.math.sin(orbitYawRadians)
-      val forwardX = -cosYaw
-      val forwardZ = -sinYaw
-      val rightX = sinYaw
-      val rightZ = -cosYaw
-
-      // Sunlight coming from Top-Left: points forward (+0.45), down (-0.707), and to the right (+0.55)
-      val sunX = 0.55 * rightX + 0.45 * forwardX
-      val sunY = -0.707
-      val sunZ = 0.55 * rightZ + 0.45 * forwardZ
-      val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
-      return floatArrayOf((sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
-    } else {
-      // 3D Isometric / Perspective: derived from unified Azimuth / Altitude sun settings.
-      val azRad = Math.toRadians(azimuthDegrees)
-      val altRad = Math.toRadians(altitudeDegrees.coerceIn(15.0, 80.0))
-      val horiz = kotlin.math.cos(altRad)
-      val sunX = kotlin.math.cos(azRad) * horiz
-      val sunY = -kotlin.math.sin(altRad)
-      val sunZ = kotlin.math.sin(azRad) * horiz
-      val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
-      return floatArrayOf((sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
-    }
+    // Derived from unified Azimuth / Altitude sun settings across 3D, Section, and Elevations.
+    val azRad = Math.toRadians(azimuthDegrees)
+    val altRad = Math.toRadians(altitudeDegrees.coerceIn(15.0, 80.0))
+    val horiz = kotlin.math.cos(altRad)
+    val sunX = kotlin.math.cos(azRad) * horiz
+    val sunY = -kotlin.math.sin(altRad)
+    val sunZ = kotlin.math.sin(azRad) * horiz
+    val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
+    return floatArrayOf((sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
   }
 
   fun calculateFillDirection(
@@ -94,23 +79,8 @@ internal object RenderSceneLightingMath {
     azimuthDegrees: Double = 135.0,
     altitudeDegrees: Double = 45.0,
   ): FloatArray {
-    val isElevationOrSection = RenderSceneCameraMath.isElevationProjection(mode) || mode == "section"
-    if (isElevationOrSection) {
-      val cosYaw = kotlin.math.cos(orbitYawRadians)
-      val sinYaw = kotlin.math.sin(orbitYawRadians)
-      val forwardX = -cosYaw
-      val forwardZ = -sinYaw
-      val rightX = sinYaw
-      val rightZ = -cosYaw
-      val fillX = -0.55 * rightX + 0.45 * forwardX
-      val fillY = -0.707
-      val fillZ = -0.55 * rightZ + 0.45 * forwardZ
-      val fillLen = kotlin.math.sqrt(fillX * fillX + fillY * fillY + fillZ * fillZ).coerceAtLeast(1e-6)
-      return floatArrayOf((fillX / fillLen).toFloat(), (fillY / fillLen).toFloat(), (fillZ / fillLen).toFloat())
-    } else {
-      // Counter-sun direction so opposite building facades receive balanced light instead of crushed shadows
-      val sun = calculateSunDirection(mode, orbitYawRadians, azimuthDegrees, altitudeDegrees)
-      return floatArrayOf(-sun[0], sun[1], -sun[2])
-    }
+    // Counter-sun direction so opposite building facades receive balanced light instead of crushed shadows
+    val sun = calculateSunDirection(mode, orbitYawRadians, azimuthDegrees, altitudeDegrees)
+    return floatArrayOf(-sun[0], sun[1], -sun[2])
   }
 }

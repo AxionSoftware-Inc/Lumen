@@ -171,7 +171,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   ViewerAppSettings _settings = const ViewerAppSettings.defaults();
   ViewerAppSettings get settings => _settings;
 
-  bool _shadowsEnabled = false;
+  bool _shadowsEnabled = const ViewerAppSettings.defaults().dynamicShadows;
 
   bool get shadowsEnabled => _shadowsEnabled;
 
@@ -191,7 +191,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     if (_settings == settings) return;
     final oldSettings = _settings;
     _settings = settings;
-    if (syncShadows || oldSettings.dynamicShadows != settings.dynamicShadows) {
+    if (syncShadows ||
+        oldSettings.dynamicShadows != settings.dynamicShadows ||
+        _shadowsEnabled != settings.dynamicShadows) {
       _shadowsEnabled = settings.dynamicShadows;
     }
     _cachedCameraState = null;
