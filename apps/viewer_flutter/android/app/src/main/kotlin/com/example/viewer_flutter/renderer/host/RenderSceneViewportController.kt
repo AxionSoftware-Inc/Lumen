@@ -59,6 +59,8 @@ internal class RenderSceneViewportController(
     var orbitPitchRadians: Double
     var edgeGeometryPixelsPerMeter: Double
     var edgeGeometryScaleRefreshPending: Boolean
+    var edgeLineStyle: String
+    var edgeLineWidth: Float
     var renderDirty: Boolean
 
     fun realShadowVisible(mode: String): Boolean
@@ -259,6 +261,8 @@ internal class RenderSceneViewportController(
     ambientOcclusion: Boolean?,
     antiAliasing: String?,
     targetFps: Int?,
+    edgeLineStyle: String? = null,
+    edgeLineWidth: Float? = null,
   ) {
     if (shadows != null && host.shadowsEnabled != shadows) {
       host.shadowsEnabled = shadows
@@ -330,6 +334,22 @@ internal class RenderSceneViewportController(
         "off" -> View.AntiAliasing.NONE
         else -> View.AntiAliasing.FXAA
       }
+    }
+    var edgeStyleChanged = false
+    if (edgeLineStyle != null && host.edgeLineStyle != edgeLineStyle) {
+      host.edgeLineStyle = edgeLineStyle
+      edgeStyleChanged = true
+    }
+    if (edgeLineWidth != null) {
+      val clamped = edgeLineWidth.coerceIn(0.40f, 1.80f)
+      if (kotlin.math.abs(host.edgeLineWidth - clamped) > 1e-4f) {
+        host.edgeLineWidth = clamped
+        edgeStyleChanged = true
+      }
+    }
+    if (edgeStyleChanged) {
+      host.syncVisibility()
+      host.refreshTintState()
     }
     host.requestRender(250L)
     host.invalidate()

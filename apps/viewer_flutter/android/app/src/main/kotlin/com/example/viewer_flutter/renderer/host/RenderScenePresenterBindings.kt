@@ -472,6 +472,12 @@ internal class RenderScenePresenterBindings(
         override var edgeGeometryScaleRefreshPending: Boolean
           get() = cameraController.edgeGeometryScaleRefreshPending
           set(value) { cameraController.edgeGeometryScaleRefreshPending = value }
+        override var edgeLineStyle: String
+          get() = host.edgeLineStyle
+          set(value) { host.edgeLineStyle = value }
+        override var edgeLineWidth: Float
+          get() = host.edgeLineWidth
+          set(value) { host.edgeLineWidth = value }
         override var renderDirty: Boolean
           get() = frameRenderer.renderDirty
           set(value) { frameRenderer.renderDirty = value }
@@ -570,6 +576,7 @@ internal class RenderScenePresenterBindings(
         override var displayStyle: String
           get() = host.displayStyle
           set(value) { host.displayStyle = value }
+        override val edgeLineStyle: String get() = host.edgeLineStyle
         override val viewportTheme: String get() = host.viewportTheme
         override val activeLevelId: Long? get() = host.activeLevelId
         override val visibleKinds: MutableSet<String> get() = host.visibleKinds
@@ -627,6 +634,7 @@ internal class RenderScenePresenterBindings(
         override fun applySectionBoxState(instance: MaterialInstance) = host.applySectionBoxState(instance)
         override fun applyDisplayStyle(instance: MaterialInstance) =
           RenderSceneStyle.applyDisplayStyle(instance, host.displayStyle)
+        override fun applyEdgeParams(instance: MaterialInstance) = host.applyEdgeParams(instance)
         override fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =
           RenderSceneStyle.applyWallSurfaceKind(instance, objectData)
         override fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject) =

@@ -210,6 +210,8 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
           'ambientOcclusion': _settings.ambientOcclusion,
           'antiAliasing': _settings.antiAliasing,
           'targetFps': _settings.targetFps,
+          'edgeLineStyle': _settings.edgeLineStyle,
+          'edgeLineWidth': _settings.edgeLineWidthPx,
         },
       ).catchError((_) {}),
     );

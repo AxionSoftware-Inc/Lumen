@@ -240,6 +240,8 @@ internal class RenderSceneFilamentHostView(
   internal var nativeCacheLoadRevision = 0L
   internal val nativeCacheResidentChunks: LinkedHashSet<Int> get() = nativeCacheStreamer.nativeCacheResidentChunks
   internal var nativeCacheFullBounds: SceneBounds? = null
+  internal var edgeLineStyle: String = "revit"
+  internal var edgeLineWidth: Float = 0.85f
   internal var currentSceneFingerprint: Long? = null
   internal var selectedElementId: Long?
     get() = authoringPresenter.selectedElementId
@@ -628,7 +630,27 @@ internal class RenderSceneFilamentHostView(
     ambientOcclusion: Boolean?,
     antiAliasing: String?,
     targetFps: Int?,
-  ) = viewportController.setRenderPerformanceSettings(shadows, ambientOcclusion, antiAliasing, targetFps)
+    edgeLineStyle: String? = null,
+    edgeLineWidth: Float? = null,
+  ) = viewportController.setRenderPerformanceSettings(
+    shadows,
+    ambientOcclusion,
+    antiAliasing,
+    targetFps,
+    edgeLineStyle,
+    edgeLineWidth,
+  )
+
+  internal fun applyEdgeParams(instance: MaterialInstance) {
+    if (!instance.material.hasParameter("edgeParams")) return
+    val styleMode = when (edgeLineStyle) {
+      "sketchy" -> 1.0f
+      "technical" -> 2.0f
+      "off" -> 3.0f
+      else -> 0.0f
+    }
+    instance.setParameter("edgeParams", edgeLineWidth.coerceIn(0.40f, 1.80f), styleMode, 0.0f, 0.0f)
+  }
 
   fun setDisplayStyle(style: String) = viewportController.setDisplayStyle(style)
 

@@ -278,11 +278,15 @@ internal class RenderScenePlatformView(
         val ambientOcclusion = payload?.get("ambientOcclusion") as? Boolean
         val antiAliasing = payload?.get("antiAliasing") as? String
         val targetFps = (payload?.get("targetFps") as? Number)?.toInt()
+        val edgeLineStyle = payload?.get("edgeLineStyle") as? String
+        val edgeLineWidth = (payload?.get("edgeLineWidth") as? Number)?.toFloat()
         view.setRenderPerformanceSettings(
           shadows = dynamicShadows,
           ambientOcclusion = ambientOcclusion,
           antiAliasing = antiAliasing,
           targetFps = targetFps,
+          edgeLineStyle = edgeLineStyle,
+          edgeLineWidth = edgeLineWidth,
         )
         result.success(null)
       }

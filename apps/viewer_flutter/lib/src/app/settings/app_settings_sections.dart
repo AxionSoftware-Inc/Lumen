@@ -584,6 +584,41 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
             onChanged: (val) => _applyChange(_current.copyWith(ambientOcclusion: val)),
           ),
           const Divider(),
+          _dropdownTile<String>(
+            title: 'Burchak chiziqlari uslubi (Edge Style)',
+            subtitle: '3D model qirralari va me’moriy konturlar ko‘rinishi',
+            value: _current.edgeLineStyle,
+            items: const [
+              DropdownMenuItem(value: 'revit', child: Text('Standart (Revit — Aniq chiziq) — Tavsiya')),
+              DropdownMenuItem(value: 'sketchy', child: Text('Qo‘lda chizilgan (Sketchy — Eskiz)')),
+              DropdownMenuItem(value: 'technical', child: Text('Texnik chizma (To‘q kontrast)')),
+              DropdownMenuItem(value: 'off', child: Text('Chiziqlarsiz (Faqat yuzalar)')),
+            ],
+            onChanged: (val) => _applyChange(_current.copyWith(edgeLineStyle: val)),
+          ),
+          const Divider(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Burchak chiziqlari qalinligi (Edge Thickness)'),
+            subtitle: Text(
+              '${(_current.edgeLineWidthPx * 2.0).toStringAsFixed(1)} px'
+              '${(_current.edgeLineWidthPx - 0.85).abs() < 0.03 ? ' (Standart)' : ''}',
+            ),
+            trailing: SizedBox(
+              width: 210,
+              child: Slider(
+                value: _current.edgeLineWidthPx.clamp(0.40, 1.80),
+                min: 0.40,
+                max: 1.80,
+                divisions: 14,
+                label: '${(_current.edgeLineWidthPx * 2.0).toStringAsFixed(1)} px',
+                onChanged: (val) => _applyChange(
+                  _current.copyWith(edgeLineWidthPx: val),
+                ),
+              ),
+            ),
+          ),
+          const Divider(),
           _dropdownTile<int>(
             title: 'BIM keshlash xotirasi (Native BIM Chunk Cache)',
             subtitle: 'Katta IFC modellarni xotirada tezkor saqlash hajmi',

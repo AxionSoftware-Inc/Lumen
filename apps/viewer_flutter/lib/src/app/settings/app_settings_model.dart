@@ -81,6 +81,8 @@ final class ViewerAppSettings {
     this.dynamicShadows = false,
     this.ambientOcclusion = false,
     this.cacheWorkingSetMb = 512,
+    this.edgeLineStyle = 'revit',
+    this.edgeLineWidthPx = 0.85,
     // 9. Tablet & Stylus
     this.palmRejection = true,
     this.stylusDoubleTapAction = 'undo',
@@ -141,6 +143,8 @@ final class ViewerAppSettings {
         dynamicShadows = false,
         ambientOcclusion = false,
         cacheWorkingSetMb = 512,
+        edgeLineStyle = 'revit',
+        edgeLineWidthPx = 0.85,
         palmRejection = true,
         stylusDoubleTapAction = 'undo',
         pressureSensitivity = false,
@@ -213,6 +217,8 @@ final class ViewerAppSettings {
   final bool dynamicShadows;
   final bool ambientOcclusion;
   final int cacheWorkingSetMb;
+  final String edgeLineStyle;
+  final double edgeLineWidthPx;
 
   // 9. Tablet & Stylus
   final bool palmRejection;
@@ -274,6 +280,8 @@ final class ViewerAppSettings {
     bool? dynamicShadows,
     bool? ambientOcclusion,
     int? cacheWorkingSetMb,
+    String? edgeLineStyle,
+    double? edgeLineWidthPx,
     bool? palmRejection,
     String? stylusDoubleTapAction,
     bool? pressureSensitivity,
@@ -332,6 +340,8 @@ final class ViewerAppSettings {
       dynamicShadows: dynamicShadows ?? this.dynamicShadows,
       ambientOcclusion: ambientOcclusion ?? this.ambientOcclusion,
       cacheWorkingSetMb: cacheWorkingSetMb ?? this.cacheWorkingSetMb,
+      edgeLineStyle: edgeLineStyle ?? this.edgeLineStyle,
+      edgeLineWidthPx: edgeLineWidthPx ?? this.edgeLineWidthPx,
       palmRejection: palmRejection ?? this.palmRejection,
       stylusDoubleTapAction:
           stylusDoubleTapAction ?? this.stylusDoubleTapAction,
@@ -393,6 +403,8 @@ final class ViewerAppSettings {
         'dynamicShadowsExplicit': true,
         'ambientOcclusion': ambientOcclusion,
         'cacheWorkingSetMb': cacheWorkingSetMb,
+        'edgeLineStyle': edgeLineStyle,
+        'edgeLineWidthPx': edgeLineWidthPx,
         'palmRejection': palmRejection,
         'stylusDoubleTapAction': stylusDoubleTapAction,
         'pressureSensitivity': pressureSensitivity,
@@ -478,6 +490,10 @@ final class ViewerAppSettings {
       ambientOcclusion: json['ambientOcclusion'] == true,
       cacheWorkingSetMb:
           (json['cacheWorkingSetMb'] as num?)?.toInt() ?? 512,
+      edgeLineStyle: json['edgeLineStyle']?.toString() ?? 'revit',
+      edgeLineWidthPx:
+          ((json['edgeLineWidthPx'] as num?)?.toDouble() ?? 0.85)
+              .clamp(0.40, 1.80),
       palmRejection: json['palmRejection'] != false,
       stylusDoubleTapAction:
           json['stylusDoubleTapAction']?.toString() ?? 'undo',

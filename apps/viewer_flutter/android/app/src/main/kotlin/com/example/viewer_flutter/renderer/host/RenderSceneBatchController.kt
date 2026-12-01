@@ -47,6 +47,7 @@ internal class RenderSceneBatchController(
 
     var projectionMode: String
     var displayStyle: String
+    val edgeLineStyle: String
     val viewportTheme: String
     val activeLevelId: Long?
     val visibleKinds: MutableSet<String>
@@ -84,6 +85,7 @@ internal class RenderSceneBatchController(
     fun realShadowVisible(mode: String): Boolean
     fun applySectionBoxState(instance: MaterialInstance)
     fun applyDisplayStyle(instance: MaterialInstance)
+    fun applyEdgeParams(instance: MaterialInstance)
     fun applyWallSurfaceKind(instance: MaterialInstance, objectData: SceneObject)
     fun applyFloorSurfaceKind(instance: MaterialInstance, objectData: SceneObject)
     fun viewportEdgeColor(): FloatArray
@@ -209,7 +211,8 @@ internal class RenderSceneBatchController(
   }
 
   fun edgeVisible(key: EdgeBatchKey): Boolean =
-    (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
+    (host.projectionMode == "topDown" || host.edgeLineStyle != "off") &&
+      (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&
       openingVisibleInPlan(key.kind) &&
@@ -585,6 +588,7 @@ internal class RenderSceneBatchController(
       setupMaterialInstance = { instance ->
         host.applyDisplayStyle(instance)
         host.applySectionBoxState(instance)
+        host.applyEdgeParams(instance)
       },
       edgeVisible = ::edgeVisible,
     )
@@ -855,6 +859,7 @@ internal class RenderSceneBatchController(
     }
     for (batch in host.edgeBatches) {
       host.applyDisplayStyle(batch.materialInstance)
+      host.applyEdgeParams(batch.materialInstance)
       val edgeColor = host.viewportEdgeColor()
       batch.materialInstance.setParameter(
         "baseColor",

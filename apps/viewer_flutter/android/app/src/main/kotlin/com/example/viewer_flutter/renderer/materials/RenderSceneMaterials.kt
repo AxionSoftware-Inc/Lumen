@@ -42,10 +42,14 @@ void material(inout MaterialInputs material) {
 """
 
 // Screen-space constant-pixel architectural edge shader:
-// Expands each edge segment in clip space by a fixed pixel half-width
-// (~0.70 px -> ~1.4 px crisp line) regardless of camera zoom, with a small
-// clip-space depth pull to eliminate z-fighting without floating gaps.
+// Expands each edge segment in clip space by a configurable pixel half-width
+// (default 0.85 px -> ~1.7 px crisp Revit line) and supports architectural
+// edge styles via materialParams.edgeParams (x=halfWidthPx, y=styleMode).
 internal const val SCREEN_SPACE_EDGE_VERTEX_MAT = """
+float edgeHash(float3 p) {
+    return fract(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
 void materialVertex(inout MaterialVertexInputs material) {
     float3 posA = material.worldPosition.xyz;
     float4 c0 = getCustom0();
@@ -62,8 +66,21 @@ void materialVertex(inout MaterialVertexInputs material) {
     float len = length(screenDelta);
     float2 screenDir = len > 1e-3 ? (screenDelta / len) : float2(1.0, 0.0);
     float2 screenPerp = float2(-screenDir.y, screenDir.x);
-    float halfWidthPx = 0.85;
-    float2 offsetNdc = screenPerp * (sideSign * (halfWidthPx * 2.0) / res);
+
+    float halfWidthPx = materialParams.edgeParams.x > 0.05 ? materialParams.edgeParams.x : 0.85;
+    float styleMode = materialParams.edgeParams.y;
+    float2 jitterPx = float2(0.0, 0.0);
+    if (styleMode > 0.5 && styleMode < 1.5) {
+        // Sketchy / hand-drawn mode: deterministic world-seeded corner overshoot + wobble
+        float h1 = edgeHash(posA) - 0.5;
+        float h2 = edgeHash(posB + float3(3.1, 7.3, 1.9)) - 0.5;
+        float overshoot = (len > 14.0) ? (h1 * 4.5) : 0.0;
+        float wobble = h2 * (1.8 + halfWidthPx * 0.7);
+        jitterPx = -screenDir * overshoot + screenPerp * wobble;
+        halfWidthPx *= (0.85 + abs(h1) * 0.45);
+    }
+
+    float2 offsetNdc = (screenPerp * (sideSign * halfWidthPx * 2.0) + jitterPx * 2.0) / res;
     clipA.xy += offsetNdc * wA;
     // Filament uses a reversed-Z depth buffer (near = 1, far = 0), so a tiny
     // positive clipA.z bias clears 24-bit surface z-fighting without bleeding
@@ -76,7 +93,16 @@ void materialVertex(inout MaterialVertexInputs material) {
 internal const val SCREEN_SPACE_EDGE_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.baseColor = materialParams.baseColor;
+    float4 col = materialParams.baseColor;
+    float styleMode = materialParams.edgeParams.y;
+    if (styleMode > 1.5 && styleMode < 2.5) {
+        // Technical CAD mode: crisp darker ink
+        col.rgb *= 0.45;
+    } else if (styleMode > 0.5 && styleMode < 1.5) {
+        // Sketchy graphite ink
+        col.rgb *= 0.68;
+    }
+    material.baseColor = col;
 }
 """
 
@@ -318,7 +344,9 @@ internal fun compileMaterialPackage(
     builder.uniformParameter(MaterialBuilder.UniformType.FLOAT4, "pbrParams")
   }
   if (screenSpaceEdge) {
-    builder.require(MaterialBuilder.VertexAttribute.CUSTOM0)
+    builder
+      .require(MaterialBuilder.VertexAttribute.CUSTOM0)
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "edgeParams")
   }
   if (grid) {
     builder
