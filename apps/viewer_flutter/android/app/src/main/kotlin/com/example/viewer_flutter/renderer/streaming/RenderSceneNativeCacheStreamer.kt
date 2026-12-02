@@ -285,6 +285,7 @@ internal class RenderSceneNativeCacheStreamer(
 
   fun scheduleNativeBimCacheReprioritization() {
     val cache = host.nativeBimCache ?: return
+    if (nativeCacheResidentChunks.size >= cache.chunks.size && nativeCachePendingChunks.isEmpty()) return
     if (nativeCacheReprioritizePosted) return
     val revision = nativeCacheUploadRevision
     nativeCacheReprioritizePosted = true

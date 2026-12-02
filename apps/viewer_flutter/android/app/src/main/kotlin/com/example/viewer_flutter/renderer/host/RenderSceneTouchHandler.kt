@@ -371,7 +371,6 @@ internal class RenderSceneTouchHandler(
     }
     host.configureCameraProjection()
     host.updateOrbitCamera()
-    host.syncVisualOverlay()
     host.markRenderDirty()
   }
 

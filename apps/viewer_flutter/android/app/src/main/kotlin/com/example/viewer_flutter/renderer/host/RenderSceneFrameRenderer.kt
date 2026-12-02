@@ -270,7 +270,7 @@ internal class RenderSceneFrameRenderer(
     // dirty frame is submitted and the Choreographer loop goes completely idle.
     val benchmarking = host.rendererBenchmark != null
     val interactive = host.touching || host.orbitInertiaActive || benchmarking || SystemClock.uptimeMillis() < interactiveUntilMs
-    val shouldRender = renderDirty || interactive
+    val shouldRender = renderDirty || benchmarking
     if (shouldRender && renderer != null && view != null && swapChain != null) {
       if (renderer.beginFrame(swapChain, frameTimeNanos)) {
         consecutiveBeginFrameFailures = 0

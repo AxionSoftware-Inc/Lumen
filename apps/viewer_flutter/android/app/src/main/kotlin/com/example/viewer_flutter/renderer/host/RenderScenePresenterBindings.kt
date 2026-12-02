@@ -757,6 +757,9 @@ internal class RenderScenePresenterBindings(
           authoringPresenter.applyMovePreviewTransform(elementId, delta)
         override fun hasRetainedSceneGeometry(): Boolean = host.hasRetainedSceneGeometry()
         override fun closeNativeBimCache() = host.closeNativeBimCache()
+        override fun markNativePresentationInactive() {
+          cachePresenter.nativePresentationActive = false
+        }
         override fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState =
           host.nativeCacheSceneState(cache)
         override fun resetClipVolumeState() = clipController.resetClipVolumeState()

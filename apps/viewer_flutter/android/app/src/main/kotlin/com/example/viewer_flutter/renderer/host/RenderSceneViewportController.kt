@@ -187,10 +187,6 @@ internal class RenderSceneViewportController(
       host.destroyGridBatch(host.engine, host.scene)
     }
     host.syncVisibility()
-    if (edgeGeometryNeedsRefresh && host.nativeBimCache != null) {
-      rebuildNativeBimCacheEdgeBatches()
-      host.refreshNativeCacheVisibility()
-    }
     if (mode == "isometric" && previousMode != "isometric" && host.nativeBimCache != null) {
       host.fitCamera()
       host.updateSunLightDirection(mode)
@@ -664,8 +660,10 @@ internal class RenderSceneViewportController(
   }
 
   fun setVisibleKinds(kinds: Set<String>) {
+    val normalized = kinds.map { normalizeKind(it) }.toSet()
+    if (normalized == host.visibleKinds) return
     host.visibleKinds.clear()
-    host.visibleKinds.addAll(kinds.map { normalizeKind(it) })
+    host.visibleKinds.addAll(normalized)
     host.selectionOverlay.setVisibleKinds(host.visibleKinds)
     Log.i(
       TAG,

@@ -52,6 +52,11 @@ internal class RenderSceneCachePresenter(
     private const val TAG = "RenderSceneFilamentHost"
   }
 
+  var nativePresentationActive: Boolean = false
+  private var cachedNativeSceneState: SceneState? = null
+  private var cachedOverlayObjects: List<NativeVisualObject>? = null
+  private var cachedOverlayCacheRef: NativeBimCacheBridge.NativeBimCache? = null
+
   fun loadNativeBimCache(cachePath: String, sourceIfcPath: String) {
     val requestRevision = host.nativeCacheLoadRevision + 1L
     host.nativeCacheLoadRevision = requestRevision
@@ -124,12 +129,17 @@ internal class RenderSceneCachePresenter(
     } else {
       loaded.primitives
     }
+    val visualObjects = overlayPrimitives.map(::nativeCacheVisualObject).also { objects ->
+      val importedCount = objects.count { it.metadata["external_mesh"] == "true" }
+      val edgeCount = objects.sumOf { it.featureEdges.size }
+      Log.i(TAG, "Native cache overlay: primitives=${objects.size}, imported=$importedCount, boundsEdges=$edgeCount")
+    }
+    cachedNativeSceneState = host.currentScene
+    cachedOverlayObjects = visualObjects
+    cachedOverlayCacheRef = loaded
+    nativePresentationActive = true
     host.selectionOverlay.setVisualScene(
-      overlayPrimitives.map(::nativeCacheVisualObject).also { visualObjects ->
-        val importedCount = visualObjects.count { it.metadata["external_mesh"] == "true" }
-        val edgeCount = visualObjects.sumOf { it.featureEdges.size }
-        Log.i(TAG, "Native cache overlay: primitives=${visualObjects.size}, imported=$importedCount, boundsEdges=$edgeCount")
-      },
+      visualObjects,
       host.currentScene?.levels?.map { level -> level.name to level.elevationMeters } ?: emptyList(),
       host.sceneMetrics.bounds,
     )
@@ -144,20 +154,33 @@ internal class RenderSceneCachePresenter(
 
   fun restoreNativeBimCachePresentation() {
     val cache = host.nativeBimCache ?: return
-    host.currentScene = nativeCacheSceneState(cache)
+    if (nativePresentationActive && host.faceBatches.isNotEmpty() && cachedOverlayCacheRef === cache) {
+      host.syncVisibility()
+      host.requestRender()
+      return
+    }
+    val sceneState = cachedNativeSceneState?.takeIf { cachedOverlayCacheRef === cache }
+      ?: nativeCacheSceneState(cache).also { cachedNativeSceneState = it }
+    host.currentScene = sceneState
     host.currentSceneFingerprint = null
     val bounds = host.nativeCacheFullBounds ?: host.sceneMetrics.bounds
-    val overlayPrimitives = if (cache.primitives.size > 8000) {
-      cache.primitives.asSequence().filter {
-        it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
-        it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
-        it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
-      }.take(8000).toList()
-    } else {
-      cache.primitives
+    val visualObjects = cachedOverlayObjects?.takeIf { cachedOverlayCacheRef === cache } ?: run {
+      val overlayPrimitives = if (cache.primitives.size > 8000) {
+        cache.primitives.asSequence().filter {
+          it.kind == "wall" || it.kind == "window" || it.kind == "door" ||
+          it.kind == "roof" || it.kind == "column" || it.kind == "furniture" ||
+          it.kind == "genericModel" || it.metadata["external_mesh"] == "true"
+        }.take(8000).toList()
+      } else {
+        cache.primitives
+      }
+      overlayPrimitives.map(::nativeCacheVisualObject).also {
+        cachedOverlayObjects = it
+        cachedOverlayCacheRef = cache
+      }
     }
     host.selectionOverlay.setVisualScene(
-      overlayPrimitives.map(::nativeCacheVisualObject),
+      visualObjects,
       host.currentScene?.levels?.map { level -> level.name to level.elevationMeters } ?: emptyList(),
       bounds,
     )
@@ -171,6 +194,7 @@ internal class RenderSceneCachePresenter(
       host.configureCameraProjection()
       host.updateOrbitCamera()
     }
+    nativePresentationActive = true
     host.requestRender()
     host.invalidate()
   }
@@ -200,6 +224,10 @@ internal class RenderSceneCachePresenter(
         host.instanceFaceGroups.isNotEmpty() || host.edgeBatches.isNotEmpty())
 
   fun closeNativeBimCache() {
+    nativePresentationActive = false
+    cachedNativeSceneState = null
+    cachedOverlayObjects = null
+    cachedOverlayCacheRef = null
     host.nativeCacheStreamer.closeNativeBimCache()
     host.nativeCacheFullBounds = null
     host.nativeBimCache?.close()

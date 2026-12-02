@@ -140,6 +140,8 @@ internal class RenderSceneFilamentHostView(
   internal val displayHelper = DisplayHelper(context, Handler(Looper.getMainLooper()))
   internal val sectionBoxHandler = Handler(Looper.getMainLooper())
   private var antiAliasingBeforeInteraction: View.AntiAliasing? = null
+  private var ambientOcclusionBeforeInteraction: View.AmbientOcclusion? = null
+  private var interactionQualityReduced = false
   private val shadowResume = Runnable {
     if (!touching && !orbitInertiaActive) {
       if (lightingManager.realShadowVisible(projectionMode)) {
@@ -149,6 +151,20 @@ internal class RenderSceneFilamentHostView(
         filamentView?.antiAliasing = savedAa
         antiAliasingBeforeInteraction = null
       }
+      ambientOcclusionBeforeInteraction?.let { savedAo ->
+        filamentView?.ambientOcclusion = savedAo
+        ambientOcclusionBeforeInteraction = null
+      }
+      if (interactionQualityReduced) {
+        filamentView?.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+          enabled = false
+          minScale = 1.0f
+          maxScale = 1.0f
+          sharpness = 0.95f
+        }
+        interactionQualityReduced = false
+      }
+      selectionOverlay.invalidate()
       requestRender()
     }
   }
@@ -162,6 +178,17 @@ internal class RenderSceneFilamentHostView(
       antiAliasingBeforeInteraction = filamentView?.antiAliasing
     }
     filamentView?.antiAliasing = View.AntiAliasing.NONE
+    if (!interactionQualityReduced) {
+      ambientOcclusionBeforeInteraction = filamentView?.ambientOcclusion
+      filamentView?.ambientOcclusion = View.AmbientOcclusion.NONE
+      filamentView?.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+        enabled = true
+        minScale = 0.78f
+        maxScale = 1.0f
+        sharpness = 0.95f
+      }
+      interactionQualityReduced = true
+    }
   }
 
   internal fun scheduleShadowResume() {

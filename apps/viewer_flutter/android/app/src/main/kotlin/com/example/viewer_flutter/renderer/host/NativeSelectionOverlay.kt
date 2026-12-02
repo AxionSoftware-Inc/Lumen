@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.DashPathEffect
 import android.graphics.Typeface
 import android.opengl.Matrix
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.atan2
@@ -160,6 +161,8 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
   private var perspective = true
   private var showNativeLevels = true
   private var visualViewProjection: FloatArray? = null
+  private val visualViewProjectionBuf = FloatArray(16)
+  private var lastIdleLevelInvalidateMs = 0L
   private var wireframe = false
   private var viewportTheme = "light"
   // Filament owns the normal architectural edge batches. Painting the same
@@ -620,15 +623,26 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
     this.topDown = topDown
     this.perspective = perspective
     this.showNativeLevels = showNativeLevels
-    this.visualViewProjection = viewProjection?.copyOf()
-    if (topDown ||
-      sectionBoxEnabled ||
-      selectedIds.isNotEmpty() ||
-      wireframe ||
-      draftSurface != null ||
-      (showNativeLevels && levels.isNotEmpty())
-    ) {
+    this.visualViewProjection = if (viewProjection != null && viewProjection.size >= 16) {
+      System.arraycopy(viewProjection, 0, visualViewProjectionBuf, 0, 16)
+      visualViewProjectionBuf
+    } else {
+      null
+    }
+    val alwaysNeedsOverlay =
+      topDown ||
+        sectionBoxEnabled ||
+        selectedIds.isNotEmpty() ||
+        wireframe ||
+        draftSurface != null
+    if (alwaysNeedsOverlay) {
       invalidate()
+    } else if (showNativeLevels && levels.isNotEmpty()) {
+      val now = SystemClock.uptimeMillis()
+      if (now - lastIdleLevelInvalidateMs >= 66L) {
+        lastIdleLevelInvalidateMs = now
+        invalidate()
+      }
     }
   }
 

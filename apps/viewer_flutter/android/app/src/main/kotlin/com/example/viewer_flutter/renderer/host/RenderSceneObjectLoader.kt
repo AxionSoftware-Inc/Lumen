@@ -41,6 +41,7 @@ internal class RenderSceneObjectLoader(
     fun applyMovePreviewTransform(elementId: Long, delta: ScenePoint)
     fun hasRetainedSceneGeometry(): Boolean
     fun closeNativeBimCache()
+    fun markNativePresentationInactive()
     fun nativeCacheSceneState(cache: NativeBimCacheBridge.NativeBimCache): SceneState
     fun resetClipVolumeState()
     fun realShadowVisible(mode: String): Boolean
@@ -155,6 +156,7 @@ internal class RenderSceneObjectLoader(
           .reduceOrNull(host::unionBounds)
           ?: host.sceneMetrics.bounds
       )
+      host.markNativePresentationInactive()
       host.selectionOverlay.setVisualScene(
         newScene.objects.map(host::toVisualObject),
         newScene.levels.map { level -> level.name to level.elevationMeters },

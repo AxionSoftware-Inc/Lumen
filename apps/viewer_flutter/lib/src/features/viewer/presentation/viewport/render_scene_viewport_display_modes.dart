@@ -25,10 +25,14 @@ extension _RenderSceneViewportDisplayModes on RenderSceneViewportController {
     }
 
     _notifyViewportListeners();
-    await _syncNativeBridge(
-      includeScene: false,
-      includeVisibleKinds: false,
-    );
+    if (_backend == RenderSceneViewportBackend.native && _channel != null) {
+      await _runNativeBridgeBatch<void>(() async {
+        await _invokeNow('setProjectionMode', _projectionMode.name);
+        if (mode.isPlanar || (mode.is3D && previousMode.isElevation)) {
+          await _invokeNow('setCamera', _nativeCameraPayload());
+        }
+      });
+    }
   }
 
   Future<void> _setOrbitOrientation({
@@ -118,10 +122,7 @@ extension _RenderSceneViewportDisplayModes on RenderSceneViewportController {
 
     _orbitProjectionStyle = style;
     _notifyViewportListeners();
-    await _syncNativeBridge(
-      includeScene: false,
-      includeVisibleKinds: false,
-    );
+    await _invokeLatest('setOrbitProjectionStyle', style.name);
   }
 
   Future<void> _setDisplayStyle(RenderSceneDisplayStyle style) async {
