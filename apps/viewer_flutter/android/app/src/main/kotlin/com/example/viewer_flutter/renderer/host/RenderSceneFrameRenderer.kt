@@ -6,7 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
-import android.view.TextureView
+import android.view.SurfaceView
 import android.widget.TextView
 import com.google.android.filament.Engine
 import com.google.android.filament.Renderer
@@ -29,7 +29,7 @@ internal class RenderSceneFrameRenderer(
     val engine: Engine?
     val renderer: Renderer?
     val filamentView: View?
-    val renderSurface: TextureView
+    val renderSurface: SurfaceView
     val displayHelper: DisplayHelper
     val choreographer: Choreographer
     val sectionBoxHandler: Handler
@@ -99,6 +99,9 @@ internal class RenderSceneFrameRenderer(
   private var telemetrySampleMs: Long = 0L
   private var telemetryCpuMs: Long = 0L
   private var telemetryFrameCount: Long = 0L
+  private var interactiveFrameCount: Int = 0
+  private var interactiveSubmitSumMs: Double = 0.0
+  private var interactiveWindowStartMs: Long = 0L
 
   var cpuPercent: Double = 0.0
     private set
@@ -148,15 +151,10 @@ internal class RenderSceneFrameRenderer(
 
     var targetSurface = currentSurface
     if (targetSurface == null || !targetSurface.isValid) {
-      val st = host.renderSurface.surfaceTexture
-      if (st != null) {
-        try {
-          targetSurface = Surface(st)
-          currentSurface = targetSurface
-        } catch (t: Throwable) {
-          Log.w(TAG, "Failed to create Surface from TextureView SurfaceTexture", t)
-          targetSurface = null
-        }
+      val holderSurface = host.renderSurface.holder.surface
+      if (holderSurface != null && holderSurface.isValid) {
+        targetSurface = holderSurface
+        currentSurface = holderSurface
       }
     }
 
@@ -282,7 +280,24 @@ internal class RenderSceneFrameRenderer(
         lastRenderedFrameNanos = frameTimeNanos
         renderDirty = false
         host.recordAutomatedBenchmarkFrame(frameTimeNanos, submitMs)
-        if (!interactive) {
+        if (interactive) {
+          val nowMs = SystemClock.uptimeMillis()
+          if (interactiveFrameCount == 0) {
+            interactiveWindowStartMs = nowMs
+            interactiveSubmitSumMs = 0.0
+          }
+          interactiveFrameCount += 1
+          interactiveSubmitSumMs += submitMs
+          if (interactiveFrameCount >= 30) {
+            val elapsedMs = max(nowMs - interactiveWindowStartMs, 1L)
+            val fps = interactiveFrameCount.toDouble() * 1000.0 / elapsedMs.toDouble()
+            val avgSubmit = interactiveSubmitSumMs / interactiveFrameCount.toDouble()
+            Log.i(TAG, "Orbit telemetry: fps=%.1f avgSubmitMs=%.2f backend/surface=active".format(fps, avgSubmit))
+            interactiveFrameCount = 0
+            interactiveSubmitSumMs = 0.0
+            interactiveWindowStartMs = nowMs
+          }
+        } else {
           sampleTelemetry()
         }
       } else {
@@ -352,7 +367,7 @@ internal class RenderSceneFrameRenderer(
     if (interactiveForMs > 0L) {
       interactiveUntilMs = max(interactiveUntilMs, SystemClock.uptimeMillis() + interactiveForMs)
     }
-    if (!surfaceReady && swapChain == null && host.renderSurface.isAvailable) {
+    if (!surfaceReady && swapChain == null && (host.renderSurface.holder.surface?.isValid == true)) {
       recoverSwapChain()
     }
     if (surfaceReady) {
@@ -367,7 +382,7 @@ internal class RenderSceneFrameRenderer(
   fun onWindowVisibilityChanged(visibility: Int) {
     if (visibility == android.view.View.VISIBLE) {
       if (swapChain == null || !surfaceReady) {
-        if (host.renderSurface.isAvailable) {
+        if (host.renderSurface.holder.surface?.isValid == true) {
           recoverSwapChain()
         }
       }
@@ -378,7 +393,7 @@ internal class RenderSceneFrameRenderer(
   fun onVisibilityAggregated(isVisible: Boolean) {
     if (isVisible) {
       if (swapChain == null || !surfaceReady) {
-        if (host.renderSurface.isAvailable) {
+        if (host.renderSurface.holder.surface?.isValid == true) {
           recoverSwapChain()
         }
       }

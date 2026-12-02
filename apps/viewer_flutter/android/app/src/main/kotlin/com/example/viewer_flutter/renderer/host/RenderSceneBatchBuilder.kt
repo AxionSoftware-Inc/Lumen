@@ -21,6 +21,32 @@ import java.util.ArrayList
  */
 internal object RenderSceneBatchBuilder {
 
+  private const val MAX_MERGED_VERTICES = 60_000
+
+  private val STRUCTURAL_EARLY_Z_KINDS = setOf(
+    "wall",
+    "floor",
+    "slab",
+    "roof",
+    "site",
+    "ground",
+    "column",
+    "beam",
+    "stair",
+    "ceiling",
+    "foundation",
+    "structuralfoundation",
+    "structuralframing",
+    "structuralcolumn",
+    "pad",
+    "ramp",
+  )
+
+  fun renderPriorityForKind(kind: String, isGlass: Boolean): Int {
+    if (isGlass) return 2
+    return if (normalizeKind(kind) in STRUCTURAL_EARLY_Z_KINDS) 0 else 1
+  }
+
   private fun buildIndexBuffer(
     engine: Engine,
     vertexCount: Int,
@@ -97,7 +123,7 @@ internal object RenderSceneBatchBuilder {
     RenderableManager.Builder(1)
       .boundingBox(RenderSceneGeometryUtils.filamentBox(bounds))
       .culling(true)
-      .priority(if (isGlass) 2 else 0)
+      .priority(renderPriorityForKind(objectData.kind, isGlass))
       .castShadows(shadowsEnabled && !isGlass && RenderSceneLightingMath.isShadowCasterKind(objectData.kind))
       .receiveShadows(shadowsEnabled && RenderSceneLightingMath.isShadowReceiverKind(objectData.kind))
       .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
@@ -154,7 +180,7 @@ internal object RenderSceneBatchBuilder {
       RenderableManager.Builder(1)
         .boundingBox(RenderSceneGeometryUtils.filamentBox(geometry.bounds))
         .culling(true)
-        .priority(if (isGlass) 2 else 0)
+        .priority(renderPriorityForKind(key.kind, isGlass))
         .castShadows(shadowsEnabled && !isGlass && RenderSceneLightingMath.isShadowCasterKind(key.kind))
         .receiveShadows(shadowsEnabled && RenderSceneLightingMath.isShadowReceiverKind(key.kind))
         .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
@@ -421,7 +447,7 @@ internal object RenderSceneBatchBuilder {
       RenderableManager.Builder(1)
         .boundingBox(RenderSceneGeometryUtils.filamentBox(transformedBounds))
         .culling(true)
-        .priority(if (isGlass) 2 else 0)
+        .priority(renderPriorityForKind(chunk.kind, isGlass))
         .castShadows(shadowsEnabled && !isGlass && isShadowCaster)
         .receiveShadows(shadowsEnabled && isShadowReceiver)
         .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, indexCount)
@@ -455,5 +481,195 @@ internal object RenderSceneBatchBuilder {
       Log.e("RenderSceneBatchBuilder", "Failed to create native BIM cache chunk $index", error)
       null
     }
+  }
+
+  fun createMergedNativeBimCacheBatch(
+    engine: Engine,
+    scene: Scene,
+    chunkItems: List<Triple<Int, NativeBimCacheChunk, IntBuffer?>>,
+    representative: SceneObject,
+    shadowsEnabled: Boolean,
+    visible: Boolean,
+    sharedMaterial: Material,
+    baseColor: FloatArray,
+    isGlass: Boolean,
+    isShadowCaster: Boolean,
+    isShadowReceiver: Boolean,
+    transformedBoundsOf: (NativeBimCacheChunk) -> SceneBounds,
+    setupMaterialInstance: (MaterialInstance) -> Unit,
+  ): List<FaceBatchEntry> {
+    if (chunkItems.isEmpty()) return emptyList()
+
+    data class PreparedChunk(
+      val index: Int,
+      val chunk: NativeBimCacheChunk,
+      val vertexCount: Int,
+      val indexCount: Int,
+      val vertexData: ByteBuffer,
+      val indices: IntBuffer,
+      val bounds: SceneBounds,
+    )
+
+    val prepared = ArrayList<PreparedChunk>(chunkItems.size)
+    for ((index, chunk, overrideIndices) in chunkItems) {
+      val activeIndices = overrideIndices ?: chunk.indices
+      val filamentPositions = RenderSceneGeometryUtils.nativeCacheFilamentPositions(chunk)
+      val vertexCount = filamentPositions.capacity() / 12
+      val indexCount = activeIndices.capacity()
+      if (vertexCount <= 0 || indexCount < 3) continue
+      val vertexData = RenderSceneGeometryUtils.nativeCacheFilamentVertexDataWithTangents(
+        chunk,
+        filamentPositions,
+      )
+      prepared.add(
+        PreparedChunk(
+          index = index,
+          chunk = chunk,
+          vertexCount = vertexCount,
+          indexCount = indexCount,
+          vertexData = vertexData,
+          indices = activeIndices,
+          bounds = transformedBoundsOf(chunk),
+        ),
+      )
+    }
+    if (prepared.isEmpty()) return emptyList()
+
+    val subGroups = mutableListOf<MutableList<PreparedChunk>>()
+    var currentGroup = mutableListOf<PreparedChunk>()
+    var currentVertices = 0
+    for (item in prepared) {
+      if (currentGroup.isNotEmpty() && currentVertices + item.vertexCount > MAX_MERGED_VERTICES) {
+        subGroups.add(currentGroup)
+        currentGroup = mutableListOf()
+        currentVertices = 0
+      }
+      currentGroup.add(item)
+      currentVertices += item.vertexCount
+    }
+    if (currentGroup.isNotEmpty()) {
+      subGroups.add(currentGroup)
+    }
+
+    val created = ArrayList<FaceBatchEntry>(subGroups.size)
+    val firstChunk = prepared[0].chunk
+    val normalizedKind = normalizeKind(firstChunk.kind)
+    val priority = renderPriorityForKind(firstChunk.kind, isGlass)
+
+    for (group in subGroups) {
+      val totalVertices = group.sumOf { it.vertexCount }
+      val totalIndices = group.sumOf { it.indexCount }
+      if (totalVertices <= 0 || totalIndices < 3) continue
+
+      try {
+        val combinedVertexData = ByteBuffer.allocateDirect(totalVertices * 28)
+          .order(ByteOrder.nativeOrder())
+        val useUShort = totalVertices <= 65535
+        val combinedShortBuf = if (useUShort) {
+          ByteBuffer.allocateDirect(totalIndices * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+        } else null
+        val combinedIntBuf = if (!useUShort) {
+          ByteBuffer.allocateDirect(totalIndices * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
+        } else null
+
+        var vertexOffset = 0
+        var combinedBounds = group[0].bounds
+        for (itemIndex in group.indices) {
+          val item = group[itemIndex]
+          if (itemIndex > 0) {
+            combinedBounds = RenderSceneGeometryUtils.unionBounds(combinedBounds, item.bounds)
+          }
+          val vDup = item.vertexData.duplicate().apply {
+            position(0)
+            limit(item.vertexCount * 28)
+          }
+          combinedVertexData.put(vDup)
+          val iDup = item.indices.duplicate().apply { rewind() }
+          if (combinedShortBuf != null) {
+            while (iDup.hasRemaining()) {
+              combinedShortBuf.put((iDup.get() + vertexOffset).toShort())
+            }
+          } else if (combinedIntBuf != null) {
+            while (iDup.hasRemaining()) {
+              combinedIntBuf.put(iDup.get() + vertexOffset)
+            }
+          }
+          vertexOffset += item.vertexCount
+        }
+        combinedVertexData.flip()
+
+        val vertexBuffer = VertexBuffer.Builder()
+          .bufferCount(1)
+          .vertexCount(totalVertices)
+          .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
+          .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
+          .build(engine)
+          .also { buffer -> buffer.setBufferAt(engine, 0, combinedVertexData) }
+
+        val indexBuffer = if (combinedShortBuf != null) {
+          combinedShortBuf.flip()
+          IndexBuffer.Builder()
+            .indexCount(totalIndices)
+            .bufferType(IndexBuffer.Builder.IndexType.USHORT)
+            .build(engine)
+            .also { it.setBuffer(engine, combinedShortBuf) }
+        } else {
+          combinedIntBuf!!.flip()
+          IndexBuffer.Builder()
+            .indexCount(totalIndices)
+            .bufferType(IndexBuffer.Builder.IndexType.UINT)
+            .build(engine)
+            .also { it.setBuffer(engine, combinedIntBuf) }
+        }
+
+        val materialInstance = sharedMaterial.createInstance().also { instance ->
+          setupMaterialInstance(instance)
+          instance.setParameter(
+            "baseColor",
+            Colors.RgbaType.LINEAR,
+            baseColor[0], baseColor[1], baseColor[2], baseColor[3],
+          )
+        }
+        val entity = EntityManager.get().create()
+        RenderableManager.Builder(1)
+          .boundingBox(RenderSceneGeometryUtils.filamentBox(combinedBounds))
+          .culling(true)
+          .priority(priority)
+          .castShadows(shadowsEnabled && !isGlass && isShadowCaster)
+          .receiveShadows(shadowsEnabled && isShadowReceiver)
+          .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, totalIndices)
+          .material(0, materialInstance)
+          .build(engine, entity)
+        if (visible) scene.addEntity(entity)
+        created.add(
+          FaceBatchEntry(
+            key = FaceBatchKey(
+              kind = normalizedKind,
+              materialVariant = firstChunk.materialCategory,
+              tileX = 0,
+              tileZ = 0,
+              levelId = firstChunk.levelId,
+            ),
+            representative = representative,
+            entity = entity,
+            vertexBuffer = vertexBuffer,
+            indexBuffer = indexBuffer,
+            material = sharedMaterial,
+            materialInstance = materialInstance,
+            baseColor = baseColor,
+            bounds = combinedBounds,
+            objectCount = group.size,
+            vertexCount = totalVertices,
+            indexCount = totalIndices,
+            nativeKindMask = firstChunk.kindMask,
+            nativeChunkIndex = if (group.size == 1) group[0].index else null,
+            attached = visible,
+          ),
+        )
+      } catch (error: Throwable) {
+        Log.e("RenderSceneBatchBuilder", "Failed to create merged native BIM cache batch", error)
+      }
+    }
+    return created
   }
 }

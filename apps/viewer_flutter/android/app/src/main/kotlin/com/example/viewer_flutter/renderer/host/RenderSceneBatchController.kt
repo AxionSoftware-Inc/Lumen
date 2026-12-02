@@ -810,6 +810,110 @@ internal class RenderSceneBatchController(
     return true
   }
 
+  fun createMergedNativeBimCacheChunks(
+    engine: Engine,
+    scene: Scene,
+    cache: NativeBimCacheBridge.NativeBimCache,
+    fallbackMaterial: Material,
+    chunkIndices: List<Int>,
+  ): Int {
+    val sceneState = host.currentScene ?: return 0
+    if (chunkIndices.isEmpty()) return 0
+
+    data class MergeGroupKey(
+      val kind: String,
+      val materialCategory: String,
+      val levelId: Long,
+      val kindMask: Long,
+      val material: Material,
+      val colorKey: Int,
+      val isGlass: Boolean,
+      val isShadowCaster: Boolean,
+      val isShadowReceiver: Boolean,
+    )
+
+    data class MergeGroupData(
+      val representative: SceneObject,
+      val resolved: ResolvedObjectMaterial,
+      val visible: Boolean,
+      val items: MutableList<Triple<Int, NativeBimCacheChunk, java.nio.IntBuffer?>> = mutableListOf(),
+    )
+
+    val groups = linkedMapOf<MergeGroupKey, MergeGroupData>()
+    var uploadedChunks = 0
+
+    for (index in chunkIndices) {
+      val chunk = cache.chunks.getOrNull(index) ?: continue
+      val representative = RenderSceneStreamingMath.nativeCacheRepresentative(chunk, sceneState.objects)
+        ?: RenderSceneStreamingMath.buildFallbackRepresentative(chunk, index)
+      val resolved = RenderSceneMaterialFactory.resolveObjectMaterial(
+        materials = host.materials,
+        objectData = representative,
+        displayStyle = host.displayStyle,
+        viewportTheme = host.viewportTheme,
+        fallback = fallbackMaterial,
+        kindOverride = chunk.kind,
+        materialCategoryOverride = chunk.materialCategory,
+      )
+      val color = resolved.baseColor
+      val colorKey =
+        ((color.getOrElse(0) { 1f } * 255f).toInt() and 0xFF) shl 24 or
+          (((color.getOrElse(1) { 1f } * 255f).toInt() and 0xFF) shl 16) or
+          (((color.getOrElse(2) { 1f } * 255f).toInt() and 0xFF) shl 8) or
+          ((color.getOrElse(3) { 1f } * 255f).toInt() and 0xFF)
+      val isCaster = RenderSceneLightingMath.isShadowCasterKind(chunk.kind)
+      val isReceiver = RenderSceneLightingMath.isShadowReceiverKind(chunk.kind)
+      val groupKey = MergeGroupKey(
+        kind = normalizeKind(chunk.kind),
+        materialCategory = chunk.materialCategory,
+        levelId = chunk.levelId,
+        kindMask = chunk.kindMask,
+        material = resolved.material,
+        colorKey = colorKey,
+        isGlass = resolved.isGlass,
+        isShadowCaster = isCaster,
+        isShadowReceiver = isReceiver,
+      )
+      val group = groups.getOrPut(groupKey) {
+        MergeGroupData(
+          representative = representative,
+          resolved = resolved,
+          visible = host.nativeCacheChunkVisible(chunk),
+        )
+      }
+      group.items.add(Triple(index, chunk, cache.filteredIndicesForChunk(index)))
+      uploadedChunks += 1
+    }
+
+    for ((key, group) in groups) {
+      val entries = RenderSceneBatchBuilder.createMergedNativeBimCacheBatch(
+        engine = engine,
+        scene = scene,
+        chunkItems = group.items,
+        representative = group.representative,
+        shadowsEnabled = host.shadowsEnabled,
+        visible = group.visible,
+        sharedMaterial = group.resolved.material,
+        baseColor = group.resolved.baseColor,
+        isGlass = group.resolved.isGlass,
+        isShadowCaster = key.isShadowCaster,
+        isShadowReceiver = key.isShadowReceiver,
+        transformedBoundsOf = { chunk -> host.transformBounds(chunk.sourceBounds) },
+        setupMaterialInstance = { instance ->
+          RenderSceneMaterialFactory.applyParameters(
+            instance = instance,
+            resolved = group.resolved,
+            displayStyle = host.displayStyle,
+            applySectionBoxState = host::applySectionBoxState,
+          )
+        },
+      )
+      host.faceBatches.addAll(entries)
+    }
+
+    return uploadedChunks
+  }
+
   fun syncVisibility() {
     val scene = host.scene ?: return
     val is2dPlan = host.projectionMode == "topDown"

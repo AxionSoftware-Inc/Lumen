@@ -5,7 +5,7 @@ import android.os.Handler
 import android.os.PowerManager
 import android.util.Log
 import android.view.Choreographer
-import android.view.TextureView
+import android.view.SurfaceView
 import com.google.android.filament.View
 import android.widget.TextView
 import com.google.android.filament.Camera
@@ -66,6 +66,7 @@ internal class RenderScenePresenterBindings(
         override val edgeBatches get() = host.edgeBatches
         override val isInteracting get() = host.touching || host.multiTouching || host.orbitInertiaActive
         override val isDisposed get() = host.disposed
+        override val hasClipPlanes get() = host.clipPlanes.isNotEmpty()
 
         override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean =
           host.postDelayed(runnable, delayMs)
@@ -75,6 +76,19 @@ internal class RenderScenePresenterBindings(
           batchController.openingVisibleInPlan(kind)
         override fun createNativeBimCacheChunk(engine: Engine, scene: Scene, cache: NativeBimCacheBridge.NativeBimCache, fallbackMaterial: Material, index: Int): Boolean =
           batchController.createNativeBimCacheChunk(engine, scene, cache, fallbackMaterial, index)
+        override fun createMergedNativeBimCacheChunks(
+          engine: Engine,
+          scene: Scene,
+          cache: NativeBimCacheBridge.NativeBimCache,
+          fallbackMaterial: Material,
+          chunkIndices: List<Int>,
+        ): Int = batchController.createMergedNativeBimCacheChunks(
+          engine,
+          scene,
+          cache,
+          fallbackMaterial,
+          chunkIndices,
+        )
         override fun nativeCacheEdgeGeometry(chunk: NativeBimCacheChunk): GeometryData? =
           host.nativeCacheEdgeGeometry(chunk)
         override fun createEdgeBatches(engine: Engine, scene: Scene, edgeChunks: Map<EdgeBatchKey, List<GeometryData>>) =
@@ -800,7 +814,7 @@ internal class RenderScenePresenterBindings(
         override val engine: Engine? get() = host.engine
         override val renderer: Renderer? get() = host.renderer
         override val filamentView: View? get() = host.filamentView
-        override val renderSurface: TextureView get() = host.renderSurface
+        override val renderSurface: SurfaceView get() = host.renderSurface
         override val displayHelper: DisplayHelper get() = host.displayHelper
         override val choreographer: Choreographer get() = host.choreographer
         override val sectionBoxHandler: Handler get() = host.sectionBoxHandler

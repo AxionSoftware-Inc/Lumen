@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.DashPathEffect
@@ -22,7 +23,7 @@ import android.view.Choreographer
 import android.view.Gravity
 import android.view.Surface
 import android.view.ScaleGestureDetector
-import android.view.TextureView
+import android.view.SurfaceView
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.google.android.filament.Camera
@@ -100,24 +101,26 @@ internal class RenderSceneFilamentHostView(
           Filament.init()
           MaterialBuilder.init()
           Utils.init()
-          val engine = Engine.create(Engine.Backend.OPENGL)
+          val prewarmBackend = Engine.Backend.OPENGL
+          val engine = Engine.create(prewarmBackend)
+          val targetApi = MaterialBuilder.TargetApi.OPENGL
           try {
-            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneWindowGlass", GLASS_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneWallGlass", GLASS_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false)
-            compileMaterialPackage(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false)
-            compileMaterialPackage(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false)
-            compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true)
-            compileMaterialPackage(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true)
-            compileMaterialPackage(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false)
-            Log.i(TAG, "Filament prewarm complete: precompiled ${compiledMaterialPackages.size} material packages in background.")
+            compileMaterialPackage(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneWindowGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneWallGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneFloor", FLOOR_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true, targetApi = targetApi)
+            compileMaterialPackage(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false, targetApi = targetApi)
+            Log.i(TAG, "Filament prewarm complete ($prewarmBackend): precompiled ${compiledMaterialPackages.size} material packages in background.")
           } finally {
             engine.destroy()
           }
@@ -131,7 +134,10 @@ internal class RenderSceneFilamentHostView(
     private val STATIC_SELECTION_BOUNDS_EDGES = RenderSceneStyle.STATIC_SELECTION_BOUNDS_EDGES
   }
 
-  internal val renderSurface = TextureView(context)
+  internal val renderSurface = SurfaceView(context)
+  internal var activeBackend: Engine.Backend = Engine.Backend.OPENGL
+  internal fun activeMaterialTargetApi(): MaterialBuilder.TargetApi =
+    if (activeBackend == Engine.Backend.VULKAN) MaterialBuilder.TargetApi.VULKAN else MaterialBuilder.TargetApi.OPENGL
   internal val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
   internal val selectionOverlay = NativeSelectionOverlay(context)
   internal val statusView = TextView(context)
@@ -421,11 +427,8 @@ internal class RenderSceneFilamentHostView(
       renderSurface,
       LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
     )
-    // TextureView may otherwise expose an uninitialised tile while the
-    // SurfaceTexture is handing a new frame to Flutter's compositor.  The
-    // Filament clear pass is opaque, so make that contract explicit to the
-    // Android compositor as well.
-    renderSurface.isOpaque = true
+    // Clear background SurfaceView pixels cleanly via an opaque pixel format.
+    renderSurface.holder.setFormat(PixelFormat.OPAQUE)
     renderSurface.setOnTouchListener { _, event -> handleTouchEvent(event) }
     addView(
       selectionOverlay,
@@ -450,16 +453,45 @@ internal class RenderSceneFilamentHostView(
 
     uiHelper.renderCallback = this
     uiHelper.attachTo(renderSurface)
-    // Flutter owns Android touch dispatch. In 3D it forwards a normalized
-    // viewport point through the channel, which we map back to this actual
-    // SurfaceView before ray-picking with Filament's live camera.
+    // Android SurfaceView dispatches directly to the Filament SwapChain without extra copy.
     renderSurface.isClickable = false
 
-    try {
-      // Keep the known-good OpenGL backend for the connected tablet. Vulkan
-      // was tested here but the device terminated the app while opening the
-      // large KIT scene, so it is not a safe runtime fallback yet.
-      val filamentEngine = Engine.create(Engine.Backend.OPENGL)
+    val initialized = initFilamentEngine(Engine.Backend.OPENGL)
+    if (initialized) {
+      currentScene?.let { loadScene(it) }
+    }
+  }
+
+  private fun destroyEngineComponents() {
+    val eng = engine ?: return
+    lightingManager.destroyLights(eng, scene)
+    scene?.let { scn -> eng.destroyScene(scn) }
+    filamentView?.let { view -> eng.destroyView(view) }
+    colorGrading?.let { grading -> eng.destroyColorGrading(grading) }
+    colorSkybox?.let { box -> eng.destroySkybox(box) }
+    renderer?.let { rend -> eng.destroyRenderer(rend) }
+    camera?.let { cam ->
+      eng.destroyCameraComponent(cam.entity)
+      EntityManager.get().destroy(cam.entity)
+    }
+    materials?.let { bundle -> bundle.destroy(eng) }
+    materials = null
+    eng.destroy()
+    renderer = null
+    scene = null
+    filamentView = null
+    camera = null
+    skybox = null
+    colorSkybox = null
+    colorGrading = null
+    engine = null
+    materialBuilderReady = false
+  }
+
+  private fun initFilamentEngine(backend: Engine.Backend): Boolean {
+    return try {
+      val filamentEngine = Engine.create(backend)
+      activeBackend = backend
       // Repeated BIM types share one geometry and MaterialInstance below.
       // Filament can then collapse their independent entities/transforms into
       // hardware-instanced submissions automatically.
@@ -467,19 +499,12 @@ internal class RenderSceneFilamentHostView(
       engine = filamentEngine
       renderer = filamentEngine.createRenderer()
       renderer?.setClearOptions(Renderer.ClearOptions().apply {
-        // Explicitly clear every submitted frame. This matters when the
-        // shadow receiver is removed: otherwise a TextureView can retain the
-        // previous black shadow pixels until an unrelated redraw.
         clear = true
         clearColor = doubleArrayOf(0.95, 0.96, 0.95, 1.0)
       })
       scene = filamentEngine.createScene()
       filamentView = filamentEngine.createView()
       filamentView?.isFrustumCullingEnabled = true
-      // Windows use an opaque shaded material; include them in GPU picks so
-      // tapping the panel selects the window rather than the wall behind it.
-      // Transparency here caused the window faces to fight the wall/opening
-      // depth on the tablet while zooming and orbiting.
       filamentView?.isTransparentPickingEnabled = true
       filamentView?.antiAliasing = View.AntiAliasing.NONE
       filamentView?.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
@@ -487,8 +512,6 @@ internal class RenderSceneFilamentHostView(
         sampleCount = 4
       }
       filamentView?.dithering = View.Dithering.NONE
-      // [FIX: 3D Orbit Viewport Noise / SSAO Grain Elimination]
-      // 1. Configure high-quality bilateral filter for ambient occlusion to prevent raw stochastic noise.
       val aoOptions = View.AmbientOcclusionOptions().apply {
         enabled = false
         quality = View.QualityLevel.HIGH
@@ -499,24 +522,18 @@ internal class RenderSceneFilamentHostView(
       }
       filamentView?.ambientOcclusionOptions = aoOptions
       filamentView?.ambientOcclusion = View.AmbientOcclusion.NONE
-      val bloomOptions = View.BloomOptions().apply {
+      filamentView?.bloomOptions = View.BloomOptions().apply {
         enabled = false
       }
-      filamentView?.bloomOptions = bloomOptions
-      val dynResOptions = View.DynamicResolutionOptions().apply {
+      filamentView?.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
         enabled = false
         minScale = 1.0f
         maxScale = 1.0f
         sharpness = 0.95f
       }
-      filamentView?.dynamicResolutionOptions = dynResOptions
-      // 2. High-precision 16-bit half-float HDR color buffer (RGBA16F).
-      // QualityLevel.LOW forces 8-bit integer buffers which causes color banding,
-      // truncation dithering, and sparkly quantization noise during 3D camera rotation.
-      val qualityOptions = View.RenderQuality().apply {
+      filamentView?.renderQuality = View.RenderQuality().apply {
         hdrColorBuffer = View.QualityLevel.HIGH
       }
-      filamentView?.renderQuality = qualityOptions
       camera = filamentEngine.createCamera(EntityManager.get().create())
       filamentView?.scene = scene
       filamentView?.camera = camera
@@ -524,16 +541,10 @@ internal class RenderSceneFilamentHostView(
       filamentView?.setShadowType(View.ShadowType.PCF)
       filamentView?.setDithering(View.Dithering.NONE)
       colorGrading = ColorGrading.Builder()
-        // Keep Solid on the same linear presentation curve as the proven
-        // tablet renderer. ACES compresses the near-white unlit BIM faces
-        // into the light background and makes them look transparent.
         .toneMapping(ColorGrading.ToneMapping.LINEAR)
         .build(filamentEngine)
       filamentView?.colorGrading = colorGrading
       filamentView?.viewport = Viewport(0, 0, 1, 1)
-      // Light paper canvas preserves true-white Solid geometry without the
-      // old overall grey cast. The selected viewport theme can replace both
-      // the clear color and skybox later without rebuilding model geometry.
       colorSkybox = Skybox.Builder().color(0.91f, 0.92f, 0.91f, 1.0f).build(filamentEngine)
       skybox = colorSkybox
       scene?.skybox = colorSkybox
@@ -543,15 +554,22 @@ internal class RenderSceneFilamentHostView(
       lightingManager.loadHdriEnvironment(filamentEngine)
       lightingManager.applyDisplayLightingPreset()
       filamentView?.setShadowingEnabled(lightingManager.realShadowVisible(projectionMode))
-      statusMessage = "Filament renderer created."
-      Log.i(TAG, statusMessage)
-      updateStatus()
       materialBuilderReady = buildRuntimeMaterial()
-      currentScene?.let { loadScene(it) }
-    } catch (error: Throwable) {
-      statusMessage = "Filament init failed: ${error.message ?: error::class.java.simpleName}"
-      Log.e(TAG, statusMessage, error)
+      if (!materialBuilderReady) {
+        Log.w(TAG, "Material build failed on backend=$backend")
+        destroyEngineComponents()
+        return false
+      }
+      statusMessage = "Filament renderer created ($backend)."
+      Log.i(TAG, "Filament engine initialized with backend=$backend")
       updateStatus()
+      true
+    } catch (error: Throwable) {
+      statusMessage = "Filament init failed ($backend): ${error.message ?: error::class.java.simpleName}"
+      Log.w(TAG, statusMessage, error)
+      destroyEngineComponents()
+      updateStatus()
+      false
     }
   }
 
@@ -839,7 +857,10 @@ internal class RenderSceneFilamentHostView(
 
   internal fun buildRuntimeMaterial(): Boolean {
     val engine = engine ?: return false
-    val bundle = RenderSceneMaterialFactory.buildRuntimeMaterials(engine)
+    val bundle = RenderSceneMaterialFactory.buildRuntimeMaterials(
+      engine = engine,
+      targetApi = activeMaterialTargetApi(),
+    )
     if (bundle == null) {
       statusMessage = "Filament material build returned an invalid package."
       updateStatus()

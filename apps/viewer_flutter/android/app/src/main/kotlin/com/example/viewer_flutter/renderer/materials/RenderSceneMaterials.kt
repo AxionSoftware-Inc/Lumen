@@ -299,6 +299,7 @@ internal data class CompiledMaterialKey(
   val depthWrite: Boolean,
   val screenSpaceEdge: Boolean = false,
   val vertexSource: String? = null,
+  val targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
 )
 
 internal val compiledMaterialPackages =
@@ -315,6 +316,7 @@ internal fun compileMaterialPackage(
   depthWrite: Boolean = true,
   screenSpaceEdge: Boolean = false,
   vertexSource: String? = null,
+  targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
 ): ByteBuffer? {
   val cacheKey = CompiledMaterialKey(
     source = source,
@@ -325,6 +327,7 @@ internal fun compileMaterialPackage(
     depthWrite = depthWrite,
     screenSpaceEdge = screenSpaceEdge,
     vertexSource = vertexSource,
+    targetApi = targetApi,
   )
   compiledMaterialPackages[cacheKey]?.let { buffer ->
     return synchronized(buffer) {
@@ -344,7 +347,7 @@ internal fun compileMaterialPackage(
     .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMin")
     .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionBoxMax")
     .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "sectionCutColor")
-    .targetApi(MaterialBuilder.TargetApi.OPENGL)
+    .targetApi(targetApi)
     .platform(MaterialBuilder.Platform.MOBILE)
     .optimization(MaterialBuilder.Optimization.NONE)
   if (lit) {
@@ -526,6 +529,7 @@ internal fun buildMaterial(
   depthWrite: Boolean = true,
   screenSpaceEdge: Boolean = false,
   vertexSource: String? = null,
+  targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
 ): Material? {
   val cacheKey = CompiledMaterialKey(
     source = source,
@@ -536,6 +540,7 @@ internal fun buildMaterial(
     depthWrite = depthWrite,
     screenSpaceEdge = screenSpaceEdge,
     vertexSource = vertexSource,
+    targetApi = targetApi,
   )
   val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
     synchronized(buffer) {
@@ -552,6 +557,7 @@ internal fun buildMaterial(
     depthWrite = depthWrite,
     screenSpaceEdge = screenSpaceEdge,
     vertexSource = vertexSource,
+    targetApi = targetApi,
   )?.let { buffer ->
     synchronized(buffer) {
       buffer.duplicate().apply { rewind() }
@@ -616,23 +622,26 @@ internal data class ResolvedObjectMaterial(
 )
 
 internal object RenderSceneMaterialFactory {
-  fun buildRuntimeMaterials(engine: Engine): RenderSceneMaterialBundle? {
-    val material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true) ?: return null
-    val wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true) ?: return null
-    val wallGlassMaterial = buildMaterial(engine, "RenderSceneWallGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
-    val windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true) ?: return null
-    val windowGlassMaterial = buildMaterial(engine, "RenderSceneWindowGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
-    val plasterMaterial = buildMaterial(engine, "RenderScenePlaster", PLASTER_MAT, lit = true) ?: return null
-    val woodMaterial = buildMaterial(engine, "RenderSceneWood", WOOD_MAT, lit = true) ?: return null
-    val floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true) ?: return null
-    val roofMaterial = buildMaterial(engine, "RenderSceneRoof", ROOF_MAT, lit = true) ?: return null
-    val concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", CONCRETE_MAT, lit = true) ?: return null
-    val solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true) ?: return null
-    val solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true) ?: return null
-    val solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true) ?: return null
-    val solidWallGlassMaterial = buildMaterial(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
-    val solidWindowMaterial = buildMaterial(engine, "RenderSceneSolidWindow", FLAT_COLOR_MAT, lit = true) ?: return null
-    val solidWindowGlassMaterial = buildMaterial(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false) ?: return null
+  fun buildRuntimeMaterials(
+    engine: Engine,
+    targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
+  ): RenderSceneMaterialBundle? {
+    val material = buildMaterial(engine, "RenderSceneArchitectural", ARCHITECTURAL_SHADED_MAT, lit = true, targetApi = targetApi) ?: return null
+    val wallMaterial = buildMaterial(engine, "RenderSceneWall", WALL_SURFACE_MAT, lit = true, targetApi = targetApi) ?: return null
+    val wallGlassMaterial = buildMaterial(engine, "RenderSceneWallGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
+    val windowMaterial = buildMaterial(engine, "RenderSceneWindow", ARCHITECTURAL_SHADED_MAT, lit = true, targetApi = targetApi) ?: return null
+    val windowGlassMaterial = buildMaterial(engine, "RenderSceneWindowGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
+    val plasterMaterial = buildMaterial(engine, "RenderScenePlaster", PLASTER_MAT, lit = true, targetApi = targetApi) ?: return null
+    val woodMaterial = buildMaterial(engine, "RenderSceneWood", WOOD_MAT, lit = true, targetApi = targetApi) ?: return null
+    val floorMaterial = buildMaterial(engine, "RenderSceneFloor", FLOOR_MAT, lit = true, targetApi = targetApi) ?: return null
+    val roofMaterial = buildMaterial(engine, "RenderSceneRoof", ROOF_MAT, lit = true, targetApi = targetApi) ?: return null
+    val concreteMaterial = buildMaterial(engine, "RenderSceneConcrete", CONCRETE_MAT, lit = true, targetApi = targetApi) ?: return null
+    val solidMaterial = buildMaterial(engine, "RenderSceneSolid", FLAT_COLOR_MAT, lit = true, targetApi = targetApi) ?: return null
+    val solidFloorMaterial = buildMaterial(engine, "RenderSceneSolidFloor", SOLID_FLOOR_MAT, lit = true, targetApi = targetApi) ?: return null
+    val solidWallMaterial = buildMaterial(engine, "RenderSceneSolidWall", WALL_SURFACE_MAT, lit = true, targetApi = targetApi) ?: return null
+    val solidWallGlassMaterial = buildMaterial(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
+    val solidWindowMaterial = buildMaterial(engine, "RenderSceneSolidWindow", FLAT_COLOR_MAT, lit = true, targetApi = targetApi) ?: return null
+    val solidWindowGlassMaterial = buildMaterial(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
     val edgeMaterial = buildMaterial(
       engine,
       "RenderSceneScreenSpaceEdges",
@@ -641,12 +650,13 @@ internal object RenderSceneMaterialFactory {
       depthWrite = false,
       screenSpaceEdge = true,
       vertexSource = SCREEN_SPACE_EDGE_VERTEX_MAT,
-    ) ?: buildMaterial(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false) ?: return null
-    val planEdgeMaterial = buildMaterial(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false) ?: return null
-    val gridMaterial = buildMaterial(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true) ?: return null
-    val groundMaterial = buildMaterial(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true) ?: return null
-    val shadowMaterial = buildMaterial(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false) ?: return null
-    val sectionCapMaterial = buildMaterial(engine, "RenderSceneSectionCap", UNLIT_COLOR_MAT, lit = false, depthCulling = true, depthWrite = true) ?: return null
+      targetApi = targetApi,
+    ) ?: buildMaterial(engine, "RenderSceneEdges", UNLIT_COLOR_MAT, lit = false, depthWrite = false, targetApi = targetApi) ?: return null
+    val planEdgeMaterial = buildMaterial(engine, "RenderScenePlanEdges", UNLIT_COLOR_MAT, lit = false, depthCulling = false, depthWrite = false, targetApi = targetApi) ?: return null
+    val gridMaterial = buildMaterial(engine, "RenderSceneGrid", GRID_MAT, transparent = true, lit = false, grid = true, targetApi = targetApi) ?: return null
+    val groundMaterial = buildMaterial(engine, "RenderSceneShadowReceiver", FLAT_COLOR_MAT, lit = true, targetApi = targetApi) ?: return null
+    val shadowMaterial = buildMaterial(engine, "RenderSceneBakedShadow", UNLIT_COLOR_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
+    val sectionCapMaterial = buildMaterial(engine, "RenderSceneSectionCap", UNLIT_COLOR_MAT, lit = false, depthCulling = true, depthWrite = true, targetApi = targetApi) ?: return null
 
     return RenderSceneMaterialBundle(
       material = material,

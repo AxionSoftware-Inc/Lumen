@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
@@ -26,28 +27,40 @@ class AndroidRenderSceneView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nativeClipOwnsInteraction = controller.nativeOwnsClipGestures;
-    return AndroidView(
-      // Controller notifications are frequent during pan/zoom and authoring.
+    final recognizers =
+        nativeClipOwnsInteraction ||
+                controller.projectionMode != RenderSceneProjectionMode.topDown
+            ? <Factory<OneSequenceGestureRecognizer>>{
+                Factory<OneSequenceGestureRecognizer>(
+                  () => EagerGestureRecognizer(),
+                ),
+              }
+            : const <Factory<OneSequenceGestureRecognizer>>{};
+    return PlatformViewLink(
       // Keep the PlatformView identity stable so Flutter rebuilds its wrapper
-      // without tearing down TextureView/Filament underneath it.
+      // without tearing down SurfaceView/Filament underneath it.
       key: ValueKey<RenderSceneViewportController>(controller),
       viewType: 'tbe/render_scene_view',
-      layoutDirection: TextDirection.ltr,
-      // Scene transfer is intentionally deferred to the per-view channel as
-      // JSON. StandardMessageCodec creation payloads proved unreliable for
-      // deeply nested mesh arrays on several Android devices.
-      creationParams: const <String, Object?>{},
-      creationParamsCodec: const StandardMessageCodec(),
-      gestureRecognizers:
-          nativeClipOwnsInteraction ||
-                  controller.projectionMode != RenderSceneProjectionMode.topDown
-              ? <Factory<OneSequenceGestureRecognizer>>{
-                  Factory<OneSequenceGestureRecognizer>(
-                    () => EagerGestureRecognizer(),
-                  ),
-                }
-              : const <Factory<OneSequenceGestureRecognizer>>{},
-      onPlatformViewCreated: controller.attachNativeBridge,
+      surfaceFactory: (context, platformController) {
+        return AndroidViewSurface(
+          controller: platformController as AndroidViewController,
+          gestureRecognizers: recognizers,
+          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+        );
+      },
+      onCreatePlatformView: (params) {
+        return PlatformViewsService.initExpensiveAndroidView(
+          id: params.id,
+          viewType: 'tbe/render_scene_view',
+          layoutDirection: TextDirection.ltr,
+          creationParams: const <String, Object?>{},
+          creationParamsCodec: const StandardMessageCodec(),
+          onFocus: () => params.onFocusChanged(true),
+        )
+          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+          ..addOnPlatformViewCreatedListener(controller.attachNativeBridge)
+          ..create();
+      },
     );
   }
 }
