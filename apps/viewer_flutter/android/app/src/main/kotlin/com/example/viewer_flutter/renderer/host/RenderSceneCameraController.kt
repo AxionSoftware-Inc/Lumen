@@ -163,7 +163,13 @@ internal class RenderSceneCameraController(
       bounds.max.x - bounds.min.x,
       max(bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z),
     ).coerceAtLeast(10.0)
-    val effectiveEyeDist = if (isOrtho) max(orbitDistance, max(sceneSpan * 2.5, 450.0)) else orbitDistance
+    val effectiveEyeDist = if (host.projectionMode == "section") {
+      max(orbitDistance, max(sceneSpan * 1.25, 60.0))
+    } else if (isOrtho) {
+      max(orbitDistance, max(sceneSpan * 2.5, 450.0))
+    } else {
+      orbitDistance
+    }
     val cosPitch = cos(orbitPitchRadians)
     val eyeX = center.x + effectiveEyeDist * cosPitch * cos(orbitYawRadians)
     val eyeZ = center.z + effectiveEyeDist * cosPitch * sin(orbitYawRadians)
@@ -358,9 +364,14 @@ internal class RenderSceneCameraController(
       val halfHeight = max(orbitDistance * 0.6, 0.5)
       val halfWidth = halfHeight * aspect
       val safeSpan = max(sceneSpan, 10.0)
-      val orthoEyeDist = max(orbitDistance, max(safeSpan * 2.5, 450.0))
-      val orthoNear = 0.5
-      val orthoFar = orthoEyeDist * 2.5 + safeSpan * 2.0
+      val orthoEyeDist = if (host.projectionMode == "section") {
+        max(orbitDistance, max(safeSpan * 1.25, 60.0))
+      } else {
+        max(orbitDistance, max(safeSpan * 2.5, 450.0))
+      }
+      val halfDepth = max(safeSpan * 1.5, 80.0)
+      val orthoNear = max(0.5, orthoEyeDist - halfDepth)
+      val orthoFar = orthoEyeDist + halfDepth
       camera.setProjection(
         Camera.Projection.ORTHO,
         -halfWidth,

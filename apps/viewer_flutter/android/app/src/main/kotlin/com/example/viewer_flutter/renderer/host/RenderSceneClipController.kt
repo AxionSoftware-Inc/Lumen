@@ -40,7 +40,10 @@ internal class RenderSceneClipController(
     var interactiveUntilMs: Long
 
     fun realShadowVisible(mode: String): Boolean
+    fun applyDisplayLightingPreset()
     fun updateSunLightDirection(mode: String)
+    fun syncEntityShadows(shadowsActive: Boolean)
+    fun syncAmbientOcclusionForProjection(mode: String)
     fun supportsFilamentShadows(mode: String): Boolean
     fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState)
     fun configureCameraProjection()
@@ -74,6 +77,7 @@ internal class RenderSceneClipController(
     host.rebuildScene()
     host.syncVisibility()
     host.refreshTintState()
+    host.syncEntityShadows(host.realShadowVisible(host.projectionMode))
     if (fitSectionBoxOnNextRebuild) {
       fitSectionBoxOnNextRebuild = false
       host.fitCameraToSectionBox()
@@ -173,9 +177,13 @@ internal class RenderSceneClipController(
     host.orbitYawRadians = atan2(-inward.z, -inward.x)
     host.orbitPitchRadians = 0.0
     fitSectionViewOnNextRebuild = false
-    host.filamentView?.setShadowingEnabled(host.realShadowVisible("section"))
+    val shadowsActive = host.realShadowVisible("section")
+    host.filamentView?.setShadowingEnabled(shadowsActive)
     host.updateSunLightDirection("section")
-    if (host.supportsFilamentShadows("section") && host.shadowsEnabled && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady) {
+    host.applyDisplayLightingPreset()
+    host.syncEntityShadows(shadowsActive)
+    host.syncAmbientOcclusionForProjection("section")
+    if (host.supportsFilamentShadows("section") && shadowsActive && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady) {
       host.createGroundReceiver(host.engine ?: return, host.scene ?: return, host.currentScene!!)
     }
     host.configureCameraProjection()

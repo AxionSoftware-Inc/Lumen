@@ -189,6 +189,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
           : symbols;
       for (final symbol in symbolList) {
         final path = Path();
+        final symbolPts = <Offset>[];
         for (final command in symbol.commands) {
           if (command.isClose) {
             path.close();
@@ -203,6 +204,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
                 ),
               )
               .screen;
+          symbolPts.add(point);
           if (command.kind == 'M') {
             path.moveTo(point.dx, point.dy);
           } else {
@@ -216,19 +218,18 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
             final cotAlt =
                 (math.cos(altRad) / math.max(math.sin(altRad), 0.15))
                     .clamp(0.25, 2.2);
-            final fDist = (projection.planCamera.zoom * 0.08 * cotAlt)
-                .clamp(2.0, 9.0);
+            final fDist = (projection.planCamera.zoom * 0.14 * cotAlt)
+                .clamp(2.0, 10.0);
+            final fDelta = Offset(math.cos(azRad) * fDist, math.sin(azRad) * fDist);
             final fAlpha =
-                (settings.shadowIntensity * 140).round().clamp(12, 110);
-            canvas.save();
-            canvas.translate(math.cos(azRad) * fDist, math.sin(azRad) * fDist);
-            canvas.drawPath(
-              path,
-              Paint()
-                ..style = PaintingStyle.fill
-                ..color = Color.fromARGB(fAlpha, 15, 23, 42),
-            );
-            canvas.restore();
+                (settings.shadowIntensity * 75).round().clamp(12, 58);
+            final shadowPath = Path();
+            if (symbolPts.length >= 3) {
+              appendExtrudedPlanShadow(shadowPath, symbolPts, fDelta);
+            } else {
+              shadowPath.addPath(path, fDelta);
+            }
+            drawUniformPlanShadow(canvas, shadowPath, fAlpha);
           }
           final customStyle = effectiveStyleRegistry?.getEffectiveStyle(
             elementId: id,

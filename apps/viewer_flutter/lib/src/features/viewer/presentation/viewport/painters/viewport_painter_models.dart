@@ -298,3 +298,43 @@ TextPainter getGridDimTextPainter(String text) {
     )..layout();
   });
 }
+
+/// Appends a continuous extruded 2D shadow volume for [polygon] shifted by [delta].
+void appendExtrudedPlanShadow(
+  Path target,
+  List<Offset> polygon,
+  Offset delta,
+) {
+  if (polygon.length < 3) return;
+  target.moveTo(polygon.first.dx + delta.dx, polygon.first.dy + delta.dy);
+  for (var i = 1; i < polygon.length; i++) {
+    target.lineTo(polygon[i].dx + delta.dx, polygon[i].dy + delta.dy);
+  }
+  target.close();
+  for (var i = 0; i < polygon.length; i++) {
+    final p0 = polygon[i];
+    final p1 = polygon[(i + 1) % polygon.length];
+    target.moveTo(p0.dx, p0.dy);
+    target.lineTo(p1.dx, p1.dy);
+    target.lineTo(p1.dx + delta.dx, p1.dy + delta.dy);
+    target.lineTo(p0.dx + delta.dx, p0.dy + delta.dy);
+    target.close();
+  }
+}
+
+/// Paints [shadowPath] inside one offscreen alpha layer so overlapping quads blend smoothly.
+void drawUniformPlanShadow(Canvas canvas, Path shadowPath, int alpha) {
+  final bounds = shadowPath.getBounds();
+  if (bounds.isEmpty) return;
+  canvas.saveLayer(
+    bounds.inflate(2.0),
+    Paint()..color = Color.fromARGB(alpha, 255, 255, 255),
+  );
+  canvas.drawPath(
+    shadowPath,
+    Paint()
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xFF1E293B),
+  );
+  canvas.restore();
+}

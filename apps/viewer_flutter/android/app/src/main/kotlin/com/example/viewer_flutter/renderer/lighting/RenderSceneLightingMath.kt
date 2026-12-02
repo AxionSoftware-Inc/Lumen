@@ -6,16 +6,13 @@ package com.example.viewer_flutter
 internal object RenderSceneLightingMath {
 
   /**
-   * Performance optimization: ONLY walls and roofs cast shadows.
-   * Floors, slabs, openings, stairs, furniture, columns, beams, and millions of
-   * small interior/MEP/site elements are excluded from the shadow depth pass.
+   * Performance optimization: ONLY major architectural/structural elements cast shadows.
+   * Small fixtures, furniture, entourage, openings, and planting are excluded from the shadow depth pass.
    */
   fun isShadowCasterKind(kind: String): Boolean {
     val norm = normalizeKind(kind)
     return norm == "wall" || norm == "roof" || norm == "floor" || norm == "slab" ||
-      norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling" ||
-      norm == "proxy" || norm == "generic" || norm == "door" || norm == "casework" ||
-      norm == "planting"
+      norm == "column" || norm == "beam" || norm == "stair" || norm == "ceiling"
   }
 
   fun isShadowReceiverKind(kind: String): Boolean {
@@ -62,7 +59,20 @@ internal object RenderSceneLightingMath {
     altitudeDegrees: Double = 45.0,
     sectionSunCutThrough: Boolean = true,
   ): FloatArray {
-    // Derived from unified Azimuth / Altitude sun settings across 3D, Section, and Elevations.
+    // Section view architectural key light: shine from front-left-top THROUGH
+    // the cut plane into the interior so cut spaces get 3-value Revit relief
+    // and diagonal cast shadows instead of flat back-lit silhouettes.
+    if (mode == "section" && sectionSunCutThrough) {
+      val sectionYaw = orbitYawRadians + Math.toRadians(36.0)
+      val altRad = Math.toRadians(altitudeDegrees.coerceIn(28.0, 56.0))
+      val horiz = kotlin.math.cos(altRad)
+      val sunX = -kotlin.math.cos(sectionYaw) * horiz
+      val sunY = -kotlin.math.sin(altRad)
+      val sunZ = -kotlin.math.sin(sectionYaw) * horiz
+      val len = kotlin.math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ).coerceAtLeast(1e-6)
+      return floatArrayOf((sunX / len).toFloat(), (sunY / len).toFloat(), (sunZ / len).toFloat())
+    }
+    // Derived from unified Azimuth / Altitude sun settings across 3D and Elevations.
     val azRad = Math.toRadians(azimuthDegrees)
     val altRad = Math.toRadians(altitudeDegrees.coerceIn(15.0, 80.0))
     val horiz = kotlin.math.cos(altRad)

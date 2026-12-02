@@ -47,6 +47,7 @@ internal class RenderSceneViewportController(
     var displayStyle: String
     var viewportTheme: String
     var shadowsEnabled: Boolean
+    var ambientOcclusionEnabled: Boolean
     var activeLevelId: Long?
     val visibleKinds: MutableSet<String>
     var nativeOrbitCameraActive: Boolean
@@ -160,9 +161,12 @@ internal class RenderSceneViewportController(
       host.selectionOverlay.setActiveLevel(null)
     }
     host.nativeOrbitCameraActive = (mode == "isometric")
-    host.filamentView?.setShadowingEnabled(host.realShadowVisible(mode))
+    val shadowsActive = host.realShadowVisible(mode)
+    host.filamentView?.setShadowingEnabled(shadowsActive)
     host.applyDisplayLightingPreset()
-    if (host.supportsFilamentShadows(mode) && host.shadowsEnabled && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady) {
+    syncEntityShadows(shadowsActive)
+    syncAmbientOcclusionForProjection(mode)
+    if (host.supportsFilamentShadows(mode) && shadowsActive && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady) {
       host.createGroundReceiver(host.engine ?: return, host.scene ?: return, host.currentScene!!)
     }
     if (familyFaceRepresentationNeedsRefresh && host.materialBuilderReady) {
@@ -266,6 +270,62 @@ internal class RenderSceneViewportController(
     host.invalidate()
   }
 
+  fun syncEntityShadows(shadowsActive: Boolean) {
+    val eng = host.engine ?: return
+    val rm = eng.renderableManager
+    var casterCount = 0
+    var receiverCount = 0
+    fun applyEntity(entity: Int, kind: String, isGlass: Boolean) {
+      val inst = rm.getInstance(entity)
+      if (inst == 0) return
+      val cast = shadowsActive && !isGlass && RenderSceneLightingMath.isShadowCasterKind(kind)
+      val receive = shadowsActive && RenderSceneLightingMath.isShadowReceiverKind(kind)
+      if (cast) casterCount++
+      if (receive) receiverCount++
+      rm.setCastShadows(inst, cast)
+      rm.setReceiveShadows(inst, receive)
+    }
+    for (entry in host.renderables.values) {
+      applyEntity(
+        entry.entity,
+        entry.objectData.kind,
+        entry.baseColor.size >= 4 && entry.baseColor[3] < 0.99f,
+      )
+    }
+    for (batch in host.faceBatches) {
+      applyEntity(
+        batch.entity,
+        batch.key.kind,
+        batch.key.materialVariant == "glass",
+      )
+    }
+    for (group in host.instanceFaceGroups) {
+      val isGlass = group.baseColor.size >= 4 && group.baseColor[3] < 0.99f
+      for (entity in group.entities) {
+        applyEntity(entity, group.kind, isGlass)
+      }
+    }
+    Log.i(
+      "RenderSceneFilamentHost",
+      "Shadow sync: enabled=$shadowsActive visible=${host.realShadowVisible(host.projectionMode)} casters=$casterCount receivers=$receiverCount",
+    )
+  }
+
+  fun syncAmbientOcclusionForProjection(mode: String = host.projectionMode) {
+    val isSection = mode == "section"
+    val enabledAo = isSection || host.ambientOcclusionEnabled
+    host.filamentView?.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+      enabled = enabledAo
+      quality = if (isSection) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      upsampling = if (isSection) View.QualityLevel.LOW else View.QualityLevel.HIGH
+      bilateralThreshold = if (isSection) 0.04f else 0.03f
+      intensity = if (isSection) 0.72f else 0.50f
+      radius = if (isSection) 0.42f else 0.25f
+    }
+    host.filamentView?.ambientOcclusion =
+      if (enabledAo) View.AmbientOcclusion.SSAO else View.AmbientOcclusion.NONE
+  }
+
   fun setRenderPerformanceSettings(
     shadows: Boolean?,
     ambientOcclusion: Boolean?,
@@ -288,54 +348,17 @@ internal class RenderSceneViewportController(
       host.shadowsEnabled = shadows
       host.selectionOverlay.shadowsEnabled = shadows
       host.selectionOverlay.invalidate()
-      host.filamentView?.setShadowingEnabled(host.realShadowVisible(host.projectionMode))
+      val shadowsActive = host.realShadowVisible(host.projectionMode)
+      host.filamentView?.setShadowingEnabled(shadowsActive)
       host.updateSunLightDirection(host.projectionMode)
-      host.engine?.let { eng ->
-        val rm = eng.renderableManager
-        var casterCount = 0
-        var receiverCount = 0
-        fun syncEntityShadows(entity: Int, kind: String, isGlass: Boolean) {
-          val inst = rm.getInstance(entity)
-          if (inst == 0) return
-          val cast = shadows && !isGlass && RenderSceneLightingMath.isShadowCasterKind(kind)
-          val receive = shadows && RenderSceneLightingMath.isShadowReceiverKind(kind)
-          if (cast) casterCount++
-          if (receive) receiverCount++
-          rm.setCastShadows(inst, cast)
-          rm.setReceiveShadows(inst, receive)
-        }
-        for (entry in host.renderables.values) {
-          syncEntityShadows(
-            entry.entity,
-            entry.objectData.kind,
-            entry.baseColor.size >= 4 && entry.baseColor[3] < 0.99f,
-          )
-        }
-        for (batch in host.faceBatches) {
-          syncEntityShadows(
-            batch.entity,
-            batch.key.kind,
-            batch.key.materialVariant == "glass",
-          )
-        }
-        for (group in host.instanceFaceGroups) {
-          val isGlass = group.baseColor.size >= 4 && group.baseColor[3] < 0.99f
-          for (entity in group.entities) {
-            syncEntityShadows(entity, group.kind, isGlass)
-          }
-        }
-        android.util.Log.i(
-          "RenderSceneFilamentHost",
-          "Shadow sync: enabled=$shadows visible=${host.realShadowVisible(host.projectionMode)} casters=$casterCount receivers=$receiverCount",
-        )
-      }
-      if (host.shadowsEnabled && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady && host.supportsFilamentShadows(host.projectionMode)) {
+      syncEntityShadows(shadowsActive)
+      if (shadowsActive && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady && host.supportsFilamentShadows(host.projectionMode)) {
         host.engine?.let { eng ->
           host.scene?.let { scn ->
             host.createGroundReceiver(eng, scn, host.currentScene!!)
           }
         }
-      } else if (!host.shadowsEnabled && host.groundReceiver != null) {
+      } else if (!shadowsActive && host.groundReceiver != null) {
         host.engine?.let { eng ->
           host.scene?.let { scn ->
             host.destroyGroundReceiver(eng, scn)
@@ -345,16 +368,8 @@ internal class RenderSceneViewportController(
       host.applyDisplayLightingPreset()
     }
     if (ambientOcclusion != null) {
-      host.filamentView?.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-        enabled = ambientOcclusion
-        quality = View.QualityLevel.HIGH
-        upsampling = View.QualityLevel.HIGH
-        bilateralThreshold = 0.03f
-        intensity = 0.50f
-        radius = 0.25f
-      }
-      host.filamentView?.ambientOcclusion =
-        if (ambientOcclusion) View.AmbientOcclusion.SSAO else View.AmbientOcclusion.NONE
+      host.ambientOcclusionEnabled = ambientOcclusion
+      syncAmbientOcclusionForProjection(host.projectionMode)
     }
     if (antiAliasing != null) {
       val samples = when (antiAliasing) {
@@ -487,8 +502,10 @@ internal class RenderSceneViewportController(
   fun setDisplayStyle(style: String) {
     if (host.displayStyle == style) return
     host.displayStyle = style
+    val shadowsActive = host.realShadowVisible(host.projectionMode)
     host.applyDisplayLightingPreset()
-    host.filamentView?.setShadowingEnabled(host.realShadowVisible(host.projectionMode))
+    host.filamentView?.setShadowingEnabled(shadowsActive)
+    syncEntityShadows(shadowsActive)
     host.updateSunLightDirection(host.projectionMode)
     host.selectionOverlay.setDisplayStyle(style)
     if (style != "wireframe") refreshFaceMaterials()

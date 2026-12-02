@@ -57,6 +57,7 @@ internal class RenderSceneLightingManager(
   var ambientLightIntensity: Double = 1.0
     private set
   private var lastShadowFar: Float = 140.0f
+  private var lastSunSectionMode: Boolean = false
 
   fun updateSunSettings(
     azimuthDegrees: Double? = null,
@@ -94,16 +95,7 @@ internal class RenderSceneLightingManager(
       changed = true
     }
     if (recreateSun) {
-      val engine = host.engine
-      if (engine != null) {
-        sunLightEntity?.let { entity ->
-          host.scene?.removeEntity(entity)
-          engine.destroyEntity(entity)
-          EntityManager.get().destroy(entity)
-          sunLightEntity = null
-        }
-        createSunLight(engine)
-      }
+      host.engine?.let { recreateSunLight(it) }
     }
     if (changed) {
       updateSunLightDirection(host.projectionMode)
@@ -117,35 +109,60 @@ internal class RenderSceneLightingManager(
     val targetFar = RenderSceneLightingMath.calculateDynamicShadowFar(bounds)
     if (kotlin.math.abs(targetFar - lastShadowFar) < 24.0f) return
     lastShadowFar = targetFar
+    recreateSunLight(engine)
+  }
+
+  private fun recreateSunLight(
+    engine: Engine,
+    mode: String = host.projectionMode,
+  ) {
     sunLightEntity?.let { entity ->
       host.scene?.removeEntity(entity)
       engine.destroyEntity(entity)
       EntityManager.get().destroy(entity)
       sunLightEntity = null
     }
-    createSunLight(engine)
+    createSunLight(engine, mode)
   }
 
-  fun createSunLight(engine: Engine) {
+  fun createSunLight(
+    engine: Engine,
+    mode: String = host.projectionMode,
+  ) {
+    val isSection = mode == "section"
+    lastSunSectionMode = isSection
     val entity = EntityManager.get().create()
     val isSharp = shadowSoftness == "sharp"
     val isSoft = shadowSoftness == "soft"
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = when (shadowSoftness) {
-        "soft" -> 1024
-        "sharp" -> 2048
-        else -> 1536
+      if (isSection) {
+        mapSize = 2048
+        shadowCascades = 1
+        constantBias = 0.0012f
+        normalBias = 0.65f
+        shadowNearHint = 0.5f
+        shadowFarHint = 150.0f
+        shadowFar = 0.0f
+        stable = false
+        lispsm = false
+        screenSpaceContactShadows = false
+      } else {
+        mapSize = when (shadowSoftness) {
+          "soft" -> 1024
+          "sharp" -> 2048
+          else -> 1536
+        }
+        shadowCascades = 2
+        cascadeSplitPositions[0] = 0.28f
+        constantBias = if (isSharp) 0.0022f else if (isSoft) 0.0032f else 0.0026f
+        normalBias = if (isSharp) 0.90f else if (isSoft) 1.35f else 1.10f
+        shadowNearHint = 1.0f
+        shadowFarHint = 450.0f
+        shadowFar = 650.0f
+        stable = true
+        lispsm = false
+        screenSpaceContactShadows = false
       }
-      shadowCascades = 2
-      cascadeSplitPositions[0] = 0.28f
-      constantBias = if (isSharp) 0.0005f else if (isSoft) 0.0018f else 0.001f
-      normalBias = if (isSharp) 0.45f else if (isSoft) 0.9f else 0.65f
-      shadowNearHint = 1.0f
-      shadowFarHint = 450.0f
-      shadowFar = 650.0f
-      stable = true
-      lispsm = false
-      screenSpaceContactShadows = false
     }
     val angularRadius = when (shadowSoftness) {
       "sharp" -> 0.54f
@@ -163,7 +180,7 @@ internal class RenderSceneLightingManager(
         .build(engine, entity)
       host.scene?.addEntity(entity)
       sunLightEntity = entity
-      updateSunLightDirection(host.projectionMode)
+      updateSunLightDirection(mode)
       applyDisplayLightingPreset()
       Log.i("RenderSceneHostView", "Fixed sun light enabled with cached CSM shadow map.")
     } catch (error: Throwable) {
@@ -192,6 +209,11 @@ internal class RenderSceneLightingManager(
 
   fun updateSunLightDirection(mode: String = host.projectionMode) {
     val engine = host.engine ?: return
+    val isSection = mode == "section"
+    if (sunLightEntity != null && isSection != lastSunSectionMode) {
+      recreateSunLight(engine, mode)
+      return
+    }
     val lm = engine.lightManager
     val sunEntity = this.sunLightEntity
     if (sunEntity != null) {
@@ -223,7 +245,12 @@ internal class RenderSceneLightingManager(
   }
 
   fun realShadowVisible(mode: String = host.projectionMode): Boolean =
-    RenderSceneLightingMath.realShadowVisible(host.shadowsEnabled, sunLightEntity != null, mode, host.displayStyle)
+    RenderSceneLightingMath.realShadowVisible(
+      host.shadowsEnabled,
+      sunLightEntity != null,
+      mode,
+      host.displayStyle,
+    )
 
   fun supportsFilamentShadows(mode: String = host.projectionMode): Boolean =
     RenderSceneLightingMath.supportsFilamentShadows(mode)
@@ -234,6 +261,7 @@ internal class RenderSceneLightingManager(
     val sun = sunLightEntity
     val fill = fillLightEntity
 
+    val isSection = host.projectionMode == "section"
     val isShadowed = host.shadowsEnabled && supportsFilamentShadows(host.projectionMode)
     val isSolid = host.displayStyle == "solid"
     val hasIbl = indirectLight != null
@@ -243,23 +271,27 @@ internal class RenderSceneLightingManager(
     // so users can tune crisp Revit shadow depth without crushing shaded facades.
     val ambScale = ambientLightIntensity.toFloat().coerceIn(0.5f, 1.6f)
     if (hasIbl) {
-      val shadowIbl = if (isSolid) {
-        (20000.0f - (shadowIntensity.toFloat() * 12000.0f)).coerceIn(8000.0f, 19000.0f)
-      } else {
-        (17000.0f - (shadowIntensity.toFloat() * 11000.0f)).coerceIn(6500.0f, 16000.0f)
+      val targetIbl = when {
+        isSection && isShadowed -> (15500.0f - (shadowIntensity.toFloat() * 7500.0f)).coerceIn(8500.0f, 14500.0f)
+        isSection -> 16500.0f
+        isShadowed && isSolid -> (20000.0f - (shadowIntensity.toFloat() * 12000.0f)).coerceIn(8000.0f, 19000.0f)
+        isShadowed -> (17000.0f - (shadowIntensity.toFloat() * 11000.0f)).coerceIn(6500.0f, 16000.0f)
+        else -> BIM_IBL_INTENSITY
       }
-      indirectLight?.intensity = (if (isShadowed) shadowIbl else BIM_IBL_INTENSITY) * ambScale
+      indirectLight?.intensity = targetIbl * ambScale
     }
 
     if (lm != null && sun != null) {
       val sunInst = lm.getInstance(sun)
       if (sunInst != 0) {
-        val shadowSun = if (isSolid) {
-          (85000.0f + (shadowIntensity.toFloat() * 50000.0f)).coerceIn(85000.0f, 135000.0f)
-        } else {
-          (75000.0f + (shadowIntensity.toFloat() * 48000.0f)).coerceIn(75000.0f, 125000.0f)
+        val targetSun = when {
+          isSection && isShadowed -> (88000.0f + (shadowIntensity.toFloat() * 48000.0f)).coerceIn(88000.0f, 125000.0f)
+          isSection -> 42000.0f
+          isShadowed && isSolid -> (85000.0f + (shadowIntensity.toFloat() * 50000.0f)).coerceIn(85000.0f, 135000.0f)
+          isShadowed -> (75000.0f + (shadowIntensity.toFloat() * 48000.0f)).coerceIn(75000.0f, 125000.0f)
+          else -> BIM_SUN_INTENSITY
         }
-        lm.setIntensity(sunInst, if (isShadowed) shadowSun else BIM_SUN_INTENSITY)
+        lm.setIntensity(sunInst, targetSun)
         lm.setShadowCaster(sunInst, isShadowed)
       }
     }
@@ -267,10 +299,11 @@ internal class RenderSceneLightingManager(
     if (lm != null && fill != null) {
       val fillInst = lm.getInstance(fill)
       if (fillInst != 0) {
-        val fillIntensity = if (isShadowed) {
-          (9000.0f - (shadowIntensity.toFloat() * 6500.0f)).coerceIn(2500.0f, 8500.0f) * ambScale
-        } else {
-          24000.0f * ambScale
+        val fillIntensity = when {
+          isSection && isShadowed -> (7000.0f - (shadowIntensity.toFloat() * 3500.0f)).coerceIn(3800.0f, 6500.0f) * ambScale
+          isSection -> 11000.0f * ambScale
+          isShadowed -> (9000.0f - (shadowIntensity.toFloat() * 6500.0f)).coerceIn(2500.0f, 8500.0f) * ambScale
+          else -> 24000.0f * ambScale
         }
         lm.setIntensity(fillInst, fillIntensity)
         lm.setShadowCaster(fillInst, false)

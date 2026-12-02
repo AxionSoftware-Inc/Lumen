@@ -393,7 +393,10 @@ internal class RenderScenePresenterBindings(
           set(value) { frameRenderer.interactiveUntilMs = value }
 
         override fun realShadowVisible(mode: String): Boolean = lightingManager.realShadowVisible(mode)
+        override fun applyDisplayLightingPreset() = lightingManager.applyDisplayLightingPreset()
         override fun updateSunLightDirection(mode: String) = lightingManager.updateSunLightDirection(mode)
+        override fun syncEntityShadows(shadowsActive: Boolean) = viewportController.syncEntityShadows(shadowsActive)
+        override fun syncAmbientOcclusionForProjection(mode: String) = viewportController.syncAmbientOcclusionForProjection(mode)
         override fun supportsFilamentShadows(mode: String): Boolean = lightingManager.supportsFilamentShadows(mode)
         override fun createGroundReceiver(engine: Engine, scene: Scene, sceneState: SceneState) =
           batchController.createGroundReceiver(engine, scene, sceneState)
@@ -451,6 +454,9 @@ internal class RenderScenePresenterBindings(
         override var shadowsEnabled: Boolean
           get() = host.shadowsEnabled
           set(value) { host.shadowsEnabled = value }
+        override var ambientOcclusionEnabled: Boolean
+          get() = host.ambientOcclusionEnabled
+          set(value) { host.ambientOcclusionEnabled = value }
         override var cameraFovDegrees: Double
           get() = cameraController.cameraFovDegrees
           set(value) { cameraController.cameraFovDegrees = value }

@@ -177,6 +177,8 @@ internal class RenderSceneFilamentHostView(
 
   internal fun pauseShadowsDuringInteraction() {
     sectionBoxHandler.removeCallbacks(shadowResume)
+    val faceDraws = renderables.size + faceBatches.size + instanceFaceGroups.size
+    if (faceDraws <= 160) return
     if (lightingManager.realShadowVisible(projectionMode)) {
       filamentView?.setShadowingEnabled(false)
     }
@@ -376,6 +378,7 @@ internal class RenderSceneFilamentHostView(
   internal var displayStyle = "shaded"
   internal var viewportTheme = "light"
   internal var shadowsEnabled = true
+  internal var ambientOcclusionEnabled = false
   internal var hdriVisible = false
   internal var shadowSoftness: String = "sharp"
   internal var sectionCutFillColor: String = "black"

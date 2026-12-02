@@ -16,6 +16,7 @@ mixin PlanWallsMixin on PlanSceneMixin {
     Iterable<RenderSceneObject> objects,
   ) {
     final footprints = <PlanWallFootprint>[];
+    final wallPolygons = <List<Offset>>[];
     for (final wall in objects) {
       if (wall.kindKey != 'wall') continue;
       if (selectedLevelId != null &&
@@ -30,6 +31,9 @@ mixin PlanWallsMixin on PlanSceneMixin {
           .map((point) => projection.project(point).screen)
           .toList(growable: false);
       if (screen.isEmpty) continue;
+      if (screen.length >= 3) {
+        wallPolygons.add(screen);
+      }
 
       final id = wall.elementId?.toString();
       final selected = id != null && selectedElementIds.contains(id);
@@ -61,31 +65,28 @@ mixin PlanWallsMixin on PlanSceneMixin {
       footprints.map((footprint) => footprint.path),
     );
 
-    // Revit-style 2D floor plan directional ambient shadows:
-    // Driven by unified Sun Azimuth / Altitude / Intensity settings.
-    if (shadowsEnabled && displayStyle != RenderSceneDisplayStyle.wireframe) {
+    // Revit-style 2D floor plan directional extruded shadow volume:
+    // Sweeps every wall footprint along the sun vector into one unified layer
+    // so shadows stay seamlessly attached to walls without floating gaps or seams.
+    if (shadowsEnabled &&
+        displayStyle != RenderSceneDisplayStyle.wireframe &&
+        wallPolygons.isNotEmpty) {
       final zoom = projection.planCamera.zoom;
       final azRad = settings.sunAzimuthDegrees * math.pi / 180.0;
       final altRad = settings.sunAltitudeDegrees * math.pi / 180.0;
       final cotAlt = (math.cos(altRad) / math.max(math.sin(altRad), 0.15))
           .clamp(0.25, 2.2);
-      final shadowDist = (zoom * 0.22 * cotAlt).clamp(3.0, 22.0);
-      final sDx = math.cos(azRad) * shadowDist;
-      final sDy = math.sin(azRad) * shadowDist;
-      final alpha = (settings.shadowIntensity * 255).round().clamp(16, 180);
+      final shadowDist = (zoom * 0.65 * cotAlt).clamp(6.0, 42.0);
+      final sDelta = Offset(math.cos(azRad) * shadowDist, math.sin(azRad) * shadowDist);
+      final alpha = (settings.shadowIntensity * 135).round().clamp(26, 115);
 
-      // Single hardware-accelerated pass without expensive offscreen Gaussian blur buffers
-      canvas.save();
-      canvas.translate(sDx, sDy);
-      canvas.drawPath(
-        joinedWallPath,
-        Paint()
-          ..style = PaintingStyle.fill
-          ..color = Color.fromARGB(alpha, 15, 23, 42),
-      );
-      canvas.restore();
+      final extrudedShadow = Path();
+      for (final poly in wallPolygons) {
+        appendExtrudedPlanShadow(extrudedShadow, poly, sDelta);
+      }
+      drawUniformPlanShadow(canvas, extrudedShadow, alpha);
 
-      // Solid background underlay prevents shadow from darkening wall interior
+      // Solid background underlay prevents shadow from darkening wall interior.
       canvas.drawPath(
         joinedWallPath,
         Paint()
