@@ -707,11 +707,21 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
     final hasCurrent = widget.wallTypes.any(
       (wallType) => wallType.id == widget.wallTypeId,
     );
+    int? initialId = hasCurrent ? widget.wallTypeId : null;
+    if (initialId == null && widget.wallTypeId == 0) {
+      initialId = (widget.wallTypes
+                  .where((t) => t.name.toLowerCase() == 'basic wall')
+                  .firstOrNull ??
+              widget.wallTypes
+                  .where((t) => t.category == WallTypeCategory.generic)
+                  .firstOrNull)
+          ?.id;
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: DropdownButtonFormField<int>(
         isExpanded: true,
-        initialValue: hasCurrent ? widget.wallTypeId : null,
+        initialValue: initialId,
         decoration: toolDropdownDecoration('Wall type'),
         hint: const Text('Select wall type'),
         items: <DropdownMenuItem<int>>[

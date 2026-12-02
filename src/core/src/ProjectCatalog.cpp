@@ -124,6 +124,7 @@ DefaultProjectCatalog find_default_project_catalog(const Document& document) noe
     DefaultProjectCatalog catalog{};
     catalog.concrete_material = find_material(document, "Concrete");
     catalog.brick_material = find_material(document, "Brick");
+    catalog.generic_material = find_material(document, "Generic");
     catalog.gypsum_material = find_material(document, "Gypsum Board");
     catalog.insulation_material = find_material(document, "Insulation");
     catalog.screed_material = find_material(document, "Screed");
@@ -170,6 +171,9 @@ DefaultProjectCatalog ensure_default_project_catalog(Document& document) {
     catalog.brick_material = catalog.brick_material != 0
         ? catalog.brick_material
         : ensure_material(document, "Brick", MaterialCategory::Structural, 1800.0, 90.0, "#B86B4B", {"Template Brick"});
+    catalog.generic_material = catalog.generic_material != 0
+        ? catalog.generic_material
+        : ensure_material(document, "Generic", MaterialCategory::Generic, 2000.0, 45.0, "#E2E5E9");
     catalog.gypsum_material = catalog.gypsum_material != 0
         ? catalog.gypsum_material
         : ensure_material(document, "Gypsum Board", MaterialCategory::Finish, 850.0, 28.0, "#F0E6D2", {"Template Gypsum", "Showcase Gypsum"});
@@ -222,7 +226,7 @@ DefaultProjectCatalog ensure_default_project_catalog(Document& document) {
     catalog.basic_wall_type = catalog.basic_wall_type != 0
         ? catalog.basic_wall_type
         : ensure_wall_type(document, "Basic Wall", {
-            {.material_id = catalog.brick_material, .thickness_meters = 0.20, .function = WallLayerFunction::Core, .priority = 100, .structural = true},
+            {.material_id = catalog.generic_material, .thickness_meters = 0.20, .function = WallLayerFunction::Core, .priority = 100, .structural = true},
         }, WallTypeCategory::Generic);
     catalog.exterior_glass_wall_type = catalog.exterior_glass_wall_type != 0
         ? catalog.exterior_glass_wall_type

@@ -9,6 +9,7 @@ namespace tbe::core {
 struct DefaultProjectCatalog {
     ElementId concrete_material{};
     ElementId brick_material{};
+    ElementId generic_material{};
     ElementId gypsum_material{};
     ElementId insulation_material{};
     ElementId screed_material{};

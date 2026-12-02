@@ -95,13 +95,15 @@ mixin PlanWallsMixin on PlanSceneMixin {
     }
 
     const wallColor = Color(0xFF334155);
-    final wallFillAlpha =
-        displayStyle == RenderSceneDisplayStyle.solid ? 1.0 : 0.28;
+    const outlineColor = Color(0xFF0F172A);
+    final wallFill = displayStyle == RenderSceneDisplayStyle.solid
+        ? wallColor
+        : const Color(0xFFE2E8F0).withValues(alpha: 0.85);
     canvas.drawPath(
       joinedWallPath,
       Paint()
         ..style = PaintingStyle.fill
-        ..color = wallColor.withValues(alpha: wallFillAlpha),
+        ..color = wallFill,
     );
 
     if (settings.wallCutPattern == 'diagonal') {
@@ -112,7 +114,7 @@ mixin PlanWallsMixin on PlanSceneMixin {
         joinedWallPath,
         joinedWallPath.getBounds(),
         1,
-        wallColor.withValues(alpha: 0.35),
+        outlineColor.withValues(alpha: 0.35),
       );
       canvas.restore();
     }
@@ -173,7 +175,7 @@ mixin PlanWallsMixin on PlanSceneMixin {
           continue; // Don't overwrite the custom material pattern with default layer hatch
         }
         final geom = footprint.geometry;
-        if (geom.curved || geom.layerBands.isEmpty) continue;
+        if (geom.curved || geom.layerBands.length <= 1) continue;
         if (geom.thickness * zoom < 16.0) continue;
 
         for (final band in geom.layerBands) {
@@ -242,7 +244,7 @@ mixin PlanWallsMixin on PlanSceneMixin {
         ..style = PaintingStyle.stroke
         ..strokeWidth = settings.thinLines ? 1.0 : 1.6
         ..strokeJoin = StrokeJoin.miter
-        ..color = wallColor,
+        ..color = outlineColor,
     );
     for (final footprint in footprints) {
       if (!footprint.selected && !footprint.highlighted) continue;

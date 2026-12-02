@@ -597,7 +597,9 @@ GeneratedGeometry GeometryService::build_wall_geometry(
         return total + layer.thickness_meters;
     });
     std::vector<WallProfile2D> layer_profiles;
-    if (!layers.empty() && layer_thickness > epsilon) {
+    if (layers.size() == 1 && layer_thickness > epsilon) {
+        layer_profiles.push_back(profile);
+    } else if (!layers.empty() && layer_thickness > epsilon) {
         layer_profiles.reserve(layers.size());
         for (const auto& layer : layers) {
             auto layer_wall = wall;

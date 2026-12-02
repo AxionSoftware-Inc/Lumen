@@ -332,18 +332,18 @@ internal class RenderSceneCameraController(
 
   fun configureCameraProjection() {
     val camera = host.camera ?: return
-    val aspect = host.aspectRatio
+    val aspect = host.aspectRatio.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
     val bounds = host.sceneBounds
     val sceneSpan = max(
       bounds.max.x - bounds.min.x,
       max(bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z),
     )
     val (near, sceneFar) = cameraDepthRange(bounds, sceneSpan)
-    val far = sceneFar
+    val far = max(sceneFar, near + 1.0)
     if (host.projectionMode != "isometric" || host.orbitProjectionStyle == "orthographic") {
       if (host.projectionMode == "topDown") {
-        val halfHeight = topDownZoom
-        val halfWidth = halfHeight * aspect
+        val halfHeight = max(topDownZoom, 0.1)
+        val halfWidth = max(halfHeight * aspect, 0.1)
         camera.setProjection(
           Camera.Projection.ORTHO,
           -halfWidth,

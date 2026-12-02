@@ -181,7 +181,7 @@ internal class RenderScenePresenterBindings(
         override val orbitProjectionStyle: String get() = host.orbitProjectionStyle
         override val surfaceWidth: Int get() = host.renderSurface.width
         override val surfaceHeight: Int get() = host.renderSurface.height
-        override val aspectRatio: Double get() = host.renderSurface.width.toDouble() / host.renderSurface.height.coerceAtLeast(1).toDouble()
+        override val aspectRatio: Double get() = RenderSceneCameraMath.aspectRatio(host.renderSurface.width, host.renderSurface.height)
         override val sceneBounds: SceneBounds get() = host.sceneMetrics.bounds
         override val sceneObjectCount: Int get() = host.currentScene?.objects?.size ?: 0
         override val clipVolume: ClipVolumeState get() = host.clipVolume

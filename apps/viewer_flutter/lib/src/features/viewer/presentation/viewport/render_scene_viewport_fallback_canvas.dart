@@ -26,16 +26,14 @@ class AndroidRenderSceneView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nativeClipOwnsInteraction = controller.nativeOwnsClipGestures;
-    final recognizers =
-        nativeClipOwnsInteraction ||
-                controller.projectionMode != RenderSceneProjectionMode.topDown
-            ? <Factory<OneSequenceGestureRecognizer>>{
-                Factory<OneSequenceGestureRecognizer>(
-                  () => EagerGestureRecognizer(),
-                ),
-              }
-            : const <Factory<OneSequenceGestureRecognizer>>{};
+    // PlatformViewLink caches surfaceFactory output on creation; always wire
+    // EagerGestureRecognizer so switching 2D Plan -> 3D later still forwards
+    // native gestures (2D/authoring pointer blocking is handled by IgnorePointer).
+    final recognizers = <Factory<OneSequenceGestureRecognizer>>{
+      Factory<OneSequenceGestureRecognizer>(
+        () => EagerGestureRecognizer(),
+      ),
+    };
     return PlatformViewLink(
       // Keep the PlatformView identity stable so Flutter rebuilds its wrapper
       // without tearing down SurfaceView/Filament underneath it.

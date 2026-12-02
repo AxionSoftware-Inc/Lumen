@@ -422,27 +422,33 @@ class WallDraftingViewportHandler {
       return;
     }
     if (selectedWallTypeId != 0 && current.createdElementId != null) {
-      final typedScene = await authoringCommands.setWallType(
-        wallId: current.createdElementId!,
-        wallTypeId: selectedWallTypeId,
+      final createdObj = current.scene!.objectById(current.createdElementId!);
+      final existingTypeId = int.tryParse(
+        createdObj?.metadata['wall_type_id']?.toString() ?? '',
       );
-      current = SceneMutationOutcome(
-        scene: typedScene.scene,
-        createdElementId: current.createdElementId,
-        success: typedScene.scene != null,
-        trace: <String>[
-          ...current.trace,
-          'wall type applied=$selectedWallTypeId',
-        ],
-        error: typedScene.errors.isEmpty ? null : typedScene.errors.join(' '),
-      );
-      if (!current.success || current.scene == null) {
-        final msg = current.error ?? typeError;
-        if (throwOnError) throw StateError(msg);
-        if (isMounted()) {
-          notifyState(() => uiController.editStatusMessage = msg);
+      if (existingTypeId != selectedWallTypeId) {
+        final typedScene = await authoringCommands.setWallType(
+          wallId: current.createdElementId!,
+          wallTypeId: selectedWallTypeId,
+        );
+        current = SceneMutationOutcome(
+          scene: typedScene.scene,
+          createdElementId: current.createdElementId,
+          success: typedScene.scene != null,
+          trace: <String>[
+            ...current.trace,
+            'wall type applied=$selectedWallTypeId',
+          ],
+          error: typedScene.errors.isEmpty ? null : typedScene.errors.join(' '),
+        );
+        if (!current.success || current.scene == null) {
+          final msg = current.error ?? typeError;
+          if (throwOnError) throw StateError(msg);
+          if (isMounted()) {
+            notifyState(() => uiController.editStatusMessage = msg);
+          }
+          return;
         }
-        return;
       }
     }
     await applySceneChange(

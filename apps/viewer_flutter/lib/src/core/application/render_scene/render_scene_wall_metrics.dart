@@ -38,7 +38,7 @@ class RenderSceneWallAxisGeometry {
 class RenderSceneWallMetrics {
   const RenderSceneWallMetrics._();
 
-  static const double defaultWallThicknessMeters = 0.30;
+  static const double defaultWallThicknessMeters = 0.20;
   static const double defaultWallHeightMeters = 3.0;
 
   static RenderSceneWallAxisGeometry? fromObject(RenderSceneObject wall) {

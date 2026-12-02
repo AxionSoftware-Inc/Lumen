@@ -145,6 +145,47 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
     }
   }
 
+  Future<void> _setWallType(int nextTypeId) async {
+    if (_busy || widget.object.elementId == null || nextTypeId == _wallTypeId) {
+      return;
+    }
+    final previousTypeId = _wallTypeId;
+    setState(() {
+      _wallTypeId = nextTypeId;
+      _busy = true;
+    });
+    try {
+      final result = await widget.commands.setWallType(
+        wallId: widget.object.elementId!,
+        wallTypeId: nextTypeId,
+      );
+      if (result.scene == null) {
+        if (mounted) setState(() => _wallTypeId = previousTypeId);
+        return;
+      }
+      await widget.onApplied(result, 'Devor turi yangilandi.');
+    } catch (_) {
+      if (mounted) setState(() => _wallTypeId = previousTypeId);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _flipWall() async {
+    if (_busy || widget.object.elementId == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.commands.flipWall(
+        wallId: widget.object.elementId!,
+      );
+      if (result.scene != null) {
+        await widget.onApplied(result, 'Devor yo‘nalishi aylantirildi.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _submitBaseOffset() {
     final parsed = double.tryParse(_baseOffsetController.text.trim());
     if (parsed == null || (parsed - _baseOffset).abs() < 1e-5) return;
@@ -201,7 +242,76 @@ class _WallPropertiesSectionState extends State<_WallPropertiesSection> {
           ),
         ],
 
-        // Section 1: Level & Constraints
+        // Section 1: Wall Type & Orientation
+        _InspectorCollapsibleSection(
+          title: 'Devor turi va Yo‘nalishi',
+          icon: Icons.layers_outlined,
+          children: <Widget>[
+            if (widget.scene.wallTypes.isNotEmpty) ...<Widget>[
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: widget.scene.wallTypes
+                        .any((wallType) => wallType.id == _wallTypeId)
+                    ? _wallTypeId
+                    : null,
+                decoration: _dropdownDecoration('Devor turi (Wall type)'),
+                hint: const Text('Generic Wall'),
+                items: <DropdownMenuItem<int>>[
+                  for (final wallType in widget.scene.wallTypes)
+                    DropdownMenuItem<int>(
+                      value: wallType.id,
+                      child: Text(
+                        '${wallType.name} · ${wallType.categoryLabel}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (next) {
+                        if (next != null) unawaited(_setWallType(next));
+                      },
+              ),
+              const SizedBox(height: 6),
+            ],
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Qalinlik: ${widget.units.formatLength(parameters.thicknessMeters)}',
+                    style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    'Uzunlik: ${widget.units.formatLength(parameters.lengthMeters)}',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              key: const ValueKey('flip_wall_btn'),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+              label: const Text(
+                'Yo‘nalishni aylantirish (Flip)',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              onPressed: _busy ? null : () => unawaited(_flipWall()),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // Section 2: Level & Constraints
         _InspectorCollapsibleSection(
           title: 'Qavat va Chegaralar',
           icon: Icons.straighten_outlined,

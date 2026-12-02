@@ -130,9 +130,32 @@ internal object RenderSceneStyle {
     return b.toString().lowercase()
   }
 
+  private fun isGenericWall(objectData: SceneObject): Boolean {
+    if (normalizeKind(objectData.kind) != "wall") return false
+    val pattern = objectData.metadata["pattern_type"]?.trim()?.lowercase().orEmpty()
+    if (pattern.isNotEmpty() && pattern != "none") return false
+    if (objectData.metadata["is_glass"]?.trim()?.lowercase() == "true") return false
+    val matName = objectData.metadata["material_name"]?.trim()?.lowercase().orEmpty()
+    if (matName.contains("brick") || matName.contains("g'isht") || matName.contains("gisht") ||
+      matName.contains("wood") || matName.contains("timber") ||
+      matName.contains("tile") || matName.contains("glass") || matName.contains("shisha")
+    ) {
+      return false
+    }
+    val wallTypeName = objectData.metadata["wall_type_name"]?.trim()?.lowercase().orEmpty()
+    val wallTypeCategory = objectData.metadata["wall_type_category"]?.trim()?.lowercase().orEmpty()
+    return wallTypeName == "basic wall" ||
+      wallTypeName == "generic wall" ||
+      wallTypeName.contains("generic") ||
+      (wallTypeCategory == "generic" && (matName.isEmpty() || matName == "generic"))
+  }
+
   fun classifyMaterial(objectData: SceneObject): BimMaterialClass {
     if (objectData.metadata["is_glass"]?.trim()?.lowercase() == "true") {
       return BimMaterialClass.GLASS
+    }
+    if (isGenericWall(objectData)) {
+      return BimMaterialClass.PLASTER
     }
     val rawKind = normalizeKind(objectData.kind)
 
@@ -237,6 +260,7 @@ internal object RenderSceneStyle {
   }
 
   fun wallSurfaceVariant(objectData: SceneObject): String {
+    if (isGenericWall(objectData)) return "generic"
     return when (classifyMaterial(objectData)) {
       BimMaterialClass.GLASS -> "glass"
       BimMaterialClass.WOOD -> "wood"
@@ -263,7 +287,7 @@ internal object RenderSceneStyle {
 
   fun wallSurfaceKind(objectData: SceneObject): Float = when (wallSurfaceVariant(objectData)) {
     "brick" -> 0.0f
-    "plaster" -> 1.0f
+    "plaster", "generic" -> 1.0f
     "concrete" -> 2.0f
     "glass" -> 3.0f
     "wood" -> 4.0f
@@ -351,6 +375,7 @@ internal object RenderSceneStyle {
     val base = when {
       isGlass -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
       kind == "wall" && wallVariant == "brick" -> floatArrayOf(0.78f, 0.44f, 0.34f, 1.0f)
+      kind == "wall" && wallVariant == "generic" -> floatArrayOf(0.86f, 0.87f, 0.89f, 1.0f)
       kind == "wall" && wallVariant == "concrete" -> floatArrayOf(0.72f, 0.74f, 0.76f, 1.0f)
       kind == "wall" && wallVariant == "glass" -> floatArrayOf(0.68f, 0.84f, 0.95f, 0.35f)
       kind == "wall" -> floatArrayOf(0.88f, 0.87f, 0.85f, 1.0f)
