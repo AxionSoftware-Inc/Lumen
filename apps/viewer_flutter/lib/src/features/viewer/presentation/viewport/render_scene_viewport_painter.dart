@@ -228,6 +228,10 @@ class FallbackRenderScenePainter extends CustomPainter
         scaleDenominator: scaleDenominator,
         showRoomTags: settings.showRoomTags,
         showObjectLabels: showObjectLabels,
+        shadowsEnabled: shadowsEnabled,
+        sunAzimuthDegrees: settings.sunAzimuthDegrees,
+        sunAltitudeDegrees: settings.sunAltitudeDegrees,
+        shadowIntensity: settings.shadowIntensity,
         planCamera: planCamera,
         recordCallback:
             (recordCanvas, recordSize, refCenter, refZoom, coveredRect) {
@@ -442,6 +446,10 @@ class FallbackRenderScenePainter extends CustomPainter
         oldDelegate.draftWallHeightMeters != draftWallHeightMeters ||
         oldDelegate.draftWallEditElementId != draftWallEditElementId ||
         oldDelegate.showObjectLabels != showObjectLabels ||
+        oldDelegate.shadowsEnabled != shadowsEnabled ||
+        oldDelegate.settings.sunAzimuthDegrees != settings.sunAzimuthDegrees ||
+        oldDelegate.settings.sunAltitudeDegrees != settings.sunAltitudeDegrees ||
+        oldDelegate.settings.shadowIntensity != settings.shadowIntensity ||
         oldDelegate.showReferenceGrid != showReferenceGrid ||
         oldDelegate.scaleDenominator != scaleDenominator ||
         oldDelegate.styleRegistry != styleRegistry;

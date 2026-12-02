@@ -74,24 +74,21 @@ mixin PlanWallsMixin on PlanSceneMixin {
       final zoom = projection.planCamera.zoom;
       final azRad = settings.sunAzimuthDegrees * math.pi / 180.0;
       final altRad = settings.sunAltitudeDegrees * math.pi / 180.0;
-      final cotAlt = (math.cos(altRad) / math.max(math.sin(altRad), 0.15))
-          .clamp(0.25, 2.2);
-      final shadowDist = (zoom * 0.65 * cotAlt).clamp(6.0, 42.0);
+      final cotAlt = (math.cos(altRad) / math.max(math.sin(altRad), 0.25))
+          .clamp(0.35, 1.65);
+      final shadowDist = zoom * 1.15 * cotAlt;
       final sDelta = Offset(math.cos(azRad) * shadowDist, math.sin(azRad) * shadowDist);
-      final alpha = (settings.shadowIntensity * 135).round().clamp(26, 115);
+      final alpha = (settings.shadowIntensity * 115).round().clamp(32, 96);
 
       final extrudedShadow = Path();
       for (final poly in wallPolygons) {
         appendExtrudedPlanShadow(extrudedShadow, poly, sDelta);
       }
-      drawUniformPlanShadow(canvas, extrudedShadow, alpha);
-
-      // Solid background underlay prevents shadow from darkening wall interior.
-      canvas.drawPath(
-        joinedWallPath,
-        Paint()
-          ..style = PaintingStyle.fill
-          ..color = const Color(0xFFFFFFFF),
+      drawUniformPlanShadow(
+        canvas,
+        extrudedShadow,
+        alpha,
+        cutoutPath: joinedWallPath,
       );
     }
 

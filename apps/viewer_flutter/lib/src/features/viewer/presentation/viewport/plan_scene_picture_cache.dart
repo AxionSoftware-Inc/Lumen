@@ -39,6 +39,10 @@ class PlanScenePictureCache {
     required int scaleDenominator,
     required bool showRoomTags,
     required bool showObjectLabels,
+    required bool shadowsEnabled,
+    required double sunAzimuthDegrees,
+    required double sunAltitudeDegrees,
+    required double shadowIntensity,
     required RenderScenePlanCameraState planCamera,
     required void Function(
       Canvas recordCanvas,
@@ -68,6 +72,10 @@ class PlanScenePictureCache {
         entry.scaleDenominator == scaleDenominator &&
         entry.showRoomTags == showRoomTags &&
         entry.showObjectLabels == showObjectLabels &&
+        entry.shadowsEnabled == shadowsEnabled &&
+        (entry.sunAzimuthDegrees - sunAzimuthDegrees).abs() < 0.01 &&
+        (entry.sunAltitudeDegrees - sunAltitudeDegrees).abs() < 0.01 &&
+        (entry.shadowIntensity - shadowIntensity).abs() < 0.005 &&
         entry.highlightedElementId == highlightedElementId &&
         setEquals(entry.visibleKinds, visibleKinds) &&
         setEquals(entry.selectedElementIds, selectedElementIds) &&
@@ -123,6 +131,10 @@ class PlanScenePictureCache {
         scaleDenominator: scaleDenominator,
         showRoomTags: showRoomTags,
         showObjectLabels: showObjectLabels,
+        shadowsEnabled: shadowsEnabled,
+        sunAzimuthDegrees: sunAzimuthDegrees,
+        sunAltitudeDegrees: sunAltitudeDegrees,
+        shadowIntensity: shadowIntensity,
         refCenter: refCenter,
         refZoom: zoom,
         recordSize: recordSize,
@@ -171,6 +183,10 @@ class _CachedPlanPicture {
     required this.scaleDenominator,
     required this.showRoomTags,
     required this.showObjectLabels,
+    required this.shadowsEnabled,
+    required this.sunAzimuthDegrees,
+    required this.sunAltitudeDegrees,
+    required this.shadowIntensity,
     required this.refCenter,
     required this.refZoom,
     required this.recordSize,
@@ -188,6 +204,10 @@ class _CachedPlanPicture {
   final int scaleDenominator;
   final bool showRoomTags;
   final bool showObjectLabels;
+  final bool shadowsEnabled;
+  final double sunAzimuthDegrees;
+  final double sunAltitudeDegrees;
+  final double shadowIntensity;
   final RenderScenePoint refCenter;
   final double refZoom;
   final Size recordSize;

@@ -300,30 +300,63 @@ TextPainter getGridDimTextPainter(String text) {
 }
 
 /// Appends a continuous extruded 2D shadow volume for [polygon] shifted by [delta].
+///
+/// Every sub-path uses positive signed screen-space winding so
+/// [PathFillType.nonZero] unions overlapping quads cleanly without holes.
 void appendExtrudedPlanShadow(
   Path target,
   List<Offset> polygon,
   Offset delta,
 ) {
-  if (polygon.length < 3) return;
-  target.moveTo(polygon.first.dx + delta.dx, polygon.first.dy + delta.dy);
-  for (var i = 1; i < polygon.length; i++) {
-    target.lineTo(polygon[i].dx + delta.dx, polygon[i].dy + delta.dy);
+  final n = polygon.length;
+  if (n < 3) return;
+  var area2 = 0.0;
+  for (var i = 0; i < n; i++) {
+    final a = polygon[i];
+    final b = polygon[(i + 1) % n];
+    area2 += a.dx * b.dy - b.dx * a.dy;
+  }
+
+  if (area2 >= 0) {
+    target.moveTo(polygon.first.dx + delta.dx, polygon.first.dy + delta.dy);
+    for (var i = 1; i < n; i++) {
+      target.lineTo(polygon[i].dx + delta.dx, polygon[i].dy + delta.dy);
+    }
+  } else {
+    target.moveTo(polygon.last.dx + delta.dx, polygon.last.dy + delta.dy);
+    for (var i = n - 2; i >= 0; i--) {
+      target.lineTo(polygon[i].dx + delta.dx, polygon[i].dy + delta.dy);
+    }
   }
   target.close();
-  for (var i = 0; i < polygon.length; i++) {
+
+  for (var i = 0; i < n; i++) {
     final p0 = polygon[i];
-    final p1 = polygon[(i + 1) % polygon.length];
-    target.moveTo(p0.dx, p0.dy);
-    target.lineTo(p1.dx, p1.dy);
-    target.lineTo(p1.dx + delta.dx, p1.dy + delta.dy);
-    target.lineTo(p0.dx + delta.dx, p0.dy + delta.dy);
+    final p1 = polygon[(i + 1) % n];
+    final cross = (p1.dx - p0.dx) * delta.dy - (p1.dy - p0.dy) * delta.dx;
+    if (cross.abs() < 1e-4) continue;
+    final a = cross > 0 ? p0 : p1;
+    final b = cross > 0 ? p1 : p0;
+    target.moveTo(a.dx, a.dy);
+    target.lineTo(b.dx, b.dy);
+    target.lineTo(b.dx + delta.dx, b.dy + delta.dy);
+    target.lineTo(a.dx + delta.dx, a.dy + delta.dy);
     target.close();
   }
 }
 
 /// Paints [shadowPath] inside one offscreen alpha layer so overlapping quads blend smoothly.
-void drawUniformPlanShadow(Canvas canvas, Path shadowPath, int alpha) {
+///
+/// When [cutoutPath] is supplied, its interior is punched out to transparent
+/// with [BlendMode.dstOut] so wall interiors never darken in any viewport theme.
+void drawUniformPlanShadow(
+  Canvas canvas,
+  Path shadowPath,
+  int alpha, {
+  Color color = const Color(0xFF0F172A),
+  Path? cutoutPath,
+}) {
+  shadowPath.fillType = PathFillType.nonZero;
   final bounds = shadowPath.getBounds();
   if (bounds.isEmpty) return;
   canvas.saveLayer(
@@ -334,7 +367,15 @@ void drawUniformPlanShadow(Canvas canvas, Path shadowPath, int alpha) {
     shadowPath,
     Paint()
       ..style = PaintingStyle.fill
-      ..color = const Color(0xFF1E293B),
+      ..color = color,
   );
+  if (cutoutPath != null) {
+    canvas.drawPath(
+      cutoutPath,
+      Paint()
+        ..style = PaintingStyle.fill
+        ..blendMode = BlendMode.dstOut,
+    );
+  }
   canvas.restore();
 }

@@ -216,13 +216,12 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
             final azRad = settings.sunAzimuthDegrees * math.pi / 180.0;
             final altRad = settings.sunAltitudeDegrees * math.pi / 180.0;
             final cotAlt =
-                (math.cos(altRad) / math.max(math.sin(altRad), 0.15))
-                    .clamp(0.25, 2.2);
-            final fDist = (projection.planCamera.zoom * 0.14 * cotAlt)
-                .clamp(2.0, 10.0);
+                (math.cos(altRad) / math.max(math.sin(altRad), 0.25))
+                    .clamp(0.35, 1.65);
+            final fDist = projection.planCamera.zoom * 0.28 * cotAlt;
             final fDelta = Offset(math.cos(azRad) * fDist, math.sin(azRad) * fDist);
             final fAlpha =
-                (settings.shadowIntensity * 75).round().clamp(12, 58);
+                (settings.shadowIntensity * 85).round().clamp(22, 68);
             final shadowPath = Path();
             if (symbolPts.length >= 3) {
               appendExtrudedPlanShadow(shadowPath, symbolPts, fDelta);
