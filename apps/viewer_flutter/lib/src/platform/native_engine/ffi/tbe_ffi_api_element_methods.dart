@@ -329,6 +329,146 @@ extension _TbeViewerApiElementMethods on TbeViewerApi {
     }
   }
 
+  int createBeam(
+    ffi.Pointer<ffi.Void> handle, {
+    required int levelId,
+    required double startX,
+    required double startY,
+    required double endX,
+    required double endY,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) {
+    final start = calloc<TbeVec2>();
+    final end = calloc<TbeVec2>();
+    final out = calloc<ffi.Uint64>();
+    try {
+      start.ref
+        ..x = startX
+        ..y = startY;
+      end.ref
+        ..x = endX
+        ..y = endY;
+      _check(
+        handle,
+        _createBeam(
+          handle,
+          levelId,
+          start.ref,
+          end.ref,
+          widthMeters,
+          heightMeters,
+          materialId,
+          elevationOffsetMeters,
+          verticalJustification,
+          out,
+        ),
+      );
+      return out.value;
+    } finally {
+      calloc.free(start);
+      calloc.free(end);
+      calloc.free(out);
+    }
+  }
+
+  void updateColumn(
+    ffi.Pointer<ffi.Void> handle, {
+    required int columnId,
+    required double widthMeters,
+    required double depthMeters,
+    required double heightMeters,
+    int materialId = 0,
+  }) {
+    _check(
+      handle,
+      _updateColumn(
+        handle,
+        columnId,
+        widthMeters,
+        depthMeters,
+        heightMeters,
+        materialId,
+      ),
+    );
+  }
+
+  void updateBeam(
+    ffi.Pointer<ffi.Void> handle, {
+    required int beamId,
+    required double startX,
+    required double startY,
+    required double endX,
+    required double endY,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) {
+    final start = calloc<TbeVec2>();
+    final end = calloc<TbeVec2>();
+    try {
+      start.ref
+        ..x = startX
+        ..y = startY;
+      end.ref
+        ..x = endX
+        ..y = endY;
+      _check(
+        handle,
+        _updateBeam(
+          handle,
+          beamId,
+          start.ref,
+          end.ref,
+          widthMeters,
+          heightMeters,
+          elevationOffsetMeters,
+          verticalJustification,
+          materialId,
+        ),
+      );
+    } finally {
+      calloc.free(start);
+      calloc.free(end);
+    }
+  }
+
+  void setBeamElevationOffset(
+    ffi.Pointer<ffi.Void> handle, {
+    required int beamId,
+    required double offsetMeters,
+  }) {
+    _check(handle, _setBeamElevationOffset(handle, beamId, offsetMeters));
+  }
+
+  void setBeamCutbacks(
+    ffi.Pointer<ffi.Void> handle, {
+    required int beamId,
+    required double startCutbackMeters,
+    required double endCutbackMeters,
+  }) {
+    _check(
+      handle,
+      _setBeamCutbacks(handle, beamId, startCutbackMeters, endCutbackMeters),
+    );
+  }
+
+  void setBeamVerticalJustification(
+    ffi.Pointer<ffi.Void> handle, {
+    required int beamId,
+    required int verticalJustification,
+  }) {
+    _check(
+      handle,
+      _setBeamVerticalJustification(handle, beamId, verticalJustification),
+    );
+  }
+
   int createProxy(
     ffi.Pointer<ffi.Void> handle, {
     required String name,

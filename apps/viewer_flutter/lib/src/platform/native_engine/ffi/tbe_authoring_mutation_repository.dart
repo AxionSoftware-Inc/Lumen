@@ -486,6 +486,115 @@ final class TbeAuthoringMutationRepository {
     return _afterMutation();
   }
 
+  Future<RenderSceneLoadResult> createBeam({
+    required int levelId,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) async {
+    final id = _api.createBeam(
+      _requireHandle(),
+      levelId: levelId,
+      startX: start.x,
+      startY: start.y,
+      endX: end.x,
+      endY: end.y,
+      widthMeters: widthMeters,
+      heightMeters: heightMeters,
+      elevationOffsetMeters: elevationOffsetMeters,
+      verticalJustification: verticalJustification,
+      materialId: materialId,
+    );
+    _setLastCreatedElementId(id);
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> updateColumn({
+    required int columnId,
+    required double widthMeters,
+    required double depthMeters,
+    required double heightMeters,
+    int materialId = 0,
+  }) async {
+    _api.updateColumn(
+      _requireHandle(),
+      columnId: columnId,
+      widthMeters: widthMeters,
+      depthMeters: depthMeters,
+      heightMeters: heightMeters,
+      materialId: materialId,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> updateBeam({
+    required int beamId,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) async {
+    _api.updateBeam(
+      _requireHandle(),
+      beamId: beamId,
+      startX: start.x,
+      startY: start.y,
+      endX: end.x,
+      endY: end.y,
+      widthMeters: widthMeters,
+      heightMeters: heightMeters,
+      elevationOffsetMeters: elevationOffsetMeters,
+      verticalJustification: verticalJustification,
+      materialId: materialId,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> setBeamElevationOffset({
+    required int beamId,
+    required double offsetMeters,
+  }) async {
+    _api.setBeamElevationOffset(
+      _requireHandle(),
+      beamId: beamId,
+      offsetMeters: offsetMeters,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> setBeamCutbacks({
+    required int beamId,
+    required double startCutbackMeters,
+    required double endCutbackMeters,
+  }) async {
+    _api.setBeamCutbacks(
+      _requireHandle(),
+      beamId: beamId,
+      startCutbackMeters: startCutbackMeters,
+      endCutbackMeters: endCutbackMeters,
+    );
+    return _afterMutation();
+  }
+
+  Future<RenderSceneLoadResult> setBeamVerticalJustification({
+    required int beamId,
+    required int verticalJustification,
+  }) async {
+    _api.setBeamVerticalJustification(
+      _requireHandle(),
+      beamId: beamId,
+      verticalJustification: verticalJustification,
+    );
+    return _afterMutation();
+  }
+
   Future<RenderSceneLoadResult> createFamilyProxy({
     required String name,
     required int levelId,

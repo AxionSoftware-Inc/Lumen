@@ -1,5 +1,7 @@
 #pragma once
 
+#include "tbe/core/AnalyticalModel.hpp"
+#include "tbe/core/Discipline.hpp"
 #include "tbe/core/Element.hpp"
 #include "tbe/core/Plan2dBinary.hpp"
 
@@ -272,6 +274,27 @@ public:
     void normalize_wall_type_sources();
     void update_roof_properties(ElementId roof_id, RoofType roof_type, std::optional<double> slope_degrees, std::optional<double> overhang_meters);
     void set_roof_level(ElementId roof_id, ElementId level_id);
+    /// Updates physical column dimensions and regenerates dependent structural joins/cuts.
+    void update_column(
+        ElementId column_id,
+        double width_meters,
+        double depth_meters,
+        double height_meters,
+        ElementId material_id = 0
+    );
+    /// Updates beam geometry, vertical alignment, and regenerates dependent joins.
+    void update_beam(
+        ElementId beam_id,
+        Point2 start,
+        Point2 end,
+        double width_meters,
+        double height_meters,
+        double elevation_offset_meters,
+        BeamVerticalJustification vertical_justification,
+        ElementId material_id = 0
+    );
+    /// Extracts a connected 3D analytical frame snapshot (nodes & members) for FEA.
+    [[nodiscard]] AnalyticalModelSnapshot extract_analytical_model() const;
     /// Creates/removes an explicit structural void in a wall. No destructive
     /// boolean is performed; the host wall owns the cut profile semantically.
     void set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, bool enabled, double clearance_meters = 0.0);

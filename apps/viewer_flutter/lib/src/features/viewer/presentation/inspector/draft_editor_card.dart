@@ -459,6 +459,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
           units: widget.units,
         );
       case RenderSceneInteractionMode.addFloor:
+      case RenderSceneInteractionMode.addSlab:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
         return DraftSurfaceRoofEditorControls(
@@ -507,6 +508,32 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
           format: _format,
           parse: _parse,
           angleFormat: _angleFormat,
+        );
+      case RenderSceneInteractionMode.addColumn:
+        return const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Ustun qo‘yish: 2D rejada ustun joylashadigan nuqtani bosing (o‘q va devor burchaklariga avtomatik bog‘lanadi).',
+            ),
+            SizedBox(height: 10),
+            InfoRow(label: 'Standart kesim', value: '400 × 400 mm'),
+            SizedBox(height: 4),
+            InfoRow(label: 'Avto-kesish', value: 'Devor va balkaga bog‘lanadi'),
+          ],
+        );
+      case RenderSceneInteractionMode.addBeam:
+        return const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Balka chizish: ikki ustun yoki nuqta orasini bosing yoxud sudrab torting.',
+            ),
+            SizedBox(height: 10),
+            InfoRow(label: 'Standart kesim', value: '300 × 500 mm (Yuqori)'),
+            SizedBox(height: 4),
+            InfoRow(label: 'Coping', value: 'Ustunga avtomatik moslashadi'),
+          ],
         );
       case RenderSceneInteractionMode.addSection:
         return const Column(
@@ -684,9 +711,13 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
         RenderSceneInteractionMode.moveWall ||
         RenderSceneInteractionMode.trimExtend =>
           Icons.view_week_outlined,
-        RenderSceneInteractionMode.addFloor => Icons.layers_outlined,
+        RenderSceneInteractionMode.addFloor ||
+        RenderSceneInteractionMode.addSlab =>
+          Icons.layers_outlined,
         RenderSceneInteractionMode.addCeiling => Icons.layers_clear_outlined,
         RenderSceneInteractionMode.addRoof => Icons.roofing_outlined,
+        RenderSceneInteractionMode.addColumn => Icons.view_column_outlined,
+        RenderSceneInteractionMode.addBeam => Icons.horizontal_rule,
         RenderSceneInteractionMode.addRoom => Icons.meeting_room_outlined,
         RenderSceneInteractionMode.addWallOpening => Icons.crop_square_outlined,
         RenderSceneInteractionMode.addDoor ||

@@ -185,6 +185,18 @@ class _WorkspaceAuthoringBridge implements AuthoringWorkspaceBridge {
       _bundle.sectionController.handleAddSectionTap(modelPoint);
 
   @override
+  Future<void> handleAddColumnTap(RenderScenePoint? modelPoint) =>
+      _bundle.sceneInteractionCoordinator.handleAddColumnTap(modelPoint);
+
+  @override
+  Future<void> handleAddBeamTap(RenderScenePoint? modelPoint) =>
+      _bundle.sceneInteractionCoordinator.handleAddBeamTap(modelPoint);
+
+  @override
+  void handleAddBeamHover(RenderSceneTapDetails details) =>
+      _bundle.sceneInteractionCoordinator.handleAddBeamHover(details);
+
+  @override
   void updateSectionDraftPreview(RenderScenePoint start, RenderScenePoint end) =>
       _bundle.sectionController.updateSectionDraftPreview(start, end);
 

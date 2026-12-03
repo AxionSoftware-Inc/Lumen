@@ -231,6 +231,7 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
 
   bool get _usesDirectAuthoringDrag => switch (widget.interactionMode) {
         RenderSceneInteractionMode.addWall ||
+        RenderSceneInteractionMode.addBeam ||
         RenderSceneInteractionMode.addDoor ||
         RenderSceneInteractionMode.addWindow ||
         RenderSceneInteractionMode.addRoom ||
@@ -240,6 +241,7 @@ class FallbackRenderSceneViewState extends State<FallbackRenderSceneView> {
         RenderSceneInteractionMode.addCamera =>
           true,
         RenderSceneInteractionMode.addFloor ||
+        RenderSceneInteractionMode.addSlab ||
         RenderSceneInteractionMode.addCeiling ||
         RenderSceneInteractionMode.addRoof =>
           widget.directSurfaceDrag,

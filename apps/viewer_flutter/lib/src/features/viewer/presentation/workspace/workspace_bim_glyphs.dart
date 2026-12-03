@@ -28,6 +28,9 @@ enum WorkspaceBimGlyphKind {
   ceiling,
   roof,
   stair,
+  column,
+  beam,
+  slab,
   level,
   section,
   textNote,
@@ -262,6 +265,58 @@ class _BimGlyphPainter extends CustomPainter {
         canvas.drawPath(frontSlope, stroke);
         canvas.drawLine(pt(0.44, 0.26), pt(0.56, 0.80), stroke);
         canvas.drawLine(pt(0.64, 0.34), pt(0.74, 0.60), thinStroke);
+
+      case WorkspaceBimGlyphKind.column:
+        // Structural rectangular column in isometric relief with cross-cut top.
+        final colTop = Path()
+          ..moveTo(w * 0.30, h * 0.24)
+          ..lineTo(w * 0.52, h * 0.14)
+          ..lineTo(w * 0.74, h * 0.24)
+          ..lineTo(w * 0.52, h * 0.34)
+          ..close();
+        final colFront = Path()
+          ..moveTo(w * 0.30, h * 0.24)
+          ..lineTo(w * 0.52, h * 0.34)
+          ..lineTo(w * 0.52, h * 0.86)
+          ..lineTo(w * 0.30, h * 0.76)
+          ..close();
+        final colSide = Path()
+          ..moveTo(w * 0.52, h * 0.34)
+          ..lineTo(w * 0.74, h * 0.24)
+          ..lineTo(w * 0.74, h * 0.76)
+          ..lineTo(w * 0.52, h * 0.86)
+          ..close();
+        canvas.drawPath(colTop, mediumFill);
+        canvas.drawPath(colFront, softFill);
+        canvas.drawPath(colSide, mediumFill);
+        canvas.drawPath(colTop, stroke);
+        canvas.drawPath(colFront, stroke);
+        canvas.drawPath(colSide, stroke);
+
+      case WorkspaceBimGlyphKind.beam:
+        // Structural I-beam / girder profile supported cleanly across span.
+        canvas.drawLine(pt(0.14, 0.28), pt(0.86, 0.28), stroke);
+        canvas.drawLine(pt(0.14, 0.40), pt(0.42, 0.40), stroke);
+        canvas.drawLine(pt(0.58, 0.40), pt(0.86, 0.40), stroke);
+        canvas.drawLine(pt(0.14, 0.28), pt(0.14, 0.40), stroke);
+        canvas.drawLine(pt(0.86, 0.28), pt(0.86, 0.40), stroke);
+        final web = Rect.fromLTRB(w * 0.42, h * 0.40, w * 0.58, h * 0.70);
+        canvas.drawRect(web, softFill);
+        canvas.drawRect(web, stroke);
+        canvas.drawLine(pt(0.24, 0.70), pt(0.76, 0.70), stroke);
+        canvas.drawLine(pt(0.24, 0.80), pt(0.76, 0.80), stroke);
+        canvas.drawLine(pt(0.24, 0.70), pt(0.24, 0.80), stroke);
+        canvas.drawLine(pt(0.76, 0.70), pt(0.76, 0.80), stroke);
+
+      case WorkspaceBimGlyphKind.slab:
+        // Thick reinforced structural slab plate with rebar grid hints.
+        final plate = Rect.fromLTRB(w * 0.14, h * 0.34, w * 0.86, h * 0.66);
+        canvas.drawRect(plate, mediumFill);
+        canvas.drawRect(plate, stroke);
+        canvas.drawLine(pt(0.20, 0.50), pt(0.80, 0.50), thinStroke);
+        canvas.drawLine(pt(0.32, 0.42), pt(0.32, 0.58), thinStroke);
+        canvas.drawLine(pt(0.50, 0.42), pt(0.50, 0.58), thinStroke);
+        canvas.drawLine(pt(0.68, 0.42), pt(0.68, 0.58), thinStroke);
 
       case WorkspaceBimGlyphKind.stair:
         // Architectural stepped stair profile with stringer and direction arrow.

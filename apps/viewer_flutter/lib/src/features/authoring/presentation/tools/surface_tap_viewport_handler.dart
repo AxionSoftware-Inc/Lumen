@@ -87,6 +87,7 @@ class SurfaceTapViewportHandler {
   String surfaceKindKey() {
     return switch (draftSession.interactionMode) {
       RenderSceneInteractionMode.addFloor => 'floor',
+      RenderSceneInteractionMode.addSlab => 'slab',
       RenderSceneInteractionMode.addCeiling => 'ceiling',
       RenderSceneInteractionMode.addRoof => 'roof',
       _ => 'surface',
@@ -96,6 +97,7 @@ class SurfaceTapViewportHandler {
   String surfaceKindLabel() {
     return switch (draftSession.interactionMode) {
       RenderSceneInteractionMode.addFloor => 'floor',
+      RenderSceneInteractionMode.addSlab => 'slab',
       RenderSceneInteractionMode.addCeiling => 'ceiling',
       RenderSceneInteractionMode.addRoof => 'roof',
       _ => 'surface',
@@ -104,7 +106,9 @@ class SurfaceTapViewportHandler {
 
   int surfaceTargetKind() {
     return switch (draftSession.interactionMode) {
-      RenderSceneInteractionMode.addFloor => 1,
+      RenderSceneInteractionMode.addFloor ||
+      RenderSceneInteractionMode.addSlab =>
+        1,
       RenderSceneInteractionMode.addCeiling => 2,
       RenderSceneInteractionMode.addRoof => 3,
       _ => 1,
@@ -113,6 +117,7 @@ class SurfaceTapViewportHandler {
 
   bool get _surfaceSupportsRoomAutoPick =>
       draftSession.interactionMode == RenderSceneInteractionMode.addFloor ||
+      draftSession.interactionMode == RenderSceneInteractionMode.addSlab ||
       draftSession.interactionMode == RenderSceneInteractionMode.addCeiling;
 
   Future<void> handleSurfaceTap(
@@ -209,8 +214,10 @@ class SurfaceTapViewportHandler {
           closed: true,
           thicknessMeters: surfaceTool.thicknessMeters,
           heightMeters: surfaceTool.heightMeters,
-          verticalOffsetMeters: draftSession.interactionMode ==
-                  RenderSceneInteractionMode.addFloor
+          verticalOffsetMeters: (draftSession.interactionMode ==
+                      RenderSceneInteractionMode.addFloor ||
+                  draftSession.interactionMode ==
+                      RenderSceneInteractionMode.addSlab)
               ? surfaceTool.floorTopMeters
               : surfaceTool.ceilingOffsetMeters,
           assemblyId: assemblyId,

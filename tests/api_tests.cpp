@@ -2375,6 +2375,17 @@ int main() {
         assert(fam_obj->metadata.find("family_plan_svg") != fam_obj->metadata.end());
         assert(fam_obj->metadata.at("family_plan_svg").find("<svg") != std::string::npos);
 
+        // Structural C-API & RenderScene metadata round-trip
+        uint64_t c_beam = 0;
+        uint64_t c_col = 0;
+        assert(tbe_create_column(handle, c_l1, TbeVec2{1.0, 1.0}, 0.40, 0.40, 3.0, 0, &c_col) == TBE_API_OK);
+        assert(tbe_create_beam(handle, c_l2, TbeVec2{1.0, 1.0}, TbeVec2{5.0, 1.0}, 0.30, 0.50, 0, 0.0, 0, &c_beam) == TBE_API_OK);
+        assert(tbe_update_column(handle, c_col, 0.45, 0.45, 3.0, 0) == TBE_API_OK);
+        assert(tbe_update_beam(handle, c_beam, TbeVec2{1.0, 1.0}, TbeVec2{5.5, 1.0}, 0.32, 0.55, 0.02, 2, 0) == TBE_API_OK);
+        assert(tbe_set_beam_elevation_offset(handle, c_beam, 0.0) == TBE_API_OK);
+        assert(tbe_set_beam_vertical_justification(handle, c_beam, 0) == TBE_API_OK);
+        assert(tbe_set_beam_cutbacks(handle, c_beam, 0.225, 0.0) == TBE_API_OK);
+
         tbe_engine_destroy(handle);
     }
 

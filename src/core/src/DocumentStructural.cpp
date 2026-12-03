@@ -75,6 +75,62 @@ MeshBuffer extrude_beam_mesh(
     return extrude_polygon_mesh(polygon, height, base_z);
 }
 
+std::pair<double, double> resolve_beam_z_interval(
+    const BeamData& beam,
+    double level_elev
+) noexcept {
+    double base_z = level_elev + beam.elevation_offset_meters;
+    double top_z = base_z;
+    if (beam.vertical_justification == BeamVerticalJustification::Top) {
+        base_z -= beam.height_meters;
+    } else if (beam.vertical_justification == BeamVerticalJustification::Bottom) {
+        top_z += beam.height_meters;
+    } else {
+        base_z -= beam.height_meters * 0.5;
+        top_z += beam.height_meters * 0.5;
+    }
+    return {base_z, top_z};
+}
+
+void rebuild_column_mesh(ColumnData& column) {
+    column.volume_cubic_meters = column.width_meters * column.depth_meters * column.height_meters;
+    column.mesh = extrude_column_mesh(
+        column.position,
+        column.width_meters,
+        column.depth_meters,
+        column.height_meters
+    );
+    if (column.material_id != 0 && !column.mesh.indices.empty()) {
+        column.mesh.triangle_material_ids.assign(
+            column.mesh.indices.size() / 3,
+            column.material_id
+        );
+    }
+    column.generated_geometry_dirty = false;
+}
+
+void rebuild_beam_mesh(BeamData& beam) {
+    beam.length_meters = length(Line2{.start = beam.start, .end = beam.end});
+    beam.volume_cubic_meters = beam.length_meters * beam.width_meters * beam.height_meters;
+    beam.mesh = extrude_beam_mesh(
+        beam.start,
+        beam.end,
+        beam.width_meters,
+        beam.height_meters,
+        beam.elevation_offset_meters,
+        beam.start_cutback_meters,
+        beam.end_cutback_meters,
+        beam.vertical_justification
+    );
+    if (beam.material_id != 0 && !beam.mesh.indices.empty()) {
+        beam.mesh.triangle_material_ids.assign(
+            beam.mesh.indices.size() / 3,
+            beam.material_id
+        );
+    }
+    beam.generated_geometry_dirty = false;
+}
+
 } // namespace detail
 
 using namespace detail;
@@ -100,8 +156,10 @@ void Document::set_beam_elevation_offset(ElementId beam_id, double offset_meters
     auto* beam = beam_element->beam();
     if (std::abs(beam->elevation_offset_meters - offset_meters) > epsilon) {
         beam->elevation_offset_meters = offset_meters;
-        beam->generated_geometry_dirty = true;
+        rebuild_beam_mesh(*beam);
         beam_element->touch();
+        auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
     }
 }
 
@@ -116,7 +174,7 @@ void Document::set_beam_cutbacks(ElementId beam_id, double start_cutback_meters,
     auto* beam = beam_element->beam();
     beam->start_cutback_meters = start_cutback_meters;
     beam->end_cutback_meters = end_cutback_meters;
-    beam->generated_geometry_dirty = true;
+    rebuild_beam_mesh(*beam);
     beam_element->touch();
 }
 
@@ -128,9 +186,80 @@ void Document::set_beam_vertical_justification(ElementId beam_id, BeamVerticalJu
     auto* beam = beam_element->beam();
     if (beam->vertical_justification != justification) {
         beam->vertical_justification = justification;
-        beam->generated_geometry_dirty = true;
+        rebuild_beam_mesh(*beam);
         beam_element->touch();
+        auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
     }
+}
+
+void Document::update_column(
+    ElementId column_id,
+    double width_meters,
+    double depth_meters,
+    double height_meters,
+    ElementId material_id
+) {
+    if (width_meters <= 0.0 || depth_meters <= 0.0 || height_meters <= 0.0) {
+        throw std::invalid_argument("column dimensions must be positive");
+    }
+    if (material_id != 0 && get_material(material_id) == nullptr) {
+        throw std::invalid_argument("column material does not exist");
+    }
+    auto* col_element = find_ptr(column_id);
+    if (col_element == nullptr || col_element->column() == nullptr) {
+        throw std::invalid_argument("update_column requires a column element");
+    }
+    auto* col = col_element->column();
+    col->width_meters = width_meters;
+    col->depth_meters = depth_meters;
+    col->height_meters = height_meters;
+    if (material_id != 0) {
+        col->material_id = material_id;
+    }
+    rebuild_column_mesh(*col);
+    col_element->touch();
+    auto_join_structural_elements();
+    regenerate_dirty_geometry(GeometryDetail::Envelope);
+    invalidate_dependency_graph_cache();
+}
+
+void Document::update_beam(
+    ElementId beam_id,
+    Point2 start,
+    Point2 end,
+    double width_meters,
+    double height_meters,
+    double elevation_offset_meters,
+    BeamVerticalJustification vertical_justification,
+    ElementId material_id
+) {
+    const auto beam_length = length(Line2{.start = start, .end = end});
+    if (beam_length <= epsilon || width_meters <= 0.0 || height_meters <= 0.0) {
+        throw std::invalid_argument("beam dimensions must be positive");
+    }
+    if (material_id != 0 && get_material(material_id) == nullptr) {
+        throw std::invalid_argument("beam material does not exist");
+    }
+    auto* beam_element = find_ptr(beam_id);
+    if (beam_element == nullptr || beam_element->beam() == nullptr) {
+        throw std::invalid_argument("update_beam requires a beam element");
+    }
+    auto* beam = beam_element->beam();
+    beam->start = start;
+    beam->end = end;
+    beam->width_meters = width_meters;
+    beam->height_meters = height_meters;
+    beam->elevation_offset_meters = elevation_offset_meters;
+    beam->vertical_justification = vertical_justification;
+    if (material_id != 0) {
+        beam->material_id = material_id;
+    }
+    rebuild_beam_mesh(*beam);
+    beam_element->touch();
+    auto_join_structural_elements();
+    regenerate_dirty_geometry(GeometryDetail::Envelope);
+    invalidate_dependency_graph_cache();
 }
 
 void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, bool enabled, double clearance_meters) {
@@ -178,6 +307,17 @@ void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, b
             height = proxy->height_meters;
         }
         const auto offset = ((center.x - updated.axis.start.x) * dx + (center.y - updated.axis.start.y) * dy) / length;
+        const auto half_cut_width = (width * 0.5) + clearance_meters;
+        const auto cut_start = std::max(0.01, offset - half_cut_width);
+        const auto cut_end = std::min(length - 0.01, offset + half_cut_width);
+        if (cut_end <= cut_start + 0.02) {
+            if (resolving_structural_relations_) {
+                return;
+            }
+            throw std::invalid_argument("structural cutter does not overlap wall span");
+        }
+        const auto final_offset = (cut_start + cut_end) * 0.5;
+        const auto final_width = cut_end - cut_start;
         const auto cutter_level_id = cutter->column() ? cutter->column()->level_id : (cutter->beam() ? cutter->beam()->level_id : cutter->proxy()->level_id);
         const auto cutter_elevation = level_elevation(cutter_level_id);
         const auto wall_base = resolved_wall_base_elevation(updated);
@@ -187,8 +327,8 @@ void Document::set_structural_wall_cut(ElementId wall_id, ElementId cutter_id, b
         updated.openings.push_back(HostedOpening{
             .element_id = cutter_id,
             .kind = OpeningKind::StructuralVoid,
-            .offset_meters = offset,
-            .width_meters = width + (2.0 * clearance_meters),
+            .offset_meters = final_offset,
+            .width_meters = final_width,
             .height_meters = std::min(height + clearance_meters, max_allowed_height),
             .sill_height_meters = 0.0,
             .vertical_offset_meters = vertical_offset,
@@ -225,19 +365,19 @@ ElementId Document::create_column(
         throw std::invalid_argument("column material does not exist");
     }
     const auto id = allocate_id();
-    elements_.emplace_back(id, ElementKind::Column, "Column", ColumnData{
+    ColumnData col_data{
         .level_id = level_id,
         .position = position,
         .width_meters = width_meters,
         .depth_meters = depth_meters,
         .height_meters = height_meters,
         .material_id = material_id,
-        .generated_geometry_dirty = false,
-        .mesh = extrude_column_mesh(position, width_meters, depth_meters, height_meters),
-        .volume_cubic_meters = width_meters * depth_meters * height_meters,
-    });
+    };
+    rebuild_column_mesh(col_data);
+    elements_.emplace_back(id, ElementKind::Column, "Column", std::move(col_data));
     index_element(id);
     auto_join_structural_elements();
+    regenerate_dirty_geometry(GeometryDetail::Envelope);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -263,24 +403,23 @@ ElementId Document::create_beam(
         throw std::invalid_argument("beam material does not exist");
     }
     const auto id = allocate_id();
-    elements_.emplace_back(id, ElementKind::Beam, "Beam", BeamData{
+    BeamData beam_data{
         .level_id = level_id,
         .start = start,
         .end = end,
         .width_meters = width_meters,
         .height_meters = height_meters,
         .material_id = material_id,
-        .generated_geometry_dirty = false,
-        .mesh = extrude_beam_mesh(start, end, width_meters, height_meters, elevation_offset_meters, start_cutback_meters, end_cutback_meters, vertical_justification),
-        .length_meters = beam_length,
-        .volume_cubic_meters = beam_length * width_meters * height_meters,
         .elevation_offset_meters = elevation_offset_meters,
         .start_cutback_meters = start_cutback_meters,
         .end_cutback_meters = end_cutback_meters,
         .vertical_justification = vertical_justification,
-    });
+    };
+    rebuild_beam_mesh(beam_data);
+    elements_.emplace_back(id, ElementKind::Beam, "Beam", std::move(beam_data));
     index_element(id);
     auto_join_structural_elements();
+    regenerate_dirty_geometry(GeometryDetail::Envelope);
     invalidate_dependency_graph_cache();
     return id;
 }
@@ -378,6 +517,7 @@ void Document::auto_join_structural_elements() {
     LOG_BENCH("auto_join_structural_elements: elements bucketed by level.");
 
     for (const auto& [level_id, beams] : beams_by_level) {
+        const auto level_elev = level_elevation(level_id);
         for (auto* beam_element : beams) {
             auto* beam = beam_element->beam();
             if (beam == nullptr) continue;
@@ -385,18 +525,11 @@ void Document::auto_join_structural_elements() {
             const auto dy = beam->end.y - beam->start.y;
             const auto length_squared = dx * dx + dy * dy;
             if (length_squared <= epsilon) continue;
+            const auto b_len = std::sqrt(length_squared);
+            const auto dir_x = dx / b_len;
+            const auto dir_y = dy / b_len;
 
-            const auto beam_elev = level_elevation(beam->level_id);
-            double beam_base_z = beam_elev + beam->elevation_offset_meters;
-            double beam_top_z = beam_base_z;
-            if (beam->vertical_justification == BeamVerticalJustification::Top) {
-                beam_base_z -= beam->height_meters;
-            } else if (beam->vertical_justification == BeamVerticalJustification::Bottom) {
-                beam_top_z += beam->height_meters;
-            } else { // Center
-                beam_base_z -= beam->height_meters * 0.5;
-                beam_top_z += beam->height_meters * 0.5;
-            }
+            const auto [beam_base_z, beam_top_z] = resolve_beam_z_interval(*beam, level_elev);
 
             double auto_start_cutback = 0.0;
             double auto_end_cutback = 0.0;
@@ -411,8 +544,6 @@ void Document::auto_join_structural_elements() {
                     col.pos.y < beam_min_y || col.pos.y > beam_max_y) {
                     continue;
                 }
-                // Check 3D vertical overlap between beam and column so beams are only
-                // cut back when a physical column occupies that vertical interval.
                 const auto z_overlap = std::min(beam_top_z, col.top_z) - std::max(beam_base_z, col.base_z);
                 if (z_overlap < -0.05) {
                     continue;
@@ -423,28 +554,62 @@ void Document::auto_join_structural_elements() {
                 const auto px = beam->start.x + t * dx;
                 const auto py = beam->start.y + t * dy;
                 const auto distance = std::hypot(col.pos.x - px, col.pos.y - py);
-                const auto col_radius = std::max(col.width, col.depth) * 0.5;
-                const auto tolerance = (beam->width_meters + std::max(col.width, col.depth)) * 0.5 + 0.02;
+                const auto col_half_along_beam = std::abs(dir_x) * (col.width * 0.5) + std::abs(dir_y) * (col.depth * 0.5);
+                const auto col_half_perp = std::abs(dir_y) * (col.width * 0.5) + std::abs(dir_x) * (col.depth * 0.5);
+                const auto tolerance = (beam->width_meters * 0.5) + col_half_perp + 0.02;
                 if (distance <= tolerance) {
                     beam_column_joins_.emplace_back(beam_element->id(), col.id);
                     host_relations_.push_back({.host_id = col.id, .guest_id = beam_element->id(), .kind = HostRelationKind::Join, .priority = 100});
 
-                    // Compute coping cutback if the column physically intersects the beam vertically
-                    // and its center is near the start or end endpoint.
                     if (z_overlap > 0.001) {
                         const auto dist_to_start = std::hypot(col.pos.x - beam->start.x, col.pos.y - beam->start.y);
                         const auto dist_to_end = std::hypot(col.pos.x - beam->end.x, col.pos.y - beam->end.y);
-                        if (dist_to_start <= col_radius + 0.05) {
-                            auto_start_cutback = std::max(auto_start_cutback, col_radius);
+                        if (dist_to_start <= col_half_along_beam + 0.05) {
+                            auto_start_cutback = std::max(auto_start_cutback, col_half_along_beam);
                         }
-                        if (dist_to_end <= col_radius + 0.05) {
-                            auto_end_cutback = std::max(auto_end_cutback, col_radius);
+                        if (dist_to_end <= col_half_along_beam + 0.05) {
+                            auto_end_cutback = std::max(auto_end_cutback, col_half_along_beam);
                         }
                     }
                 }
             }
 
-            // Always synchronize cutbacks with actual column presence
+            // Secondary beam coping onto primary girder beams on the same storey.
+            for (const auto* other_element : beams) {
+                if (other_element->id() == beam_element->id()) continue;
+                const auto* other = other_element->beam();
+                if (other == nullptr) continue;
+                const auto [other_base_z, other_top_z] = resolve_beam_z_interval(*other, level_elev);
+                if (std::min(beam_top_z, other_top_z) - std::max(beam_base_z, other_base_z) <= 0.001) {
+                    continue;
+                }
+                const auto odx = other->end.x - other->start.x;
+                const auto ody = other->end.y - other->start.y;
+                const auto o_len_sq = odx * odx + ody * ody;
+                if (o_len_sq <= epsilon) continue;
+
+                const auto girder_half = other->width_meters * 0.5;
+                const auto join_tol = girder_half + 0.05;
+                auto check_endpoint = [&](Point2 pt, double& cutback_out) {
+                    const auto t_other = ((pt.x - other->start.x) * odx + (pt.y - other->start.y) * ody) / o_len_sq;
+                    if (t_other <= 0.05 || t_other >= 0.95) return;
+                    const auto qx = other->start.x + t_other * odx;
+                    const auto qy = other->start.y + t_other * ody;
+                    if (std::hypot(pt.x - qx, pt.y - qy) <= join_tol) {
+                        host_relations_.push_back({
+                            .host_id = other_element->id(),
+                            .guest_id = beam_element->id(),
+                            .kind = HostRelationKind::Join,
+                            .priority = 95,
+                        });
+                        cutback_out = std::max(cutback_out, girder_half);
+                    }
+                };
+                check_endpoint(beam->start, auto_start_cutback);
+                check_endpoint(beam->end, auto_end_cutback);
+            }
+
+            // Always synchronize cutbacks with actual column and girder presence.
             if (std::abs(beam->start_cutback_meters - auto_start_cutback) > 0.001 ||
                 std::abs(beam->end_cutback_meters - auto_end_cutback) > 0.001) {
                 beam->start_cutback_meters = auto_start_cutback;
@@ -456,7 +621,7 @@ void Document::auto_join_structural_elements() {
 
     LOG_BENCH("auto_join_structural_elements: beam_column cutbacks done.");
 
-    // Columns precisely embedded in a same-level wall are cut automatically.
+    // Columns intersecting a same-level wall (interior or corner) cut a clean void automatically.
     // Beams retain Embed by default: an arbitrary beam crossing a wall is not
     // enough evidence for a destructive structural opening.
     for (const auto& [level_id, columns] : columns_by_level) {
@@ -468,6 +633,11 @@ void Document::auto_join_structural_elements() {
             for (const auto* wall_element : level_walls) {
                 const auto* wall = wall_element->wall();
                 if (wall == nullptr) continue;
+                const auto wall_base_z = resolved_wall_base_elevation(*wall);
+                const auto wall_top_z = wall_base_z + resolved_wall_height(*wall);
+                if (std::min(col.top_z, wall_top_z) - std::max(col.base_z, wall_base_z) <= 0.01) {
+                    continue;
+                }
                 const auto wall_min_x = std::min(wall->axis.start.x, wall->axis.end.x) - 0.5;
                 const auto wall_max_x = std::max(wall->axis.start.x, wall->axis.end.x) + 0.5;
                 if (col.pos.x < wall_min_x || col.pos.x > wall_max_x) continue;
@@ -479,13 +649,17 @@ void Document::auto_join_structural_elements() {
                 const auto dy = wall->axis.end.y - wall->axis.start.y;
                 const auto length_squared = dx * dx + dy * dy;
                 if (length_squared <= epsilon) continue;
+                const auto wall_len = std::sqrt(length_squared);
                 const auto t = ((col.pos.x - wall->axis.start.x) * dx +
                     (col.pos.y - wall->axis.start.y) * dy) / length_squared;
-                if (t <= 0.0 || t >= 1.0) continue;
-                const auto px = wall->axis.start.x + t * dx;
-                const auto py = wall->axis.start.y + t * dy;
+                if (t < -0.02 || t > 1.02) continue;
+                const auto t_clamped = std::clamp(t, 0.0, 1.0);
+                const auto px = wall->axis.start.x + t_clamped * dx;
+                const auto py = wall->axis.start.y + t_clamped * dy;
                 const auto distance = std::hypot(col.pos.x - px, col.pos.y - py);
-                if (distance <= wall->thickness_meters * 0.5 + 0.01) {
+                const auto col_perp_half = std::abs(dy / wall_len) * (col.width * 0.5) +
+                    std::abs(dx / wall_len) * (col.depth * 0.5);
+                if (distance <= (wall->thickness_meters * 0.5) + col_perp_half + 0.01) {
                     if (disabled_auto_structural_cuts_.contains(std::make_pair(wall_element->id(), col.id))) {
                         host_relations_.push_back({.host_id = wall_element->id(), .guest_id = col.id, .kind = HostRelationKind::Embed, .priority = 10});
                         continue;
@@ -663,6 +837,75 @@ void Document::auto_join_structural_elements() {
     }
     LOG_BENCH("auto_join_structural_elements: floor, ceiling, and slab relationships linked.");
     invalidate_dependency_graph_cache();
+}
+
+AnalyticalModelSnapshot Document::extract_analytical_model() const {
+    AnalyticalModelSnapshot snapshot;
+    double lowest_level_elev = 0.0;
+    bool has_level = false;
+    for (const auto& element : elements_) {
+        if (const auto* level = element.level()) {
+            if (!has_level || level->elevation_meters < lowest_level_elev) {
+                lowest_level_elev = level->elevation_meters;
+                has_level = true;
+            }
+        }
+    }
+
+    auto intern_node = [&](Point3 pos, bool is_support) -> ElementId {
+        constexpr double kSnapTol = 0.05;
+        for (auto& existing : snapshot.nodes) {
+            if (std::hypot(existing.position.x - pos.x, existing.position.y - pos.y) <= kSnapTol &&
+                std::abs(existing.position.z - pos.z) <= kSnapTol) {
+                existing.is_support = existing.is_support || is_support;
+                return existing.node_id;
+            }
+        }
+        const ElementId next_node_id = static_cast<ElementId>(snapshot.nodes.size() + 1);
+        snapshot.nodes.push_back(AnalyticalNode{
+            .node_id = next_node_id,
+            .position = pos,
+            .is_support = is_support,
+        });
+        return next_node_id;
+    };
+
+    for (const auto& element : elements_) {
+        if (const auto* col = element.column()) {
+            const auto base_z = level_elevation(col->level_id);
+            const auto top_z = base_z + col->height_meters;
+            const bool is_support = !has_level || std::abs(base_z - lowest_level_elev) <= 0.15;
+            const auto start_node = intern_node({col->position.x, col->position.y, base_z}, is_support);
+            const auto end_node = intern_node({col->position.x, col->position.y, top_z}, false);
+            snapshot.members.push_back(AnalyticalMember{
+                .element_id = element.id(),
+                .kind = AnalyticalMemberKind::Column,
+                .start_node_id = start_node,
+                .end_node_id = end_node,
+                .length_meters = col->height_meters,
+                .width_meters = col->width_meters,
+                .depth_or_height_meters = col->depth_meters,
+                .material_id = col->material_id,
+            });
+        } else if (const auto* beam = element.beam()) {
+            const auto analytical_z = level_elevation(beam->level_id) + beam->elevation_offset_meters;
+            const auto start_node = intern_node({beam->start.x, beam->start.y, analytical_z}, false);
+            const auto end_node = intern_node({beam->end.x, beam->end.y, analytical_z}, false);
+            const auto len = length(Line2{.start = beam->start, .end = beam->end});
+            snapshot.members.push_back(AnalyticalMember{
+                .element_id = element.id(),
+                .kind = AnalyticalMemberKind::Beam,
+                .start_node_id = start_node,
+                .end_node_id = end_node,
+                .length_meters = len,
+                .width_meters = beam->width_meters,
+                .depth_or_height_meters = beam->height_meters,
+                .material_id = beam->material_id,
+            });
+        }
+    }
+
+    return snapshot;
 }
 
 } // namespace tbe::core

@@ -220,6 +220,25 @@ class TbeViewerApi {
         _createColumn =
             library.lookupFunction<_CreateColumnNative, _CreateColumnDart>(
                 'tbe_create_column'),
+        _createBeam =
+            library.lookupFunction<_CreateBeamNative, _CreateBeamDart>(
+                'tbe_create_beam'),
+        _updateColumn =
+            library.lookupFunction<_UpdateColumnNative, _UpdateColumnDart>(
+                'tbe_update_column'),
+        _updateBeam =
+            library.lookupFunction<_UpdateBeamNative, _UpdateBeamDart>(
+                'tbe_update_beam'),
+        _setBeamElevationOffset = library.lookupFunction<
+            _SetBeamElevationOffsetNative,
+            _SetBeamElevationOffsetDart>('tbe_set_beam_elevation_offset'),
+        _setBeamCutbacks =
+            library.lookupFunction<_SetBeamCutbacksNative, _SetBeamCutbacksDart>(
+                'tbe_set_beam_cutbacks'),
+        _setBeamVerticalJustification = library.lookupFunction<
+            _SetBeamVerticalJustificationNative,
+            _SetBeamVerticalJustificationDart>(
+                'tbe_set_beam_vertical_justification'),
         _createProxy =
             library.lookupFunction<_CreateProxyNative, _CreateProxyDart>(
                 'tbe_create_proxy'),
@@ -373,6 +392,12 @@ class TbeViewerApi {
   final _CreateDoorDart _createDoor;
   final _CreateWindowDart _createWindow;
   final _CreateColumnDart _createColumn;
+  final _CreateBeamDart _createBeam;
+  final _UpdateColumnDart _updateColumn;
+  final _UpdateBeamDart _updateBeam;
+  final _SetBeamElevationOffsetDart _setBeamElevationOffset;
+  final _SetBeamCutbacksDart _setBeamCutbacks;
+  final _SetBeamVerticalJustificationDart _setBeamVerticalJustification;
   final _CreateProxyDart _createProxy;
   final _SetOpeningLevelLockDart _setOpeningLevelLock;
   final _SetOpeningLevelDart _setOpeningLevel;

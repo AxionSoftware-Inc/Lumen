@@ -186,7 +186,8 @@ class SurfaceToolController extends ChangeNotifier {
           ? _roofAssemblyId
           : (await commands.defaultAssemblyId('Roof') ?? 0);
     }
-    if (mode == RenderSceneInteractionMode.addFloor) {
+    if (mode == RenderSceneInteractionMode.addFloor ||
+        mode == RenderSceneInteractionMode.addSlab) {
       return _floorAssemblyId != 0
           ? _floorAssemblyId
           : (await commands.defaultAssemblyId('Floor') ?? 0);

@@ -1,5 +1,6 @@
 import '../../../core/application/engine/viewer_element_creation_gateway.dart';
 import '../../../core/application/engine/viewer_engine_contracts.dart';
+import '../../../core/application/engine/viewer_structural_authoring_gateway.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/assemblies/wall_type_catalog.dart';
 import 'geometry/wall_authoring_geometry.dart';
@@ -456,6 +457,100 @@ class AuthoringCommandService {
         heightMeters: heightMeters,
         materialId: materialId,
       );
+
+  Future<RenderSceneLoadResult> createBeam({
+    required int levelId,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) =>
+      _requireStructuralGateway().createBeam(
+        levelId: levelId,
+        start: start,
+        end: end,
+        widthMeters: widthMeters,
+        heightMeters: heightMeters,
+        elevationOffsetMeters: elevationOffsetMeters,
+        verticalJustification: verticalJustification,
+        materialId: materialId,
+      );
+
+  Future<RenderSceneLoadResult> updateColumn({
+    required int columnId,
+    required double widthMeters,
+    required double depthMeters,
+    required double heightMeters,
+    int materialId = 0,
+  }) =>
+      _requireStructuralGateway().updateColumn(
+        columnId: columnId,
+        widthMeters: widthMeters,
+        depthMeters: depthMeters,
+        heightMeters: heightMeters,
+        materialId: materialId,
+      );
+
+  Future<RenderSceneLoadResult> updateBeam({
+    required int beamId,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) =>
+      _requireStructuralGateway().updateBeam(
+        beamId: beamId,
+        start: start,
+        end: end,
+        widthMeters: widthMeters,
+        heightMeters: heightMeters,
+        elevationOffsetMeters: elevationOffsetMeters,
+        verticalJustification: verticalJustification,
+        materialId: materialId,
+      );
+
+  Future<RenderSceneLoadResult> setBeamElevationOffset({
+    required int beamId,
+    required double offsetMeters,
+  }) =>
+      _requireStructuralGateway().setBeamElevationOffset(
+        beamId: beamId,
+        offsetMeters: offsetMeters,
+      );
+
+  Future<RenderSceneLoadResult> setBeamCutbacks({
+    required int beamId,
+    required double startCutbackMeters,
+    required double endCutbackMeters,
+  }) =>
+      _requireStructuralGateway().setBeamCutbacks(
+        beamId: beamId,
+        startCutbackMeters: startCutbackMeters,
+        endCutbackMeters: endCutbackMeters,
+      );
+
+  Future<RenderSceneLoadResult> setBeamVerticalJustification({
+    required int beamId,
+    required int verticalJustification,
+  }) =>
+      _requireStructuralGateway().setBeamVerticalJustification(
+        beamId: beamId,
+        verticalJustification: verticalJustification,
+      );
+
+  ViewerStructuralAuthoringGateway _requireStructuralGateway() {
+    final gateway = _ports()?.structural;
+    if (!_engineEnabled() || gateway == null) {
+      throw TbeApiException('Authoritative structural gateway is required');
+    }
+    return gateway;
+  }
 
   Future<RenderSceneLoadResult> createProfile({
     required int targetKind,

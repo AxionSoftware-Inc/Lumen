@@ -148,6 +148,7 @@ class WorkspaceRuntimeContext {
 
   bool get isSurfaceAuthoring =>
       draftSession.interactionMode == RenderSceneInteractionMode.addFloor ||
+      draftSession.interactionMode == RenderSceneInteractionMode.addSlab ||
       draftSession.interactionMode == RenderSceneInteractionMode.addCeiling ||
       draftSession.interactionMode == RenderSceneInteractionMode.addRoof;
 
@@ -157,6 +158,7 @@ class WorkspaceRuntimeContext {
         RenderSceneInteractionMode.trimExtend =>
           const <String>{'wall'},
         RenderSceneInteractionMode.addFloor ||
+        RenderSceneInteractionMode.addSlab ||
         RenderSceneInteractionMode.addCeiling ||
         RenderSceneInteractionMode.addRoof =>
           switch (surfaceTool.drawMode) {

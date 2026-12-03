@@ -8,6 +8,7 @@ import 'viewer_roof_authoring_gateway.dart';
 import 'viewer_scene_gateway.dart';
 import 'viewer_spatial_gateway.dart';
 import 'viewer_stair_authoring_gateway.dart';
+import 'viewer_structural_authoring_gateway.dart';
 import 'viewer_wall_authoring_gateway.dart';
 
 /// Native command required to create an engine-owned starter project.
@@ -47,6 +48,7 @@ abstract interface class ViewerEngineSession
         ViewerSceneGateway,
         ViewerSpatialGateway,
         ViewerStairAuthoringGateway,
+        ViewerStructuralAuthoringGateway,
         ViewerWallAuthoringGateway {}
 
 /// Composition boundary for creating application-facing engine sessions.

@@ -458,7 +458,8 @@ class DraftSurfaceRoofEditorControls extends StatelessWidget {
           format: format,
           parse: parse,
         ),
-        if (mode == RenderSceneInteractionMode.addFloor) ...<Widget>[
+        if (mode == RenderSceneInteractionMode.addFloor ||
+            mode == RenderSceneInteractionMode.addSlab) ...<Widget>[
           if (floorTypes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

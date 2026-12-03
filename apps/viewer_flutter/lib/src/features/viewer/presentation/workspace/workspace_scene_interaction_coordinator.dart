@@ -17,7 +17,9 @@ import '../../../authoring/presentation/tools/stair_tool_controller.dart';
 import '../../../authoring/presentation/tools/surface_tool_controller.dart';
 import '../../../authoring/presentation/tools/wall_tool_controller.dart';
 import '../../../authoring/presentation/viewer_draft_session_controller.dart';
+import '../../../elements/application/element_parameter_values.dart';
 import '../../../elements/application/parameters/stair_element_parameters.dart';
+import '../../../structure/domain/structural_presets.dart';
 import '../../domain/view/view_configuration.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
@@ -459,12 +461,34 @@ class WorkspaceSceneInteractionCoordinator {
             if (!_beginStairVertexDragIfHit(object, details.modelPoint)) {
               handleMoveElementStart(scene, object, details.modelPoint);
             }
-          } else if (object.isFamilyInstance) {
+          } else if (object.isFamilyInstance ||
+              object.kindKey == 'column' ||
+              object.kindKey == 'beam') {
             handleMoveElementStart(scene, object, details.modelPoint);
           } else {
             unawaited(selectObject(object));
           }
         }
+        return;
+      case RenderSceneInteractionMode.addBeam:
+        final point = details.modelPoint;
+        if (point == null) return;
+        final snapped = _snapStructuralPoint(
+          scene,
+          point,
+          referenceStart: wallTool.start,
+        );
+        if (!wallTool.hasStart) {
+          wallTool.begin(snapped);
+        } else {
+          wallTool.preview(snapped);
+        }
+        viewportController.setWallDraft(wallTool.start, wallTool.end);
+        notifyState(() {
+          uiController.editStatusMessage = wallTool.hasSegment
+              ? 'Balkani yakunlash uchun barmoqni qo‘yib yuboring.'
+              : 'Ikkinchi ustun/nuqtaga torting yoki bosing.';
+        });
         return;
       case RenderSceneInteractionMode.addWall:
         final point = details.modelPoint;
@@ -567,6 +591,7 @@ class WorkspaceSceneInteractionCoordinator {
         updateRoomPlacementPreview(details);
         return;
       case RenderSceneInteractionMode.addFloor:
+      case RenderSceneInteractionMode.addSlab:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
         draftSession.surfaceBoundaryMultiTouch = false;
@@ -873,12 +898,18 @@ class WorkspaceSceneInteractionCoordinator {
       case RenderSceneInteractionMode.addRoom:
         updateRoomPlacementPreview(details);
         return;
+      case RenderSceneInteractionMode.addBeam:
+        handleAddBeamHover(details);
+        return;
       case RenderSceneInteractionMode.addWall:
       case RenderSceneInteractionMode.addFloor:
+      case RenderSceneInteractionMode.addSlab:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
       case RenderSceneInteractionMode.addStair:
         if ((draftSession.interactionMode == RenderSceneInteractionMode.addFloor ||
+                draftSession.interactionMode ==
+                    RenderSceneInteractionMode.addSlab ||
                 draftSession.interactionMode == RenderSceneInteractionMode.addCeiling ||
                 draftSession.interactionMode == RenderSceneInteractionMode.addRoof) &&
             surfaceTool.drawMode == RenderSceneSurfaceDrawMode.polyline) {
@@ -916,6 +947,12 @@ class WorkspaceSceneInteractionCoordinator {
 
   Future<void> handleSceneDragEnd(RenderSceneTapDetails details) async {
     switch (draftSession.interactionMode) {
+      case RenderSceneInteractionMode.addBeam:
+        handleAddBeamHover(details);
+        if (wallTool.hasSegment) {
+          await commitBeamDraft();
+        }
+        return;
       case RenderSceneInteractionMode.addWall:
         if (wallTool.drawMode == WallDrawMode.arc) {
           // First and second endpoint gestures are provisional until release.
@@ -976,6 +1013,7 @@ class WorkspaceSceneInteractionCoordinator {
         await commitRoomPlacement(point: details.modelPoint);
         return;
       case RenderSceneInteractionMode.addFloor:
+      case RenderSceneInteractionMode.addSlab:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
         if (draftSession.surfaceBoundaryMultiTouch || details.pointerCount > 1) {
@@ -1241,6 +1279,131 @@ class WorkspaceSceneInteractionCoordinator {
         layoutKind: pts.length == 2 ? 0 : 3,
         treadCount: params.treadCount ?? 14,
         label: 'Tahrirlash (${pts.length} nuqta)',
+      ),
+    );
+  }
+
+  RenderScenePoint _snapStructuralPoint(
+    RenderScene scene,
+    RenderScenePoint raw, {
+    RenderScenePoint? referenceStart,
+  }) {
+    final activeLevelId = sessionState.activeLevelId;
+    RenderScenePoint? bestColumnCenter;
+    var bestDist = 0.45;
+    for (final object in scene.objects) {
+      if (object.kindKey != 'column') continue;
+      if (activeLevelId != null &&
+          object.levelId != null &&
+          object.levelId != activeLevelId) {
+        continue;
+      }
+      final cx =
+          elementParameterDouble(object, 'position_x') ?? object.bounds.center.x;
+      final cy =
+          elementParameterDouble(object, 'position_y') ?? object.bounds.center.y;
+      final dx = raw.x - cx;
+      final dy = raw.y - cy;
+      final d = math.sqrt(dx * dx + dy * dy);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestColumnCenter = RenderScenePoint(x: cx, y: cy, z: raw.z);
+      }
+    }
+    if (bestColumnCenter != null) {
+      return bestColumnCenter;
+    }
+    return wallDraftPoint(
+      rawPoint: raw,
+      referenceStart: referenceStart,
+    );
+  }
+
+  Future<void> handleAddColumnTap(RenderScenePoint? modelPoint) async {
+    final scene = sessionState.scene;
+    if (scene == null || modelPoint == null) return;
+    final levelId =
+        sessionState.activeLevelId ?? scene.levels.firstOrNull?.levelId;
+    if (levelId == null) return;
+    final snapped = _snapStructuralPoint(scene, modelPoint);
+    final height = scene.levelById(levelId)?.defaultWallHeightMeters ?? 3.20;
+    await mutationCoordinator.execute(
+      scene: scene,
+      message: 'Ustun (${StructuralPresets.defaultColumnWidthMeters}×${StructuralPresets.defaultColumnDepthMeters} m) qo‘shildi.',
+      engineAction: (commands) => commands.createColumn(
+        levelId: levelId,
+        position: snapped,
+        widthMeters: StructuralPresets.defaultColumnWidthMeters,
+        depthMeters: StructuralPresets.defaultColumnDepthMeters,
+        heightMeters: height,
+      ),
+    );
+  }
+
+  void handleAddBeamHover(RenderSceneTapDetails details) {
+    final scene = sessionState.scene;
+    final point = details.modelPoint;
+    if (scene == null || point == null || !wallTool.hasStart) return;
+    final snapped = _snapStructuralPoint(
+      scene,
+      point,
+      referenceStart: wallTool.start,
+    );
+    wallTool.preview(snapped);
+    viewportController.setWallDraft(wallTool.start, wallTool.end);
+  }
+
+  Future<void> handleAddBeamTap(RenderScenePoint? modelPoint) async {
+    final scene = sessionState.scene;
+    if (scene == null || modelPoint == null) return;
+    final snapped = _snapStructuralPoint(
+      scene,
+      modelPoint,
+      referenceStart: wallTool.start,
+    );
+    if (!wallTool.hasStart) {
+      wallTool.begin(snapped);
+      viewportController.setWallDraft(wallTool.start, wallTool.end);
+      notifyState(() {
+        uiController.editStatusMessage =
+            'Balka boshlang‘ich nuqtasi qo‘yildi. Ikkinchi ustun yoki nuqtani bosing.';
+      });
+      return;
+    }
+    wallTool.preview(snapped);
+    if (wallTool.hasSegment) {
+      await commitBeamDraft();
+    }
+  }
+
+  Future<void> commitBeamDraft() async {
+    final scene = sessionState.scene;
+    final start = wallTool.start;
+    final end = wallTool.end;
+    if (scene == null || start == null || end == null) return;
+    if (PlanSketchGeometry.planDistance(start, end) < 0.25) {
+      wallTool.clearDraft();
+      viewportController.setWallDraft(null, null);
+      return;
+    }
+    final levelId =
+        sessionState.activeLevelId ?? scene.levels.firstOrNull?.levelId;
+    if (levelId == null) return;
+    final levelHeight =
+        scene.levelById(levelId)?.defaultWallHeightMeters ?? 3.20;
+    wallTool.clearDraft();
+    viewportController.setWallDraft(null, null);
+    await mutationCoordinator.execute(
+      scene: scene,
+      message: 'Balka qo‘shildi va ustun/balka kesimlari avtomatik bog‘landi.',
+      engineAction: (commands) => commands.createBeam(
+        levelId: levelId,
+        start: start,
+        end: end,
+        widthMeters: StructuralPresets.defaultBeamWidthMeters,
+        heightMeters: StructuralPresets.defaultBeamHeightMeters,
+        elevationOffsetMeters: levelHeight,
+        verticalJustification: BeamVerticalJustificationOption.top.value,
       ),
     );
   }

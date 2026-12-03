@@ -632,6 +632,8 @@ RenderSceneDTO build_render_scene(
                     {"width_meters", std::to_string(column->width_meters)},
                     {"depth_meters", std::to_string(column->depth_meters)},
                     {"height_meters", std::to_string(column->height_meters)},
+                    {"volume_cubic_meters", std::to_string(column->volume_cubic_meters)},
+                    {"discipline", "structure"},
                     {"level_locked", "true"},
                 }
             ), &element);
@@ -645,13 +647,36 @@ RenderSceneDTO build_render_scene(
                     beam_mat = mat->category == tbe::core::MaterialCategory::Glass ? "glass" : "structural";
                 }
             }
+            const auto justification_str = [&]() -> std::string {
+                switch (beam->vertical_justification) {
+                    case tbe::core::BeamVerticalJustification::Bottom: return "bottom";
+                    case tbe::core::BeamVerticalJustification::Center: return "center";
+                    default: return "top";
+                }
+            }();
             append_object(make_object_dto(
                 element.id(),
                 ApiElementKind::Beam,
                 beam->level_id,
                 element.revision(),
                 mesh_for_render(beam->mesh, level_elevation(elevations, beam->level_id, 0.0), element),
-                beam_mat
+                beam_mat,
+                {
+                    {"start_x", std::to_string(beam->start.x)},
+                    {"start_y", std::to_string(beam->start.y)},
+                    {"end_x", std::to_string(beam->end.x)},
+                    {"end_y", std::to_string(beam->end.y)},
+                    {"width_meters", std::to_string(beam->width_meters)},
+                    {"height_meters", std::to_string(beam->height_meters)},
+                    {"length_meters", std::to_string(beam->length_meters)},
+                    {"elevation_offset_meters", std::to_string(beam->elevation_offset_meters)},
+                    {"start_cutback_meters", std::to_string(beam->start_cutback_meters)},
+                    {"end_cutback_meters", std::to_string(beam->end_cutback_meters)},
+                    {"vertical_justification", justification_str},
+                    {"volume_cubic_meters", std::to_string(beam->volume_cubic_meters)},
+                    {"discipline", "structure"},
+                    {"level_locked", "true"},
+                }
             ), &element);
             continue;
         }

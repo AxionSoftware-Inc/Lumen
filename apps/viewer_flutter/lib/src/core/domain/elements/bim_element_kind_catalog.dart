@@ -1,3 +1,5 @@
+import '../disciplines/bim_discipline.dart';
+
 /// Renderer- and UI-neutral identity and capabilities for one BIM element kind.
 ///
 /// This is the authoritative owner of canonical kind keys, display names,
@@ -7,6 +9,7 @@ final class BimElementKindDescriptor {
   const BimElementKindDescriptor({
     required this.kindKey,
     required this.displayName,
+    this.discipline = BimDiscipline.architecture,
     this.aliases = const <String>{},
     this.isArchitectural = true,
     this.isLevelHosted = false,
@@ -18,6 +21,7 @@ final class BimElementKindDescriptor {
 
   final String kindKey;
   final String displayName;
+  final BimDiscipline discipline;
   final Set<String> aliases;
   final bool isArchitectural;
   final bool isLevelHosted;
@@ -93,6 +97,7 @@ abstract final class BimElementKindCatalog {
   static const slab = BimElementKindDescriptor(
     kindKey: 'slab',
     displayName: 'Slab',
+    discipline: BimDiscipline.structure,
     aliases: <String>{'slab'},
     isLevelHosted: true,
     levelLockedByDefault: true,
@@ -100,6 +105,7 @@ abstract final class BimElementKindCatalog {
   static const column = BimElementKindDescriptor(
     kindKey: 'column',
     displayName: 'Column',
+    discipline: BimDiscipline.structure,
     aliases: <String>{'column'},
     isLevelHosted: true,
     isPlanCore: true,
@@ -108,6 +114,7 @@ abstract final class BimElementKindCatalog {
   static const beam = BimElementKindDescriptor(
     kindKey: 'beam',
     displayName: 'Beam',
+    discipline: BimDiscipline.structure,
     aliases: <String>{'beam'},
     isLevelHosted: true,
     isPlanCore: true,

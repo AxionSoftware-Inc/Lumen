@@ -3824,5 +3824,57 @@ int main() {
         assert(doc_from_future.find_ptr(bproxy) != nullptr);
     }
 
+    // 7) Structural discipline separation, directional cutbacks, girder join, corner wall cut, update & analytical model
+    {
+        tbe::core::Document sdoc{"Structural Suite"};
+        const auto l1 = sdoc.create_level("Level 1", 0.0, 3.2);
+        const auto l2 = sdoc.create_level("Level 2", 3.2, 3.2);
+        const auto arch_wall = sdoc.create_wall("Arch Wall", {{0.0, 0.0}, {6.0, 0.0}}, 0.20, 3.2, l1);
+
+        // Corner column (0.60 x 0.30) at t=0.0 must cut cleanly instead of failing validation.
+        const auto col1 = sdoc.create_column(l1, {0.0, 0.0}, 0.60, 0.30, 3.2, 0);
+        const auto col2 = sdoc.create_column(l1, {6.0, 0.0}, 0.60, 0.30, 3.2, 0);
+        assert(tbe::core::discipline_for_element(*sdoc.find_ptr(col1)) == tbe::core::Discipline::Structure);
+        assert(tbe::core::discipline_for_element(*sdoc.find_ptr(arch_wall)) == tbe::core::Discipline::Architecture);
+        const auto* wall_after_corner = sdoc.find_ptr(arch_wall)->wall();
+        assert(wall_after_corner != nullptr && !wall_after_corner->openings.empty());
+
+        // Directional cutback along X for 0.60x0.30 column is 0.30 at each end (and 0.15 along Y).
+        const auto girder_x = sdoc.create_beam(l2, {0.0, 0.0}, {6.0, 0.0}, 0.30, 0.50, 0);
+        const auto* gx = sdoc.find_ptr(girder_x)->beam();
+        assert(near(gx->start_cutback_meters, 0.30));
+        assert(near(gx->end_cutback_meters, 0.30));
+
+        // Secondary beam framing into mid-span (x=3.0, y=0.0) gets cut back by girder half-width (0.15).
+        const auto col3 = sdoc.create_column(l1, {3.0, 4.0}, 0.30, 0.40, 3.2, 0);
+        const auto joist_y = sdoc.create_beam(l2, {3.0, 0.0}, {3.0, 4.0}, 0.25, 0.40, 0);
+        const auto* jy = sdoc.find_ptr(joist_y)->beam();
+        assert(near(jy->start_cutback_meters, 0.15)); // mid-span of 0.30 wide girder_x
+        assert(near(jy->end_cutback_meters, 0.20));   // half of col3 depth=0.40 along Y
+
+        // Move col2 away and ensure corner wall void count updates cleanly.
+        sdoc.move_element(col2, {0.0, 3.0});
+        assert(sdoc.find_ptr(arch_wall)->wall()->openings.size() == 1);
+        assert(near(sdoc.find_ptr(girder_x)->beam()->end_cutback_meters, 0.0));
+
+        // Update column & beam dimensions
+        sdoc.update_column(col1, 0.50, 0.50, 3.2);
+        assert(near(sdoc.find_ptr(col1)->column()->width_meters, 0.50));
+        assert(near(sdoc.find_ptr(girder_x)->beam()->start_cutback_meters, 0.25));
+
+        sdoc.update_beam(joist_y, {3.0, 0.0}, {3.0, 4.0}, 0.30, 0.55, 0.05, tbe::core::BeamVerticalJustification::Center);
+        assert(sdoc.find_ptr(joist_y)->beam()->vertical_justification == tbe::core::BeamVerticalJustification::Center);
+        assert(near(sdoc.find_ptr(joist_y)->beam()->height_meters, 0.55));
+
+        // Analytical model extraction
+        const auto analytical = sdoc.extract_analytical_model();
+        assert(analytical.members.size() == 5); // 3 columns + 2 beams
+        int support_count = 0;
+        for (const auto& node : analytical.nodes) {
+            if (node.is_support) ++support_count;
+        }
+        assert(support_count == 3);
+    }
+
     return 0;
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/domain/disciplines/bim_discipline.dart';
+import '../../../../core/domain/disciplines/bim_discipline_registry.dart';
 import '../../../../core/presentation/design_system/arvela_brand.dart';
 import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dart';
 
@@ -39,6 +41,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.onExitSection,
     this.onReturnToStart,
     this.onSettings,
+    this.activeDiscipline = BimDiscipline.architecture,
+    this.onDisciplineChanged,
   });
 
   final String? statusMessage;
@@ -74,6 +78,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onExitSection;
   final Future<void> Function()? onReturnToStart;
   final VoidCallback? onSettings;
+  final BimDiscipline activeDiscipline;
+  final ValueChanged<BimDiscipline>? onDisciplineChanged;
 
   Widget _buildBrandWordmark(BuildContext context) {
     final baseColor =
@@ -99,20 +105,38 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 840;
+        final brandWidget = onReturnToStart == null
+            ? _buildBrandWordmark(context)
+            : InkWell(
+                onTap: busy ? null : () => onReturnToStart?.call(),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: _buildBrandWordmark(context),
+                ),
+              );
 
         return AppBar(
           toolbarHeight: preferredSize.height,
           titleSpacing: 16,
-          title: onReturnToStart == null
-              ? _buildBrandWordmark(context)
-              : InkWell(
-                  onTap: busy ? null : () => onReturnToStart?.call(),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: _buildBrandWordmark(context),
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              brandWidget,
+              if (onDisciplineChanged != null && hasScene) ...<Widget>[
+                const SizedBox(width: 12),
+                Flexible(
+                  child: _DisciplineSwitcherBar(
+                    activeDiscipline: activeDiscipline,
+                    compact: isCompact,
+                    enabled: !busy,
+                    onSelected: onDisciplineChanged!,
                   ),
                 ),
+              ],
+            ],
+          ),
           actions: <Widget>[
             if (activeSectionName != null && onExitSection != null)
               IconButton(
@@ -297,5 +321,112 @@ enum WorkspaceTemplate {
   professionalHouse,
   structuralFrame,
   structuralPlusWalls,
+}
+
+class _DisciplineSwitcherBar extends StatelessWidget {
+  const _DisciplineSwitcherBar({
+    required this.activeDiscipline,
+    required this.compact,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final BimDiscipline activeDiscipline;
+  final bool compact;
+  final bool enabled;
+  final ValueChanged<BimDiscipline> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final modules = BimDisciplineRegistry.defaultRegistry.modules;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (final module in modules)
+              _buildModuleButton(context, colors, module),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModuleButton(
+    BuildContext context,
+    ColorScheme colors,
+    BimDisciplineModule module,
+  ) {
+    final discipline = module.discipline;
+    final selected = activeDiscipline == discipline;
+    final interactive = enabled && module.isEnabled;
+    final label = compact ? discipline.shortLabel : discipline.label;
+    final fg = selected
+        ? colors.onPrimaryContainer
+        : module.isEnabled
+            ? colors.onSurfaceVariant
+            : colors.onSurfaceVariant.withValues(alpha: 0.45);
+    return Tooltip(
+      message: module.isEnabled
+          ? '${module.displayName} rejimiga o‘tish'
+          : '${module.displayName} (keyingi bosqich — modul kengaytirilishiga tayyor)',
+      child: InkWell(
+        onTap: () {
+          if (interactive) {
+            onSelected(discipline);
+          } else if (enabled && !module.isEnabled) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  '${module.displayName} moduli uchun arxitekturaviy zamin tayyor — keyingi bosqichda faollashtiriladi.',
+                ),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          }
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 11,
+            vertical: 4,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? colors.primaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: fg,
+                ),
+              ),
+              if (!module.isEnabled) ...<Widget>[
+                const SizedBox(width: 4),
+                Icon(Icons.lock_clock_outlined, size: 11, color: fg),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 

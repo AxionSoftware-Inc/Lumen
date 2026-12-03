@@ -249,6 +249,27 @@ public:
     ApiVoidResult set_roof_level(std::uint64_t roof_id, std::uint64_t level_id);
     ApiVoidResult set_structural_wall_cut(std::uint64_t wall_id, std::uint64_t cutter_id, bool enabled, double clearance_meters = 0.0);
     ApiVoidResult set_beam_column_join(std::uint64_t beam_id, std::uint64_t column_id, bool enabled);
+    ApiVoidResult update_column(
+        std::uint64_t column_id,
+        double width_meters,
+        double depth_meters,
+        double height_meters,
+        std::uint64_t material_id = 0
+    );
+    ApiVoidResult update_beam(
+        std::uint64_t beam_id,
+        Vec2 start,
+        Vec2 end,
+        double width_meters,
+        double height_meters,
+        double elevation_offset_meters = 0.0,
+        int vertical_justification = 0,
+        std::uint64_t material_id = 0
+    );
+    ApiVoidResult set_beam_elevation_offset(std::uint64_t beam_id, double offset_meters);
+    ApiVoidResult set_beam_cutbacks(std::uint64_t beam_id, double start_cutback_meters, double end_cutback_meters);
+    /// vertical_justification: 0 = Top, 1 = Bottom, 2 = Center.
+    ApiVoidResult set_beam_vertical_justification(std::uint64_t beam_id, int vertical_justification);
     ApiResult<ElementIdDTO> split_wall(std::uint64_t wall_id, double offset_meters);
     ApiVoidResult delete_element(std::uint64_t element_id);
     ApiVoidResult move_hosted_opening(std::uint64_t opening_id, double offset_meters);
@@ -297,7 +318,9 @@ public:
         Vec2 end,
         double width_meters,
         double height_meters,
-        std::uint64_t material_id
+        std::uint64_t material_id,
+        double elevation_offset_meters = 0.0,
+        int vertical_justification = 0
     );
     ApiResult<ElementIdDTO> create_stair(
         std::uint64_t base_level_id,

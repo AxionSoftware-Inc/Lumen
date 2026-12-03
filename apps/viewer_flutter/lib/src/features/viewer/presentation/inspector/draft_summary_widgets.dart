@@ -41,6 +41,7 @@ class SurfaceDrawingInspectorControls extends StatelessWidget {
 
   bool get _supportsAutoRoom =>
       mode == RenderSceneInteractionMode.addFloor ||
+      mode == RenderSceneInteractionMode.addSlab ||
       mode == RenderSceneInteractionMode.addCeiling;
 
   @override

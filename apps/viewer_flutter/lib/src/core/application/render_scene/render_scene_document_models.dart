@@ -194,19 +194,26 @@ class RenderScene {
     final filteredObjects = <RenderSceneObject>[];
     for (final object in objects) {
       // A roof is a separate top-level object, not part of a storey floor plan.
-      if (object.kindKey == 'roof' || object.kindKey == 'beam') continue;
+      if (object.kindKey == 'roof') continue;
       final crossesCutBand = object.bounds.max.z > bottomMeters + tolerance &&
           object.bounds.min.z < topMeters - tolerance;
       final isActiveLevelBaseObject = object.levelId == activeLevelId &&
           object.bounds.min.z <= bottomMeters + tolerance &&
           object.bounds.max.z >= bottomMeters - tolerance;
+      final isActiveLevelBeam =
+          object.kindKey == 'beam' && object.levelId == activeLevelId;
       final isDoorOrWindow = object.kindKey == 'door' || object.kindKey == 'window';
       final hostId = int.tryParse(
           '${object.metadata['host_wall_id'] ?? object.metadata['hostWallId'] ?? ''}');
       final isHostedOnActiveWall = hostId != null && activeWallIds.contains(hostId);
       final isOpeningInActiveLevel =
           isDoorOrWindow && (object.levelId == activeLevelId || isHostedOnActiveWall);
-      if (!crossesCutBand && !isActiveLevelBaseObject && !isOpeningInActiveLevel) continue;
+      if (!crossesCutBand &&
+          !isActiveLevelBaseObject &&
+          !isActiveLevelBeam &&
+          !isOpeningInActiveLevel) {
+        continue;
+      }
 
       if (stripFamilyMeshes && _isFamilyPlanObject(object)) {
         // Keep semantic identity/metadata for plan symbols and picking, but do

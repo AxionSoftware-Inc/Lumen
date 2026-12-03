@@ -30,6 +30,7 @@ import '../../../authoring/presentation/levels/level_management.dart';
 import '../../../families/application/representation/family_plan_symbol.dart';
 import '../../../families/application/family_instance_adapter.dart';
 import '../../../families/application/family_command_service.dart';
+import '../../../structure/presentation/structural_inspector_section.dart';
 import '../inspector_controller.dart';
 
 part 'elements/inspectors/object_inspector_router.dart';

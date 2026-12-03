@@ -412,6 +412,37 @@ TbeApiStatusCode tbe_set_structural_wall_cut(
 TbeApiStatusCode tbe_set_beam_column_join(
     TbeEngineHandle* handle, uint64_t beam_id, uint64_t column_id, int enabled
 );
+TbeApiStatusCode tbe_update_column(
+    TbeEngineHandle* handle,
+    uint64_t column_id,
+    double width_meters,
+    double depth_meters,
+    double height_meters,
+    uint64_t material_id
+);
+TbeApiStatusCode tbe_update_beam(
+    TbeEngineHandle* handle,
+    uint64_t beam_id,
+    TbeVec2 start,
+    TbeVec2 end,
+    double width_meters,
+    double height_meters,
+    double elevation_offset_meters,
+    int vertical_justification,
+    uint64_t material_id
+);
+TbeApiStatusCode tbe_set_beam_elevation_offset(
+    TbeEngineHandle* handle, uint64_t beam_id, double offset_meters
+);
+TbeApiStatusCode tbe_set_beam_cutbacks(
+    TbeEngineHandle* handle,
+    uint64_t beam_id,
+    double start_cutback_meters,
+    double end_cutback_meters
+);
+TbeApiStatusCode tbe_set_beam_vertical_justification(
+    TbeEngineHandle* handle, uint64_t beam_id, int vertical_justification
+);
 TbeApiStatusCode tbe_move_wall(TbeEngineHandle* handle, uint64_t wall_id, double dx_meters, double dy_meters);
 TbeApiStatusCode tbe_create_door(
     TbeEngineHandle* handle,
@@ -441,6 +472,18 @@ TbeApiStatusCode tbe_create_column(
     double height_meters,
     uint64_t material_id,
     uint64_t* out_column_id
+);
+TbeApiStatusCode tbe_create_beam(
+    TbeEngineHandle* handle,
+    uint64_t level_id,
+    TbeVec2 start,
+    TbeVec2 end,
+    double width_meters,
+    double height_meters,
+    uint64_t material_id,
+    double elevation_offset_meters,
+    int vertical_justification,
+    uint64_t* out_beam_id
 );
 TbeApiStatusCode tbe_create_proxy(
     TbeEngineHandle* handle,

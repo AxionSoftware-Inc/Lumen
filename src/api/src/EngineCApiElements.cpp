@@ -84,6 +84,37 @@ TbeApiStatusCode tbe_create_column(
     return apply_result(handle, result);
 }
 
+TbeApiStatusCode tbe_create_beam(
+    TbeEngineHandle* handle,
+    uint64_t level_id,
+    TbeVec2 start,
+    TbeVec2 end,
+    double width_meters,
+    double height_meters,
+    uint64_t material_id,
+    double elevation_offset_meters,
+    int vertical_justification,
+    uint64_t* out_beam_id
+) {
+    if (handle == nullptr || handle->session == nullptr || out_beam_id == nullptr) {
+        return null_handle_error(handle);
+    }
+    const auto result = handle->session->create_beam(
+        level_id,
+        tbe::api::Vec2{.x = start.x, .y = start.y},
+        tbe::api::Vec2{.x = end.x, .y = end.y},
+        width_meters,
+        height_meters,
+        material_id,
+        elevation_offset_meters,
+        vertical_justification
+    );
+    if (result.ok() && result.value.has_value()) {
+        *out_beam_id = result.value->value;
+    }
+    return apply_result(handle, result);
+}
+
 TbeApiStatusCode tbe_create_proxy(
     TbeEngineHandle* handle,
     const char* name,

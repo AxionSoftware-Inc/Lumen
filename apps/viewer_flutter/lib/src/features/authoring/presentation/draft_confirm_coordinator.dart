@@ -130,7 +130,10 @@ class DraftConfirmCoordinator {
       case RenderSceneInteractionMode.select:
         return false;
       case RenderSceneInteractionMode.addWall:
+      case RenderSceneInteractionMode.addBeam:
         return wallTool.hasStart;
+      case RenderSceneInteractionMode.addColumn:
+        return false;
       case RenderSceneInteractionMode.addLevel:
         return levelTool.hasDraft;
       case RenderSceneInteractionMode.moveLevel:
@@ -158,6 +161,7 @@ class DraftConfirmCoordinator {
       case RenderSceneInteractionMode.addRoom:
         return draftSession.draftRoomValid && draftSession.draftRoom != null;
       case RenderSceneInteractionMode.addFloor:
+      case RenderSceneInteractionMode.addSlab:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
         if (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.pickWalls) {
@@ -207,11 +211,19 @@ class DraftConfirmCoordinator {
       case RenderSceneInteractionMode.select:
         return;
       case RenderSceneInteractionMode.addWall:
+      case RenderSceneInteractionMode.addBeam:
         await clearDraft();
         await setInteractionMode(RenderSceneInteractionMode.select);
         notifyState(() {
-          uiController.editStatusMessage = 'Wall drawing finished.';
+          uiController.editStatusMessage =
+              draftSession.interactionMode == RenderSceneInteractionMode.addBeam
+                  ? 'Beam drawing finished.'
+                  : 'Wall drawing finished.';
         });
+        return;
+      case RenderSceneInteractionMode.addColumn:
+        await clearDraft();
+        await setInteractionMode(RenderSceneInteractionMode.select);
         return;
       case RenderSceneInteractionMode.addLevel:
         await commitLevelDraft();
@@ -313,6 +325,7 @@ class DraftConfirmCoordinator {
         await commitRoomPlacement();
         return;
       case RenderSceneInteractionMode.addFloor:
+      case RenderSceneInteractionMode.addSlab:
       case RenderSceneInteractionMode.addCeiling:
       case RenderSceneInteractionMode.addRoof:
         await _confirmSurfaceDraft(scene);
@@ -404,7 +417,8 @@ class DraftConfirmCoordinator {
           closed: true,
           thicknessMeters: surfaceTool.thicknessMeters,
           heightMeters: surfaceTool.heightMeters,
-          verticalOffsetMeters: mode == RenderSceneInteractionMode.addFloor
+          verticalOffsetMeters: (mode == RenderSceneInteractionMode.addFloor ||
+                  mode == RenderSceneInteractionMode.addSlab)
               ? surfaceTool.floorTopMeters
               : mode == RenderSceneInteractionMode.addCeiling
                   ? surfaceTool.ceilingOffsetMeters

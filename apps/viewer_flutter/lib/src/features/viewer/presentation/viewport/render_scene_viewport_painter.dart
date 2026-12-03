@@ -16,6 +16,7 @@ import 'painters/plan_openings_mixin.dart';
 import 'painters/plan_rooms_mixin.dart';
 import 'painters/plan_scene_mixin.dart';
 import 'painters/plan_stairs_mixin.dart';
+import 'painters/plan_structural_mixin.dart';
 import 'painters/plan_surfaces_mixin.dart';
 import 'painters/plan_symbols_mixin.dart';
 import 'painters/plan_walls_mixin.dart';
@@ -39,6 +40,7 @@ class FallbackRenderScenePainter extends CustomPainter
         PlanGridsMixin,
         PlanAnnotationsMixin,
         PlanStairsMixin,
+        PlanStructuralMixin,
         FallbackSceneOverlayMixin,
         FallbackSceneGridAndHandlesMixin {
   FallbackRenderScenePainter({
@@ -325,6 +327,7 @@ class FallbackRenderScenePainter extends CustomPainter
     drawPlanRooms(targetCanvas, targetProjection, objects);
     drawPlanStairs(targetCanvas, targetProjection, objects);
     drawPlanWallFootprints(targetCanvas, targetProjection, objects);
+    drawPlanStructuralElements(targetCanvas, targetProjection, objects);
     drawPlanOpeningSymbols(targetCanvas, targetProjection, objects);
     drawPlanFamilySymbols(targetCanvas, targetProjection, objects);
     drawPlanBuildingGrids(targetCanvas, targetProjection);

@@ -11,6 +11,7 @@ import '../../../../app/settings/app_settings_model.dart';
 import '../../../../app/settings/app_settings_presentation.dart';
 import '../../../../app/settings/app_settings_store.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/disciplines/bim_discipline.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../core/presentation/design_system/arvela_brand.dart';
 import '../../../../viewer_app.dart';
@@ -412,6 +413,7 @@ class WorkspaceLayoutBuilder {
     return AuthoringToolPalette(
       key: const ValueKey<String>('authoring-tool-palette'),
       mode: draftSession.interactionMode,
+      activeDiscipline: uiController.activeDiscipline,
       enabled: scene != null &&
           !isWorkspaceBusy() &&
           sheetWorkspace.activeSheet == null &&
@@ -467,9 +469,20 @@ class WorkspaceLayoutBuilder {
       onToggleBrowser: toggleProjectBrowserPanel,
       onToggleInspector: toggleInspectorPanel,
       onSettings: _openSettingsDialog,
+      activeDiscipline: uiController.activeDiscipline,
+      onDisciplineChanged: _setActiveDiscipline,
       onReturnToStart:
           getWidget().onReturnToStart == null ? null : requestReturnToStart,
     );
+  }
+
+  void _setActiveDiscipline(BimDiscipline discipline) {
+    if (uiController.activeDiscipline == discipline) return;
+    notifyState(() {
+      uiController.activeDiscipline = discipline;
+      uiController.statusMessage = '${discipline.label} bo‘limi faollashtirildi.';
+    });
+    unawaited(setInteractionMode(RenderSceneInteractionMode.select));
   }
 
   Future<void> _openSettingsDialog() async {

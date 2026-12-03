@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../annotations/application/annotation_workspace_runtime.dart';
+import '../../../../core/domain/disciplines/bim_discipline.dart';
 import '../../../../core/presentation/design_system/arvela_brand.dart';
 import '../viewport/render_scene_viewport_types.dart';
 import '../viewport/viewport_tool_selection.dart';
@@ -15,12 +16,14 @@ class AuthoringToolPalette extends StatefulWidget {
     required this.enabled,
     required this.onModeChanged,
     required this.dockSide,
+    this.activeDiscipline = BimDiscipline.architecture,
   });
 
   final RenderSceneInteractionMode mode;
   final bool enabled;
   final ValueChanged<RenderSceneInteractionMode> onModeChanged;
   final AuthoringToolDockSide dockSide;
+  final BimDiscipline activeDiscipline;
 
   @override
   State<AuthoringToolPalette> createState() => _AuthoringToolPaletteState();
@@ -168,11 +171,14 @@ class _AuthoringToolPaletteState extends State<AuthoringToolPalette> {
   }
 
   Widget _buildModelTools() {
+    final tools = widget.activeDiscipline == BimDiscipline.structure
+        ? _structureTools
+        : _architectureTools;
     return Column(
-      key: const ValueKey<String>('model-tools'),
+      key: ValueKey<String>('model-tools-${widget.activeDiscipline.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (final tool in _primaryTools)
+        for (final tool in tools)
           _PaletteToolButton(
             tool: tool,
             selected: widget.mode == tool.mode,
@@ -345,7 +351,7 @@ class _AnnotationTool {
   final String description;
 }
 
-const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
+const List<_AuthoringTool> _architectureTools = <_AuthoringTool>[
   _AuthoringTool(
     RenderSceneInteractionMode.select,
     WorkspaceBimGlyphKind.selectCursor,
@@ -390,6 +396,44 @@ const List<_AuthoringTool> _primaryTools = <_AuthoringTool>[
     RenderSceneInteractionMode.addStair,
     WorkspaceBimGlyphKind.stair,
     'Stair',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addLevel,
+    WorkspaceBimGlyphKind.level,
+    'Level',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addSection,
+    WorkspaceBimGlyphKind.section,
+    'Section',
+  ),
+];
+
+const List<_AuthoringTool> _structureTools = <_AuthoringTool>[
+  _AuthoringTool(
+    RenderSceneInteractionMode.select,
+    WorkspaceBimGlyphKind.selectCursor,
+    'Select',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addColumn,
+    WorkspaceBimGlyphKind.column,
+    'Ustun',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addBeam,
+    WorkspaceBimGlyphKind.beam,
+    'Balka',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addSlab,
+    WorkspaceBimGlyphKind.slab,
+    'Plita',
+  ),
+  _AuthoringTool(
+    RenderSceneInteractionMode.addWall,
+    WorkspaceBimGlyphKind.wall,
+    'Devor',
   ),
   _AuthoringTool(
     RenderSceneInteractionMode.addLevel,

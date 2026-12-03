@@ -4,6 +4,7 @@ import '../../../core/application/engine/viewer_level_authoring_gateway.dart';
 import '../../../core/application/engine/viewer_opening_authoring_gateway.dart';
 import '../../../core/application/engine/viewer_roof_authoring_gateway.dart';
 import '../../../core/application/engine/viewer_stair_authoring_gateway.dart';
+import '../../../core/application/engine/viewer_structural_authoring_gateway.dart';
 import '../../../core/application/engine/viewer_wall_authoring_gateway.dart';
 
 /// Explicit composition of the independent authoring capabilities.
@@ -19,6 +20,7 @@ final class ViewerAuthoringPorts {
     required this.elements,
     required this.roofs,
     required this.stairs,
+    this.structural,
   });
 
   factory ViewerAuthoringPorts.fromSession(ViewerEngineSession session) {
@@ -29,6 +31,7 @@ final class ViewerAuthoringPorts {
       elements: session,
       roofs: session,
       stairs: session,
+      structural: session,
     );
   }
 
@@ -38,4 +41,5 @@ final class ViewerAuthoringPorts {
   final ViewerElementAuthoringGateway elements;
   final ViewerRoofAuthoringGateway roofs;
   final ViewerStairAuthoringGateway stairs;
+  final ViewerStructuralAuthoringGateway? structural;
 }

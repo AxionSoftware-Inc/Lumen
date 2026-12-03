@@ -596,5 +596,77 @@ TbeApiStatusCode tbe_set_beam_column_join(TbeEngineHandle* handle, uint64_t beam
     return apply_result(handle, handle->session->set_beam_column_join(beam_id, column_id, enabled != 0));
 }
 
+TbeApiStatusCode tbe_update_column(
+    TbeEngineHandle* handle,
+    uint64_t column_id,
+    double width_meters,
+    double depth_meters,
+    double height_meters,
+    uint64_t material_id
+) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(
+        handle,
+        handle->session->update_column(column_id, width_meters, depth_meters, height_meters, material_id)
+    );
+}
+
+TbeApiStatusCode tbe_update_beam(
+    TbeEngineHandle* handle,
+    uint64_t beam_id,
+    TbeVec2 start,
+    TbeVec2 end,
+    double width_meters,
+    double height_meters,
+    double elevation_offset_meters,
+    int vertical_justification,
+    uint64_t material_id
+) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(
+        handle,
+        handle->session->update_beam(
+            beam_id,
+            tbe::api::Vec2{.x = start.x, .y = start.y},
+            tbe::api::Vec2{.x = end.x, .y = end.y},
+            width_meters,
+            height_meters,
+            elevation_offset_meters,
+            vertical_justification,
+            material_id
+        )
+    );
+}
+
+TbeApiStatusCode tbe_set_beam_elevation_offset(
+    TbeEngineHandle* handle, uint64_t beam_id, double offset_meters
+) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(handle, handle->session->set_beam_elevation_offset(beam_id, offset_meters));
+}
+
+TbeApiStatusCode tbe_set_beam_cutbacks(
+    TbeEngineHandle* handle,
+    uint64_t beam_id,
+    double start_cutback_meters,
+    double end_cutback_meters
+) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(
+        handle,
+        handle->session->set_beam_cutbacks(beam_id, start_cutback_meters, end_cutback_meters)
+    );
+}
+
+TbeApiStatusCode tbe_set_beam_vertical_justification(
+    TbeEngineHandle* handle, uint64_t beam_id, int vertical_justification
+) {
+    if (handle == nullptr || handle->session == nullptr) return null_handle_error(handle);
+    return apply_result(
+        handle,
+        handle->session->set_beam_vertical_justification(beam_id, vertical_justification)
+    );
+}
+
 
 } // extern "C"

@@ -276,8 +276,17 @@ class ViewportInputCoordinator {
         onHover: updateRoomPlacementPreview,
       ),
       RenderSceneInteractionMode.addFloor: surfaceHandler,
+      RenderSceneInteractionMode.addSlab: surfaceHandler,
       RenderSceneInteractionMode.addCeiling: surfaceHandler,
       RenderSceneInteractionMode.addRoof: surfaceHandler,
+      RenderSceneInteractionMode.addColumn: ViewportAuthoringToolHandler(
+        onTap: (_, details) =>
+            bridge.handleAddColumnTap(details.modelPoint),
+      ),
+      RenderSceneInteractionMode.addBeam: ViewportAuthoringToolHandler(
+        onTap: (_, details) => bridge.handleAddBeamTap(details.modelPoint),
+        onHover: bridge.handleAddBeamHover,
+      ),
       RenderSceneInteractionMode.addStair: ViewportAuthoringToolHandler(
         onTap: (_, details) => handleAddStairTap(details.modelPoint),
         onHover: _handleAddStairHover,

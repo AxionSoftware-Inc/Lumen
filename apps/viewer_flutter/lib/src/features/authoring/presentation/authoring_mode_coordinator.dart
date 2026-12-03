@@ -118,12 +118,17 @@ class AuthoringModeCoordinator {
     }
 
     if (mode == RenderSceneInteractionMode.addFloor ||
+        mode == RenderSceneInteractionMode.addSlab ||
         mode == RenderSceneInteractionMode.addCeiling ||
         mode == RenderSceneInteractionMode.addRoof) {
       surfaceTool.drawMode = RenderSceneSurfaceDrawMode.pickWalls;
-      if (mode == RenderSceneInteractionMode.addFloor) {
+      if (mode == RenderSceneInteractionMode.addFloor ||
+          mode == RenderSceneInteractionMode.addSlab) {
         surfaceTool.floorAssemblyId =
             sessionState.scene?.floorTypes.firstOrNull?.id ?? 0;
+        if (mode == RenderSceneInteractionMode.addSlab) {
+          surfaceTool.thicknessMeters = 0.25;
+        }
       }
       if (mode == RenderSceneInteractionMode.addRoof) {
         surfaceTool.roofAssemblyId =

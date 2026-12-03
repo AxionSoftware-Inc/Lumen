@@ -126,6 +126,9 @@ abstract interface class AuthoringWorkspaceBridge {
   });
 
   Future<void> handleAddSectionTap(RenderScenePoint? modelPoint);
+  Future<void> handleAddColumnTap(RenderScenePoint? modelPoint);
+  Future<void> handleAddBeamTap(RenderScenePoint? modelPoint);
+  void handleAddBeamHover(RenderSceneTapDetails details);
   void updateSectionDraftPreview(RenderScenePoint start, RenderScenePoint end);
   Future<void> commitSectionDraft(
     RenderScenePoint start,

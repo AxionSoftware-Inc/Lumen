@@ -620,6 +620,16 @@ ApiVoidResult EngineSession::set_roof_level(std::uint64_t roof_id, std::uint64_t
     });
 }
 
+namespace {
+tbe::core::BeamVerticalJustification to_core_beam_justification(int value) noexcept {
+    switch (value) {
+        case 1: return tbe::core::BeamVerticalJustification::Bottom;
+        case 2: return tbe::core::BeamVerticalJustification::Center;
+        default: return tbe::core::BeamVerticalJustification::Top;
+    }
+}
+} // namespace
+
 ApiVoidResult EngineSession::set_structural_wall_cut(std::uint64_t wall_id, std::uint64_t cutter_id, bool enabled, double clearance_meters) {
     return apply_mutation(*impl_, "set_structural_wall_cut", [&](Document& document) {
         document.set_structural_wall_cut(wall_id, cutter_id, enabled, clearance_meters);
@@ -629,6 +639,60 @@ ApiVoidResult EngineSession::set_structural_wall_cut(std::uint64_t wall_id, std:
 ApiVoidResult EngineSession::set_beam_column_join(std::uint64_t beam_id, std::uint64_t column_id, bool enabled) {
     return apply_mutation(*impl_, "set_beam_column_join", [&](Document& document) {
         document.set_beam_column_join(beam_id, column_id, enabled);
+    });
+}
+
+ApiVoidResult EngineSession::update_column(
+    std::uint64_t column_id,
+    double width_meters,
+    double depth_meters,
+    double height_meters,
+    std::uint64_t material_id
+) {
+    return apply_mutation(*impl_, "update_column", [&](Document& document) {
+        document.update_column(column_id, width_meters, depth_meters, height_meters, material_id);
+    });
+}
+
+ApiVoidResult EngineSession::update_beam(
+    std::uint64_t beam_id,
+    Vec2 start,
+    Vec2 end,
+    double width_meters,
+    double height_meters,
+    double elevation_offset_meters,
+    int vertical_justification,
+    std::uint64_t material_id
+) {
+    return apply_mutation(*impl_, "update_beam", [&](Document& document) {
+        document.update_beam(
+            beam_id,
+            to_point(start),
+            to_point(end),
+            width_meters,
+            height_meters,
+            elevation_offset_meters,
+            to_core_beam_justification(vertical_justification),
+            material_id
+        );
+    });
+}
+
+ApiVoidResult EngineSession::set_beam_elevation_offset(std::uint64_t beam_id, double offset_meters) {
+    return apply_mutation(*impl_, "set_beam_elevation_offset", [&](Document& document) {
+        document.set_beam_elevation_offset(beam_id, offset_meters);
+    });
+}
+
+ApiVoidResult EngineSession::set_beam_cutbacks(std::uint64_t beam_id, double start_cutback_meters, double end_cutback_meters) {
+    return apply_mutation(*impl_, "set_beam_cutbacks", [&](Document& document) {
+        document.set_beam_cutbacks(beam_id, start_cutback_meters, end_cutback_meters);
+    });
+}
+
+ApiVoidResult EngineSession::set_beam_vertical_justification(std::uint64_t beam_id, int vertical_justification) {
+    return apply_mutation(*impl_, "set_beam_vertical_justification", [&](Document& document) {
+        document.set_beam_vertical_justification(beam_id, to_core_beam_justification(vertical_justification));
     });
 }
 
@@ -778,11 +842,24 @@ ApiResult<ElementIdDTO> EngineSession::create_beam(
     Vec2 end,
     double width_meters,
     double height_meters,
-    std::uint64_t material_id
+    std::uint64_t material_id,
+    double elevation_offset_meters,
+    int vertical_justification
 ) {
     ElementIdDTO created{};
     return apply_mutation_with_value(*impl_, "create_beam", created, [&](Document& document, ElementIdDTO& out) {
-        out = to_id(document.create_beam(level_id, to_point(start), to_point(end), width_meters, height_meters, material_id));
+        out = to_id(document.create_beam(
+            level_id,
+            to_point(start),
+            to_point(end),
+            width_meters,
+            height_meters,
+            material_id,
+            elevation_offset_meters,
+            0.0,
+            0.0,
+            to_core_beam_justification(vertical_justification)
+        ));
     });
 }
 

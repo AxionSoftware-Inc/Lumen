@@ -408,6 +408,110 @@ mixin _ViewerRepositoryAuthoringMixin
       );
 
   @override
+  Future<RenderSceneLoadResult> createBeam({
+    required int levelId,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.createBeam(
+          levelId: levelId,
+          start: start,
+          end: end,
+          widthMeters: widthMeters,
+          heightMeters: heightMeters,
+          elevationOffsetMeters: elevationOffsetMeters,
+          verticalJustification: verticalJustification,
+          materialId: materialId,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> updateColumn({
+    required int columnId,
+    required double widthMeters,
+    required double depthMeters,
+    required double heightMeters,
+    int materialId = 0,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.updateColumn(
+          columnId: columnId,
+          widthMeters: widthMeters,
+          depthMeters: depthMeters,
+          heightMeters: heightMeters,
+          materialId: materialId,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> updateBeam({
+    required int beamId,
+    required RenderScenePoint start,
+    required RenderScenePoint end,
+    required double widthMeters,
+    required double heightMeters,
+    double elevationOffsetMeters = 0.0,
+    int verticalJustification = 0,
+    int materialId = 0,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.updateBeam(
+          beamId: beamId,
+          start: start,
+          end: end,
+          widthMeters: widthMeters,
+          heightMeters: heightMeters,
+          elevationOffsetMeters: elevationOffsetMeters,
+          verticalJustification: verticalJustification,
+          materialId: materialId,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> setBeamElevationOffset({
+    required int beamId,
+    required double offsetMeters,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.setBeamElevationOffset(
+          beamId: beamId,
+          offsetMeters: offsetMeters,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> setBeamCutbacks({
+    required int beamId,
+    required double startCutbackMeters,
+    required double endCutbackMeters,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.setBeamCutbacks(
+          beamId: beamId,
+          startCutbackMeters: startCutbackMeters,
+          endCutbackMeters: endCutbackMeters,
+        ),
+      );
+
+  @override
+  Future<RenderSceneLoadResult> setBeamVerticalJustification({
+    required int beamId,
+    required int verticalJustification,
+  }) =>
+      _authoringQueue.run(
+        () => _mutations.setBeamVerticalJustification(
+          beamId: beamId,
+          verticalJustification: verticalJustification,
+        ),
+      );
+
+  @override
   Future<RenderSceneLoadResult> createFamilyProxy({
     required String name,
     required int levelId,

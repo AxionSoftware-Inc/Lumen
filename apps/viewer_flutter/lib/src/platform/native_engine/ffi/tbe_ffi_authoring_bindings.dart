@@ -12,6 +12,100 @@ typedef _SetBeamColumnJoinDart = int Function(
   int,
   int,
 );
+typedef _CreateBeamNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  TbeVec2,
+  TbeVec2,
+  ffi.Double,
+  ffi.Double,
+  ffi.Uint64,
+  ffi.Double,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _CreateBeamDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  TbeVec2,
+  TbeVec2,
+  double,
+  double,
+  int,
+  double,
+  int,
+  ffi.Pointer<ffi.Uint64>,
+);
+typedef _UpdateColumnNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Double,
+  ffi.Double,
+  ffi.Double,
+  ffi.Uint64,
+);
+typedef _UpdateColumnDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  double,
+  double,
+  double,
+  int,
+);
+typedef _UpdateBeamNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  TbeVec2,
+  TbeVec2,
+  ffi.Double,
+  ffi.Double,
+  ffi.Double,
+  ffi.Int32,
+  ffi.Uint64,
+);
+typedef _UpdateBeamDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  TbeVec2,
+  TbeVec2,
+  double,
+  double,
+  double,
+  int,
+  int,
+);
+typedef _SetBeamElevationOffsetNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Double,
+);
+typedef _SetBeamElevationOffsetDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  double,
+);
+typedef _SetBeamCutbacksNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Double,
+  ffi.Double,
+);
+typedef _SetBeamCutbacksDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  double,
+  double,
+);
+typedef _SetBeamVerticalJustificationNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint64,
+  ffi.Int32,
+);
+typedef _SetBeamVerticalJustificationDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  int,
+);
 typedef _CreateWallNative = ffi.Int32 Function(
   ffi.Pointer<ffi.Void>,
   ffi.Pointer<Utf8>,

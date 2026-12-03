@@ -29,6 +29,7 @@ void Document::move_element(ElementId element_id, Point2 delta) {
         column->generated_geometry_dirty = false;
         element->touch();
         auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
         return;
     }
     if (auto* beam = element->beam()) {
@@ -52,6 +53,7 @@ void Document::move_element(ElementId element_id, Point2 delta) {
         beam->generated_geometry_dirty = false;
         element->touch();
         auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
         return;
     }
     if (auto* wall = element->wall()) {
@@ -63,6 +65,7 @@ void Document::move_element(ElementId element_id, Point2 delta) {
         element->touch();
         auto_join_walls();
         auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
         return;
     }
     if (auto* proxy = element->proxy()) {
@@ -123,6 +126,7 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
         column->generated_geometry_dirty = false;
         element->touch();
         auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
         return;
     }
     if (auto* beam = element->beam()) {
@@ -154,6 +158,7 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
         beam->generated_geometry_dirty = false;
         element->touch();
         auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
         return;
     }
     if (auto* wall = element->wall()) {
@@ -171,6 +176,7 @@ void Document::rotate_element(ElementId element_id, double angle_radians, Point2
         element->touch();
         auto_join_walls();
         auto_join_structural_elements();
+        regenerate_dirty_geometry(GeometryDetail::Envelope);
         return;
     }
     if (auto* proxy = element->proxy()) {

@@ -1,10 +1,25 @@
 part of '../../property_editor.dart';
 
-Widget _buildLinearInspector(_ObjectInspectorContext context) =>
-    _buildLinearInspectorFromParameters(
-      context,
-      LinearElementParameters.fromObject(context.object),
+Widget _buildLinearInspector(_ObjectInspectorContext context) {
+  final kind = context.object.kindKey;
+  if (context.object.elementId != null &&
+      (kind == 'column' || kind == 'beam')) {
+    return StructuralInspectorSection(
+      key: ValueKey<String>(
+        'structural-${context.object.elementId}-$kind',
+      ),
+      object: context.object,
+      scene: context.scene,
+      units: context.units,
+      commands: context.commands,
+      onApplied: context.onApplied,
     );
+  }
+  return _buildLinearInspectorFromParameters(
+    context,
+    LinearElementParameters.fromObject(context.object),
+  );
+}
 
 Widget _buildLinearInspectorFromParameters(
   _ObjectInspectorContext context,
