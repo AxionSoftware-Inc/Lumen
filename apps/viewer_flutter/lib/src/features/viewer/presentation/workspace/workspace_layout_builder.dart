@@ -508,6 +508,7 @@ class WorkspaceLayoutBuilder {
   }
 
   Future<void> _syncViewportForDiscipline(BimDiscipline discipline) async {
+    viewportController.setActiveDiscipline(discipline);
     await setInteractionMode(RenderSceneInteractionMode.select);
     final fullScene = sessionState.scene;
     if (discipline == BimDiscipline.architecture && fullScene != null) {

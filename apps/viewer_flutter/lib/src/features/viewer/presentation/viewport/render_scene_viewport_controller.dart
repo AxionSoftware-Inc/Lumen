@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/application/concurrency/async_serial_queue.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/disciplines/bim_discipline.dart';
 import 'render_scene_viewport_planar.dart';
 import 'render_scene_viewport_projection.dart';
 import 'frame_coalesced_bridge_sender.dart';
@@ -140,6 +141,7 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
   RenderSceneOrbitProjectionStyle _orbitProjectionStyle =
       RenderSceneOrbitProjectionStyle.perspective;
   RenderSceneDisplayStyle _displayStyle = RenderSceneDisplayStyle.shaded;
+  BimDiscipline _activeDiscipline = BimDiscipline.architecture;
   RenderSceneViewportTheme _viewportTheme = RenderSceneViewportTheme.light;
   RenderSceneViewportBackend _backend;
   RenderSceneInteractionMode _interactionMode =
@@ -294,6 +296,14 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
 
   @override
   RenderSceneDisplayStyle get displayStyle => _displayStyle;
+
+  BimDiscipline get activeDiscipline => _activeDiscipline;
+
+  void setActiveDiscipline(BimDiscipline discipline) {
+    if (_activeDiscipline == discipline) return;
+    _activeDiscipline = discipline;
+    notifyListeners();
+  }
 
   @override
   RenderSceneViewportTheme get viewportTheme => _viewportTheme;

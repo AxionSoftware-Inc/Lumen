@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../../core/domain/disciplines/bim_discipline.dart';
 import '../../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
+import '../../../application/viewport/viewer_viewport_scene_policy.dart';
 import '../render_scene_viewport_planar.dart';
 import '../render_scene_viewport_projection.dart';
 import '../render_scene_viewport_types.dart';
@@ -23,6 +25,7 @@ class Fallback3dSceneRenderer {
     required this.highlightedElementId,
     required this.projectionMode,
     required this.displayStyle,
+    this.activeDiscipline = BimDiscipline.architecture,
     required this.showObjectLabels,
     required this.draftObjectMove,
     required this.effectiveStyleRegistry,
@@ -39,6 +42,7 @@ class Fallback3dSceneRenderer {
   final String? highlightedElementId;
   final RenderSceneProjectionMode projectionMode;
   final RenderSceneDisplayStyle displayStyle;
+  final BimDiscipline activeDiscipline;
   final bool showObjectLabels;
   final RenderSceneObjectMoveDraft? draftObjectMove;
   final ObjectStyleRegistry? effectiveStyleRegistry;
@@ -113,13 +117,33 @@ class Fallback3dSceneRenderer {
         isSelected: isSelected,
         isHighlighted: isHighlighted,
       );
-      final fillAlpha = displayStyle == RenderSceneDisplayStyle.wireframe
-          ? 0.0
-          : _fillAlphaForObject(
-              object: object,
-              kind: object.kindKey,
-              isSelected: isSelected,
-              isHighlighted: isHighlighted,
+      final isMepContextUnderlay = activeDiscipline == BimDiscipline.mep &&
+          !isSelected &&
+          !isHighlighted &&
+          !ViewerViewportScenePolicy.isMepObject(object);
+
+      final fillAlpha = isMepContextUnderlay
+          ? (displayStyle == RenderSceneDisplayStyle.wireframe ? 0.0 : 0.06)
+          : displayStyle == RenderSceneDisplayStyle.wireframe
+              ? 0.0
+              : _fillAlphaForObject(
+                  object: object,
+                  kind: object.kindKey,
+                  isSelected: isSelected,
+                  isHighlighted: isHighlighted,
+                );
+
+      final effectiveFillColor = isMepContextUnderlay
+          ? const Color(0xFFCBD5E1).withValues(alpha: fillAlpha)
+          : _withScaledAlpha(
+              objectColor.withValues(alpha: fillAlpha),
+              depthWeight,
+            );
+      final effectiveStrokeColor = isMepContextUnderlay
+          ? const Color(0xFF94A3B8).withValues(alpha: 0.28)
+          : _withScaledAlpha(
+              objectColor.withValues(alpha: 0.96),
+              depthWeight,
             );
 
       packets.add(
@@ -127,17 +151,12 @@ class Fallback3dSceneRenderer {
           triangles: _buildObjectTriangles(
             object: object,
             projection: projection,
-            fillColor: _withScaledAlpha(
-              objectColor.withValues(alpha: fillAlpha),
-              depthWeight,
-            ),
-            strokeColor: _withScaledAlpha(
-              objectColor.withValues(alpha: 0.96),
-              depthWeight,
-            ),
-            strokeWidth: strokeWidth,
+            fillColor: effectiveFillColor,
+            strokeColor: effectiveStrokeColor,
+            strokeWidth: isMepContextUnderlay ? 0.65 : strokeWidth,
             materialColors: materialColors,
-            honorMaterialColors: customStyle?.fillColor == null &&
+            honorMaterialColors: !isMepContextUnderlay &&
+                customStyle?.fillColor == null &&
                 !isSelected &&
                 !isHighlighted &&
                 !isFloorSurface &&
@@ -146,26 +165,31 @@ class Fallback3dSceneRenderer {
                 object.kindKey != 'window',
           ),
           outlines: displayStyle == RenderSceneDisplayStyle.solid &&
-                  _shouldDrawSolidOutline(
-                    kind: object.kindKey,
-                    isSelected: isSelected,
-                    isHighlighted: isHighlighted,
-                    denseModel: denseModel,
-                  )
+                  (isMepContextUnderlay ||
+                      _shouldDrawSolidOutline(
+                        kind: object.kindKey,
+                        isSelected: isSelected,
+                        isHighlighted: isHighlighted,
+                        denseModel: denseModel,
+                      ))
               ? _buildOutlineSegments(object, projection)
               : const <Fallback3dOutlineSegment>[],
-          outlineColor: _outlineColor(
-            kind: object.kindKey,
-            objectColor: objectColor,
-            isSelected: isSelected,
-            isHighlighted: isHighlighted,
-            depthWeight: depthWeight,
-          ),
-          outlineStrokeWidth: _outlineStrokeWidth(
-            kind: object.kindKey,
-            isSelected: isSelected,
-            isHighlighted: isHighlighted,
-          ),
+          outlineColor: isMepContextUnderlay
+              ? const Color(0xFF64748B).withValues(alpha: 0.35)
+              : _outlineColor(
+                  kind: object.kindKey,
+                  objectColor: objectColor,
+                  isSelected: isSelected,
+                  isHighlighted: isHighlighted,
+                  depthWeight: depthWeight,
+                ),
+          outlineStrokeWidth: isMepContextUnderlay
+              ? 0.75
+              : _outlineStrokeWidth(
+                  kind: object.kindKey,
+                  isSelected: isSelected,
+                  isHighlighted: isHighlighted,
+                ),
         ),
       );
     }

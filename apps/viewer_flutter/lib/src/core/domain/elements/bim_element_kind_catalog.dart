@@ -164,6 +164,79 @@ abstract final class BimElementKindCatalog {
     isLevelHosted: false,
     defaultVisibleIn3d: true,
   );
+  static const pipe = BimElementKindDescriptor(
+    kindKey: 'pipe',
+    displayName: 'Quvur (Pipe)',
+    discipline: BimDiscipline.mep,
+    aliases: <String>{
+      'pipe',
+      'pipes',
+      'pipecurves',
+      'pipefitting',
+      'pipeaccessory',
+      'flexpipecurves',
+      'pipeinsulations',
+    },
+    isArchitectural: false,
+    isLevelHosted: true,
+    defaultVisibleIn3d: true,
+  );
+  static const duct = BimElementKindDescriptor(
+    kindKey: 'duct',
+    displayName: 'Havo kanali (Duct)',
+    discipline: BimDiscipline.mep,
+    aliases: <String>{
+      'duct',
+      'ducts',
+      'ductcurves',
+      'ductfitting',
+      'ductaccessory',
+      'flexductcurves',
+      'ductterminal',
+      'ductinsulations',
+    },
+    isArchitectural: false,
+    isLevelHosted: true,
+    defaultVisibleIn3d: true,
+  );
+  static const cableTray = BimElementKindDescriptor(
+    kindKey: 'cable_tray',
+    displayName: 'Kabel lotogi (Cable Tray)',
+    discipline: BimDiscipline.mep,
+    aliases: <String>{
+      'cable_tray',
+      'cabletray',
+      'cabletrayfitting',
+      'conduit',
+      'conduitfitting',
+    },
+    isArchitectural: false,
+    isLevelHosted: true,
+    defaultVisibleIn3d: true,
+  );
+  static const mepEquipment = BimElementKindDescriptor(
+    kindKey: 'mep_equipment',
+    displayName: 'MEP Uskuna',
+    discipline: BimDiscipline.mep,
+    aliases: <String>{
+      'mep_equipment',
+      'mepequipment',
+      'mechanicalequipment',
+      'electricalequipment',
+      'electricalfixtures',
+      'lightingfixtures',
+      'lightingdevices',
+      'plumbingfixtures',
+      'sprinklers',
+      'firealarmdevices',
+      'communicationdevices',
+      'datadevices',
+      'securitydevices',
+    },
+    isArchitectural: false,
+    isLevelHosted: true,
+    defaultVisibleIn3d: true,
+  );
 
   static const List<BimElementKindDescriptor> standard =
       <BimElementKindDescriptor>[
@@ -180,6 +253,10 @@ abstract final class BimElementKindCatalog {
     beam,
     stair,
     site,
+    pipe,
+    duct,
+    cableTray,
+    mepEquipment,
     proxy,
   ];
 

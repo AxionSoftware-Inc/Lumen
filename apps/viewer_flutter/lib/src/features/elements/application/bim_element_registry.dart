@@ -5,6 +5,7 @@ import '../domain/modules/column_element_module.dart';
 import '../domain/modules/door_element_module.dart';
 import '../domain/modules/floor_element_module.dart';
 import '../domain/modules/level_element_module.dart';
+import '../domain/modules/mep_element_modules.dart';
 import '../domain/modules/proxy_element_module.dart';
 import '../domain/modules/roof_element_module.dart';
 import '../domain/modules/room_element_module.dart';
@@ -36,6 +37,10 @@ final class BimElementRegistry {
     BeamElementModule(),
     StairElementModule(),
     SiteElementModule(),
+    PipeElementModule(),
+    DuctElementModule(),
+    CableTrayElementModule(),
+    MepEquipmentElementModule(),
     ProxyElementModule(),
   ];
 

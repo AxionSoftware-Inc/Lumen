@@ -739,15 +739,23 @@ RenderSceneDTO build_render_scene(
             // replacing it with a generic box was cheap but made furniture and
             // fixtures read as a wireframe cage. Only true fallback proxies
             // (with no source mesh) use the selectable envelope.
+            const auto arvela_type_it = element.metadata().find("arvela_type");
+            const bool is_metadata_only_proxy = arvela_type_it != element.metadata().end() && (
+                arvela_type_it->second.value == "grid" ||
+                arvela_type_it->second.value == "section" ||
+                arvela_type_it->second.value == "floor_plan" ||
+                arvela_type_it->second.value == "room");
             auto proxy_mesh = proxy->mesh.vertices.empty() || proxy->mesh.indices.empty()
-                ? make_section_box(
-                    proxy->position.x - proxy->width_meters * 0.5,
-                    proxy->position.x + proxy->width_meters * 0.5,
-                    proxy->position.y - proxy->depth_meters * 0.5,
-                    proxy->position.y + proxy->depth_meters * 0.5,
-                    elevation,
-                    elevation + proxy->height_meters,
-                    0)
+                ? (is_metadata_only_proxy
+                    ? RenderSceneMeshDTO{}
+                    : make_section_box(
+                        proxy->position.x - proxy->width_meters * 0.5,
+                        proxy->position.x + proxy->width_meters * 0.5,
+                        proxy->position.y - proxy->depth_meters * 0.5,
+                        proxy->position.y + proxy->depth_meters * 0.5,
+                        elevation,
+                        elevation + proxy->height_meters,
+                        0))
                 : mesh_for_render(proxy->mesh, elevation, element);
             append_object(make_object_dto(
                 element.id(),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/settings/app_settings_model.dart';
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/disciplines/bim_discipline.dart';
 import '../../../../core/domain/units/project_unit_settings.dart';
 import '../../../../plugins/object_pattern_style/object_pattern_style_plugin.dart';
 import 'painters/fallback_3d_scene_renderer.dart';
@@ -57,6 +58,7 @@ class FallbackRenderScenePainter extends CustomPainter
     this.interactionMode = RenderSceneInteractionMode.select,
     required this.orbitProjectionStyle,
     required this.displayStyle,
+    this.activeDiscipline = BimDiscipline.architecture,
     this.viewportTheme = RenderSceneViewportTheme.light,
     RenderSceneCameraState? camera,
     RenderScenePlanCameraState? planCamera,
@@ -102,6 +104,7 @@ class FallbackRenderScenePainter extends CustomPainter
 
   final RenderSceneCameraState? _camera;
   final RenderScenePlanCameraState? _planCamera;
+  final BimDiscipline activeDiscipline;
   final int scaleDenominator;
 
   @override
@@ -204,6 +207,7 @@ class FallbackRenderScenePainter extends CustomPainter
         highlightedElementId: highlightedElementId,
         projectionMode: projectionMode,
         displayStyle: displayStyle,
+        activeDiscipline: activeDiscipline,
         showObjectLabels: showObjectLabels,
         draftObjectMove: draftObjectMove,
         effectiveStyleRegistry: effectiveStyleRegistry,

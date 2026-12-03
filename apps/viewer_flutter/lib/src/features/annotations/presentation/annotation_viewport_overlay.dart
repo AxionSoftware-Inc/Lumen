@@ -754,6 +754,80 @@ final class _AnnotationPainter extends CustomPainter {
     final grids = scene.effectiveGrids;
     if (grids.isEmpty) return;
 
+    final is3d = controller.projectionMode != RenderSceneProjectionMode.topDown;
+    if (is3d) {
+      final bounds = scene.bounds;
+      final buildingHeight = (bounds.max.z - bounds.min.z).abs();
+      final gridZ = bounds.min.z - math.max(2.0, buildingHeight * 0.25);
+
+      final center = RenderScenePoint(
+        x: (bounds.min.x + bounds.max.x) * 0.5,
+        y: (bounds.min.y + bounds.max.y) * 0.5,
+        z: gridZ,
+      );
+      final pCenter = projection.project(center).screen;
+      final pUnit = projection
+          .project(RenderScenePoint(x: center.x + 1.0, y: center.y, z: gridZ))
+          .screen;
+      final pixelsPerMeter = (pUnit - pCenter).distance;
+
+      if (pixelsPerMeter < 6.0) return;
+      final fade = ((pixelsPerMeter - 6.0) / 14.0).clamp(0.0, 1.0);
+      final radius3d = (pixelsPerMeter * 0.35).clamp(5.0, 15.0);
+      final showBubbles = pixelsPerMeter >= 10.0;
+
+      for (final grid in grids) {
+        final dx = grid.end.x - grid.start.x;
+        final dy = grid.end.y - grid.start.y;
+        final len = math.sqrt(dx * dx + dy * dy);
+        final ext = len > 1e-4 ? 2.5 / len : 0.0;
+
+        final start3d = RenderScenePoint(
+          x: grid.start.x - dx * ext,
+          y: grid.start.y - dy * ext,
+          z: gridZ,
+        );
+        final end3d = RenderScenePoint(
+          x: grid.end.x + dx * ext,
+          y: grid.end.y + dy * ext,
+          z: gridZ,
+        );
+
+        final startScreen = projection.project(start3d).screen;
+        final endScreen = projection.project(end3d).screen;
+
+        ArchitecturalDatumRenderer.drawGridLine(
+          canvas: canvas,
+          start: startScreen,
+          end: endScreen,
+          color: const Color(0xFF64748B).withValues(alpha: 0.45 * fade),
+          lineWeight: 0.85,
+        );
+
+        if (showBubbles) {
+          ArchitecturalDatumRenderer.drawGridHead(
+            canvas: canvas,
+            center: startScreen,
+            label: grid.tag,
+            strokeColor: const Color(0xFF334155).withValues(alpha: 0.75 * fade),
+            textColor: const Color(0xFF0F172A).withValues(alpha: 0.85 * fade),
+            backgroundColor: Colors.white.withValues(alpha: 0.85 * fade),
+            radius: radius3d,
+          );
+          ArchitecturalDatumRenderer.drawGridHead(
+            canvas: canvas,
+            center: endScreen,
+            label: grid.tag,
+            strokeColor: const Color(0xFF334155).withValues(alpha: 0.75 * fade),
+            textColor: const Color(0xFF0F172A).withValues(alpha: 0.85 * fade),
+            backgroundColor: Colors.white.withValues(alpha: 0.85 * fade),
+            radius: radius3d,
+          );
+        }
+      }
+      return;
+    }
+
     final bubbleRadius =
         annotativeScale.computeScreenFontSize(isPaperSpace: isPaperSpace) * 1.05;
 

@@ -110,6 +110,7 @@ class FallbackRenderSceneCanvasStack extends StatelessWidget {
                           interactionMode: widget.interactionMode,
                           orbitProjectionStyle: controller.orbitProjectionStyle,
                           displayStyle: controller.displayStyle,
+                          activeDiscipline: controller.activeDiscipline,
                           viewportTheme: controller.viewportTheme,
                           units: widget.units,
                           camera: controller.camera,

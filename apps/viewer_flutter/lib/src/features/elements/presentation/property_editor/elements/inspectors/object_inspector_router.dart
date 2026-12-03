@@ -60,6 +60,7 @@ class _ObjectInspectorRouter extends StatelessWidget {
       BimElementInspectorAdapterRegistry(
     const <BimElementInspectorAdapter>[
       CeilingElementInspectorAdapter(),
+      MepElementInspectorAdapter(),
       GenericElementInspectorAdapter(),
     ],
   );

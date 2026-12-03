@@ -54,7 +54,7 @@ final class StructureDisciplineModule extends BimDisciplineModule {
   bool get supportsAnalyticalExtraction => true;
 }
 
-/// Extensible contract placeholder for future Plumbing / HVAC / Electrical routing.
+/// Independent MEP Engineering discipline contract (HVAC / Piping / Plumbing / Electrical).
 final class MepDisciplineModule extends BimDisciplineModule {
   const MepDisciplineModule();
 
@@ -69,11 +69,11 @@ final class MepDisciplineModule extends BimDisciplineModule {
         'pipe',
         'duct',
         'cable_tray',
-        'equipment',
+        'mep_equipment',
       };
 
   @override
-  bool get isEnabled => false;
+  bool get isEnabled => true;
 
   @override
   bool get supportsAnalyticalExtraction => false;

@@ -16,7 +16,7 @@ enum BimDiscipline {
     id: 'mep',
     label: 'MEP Muhandislik',
     shortLabel: 'MEP',
-    isImplemented: false,
+    isImplemented: true,
   ),
   analysis(
     id: 'analysis',

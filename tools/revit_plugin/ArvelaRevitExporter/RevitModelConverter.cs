@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.DB.Visual;
 
 namespace ArvelaRevitExporter
@@ -624,6 +625,10 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_StructuralColumns,
                 BuiltInCategory.OST_StructuralFraming,
                 BuiltInCategory.OST_StructuralFoundation,
+                BuiltInCategory.OST_StructuralStiffener,
+                BuiltInCategory.OST_StructuralTendons,
+                BuiltInCategory.OST_Rebar,
+                BuiltInCategory.OST_Coupler,
                 BuiltInCategory.OST_Furniture,
                 BuiltInCategory.OST_FurnitureSystems,
                 BuiltInCategory.OST_PlumbingFixtures,
@@ -679,8 +684,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_FlexPipeCurves,
                 BuiltInCategory.OST_PipeInsulations,
                 BuiltInCategory.OST_Sprinklers,
-                BuiltInCategory.OST_ModelText,
-                BuiltInCategory.OST_Mass
+                BuiltInCategory.OST_ModelText
             };
         }
 
@@ -1632,6 +1636,19 @@ namespace ArvelaRevitExporter
                     catch { }
                 }
             }
+
+            if (partsByMat.Count == 0 && (elem is Rebar || elem is RebarInSystem))
+            {
+                var matId = elem.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM)?.AsElementId()
+                            ?? elem.Category?.Material?.Id
+                            ?? ElementId.InvalidElementId;
+                var part = GetOrCreateMaterialPart(sourceDoc, partsByMat, matId, glassCache);
+                TryExtractRebarFallbackGeometry(sourceDoc, elem, rootTransform, fallbackViewOptions, part);
+                if (part.Positions.Count == 0)
+                {
+                    partsByMat.Remove(matId.GetId());
+                }
+            }
         }
 
         private static void ExtractSolidGeometryByMaterial(
@@ -1864,6 +1881,178 @@ namespace ArvelaRevitExporter
                     }
                     catch { }
                 }
+            }
+
+            if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0 && (elem is Rebar || elem is RebarInSystem))
+            {
+                TryExtractRebarFallbackGeometry(sourceDoc, elem, rootTransform, fallbackViewOptions, opaquePart);
+            }
+        }
+
+        private static void TryExtractRebarFallbackGeometry(
+            Document sourceDoc,
+            Element elem,
+            Transform rootTransform,
+            Options? fallbackViewOptions,
+            ExtractedMeshPart targetPart)
+        {
+            try
+            {
+                if (elem is Rebar rebar)
+                {
+                    var barType = sourceDoc.GetElement(rebar.GetTypeId()) as RebarBarType;
+                    double diameterFeet = barType != null && barType.BarModelDiameter > 1e-6
+                        ? barType.BarModelDiameter
+                        : (12.0 / 304.8);
+                    double radiusMeters = diameterFeet * 0.5 * FeetToMeters;
+
+                    int barCount = rebar.NumberOfBarPositions;
+                    for (int i = 0; i < barCount; i++)
+                    {
+                        if (!rebar.DoesBarExistAtPosition(i)) continue;
+                        IList<Curve>? curves = null;
+                        try
+                        {
+                            curves = rebar.GetTransformedCenterlineCurves(
+                                false, false, false, MultiplanarOption.IncludeAllMultiplanarCurves, i);
+                        }
+                        catch
+                        {
+                            try
+                            {
+                                curves = rebar.GetCenterlineCurves(
+                                    false, false, false, MultiplanarOption.IncludeAllMultiplanarCurves, i);
+                            }
+                            catch { }
+                        }
+                        if (curves == null) continue;
+                        foreach (var curve in curves)
+                        {
+                            AppendTessellatedRebarCurve(curve, rootTransform, radiusMeters, targetPart);
+                        }
+                    }
+                }
+                else if (elem is RebarInSystem rebarInSys)
+                {
+                    var barType = sourceDoc.GetElement(rebarInSys.GetTypeId()) as RebarBarType;
+                    double diameterFeet = barType != null && barType.BarModelDiameter > 1e-6
+                        ? barType.BarModelDiameter
+                        : (12.0 / 304.8);
+                    double radiusMeters = diameterFeet * 0.5 * FeetToMeters;
+
+                    int barCount = rebarInSys.NumberOfBarPositions;
+                    for (int i = 0; i < barCount; i++)
+                    {
+                        if (!rebarInSys.DoesBarExistAtPosition(i)) continue;
+                        IList<Curve>? curves = null;
+                        try
+                        {
+                            curves = rebarInSys.GetCenterlineCurves(false, false, false);
+                        }
+                        catch { }
+                        if (curves == null) continue;
+                        foreach (var curve in curves)
+                        {
+                            AppendTessellatedRebarCurve(curve, rootTransform, radiusMeters, targetPart);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void AppendTessellatedRebarCurve(
+            Curve curve,
+            Transform transform,
+            double radiusMeters,
+            ExtractedMeshPart part)
+        {
+            IList<XYZ>? pts = null;
+            try { pts = curve.Tessellate(); } catch { }
+            if (pts == null || pts.Count < 2) return;
+
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                XYZ a = transform.OfPoint(pts[i]);
+                XYZ b = transform.OfPoint(pts[i + 1]);
+                double ax = a.X * FeetToMeters, ay = a.Y * FeetToMeters, az = a.Z * FeetToMeters;
+                double bx = b.X * FeetToMeters, by = b.Y * FeetToMeters, bz = b.Z * FeetToMeters;
+                AppendHexPrismSegment(ax, ay, az, bx, by, bz, radiusMeters, part);
+            }
+        }
+
+        private static void AppendHexPrismSegment(
+            double ax, double ay, double az,
+            double bx, double by, double bz,
+            double radius,
+            ExtractedMeshPart part)
+        {
+            double dx = bx - ax, dy = by - ay, dz = bz - az;
+            double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (len < 1e-5) return;
+
+            double ux = dx / len, uy = dy / len, uz = dz / len;
+            // Orthonormal basis perpendicular to (ux, uy, uz)
+            double refX = Math.Abs(uz) < 0.9 ? 0.0 : 1.0;
+            double refY = 0.0;
+            double refZ = Math.Abs(uz) < 0.9 ? 1.0 : 0.0;
+
+            double nx = uy * refZ - uz * refY;
+            double ny = uz * refX - ux * refZ;
+            double nz = ux * refY - uy * refX;
+            double nLen = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (nLen < 1e-8) return;
+            nx /= nLen; ny /= nLen; nz /= nLen;
+
+            double vx = uy * nz - uz * ny;
+            double vy = uz * nx - ux * nz;
+            double vz = ux * ny - uy * nx;
+
+            const int sides = 6;
+            int baseIdx = part.Positions.Count / 3;
+
+            for (int ring = 0; ring < 2; ring++)
+            {
+                double cx = ring == 0 ? ax : bx;
+                double cy = ring == 0 ? ay : by;
+                double cz = ring == 0 ? az : bz;
+                for (int s = 0; s < sides; s++)
+                {
+                    double angle = (2.0 * Math.PI * s) / sides;
+                    double c = Math.Cos(angle) * radius;
+                    double sn = Math.Sin(angle) * radius;
+                    double px = cx + nx * c + vx * sn;
+                    double py = cy + ny * c + vy * sn;
+                    double pz = cz + nz * c + vz * sn;
+
+                    part.Positions.Add(px);
+                    part.Positions.Add(py);
+                    part.Positions.Add(pz);
+
+                    if (px < part.MinX) part.MinX = px;
+                    if (py < part.MinY) part.MinY = py;
+                    if (pz < part.MinZ) part.MinZ = pz;
+                    if (px > part.MaxX) part.MaxX = px;
+                    if (py > part.MaxY) part.MaxY = py;
+                    if (pz > part.MaxZ) part.MaxZ = pz;
+                }
+            }
+
+            for (int s = 0; s < sides; s++)
+            {
+                int next = (s + 1) % sides;
+                int a0 = baseIdx + s;
+                int a1 = baseIdx + next;
+                int b0 = baseIdx + sides + s;
+                int b1 = baseIdx + sides + next;
+
+                part.Indices.Add(a0);
+                part.Indices.Add(b0);
+                part.Indices.Add(a1);
+
+                part.Indices.Add(a1);
+                part.Indices.Add(b0);
+                part.Indices.Add(b1);
             }
         }
 
@@ -2684,7 +2873,10 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Floors => "#E2E8F0",
                 BuiltInCategory.OST_Roofs => "#64748B",
                 BuiltInCategory.OST_Columns or BuiltInCategory.OST_StructuralColumns => "#94A3B8",
-                BuiltInCategory.OST_StructuralFraming => "#64748B",
+                BuiltInCategory.OST_StructuralFraming or BuiltInCategory.OST_StructuralTruss => "#64748B",
+                BuiltInCategory.OST_StructuralFoundation => "#78716C",
+                BuiltInCategory.OST_StructConnections or BuiltInCategory.OST_StructuralStiffener => "#475569",
+                BuiltInCategory.OST_Rebar or BuiltInCategory.OST_AreaRein or BuiltInCategory.OST_PathRein or BuiltInCategory.OST_FabricReinforcement or BuiltInCategory.OST_Coupler or BuiltInCategory.OST_StructuralTendons => "#B45309",
                 BuiltInCategory.OST_Furniture or BuiltInCategory.OST_FurnitureSystems => "#A78BFA",
                 BuiltInCategory.OST_PlumbingFixtures => "#38BDF8",
                 BuiltInCategory.OST_Casework => "#F59E0B",

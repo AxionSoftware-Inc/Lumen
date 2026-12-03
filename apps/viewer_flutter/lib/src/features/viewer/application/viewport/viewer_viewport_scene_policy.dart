@@ -24,6 +24,53 @@ final class ViewerViewportScenePolicy {
     'slab',
   };
 
+  static const Set<String> mepKinds = <String>{
+    'pipe',
+    'duct',
+    'cable_tray',
+    'mep_equipment',
+  };
+
+  static bool isMepObject(RenderSceneObject object) {
+    if (mepKinds.contains(object.kindKey)) return true;
+    final discipline =
+        (object.metadata['discipline'] ?? object.metadata['property.discipline'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+    if (discipline == 'mep') return true;
+    if ((object.metadata['mep_system_classification'] ??
+                object.metadata['mep_system_name'] ??
+                object.metadata['mep_size'])
+            ?.toString()
+            .trim()
+            .isNotEmpty ??
+        false) {
+      return true;
+    }
+    final category = (object.metadata['revit_category'] ??
+            object.metadata['family_category'] ??
+            object.metadata['property.family_category'])
+        ?.toString()
+        .trim()
+        .toLowerCase();
+    if (category == null || category.isEmpty) return false;
+    return category.contains('pipe') ||
+        category.contains('duct') ||
+        category.contains('cable tray') ||
+        category.contains('cable_tray') ||
+        category.contains('conduit') ||
+        category.contains('sprinkler') ||
+        category.contains('plumbing') ||
+        category.contains('mechanical') ||
+        category.contains('electrical') ||
+        category.contains('lighting') ||
+        category.contains('fire alarm') ||
+        category.contains('communication') ||
+        category.contains('data device') ||
+        category.contains('security device');
+  }
+
   static bool isStructuralObject(RenderSceneObject object) {
     if (structureOnlyKinds.contains(object.kindKey)) return true;
     final discipline =
@@ -79,7 +126,8 @@ final class ViewerViewportScenePolicy {
   }
 
   Set<String> defaultVisibleKinds(RenderScene scene) {
-    final includeStructural = activeDiscipline == BimDiscipline.structure;
+    final includeStructural = activeDiscipline == BimDiscipline.structure ||
+        activeDiscipline == BimDiscipline.mep;
     final available = scene.kindCounts.keys.toSet();
     final familyKinds = <String>{
       for (final object in scene.objects)
@@ -137,7 +185,8 @@ final class ViewerViewportScenePolicy {
     if (projectionMode != RenderSceneProjectionMode.topDown || kinds.isEmpty) {
       return kinds;
     }
-    final includeStructural = activeDiscipline == BimDiscipline.structure;
+    final includeStructural = activeDiscipline == BimDiscipline.structure ||
+        activeDiscipline == BimDiscipline.mep;
     final available = scene.kindCounts.keys.toSet();
     final next = <String>{
       for (final kind in kinds)
@@ -164,7 +213,8 @@ final class ViewerViewportScenePolicy {
     if (visibleKinds.isEmpty) {
       return <String>{};
     }
-    final includeStructural = activeDiscipline == BimDiscipline.structure;
+    final includeStructural = activeDiscipline == BimDiscipline.structure ||
+        activeDiscipline == BimDiscipline.mep;
     // Never strip standard architectural BIM categories (e.g. 'roof') from
     // visibleKinds just because the active floor snapshot doesn't happen
     // to have instances on this particular level.
