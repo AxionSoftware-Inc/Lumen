@@ -448,6 +448,9 @@ internal class RenderScenePresenterBindings(
         override var displayStyle: String
           get() = host.displayStyle
           set(value) { host.displayStyle = value }
+        override var activeDiscipline: String
+          get() = host.activeDiscipline
+          set(value) { host.activeDiscipline = value }
         override var viewportTheme: String
           get() = host.viewportTheme
           set(value) { host.viewportTheme = value }
@@ -629,6 +632,9 @@ internal class RenderScenePresenterBindings(
         override var displayStyle: String
           get() = host.displayStyle
           set(value) { host.displayStyle = value }
+        override var activeDiscipline: String
+          get() = host.activeDiscipline
+          set(value) { host.activeDiscipline = value }
         override val edgeLineStyle: String get() = host.edgeLineStyle
         override val viewportTheme: String get() = host.viewportTheme
         override val activeLevelId: Long? get() = host.activeLevelId

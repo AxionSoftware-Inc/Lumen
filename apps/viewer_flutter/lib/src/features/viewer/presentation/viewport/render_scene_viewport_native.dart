@@ -137,6 +137,7 @@ extension _RenderSceneViewportNative on RenderSceneViewportController {
     }
     await _invokeNow('setProjectionMode', _projectionMode.name);
     await _invokeNow('setDisplayStyle', _displayStyle.name);
+    await _invokeNow('setActiveDiscipline', _activeDiscipline.id);
     await _invokeNow('setViewportTheme', _viewportTheme.name);
     await _invokeNow('setOrbitProjectionStyle', _orbitProjectionStyle.name);
     await _invokeNow('setActiveLevelId', _activeLevelId);

@@ -744,6 +744,9 @@ RenderSceneDTO build_render_scene(
                 arvela_type_it->second.value == "grid" ||
                 arvela_type_it->second.value == "section" ||
                 arvela_type_it->second.value == "floor_plan" ||
+                arvela_type_it->second.value == "elevation" ||
+                arvela_type_it->second.value == "view_3d" ||
+                arvela_type_it->second.value == "sheet" ||
                 arvela_type_it->second.value == "room");
             auto proxy_mesh = proxy->mesh.vertices.empty() || proxy->mesh.indices.empty()
                 ? (is_metadata_only_proxy

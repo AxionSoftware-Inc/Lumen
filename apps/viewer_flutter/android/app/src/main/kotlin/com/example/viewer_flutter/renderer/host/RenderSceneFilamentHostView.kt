@@ -376,6 +376,7 @@ internal class RenderSceneFilamentHostView(
   // Revit-like edge pass. Edge ribbons adapt their world width at model-fit
   // scale; they do not switch to an unoccluded wireframe-like pass.
   internal var displayStyle = "shaded"
+  internal var activeDiscipline = "architecture"
   internal var viewportTheme = "light"
   internal var shadowsEnabled = true
   internal var ambientOcclusionEnabled = false
@@ -739,6 +740,8 @@ internal class RenderSceneFilamentHostView(
   }
 
   fun setDisplayStyle(style: String) = viewportController.setDisplayStyle(style)
+
+  fun setActiveDiscipline(discipline: String) = viewportController.setActiveDiscipline(discipline)
 
   private fun rebuildNativeBimCacheEdgeBatches() = viewportController.rebuildNativeBimCacheEdgeBatches()
 

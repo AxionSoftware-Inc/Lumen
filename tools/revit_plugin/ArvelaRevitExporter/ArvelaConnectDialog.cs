@@ -24,6 +24,7 @@ namespace ArvelaRevitExporter
         public string SelectedIp { get; private set; } = ArvelaNetworkManager.DefaultIp;
         public int SelectedPort { get; private set; } = ArvelaNetworkManager.DefaultPort;
         public bool IsConfirmed { get; private set; } = false;
+        public ExportDisciplineOptions ExportOptions { get; private set; } = ExportDisciplineOptions.All;
 
         private readonly ConnectDialogMode _mode;
         private readonly ComboBox _ipComboBox;
@@ -33,10 +34,14 @@ namespace ArvelaRevitExporter
         private readonly Button _pingButton;
         private readonly Button _scanButton;
         private readonly ProgressBar _progressBar;
+        private readonly CheckBox? _archCheckBox;
+        private readonly CheckBox? _structCheckBox;
+        private readonly CheckBox? _mepCheckBox;
+        private readonly CheckBox? _linksCheckBox;
 
         private CancellationTokenSource? _scanCts;
 
-        public ArvelaConnectDialog(ConnectDialogMode mode, string? initialIp = null, string? projectName = null)
+        public ArvelaConnectDialog(ConnectDialogMode mode, string? initialIp = null, string? projectName = null, int linkedModelCount = 0)
         {
             _mode = mode;
 
@@ -45,7 +50,9 @@ namespace ArvelaRevitExporter
                 : "Arvela BIM — Planshetdan Qabul Qilish (Wi-Fi)";
 
             Width = 480;
-            Height = 380;
+            Height = mode == ConnectDialogMode.PushToTablet
+                ? (linkedModelCount > 0 ? 490 : 450)
+                : 380;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ResizeMode = ResizeMode.NoResize;
             Background = new SolidColorBrush(Color.FromRgb(248, 249, 250));
@@ -55,6 +62,7 @@ namespace ArvelaRevitExporter
             mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Header
             mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Project Info
             mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Controls
+            mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Export Disciplines (Push only)
             mainGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Status
             mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Actions
 
@@ -172,6 +180,53 @@ namespace ArvelaRevitExporter
             Grid.SetRow(formGrid, 2);
             mainGrid.Children.Add(formGrid);
 
+            if (mode == ConnectDialogMode.PushToTablet)
+            {
+                var discBorder = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(241, 245, 249)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(12, 8, 12, 8),
+                    Margin = new Thickness(0, 0, 0, 12)
+                };
+                var discStack = new StackPanel();
+                discStack.Children.Add(new TextBlock
+                {
+                    Text = "Eksport bo'limlari (Disciplines):",
+                    FontSize = 12,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                    Margin = new Thickness(0, 0, 0, 6)
+                });
+                var checkRow = new StackPanel { Orientation = Orientation.Horizontal };
+                _archCheckBox = new CheckBox { Content = "Arxitektura", IsChecked = true, Margin = new Thickness(0, 0, 16, 0), FontSize = 12 };
+                _structCheckBox = new CheckBox { Content = "Struktura", IsChecked = true, Margin = new Thickness(0, 0, 16, 0), FontSize = 12 };
+                _mepCheckBox = new CheckBox { Content = "MEP", IsChecked = true, FontSize = 12 };
+                checkRow.Children.Add(_archCheckBox);
+                checkRow.Children.Add(_structCheckBox);
+                checkRow.Children.Add(_mepCheckBox);
+                discStack.Children.Add(checkRow);
+
+                if (linkedModelCount > 0)
+                {
+                    _linksCheckBox = new CheckBox
+                    {
+                        Content = $"Bog'langan modellarni qo'shish ({linkedModelCount} ta Revit Link)",
+                        IsChecked = true,
+                        Margin = new Thickness(0, 8, 0, 0),
+                        FontSize = 12,
+                        Foreground = new SolidColorBrush(Color.FromRgb(30, 64, 175))
+                    };
+                    discStack.Children.Add(_linksCheckBox);
+                }
+
+                discBorder.Child = discStack;
+                Grid.SetRow(discBorder, 3);
+                mainGrid.Children.Add(discBorder);
+            }
+
             // 4. Status Badge & Network Actions (Ping & Scan buttons)
             var statusStack = new StackPanel { Margin = new Thickness(0, 4, 0, 16) };
 
@@ -221,7 +276,7 @@ namespace ArvelaRevitExporter
             };
             statusStack.Children.Add(_statusBadge);
 
-            Grid.SetRow(statusStack, 3);
+            Grid.SetRow(statusStack, 4);
             mainGrid.Children.Add(statusStack);
 
             // 5. Actions Row (Confirm & Cancel)
@@ -260,7 +315,7 @@ namespace ArvelaRevitExporter
             actionGrid.Children.Add(cancelButton);
             actionGrid.Children.Add(_actionButton);
 
-            Grid.SetRow(actionGrid, 4);
+            Grid.SetRow(actionGrid, 5);
             mainGrid.Children.Add(actionGrid);
 
             Content = mainGrid;
@@ -362,6 +417,26 @@ namespace ArvelaRevitExporter
             }
 
             int port = int.TryParse(_portTextBox.Text.Trim(), out int p) ? p : ArvelaNetworkManager.DefaultPort;
+
+            if (_mode == ConnectDialogMode.PushToTablet)
+            {
+                bool incArch = _archCheckBox?.IsChecked == true;
+                bool incStruct = _structCheckBox?.IsChecked == true;
+                bool incMep = _mepCheckBox?.IsChecked == true;
+                if (!incArch && !incStruct && !incMep)
+                {
+                    _statusBadge.Text = "Kamida bitta bo'limni (Arxitektura, Struktura yoki MEP) tanlang.";
+                    _statusBadge.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+                    return;
+                }
+                ExportOptions = new ExportDisciplineOptions
+                {
+                    IncludeArchitecture = incArch,
+                    IncludeStructure = incStruct,
+                    IncludeMep = incMep,
+                    IncludeLinkedModels = _linksCheckBox == null || _linksCheckBox.IsChecked == true
+                };
+            }
 
             SelectedIp = ip;
             SelectedPort = port;

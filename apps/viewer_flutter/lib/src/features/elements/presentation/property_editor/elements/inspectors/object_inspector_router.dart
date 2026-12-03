@@ -120,6 +120,23 @@ class _ObjectInspectorRouter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (ViewerViewportScenePolicy.isMepObject(object)) {
+      final mepAdapter = _standaloneAdapters.forKey(BimElementInspectorKeys.mep);
+      if (mepAdapter != null) {
+        return mepAdapter.build(
+          context,
+          BimInspectorContext(
+            scene: scene,
+            object: object,
+            units: units,
+            commands: commands,
+            onApplied: onApplied,
+            onEditBoundary: onEditBoundary,
+          ),
+        );
+      }
+    }
+
     // Architectural Guard: Furniture, fixtures, proxies, and family instances
     // MUST strictly route to the dedicated Family Inspector and can never route
     // to wall, floor, or generic sections.

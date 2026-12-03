@@ -31,7 +31,7 @@ void main() {
       IfcImportCacheStore.nativeBimCacheSignatureFor(
         importSignature: sourceSignature,
       ),
-      'tbe-bimcache-v4-simple-box-window|$sourceSignature',
+      'tbe-bimcache-v5-mep-metadata|$sourceSignature',
     );
   });
 }

@@ -32,6 +32,7 @@ import '../../../families/application/family_instance_adapter.dart';
 import '../../../families/application/family_command_service.dart';
 import '../../../mep/mep_module.dart';
 import '../../../structure/presentation/structural_inspector_section.dart';
+import '../../../viewer/application/viewport/viewer_viewport_scene_policy.dart';
 import '../inspector_controller.dart';
 
 part 'elements/inspectors/object_inspector_router.dart';

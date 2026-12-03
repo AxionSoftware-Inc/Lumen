@@ -11,6 +11,15 @@ using Autodesk.Revit.DB.Visual;
 
 namespace ArvelaRevitExporter
 {
+    public class ExportDisciplineOptions
+    {
+        public bool IncludeArchitecture { get; set; } = true;
+        public bool IncludeStructure { get; set; } = true;
+        public bool IncludeMep { get; set; } = true;
+        public bool IncludeLinkedModels { get; set; } = true;
+        public static ExportDisciplineOptions All => new ExportDisciplineOptions();
+    }
+
     public class ConversionSummary
     {
         public int ObjectCount { get; set; }
@@ -23,6 +32,18 @@ namespace ArvelaRevitExporter
     public static class RevitModelConverter
     {
         public const double FeetToMeters = 0.3048;
+
+        [ThreadStatic]
+        private static Dictionary<long, (string? DiffuseHex, double Roughness, double Metallic)>? _pbrAssetCache;
+
+        [ThreadStatic]
+        private static Dictionary<long, (string FamilyName, string TypeName, long TypeId)>? _elementTypeCache;
+
+        private static void ResetPerExportCaches()
+        {
+            (_pbrAssetCache ??= new Dictionary<long, (string? DiffuseHex, double Roughness, double Metallic)>()).Clear();
+            (_elementTypeCache ??= new Dictionary<long, (string FamilyName, string TypeName, long TypeId)>()).Clear();
+        }
 
         private class ExtractedMeshPart
         {
@@ -44,8 +65,10 @@ namespace ArvelaRevitExporter
             }
         }
 
-        public static ConversionSummary ExportDocument(Document doc, Stream outputStream)
+        public static ConversionSummary ExportDocument(Document doc, Stream outputStream, ExportDisciplineOptions? options = null)
         {
+            options ??= ExportDisciplineOptions.All;
+            ResetPerExportCaches();
             var summary = new ConversionSummary();
 
             // 1. Darajalar (Levels) yig'ish
@@ -76,7 +99,7 @@ namespace ArvelaRevitExporter
             summary.LevelCount = levelList.Count;
 
             // 2. Modeldagi elementlarni yig'ish
-            var categories = GetExportCategories();
+            var categories = GetExportCategories(options);
             var catFilters = new List<ElementFilter>();
             foreach (var cat in categories)
             {
@@ -150,36 +173,39 @@ namespace ArvelaRevitExporter
                     summary,
                     isLinked: false);
 
-                // Bog'langan modellar (faqat Site / Topo / Context / Arch linklar; Structural va MEP o'tkazib yuboriladi)
-                var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
-                var linkMultiFilter = GetLinkMultiFilter();
-
-                foreach (RevitLinkInstance linkInst in linkCollector)
+                // Bog'langan (Linked) modellar
+                if (options.IncludeLinkedModels)
                 {
-                    if (default3D != null && linkInst.IsHidden(default3D)) continue;
-                    Document? linkDoc = null;
-                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                    if (linkDoc == null || !IsSiteOrContextLink(linkInst, linkDoc)) continue;
+                    var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
+                    var linkMultiFilter = GetLinkMultiFilter(options);
 
-                    Transform linkTransform = Transform.Identity;
-                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
+                    foreach (RevitLinkInstance linkInst in linkCollector)
+                    {
+                        if (default3D != null && linkInst.IsHidden(default3D)) continue;
+                        Document? linkDoc = null;
+                        try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                        if (linkDoc == null || !ShouldIncludeLink(linkInst, linkDoc, options)) continue;
 
-                    View3D? link3D = FindBest3DView(linkDoc);
+                        Transform linkTransform = Transform.Identity;
+                        try { linkTransform = linkInst.GetTotalTransform(); } catch { }
 
-                    WriteElementsFromDocument(
-                        linkDoc,
-                        linkMultiFilter,
-                        linkTransform,
-                        geomOptions,
-                        link3D,
-                        levelElevMap,
-                        levelList,
-                        fallbackLevelId,
-                        usedIds,
-                        ref maxId,
-                        writer,
-                        summary,
-                        isLinked: true);
+                        View3D? link3D = FindBest3DView(linkDoc);
+
+                        WriteElementsFromDocument(
+                            linkDoc,
+                            linkMultiFilter,
+                            linkTransform,
+                            geomOptions,
+                            link3D,
+                            levelElevMap,
+                            levelList,
+                            fallbackLevelId,
+                            usedIds,
+                            ref maxId,
+                            writer,
+                            summary,
+                            isLinked: true);
+                    }
                 }
 
                 writer.WriteEndArray(); // elements
@@ -192,8 +218,10 @@ namespace ArvelaRevitExporter
             return summary;
         }
 
-        public static ConversionSummary ExportBinaryDocument(Document doc, Stream outputStream)
+        public static ConversionSummary ExportBinaryDocument(Document doc, Stream outputStream, ExportDisciplineOptions? options = null)
         {
+            options ??= ExportDisciplineOptions.All;
+            ResetPerExportCaches();
             var summary = new ConversionSummary();
             var project = new BinaryProjectDocument
             {
@@ -230,7 +258,7 @@ namespace ArvelaRevitExporter
             summary.LevelCount = levelList.Count;
 
             // 2. Modeldagi elementlarni yig'ish
-            var categories = GetExportCategories();
+            var categories = GetExportCategories(options);
             var catFilters = new List<ElementFilter>();
             foreach (var cat in categories)
             {
@@ -270,38 +298,43 @@ namespace ArvelaRevitExporter
                 ref maxId,
                 project,
                 summary,
-                isLinked: false);
+                isLinked: false,
+                options: options);
 
-            // 2b. Bog'langan (Linked) modellar: faqat Site / Topo / Context / Arch linklar eksport qilinadi
-            var linkMultiFilter = GetLinkMultiFilter();
-            var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
-
-            foreach (RevitLinkInstance linkInst in linkCollector)
+            // 2b. Bog'langan (Linked) modellar
+            if (options.IncludeLinkedModels)
             {
-                if (default3D != null && linkInst.IsHidden(default3D)) continue;
-                Document? linkDoc = null;
-                try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                if (linkDoc == null || !IsSiteOrContextLink(linkInst, linkDoc)) continue;
+                var linkMultiFilter = GetLinkMultiFilter(options);
+                var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
 
-                Transform linkTransform = Transform.Identity;
-                try { linkTransform = linkInst.GetTotalTransform(); } catch { }
+                foreach (RevitLinkInstance linkInst in linkCollector)
+                {
+                    if (default3D != null && linkInst.IsHidden(default3D)) continue;
+                    Document? linkDoc = null;
+                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                    if (linkDoc == null || !ShouldIncludeLink(linkInst, linkDoc, options)) continue;
 
-                View3D? link3D = FindBest3DView(linkDoc);
+                    Transform linkTransform = Transform.Identity;
+                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
 
-                CollectBinaryElements(
-                    linkDoc,
-                    linkMultiFilter,
-                    linkTransform,
-                    geomOptions,
-                    link3D,
-                    levelElevMap,
-                    levelList,
-                    fallbackLevelId,
-                    usedIds,
-                    ref maxId,
-                    project,
-                    summary,
-                    isLinked: true);
+                    View3D? link3D = FindBest3DView(linkDoc);
+
+                    CollectBinaryElements(
+                        linkDoc,
+                        linkMultiFilter,
+                        linkTransform,
+                        geomOptions,
+                        link3D,
+                        levelElevMap,
+                        levelList,
+                        fallbackLevelId,
+                        usedIds,
+                        ref maxId,
+                        project,
+                        summary,
+                        isLinked: true,
+                        options: options);
+                }
             }
 
             // 3. Grid o'qlari, Xonalar (Rooms), FloorPlan va Section ko'rinishlarini yig'ish
@@ -568,15 +601,178 @@ namespace ArvelaRevitExporter
                 }
             }
             catch { }
+
+            // 5. Fasad va qirqim balandlik ko'rinishlari (Elevations)
+            try
+            {
+                var elevations = new FilteredElementCollector(doc).OfClass(typeof(ViewSection));
+                foreach (ViewSection vs in elevations)
+                {
+                    if (vs.IsTemplate || vs.ViewType != ViewType.Elevation) continue;
+                    long id = ++maxId;
+                    usedIds.Add(id);
+                    var meta = new Dictionary<string, string>
+                    {
+                        { "arvela_type", "elevation" },
+                        { "category", "Elevations" },
+                        { "scale", vs.Scale.ToString(inv) },
+                        { "revit_id", vs.Id.GetId().ToString() }
+                    };
+                    try
+                    {
+                        XYZ orig = vs.Origin;
+                        XYZ dir = vs.ViewDirection;
+                        meta["origin_x"] = Math.Round(orig.X * FeetToMeters, 4).ToString(inv);
+                        meta["origin_y"] = Math.Round(orig.Y * FeetToMeters, 4).ToString(inv);
+                        meta["origin_z"] = Math.Round(orig.Z * FeetToMeters, 4).ToString(inv);
+                        meta["view_dir_x"] = Math.Round(dir.X, 4).ToString(inv);
+                        meta["view_dir_y"] = Math.Round(dir.Y, 4).ToString(inv);
+                        meta["view_dir_z"] = Math.Round(dir.Z, 4).ToString(inv);
+                    }
+                    catch { }
+
+                    project.Elements.Add(new BinaryElementRecord
+                    {
+                        Id = id,
+                        Kind = ArvelaBinaryConstants.KindProxy,
+                        Name = vs.Name ?? "Elevation",
+                        LevelId = fallbackLevelId,
+                        Vertices = Array.Empty<float>(),
+                        Indices = Array.Empty<int>(),
+                        Metadata = meta
+                    });
+                }
+            }
+            catch { }
+
+            // 6. 3D ko'rinishlar (View3D)
+            try
+            {
+                var views3d = new FilteredElementCollector(doc).OfClass(typeof(View3D));
+                foreach (View3D v3d in views3d)
+                {
+                    if (v3d.IsTemplate) continue;
+                    long id = ++maxId;
+                    usedIds.Add(id);
+                    var meta = new Dictionary<string, string>
+                    {
+                        { "arvela_type", "view_3d" },
+                        { "category", "3D Views" },
+                        { "is_perspective", v3d.IsPerspective ? "true" : "false" },
+                        { "revit_id", v3d.Id.GetId().ToString() }
+                    };
+                    try
+                    {
+                        ViewOrientation3D ori = v3d.GetOrientation();
+                        meta["eye_x"] = Math.Round(ori.EyePosition.X * FeetToMeters, 4).ToString(inv);
+                        meta["eye_y"] = Math.Round(ori.EyePosition.Y * FeetToMeters, 4).ToString(inv);
+                        meta["eye_z"] = Math.Round(ori.EyePosition.Z * FeetToMeters, 4).ToString(inv);
+                        meta["forward_x"] = Math.Round(ori.ForwardDirection.X, 4).ToString(inv);
+                        meta["forward_y"] = Math.Round(ori.ForwardDirection.Y, 4).ToString(inv);
+                        meta["forward_z"] = Math.Round(ori.ForwardDirection.Z, 4).ToString(inv);
+                        meta["up_x"] = Math.Round(ori.UpDirection.X, 4).ToString(inv);
+                        meta["up_y"] = Math.Round(ori.UpDirection.Y, 4).ToString(inv);
+                        meta["up_z"] = Math.Round(ori.UpDirection.Z, 4).ToString(inv);
+                    }
+                    catch { }
+
+                    project.Elements.Add(new BinaryElementRecord
+                    {
+                        Id = id,
+                        Kind = ArvelaBinaryConstants.KindProxy,
+                        Name = v3d.Name ?? "3D View",
+                        LevelId = fallbackLevelId,
+                        Vertices = Array.Empty<float>(),
+                        Indices = Array.Empty<int>(),
+                        Metadata = meta
+                    });
+                }
+            }
+            catch { }
+
+            // 7. Sheetlar (ViewSheet) va ulardagi Viewport joylashuvi
+            try
+            {
+                const double feetToMm = 304.8;
+                var sheets = new FilteredElementCollector(doc).OfClass(typeof(ViewSheet));
+                foreach (ViewSheet sheet in sheets)
+                {
+                    if (sheet.IsTemplate || sheet.IsPlaceholder) continue;
+                    long id = ++maxId;
+                    usedIds.Add(id);
+
+                    double widthMm = 841.0;
+                    double heightMm = 594.0;
+                    try
+                    {
+                        BoundingBoxUV outline = sheet.Outline;
+                        if (outline != null)
+                        {
+                            double w = (outline.Max.U - outline.Min.U) * feetToMm;
+                            double h = (outline.Max.V - outline.Min.V) * feetToMm;
+                            if (w > 10.0 && h > 10.0)
+                            {
+                                widthMm = Math.Round(w, 1);
+                                heightMm = Math.Round(h, 1);
+                            }
+                        }
+                    }
+                    catch { }
+
+                    var vpEntries = new List<string>();
+                    try
+                    {
+                        foreach (ElementId vpId in sheet.GetAllViewports())
+                        {
+                            if (!(doc.GetElement(vpId) is Viewport vp)) continue;
+                            View? placedView = doc.GetElement(vp.ViewId) as View;
+                            string vName = (placedView?.Name ?? "View").Replace("|", "/").Replace(";", ",");
+                            string vType = placedView?.ViewType.ToString() ?? "Unknown";
+                            int vScale = placedView?.Scale ?? 100;
+                            XYZ center = vp.GetBoxCenter();
+                            Outline box = vp.GetBoxOutline();
+                            double cxMm = Math.Round(center.X * feetToMm, 1);
+                            double cyMm = Math.Round(center.Y * feetToMm, 1);
+                            double wMm = Math.Round((box.MaximumPoint.X - box.MinimumPoint.X) * feetToMm, 1);
+                            double hMm = Math.Round((box.MaximumPoint.Y - box.MinimumPoint.Y) * feetToMm, 1);
+                            vpEntries.Add(
+                                $"{vp.ViewId.GetId()}|{vName}|{vType}|{cxMm.ToString(inv)}|{cyMm.ToString(inv)}|{wMm.ToString(inv)}|{hMm.ToString(inv)}|{vScale}");
+                        }
+                    }
+                    catch { }
+
+                    project.Elements.Add(new BinaryElementRecord
+                    {
+                        Id = id,
+                        Kind = ArvelaBinaryConstants.KindProxy,
+                        Name = $"{sheet.SheetNumber} - {sheet.Name}",
+                        LevelId = fallbackLevelId,
+                        Vertices = Array.Empty<float>(),
+                        Indices = Array.Empty<int>(),
+                        Metadata = new Dictionary<string, string>
+                        {
+                            { "arvela_type", "sheet" },
+                            { "category", "Sheets" },
+                            { "sheet_number", sheet.SheetNumber ?? string.Empty },
+                            { "sheet_name", sheet.Name ?? string.Empty },
+                            { "width_mm", widthMm.ToString(inv) },
+                            { "height_mm", heightMm.ToString(inv) },
+                            { "viewports", string.Join(";", vpEntries) },
+                            { "revit_id", sheet.Id.GetId().ToString() }
+                        }
+                    });
+                }
+            }
+            catch { }
         }
 
-        public static ConversionSummary ExportTecPackage(Document doc, Stream outputStream)
+        public static ConversionSummary ExportTecPackage(Document doc, Stream outputStream, ExportDisciplineOptions? options = null)
         {
             ConversionSummary summary;
             byte[] binaryBytes;
             using (var mem = new MemoryStream())
             {
-                summary = ExportBinaryDocument(doc, mem);
+                summary = ExportBinaryDocument(doc, mem, options);
                 binaryBytes = mem.ToArray();
             }
 
@@ -602,7 +798,7 @@ namespace ArvelaRevitExporter
                     writer.WriteEndObject();
                 }
 
-                var modelEntry = archive.CreateEntry("model.tbe.bin", CompressionLevel.Optimal);
+                var modelEntry = archive.CreateEntry("model.tbe.bin", CompressionLevel.Fastest);
                 using (var entryStream = modelEntry.Open())
                 {
                     entryStream.Write(binaryBytes, 0, binaryBytes.Length);
@@ -612,9 +808,58 @@ namespace ArvelaRevitExporter
             return summary;
         }
 
-        private static List<BuiltInCategory> GetExportCategories()
+        public static string GetDisciplineForCategory(BuiltInCategory bic)
         {
-            return new List<BuiltInCategory>
+            switch (bic)
+            {
+                case BuiltInCategory.OST_Columns:
+                case BuiltInCategory.OST_StructuralColumns:
+                case BuiltInCategory.OST_StructuralFraming:
+                case BuiltInCategory.OST_StructuralFoundation:
+                case BuiltInCategory.OST_StructuralStiffener:
+                case BuiltInCategory.OST_StructuralTendons:
+                case BuiltInCategory.OST_Rebar:
+                case BuiltInCategory.OST_Coupler:
+                case BuiltInCategory.OST_EdgeSlab:
+                    return "structure";
+
+                case BuiltInCategory.OST_LightingFixtures:
+                case BuiltInCategory.OST_LightingDevices:
+                case BuiltInCategory.OST_ElectricalFixtures:
+                case BuiltInCategory.OST_ElectricalEquipment:
+                case BuiltInCategory.OST_CableTray:
+                case BuiltInCategory.OST_CableTrayFitting:
+                case BuiltInCategory.OST_Conduit:
+                case BuiltInCategory.OST_ConduitFitting:
+                case BuiltInCategory.OST_FireAlarmDevices:
+                case BuiltInCategory.OST_CommunicationDevices:
+                case BuiltInCategory.OST_DataDevices:
+                case BuiltInCategory.OST_SecurityDevices:
+                case BuiltInCategory.OST_MechanicalEquipment:
+                case BuiltInCategory.OST_DuctCurves:
+                case BuiltInCategory.OST_DuctFitting:
+                case BuiltInCategory.OST_DuctAccessory:
+                case BuiltInCategory.OST_FlexDuctCurves:
+                case BuiltInCategory.OST_DuctTerminal:
+                case BuiltInCategory.OST_DuctInsulations:
+                case BuiltInCategory.OST_PipeCurves:
+                case BuiltInCategory.OST_PipeFitting:
+                case BuiltInCategory.OST_PipeAccessory:
+                case BuiltInCategory.OST_FlexPipeCurves:
+                case BuiltInCategory.OST_PipeInsulations:
+                case BuiltInCategory.OST_Sprinklers:
+                case BuiltInCategory.OST_PlumbingFixtures:
+                    return "mep";
+
+                default:
+                    return "architecture";
+            }
+        }
+
+        private static List<BuiltInCategory> GetExportCategories(ExportDisciplineOptions? options = null)
+        {
+            options ??= ExportDisciplineOptions.All;
+            var all = new List<BuiltInCategory>
             {
                 BuiltInCategory.OST_Walls,
                 BuiltInCategory.OST_Doors,
@@ -686,25 +931,50 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Sprinklers,
                 BuiltInCategory.OST_ModelText
             };
+
+            if (options.IncludeArchitecture && options.IncludeStructure && options.IncludeMep)
+            {
+                return all;
+            }
+
+            var filtered = new List<BuiltInCategory>();
+            foreach (var cat in all)
+            {
+                string disc = GetDisciplineForCategory(cat);
+                if (disc == "architecture" && options.IncludeArchitecture) filtered.Add(cat);
+                else if (disc == "structure" && options.IncludeStructure) filtered.Add(cat);
+                else if (disc == "mep" && options.IncludeMep) filtered.Add(cat);
+            }
+            if (options.IncludeStructure && !options.IncludeArchitecture)
+            {
+                if (!filtered.Contains(BuiltInCategory.OST_Walls)) filtered.Add(BuiltInCategory.OST_Walls);
+                if (!filtered.Contains(BuiltInCategory.OST_Floors)) filtered.Add(BuiltInCategory.OST_Floors);
+            }
+            return filtered.Count > 0 ? filtered : all;
         }
 
-        private static bool IsSiteOrContextLink(RevitLinkInstance linkInst, Document linkDoc)
+        private static bool ShouldIncludeLink(RevitLinkInstance linkInst, Document linkDoc, ExportDisciplineOptions options)
         {
+            if (!options.IncludeLinkedModels) return false;
             string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
-            if (combined.Contains("struct") || combined.Contains("mep") ||
+            if (combined.Contains("struct") || combined.Contains("rebar"))
+            {
+                return options.IncludeStructure;
+            }
+            if (combined.Contains("mep") ||
                 combined.Contains("hvac") || combined.Contains("elec") ||
                 combined.Contains("plumb") || combined.Contains("fire") ||
                 combined.Contains("mech") || combined.Contains("pip") ||
-                combined.Contains("duct") || combined.Contains("rebar"))
+                combined.Contains("duct"))
             {
-                return false;
+                return options.IncludeMep;
             }
-            return true;
+            return options.IncludeArchitecture;
         }
 
-        private static LogicalOrFilter GetLinkMultiFilter()
+        private static LogicalOrFilter GetLinkMultiFilter(ExportDisciplineOptions? options = null)
         {
-            var linkCategories = GetExportCategories();
+            var linkCategories = GetExportCategories(options);
             var linkCatFilters = new List<ElementFilter>();
             foreach (var lcat in linkCategories)
             {
@@ -739,9 +1009,22 @@ namespace ArvelaRevitExporter
             }
         }
 
-        private static bool ShouldExportElement(Document sourceDoc, Element elem, View3D? active3D)
+        private static bool ShouldExportElement(Document sourceDoc, Element elem, View3D? active3D, ExportDisciplineOptions? options = null)
         {
             if (elem.Category == null) return false;
+
+            if (options != null && options.IncludeStructure && !options.IncludeArchitecture)
+            {
+                if (elem is Wall strWall)
+                {
+                    if (strWall.StructuralUsage == StructuralWallUsage.NonBearing) return false;
+                }
+                else if (elem is Floor strFloor)
+                {
+                    var isStrParam = strFloor.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL);
+                    if (isStrParam == null || isStrParam.AsInteger() != 1) return false;
+                }
+            }
 
             // 1. Faol bo'lmagan Design Option lardagi elementlarni chiqarib tashlash
             try
@@ -788,12 +1071,15 @@ namespace ArvelaRevitExporter
             catch { }
 
             // 3. Faol 3D ko'rinishda yashirilgan element va kategoriyalarni o'tkazib yuborish
+            // (MEP va Structure kategoriyalari ko'pincha arxitektura {3D} ko'rinishida yashirilgan bo'ladi)
             if (active3D != null)
             {
                 try
                 {
                     if (elem.IsHidden(active3D)) return false;
-                    if (active3D.GetCategoryHidden(elem.Category.Id)) return false;
+                    string disc = GetDisciplineForCategory(elem.Category.BuiltInCategory);
+                    if (disc == "architecture" && active3D.GetCategoryHidden(elem.Category.Id))
+                        return false;
                 }
                 catch { }
             }
@@ -814,7 +1100,7 @@ namespace ArvelaRevitExporter
             return true;
         }
 
-        private static List<Element> GetAllExportableElements(Document sourceDoc, ElementFilter multiFilter, View3D? active3D)
+        private static List<Element> GetAllExportableElements(Document sourceDoc, ElementFilter multiFilter, View3D? active3D, ExportDisciplineOptions? options = null)
         {
             var baseList = new FilteredElementCollector(sourceDoc)
                 .WherePasses(multiFilter)
@@ -826,31 +1112,34 @@ namespace ArvelaRevitExporter
 
             foreach (var elem in baseList)
             {
-                if (!ShouldExportElement(sourceDoc, elem, active3D)) continue;
+                if (!ShouldExportElement(sourceDoc, elem, active3D, options)) continue;
                 if (seenIds.Add(elem.Id.GetId()))
                 {
                     result.Add(elem);
                 }
             }
 
-            // WallSweep (karnizlar, profillar) ni sinf darajasida ham kafolatli yig'ish
-            try
+            // WallSweep (karnizlar, profillar) faqat Arxitektura yoqilgan bo'lsa yig'iladi
+            if (options == null || options.IncludeArchitecture)
             {
-                var sweeps = new FilteredElementCollector(sourceDoc)
-                    .OfClass(typeof(WallSweep))
-                    .WhereElementIsNotElementType()
-                    .ToElements();
-
-                foreach (var sw in sweeps)
+                try
                 {
-                    if (!ShouldExportElement(sourceDoc, sw, active3D)) continue;
-                    if (seenIds.Add(sw.Id.GetId()))
+                    var sweeps = new FilteredElementCollector(sourceDoc)
+                        .OfClass(typeof(WallSweep))
+                        .WhereElementIsNotElementType()
+                        .ToElements();
+
+                    foreach (var sw in sweeps)
                     {
-                        result.Add(sw);
+                        if (!ShouldExportElement(sourceDoc, sw, active3D, options)) continue;
+                        if (seenIds.Add(sw.Id.GetId()))
+                        {
+                            result.Add(sw);
+                        }
                     }
                 }
+                catch { }
             }
-            catch { }
 
             return result;
         }
@@ -868,9 +1157,10 @@ namespace ArvelaRevitExporter
             ref long maxId,
             BinaryProjectDocument project,
             ConversionSummary summary,
-            bool isLinked)
+            bool isLinked,
+            ExportDisciplineOptions? options = null)
         {
-            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D);
+            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D, options);
             bool isLargeProject = elements.Count > 3000;
             Options effectiveGeomOptions = isLargeProject
                 ? new Options
@@ -899,13 +1189,15 @@ namespace ArvelaRevitExporter
                 if (elem.Category == null) continue;
 
                 partsByMat.Clear();
+                bool isMepElem = GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+                Options elemGeomOpts = isMepElem ? geomOptions : effectiveGeomOptions;
 
                 if (!TryExtractCachedSymbolGeometryByMaterial(
-                        sourceDoc, elem, rootTransform, effectiveGeomOptions,
+                        sourceDoc, elem, rootTransform, elemGeomOpts,
                         partsByMat, glassCache, symbolMeshCache, isLargeProject))
                 {
                     ExtractElementGeometryByMaterial(
-                        sourceDoc, elem, rootTransform, effectiveGeomOptions,
+                        sourceDoc, elem, rootTransform, elemGeomOpts,
                         fallbackViewOptions, partsByMat, glassCache, isLargeProject);
                 }
 
@@ -923,6 +1215,12 @@ namespace ArvelaRevitExporter
                 long rawElemId = elem.Id.GetId();
                 string catName = elem.Category.Name;
                 BuiltInCategory bic = elem.Category.BuiltInCategory;
+                string elemDiscipline = GetDisciplineForCategory(bic);
+                if (options != null && options.IncludeStructure && !options.IncludeArchitecture &&
+                    (elem is Wall || elem is Floor))
+                {
+                    elemDiscipline = "structure";
+                }
                 bool usedPrimaryId = false;
 
                 for (int pIdx = 0; pIdx < validParts.Count; pIdx++)
@@ -945,12 +1243,13 @@ namespace ArvelaRevitExporter
 
                     var matInfo = ResolveMaterialInfoEx(sourceDoc, elem, part.MaterialId, bic, forceGlass: part.IsGlass);
 
-                    float[] vertArray = new float[part.Positions.Count];
-                    for (int i = 0; i < part.Positions.Count; i += 3)
+                    int posCount = part.Positions.Count;
+                    float[] vertArray = new float[posCount];
+                    for (int i = 0; i < posCount; i += 3)
                     {
-                        vertArray[i] = (float)Math.Round(part.Positions[i], 4);
-                        vertArray[i + 1] = (float)Math.Round(part.Positions[i + 1], 4);
-                        vertArray[i + 2] = (float)Math.Round(part.Positions[i + 2] - levelElevation, 4);
+                        vertArray[i] = (float)part.Positions[i];
+                        vertArray[i + 1] = (float)part.Positions[i + 1];
+                        vertArray[i + 2] = (float)(part.Positions[i + 2] - levelElevation);
                     }
 
                     string elemName = validParts.Count > 1
@@ -979,6 +1278,7 @@ namespace ArvelaRevitExporter
                         Metadata = new Dictionary<string, string>
                         {
                             { "category", catName },
+                            { "discipline", elemDiscipline },
                             { "material_name", matInfo.Name },
                             { "material_color", matInfo.ColorHex },
                             { "material_category", matInfo.Category },
@@ -1011,8 +1311,14 @@ namespace ArvelaRevitExporter
                     }
 
                     CopyElementTypeMetadata(sourceDoc, elem, record.Metadata);
-                    CopyParametersToMetadata(elem, record.Metadata, isLargeProject);
-                    PopulateMepMetadata(elem, bic, record.Metadata);
+                    if (isPrimary)
+                    {
+                        CopyParametersToMetadata(elem, record.Metadata, isLargeProject);
+                    }
+                    if (elemDiscipline == "mep")
+                    {
+                        PopulateMepMetadata(elem, bic, record.Metadata);
+                    }
 
                     project.Elements.Add(record);
                     summary.ObjectCount++;
@@ -1559,7 +1865,8 @@ namespace ArvelaRevitExporter
                                elem.Category?.BuiltInCategory == BuiltInCategory.OST_RoofSoffit ||
                                elem.Category?.BuiltInCategory == BuiltInCategory.OST_EdgeSlab;
 
-            bool isViewPriority = isHostSweep ||
+            bool isMep = elem.Category != null && GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+            bool isViewPriority = !isMep && (isHostSweep ||
                                   elem is Wall ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Walls ||
                                   elem is FamilyInstance ||
@@ -1567,7 +1874,7 @@ namespace ArvelaRevitExporter
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Doors ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_GenericModel ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Site ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid;
+                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid);
 
             if (isViewPriority && fallbackViewOptions != null)
             {
@@ -1649,6 +1956,25 @@ namespace ArvelaRevitExporter
                     partsByMat.Remove(matId.GetId());
                 }
             }
+
+            if (partsByMat.Count == 0 && elem is MEPCurve)
+            {
+                var matId = elem.Category?.Material?.Id ?? ElementId.InvalidElementId;
+                var part = GetOrCreateMaterialPart(sourceDoc, partsByMat, matId, glassCache);
+                TryExtractMepCurveFallbackGeometry(elem, rootTransform, part);
+                if (part.Positions.Count == 0)
+                {
+                    partsByMat.Remove(matId.GetId());
+                }
+            }
+        }
+
+        private static int CountPartPositions(Dictionary<long, ExtractedMeshPart> partsByMat)
+        {
+            int total = 0;
+            foreach (var p in partsByMat.Values)
+                total += p.Positions.Count;
+            return total;
         }
 
         private static void ExtractSolidGeometryByMaterial(
@@ -1675,7 +2001,7 @@ namespace ArvelaRevitExporter
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
-                    int partsBefore = partsByMat.Values.Sum(p => p.Positions.Count);
+                    int partsBefore = CountPartPositions(partsByMat);
 
                     GeometryElement? instGeom = null;
                     try { instGeom = instance.GetInstanceGeometry(); } catch { }
@@ -1684,7 +2010,7 @@ namespace ArvelaRevitExporter
                         ExtractSolidGeometryByMaterial(doc, elem, instGeom, transform, partsByMat, glassCache, isLargeProject);
                     }
 
-                    if (partsByMat.Values.Sum(p => p.Positions.Count) == partsBefore)
+                    if (CountPartPositions(partsByMat) == partsBefore)
                     {
                         GeometryElement? symGeom = null;
                         try { symGeom = instance.GetSymbolGeometry(); } catch { }
@@ -1733,7 +2059,7 @@ namespace ArvelaRevitExporter
                 {
                     var controls = new SolidOrShellTessellationControls
                     {
-                        LevelOfDetail = isLargeProject ? 0.25 : 0.5
+                        LevelOfDetail = isLargeProject ? 0.1 : 0.35
                     };
                     TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, controls);
                     AddTessellatedShell(shell, transform, singlePart);
@@ -1743,7 +2069,7 @@ namespace ArvelaRevitExporter
                 {
                     try
                     {
-                        var fallbackControls = new SolidOrShellTessellationControls { LevelOfDetail = 0.1 };
+                        var fallbackControls = new SolidOrShellTessellationControls { LevelOfDetail = 0.05 };
                         TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, fallbackControls);
                         AddTessellatedShell(shell, transform, singlePart);
                         if (singlePart.Positions.Count > countBefore) return;
@@ -1756,16 +2082,19 @@ namespace ArvelaRevitExporter
             {
                 var part = GetOrCreateMaterialPart(doc, partsByMat, face.MaterialElementId, glassCache);
                 Mesh? revitMesh = null;
-                try { revitMesh = face.Triangulate(); } catch { }
+                try
+                {
+                    revitMesh = isLargeProject ? face.Triangulate(0.15) : face.Triangulate();
+                }
+                catch { }
 
                 if (revitMesh == null || revitMesh.NumTriangles == 0)
                 {
-                    double[] lods = new[] { 0.5, 0.2, 0.8, 1.0, 0.1, 0.05, 0.01 };
-                    foreach (var lod in lods)
+                    try
                     {
-                        try { revitMesh = face.Triangulate(lod); } catch { }
-                        if (revitMesh != null && revitMesh.NumTriangles > 0) break;
+                        revitMesh = face.Triangulate(isLargeProject ? 0.05 : 0.2);
                     }
+                    catch { }
                 }
 
                 if (revitMesh != null && revitMesh.NumTriangles > 0)
@@ -1774,7 +2103,7 @@ namespace ArvelaRevitExporter
                         ref part.MinX, ref part.MinY, ref part.MinZ,
                         ref part.MaxX, ref part.MaxY, ref part.MaxZ);
                 }
-                else
+                else if (!isLargeProject)
                 {
                     try { ExtractFaceFromEdges(face, transform, part); } catch { }
                 }
@@ -1800,7 +2129,8 @@ namespace ArvelaRevitExporter
                                elem.Category?.BuiltInCategory == BuiltInCategory.OST_RoofSoffit ||
                                elem.Category?.BuiltInCategory == BuiltInCategory.OST_EdgeSlab;
 
-            bool isViewPriority = isHostSweep ||
+            bool isMep = elem.Category != null && GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+            bool isViewPriority = !isMep && (isHostSweep ||
                                   elem is Wall ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Walls ||
                                   elem is FamilyInstance ||
@@ -1808,7 +2138,7 @@ namespace ArvelaRevitExporter
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Doors ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_GenericModel ||
                                   elem.Category?.BuiltInCategory == BuiltInCategory.OST_Site ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid;
+                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid);
 
             // 1. Agar element View talab qilsa (karniz, sweep, deraza, fasad dekoratsiyasi) va fallbackViewOptions mavjud bo'lsa:
             if (isViewPriority && fallbackViewOptions != null)
@@ -1887,6 +2217,39 @@ namespace ArvelaRevitExporter
             {
                 TryExtractRebarFallbackGeometry(sourceDoc, elem, rootTransform, fallbackViewOptions, opaquePart);
             }
+
+            if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0 && elem is MEPCurve)
+            {
+                TryExtractMepCurveFallbackGeometry(elem, rootTransform, opaquePart);
+            }
+        }
+
+        private static void TryExtractMepCurveFallbackGeometry(
+            Element elem,
+            Transform rootTransform,
+            ExtractedMeshPart targetPart)
+        {
+            try
+            {
+                if (elem is MEPCurve mepCurve &&
+                    mepCurve.Location is LocationCurve locCurve &&
+                    locCurve.Curve != null)
+                {
+                    double diameterFeet = 0.0;
+                    try { diameterFeet = mepCurve.Diameter; } catch { }
+                    if (diameterFeet <= 1e-5)
+                    {
+                        double w = 0.0, h = 0.0;
+                        try { w = mepCurve.Width; } catch { }
+                        try { h = mepCurve.Height; } catch { }
+                        diameterFeet = Math.Max(w, h);
+                    }
+                    if (diameterFeet <= 1e-5) diameterFeet = 0.1; // ~30 mm fallback
+                    double radiusMeters = diameterFeet * 0.5 * FeetToMeters;
+                    AppendTessellatedRebarCurve(locCurve.Curve, rootTransform, radiusMeters, targetPart);
+                }
+            }
+            catch { }
         }
 
         private static void TryExtractRebarFallbackGeometry(
@@ -2452,6 +2815,12 @@ namespace ArvelaRevitExporter
                 if (mat.AppearanceAssetId == null || mat.AppearanceAssetId == ElementId.InvalidElementId)
                     return (diffuseHex, roughness, metallic);
 
+                long assetIdKey = mat.AppearanceAssetId.GetId();
+                if (_pbrAssetCache != null && _pbrAssetCache.TryGetValue(assetIdKey, out var cachedPbr))
+                {
+                    return cachedPbr;
+                }
+
                 if (!(doc.GetElement(mat.AppearanceAssetId) is AppearanceAssetElement assetElem))
                     return (diffuseHex, roughness, metallic);
 
@@ -2500,6 +2869,11 @@ namespace ArvelaRevitExporter
                 }
             }
             catch { }
+
+            if (mat.AppearanceAssetId != null && mat.AppearanceAssetId != ElementId.InvalidElementId && _pbrAssetCache != null)
+            {
+                _pbrAssetCache[mat.AppearanceAssetId.GetId()] = (diffuseHex, roughness, metallic);
+            }
 
             return (diffuseHex, roughness, metallic);
         }
@@ -2727,24 +3101,35 @@ namespace ArvelaRevitExporter
         {
             try
             {
-                ElementType? elemType = sourceDoc.GetElement(elem.GetTypeId()) as ElementType;
-                if (elemType != null)
+                ElementId typeIdObj = elem.GetTypeId();
+                if (typeIdObj == null || typeIdObj == ElementId.InvalidElementId) return;
+                long typeKey = typeIdObj.GetId();
+
+                if (_elementTypeCache == null || !_elementTypeCache.TryGetValue(typeKey, out var typeInfo))
                 {
-                    if (!string.IsNullOrEmpty(elemType.FamilyName))
-                        metadata["family_name"] = elemType.FamilyName;
-                    if (!string.IsNullOrEmpty(elemType.Name))
-                        metadata["type_name"] = elemType.Name;
-                    if (elem is FamilyInstance fi)
+                    ElementType? elemType = sourceDoc.GetElement(typeIdObj) as ElementType;
+                    if (elemType == null) return;
+                    typeInfo = (elemType.FamilyName ?? string.Empty, elemType.Name ?? string.Empty, elemType.Id.GetId());
+                    if (_elementTypeCache != null)
                     {
-                        metadata["family_asset_key"] = $"revit_symbol:{elemType.Id.GetId()}";
-                        try
-                        {
-                            Transform tr = fi.GetTotalTransform();
-                            double rot = Math.Atan2(tr.BasisX.Y, tr.BasisX.X);
-                            metadata["revit_rotation_rad"] = Math.Round(rot, 5).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        }
-                        catch { }
+                        _elementTypeCache[typeKey] = typeInfo;
                     }
+                }
+
+                if (!string.IsNullOrEmpty(typeInfo.FamilyName))
+                    metadata["family_name"] = typeInfo.FamilyName;
+                if (!string.IsNullOrEmpty(typeInfo.TypeName))
+                    metadata["type_name"] = typeInfo.TypeName;
+                if (elem is FamilyInstance fi)
+                {
+                    metadata["family_asset_key"] = $"revit_symbol:{typeInfo.TypeId}";
+                    try
+                    {
+                        Transform tr = fi.GetTotalTransform();
+                        double rot = Math.Atan2(tr.BasisX.Y, tr.BasisX.X);
+                        metadata["revit_rotation_rad"] = Math.Round(rot, 5).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    catch { }
                 }
             }
             catch { }
@@ -2758,8 +3143,35 @@ namespace ArvelaRevitExporter
             "Sill Height", "Head Height", "Slope", "System Name", "System Classification"
         };
 
+        private static readonly (BuiltInParameter Param, string Key)[] _fastEssentialBuiltInParams =
+        {
+            (BuiltInParameter.ALL_MODEL_MARK, "Mark"),
+            (BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, "Comments"),
+            (BuiltInParameter.HOST_AREA_COMPUTED, "Area"),
+            (BuiltInParameter.HOST_VOLUME_COMPUTED, "Volume")
+        };
+
         private static void CopyParametersToMetadata(Element elem, Dictionary<string, string> metadata, bool isLargeProject = false)
         {
+            if (isLargeProject)
+            {
+                foreach (var (bp, key) in _fastEssentialBuiltInParams)
+                {
+                    try
+                    {
+                        Parameter? p = elem.get_Parameter(bp);
+                        if (p == null || !p.HasValue) continue;
+                        string val = p.AsValueString() ?? p.AsString() ?? string.Empty;
+                        if (!string.IsNullOrEmpty(val) && val.Length < 250 && !metadata.ContainsKey(key))
+                        {
+                            metadata[key] = val.Replace("°", " deg");
+                        }
+                    }
+                    catch { }
+                }
+                return;
+            }
+
             foreach (Parameter param in elem.Parameters)
             {
                 string? defName = param.Definition?.Name;
@@ -2777,6 +3189,14 @@ namespace ArvelaRevitExporter
                 }
             }
         }
+
+        private static readonly BuiltInParameter[] _levelParams =
+        {
+            BuiltInParameter.FAMILY_LEVEL_PARAM,
+            BuiltInParameter.SCHEDULE_LEVEL_PARAM,
+            BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
+            BuiltInParameter.ROOM_LEVEL_ID
+        };
 
         private static long GetElementLevelId(
             Element elem,
@@ -2822,15 +3242,7 @@ namespace ArvelaRevitExporter
             }
 
             // 4. Built-in parametrlar orqali darajani qidirish
-            BuiltInParameter[] levelParams = new[]
-            {
-                BuiltInParameter.FAMILY_LEVEL_PARAM,
-                BuiltInParameter.SCHEDULE_LEVEL_PARAM,
-                BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
-                BuiltInParameter.ROOM_LEVEL_ID
-            };
-
-            foreach (var bp in levelParams)
+            foreach (var bp in _levelParams)
             {
                 var param = elem.get_Parameter(bp);
                 if (param != null && param.HasValue)
@@ -2868,33 +3280,33 @@ namespace ArvelaRevitExporter
             return cat switch
             {
                 BuiltInCategory.OST_Walls => "#CBD5E1",
-                BuiltInCategory.OST_Doors => "#D97706",
+                BuiltInCategory.OST_Doors => "#CBD5E1",
                 BuiltInCategory.OST_Windows => "#93C5FD",
                 BuiltInCategory.OST_Floors => "#E2E8F0",
-                BuiltInCategory.OST_Roofs => "#64748B",
+                BuiltInCategory.OST_Roofs => "#94A3B8",
                 BuiltInCategory.OST_Columns or BuiltInCategory.OST_StructuralColumns => "#94A3B8",
-                BuiltInCategory.OST_StructuralFraming or BuiltInCategory.OST_StructuralTruss => "#64748B",
-                BuiltInCategory.OST_StructuralFoundation => "#78716C",
-                BuiltInCategory.OST_StructConnections or BuiltInCategory.OST_StructuralStiffener => "#475569",
+                BuiltInCategory.OST_StructuralFraming or BuiltInCategory.OST_StructuralTruss => "#94A3B8",
+                BuiltInCategory.OST_StructuralFoundation => "#94A3B8",
+                BuiltInCategory.OST_StructConnections or BuiltInCategory.OST_StructuralStiffener => "#64748B",
                 BuiltInCategory.OST_Rebar or BuiltInCategory.OST_AreaRein or BuiltInCategory.OST_PathRein or BuiltInCategory.OST_FabricReinforcement or BuiltInCategory.OST_Coupler or BuiltInCategory.OST_StructuralTendons => "#B45309",
-                BuiltInCategory.OST_Furniture or BuiltInCategory.OST_FurnitureSystems => "#A78BFA",
-                BuiltInCategory.OST_PlumbingFixtures => "#38BDF8",
-                BuiltInCategory.OST_Casework => "#F59E0B",
-                BuiltInCategory.OST_Stairs or BuiltInCategory.OST_Ramps => "#94A3B8",
-                BuiltInCategory.OST_CurtainWallPanels => "#60A5FA",
-                BuiltInCategory.OST_CurtainWallMullions => "#475569",
-                BuiltInCategory.OST_Planting => "#4ADE80",
-                BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#7C9082",
+                BuiltInCategory.OST_Furniture or BuiltInCategory.OST_FurnitureSystems => "#CBD5E1",
+                BuiltInCategory.OST_PlumbingFixtures => "#CBD5E1",
+                BuiltInCategory.OST_Casework => "#CBD5E1",
+                BuiltInCategory.OST_Stairs or BuiltInCategory.OST_Ramps => "#CBD5E1",
+                BuiltInCategory.OST_CurtainWallPanels => "#93C5FD",
+                BuiltInCategory.OST_CurtainWallMullions => "#64748B",
+                BuiltInCategory.OST_Planting => "#CBD5E1",
+                BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#CBD5E1",
                 BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
                 BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
                 BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal or BuiltInCategory.OST_DuctInsulations => "#38BDF8",
                 BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment or BuiltInCategory.OST_ElectricalFixtures or BuiltInCategory.OST_LightingDevices or BuiltInCategory.OST_LightingFixtures => "#D97706",
                 BuiltInCategory.OST_MechanicalEquipment => "#64748B",
                 BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#8B5CF6",
-                BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#475569",
+                BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#94A3B8",
                 BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter or BuiltInCategory.OST_RoofSoffit or BuiltInCategory.OST_EdgeSlab => "#CBD5E1",
-                BuiltInCategory.OST_SpecialityEquipment => "#60A5FA",
-                BuiltInCategory.OST_Entourage => "#F472B6",
+                BuiltInCategory.OST_SpecialityEquipment => "#CBD5E1",
+                BuiltInCategory.OST_Entourage => "#CBD5E1",
                 BuiltInCategory.OST_StairsRailing or BuiltInCategory.OST_StairsRailingBaluster or BuiltInCategory.OST_Railings => "#94A3B8",
                 _ => "#CBD5E1"
             };

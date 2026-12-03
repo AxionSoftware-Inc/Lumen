@@ -151,7 +151,6 @@ bool is_compound_ifc_proxy(const RenderSceneObjectDTO& object) {
 }
 
 std::map<std::string, std::string> cache_primitive_metadata(const RenderSceneObjectDTO& object) {
-    if (object.kind != ApiElementKind::Wall && object.kind != ApiElementKind::Slab && object.kind != ApiElementKind::FloorSystem) return {};
     if (object.kind == ApiElementKind::Slab || object.kind == ApiElementKind::FloorSystem) {
         static constexpr std::array<std::string_view, 5> floor_keys{
             "floor_type", "floor_type_name", "material_name", "material_color", "assembly_id",
@@ -165,9 +164,10 @@ std::map<std::string, std::string> cache_primitive_metadata(const RenderSceneObj
         }
         return metadata;
     }
-    static constexpr std::array<std::string_view, 8> keys{
+    static constexpr std::array<std::string_view, 12> keys{
         "start_x", "start_y", "end_x", "end_y", "thickness_meters",
         "height_meters", "profile_corners", "layer_profile",
+        "discipline", "category", "material_color", "mep_system_classification",
     };
     std::map<std::string, std::string> metadata;
     for (const auto key : keys) {

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -50,24 +51,44 @@ namespace ArvelaRevitExporter
 
             try
             {
+                var exportOptions = new ExportDisciplineOptions { IncludeLinkedModels = false };
+                if (!isAuto)
+                {
+                    int linkCount = new FilteredElementCollector(doc)
+                        .OfClass(typeof(RevitLinkInstance))
+                        .Cast<RevitLinkInstance>()
+                        .Count(l => { try { return l.GetLinkDocument() != null; } catch { return false; } });
+                    if (linkCount > 0)
+                    {
+                        var linkPrompt = new TaskDialog("Arvela BIM — Bog'langan modellar")
+                        {
+                            MainInstruction = $"Loyihada {linkCount} ta bog'langan (Revit Link) fayl topildi.",
+                            MainContent = "Ularni ham eksportga qo'shishni xohlaysizmi?\n(Yo'q tanlansa eksport ancha tezroq bo'ladi.)",
+                            CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+                            DefaultButton = TaskDialogResult.No
+                        };
+                        exportOptions.IncludeLinkedModels = linkPrompt.Show() == TaskDialogResult.Yes;
+                    }
+                }
+
                 ConversionSummary summary;
                 using (var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
                 {
                     if (targetPath.EndsWith(".tec", StringComparison.OrdinalIgnoreCase))
                     {
-                        summary = RevitModelConverter.ExportTecPackage(doc, fs);
+                        summary = RevitModelConverter.ExportTecPackage(doc, fs, exportOptions);
                     }
                     else if (targetPath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
                     {
-                        // GZip orqali siqilgan ixcham ikkilik oqim (Wi-Fi uzatish hajmi bilan bir xil ixcham)
-                        using (var gz = new GZipStream(fs, CompressionLevel.Optimal, leaveOpen: true))
+                        // GZip orqali siqilgan ixcham ikkilik oqim (Wi-Fi uzatish hajmi bilan bir xil tez va ixcham)
+                        using (var gz = new GZipStream(fs, CompressionLevel.Fastest, leaveOpen: true))
                         {
-                            summary = RevitModelConverter.ExportBinaryDocument(doc, gz);
+                            summary = RevitModelConverter.ExportBinaryDocument(doc, gz, exportOptions);
                         }
                     }
                     else
                     {
-                        summary = RevitModelConverter.ExportDocument(doc, fs);
+                        summary = RevitModelConverter.ExportDocument(doc, fs, exportOptions);
                     }
                 }
 

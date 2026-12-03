@@ -227,6 +227,10 @@ internal class RenderScenePlatformView(
         view.setDisplayStyle(call.arguments as? String ?: "solid")
         result.success(null)
       }
+      "setActiveDiscipline" -> {
+        view.setActiveDiscipline(call.arguments as? String ?: "architecture")
+        result.success(null)
+      }
 
       "setViewportTheme" -> {
         view.setViewportTheme(call.arguments as? String ?: "light")

@@ -34,9 +34,10 @@ inline constexpr std::uint32_t kEndianMarker = 0x01020304u;
 inline constexpr std::uint64_t kMaxStringBytes = 16ull * 1024ull * 1024ull;
 inline constexpr std::uint64_t kMaxCollectionEntries = 32ull * 1024ull * 1024ull;
 inline constexpr std::size_t kSerializedFeatureEdgeBytes = sizeof(double) * 6 + sizeof(std::uint8_t);
-inline constexpr std::array<const char*, 8> kWallMetadataKeys{
+inline constexpr std::array<const char*, 12> kWallMetadataKeys{
     "start_x", "start_y", "end_x", "end_y", "thickness_meters",
     "height_meters", "profile_corners", "layer_profile",
+    "discipline", "category", "material_color", "mep_system_classification",
 };
 
 struct MappedPrimitive {

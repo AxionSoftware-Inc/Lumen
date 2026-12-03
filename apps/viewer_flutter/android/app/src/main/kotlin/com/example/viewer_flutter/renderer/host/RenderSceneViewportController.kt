@@ -45,6 +45,7 @@ internal class RenderSceneViewportController(
     var projectionMode: String
     var orbitProjectionStyle: String
     var displayStyle: String
+    var activeDiscipline: String
     var viewportTheme: String
     var shadowsEnabled: Boolean
     var ambientOcclusionEnabled: Boolean
@@ -521,6 +522,17 @@ internal class RenderSceneViewportController(
     host.invalidate()
   }
 
+  fun setActiveDiscipline(discipline: String) {
+    val normalized = discipline.trim().lowercase().ifEmpty { "architecture" }
+    if (host.activeDiscipline == normalized) return
+    host.activeDiscipline = normalized
+    refreshFaceMaterials()
+    host.syncVisibility()
+    host.refreshTintState()
+    host.requestRender(250L)
+    host.invalidate()
+  }
+
   fun rebuildNativeBimCacheEdgeBatches() {
     val engine = host.engine ?: return
     val scene = host.scene ?: return
@@ -617,6 +629,7 @@ internal class RenderSceneViewportController(
         viewportTheme = host.viewportTheme,
         fallback = fallback,
         baseColorOverride = entry.baseColor,
+        activeDiscipline = host.activeDiscipline,
       )
       val replacement = RenderSceneMaterialFactory.createInstance(
         resolved = resolved,
@@ -640,6 +653,7 @@ internal class RenderSceneViewportController(
         kindOverride = batch.key.kind,
         materialCategoryOverride = batch.key.materialVariant,
         baseColorOverride = batch.baseColor,
+        activeDiscipline = host.activeDiscipline,
       )
       val replacement = RenderSceneMaterialFactory.createInstance(
         resolved = resolved,
@@ -660,6 +674,7 @@ internal class RenderSceneViewportController(
         viewportTheme = host.viewportTheme,
         fallback = fallback,
         baseColorOverride = group.baseColor,
+        activeDiscipline = host.activeDiscipline,
       )
       val replacement = RenderSceneMaterialFactory.createInstance(
         resolved = resolved,

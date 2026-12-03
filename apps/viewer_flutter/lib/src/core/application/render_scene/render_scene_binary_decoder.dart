@@ -386,7 +386,10 @@ RenderSceneLoadResult parseRenderSceneBinary(
         }
         continue;
       }
-      if (arvelaType == 'floor_plan') {
+      if (arvelaType == 'floor_plan' ||
+          arvelaType == 'elevation' ||
+          arvelaType == 'view_3d' ||
+          arvelaType == 'sheet') {
         continue;
       }
       filteredObjects.add(obj);

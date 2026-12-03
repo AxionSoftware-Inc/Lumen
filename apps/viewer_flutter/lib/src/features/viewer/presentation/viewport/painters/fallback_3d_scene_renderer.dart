@@ -117,10 +117,12 @@ class Fallback3dSceneRenderer {
         isSelected: isSelected,
         isHighlighted: isHighlighted,
       );
-      final isMepContextUnderlay = activeDiscipline == BimDiscipline.mep &&
-          !isSelected &&
+      final isMepContextUnderlay = !isSelected &&
           !isHighlighted &&
-          !ViewerViewportScenePolicy.isMepObject(object);
+          ViewerViewportScenePolicy.isContextUnderlayObject(
+            object,
+            activeDiscipline,
+          );
 
       final fillAlpha = isMepContextUnderlay
           ? (displayStyle == RenderSceneDisplayStyle.wireframe ? 0.0 : 0.06)

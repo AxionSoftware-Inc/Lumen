@@ -47,6 +47,7 @@ internal class RenderSceneBatchController(
 
     var projectionMode: String
     var displayStyle: String
+    var activeDiscipline: String
     val edgeLineStyle: String
     val viewportTheme: String
     val activeLevelId: Long?
@@ -196,6 +197,7 @@ internal class RenderSceneBatchController(
     isEdge: Boolean,
   ): Boolean {
     if (host.projectionMode != "isometric") return true
+    if (!isEdge && (host.activeDiscipline == "mep" || host.activeDiscipline == "structure")) return true
     if (isEdge) {
       if (!isDetailEdgeKind(kind)) return true
     } else if (!isDetailBatch(kind, materialVariant)) {
@@ -551,6 +553,7 @@ internal class RenderSceneBatchController(
             displayStyle = host.displayStyle,
             viewportTheme = host.viewportTheme,
             fallback = fallback,
+            activeDiscipline = host.activeDiscipline,
           )
           if (resolved.lit && instance.material.hasParameter("pbrParams")) {
             RenderSceneStyle.applyPbrParams(instance, representative)
@@ -606,6 +609,7 @@ internal class RenderSceneBatchController(
             displayStyle = host.displayStyle,
             viewportTheme = host.viewportTheme,
             fallback = fallback,
+            activeDiscipline = host.activeDiscipline,
           )
           if (resolved.lit && instance.material.hasParameter("pbrParams")) {
             RenderSceneStyle.applyPbrParams(instance, representative)
@@ -748,6 +752,7 @@ internal class RenderSceneBatchController(
       fallback = fallbackMaterial,
       kindOverride = chunk.kind,
       materialCategoryOverride = chunk.materialCategory,
+      activeDiscipline = host.activeDiscipline,
     )
     val transformedBounds = host.transformBounds(chunk.sourceBounds)
     var chunkCapResult: RenderSceneGeometryUtils.SectionCutCapResult? = null
@@ -854,6 +859,7 @@ internal class RenderSceneBatchController(
         fallback = fallbackMaterial,
         kindOverride = chunk.kind,
         materialCategoryOverride = chunk.materialCategory,
+        activeDiscipline = host.activeDiscipline,
       )
       val color = resolved.baseColor
       val colorKey =

@@ -684,6 +684,51 @@ internal object RenderSceneMaterialFactory {
     )
   }
 
+  private fun isStructuralObject(objectData: SceneObject, kind: String): Boolean {
+    if (kind == "column" || kind == "beam" || kind == "slab") return true
+    val disc = (objectData.metadata["discipline"] ?: objectData.metadata["property.discipline"])
+      ?.trim()?.lowercase()
+    if (disc == "structure") return true
+    val cat = (objectData.metadata["revit_category"]
+      ?: objectData.metadata["category"]
+      ?: objectData.metadata["family_category"]
+      ?: objectData.metadata["property.family_category"])
+      ?.trim()?.lowercase().orEmpty()
+    return cat.contains("structural") || cat.contains("rebar") || cat == "columns" || cat == "column" || cat == "beam"
+  }
+
+  private fun isMepObject(objectData: SceneObject, kind: String): Boolean {
+    if (kind == "pipe" || kind == "duct" || kind == "cable_tray" || kind == "mep_equipment") return true
+    val disc = (objectData.metadata["discipline"] ?: objectData.metadata["property.discipline"])
+      ?.trim()?.lowercase()
+    if (disc == "mep") return true
+    if (objectData.metadata["mep_system_classification"]?.isNotBlank() == true ||
+      objectData.metadata["mep_system_name"]?.isNotBlank() == true ||
+      objectData.metadata["mep_size"]?.isNotBlank() == true) {
+      return true
+    }
+    val cat = (objectData.metadata["revit_category"]
+      ?: objectData.metadata["category"]
+      ?: objectData.metadata["family_category"]
+      ?: objectData.metadata["property.family_category"])
+      ?.trim()?.lowercase().orEmpty()
+    if (cat.isEmpty()) return false
+    return cat.contains("pipe") || cat.contains("duct") || cat.contains("cable tray") ||
+      cat.contains("cable_tray") || cat.contains("conduit") || cat.contains("sprinkler") ||
+      cat.contains("plumbing") || cat.contains("mechanical") || cat.contains("electrical") ||
+      cat.contains("lighting") || cat.contains("fire alarm") || cat.contains("communication") ||
+      cat.contains("data device") || cat.contains("security device")
+  }
+
+  fun isContextUnderlay(objectData: SceneObject, kind: String, activeDiscipline: String): Boolean {
+    if (kind == "sectioncap" || kind == "sectioncutedge") return false
+    return when (activeDiscipline.trim().lowercase()) {
+      "structure" -> !isStructuralObject(objectData, kind)
+      "mep" -> !isMepObject(objectData, kind)
+      else -> false
+    }
+  }
+
   fun resolveObjectMaterial(
     materials: RenderSceneMaterialBundle?,
     objectData: SceneObject,
@@ -693,10 +738,34 @@ internal object RenderSceneMaterialFactory {
     kindOverride: String? = null,
     materialCategoryOverride: String? = null,
     baseColorOverride: FloatArray? = null,
+    activeDiscipline: String = "architecture",
   ): ResolvedObjectMaterial {
     val kind = normalizeKind(kindOverride ?: objectData.kind)
     val rawCategory = (materialCategoryOverride ?: objectData.materialCategory).trim()
     val category = rawCategory.lowercase().removePrefix("detail:")
+    val pbr = ViewportArchitecturalMaterialPolicy.pbrForObject(
+      objectData = objectData,
+      kindOverride = kind,
+      materialCategoryOverride = category,
+    )
+
+    if (isContextUnderlay(objectData, kind, activeDiscipline)) {
+      val underlayMat = (if (displayStyle == "solid") {
+        materials?.solidWindowGlassMaterial ?: materials?.solidWallGlassMaterial
+      } else {
+        materials?.windowGlassMaterial ?: materials?.wallGlassMaterial
+      }) ?: fallback
+      return ResolvedObjectMaterial(
+        material = underlayMat,
+        baseColor = floatArrayOf(0.76f, 0.80f, 0.85f, 0.16f),
+        surfaceKind = 3.0f,
+        floorKind = 0.0f,
+        isGlass = true,
+        lit = false,
+        pbr = pbr,
+      )
+    }
+
     val isWindow = kind == "window"
     val isGlass = category.contains("glass") ||
       category.contains("shisha") ||
@@ -749,7 +818,7 @@ internal object RenderSceneMaterialFactory {
       }
     }
 
-    val customColor = if (displayStyle != "solid") {
+    val customColor = if (displayStyle != "solid" || isMepObject(objectData, kind)) {
       RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["materialColor"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["color"])
@@ -777,11 +846,6 @@ internal object RenderSceneMaterialFactory {
 
     val surfaceKind = if (isGlass) 3.0f else RenderSceneStyle.wallSurfaceKind(objectData)
     val floorKind = RenderSceneStyle.floorSurfaceKind(objectData)
-    val pbr = ViewportArchitecturalMaterialPolicy.pbrForObject(
-      objectData = objectData,
-      kindOverride = kind,
-      materialCategoryOverride = category,
-    )
     return ResolvedObjectMaterial(
       material = material,
       baseColor = baseColor,

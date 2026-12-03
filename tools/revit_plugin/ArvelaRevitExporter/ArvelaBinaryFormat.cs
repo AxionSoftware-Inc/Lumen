@@ -99,7 +99,8 @@ namespace ArvelaRevitExporter
     {
         public static void Write(Stream stream, BinaryProjectDocument project)
         {
-            using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+            using var buffered = new BufferedStream(stream, 65536);
+            using var writer = new BinaryWriter(buffered, Encoding.UTF8, leaveOpen: true);
 
             // 1. Header
             writer.Write(ArvelaBinaryConstants.Magic);
@@ -181,6 +182,16 @@ namespace ArvelaRevitExporter
                 writer.Write((ushort)0);
                 return;
             }
+#if NET8_0_OR_GREATER || NETCOREAPP
+            if (str.Length <= 256)
+            {
+                Span<byte> buf = stackalloc byte[1024];
+                int len = Encoding.UTF8.GetBytes(str.AsSpan(), buf);
+                writer.Write((ushort)len);
+                writer.Write(buf.Slice(0, len));
+                return;
+            }
+#endif
             byte[] bytes = Encoding.UTF8.GetBytes(str);
             if (bytes.Length > ushort.MaxValue)
             {

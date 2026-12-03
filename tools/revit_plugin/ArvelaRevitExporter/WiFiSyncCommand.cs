@@ -23,11 +23,15 @@ namespace ArvelaRevitExporter
 
             Document doc = uiDoc.Document;
 
-            // 1. Oxirgi ishlatilgan IP manzilni olish
+            // 1. Oxirgi ishlatilgan IP manzilni va bog'langan modellar sonini olish
             string lastIp = ArvelaNetworkManager.LoadDeviceHistory().FirstOrDefault() ?? ArvelaNetworkManager.DefaultIp;
+            int linkedModelCount = new FilteredElementCollector(doc)
+                .OfClass(typeof(RevitLinkInstance))
+                .Cast<RevitLinkInstance>()
+                .Count(l => { try { return l.GetLinkDocument() != null; } catch { return false; } });
 
             // 2. Zamonaviy WPF ulanish dialogini ochish
-            var dialog = new ArvelaConnectDialog(ConnectDialogMode.PushToTablet, lastIp, doc.Title);
+            var dialog = new ArvelaConnectDialog(ConnectDialogMode.PushToTablet, lastIp, doc.Title, linkedModelCount);
             bool? dialogResult = dialog.ShowDialog();
 
             if (dialogResult != true || !dialog.IsConfirmed)
@@ -45,7 +49,7 @@ namespace ArvelaRevitExporter
                 byte[] rawBinary;
                 using (var rawStream = new MemoryStream())
                 {
-                    summary = RevitModelConverter.ExportBinaryDocument(doc, rawStream);
+                    summary = RevitModelConverter.ExportBinaryDocument(doc, rawStream, dialog.ExportOptions);
                     rawBinary = rawStream.ToArray();
                 }
 

@@ -495,6 +495,13 @@ class WorkspaceLayoutBuilder {
           final updated = <String>{...sessionState.visibleKinds};
           if (discipline == BimDiscipline.structure) {
             updated.addAll(ViewerViewportScenePolicy.structureOnlyKinds);
+            updated.add('proxy');
+          } else if (discipline == BimDiscipline.mep) {
+            updated.addAll(ViewerViewportScenePolicy.mepKinds);
+            updated.add('proxy');
+          } else if (discipline == BimDiscipline.architecture &&
+              fullScene.kindCounts.containsKey('proxy')) {
+            updated.add('proxy');
           }
           sessionState.visibleKinds = policy.sanitizeVisibleKinds(
             visibleKinds: updated,
@@ -525,12 +532,10 @@ class WorkspaceLayoutBuilder {
     }
     if (fullScene == null) return;
     await viewportController.setVisibleKinds(sessionState.visibleKinds);
-    final retainNative = viewportController.hasRetainableNativeScene;
     await viewportController.updateRenderScene(
       sceneForViewport(fullScene),
-      preserveNativeGeometry: retainNative,
-      syncCompatibilitySceneWithNativeGeometry: retainNative &&
-          sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+      preserveNativeGeometry: false,
+      syncCompatibilitySceneWithNativeGeometry: false,
       visibleKinds: sessionState.visibleKinds,
     );
   }

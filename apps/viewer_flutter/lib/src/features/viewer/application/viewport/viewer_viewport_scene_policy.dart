@@ -95,6 +95,21 @@ final class ViewerViewportScenePolicy {
     return false;
   }
 
+  static bool isContextUnderlayObject(
+    RenderSceneObject object,
+    BimDiscipline activeDiscipline,
+  ) {
+    switch (activeDiscipline) {
+      case BimDiscipline.structure:
+        return !isStructuralObject(object);
+      case BimDiscipline.mep:
+        return !isMepObject(object);
+      case BimDiscipline.architecture:
+      case BimDiscipline.analysis:
+        return false;
+    }
+  }
+
   final RenderSceneProjectionMode projectionMode;
   final int? activeLevelId;
   final double planViewRangeMeters;
@@ -116,10 +131,21 @@ final class ViewerViewportScenePolicy {
     }
 
     if (activeDiscipline == BimDiscipline.architecture) {
-      filtered = filtered.filteredByPredicate(
-        (object) => !isStructuralObject(object),
+      final archOnly = filtered.filteredByPredicate(
+        (object) => !isStructuralObject(object) && !isMepObject(object),
         sourceLabel: '${filtered.source} @ architecture',
       );
+      if (archOnly.objects.isNotEmpty) {
+        filtered = archOnly;
+      }
+    } else if (activeDiscipline == BimDiscipline.structure) {
+      final structAndArch = filtered.filteredByPredicate(
+        (object) => !isMepObject(object),
+        sourceLabel: '${filtered.source} @ structure',
+      );
+      if (structAndArch.objects.isNotEmpty) {
+        filtered = structAndArch;
+      }
     }
 
     return filtered;
@@ -128,10 +154,12 @@ final class ViewerViewportScenePolicy {
   Set<String> defaultVisibleKinds(RenderScene scene) {
     final includeStructural = activeDiscipline == BimDiscipline.structure ||
         activeDiscipline == BimDiscipline.mep;
+    final includeMep = activeDiscipline == BimDiscipline.mep;
     final available = scene.kindCounts.keys.toSet();
     final familyKinds = <String>{
       for (final object in scene.objects)
         if ((includeStructural || !isStructuralObject(object)) &&
+            (includeMep || !isMepObject(object)) &&
             (object.kindKey == 'column' || object.kindKey == 'proxy') &&
             ((object.metadata['family_asset_id'] ??
                     object.metadata['property.family_asset_id'])
@@ -151,29 +179,36 @@ final class ViewerViewportScenePolicy {
       } else {
         planKinds.removeAll(structureOnlyKinds);
       }
+      if (includeMep) {
+        planKinds.addAll(mepKinds);
+      } else {
+        planKinds.removeAll(mepKinds);
+      }
       final visible = <String>{
         ...planKinds.intersection(available),
         if (includeStructural) ...structureOnlyKinds,
+        if (includeMep) ...mepKinds.intersection(available),
+        if (available.contains('proxy')) 'proxy',
       };
       if (visible.isNotEmpty) {
         return visible;
       }
     }
 
-    final hasEligibleProxy = scene.objects.any(
-      (o) =>
-          o.kindKey == 'proxy' &&
-          (includeStructural || !isStructuralObject(o)),
-    );
     final architectural = <String>{
       ...BimElementRegistry.standard.architecturalKinds,
       ...familyKinds,
-      if (hasEligibleProxy) 'proxy',
+      if (available.contains('proxy')) 'proxy',
     };
     if (includeStructural) {
       architectural.addAll(structureOnlyKinds);
     } else {
       architectural.removeAll(structureOnlyKinds);
+    }
+    if (includeMep) {
+      architectural.addAll(mepKinds);
+    } else {
+      architectural.removeAll(mepKinds);
     }
     if (architectural.isNotEmpty) {
       return architectural;
@@ -187,13 +222,17 @@ final class ViewerViewportScenePolicy {
     }
     final includeStructural = activeDiscipline == BimDiscipline.structure ||
         activeDiscipline == BimDiscipline.mep;
+    final includeMep = activeDiscipline == BimDiscipline.mep;
     final available = scene.kindCounts.keys.toSet();
     final next = <String>{
       for (final kind in kinds)
-        if (includeStructural || !structureOnlyKinds.contains(kind)) kind,
+        if ((includeStructural || !structureOnlyKinds.contains(kind)) &&
+            (includeMep || !mepKinds.contains(kind)))
+          kind,
       for (final kind in BimElementRegistry.standard.planCoreKinds)
         if (available.contains(kind) &&
-            (includeStructural || !structureOnlyKinds.contains(kind)))
+            (includeStructural || !structureOnlyKinds.contains(kind)) &&
+            (includeMep || !mepKinds.contains(kind)))
           kind,
     };
     if (includeStructural) {
@@ -202,6 +241,16 @@ final class ViewerViewportScenePolicy {
           next.add(kind);
         }
       }
+    }
+    if (includeMep) {
+      for (final kind in mepKinds) {
+        if (available.contains(kind)) {
+          next.add(kind);
+        }
+      }
+    }
+    if (available.contains('proxy')) {
+      next.add('proxy');
     }
     return next;
   }
@@ -215,6 +264,7 @@ final class ViewerViewportScenePolicy {
     }
     final includeStructural = activeDiscipline == BimDiscipline.structure ||
         activeDiscipline == BimDiscipline.mep;
+    final includeMep = activeDiscipline == BimDiscipline.mep;
     // Never strip standard architectural BIM categories (e.g. 'roof') from
     // visibleKinds just because the active floor snapshot doesn't happen
     // to have instances on this particular level.
@@ -224,8 +274,12 @@ final class ViewerViewportScenePolicy {
       if (!includeStructural && structureOnlyKinds.contains(kind)) {
         return false;
       }
+      if (!includeMep && mepKinds.contains(kind)) {
+        return false;
+      }
       return standardArchitectural.contains(kind) ||
           (includeStructural && structureOnlyKinds.contains(kind)) ||
+          (includeMep && mepKinds.contains(kind)) ||
           available.contains(kind);
     }).toSet();
   }

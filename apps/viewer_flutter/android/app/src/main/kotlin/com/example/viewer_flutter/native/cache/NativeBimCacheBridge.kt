@@ -393,7 +393,7 @@ internal object NativeBimCacheBridge {
     val primitiveRanges = nativeChunkPrimitiveRanges(handle, chunkIndex) ?: return emptyList()
     val primitiveMetadata = nativeChunkPrimitiveMetadata(handle, chunkIndex)
       ?.toList()
-      ?.chunked(8)
+      ?.chunked(12)
       ?.map { values -> wallMetadata(values) }
       ?: emptyList()
     return primitiveRanges
@@ -486,10 +486,11 @@ internal object NativeBimCacheBridge {
     chunks.flatMap { chunk -> chunk.primitiveRanges.map { it.metadata } }
 
   private fun wallMetadata(values: List<String>): Map<String, String> {
-    if (values.size != 8 || values.all(String::isEmpty)) return emptyMap()
+    if (values.size != 12 || values.all(String::isEmpty)) return emptyMap()
     val keys = listOf(
       "start_x", "start_y", "end_x", "end_y", "thickness_meters",
       "height_meters", "profile_corners", "layer_profile",
+      "discipline", "category", "material_color", "mep_system_classification",
     )
     return keys.zip(values).filter { (_, value) -> value.isNotEmpty() }.toMap()
   }

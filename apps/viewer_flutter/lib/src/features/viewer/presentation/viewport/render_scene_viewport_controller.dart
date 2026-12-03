@@ -303,6 +303,9 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     if (_activeDiscipline == discipline) return;
     _activeDiscipline = discipline;
     notifyListeners();
+    if (_backend == RenderSceneViewportBackend.native && _channel != null) {
+      unawaited(_invokeNow('setActiveDiscipline', discipline.id));
+    }
   }
 
   @override
