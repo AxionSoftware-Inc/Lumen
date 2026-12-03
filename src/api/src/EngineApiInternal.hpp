@@ -293,6 +293,7 @@ inline tbe::core::ProfileTargetKind to_core_profile_target(ApiProfileTargetKind 
     case ApiProfileTargetKind::FloorBoundary: return tbe::core::ProfileTargetKind::FloorBoundary;
     case ApiProfileTargetKind::CeilingBoundary: return tbe::core::ProfileTargetKind::CeilingBoundary;
     case ApiProfileTargetKind::RoofBoundary: return tbe::core::ProfileTargetKind::RoofBoundary;
+    case ApiProfileTargetKind::SlabBoundary: return tbe::core::ProfileTargetKind::SlabBoundary;
     case ApiProfileTargetKind::WallPath:
     default:
         return tbe::core::ProfileTargetKind::WallPath;

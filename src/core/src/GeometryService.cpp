@@ -24,49 +24,71 @@ void append_layer_face_with_openings(
     const std::vector<OpeningRectangle>& openings,
     ElementId material_id
 ) {
-    // WALL OPENING CONTRACT: `openings` is already sorted along the local
-    // wall axis by build_wall_profile(). Its x coordinates are measured from
-    // the wall axis start and its z coordinates are measured from the wall's
-    // base. This routine is the authoritative filled-face cut; a later
-    // renderer overlay may decorate the face, but it must never reconstruct a
-    // solid quad across one of these intervals. If a new wall layer or
-    // material pass bypasses this helper, doors/windows can look correct in
-    // metadata while an opaque face remains behind them in Solid.
-    auto cursor = x_min;
-    for (const auto& opening : openings) {
-        if (opening.x_min > cursor + epsilon) {
-            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-            mesh.vertices.push_back(Point3{.x = cursor, .y = y, .z = 0.0});
-            mesh.vertices.push_back(Point3{.x = opening.x_min, .y = y, .z = 0.0});
-            mesh.vertices.push_back(Point3{.x = opening.x_min, .y = y, .z = height});
-            mesh.vertices.push_back(Point3{.x = cursor, .y = y, .z = height});
-            append_quad(mesh, base + 0, base + 1, base + 2, base + 3, material_id);
-        }
-        if (opening.z_min > epsilon) {
-            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-            mesh.vertices.push_back(Point3{.x = opening.x_min, .y = y, .z = 0.0});
-            mesh.vertices.push_back(Point3{.x = opening.x_max, .y = y, .z = 0.0});
-            mesh.vertices.push_back(Point3{.x = opening.x_max, .y = y, .z = opening.z_min});
-            mesh.vertices.push_back(Point3{.x = opening.x_min, .y = y, .z = opening.z_min});
-            append_quad(mesh, base + 0, base + 1, base + 2, base + 3, material_id);
-        }
-        if (opening.z_max < height - epsilon) {
-            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-            mesh.vertices.push_back(Point3{.x = opening.x_min, .y = y, .z = opening.z_max});
-            mesh.vertices.push_back(Point3{.x = opening.x_max, .y = y, .z = opening.z_max});
-            mesh.vertices.push_back(Point3{.x = opening.x_max, .y = y, .z = height});
-            mesh.vertices.push_back(Point3{.x = opening.x_min, .y = y, .z = height});
-            append_quad(mesh, base + 0, base + 1, base + 2, base + 3, material_id);
-        }
-        cursor = std::max(cursor, opening.x_max);
+    // WALL OPENING CONTRACT: `openings` may overlap in X when vertically stacked
+    // (e.g. a door below an upper beam StructuralVoid cut). Partition [x_min, x_max]
+    // into disjoint vertical strips and sweep Z within each strip so every stacked
+    // opening and lintel pier tessellates cleanly without coplanar overlap.
+    if (x_max <= x_min + epsilon) {
+        return;
     }
-    if (cursor < x_max - epsilon) {
-        const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-        mesh.vertices.push_back(Point3{.x = cursor, .y = y, .z = 0.0});
-        mesh.vertices.push_back(Point3{.x = x_max, .y = y, .z = 0.0});
-        mesh.vertices.push_back(Point3{.x = x_max, .y = y, .z = height});
-        mesh.vertices.push_back(Point3{.x = cursor, .y = y, .z = height});
-        append_quad(mesh, base + 0, base + 1, base + 2, base + 3, material_id);
+
+    std::vector<double> x_breaks;
+    x_breaks.reserve((openings.size() * 2) + 2);
+    x_breaks.push_back(x_min);
+    x_breaks.push_back(x_max);
+    for (const auto& opening : openings) {
+        x_breaks.push_back(std::clamp(opening.x_min, x_min, x_max));
+        x_breaks.push_back(std::clamp(opening.x_max, x_min, x_max));
+    }
+    std::sort(x_breaks.begin(), x_breaks.end());
+
+    std::vector<double> unique_breaks;
+    unique_breaks.reserve(x_breaks.size());
+    for (const auto x : x_breaks) {
+        if (unique_breaks.empty() || x - unique_breaks.back() > epsilon) {
+            unique_breaks.push_back(x);
+        }
+    }
+
+    std::vector<const OpeningRectangle*> strip_openings;
+    for (std::size_t i = 0; i + 1 < unique_breaks.size(); ++i) {
+        const auto sx0 = unique_breaks[i];
+        const auto sx1 = unique_breaks[i + 1];
+        if (sx1 - sx0 <= epsilon) continue;
+        const auto mx = (sx0 + sx1) * 0.5;
+
+        strip_openings.clear();
+        for (const auto& opening : openings) {
+            if (opening.x_min <= mx && mx <= opening.x_max) {
+                strip_openings.push_back(&opening);
+            }
+        }
+        std::sort(strip_openings.begin(), strip_openings.end(), [](const auto* a, const auto* b) {
+            return a->z_min < b->z_min;
+        });
+
+        auto z_cursor = 0.0;
+        for (const auto* opening : strip_openings) {
+            const auto oz0 = std::clamp(opening->z_min, 0.0, height);
+            const auto oz1 = std::clamp(opening->z_max, 0.0, height);
+            if (oz0 > z_cursor + epsilon) {
+                const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+                mesh.vertices.push_back(Point3{.x = sx0, .y = y, .z = z_cursor});
+                mesh.vertices.push_back(Point3{.x = sx1, .y = y, .z = z_cursor});
+                mesh.vertices.push_back(Point3{.x = sx1, .y = y, .z = oz0});
+                mesh.vertices.push_back(Point3{.x = sx0, .y = y, .z = oz0});
+                append_quad(mesh, base + 0, base + 1, base + 2, base + 3, material_id);
+            }
+            z_cursor = std::max(z_cursor, oz1);
+        }
+        if (z_cursor < height - epsilon) {
+            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+            mesh.vertices.push_back(Point3{.x = sx0, .y = y, .z = z_cursor});
+            mesh.vertices.push_back(Point3{.x = sx1, .y = y, .z = z_cursor});
+            mesh.vertices.push_back(Point3{.x = sx1, .y = y, .z = height});
+            mesh.vertices.push_back(Point3{.x = sx0, .y = y, .z = height});
+            append_quad(mesh, base + 0, base + 1, base + 2, base + 3, material_id);
+        }
     }
 }
 

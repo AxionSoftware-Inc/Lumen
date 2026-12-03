@@ -675,13 +675,11 @@ void Document::auto_join_structural_elements() {
         }
     }
 
-    // Identify beam-wall intersections. If a beam runs along/over a wall,
-    // establish HostRelationKind::Join.
+    // Identify beam-wall intersections. Any beam whose 3D span overlaps a collinear/parallel
+    // wall carves a matching upper/lower StructuralVoid cut (so walls under beams never clip into beams)
+    // and registers HostRelationKind::Cut (or Join if blocked by a hosted opening).
     for (const auto& [level_id, beams] : beams_by_level) {
-        const auto wall_it = walls_by_level.find(level_id);
-        if (wall_it == walls_by_level.end()) continue;
-        const auto& level_walls = wall_it->second;
-
+        (void)level_id;
         for (const auto* beam_element : beams) {
             const auto* beam = beam_element->beam();
             if (beam == nullptr) continue;
@@ -689,57 +687,130 @@ void Document::auto_join_structural_elements() {
             const auto b_dy = beam->end.y - beam->start.y;
             const auto b_len = std::hypot(b_dx, b_dy);
             if (b_len <= epsilon) continue;
+            const auto b_ux = b_dx / b_len;
+            const auto b_uy = b_dy / b_len;
+
+            const auto safe_start_cut = std::max(0.0, beam->start_cutback_meters);
+            const auto safe_end_cut = std::max(0.0, beam->end_cutback_meters);
+            auto trimmed_start = beam->start;
+            auto trimmed_end = beam->end;
+            if (safe_start_cut + safe_end_cut < b_len - 0.02) {
+                trimmed_start = add(beam->start, scale({b_ux, b_uy}, safe_start_cut));
+                trimmed_end = add(beam->end, scale({b_ux, b_uy}, -safe_end_cut));
+            }
 
             const auto b_min_x = std::min(beam->start.x, beam->end.x) - 1.0;
             const auto b_max_x = std::max(beam->start.x, beam->end.x) + 1.0;
             const auto b_min_y = std::min(beam->start.y, beam->end.y) - 1.0;
             const auto b_max_y = std::max(beam->start.y, beam->end.y) + 1.0;
             const auto beam_elev = level_elevation(beam->level_id);
+            const auto [beam_base_z, beam_top_z] = resolve_beam_z_interval(*beam, beam_elev);
 
-            for (const auto* wall_element : level_walls) {
-                const auto* wall = wall_element->wall();
+            for (auto& candidate_element : elements_) {
+                auto* wall = candidate_element.wall();
                 if (wall == nullptr) continue;
 
                 const auto w_min_x = std::min(wall->axis.start.x, wall->axis.end.x) - 0.5;
                 const auto w_max_x = std::max(wall->axis.start.x, wall->axis.end.x) + 0.5;
                 if (b_max_x < w_min_x || b_min_x > w_max_x) continue;
-
                 const auto w_min_y = std::min(wall->axis.start.y, wall->axis.end.y) - 0.5;
                 const auto w_max_y = std::max(wall->axis.start.y, wall->axis.end.y) + 0.5;
                 if (b_max_y < w_min_y || b_min_y > w_max_y) continue;
 
-                // Check if beam is on the wall's top level or level above base
-                bool levels_match = false;
-                if (wall->height_mode == WallHeightMode::TopLevel && wall->top_level_id == beam->level_id) {
-                    levels_match = true;
-                } else {
-                    const auto wall_top_elev = level_elevation(wall->level_id) + resolved_wall_height(*wall);
-                    if (std::abs(wall_top_elev - beam_elev) <= 0.05) {
-                        levels_match = true;
-                    }
-                }
-                if (!levels_match) continue;
+                const auto wall_base_z = resolved_wall_base_elevation(*wall);
+                const auto wall_top_z = wall_base_z + resolved_wall_height(*wall);
+                const auto cut_z_low = std::max(wall_base_z, beam_base_z);
+                const auto cut_z_high = std::min(wall_top_z, beam_top_z);
+                const auto z_overlap = cut_z_high - cut_z_low;
+                if (z_overlap <= 0.01) continue;
 
-                // Check if beam axis is collinear/parallel and overlaps wall axis
                 const auto w_dx = wall->axis.end.x - wall->axis.start.x;
                 const auto w_dy = wall->axis.end.y - wall->axis.start.y;
                 const auto w_len = std::hypot(w_dx, w_dy);
                 if (w_len <= epsilon) continue;
+                const auto w_ux = w_dx / w_len;
+                const auto w_uy = w_dy / w_len;
 
-                const auto mid_beam = Point2{(beam->start.x + beam->end.x) * 0.5, (beam->start.y + beam->end.y) * 0.5};
-                const auto t_w = ((mid_beam.x - wall->axis.start.x) * w_dx + (mid_beam.y - wall->axis.start.y) * w_dy) / (w_len * w_len);
-                if (t_w >= -0.1 && t_w <= 1.1) {
-                    const auto proj_x = wall->axis.start.x + std::clamp(t_w, 0.0, 1.0) * w_dx;
-                    const auto proj_y = wall->axis.start.y + std::clamp(t_w, 0.0, 1.0) * w_dy;
-                    const auto dist = std::hypot(mid_beam.x - proj_x, mid_beam.y - proj_y);
-                    if (dist <= (wall->thickness_meters + beam->width_meters) * 0.5 + 0.05) {
-                        host_relations_.push_back({
-                            .host_id = beam_element->id(),
-                            .guest_id = wall_element->id(),
-                            .kind = HostRelationKind::Join,
-                            .priority = 90
-                        });
+                const auto parallel_dot = std::abs(b_ux * w_ux + b_uy * w_uy);
+                if (parallel_dot < 0.92) continue;
+
+                const auto mid_x = (trimmed_start.x + trimmed_end.x) * 0.5;
+                const auto mid_y = (trimmed_start.y + trimmed_end.y) * 0.5;
+                const auto t_mid = ((mid_x - wall->axis.start.x) * w_ux + (mid_y - wall->axis.start.y) * w_uy);
+                const auto clamped_mid = std::clamp(t_mid, 0.0, w_len);
+                const auto proj_x = wall->axis.start.x + clamped_mid * w_ux;
+                const auto proj_y = wall->axis.start.y + clamped_mid * w_uy;
+                const auto lateral_dist = std::hypot(mid_x - proj_x, mid_y - proj_y);
+                if (lateral_dist > (wall->thickness_meters + beam->width_meters) * 0.5 + 0.05) continue;
+
+                const auto t_a = (trimmed_start.x - wall->axis.start.x) * w_ux + (trimmed_start.y - wall->axis.start.y) * w_uy;
+                const auto t_b = (trimmed_end.x - wall->axis.start.x) * w_ux + (trimmed_end.y - wall->axis.start.y) * w_uy;
+                auto cut_start = std::max(0.01, std::min(t_a, t_b));
+                auto cut_end = std::min(w_len - 0.01, std::max(t_a, t_b));
+
+                const auto vertical_offset = std::max(0.0, cut_z_low - wall_base_z);
+                const auto cut_height = std::min(z_overlap, resolved_wall_height(*wall) - vertical_offset);
+                if (cut_height <= 0.01) continue;
+
+                // Inset beam cut around existing corner/interior column voids in overlapping Z.
+                for (const auto& existing : wall->openings) {
+                    if (existing.kind != OpeningKind::StructuralVoid) continue;
+                    const auto ex_low = existing.sill_height_meters + existing.vertical_offset_meters;
+                    const auto ex_high = ex_low + existing.height_meters;
+                    if (vertical_offset >= ex_high - epsilon || ex_low >= vertical_offset + cut_height - epsilon) {
+                        continue;
                     }
+                    const auto ex_left = existing.offset_meters - existing.width_meters * 0.5;
+                    const auto ex_right = existing.offset_meters + existing.width_meters * 0.5;
+                    if (ex_right > cut_start && ex_left < cut_end) {
+                        if (ex_left <= cut_start + 0.05) {
+                            cut_start = std::max(cut_start, ex_right + 0.005);
+                        } else if (ex_right >= cut_end - 0.05) {
+                            cut_end = std::min(cut_end, ex_left - 0.005);
+                        }
+                    }
+                }
+
+                if (cut_end - cut_start <= 0.05 ||
+                    disabled_auto_structural_cuts_.contains(std::make_pair(candidate_element.id(), beam_element->id()))) {
+                    host_relations_.push_back({
+                        .host_id = beam_element->id(),
+                        .guest_id = candidate_element.id(),
+                        .kind = HostRelationKind::Join,
+                        .priority = 90
+                    });
+                    continue;
+                }
+
+                auto updated_wall = *wall;
+                updated_wall.openings.push_back(HostedOpening{
+                    .element_id = beam_element->id(),
+                    .kind = OpeningKind::StructuralVoid,
+                    .offset_meters = (cut_start + cut_end) * 0.5,
+                    .width_meters = cut_end - cut_start,
+                    .height_meters = cut_height,
+                    .sill_height_meters = 0.0,
+                    .vertical_offset_meters = vertical_offset,
+                });
+                try {
+                    validate_wall_openings(updated_wall);
+                    wall->openings = std::move(updated_wall.openings);
+                    mark_wall_dirty(candidate_element);
+                    mark_rooms_dirty_for_wall(candidate_element.id());
+                    touch_related_rooms(candidate_element.id());
+                    host_relations_.push_back({
+                        .host_id = candidate_element.id(),
+                        .guest_id = beam_element->id(),
+                        .kind = HostRelationKind::Cut,
+                        .priority = 95
+                    });
+                } catch (const std::invalid_argument&) {
+                    host_relations_.push_back({
+                        .host_id = beam_element->id(),
+                        .guest_id = candidate_element.id(),
+                        .kind = HostRelationKind::Join,
+                        .priority = 90
+                    });
                 }
             }
         }

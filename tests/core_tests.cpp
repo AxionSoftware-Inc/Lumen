@@ -2288,7 +2288,7 @@ int main() {
     assert(near(quantity_ceiling_row.layer_quantities.at(quantity_gypsum), quantity_room_area * 0.015));
 
     assert(near(quantity_slab_schedule.front().area_square_meters, 12.0));
-    assert(near(quantity_slab_schedule.front().volume_cubic_meters, 2.16));
+    assert(near(quantity_slab_schedule.front().volume_cubic_meters, 2.1384));
     assert(near(quantity_roof_schedule.front().area_square_meters, 14.96));
     assert(near(quantity_roof_schedule.front().volume_cubic_meters, 2.3936));
     assert(near(quantity_column_schedule.front().volume_cubic_meters, 0.36));
@@ -3852,9 +3852,12 @@ int main() {
         assert(near(jy->start_cutback_meters, 0.15)); // mid-span of 0.30 wide girder_x
         assert(near(jy->end_cutback_meters, 0.20));   // half of col3 depth=0.40 along Y
 
-        // Move col2 away and ensure corner wall void count updates cleanly.
+        // Move col2 away and ensure corner wall void count updates cleanly (col1 + girder_x upper void remain, col2 removed).
         sdoc.move_element(col2, {0.0, 3.0});
-        assert(sdoc.find_ptr(arch_wall)->wall()->openings.size() == 1);
+        assert(sdoc.find_ptr(arch_wall)->wall()->openings.size() == 2);
+        assert(std::none_of(sdoc.find_ptr(arch_wall)->wall()->openings.begin(),
+                            sdoc.find_ptr(arch_wall)->wall()->openings.end(),
+                            [col2](const auto& op) { return op.element_id == col2; }));
         assert(near(sdoc.find_ptr(girder_x)->beam()->end_cutback_meters, 0.0));
 
         // Update column & beam dimensions
@@ -3874,6 +3877,63 @@ int main() {
             if (node.is_support) ++support_count;
         }
         assert(support_count == 3);
+    }
+
+    // 8) Wall-under-Beam auto-cut (both Structure->Arch and Arch->Structure), door conflict message, and Slab volume deduction
+    {
+        tbe::core::Document wdoc{"Beam Cut & Schedule Suite"};
+        const auto l1 = wdoc.create_level("Level 1", 0.0, 3.2);
+        const auto c1 = wdoc.create_column(l1, {0.0, 0.0}, 0.40, 0.40, 3.2, 0);
+        const auto c2 = wdoc.create_column(l1, {6.0, 0.0}, 0.40, 0.40, 3.2, 0);
+        // Overhead framing beam on Level 1 top (Z = 2.70 .. 3.20)
+        const auto bm = wdoc.create_beam(l1, {0.0, 0.0}, {6.0, 0.0}, 0.30, 0.50, 0, 3.2, 0.0, 0.0, tbe::core::BeamVerticalJustification::Top);
+        // Now draw architectural wall underneath (Structure-first -> Architecture-second)
+        const auto wall_under = wdoc.create_wall("Wall Under", {{0.0, 0.0}, {6.0, 0.0}}, 0.20, 3.2, l1);
+        const auto* wu = wdoc.find_ptr(wall_under)->wall();
+        assert(wu != nullptr);
+        bool has_beam_cut = false;
+        for (const auto& op : wu->openings) {
+            if (op.element_id == bm && op.kind == tbe::core::OpeningKind::StructuralVoid) {
+                has_beam_cut = true;
+                assert(near(op.vertical_offset_meters, 2.70));
+                assert(near(op.height_meters, 0.50));
+            }
+        }
+        assert(has_beam_cut);
+
+        // A 2.10m door fits cleanly UNDER the upper beam cut (2.10 < 2.70)
+        const auto door_under = wdoc.create_door("Door Under", wall_under, 3.0, 0.90, 2.10);
+        assert(wdoc.find_ptr(door_under) != nullptr);
+
+        // Placing a door directly on top of corner column c1 throws structural conflict message
+        bool caught_structural_conflict = false;
+        try {
+            (void)wdoc.create_door("Door On Col", wall_under, 0.10, 0.15, 2.10);
+        } catch (const std::invalid_argument& err) {
+            const std::string msg = err.what();
+            caught_structural_conflict = (msg.find("structural conflict") != std::string::npos);
+        }
+        assert(caught_structural_conflict);
+
+        // Structural SlabBoundary profile + concrete volume deduction for embedded columns
+        const auto l2 = wdoc.create_level("Level 2", 3.2, 3.2);
+        const auto slab_ids = wdoc.create_elements_from_profile(tbe::core::ProfileDraft{
+            .mode = tbe::core::ProfileDraftMode::Rectangle,
+            .target_kind = tbe::core::ProfileTargetKind::SlabBoundary,
+            .level_id = l2,
+            .points = {{0.0, 0.0}, {4.0, 4.0}},
+            .closed = true,
+            .thickness_meters = 0.20,
+        });
+        assert(slab_ids.size() == 1);
+        assert(wdoc.find_ptr(slab_ids.front())->kind() == tbe::core::ElementKind::Slab);
+        // Column strictly inside [0,4]x[0,4] intersecting Level 2 slab (Z = 3.20..3.40)
+        const auto col_in_slab = wdoc.create_column(l2, {2.0, 2.0}, 0.50, 0.50, 3.0, 0);
+        (void)col_in_slab;
+        const auto slab_sched = wdoc.generate_slab_schedule();
+        assert(slab_sched.size() == 1);
+        // Gross = 4*4*0.20 = 3.20 m3, col deduction = 0.50*0.50*0.20 = 0.05 m3 -> Net = 3.15 m3
+        assert(near(slab_sched.front().volume_cubic_meters, 3.15));
     }
 
     return 0;

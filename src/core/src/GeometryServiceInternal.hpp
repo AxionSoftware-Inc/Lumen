@@ -118,7 +118,7 @@ inline double local_x(Point2 point, const Line2& axis) {
 }
 
 inline bool intervals_overlap(double first_start, double first_end, double second_start, double second_end) {
-    return first_start < second_end && second_start < first_end;
+    return std::max(first_start, second_start) < (std::min(first_end, second_end) - epsilon);
 }
 
 inline void validate_opening_rectangles(const std::vector<OpeningRectangle>& openings, double wall_length, double wall_height) {
@@ -136,7 +136,8 @@ inline void validate_opening_rectangles(const std::vector<OpeningRectangle>& ope
 
         for (std::size_t other = index + 1; other < openings.size(); ++other) {
             const auto& candidate = openings[other];
-            if (intervals_overlap(opening.x_min, opening.x_max, candidate.x_min, candidate.x_max)) {
+            if (intervals_overlap(opening.x_min, opening.x_max, candidate.x_min, candidate.x_max) &&
+                intervals_overlap(opening.z_min, opening.z_max, candidate.z_min, candidate.z_max)) {
                 throw std::invalid_argument("opening overlaps an existing hosted opening");
             }
         }

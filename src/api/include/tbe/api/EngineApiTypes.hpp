@@ -106,7 +106,8 @@ enum class ApiProfileTargetKind {
     WallPath,
     FloorBoundary,
     CeilingBoundary,
-    RoofBoundary
+    RoofBoundary,
+    SlabBoundary
 };
 
 enum class FreshnessState {

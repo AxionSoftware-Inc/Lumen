@@ -27,8 +27,10 @@ import '../../../projects/application/project_persistence_service.dart';
 import '../../../schedules/domain/project_schedule_kind.dart';
 import '../../../schedules/presentation/quantity_schedule_dialog.dart';
 import '../../domain/view/view_configuration.dart';
+import '../../application/viewport/viewer_viewport_scene_policy.dart';
 import '../../application/workspace/opened_view_tab.dart';
 import '../../application/workspace/view_workspace_store.dart';
+import '../viewport/plan_scene_picture_cache.dart';
 import '../viewport/render_scene_viewport_controller.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import '../viewport/render_scene_viewport_types.dart';
@@ -478,11 +480,58 @@ class WorkspaceLayoutBuilder {
 
   void _setActiveDiscipline(BimDiscipline discipline) {
     if (uiController.activeDiscipline == discipline) return;
+    final fullScene = sessionState.scene;
     notifyState(() {
       uiController.activeDiscipline = discipline;
       uiController.statusMessage = '${discipline.label} bo‘limi faollashtirildi.';
+      if (fullScene != null) {
+        final policy = bundle.viewStateCoordinator.policy;
+        if (sessionState.usesProjectionDefaultVisibility) {
+          sessionState.visibleKinds =
+              bundle.viewStateCoordinator.defaultVisibleKindsForProjection(
+            fullScene,
+          );
+        } else {
+          final updated = <String>{...sessionState.visibleKinds};
+          if (discipline == BimDiscipline.structure) {
+            updated.addAll(ViewerViewportScenePolicy.structureOnlyKinds);
+          }
+          sessionState.visibleKinds = policy.sanitizeVisibleKinds(
+            visibleKinds: updated,
+            scene: fullScene,
+          );
+        }
+      }
     });
-    unawaited(setInteractionMode(RenderSceneInteractionMode.select));
+    PlanScenePictureCache.instance.invalidate();
+    unawaited(_syncViewportForDiscipline(discipline));
+  }
+
+  Future<void> _syncViewportForDiscipline(BimDiscipline discipline) async {
+    await setInteractionMode(RenderSceneInteractionMode.select);
+    final fullScene = sessionState.scene;
+    if (discipline == BimDiscipline.architecture && fullScene != null) {
+      final hasSelectedStructural = viewportController.selectedElementIds.any(
+        (id) {
+          final obj = fullScene.objectByStableId(id);
+          return obj != null &&
+              ViewerViewportScenePolicy.isStructuralObject(obj);
+        },
+      );
+      if (hasSelectedStructural) {
+        await clearSelection();
+      }
+    }
+    if (fullScene == null) return;
+    await viewportController.setVisibleKinds(sessionState.visibleKinds);
+    final retainNative = viewportController.hasRetainableNativeScene;
+    await viewportController.updateRenderScene(
+      sceneForViewport(fullScene),
+      preserveNativeGeometry: retainNative,
+      syncCompatibilitySceneWithNativeGeometry: retainNative &&
+          sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+      visibleKinds: sessionState.visibleKinds,
+    );
   }
 
   Future<void> _openSettingsDialog() async {

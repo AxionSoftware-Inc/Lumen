@@ -106,9 +106,8 @@ class SurfaceTapViewportHandler {
 
   int surfaceTargetKind() {
     return switch (draftSession.interactionMode) {
-      RenderSceneInteractionMode.addFloor ||
-      RenderSceneInteractionMode.addSlab =>
-        1,
+      RenderSceneInteractionMode.addFloor => 1,
+      RenderSceneInteractionMode.addSlab => 4,
       RenderSceneInteractionMode.addCeiling => 2,
       RenderSceneInteractionMode.addRoof => 3,
       _ => 1,

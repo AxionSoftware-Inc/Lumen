@@ -169,6 +169,20 @@ class RenderScene {
     );
   }
 
+  RenderScene filteredByPredicate(
+    bool Function(RenderSceneObject object) predicate, {
+    String? sourceLabel,
+  }) {
+    final filteredObjects = objects.where(predicate).toList(growable: false);
+    if (filteredObjects.length == objects.length) {
+      return this;
+    }
+    return _copyWithObjects(
+      List<RenderSceneObject>.unmodifiable(filteredObjects),
+      sourceLabel: sourceLabel ?? '$source @ filtered',
+    );
+  }
+
   /// Non-destructive plan view range. The semantic project remains complete;
   /// this only restricts the viewport to objects crossing the active level's
   /// cut band, so upper-storey content cannot leak into a floor plan.

@@ -1,4 +1,5 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/domain/disciplines/bim_discipline.dart';
 import '../../../elements/application/bim_element_registry.dart';
 import '../../domain/view/view_configuration.dart';
 
@@ -14,36 +15,76 @@ final class ViewerViewportScenePolicy {
     required this.projectionMode,
     required this.activeLevelId,
     this.planViewRangeMeters = 2.0,
+    this.activeDiscipline = BimDiscipline.architecture,
   });
+
+  static const Set<String> structureOnlyKinds = <String>{
+    'column',
+    'beam',
+    'slab',
+  };
+
+  static bool isStructuralObject(RenderSceneObject object) {
+    if (structureOnlyKinds.contains(object.kindKey)) return true;
+    final discipline =
+        (object.metadata['discipline'] ?? object.metadata['property.discipline'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+    if (discipline == 'structure') return true;
+    if (object.kindKey == 'proxy') {
+      final category = (object.metadata['family_category'] ??
+              object.metadata['property.family_category'])
+          ?.toString()
+          .trim()
+          .toLowerCase();
+      if (category == 'column' ||
+          category == 'structural_column' ||
+          category == 'beam' ||
+          category == 'slab') {
+        return true;
+      }
+    }
+    return false;
+  }
 
   final RenderSceneProjectionMode projectionMode;
   final int? activeLevelId;
   final double planViewRangeMeters;
+  final BimDiscipline activeDiscipline;
 
   RenderScene sceneForViewport(RenderScene scene) {
-    if (projectionMode != RenderSceneProjectionMode.topDown) {
-      return scene;
+    var filtered = scene;
+    if (projectionMode == RenderSceneProjectionMode.topDown) {
+      final activeLevel = scene.levelById(activeLevelId) ??
+          (scene.levels.isNotEmpty ? scene.levels.first : null);
+      if (activeLevel != null) {
+        filtered = scene.filteredByVerticalRange(
+          activeLevelId: activeLevel.levelId,
+          bottomMeters: activeLevel.elevationMeters,
+          topMeters: activeLevel.elevationMeters + planViewRangeMeters,
+          stripFamilyMeshes: true,
+        );
+      }
     }
 
-    final activeLevel = scene.levelById(activeLevelId) ??
-        (scene.levels.isNotEmpty ? scene.levels.first : null);
-    if (activeLevel == null) {
-      return scene;
+    if (activeDiscipline == BimDiscipline.architecture) {
+      filtered = filtered.filteredByPredicate(
+        (object) => !isStructuralObject(object),
+        sourceLabel: '${filtered.source} @ architecture',
+      );
     }
 
-    return scene.filteredByVerticalRange(
-      activeLevelId: activeLevel.levelId,
-      bottomMeters: activeLevel.elevationMeters,
-      topMeters: activeLevel.elevationMeters + planViewRangeMeters,
-      stripFamilyMeshes: true,
-    );
+    return filtered;
   }
 
   Set<String> defaultVisibleKinds(RenderScene scene) {
+    final includeStructural = activeDiscipline == BimDiscipline.structure;
     final available = scene.kindCounts.keys.toSet();
     final familyKinds = <String>{
       for (final object in scene.objects)
-        if ((object.kindKey == 'column' || object.kindKey == 'proxy') &&
+        if ((includeStructural || !isStructuralObject(object)) &&
+            (object.kindKey == 'column' || object.kindKey == 'proxy') &&
             ((object.metadata['family_asset_id'] ??
                     object.metadata['property.family_asset_id'])
                 ?.toString()
@@ -53,22 +94,39 @@ final class ViewerViewportScenePolicy {
           object.kindKey,
     };
     if (projectionMode == RenderSceneProjectionMode.topDown) {
-      final visible = <String>{
+      final planKinds = <String>{
         ...BimElementRegistry.standard.planCoreKinds,
         ...familyKinds,
-      }.intersection(available);
+      };
+      if (includeStructural) {
+        planKinds.addAll(structureOnlyKinds);
+      } else {
+        planKinds.removeAll(structureOnlyKinds);
+      }
+      final visible = <String>{
+        ...planKinds.intersection(available),
+        if (includeStructural) ...structureOnlyKinds,
+      };
       if (visible.isNotEmpty) {
         return visible;
       }
     }
 
+    final hasEligibleProxy = scene.objects.any(
+      (o) =>
+          o.kindKey == 'proxy' &&
+          (includeStructural || !isStructuralObject(o)),
+    );
     final architectural = <String>{
       ...BimElementRegistry.standard.architecturalKinds,
       ...familyKinds,
-      if (available.contains('proxy') ||
-          scene.objects.any((o) => o.kindKey == 'proxy'))
-        'proxy',
+      if (hasEligibleProxy) 'proxy',
     };
+    if (includeStructural) {
+      architectural.addAll(structureOnlyKinds);
+    } else {
+      architectural.removeAll(structureOnlyKinds);
+    }
     if (architectural.isNotEmpty) {
       return architectural;
     }
@@ -79,12 +137,24 @@ final class ViewerViewportScenePolicy {
     if (projectionMode != RenderSceneProjectionMode.topDown || kinds.isEmpty) {
       return kinds;
     }
+    final includeStructural = activeDiscipline == BimDiscipline.structure;
     final available = scene.kindCounts.keys.toSet();
-    return <String>{
-      ...kinds,
+    final next = <String>{
+      for (final kind in kinds)
+        if (includeStructural || !structureOnlyKinds.contains(kind)) kind,
       for (final kind in BimElementRegistry.standard.planCoreKinds)
-        if (available.contains(kind)) kind,
+        if (available.contains(kind) &&
+            (includeStructural || !structureOnlyKinds.contains(kind)))
+          kind,
     };
+    if (includeStructural) {
+      for (final kind in structureOnlyKinds) {
+        if (available.contains(kind)) {
+          next.add(kind);
+        }
+      }
+    }
+    return next;
   }
 
   Set<String> sanitizeVisibleKinds({
@@ -94,13 +164,19 @@ final class ViewerViewportScenePolicy {
     if (visibleKinds.isEmpty) {
       return <String>{};
     }
+    final includeStructural = activeDiscipline == BimDiscipline.structure;
     // Never strip standard architectural BIM categories (e.g. 'roof') from
     // visibleKinds just because the active floor snapshot doesn't happen
     // to have instances on this particular level.
     final standardArchitectural = BimElementRegistry.standard.architecturalKinds;
     final available = scene.kindCounts.keys.toSet();
     return visibleKinds.where((kind) {
-      return standardArchitectural.contains(kind) || available.contains(kind);
+      if (!includeStructural && structureOnlyKinds.contains(kind)) {
+        return false;
+      }
+      return standardArchitectural.contains(kind) ||
+          (includeStructural && structureOnlyKinds.contains(kind)) ||
+          available.contains(kind);
     }).toSet();
   }
 

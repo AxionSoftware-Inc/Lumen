@@ -72,6 +72,7 @@ class ViewerViewStateCoordinator {
         projectionMode: sessionState.projectionMode,
         activeLevelId: sessionState.activeLevelId,
         planViewRangeMeters: sessionState.planViewRangeMeters,
+        activeDiscipline: uiController.activeDiscipline,
       );
 
   Set<String> defaultVisibleKindsForProjection(RenderScene scene) {

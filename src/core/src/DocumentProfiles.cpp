@@ -22,6 +22,7 @@ void validate_profile_polygon(
         case ProfileTargetKind::FloorBoundary: return "floor";
         case ProfileTargetKind::CeilingBoundary: return "ceiling";
         case ProfileTargetKind::RoofBoundary: return "roof";
+        case ProfileTargetKind::SlabBoundary: return "slab";
         }
         return "profile";
     }();
@@ -178,6 +179,16 @@ std::vector<ElementId> Document::create_elements_from_profile(const ProfileDraft
         ));
         break;
     }
+    case ProfileTargetKind::SlabBoundary:
+        created_ids.push_back(create_slab(
+            draft.level_id,
+            std::move(polygon),
+            draft.thickness_meters > 0.0 ? draft.thickness_meters : 0.25,
+            draft.material_id,
+            draft.assembly_id,
+            draft.vertical_offset_meters
+        ));
+        break;
     case ProfileTargetKind::WallPath:
         break;
     }

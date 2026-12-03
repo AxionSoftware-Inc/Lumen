@@ -14,6 +14,56 @@ namespace {
 
 using namespace analysis_internal;
 
+bool point_in_polygon_schedule(Point2 pt, const std::vector<Point2>& poly) {
+    if (poly.size() < 3) return false;
+    constexpr double kBoundaryTol = 1e-6;
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const auto ax = poly[j].x;
+        const auto ay = poly[j].y;
+        const auto bx = poly[i].x;
+        const auto by = poly[i].y;
+        const auto dx = bx - ax;
+        const auto dy = by - ay;
+        const auto len_sq = dx * dx + dy * dy;
+        if (len_sq > 1e-12) {
+            const auto t = std::clamp(((pt.x - ax) * dx + (pt.y - ay) * dy) / len_sq, 0.0, 1.0);
+            const auto px = ax + t * dx;
+            const auto py = ay + t * dy;
+            if (std::hypot(pt.x - px, pt.y - py) <= kBoundaryTol) {
+                return false;
+            }
+        }
+    }
+    bool inside = false;
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const auto xi = poly[i].x;
+        const auto yi = poly[i].y;
+        const auto xj = poly[j].x;
+        const auto yj = poly[j].y;
+        const bool intersect = ((yi > pt.y) != (yj > pt.y)) &&
+            (pt.x < (xj - xi) * (pt.y - yi) / ((yj - yi) == 0.0 ? 1e-12 : (yj - yi)) + xi);
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+std::pair<double, double> schedule_beam_z_interval(
+    const BeamData& beam,
+    double level_elev
+) noexcept {
+    double base_z = level_elev + beam.elevation_offset_meters;
+    double top_z = base_z;
+    if (beam.vertical_justification == BeamVerticalJustification::Top) {
+        base_z -= beam.height_meters;
+    } else if (beam.vertical_justification == BeamVerticalJustification::Bottom) {
+        top_z += beam.height_meters;
+    } else {
+        base_z -= beam.height_meters * 0.5;
+        top_z += beam.height_meters * 0.5;
+    }
+    return {base_z, top_z};
+}
+
 } // namespace
 
 std::vector<WallRoomAdjacency> Document::wall_room_adjacencies() const {
@@ -234,12 +284,89 @@ std::vector<SlabScheduleRow> Document::generate_slab_schedule() const {
                 material_costs[material_id] = volume * *material->unit_cost;
             }
         }
+        const auto gross_area = slab->area_square_meters > 0.0
+            ? slab->area_square_meters
+            : polygon_area(slab->boundary_polygon);
+        const auto gross_volume = slab->volume_cubic_meters > 0.0
+            ? slab->volume_cubic_meters
+            : gross_area * slab->thickness_meters;
+
+        double slab_level_elev = 0.0;
+        if (const auto* lvl_elem = find_ptr(slab->level_id);
+            lvl_elem != nullptr && lvl_elem->level() != nullptr) {
+            slab_level_elev = lvl_elem->level()->elevation_meters;
+        }
+        const auto slab_base_z = slab_level_elev + slab->elevation_offset_meters;
+        const auto slab_top_z = slab_base_z + slab->thickness_meters;
+
+        double deducted_volume = 0.0;
+        if (slab->boundary_polygon.size() >= 3 && gross_volume > epsilon) {
+            for (const auto& candidate : elements_) {
+                if (const auto* col = candidate.column()) {
+                    if (!point_in_polygon_schedule(col->position, slab->boundary_polygon)) {
+                        continue;
+                    }
+                    double col_base_z = 0.0;
+                    if (const auto* clvl = find_ptr(col->level_id);
+                        clvl != nullptr && clvl->level() != nullptr) {
+                        col_base_z = clvl->level()->elevation_meters;
+                    }
+                    const auto col_top_z = col_base_z + col->height_meters;
+                    const auto overlap_z =
+                        std::min(slab_top_z, col_top_z) - std::max(slab_base_z, col_base_z);
+                    if (overlap_z > 0.001) {
+                        deducted_volume += col->width_meters * col->depth_meters * overlap_z;
+                    }
+                } else if (const auto* beam = candidate.beam()) {
+                    const Point2 mid{
+                        .x = (beam->start.x + beam->end.x) * 0.5,
+                        .y = (beam->start.y + beam->end.y) * 0.5,
+                    };
+                    if (!point_in_polygon_schedule(mid, slab->boundary_polygon)) {
+                        continue;
+                    }
+                    double beam_lvl_elev = 0.0;
+                    if (const auto* blvl = find_ptr(beam->level_id);
+                        blvl != nullptr && blvl->level() != nullptr) {
+                        beam_lvl_elev = blvl->level()->elevation_meters;
+                    }
+                    const auto [b_base_z, b_top_z] =
+                        schedule_beam_z_interval(*beam, beam_lvl_elev);
+                    const auto overlap_z =
+                        std::min(slab_top_z, b_top_z) - std::max(slab_base_z, b_base_z);
+                    if (overlap_z > 0.001) {
+                        const auto raw_len = line_length(Line2{.start = beam->start, .end = beam->end});
+                        const auto effective_len = std::max(
+                            0.0,
+                            raw_len - std::max(0.0, beam->start_cutback_meters) -
+                                std::max(0.0, beam->end_cutback_meters)
+                        );
+                        deducted_volume += beam->width_meters * effective_len * overlap_z;
+                    }
+                }
+            }
+        }
+        const auto net_volume = std::max(0.0, gross_volume - deducted_volume);
+        if (deducted_volume > epsilon && gross_volume > epsilon) {
+            const auto ratio = net_volume / gross_volume;
+            for (auto& [mat_id, mat_vol] : material_volumes) {
+                mat_vol *= ratio;
+            }
+            material_costs.clear();
+            for (const auto& [material_id, volume] : material_volumes) {
+                const auto* material = get_material(material_id);
+                if (material != nullptr && material->unit_cost.has_value()) {
+                    material_costs[material_id] = volume * *material->unit_cost;
+                }
+            }
+        }
+
         rows.push_back(SlabScheduleRow{
             .slab_id = element.id(),
             .level_id = slab->level_id,
-            .area_square_meters = slab->area_square_meters > 0.0 ? slab->area_square_meters : polygon_area(slab->boundary_polygon),
+            .area_square_meters = gross_area,
             .thickness_meters = slab->thickness_meters,
-            .volume_cubic_meters = slab->volume_cubic_meters > 0.0 ? slab->volume_cubic_meters : polygon_area(slab->boundary_polygon) * slab->thickness_meters,
+            .volume_cubic_meters = net_volume,
             .material_or_assembly_name = std::move(label),
             .material_volume_by_id = std::move(material_volumes),
             .material_cost_by_id = std::move(material_costs),

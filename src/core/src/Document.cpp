@@ -271,6 +271,7 @@ ElementId Document::create_slab(
     slab.envelope_geometry.mesh = slab.mesh;
     elements_.emplace_back(id, ElementKind::Slab, "Slab", std::move(slab));
     index_element(id);
+    auto_join_structural_elements();
     invalidate_dependency_graph_cache();
     return id;
 }

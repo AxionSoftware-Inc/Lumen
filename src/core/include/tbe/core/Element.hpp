@@ -187,7 +187,8 @@ enum class ProfileTargetKind {
     WallPath,
     FloorBoundary,
     CeilingBoundary,
-    RoofBoundary
+    RoofBoundary,
+    SlabBoundary
 };
 
 struct WallJoin {

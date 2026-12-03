@@ -504,7 +504,17 @@ void Document::validate_opening(const WallData& wall, double offset_meters, doub
 
     for (const auto& opening : wall.openings) {
         if (openings_overlap(offset_meters, width_meters, opening.offset_meters, opening.width_meters)) {
-            throw std::invalid_argument("opening overlaps an existing hosted opening");
+            const auto op_bottom = opening.sill_height_meters + opening.vertical_offset_meters;
+            const auto op_top = op_bottom + opening.height_meters;
+            const auto vertical_overlap = (0.0 < op_top - epsilon) && (op_bottom < height_meters - epsilon);
+            if (vertical_overlap) {
+                if (opening.kind == OpeningKind::StructuralVoid) {
+                    throw std::invalid_argument(
+                        "Bu joyda strukturaviy element (ustun/balka) bor: structural conflict"
+                    );
+                }
+                throw std::invalid_argument("opening overlaps an existing hosted opening");
+            }
         }
     }
 }
@@ -561,6 +571,12 @@ void Document::validate_wall_openings(const WallData& wall, std::optional<Elemen
 
                 const auto vertical_overlap = (op1_bottom < op2_top - epsilon) && (op2_bottom < op1_top - epsilon);
                 if (vertical_overlap) {
+                    if (opening.kind == OpeningKind::StructuralVoid ||
+                        candidate.kind == OpeningKind::StructuralVoid) {
+                        throw std::invalid_argument(
+                            "Bu joyda strukturaviy element (ustun/balka) bor: structural conflict"
+                        );
+                    }
                     throw std::invalid_argument("opening overlaps an existing hosted opening");
                 }
             }
