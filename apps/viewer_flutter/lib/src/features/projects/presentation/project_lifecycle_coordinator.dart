@@ -37,6 +37,7 @@ import '../application/import/large_project_load_policy.dart';
 import '../application/project_lifecycle_service.dart';
 import '../application/project_persistence_service.dart';
 import '../application/project_session_controller.dart';
+import '../application/revit_views_hydration.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
 import 'project_workspace_bridge.dart';
@@ -450,6 +451,12 @@ class ProjectLifecycleCoordinator {
     });
 
     try {
+      // Free existing native scene/cache memory and previous C++ EngineSession
+      // BEFORE allocating the next large BIM session to prevent OOM / ANR spikes.
+      try {
+        await viewportController.releaseNativeGpuMemory();
+      } catch (_) {}
+      projectSession.dispose();
       final launch = await projectLifecycle.loadJson(
         projectName: projectName,
         json: json,
@@ -619,6 +626,31 @@ class ProjectLifecycleCoordinator {
                   RenderSceneProjectionMode.topDown;
           sessionState.usesProjectionDefaultVisibility = true;
           sessionState.usesProjectionDefaultDisplayStyle = true;
+          for (final cam in RevitViewsHydration.hydrateCameras(scene)) {
+            viewWorkspace.registerCameraView(cam);
+          }
+          sheetWorkspace.replaceSheets(
+            RevitViewsHydration.hydrateSheets(
+              scene,
+              projectName: sessionState.currentProjectName,
+            ),
+          );
+        } else if (!resetProjectChanges && preserveViewport) {
+          // Deferred secondary hydration delivers metadata-only Revit proxy
+          // records (`view_3d`, `sheet`) when omitted from the fast primary stage.
+          if (viewWorkspace.cameraViews.isEmpty && scene.importedCameras.isNotEmpty) {
+            for (final cam in RevitViewsHydration.hydrateCameras(scene)) {
+              viewWorkspace.registerCameraView(cam);
+            }
+          }
+          if (sheetWorkspace.sheets.isEmpty && scene.importedSheets.isNotEmpty) {
+            sheetWorkspace.replaceSheets(
+              RevitViewsHydration.hydrateSheets(
+                scene,
+                projectName: sessionState.currentProjectName,
+              ),
+            );
+          }
         }
         if (sessionState.usesProjectionDefaultDisplayStyle) {
           sessionState.displayStyle = defaultDisplayStyleForProjection();

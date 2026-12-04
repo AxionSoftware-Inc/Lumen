@@ -6,6 +6,9 @@ using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Electrical;
+using Autodesk.Revit.DB.Mechanical;
+using Autodesk.Revit.DB.Plumbing;
 using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.DB.Visual;
 
@@ -703,6 +706,8 @@ namespace ArvelaRevitExporter
 
                     double widthMm = 841.0;
                     double heightMm = 594.0;
+                    double originX = 0.0;
+                    double originY = 0.0;
                     try
                     {
                         BoundingBoxUV outline = sheet.Outline;
@@ -712,6 +717,8 @@ namespace ArvelaRevitExporter
                             double h = (outline.Max.V - outline.Min.V) * feetToMm;
                             if (w > 10.0 && h > 10.0)
                             {
+                                originX = outline.Min.U;
+                                originY = outline.Min.V;
                                 widthMm = Math.Round(w, 1);
                                 heightMm = Math.Round(h, 1);
                             }
@@ -731,8 +738,8 @@ namespace ArvelaRevitExporter
                             int vScale = placedView?.Scale ?? 100;
                             XYZ center = vp.GetBoxCenter();
                             Outline box = vp.GetBoxOutline();
-                            double cxMm = Math.Round(center.X * feetToMm, 1);
-                            double cyMm = Math.Round(center.Y * feetToMm, 1);
+                            double cxMm = Math.Round((center.X - originX) * feetToMm, 1);
+                            double cyMm = Math.Round((center.Y - originY) * feetToMm, 1);
                             double wMm = Math.Round((box.MaximumPoint.X - box.MinimumPoint.X) * feetToMm, 1);
                             double hMm = Math.Round((box.MaximumPoint.Y - box.MinimumPoint.Y) * feetToMm, 1);
                             vpEntries.Add(
@@ -831,6 +838,7 @@ namespace ArvelaRevitExporter
                 case BuiltInCategory.OST_CableTrayFitting:
                 case BuiltInCategory.OST_Conduit:
                 case BuiltInCategory.OST_ConduitFitting:
+                case BuiltInCategory.OST_Wire:
                 case BuiltInCategory.OST_FireAlarmDevices:
                 case BuiltInCategory.OST_CommunicationDevices:
                 case BuiltInCategory.OST_DataDevices:
@@ -912,6 +920,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_CableTrayFitting,
                 BuiltInCategory.OST_Conduit,
                 BuiltInCategory.OST_ConduitFitting,
+                BuiltInCategory.OST_Wire,
                 BuiltInCategory.OST_FireAlarmDevices,
                 BuiltInCategory.OST_CommunicationDevices,
                 BuiltInCategory.OST_DataDevices,
@@ -1957,11 +1966,22 @@ namespace ArvelaRevitExporter
                 }
             }
 
-            if (partsByMat.Count == 0 && elem is MEPCurve)
+            if (CountPartTriangles(partsByMat) < 6 && elem is MEPCurve)
             {
                 var matId = elem.Category?.Material?.Id ?? ElementId.InvalidElementId;
                 var part = GetOrCreateMaterialPart(sourceDoc, partsByMat, matId, glassCache);
-                TryExtractMepCurveFallbackGeometry(elem, rootTransform, part);
+                TryExtractMepCurveFallbackGeometry(elem, rootTransform, geomOptions, part);
+                if (part.Positions.Count == 0)
+                {
+                    partsByMat.Remove(matId.GetId());
+                }
+            }
+
+            if (partsByMat.Count == 0 && elem is Wire wireElem)
+            {
+                var matId = elem.Category?.Material?.Id ?? ElementId.InvalidElementId;
+                var part = GetOrCreateMaterialPart(sourceDoc, partsByMat, matId, glassCache);
+                TryExtractWireFallbackGeometry(wireElem, rootTransform, geomOptions, part);
                 if (part.Positions.Count == 0)
                 {
                     partsByMat.Remove(matId.GetId());
@@ -1974,6 +1994,14 @@ namespace ArvelaRevitExporter
             int total = 0;
             foreach (var p in partsByMat.Values)
                 total += p.Positions.Count;
+            return total;
+        }
+
+        private static int CountPartTriangles(Dictionary<long, ExtractedMeshPart> partsByMat)
+        {
+            int total = 0;
+            foreach (var p in partsByMat.Values)
+                total += p.Indices.Count / 3;
             return total;
         }
 
@@ -2032,59 +2060,18 @@ namespace ArvelaRevitExporter
             Dictionary<long, bool>? glassCache,
             bool isLargeProject)
         {
-            bool hasCurvedFace = false;
-            ElementId? singleMatId = null;
-            bool multipleMaterials = false;
-
-            foreach (Face face in solid.Faces)
-            {
-                if (!(face is PlanarFace)) hasCurvedFace = true;
-
-                ElementId fMat = face.MaterialElementId ?? ElementId.InvalidElementId;
-                if (singleMatId == null)
-                {
-                    singleMatId = fMat;
-                }
-                else if (singleMatId.GetId() != fMat.GetId())
-                {
-                    multipleMaterials = true;
-                }
-            }
-
-            if (!multipleMaterials && hasCurvedFace && solid.Volume > 1e-7)
-            {
-                var singlePart = GetOrCreateMaterialPart(doc, partsByMat, singleMatId, glassCache);
-                int countBefore = singlePart.Positions.Count;
-                try
-                {
-                    var controls = new SolidOrShellTessellationControls
-                    {
-                        LevelOfDetail = isLargeProject ? 0.1 : 0.35
-                    };
-                    TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, controls);
-                    AddTessellatedShell(shell, transform, singlePart);
-                    if (singlePart.Positions.Count > countBefore) return;
-                }
-                catch
-                {
-                    try
-                    {
-                        var fallbackControls = new SolidOrShellTessellationControls { LevelOfDetail = 0.05 };
-                        TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, fallbackControls);
-                        AddTessellatedShell(shell, transform, singlePart);
-                        if (singlePart.Positions.Count > countBefore) return;
-                    }
-                    catch { }
-                }
-            }
-
+            // Tessellate each Revit Face independently instead of SolidUtils.TessellateSolidOrShell:
+            // closed welded shells share corner vertices between cylinders and caps, producing
+            // blurred "clay-like" normals. Per-face triangulation keeps sharp edges and clean UVs.
             foreach (Face face in solid.Faces)
             {
                 var part = GetOrCreateMaterialPart(doc, partsByMat, face.MaterialElementId, glassCache);
                 Mesh? revitMesh = null;
                 try
                 {
-                    revitMesh = isLargeProject ? face.Triangulate(0.15) : face.Triangulate();
+                    revitMesh = face is PlanarFace
+                        ? face.Triangulate()
+                        : face.Triangulate(isLargeProject ? 0.35 : 0.6);
                 }
                 catch { }
 
@@ -2092,7 +2079,7 @@ namespace ArvelaRevitExporter
                 {
                     try
                     {
-                        revitMesh = face.Triangulate(isLargeProject ? 0.05 : 0.2);
+                        revitMesh = face.Triangulate(0.2);
                     }
                     catch { }
                 }
@@ -2103,7 +2090,7 @@ namespace ArvelaRevitExporter
                         ref part.MinX, ref part.MinY, ref part.MinZ,
                         ref part.MaxX, ref part.MaxY, ref part.MaxZ);
                 }
-                else if (!isLargeProject)
+                else
                 {
                     try { ExtractFaceFromEdges(face, transform, part); } catch { }
                 }
@@ -2218,22 +2205,105 @@ namespace ArvelaRevitExporter
                 TryExtractRebarFallbackGeometry(sourceDoc, elem, rootTransform, fallbackViewOptions, opaquePart);
             }
 
-            if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0 && elem is MEPCurve)
+            if ((opaquePart.Indices.Count / 3 + glassPart.Indices.Count / 3) < 6 && elem is MEPCurve)
             {
-                TryExtractMepCurveFallbackGeometry(elem, rootTransform, opaquePart);
+                TryExtractMepCurveFallbackGeometry(elem, rootTransform, geomOptions, opaquePart);
             }
+
+            if (opaquePart.Positions.Count == 0 && glassPart.Positions.Count == 0 && elem is Wire wireElem)
+            {
+                TryExtractWireFallbackGeometry(wireElem, rootTransform, geomOptions, opaquePart);
+            }
+        }
+
+        private static void AppendPointChainSegments(
+            IList<XYZ> points,
+            Transform transform,
+            double radiusMeters,
+            ExtractedMeshPart targetPart)
+        {
+            if (points == null || points.Count < 2) return;
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                XYZ a = transform.OfPoint(points[i]);
+                XYZ b = transform.OfPoint(points[i + 1]);
+                AppendHexPrismSegment(
+                    a.X * FeetToMeters, a.Y * FeetToMeters, a.Z * FeetToMeters,
+                    b.X * FeetToMeters, b.Y * FeetToMeters, b.Z * FeetToMeters,
+                    radiusMeters, targetPart);
+            }
+        }
+
+        private static void ExtractCurvesFromGeometryElement(
+            GeometryElement? geomElem,
+            Transform transform,
+            double radiusMeters,
+            ExtractedMeshPart targetPart)
+        {
+            if (geomElem == null) return;
+            foreach (GeometryObject obj in geomElem)
+            {
+                if (obj is Curve curve)
+                {
+                    AppendTessellatedRebarCurve(curve, transform, radiusMeters, targetPart);
+                }
+                else if (obj is PolyLine poly)
+                {
+                    AppendPointChainSegments(poly.GetCoordinates(), transform, radiusMeters, targetPart);
+                }
+                else if (obj is GeometryInstance gi)
+                {
+                    try
+                    {
+                        ExtractCurvesFromGeometryElement(gi.GetInstanceGeometry(), transform, radiusMeters, targetPart);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static void TryExtractWireFallbackGeometry(
+            Wire wire,
+            Transform rootTransform,
+            Options? geomOptions,
+            ExtractedMeshPart targetPart)
+        {
+            try
+            {
+                const double radiusMeters = 0.008;
+                int before = targetPart.Positions.Count;
+                if (wire.NumberOfVertices >= 2)
+                {
+                    var pts = new List<XYZ>(wire.NumberOfVertices);
+                    for (int i = 0; i < wire.NumberOfVertices; i++)
+                    {
+                        pts.Add(wire.GetVertex(i));
+                    }
+                    AppendPointChainSegments(pts, rootTransform, radiusMeters, targetPart);
+                }
+                if (targetPart.Positions.Count == before &&
+                    wire.Location is LocationCurve locCurve &&
+                    locCurve.Curve != null)
+                {
+                    AppendTessellatedRebarCurve(locCurve.Curve, rootTransform, radiusMeters, targetPart);
+                }
+                if (targetPart.Positions.Count == before && geomOptions != null)
+                {
+                    ExtractCurvesFromGeometryElement(wire.get_Geometry(geomOptions), rootTransform, radiusMeters, targetPart);
+                }
+            }
+            catch { }
         }
 
         private static void TryExtractMepCurveFallbackGeometry(
             Element elem,
             Transform rootTransform,
+            Options? geomOptions,
             ExtractedMeshPart targetPart)
         {
             try
             {
-                if (elem is MEPCurve mepCurve &&
-                    mepCurve.Location is LocationCurve locCurve &&
-                    locCurve.Curve != null)
+                if (elem is MEPCurve mepCurve)
                 {
                     double diameterFeet = 0.0;
                     try { diameterFeet = mepCurve.Diameter; } catch { }
@@ -2246,7 +2316,24 @@ namespace ArvelaRevitExporter
                     }
                     if (diameterFeet <= 1e-5) diameterFeet = 0.1; // ~30 mm fallback
                     double radiusMeters = diameterFeet * 0.5 * FeetToMeters;
-                    AppendTessellatedRebarCurve(locCurve.Curve, rootTransform, radiusMeters, targetPart);
+                    int before = targetPart.Positions.Count;
+
+                    if (mepCurve.Location is LocationCurve locCurve && locCurve.Curve != null)
+                    {
+                        AppendTessellatedRebarCurve(locCurve.Curve, rootTransform, radiusMeters, targetPart);
+                    }
+                    if (targetPart.Positions.Count == before && elem is FlexPipe flexPipe && flexPipe.Points != null)
+                    {
+                        AppendPointChainSegments(flexPipe.Points, rootTransform, radiusMeters, targetPart);
+                    }
+                    if (targetPart.Positions.Count == before && elem is FlexDuct flexDuct && flexDuct.Points != null)
+                    {
+                        AppendPointChainSegments(flexDuct.Points, rootTransform, radiusMeters, targetPart);
+                    }
+                    if (targetPart.Positions.Count == before && geomOptions != null)
+                    {
+                        ExtractCurvesFromGeometryElement(elem.get_Geometry(geomOptions), rootTransform, radiusMeters, targetPart);
+                    }
                 }
             }
             catch { }
@@ -2530,85 +2617,40 @@ namespace ArvelaRevitExporter
             ExtractedMeshPart part,
             bool isLargeProject = false)
         {
-            int countBefore = part.Positions.Count;
-
-            // Arkalar, silindrlar, aylanma va nostandart egri yuzalar borligini aniqlash
-            bool hasCurvedFace = false;
             foreach (Face face in solid.Faces)
             {
-                if (!(face is PlanarFace))
-                {
-                    hasCurvedFace = true;
-                    break;
-                }
-            }
-
-            bool tessellated = false;
-
-            // Arkali derazalar va karniz / dekoratsiyalar uchun SolidUtils.TessellateSolidOrShell
-            if (hasCurvedFace && solid.Volume > 1e-7)
-            {
+                Mesh? revitMesh = null;
                 try
                 {
-                    var controls = new SolidOrShellTessellationControls
-                    {
-                        LevelOfDetail = isLargeProject ? 0.25 : 0.5
-                    };
-                    TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, controls);
-                    AddTessellatedShell(shell, transform, part);
-                    tessellated = part.Positions.Count > countBefore;
+                    revitMesh = face is PlanarFace
+                        ? face.Triangulate()
+                        : face.Triangulate(isLargeProject ? 0.35 : 0.6);
                 }
-                catch
+                catch { }
+
+                if (revitMesh == null || revitMesh.NumTriangles == 0)
+                {
+                    double[] lods = new[] { 0.5, 0.2, 0.8, 1.0, 0.1, 0.05 };
+                    foreach (var lod in lods)
+                    {
+                        try { revitMesh = face.Triangulate(lod); } catch { }
+                        if (revitMesh != null && revitMesh.NumTriangles > 0) break;
+                    }
+                }
+
+                if (revitMesh != null && revitMesh.NumTriangles > 0)
+                {
+                    ExtractMesh(revitMesh, transform, part.Positions, part.Indices,
+                        ref part.MinX, ref part.MinY, ref part.MinZ,
+                        ref part.MaxX, ref part.MaxY, ref part.MaxZ);
+                }
+                else
                 {
                     try
                     {
-                        var fallbackControls = new SolidOrShellTessellationControls
-                        {
-                            LevelOfDetail = 0.1
-                        };
-                        TriangulatedSolidOrShell shell = SolidUtils.TessellateSolidOrShell(solid, fallbackControls);
-                        AddTessellatedShell(shell, transform, part);
-                        tessellated = part.Positions.Count > countBefore;
+                        ExtractFaceFromEdges(face, transform, part);
                     }
                     catch { }
-                }
-            }
-
-            // Agar solidda egri yuzalar bo'lmasa yoki SolidUtils o'xshamasa:
-            // Yuzama-yuza triangulyatsiya
-            if (!tessellated)
-            {
-                foreach (Face face in solid.Faces)
-                {
-                    Mesh? revitMesh = null;
-                    try { revitMesh = face.Triangulate(); } catch { }
-
-                    if (revitMesh == null || revitMesh.NumTriangles == 0)
-                    {
-                        double[] lods = new[] { 0.5, 0.2, 0.8, 1.0, 0.1, 0.05, 0.01 };
-                        foreach (var lod in lods)
-                        {
-                            try { revitMesh = face.Triangulate(lod); } catch { }
-                            if (revitMesh != null && revitMesh.NumTriangles > 0) break;
-                        }
-                    }
-
-                    if (revitMesh != null && revitMesh.NumTriangles > 0)
-                    {
-                        ExtractMesh(revitMesh, transform, part.Positions, part.Indices,
-                            ref part.MinX, ref part.MinY, ref part.MinZ,
-                            ref part.MaxX, ref part.MaxY, ref part.MaxZ);
-                    }
-                    else
-                    {
-                        // Arkali murakkab yuzalar (face.Triangulate null bo'lganda):
-                        // Qirralardan (Edge curve loops) to'liq triangulyatsiya
-                        try
-                        {
-                            ExtractFaceFromEdges(face, transform, part);
-                        }
-                        catch { }
-                    }
                 }
             }
         }
@@ -3122,7 +3164,15 @@ namespace ArvelaRevitExporter
                     metadata["type_name"] = typeInfo.TypeName;
                 if (elem is FamilyInstance fi)
                 {
-                    metadata["family_asset_key"] = $"revit_symbol:{typeInfo.TypeId}";
+                    string symbolId = $"revit_symbol:{typeInfo.TypeId}";
+                    metadata["family_asset_key"] = symbolId;
+                    metadata["family_asset_id"] = symbolId;
+                    metadata["family_type_id"] = symbolId;
+                    if (!string.IsNullOrEmpty(typeInfo.TypeName))
+                        metadata["family_type_name"] = typeInfo.TypeName;
+                    metadata["family_origin"] = "imported_auto_family";
+                    if (elem.Category?.Name is { Length: > 0 } catName)
+                        metadata["family_category"] = catName.ToLowerInvariant();
                     try
                     {
                         Transform tr = fi.GetTotalTransform();
@@ -3299,10 +3349,17 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#CBD5E1",
                 BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
                 BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
-                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal or BuiltInCategory.OST_DuctInsulations => "#38BDF8",
-                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment or BuiltInCategory.OST_ElectricalFixtures or BuiltInCategory.OST_LightingDevices or BuiltInCategory.OST_LightingFixtures => "#D97706",
-                BuiltInCategory.OST_MechanicalEquipment => "#64748B",
-                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#8B5CF6",
+                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctInsulations => "#0EA5E9",
+                BuiltInCategory.OST_DuctTerminal => "#38BDF8",
+                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting => "#B45309",
+                BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting => "#D97706",
+                BuiltInCategory.OST_Wire => "#E11D48",
+                BuiltInCategory.OST_ElectricalEquipment => "#EA580C",
+                BuiltInCategory.OST_ElectricalFixtures => "#F97316",
+                BuiltInCategory.OST_LightingFixtures => "#FACC15",
+                BuiltInCategory.OST_LightingDevices => "#FBBF24",
+                BuiltInCategory.OST_MechanicalEquipment => "#475569",
+                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#7C3AED",
                 BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#94A3B8",
                 BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter or BuiltInCategory.OST_RoofSoffit or BuiltInCategory.OST_EdgeSlab => "#CBD5E1",
                 BuiltInCategory.OST_SpecialityEquipment => "#CBD5E1",
@@ -3328,15 +3385,26 @@ namespace ArvelaRevitExporter
             string? mepColor = ResolveMepSystemColorHex(sysClass, sysName, bic);
             if (!string.IsNullOrEmpty(mepColor))
             {
-                // Apply authentic MEP system color unless an explicit non-default material color was already set
-                if (!meta.TryGetValue("material_color", out var existingHex) ||
-                    string.IsNullOrWhiteSpace(existingHex) ||
-                    existingHex == "#CBD5E1" ||
-                    existingHex == "#94A3B8")
+                // Apply authentic MEP system color unless an explicit chromatic material color was set
+                if (!meta.TryGetValue("material_color", out var existingHex) || IsNeutralGreyHex(existingHex))
                 {
                     meta["material_color"] = mepColor;
                 }
             }
+        }
+
+        private static bool IsNeutralGreyHex(string? hex)
+        {
+            if (string.IsNullOrWhiteSpace(hex)) return true;
+            string clean = hex.Trim().TrimStart('#');
+            if (clean.Length < 6) return true;
+            if (!int.TryParse(clean.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out int r) ||
+                !int.TryParse(clean.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out int g) ||
+                !int.TryParse(clean.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out int b))
+            {
+                return true;
+            }
+            return Math.Abs(r - g) < 14 && Math.Abs(g - b) < 14 && Math.Abs(r - b) < 14;
         }
 
         private static string? ResolveMepSystemColorHex(string? sysClass, string? sysName, BuiltInCategory bic)
@@ -3346,20 +3414,34 @@ namespace ArvelaRevitExporter
             {
                 if (token.Contains("hot water") || token.Contains("dhw") || token.Contains("gvs")) return "#DC2626";
                 if (token.Contains("cold water") || token.Contains("dcw") || token.Contains("hvs")) return "#0284C7";
-                if (token.Contains("sanitary") || token.Contains("waste") || token.Contains("vent") || token.Contains("sewer")) return "#16A34A";
+                if (token.Contains("vent")) return "#84CC16";
+                if (token.Contains("storm") || token.Contains("drain")) return "#0D9488";
+                if (token.Contains("sanitary") || token.Contains("waste") || token.Contains("sewer")) return "#15803D";
                 if (token.Contains("fire") || token.Contains("sprinkler")) return "#EF4444";
+                if (token.Contains("hydronic return") || token.Contains("chw return")) return "#2563EB";
                 if (token.Contains("hydronic") || token.Contains("heating")) return "#EA580C";
-                if (token.Contains("supply air")) return "#38BDF8";
+                if (token.Contains("outside") || token.Contains("fresh")) return "#10B981";
+                if (token.Contains("supply air")) return "#0EA5E9";
                 if (token.Contains("return air")) return "#8B5CF6";
                 if (token.Contains("exhaust air")) return "#F59E0B";
-                if (token.Contains("power") || token.Contains("lighting") || token.Contains("elec")) return "#D97706";
+                if (token.Contains("data") || token.Contains("comm") || token.Contains("security")) return "#7C3AED";
             }
             return bic switch
             {
-                BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves => "#0284C7",
+                BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
+                BuiltInCategory.OST_PlumbingFixtures => "#E2E8F0",
                 BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
-                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctTerminal => "#38BDF8",
-                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting or BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting or BuiltInCategory.OST_ElectricalEquipment => "#D97706",
+                BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctInsulations => "#0EA5E9",
+                BuiltInCategory.OST_DuctTerminal => "#38BDF8",
+                BuiltInCategory.OST_MechanicalEquipment => "#475569",
+                BuiltInCategory.OST_CableTray or BuiltInCategory.OST_CableTrayFitting => "#B45309",
+                BuiltInCategory.OST_Conduit or BuiltInCategory.OST_ConduitFitting => "#D97706",
+                BuiltInCategory.OST_Wire => "#E11D48",
+                BuiltInCategory.OST_ElectricalEquipment => "#EA580C",
+                BuiltInCategory.OST_ElectricalFixtures => "#F97316",
+                BuiltInCategory.OST_LightingFixtures => "#FACC15",
+                BuiltInCategory.OST_LightingDevices => "#FBBF24",
+                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#7C3AED",
                 _ => null
             };
         }

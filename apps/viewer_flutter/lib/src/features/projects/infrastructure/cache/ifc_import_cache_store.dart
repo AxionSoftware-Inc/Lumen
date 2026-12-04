@@ -151,5 +151,5 @@ final class IfcImportCacheStore {
       );
 
   static String nativeBimCacheSignatureFor({required String importSignature}) =>
-      'tbe-bimcache-v5-mep-metadata|$importSignature';
+      'tbe-bimcache-v6-crisp-normals|$importSignature';
 }

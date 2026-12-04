@@ -599,6 +599,7 @@ abstract class RenderSceneViewportActions extends ChangeNotifier
     RenderSceneProjectionMode? payloadProjectionMode,
   });
   Future<void> clearScene();
+  Future<void> releaseNativeGpuMemory();
   Future<void> fitCamera();
   Future<void> restoreCameraState(RenderSceneCameraState state);
   Future<RenderSceneCameraState> getLiveCamera();

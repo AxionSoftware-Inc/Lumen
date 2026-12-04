@@ -324,6 +324,15 @@ internal class RenderSceneBatchController(
       meta["source_format"] != null
   }
 
+  fun hasAutoFamilyInstancingKey(objectData: SceneObject): Boolean {
+    val meta = objectData.metadata
+    val hasSymbolKey = !meta["family_asset_id"].isNullOrBlank() ||
+      !meta["family_asset_key"].isNullOrBlank()
+    if (!hasSymbolKey) return false
+    return meta["family_origin"] == "imported_auto_family" ||
+      meta.containsKey("revit_rotation_rad")
+  }
+
   private fun shouldBuildEdgeForLargeScene(
     objectData: SceneObject,
     sceneObjectCount: Int,
@@ -526,14 +535,28 @@ internal class RenderSceneBatchController(
         if (objectData.kind.equals("sectionCap", ignoreCase = true)) {
           host.materials?.sectionCapMaterial ?: fb
         } else {
-          RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+          RenderSceneMaterialFactory.resolveObjectMaterial(
+            materials = host.materials,
+            objectData = objectData,
+            displayStyle = host.displayStyle,
+            viewportTheme = host.viewportTheme,
+            fallback = fb,
+            activeDiscipline = host.activeDiscipline,
+          ).material
         }
       },
       displayBaseColor = { objectData ->
         if (objectData.kind.equals("sectionCap", ignoreCase = true) && host.sectionCutFillColor != "material") {
           host.sectionCutCapRgba()
         } else {
-          host.displayBaseColor(objectData)
+          RenderSceneMaterialFactory.resolveObjectMaterial(
+            materials = host.materials,
+            objectData = objectData,
+            displayStyle = host.displayStyle,
+            viewportTheme = host.viewportTheme,
+            fallback = fallback,
+            activeDiscipline = host.activeDiscipline,
+          ).baseColor
         }
       },
       setupMaterialInstance = { instance, representative ->
@@ -582,14 +605,28 @@ internal class RenderSceneBatchController(
         if (objectData.kind.equals("sectionCap", ignoreCase = true)) {
           host.materials?.sectionCapMaterial ?: fb
         } else {
-          RenderSceneMaterialFactory.materialForObject(host.materials, objectData, host.displayStyle, fb)
+          RenderSceneMaterialFactory.resolveObjectMaterial(
+            materials = host.materials,
+            objectData = objectData,
+            displayStyle = host.displayStyle,
+            viewportTheme = host.viewportTheme,
+            fallback = fb,
+            activeDiscipline = host.activeDiscipline,
+          ).material
         }
       },
       displayBaseColor = { objectData ->
         if (objectData.kind.equals("sectionCap", ignoreCase = true) && host.sectionCutFillColor != "material") {
           host.sectionCutCapRgba()
         } else {
-          host.displayBaseColor(objectData)
+          RenderSceneMaterialFactory.resolveObjectMaterial(
+            materials = host.materials,
+            objectData = objectData,
+            displayStyle = host.displayStyle,
+            viewportTheme = host.viewportTheme,
+            fallback = fallback,
+            activeDiscipline = host.activeDiscipline,
+          ).baseColor
         }
       },
       setupMaterialInstance = { instance, representative ->
@@ -1258,7 +1295,7 @@ internal class RenderSceneBatchController(
       if (isFamilyPlanObject(objectData)) continue
       try {
         val geometry = host.objectGeometry(objectData) ?: continue
-        val isPrebaked = isWorldPrebakedGeometry(objectData)
+        val isPrebaked = isWorldPrebakedGeometry(objectData) && !hasAutoFamilyInstancingKey(objectData)
         val normalizedInstance = if (!isPrebaked && isInstanceCandidate(objectData)) {
           normalizedInstanceGeometry(objectData, geometry, allocateLocalBuffers = false)
         } else {
@@ -1351,7 +1388,9 @@ internal class RenderSceneBatchController(
       // - High-poly meshes (>= 200 verts) with >= 2 instances qualify for entity instancing,
       //   as long as the global instance entity budget (maxInstanceEntities) is not exceeded.
       // - Everything else folds into faceChunks for massive draw-call reduction.
-      val hasWorldMesh = sources.any { (obj, _) -> isWorldPrebakedGeometry(obj) }
+      val hasWorldMesh = sources.any { (obj, _) ->
+        isWorldPrebakedGeometry(obj) && !hasAutoFamilyInstancingKey(obj)
+      }
       val isHighPoly = firstVertCount >= 200 || (sources.size * firstVertCount >= 50_000)
       val withinEntityBudget = (activeInstanceEntities + sources.size) <= maxInstanceEntities
       val useInstancing = sources.size >= 2 && isHighPoly && withinEntityBudget && !hasWorldMesh

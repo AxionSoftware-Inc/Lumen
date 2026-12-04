@@ -714,10 +714,56 @@ internal object RenderSceneMaterialFactory {
       ?.trim()?.lowercase().orEmpty()
     if (cat.isEmpty()) return false
     return cat.contains("pipe") || cat.contains("duct") || cat.contains("cable tray") ||
-      cat.contains("cable_tray") || cat.contains("conduit") || cat.contains("sprinkler") ||
-      cat.contains("plumbing") || cat.contains("mechanical") || cat.contains("electrical") ||
-      cat.contains("lighting") || cat.contains("fire alarm") || cat.contains("communication") ||
-      cat.contains("data device") || cat.contains("security device")
+      cat.contains("cable_tray") || cat.contains("conduit") || cat.contains("wire") ||
+      cat.contains("sprinkler") || cat.contains("plumbing") || cat.contains("mechanical") ||
+      cat.contains("electrical") || cat.contains("lighting") || cat.contains("fire alarm") ||
+      cat.contains("communication") || cat.contains("data device") || cat.contains("security device")
+  }
+
+  private fun isNeutralColorRgba(rgba: FloatArray?): Boolean {
+    if (rgba == null || rgba.size < 3) return true
+    val maxDiff = maxOf(
+      kotlin.math.abs(rgba[0] - rgba[1]),
+      kotlin.math.abs(rgba[1] - rgba[2]),
+      kotlin.math.abs(rgba[0] - rgba[2]),
+    )
+    return maxDiff < 0.08f
+  }
+
+  private fun resolveMepContrastColor(objectData: SceneObject): FloatArray? {
+    val sys = (objectData.metadata["mep_system_classification"]
+      ?: objectData.metadata["mep_system_name"]
+      ?: "").trim().lowercase()
+    val cat = (objectData.metadata["revit_category"]
+      ?: objectData.metadata["category"]
+      ?: objectData.metadata["family_category"]
+      ?: "").trim().lowercase()
+
+    val hex = when {
+      sys.contains("hot water") || sys.contains("dhw") -> "#DC2626"
+      sys.contains("cold water") || sys.contains("dcw") -> "#0284C7"
+      sys.contains("vent") -> "#84CC16"
+      sys.contains("sanitary") || sys.contains("waste") || sys.contains("sewer") -> "#15803D"
+      sys.contains("storm") || sys.contains("drain") -> "#0D9488"
+      sys.contains("fire") || sys.contains("sprinkler") -> "#EF4444"
+      sys.contains("supply air") -> "#0EA5E9"
+      sys.contains("return air") -> "#8B5CF6"
+      sys.contains("exhaust air") -> "#F59E0B"
+      cat.contains("wire") -> "#E11D48"
+      cat.contains("lighting fixture") -> "#FACC15"
+      cat.contains("lighting device") -> "#FBBF24"
+      cat.contains("electrical equipment") -> "#EA580C"
+      cat.contains("electrical fixture") -> "#F97316"
+      cat.contains("conduit") -> "#D97706"
+      cat.contains("cable tray") -> "#B45309"
+      cat.contains("data device") || cat.contains("communication") || cat.contains("security") -> "#7C3AED"
+      cat.contains("plumbing fixture") -> "#E2E8F0"
+      cat.contains("pipe") -> "#0284C7"
+      cat.contains("duct") -> "#38BDF8"
+      cat.contains("mechanical equipment") -> "#475569"
+      else -> null
+    } ?: return null
+    return RenderSceneStyle.parseHexRgba(hex)
   }
 
   fun isContextUnderlay(objectData: SceneObject, kind: String, activeDiscipline: String): Boolean {
@@ -818,12 +864,18 @@ internal object RenderSceneMaterialFactory {
       }
     }
 
-    val customColor = if (displayStyle != "solid" || isMepObject(objectData, kind)) {
+    val isMep = isMepObject(objectData, kind)
+    val parsedColor = if (displayStyle != "solid" || isMep) {
       RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["materialColor"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.materialCategory)
     } else null
+    val customColor = if (isMep && isNeutralColorRgba(parsedColor)) {
+      resolveMepContrastColor(objectData) ?: parsedColor
+    } else {
+      parsedColor
+    }
 
     val baseColor = when {
       baseColorOverride != null -> baseColorOverride

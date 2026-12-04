@@ -108,23 +108,32 @@ class ViewerRepository
             sourcePath.endsWith('.tbe.bin'))) {
       final file = File(sourcePath);
       if (file.existsSync()) {
-        var bytes = await file.readAsBytes();
-        var effectiveProjectName = projectName;
-        if (sourcePath.endsWith('.tec') ||
-            TecProjectPackageCodec.isTecZipBytes(bytes)) {
-          final package = TecProjectPackageCodec.decode(bytes);
-          bytes = package.modelBinary;
-          if (package.manifest.name.trim().isNotEmpty) {
-            effectiveProjectName = package.manifest.name.trim();
-            _projectName = effectiveProjectName;
+        final handleAddress = handle.address;
+        final androidLibPath = NativeEngineLibraryLoader.androidLibraryPath;
+        final loadResult = await Isolate.run<(String, int)>(() {
+          NativeEngineLibraryLoader.seedAndroidLibraryPath(androidLibPath);
+          final workerApi = TbeViewerApi.load();
+          final workerHandle = ffi.Pointer<ffi.Void>.fromAddress(handleAddress);
+          var bytes = file.readAsBytesSync();
+          var effectiveName = projectName;
+          if (sourcePath.endsWith('.tec') ||
+              TecProjectPackageCodec.isTecZipBytes(bytes)) {
+            final package = TecProjectPackageCodec.decode(bytes);
+            bytes = package.modelBinary;
+            if (package.manifest.name.trim().isNotEmpty) {
+              effectiveName = package.manifest.name.trim();
+            }
           }
-        }
-        if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
-          bytes = Uint8List.fromList(gzip.decode(bytes));
-        }
-        _api.loadProjectBinary(handle, bytes);
-        _activeLevelId = _api.primaryLevelId(handle);
-        final snapshot = await _buildSnapshot(handle, effectiveProjectName);
+          if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+            bytes = Uint8List.fromList(gzip.decode(bytes));
+          }
+          workerApi.loadProjectBinary(workerHandle, bytes);
+          final levelId = workerApi.primaryLevelId(workerHandle);
+          return (effectiveName, levelId);
+        });
+        _projectName = loadResult.$1;
+        _activeLevelId = loadResult.$2;
+        final snapshot = await _buildSnapshot(handle, _projectName!);
         return ViewerLoadResult(
           snapshot: snapshot,
           hitCandidates: const <HitCandidateView>[],
@@ -444,11 +453,17 @@ class ViewerRepository
       _authoringQueue.run(() async {
         final handle = _handle;
         if (handle == null) throw TbeApiException('No loaded project');
-        return _api.compileBimCache(
-          handle,
-          sourceIfcPath: sourceIfcPath,
-          cachePath: cachePath,
-        );
+        final handleAddress = handle.address;
+        final androidLibPath = NativeEngineLibraryLoader.androidLibraryPath;
+        return Isolate.run(() {
+          NativeEngineLibraryLoader.seedAndroidLibraryPath(androidLibPath);
+          final workerApi = TbeViewerApi.load();
+          return workerApi.compileBimCache(
+            ffi.Pointer<ffi.Void>.fromAddress(handleAddress),
+            sourceIfcPath: sourceIfcPath,
+            cachePath: cachePath,
+          );
+        });
       });
 
   @override

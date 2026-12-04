@@ -709,48 +709,113 @@ BimCacheSceneDTO compile(
             object.mesh.indices.size() > std::numeric_limits<std::uint32_t>::max()) {
             throw std::runtime_error("BIM cache chunk exceeds 32-bit GPU buffer limits");
         }
-        for (const auto& point : object.mesh.positions) {
+        std::vector<std::uint8_t> valid_vertex(object.mesh.positions.size(), 1);
+        for (std::size_t v_idx = 0; v_idx < object.mesh.positions.size(); ++v_idx) {
+            const auto& point = object.mesh.positions[v_idx];
             if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
-                throw std::runtime_error("BIM cache compiler received non-finite geometry");
+                valid_vertex[v_idx] = 0;
             }
-            chunk.positions.push_back(static_cast<float>(point.x));
-            chunk.positions.push_back(static_cast<float>(point.y));
-            chunk.positions.push_back(static_cast<float>(point.z));
         }
-        const auto append_index = [&](std::uint32_t index) {
-            if (index >= object.mesh.positions.size() ||
-                vertex_offset + index > std::numeric_limits<std::uint32_t>::max()) {
-                throw std::runtime_error("BIM cache compiler received an invalid mesh index");
-            }
-            chunk.indices.push_back(static_cast<std::uint32_t>(vertex_offset + index));
-        };
         const auto is_valid_triangle = [&](std::uint32_t i0, std::uint32_t i1, std::uint32_t i2) {
             if (i0 >= object.mesh.positions.size() ||
                 i1 >= object.mesh.positions.size() ||
                 i2 >= object.mesh.positions.size()) {
-                throw std::runtime_error("BIM cache compiler received an invalid mesh index");
+                return false;
             }
+            if (!valid_vertex[i0] || !valid_vertex[i1] || !valid_vertex[i2]) return false;
             if (i0 == i1 || i1 == i2 || i2 == i0) return false;
             const auto& p0 = object.mesh.positions[i0];
             const auto& p1 = object.mesh.positions[i1];
             const auto& p2 = object.mesh.positions[i2];
             const auto c = cross(subtract(p1, p0), subtract(p2, p0));
-            return dot(c, c) >= 1.0e-12;
+            return dot(c, c) >= 1.0e-16;
         };
+
+        // Emit triangles with crease-aware vertex splitting (dot >= 0.75, ~41 deg):
+        // smooth curved shells keep shared vertices while 90-degree corners split
+        // cleanly so vertex tangent/normal generation never blurs hard edges.
+        const auto emit_split_triangles = [&](const std::vector<std::array<std::uint32_t, 3>>& tris) {
+            if (tris.empty()) return;
+            const auto vcount = object.mesh.positions.size();
+            std::vector<Vec3> face_normals(tris.size());
+            std::vector<std::vector<std::size_t>> vert_tris(vcount);
+            for (std::size_t ti = 0; ti < tris.size(); ++ti) {
+                const auto i0 = tris[ti][0];
+                const auto i1 = tris[ti][1];
+                const auto i2 = tris[ti][2];
+                const auto c = cross(
+                    subtract(object.mesh.positions[i1], object.mesh.positions[i0]),
+                    subtract(object.mesh.positions[i2], object.mesh.positions[i0])
+                );
+                const auto len = std::sqrt(dot(c, c));
+                face_normals[ti] = len > 1.0e-12
+                    ? Vec3{c.x / len, c.y / len, c.z / len}
+                    : Vec3{0.0, 0.0, 1.0};
+                vert_tris[i0].push_back(ti);
+                vert_tris[i1].push_back(ti);
+                vert_tris[i2].push_back(ti);
+            }
+
+            std::vector<std::array<std::uint32_t, 3>> out_tris(tris.size());
+            constexpr double kCreaseDotThreshold = 0.75;
+            for (std::size_t vi = 0; vi < vcount; ++vi) {
+                const auto& inc = vert_tris[vi];
+                if (inc.empty()) continue;
+                const auto& pt = object.mesh.positions[vi];
+
+                struct SmoothGroup {
+                    Vec3 ref_normal{};
+                    std::uint32_t emitted_index{};
+                };
+                std::vector<SmoothGroup> groups;
+                groups.reserve(2);
+
+                for (const auto ti : inc) {
+                    const auto& n = face_normals[ti];
+                    std::uint32_t target_idx = std::numeric_limits<std::uint32_t>::max();
+                    for (const auto& g : groups) {
+                        if (dot(n, g.ref_normal) >= kCreaseDotThreshold) {
+                            target_idx = g.emitted_index;
+                            break;
+                        }
+                    }
+                    if (target_idx == std::numeric_limits<std::uint32_t>::max()) {
+                        const auto next_vertex = chunk.positions.size() / 3;
+                        if (next_vertex > std::numeric_limits<std::uint32_t>::max()) {
+                            throw std::runtime_error("BIM cache chunk exceeds 32-bit GPU buffer limits");
+                        }
+                        target_idx = static_cast<std::uint32_t>(next_vertex);
+                        chunk.positions.push_back(static_cast<float>(pt.x));
+                        chunk.positions.push_back(static_cast<float>(pt.y));
+                        chunk.positions.push_back(static_cast<float>(pt.z));
+                        groups.push_back(SmoothGroup{n, target_idx});
+                    }
+                    for (int corner = 0; corner < 3; ++corner) {
+                        if (tris[ti][corner] == vi) {
+                            out_tris[ti][corner] = target_idx;
+                        }
+                    }
+                }
+            }
+            for (const auto& tri : out_tris) {
+                chunk.indices.push_back(tri[0]);
+                chunk.indices.push_back(tri[1]);
+                chunk.indices.push_back(tri[2]);
+            }
+        };
+
         const auto parts = split_compound_ifc_proxy(object);
         if (parts.empty()) {
+            std::vector<std::array<std::uint32_t, 3>> valid_tris;
+            valid_tris.reserve(object.mesh.indices.size() / 3);
             for (std::size_t idx = 0; idx + 2 < object.mesh.indices.size(); idx += 3) {
                 const auto i0 = object.mesh.indices[idx];
                 const auto i1 = object.mesh.indices[idx + 1];
                 const auto i2 = object.mesh.indices[idx + 2];
                 if (!is_valid_triangle(i0, i1, i2)) continue;
-                append_index(i0);
-                append_index(i1);
-                append_index(i2);
+                valid_tris.push_back({i0, i1, i2});
             }
-            for (std::size_t idx = (object.mesh.indices.size() / 3) * 3; idx < object.mesh.indices.size(); ++idx) {
-                append_index(object.mesh.indices[idx]);
-            }
+            emit_split_triangles(valid_tris);
             const auto emitted_index_count = chunk.indices.size() - first_index;
             if (emitted_index_count > 0) {
                 chunk.primitives.push_back(BimCachePrimitiveDTO{
@@ -768,16 +833,18 @@ BimCacheSceneDTO compile(
             for (std::size_t part_index = 0; part_index < parts.size(); ++part_index) {
                 const auto& part = parts[part_index];
                 const auto part_first_index = chunk.indices.size();
+                std::vector<std::array<std::uint32_t, 3>> part_tris;
+                part_tris.reserve(part.triangle_indices.size());
                 for (const auto triangle_index : part.triangle_indices) {
                     const auto source_index = static_cast<std::size_t>(triangle_index) * 3;
+                    if (source_index + 2 >= object.mesh.indices.size()) continue;
                     const auto i0 = object.mesh.indices[source_index];
                     const auto i1 = object.mesh.indices[source_index + 1];
                     const auto i2 = object.mesh.indices[source_index + 2];
                     if (!is_valid_triangle(i0, i1, i2)) continue;
-                    append_index(i0);
-                    append_index(i1);
-                    append_index(i2);
+                    part_tris.push_back({i0, i1, i2});
                 }
+                emit_split_triangles(part_tris);
                 const auto part_index_count = chunk.indices.size() - part_first_index;
                 if (part_index_count == 0) continue;
                 chunk.primitives.push_back(BimCachePrimitiveDTO{
@@ -787,6 +854,7 @@ BimCacheSceneDTO compile(
                     .first_index = static_cast<std::uint32_t>(part_first_index),
                     .index_count = static_cast<std::uint32_t>(part_index_count),
                     .bounds = part.bounds,
+                    .metadata = cache_primitive_metadata(object),
                 });
             }
         }

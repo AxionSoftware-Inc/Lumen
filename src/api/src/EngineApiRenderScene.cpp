@@ -22,18 +22,35 @@ RenderSceneDTO build_render_scene(
             interactive_triangle_budget(owner, mesh, detail));
     };
 
+    auto is_metadata_only_arvela = [](const auto& meta) -> bool {
+        const auto it = meta.find("arvela_type");
+        if (it == meta.end()) return false;
+        const auto& t = it->second;
+        return t == "grid" || t == "section" || t == "floor_plan" ||
+            t == "elevation" || t == "view_3d" || t == "sheet" || t == "room";
+    };
+
     auto append_object = [&](RenderSceneObjectDTO object, const Element* source_element = nullptr) {
-        if (visible_level_ids != nullptr && !visible_level_ids->contains(object.level_id.value)) {
+        const auto* source = source_element != nullptr ? source_element : document.find_ptr(object.element_id.value);
+        bool is_meta_only = is_metadata_only_arvela(object.metadata);
+        if (!is_meta_only && source != nullptr) {
+            const auto it = source->metadata().find("arvela_type");
+            if (it != source->metadata().end()) {
+                const auto& t = it->second.value;
+                is_meta_only = (t == "grid" || t == "section" || t == "floor_plan" ||
+                    t == "elevation" || t == "view_3d" || t == "sheet" || t == "room");
+            }
+        }
+        if (!is_meta_only && visible_level_ids != nullptr && !visible_level_ids->contains(object.level_id.value)) {
             const auto host_level = object.metadata.find("host_render_level_id");
             if (host_level == object.metadata.end() ||
                 !visible_level_ids->contains(static_cast<ElementId>(std::stoull(host_level->second)))) {
                 return;
             }
         }
-        if (!render_scene_stage_includes_kind(stage, object.kind)) {
+        if (!is_meta_only && !render_scene_stage_includes_kind(stage, object.kind)) {
             return;
         }
-        const auto* source = source_element != nullptr ? source_element : document.find_ptr(object.element_id.value);
         if (source != nullptr) {
             for (const auto& [key, value] : source->metadata()) {
                 object.metadata[key] = value.value;
@@ -92,6 +109,12 @@ RenderSceneDTO build_render_scene(
                     }
                 }
             }
+        }
+        if (is_meta_only) {
+            object.selectable = false;
+            object.visible_by_default = false;
+            scene.objects.push_back(std::move(object));
+            return;
         }
         if (object.mesh.positions.empty() || object.mesh.indices.empty()) {
             return;
@@ -731,14 +754,6 @@ RenderSceneDTO build_render_scene(
             continue;
         }
         if (const auto* proxy = element.proxy(); proxy != nullptr) {
-            if (!render_scene_stage_includes_kind(stage, ApiElementKind::Proxy)) continue;
-            if (is_runtime_hidden_ifc_proxy(element, detail)) continue;
-            const auto elevation = level_elevation(elevations, proxy->level_id, 0.0);
-            // Small exact IFC detail stays visually faithful. The interactive
-            // mesh_for_render path applies the deterministic triangle budget;
-            // replacing it with a generic box was cheap but made furniture and
-            // fixtures read as a wireframe cage. Only true fallback proxies
-            // (with no source mesh) use the selectable envelope.
             const auto arvela_type_it = element.metadata().find("arvela_type");
             const bool is_metadata_only_proxy = arvela_type_it != element.metadata().end() && (
                 arvela_type_it->second.value == "grid" ||
@@ -748,6 +763,14 @@ RenderSceneDTO build_render_scene(
                 arvela_type_it->second.value == "view_3d" ||
                 arvela_type_it->second.value == "sheet" ||
                 arvela_type_it->second.value == "room");
+            if (!is_metadata_only_proxy && !render_scene_stage_includes_kind(stage, ApiElementKind::Proxy)) continue;
+            if (!is_metadata_only_proxy && is_runtime_hidden_ifc_proxy(element, detail)) continue;
+            const auto elevation = level_elevation(elevations, proxy->level_id, 0.0);
+            // Small exact IFC detail stays visually faithful. The interactive
+            // mesh_for_render path applies the deterministic triangle budget;
+            // replacing it with a generic box was cheap but made furniture and
+            // fixtures read as a wireframe cage. Only true fallback proxies
+            // (with no source mesh) use the selectable envelope.
             auto proxy_mesh = proxy->mesh.vertices.empty() || proxy->mesh.indices.empty()
                 ? (is_metadata_only_proxy
                     ? RenderSceneMeshDTO{}

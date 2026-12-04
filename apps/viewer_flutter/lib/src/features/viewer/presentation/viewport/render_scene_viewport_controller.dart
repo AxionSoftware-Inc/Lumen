@@ -763,6 +763,18 @@ class RenderSceneViewportController extends RenderSceneViewportActions {
     await _invoke('clearScene');
   }
 
+  /// Releases native Filament buffers/cache without detaching the active
+  /// SurfaceView or resetting Dart scene state during project switch.
+  @override
+  Future<void> releaseNativeGpuMemory() async {
+    _nativeGeometryActive = false;
+    _nativeSceneRetained = false;
+    _nativeSceneLoaded = false;
+    _nativeCacheRequest = null;
+    _nativeCacheNeedsReplay = false;
+    await _invoke('clearScene');
+  }
+
   @override
   Future<void> fitCamera() async {
     final bounds = _scene?.bounds ?? _sceneBounds;

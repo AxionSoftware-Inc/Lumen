@@ -1,6 +1,67 @@
 part of 'render_scene_models.dart';
 
 @immutable
+class RenderSceneImportedSheetViewport {
+  const RenderSceneImportedSheetViewport({
+    required this.viewId,
+    required this.viewName,
+    required this.viewType,
+    required this.centerXMm,
+    required this.centerYMm,
+    required this.widthMm,
+    required this.heightMm,
+    this.scaleDenominator = 100,
+  });
+
+  final String viewId;
+  final String viewName;
+  final String viewType;
+  final double centerXMm;
+  final double centerYMm;
+  final double widthMm;
+  final double heightMm;
+  final int scaleDenominator;
+}
+
+@immutable
+class RenderSceneImportedSheet {
+  const RenderSceneImportedSheet({
+    required this.id,
+    required this.number,
+    required this.name,
+    required this.widthMm,
+    required this.heightMm,
+    this.viewports = const <RenderSceneImportedSheetViewport>[],
+  });
+
+  final String id;
+  final String number;
+  final String name;
+  final double widthMm;
+  final double heightMm;
+  final List<RenderSceneImportedSheetViewport> viewports;
+}
+
+@immutable
+class RenderSceneImportedCamera {
+  const RenderSceneImportedCamera({
+    required this.id,
+    required this.name,
+    required this.isPerspective,
+    required this.eye,
+    required this.forward,
+    required this.up,
+  });
+
+  final String id;
+  final String name;
+  final bool isPerspective;
+  final RenderScenePoint eye;
+  final RenderScenePoint forward;
+  final RenderScenePoint up;
+}
+
+@immutable
 class RenderScene {
   const RenderScene({
     required this.sceneVersion,
@@ -19,6 +80,8 @@ class RenderScene {
     this.stairTypes = const <FloorTypeDefinition>[],
     this.grids = const <RenderSceneGridAxis>[],
     required this.sections,
+    this.importedSheets = const <RenderSceneImportedSheet>[],
+    this.importedCameras = const <RenderSceneImportedCamera>[],
     required this.source,
     required this.diagnostics,
   });
@@ -39,6 +102,8 @@ class RenderScene {
   final List<FloorTypeDefinition> stairTypes;
   final List<RenderSceneGridAxis> grids;
   final List<RenderSceneSection> sections;
+  final List<RenderSceneImportedSheet> importedSheets;
+  final List<RenderSceneImportedCamera> importedCameras;
   final String source;
   final RenderSceneDiagnostics diagnostics;
 
@@ -67,6 +132,8 @@ class RenderScene {
     List<FloorTypeDefinition>? stairTypes,
     List<RenderSceneGridAxis>? grids,
     List<RenderSceneSection>? sections,
+    List<RenderSceneImportedSheet>? importedSheets,
+    List<RenderSceneImportedCamera>? importedCameras,
     String? source,
     RenderSceneDiagnostics? diagnostics,
   }) {
@@ -87,6 +154,8 @@ class RenderScene {
       stairTypes: stairTypes ?? this.stairTypes,
       grids: grids ?? this.grids,
       sections: sections ?? this.sections,
+      importedSheets: importedSheets ?? this.importedSheets,
+      importedCameras: importedCameras ?? this.importedCameras,
       source: source ?? this.source,
       diagnostics: diagnostics ?? this.diagnostics,
     );
@@ -323,7 +392,10 @@ class RenderScene {
       floorTypes: floorTypes,
       roofTypes: roofTypes,
       stairTypes: stairTypes,
+      grids: grids,
       sections: sections,
+      importedSheets: importedSheets,
+      importedCameras: importedCameras,
       source: sourceLabel,
       diagnostics: filteredDiagnostics,
     );

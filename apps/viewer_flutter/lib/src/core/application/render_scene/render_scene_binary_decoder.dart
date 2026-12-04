@@ -343,6 +343,8 @@ RenderSceneLoadResult parseRenderSceneBinary(
     }, growable: false);
 
     final extractedGrids = <RenderSceneGridAxis>[];
+    final importedSheets = <RenderSceneImportedSheet>[];
+    final importedCameras = <RenderSceneImportedCamera>[];
     final filteredObjects = <RenderSceneObject>[];
     for (final obj in rawObjects) {
       final arvelaType =
@@ -386,10 +388,97 @@ RenderSceneLoadResult parseRenderSceneBinary(
         }
         continue;
       }
-      if (arvelaType == 'floor_plan' ||
-          arvelaType == 'elevation' ||
-          arvelaType == 'view_3d' ||
-          arvelaType == 'sheet') {
+      if (arvelaType == 'view_3d') {
+        final ex = double.tryParse(obj.metadata['eye_x']?.toString() ?? '');
+        final ey = double.tryParse(obj.metadata['eye_y']?.toString() ?? '');
+        final ez = double.tryParse(obj.metadata['eye_z']?.toString() ?? '');
+        final fx = double.tryParse(obj.metadata['forward_x']?.toString() ?? '');
+        final fy = double.tryParse(obj.metadata['forward_y']?.toString() ?? '');
+        final fz = double.tryParse(obj.metadata['forward_z']?.toString() ?? '');
+        if (ex != null &&
+            ey != null &&
+            ez != null &&
+            fx != null &&
+            fy != null &&
+            fz != null) {
+          final ux = double.tryParse(obj.metadata['up_x']?.toString() ?? '') ?? 0.0;
+          final uy = double.tryParse(obj.metadata['up_y']?.toString() ?? '') ?? 0.0;
+          final uz = double.tryParse(obj.metadata['up_z']?.toString() ?? '') ?? 1.0;
+          final name = obj.metadata['element_name']?.toString() ??
+              obj.metadata['name']?.toString() ??
+              '3D View';
+          final revitId = obj.metadata['revit_id']?.toString() ??
+              '${obj.elementId ?? importedCameras.length}';
+          final isPerspective =
+              obj.metadata['is_perspective']?.toString().toLowerCase() == 'true';
+          importedCameras.add(
+            RenderSceneImportedCamera(
+              id: 'camera-revit-$revitId',
+              name: name,
+              isPerspective: isPerspective,
+              eye: RenderScenePoint(x: ex, y: ey, z: ez),
+              forward: RenderScenePoint(x: fx, y: fy, z: fz),
+              up: RenderScenePoint(x: ux, y: uy, z: uz),
+            ),
+          );
+        }
+        continue;
+      }
+      if (arvelaType == 'sheet') {
+        final number = obj.metadata['sheet_number']?.toString().trim() ?? '';
+        final title = obj.metadata['sheet_name']?.toString().trim() ?? '';
+        final fallbackName = obj.metadata['element_name']?.toString() ??
+            obj.metadata['name']?.toString() ??
+            'Sheet';
+        final widthMm =
+            double.tryParse(obj.metadata['width_mm']?.toString() ?? '') ?? 841.0;
+        final heightMm =
+            double.tryParse(obj.metadata['height_mm']?.toString() ?? '') ?? 594.0;
+        final revitId = obj.metadata['revit_id']?.toString() ??
+            '${obj.elementId ?? importedSheets.length}';
+        final rawViewports = obj.metadata['viewports']?.toString() ?? '';
+        final parsedViewports = <RenderSceneImportedSheetViewport>[];
+        if (rawViewports.isNotEmpty) {
+          for (final entry in rawViewports.split(';')) {
+            if (entry.trim().isEmpty) continue;
+            final parts = entry.split('|');
+            if (parts.length < 8) continue;
+            final cxMm = double.tryParse(parts[3]);
+            final cyMm = double.tryParse(parts[4]);
+            final wMm = double.tryParse(parts[5]);
+            final hMm = double.tryParse(parts[6]);
+            if (cxMm == null || cyMm == null || wMm == null || hMm == null) {
+              continue;
+            }
+            parsedViewports.add(
+              RenderSceneImportedSheetViewport(
+                viewId: parts[0],
+                viewName: parts[1],
+                viewType: parts[2],
+                centerXMm: cxMm,
+                centerYMm: cyMm,
+                widthMm: wMm,
+                heightMm: hMm,
+                scaleDenominator: (int.tryParse(parts[7]) ?? 100).clamp(1, 5000),
+              ),
+            );
+          }
+        }
+        importedSheets.add(
+          RenderSceneImportedSheet(
+            id: 'sheet-revit-$revitId',
+            number: number.isNotEmpty ? number : 'R${importedSheets.length + 1}',
+            name: title.isNotEmpty ? title : fallbackName,
+            widthMm: widthMm > 10.0 ? widthMm : 841.0,
+            heightMm: heightMm > 10.0 ? heightMm : 594.0,
+            viewports: List<RenderSceneImportedSheetViewport>.unmodifiable(
+              parsedViewports,
+            ),
+          ),
+        );
+        continue;
+      }
+      if (arvelaType == 'floor_plan' || arvelaType == 'elevation') {
         continue;
       }
       filteredObjects.add(obj);
@@ -472,6 +561,10 @@ RenderSceneLoadResult parseRenderSceneBinary(
         stairTypes: stairTypes,
         grids: List<RenderSceneGridAxis>.unmodifiable(extractedGrids),
         sections: sections,
+        importedSheets:
+            List<RenderSceneImportedSheet>.unmodifiable(importedSheets),
+        importedCameras:
+            List<RenderSceneImportedCamera>.unmodifiable(importedCameras),
         source: source,
         diagnostics: diagnostics,
       ),

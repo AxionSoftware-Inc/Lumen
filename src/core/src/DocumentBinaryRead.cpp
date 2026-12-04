@@ -493,6 +493,55 @@ Element read_element_record(BinaryReader& reader, ElementId& max_id) {
         std::move(proxy),
         revision
     );
+
+    // Promote imported external family instances (e.g., Revit FamilyInstance with
+    // family_asset_key or family_name+type_name) into native family metadata so the
+    // app's family optimizer, inspector, and GPU instancer work automatically.
+    auto meta_text = [&](const char* key) -> std::string {
+        const auto it = meta.find(key);
+        return it == meta.end() ? std::string{} : it->second.value;
+    };
+    const auto to_lower_ascii = [](std::string s) {
+        for (char& ch : s) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        return s;
+    };
+    const std::string cat_lower = to_lower_ascii(meta_text("category"));
+    const bool is_system_category =
+        cat_lower == "walls" || cat_lower == "floors" || cat_lower == "slabs" ||
+        cat_lower == "roofs" || cat_lower == "ceilings" || cat_lower == "stairs" ||
+        cat_lower == "ramps" || cat_lower == "toposolid" || cat_lower == "topography" ||
+        cat_lower == "site" || cat_lower == "pipes" || cat_lower == "ducts" ||
+        cat_lower == "conduits" || cat_lower == "cable trays" || cat_lower == "flex pipes" ||
+        cat_lower == "flex ducts" || cat_lower == "wires";
+    if (!is_system_category) {
+        const std::string asset_key = meta_text("family_asset_key");
+        const std::string fam_name = meta_text("family_name");
+        const std::string typ_name = meta_text("type_name");
+        std::string resolved_asset_id = asset_key;
+        if (resolved_asset_id.empty() && !fam_name.empty() && !typ_name.empty()) {
+            resolved_asset_id = "imported_family:" + fam_name + ":" + typ_name;
+        }
+        if (!resolved_asset_id.empty()) {
+            if (meta_text("family_asset_id").empty()) {
+                meta["family_asset_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = resolved_asset_id};
+            }
+            if (meta_text("family_type_id").empty()) {
+                meta["family_type_id"] = MetadataValue{.kind = MetadataValueKind::Text, .value = resolved_asset_id};
+            }
+            if (meta_text("family_type_name").empty() && !typ_name.empty()) {
+                meta["family_type_name"] = MetadataValue{.kind = MetadataValueKind::Text, .value = typ_name};
+            }
+            if (meta_text("family_category").empty() && !cat_lower.empty()) {
+                meta["family_category"] = MetadataValue{.kind = MetadataValueKind::Text, .value = cat_lower};
+            }
+            if (meta_text("family_origin").empty()) {
+                meta["family_origin"] = MetadataValue{.kind = MetadataValueKind::Text, .value = "imported_auto_family"};
+            }
+        }
+    }
+
     elem.metadata() = std::move(meta);
     return elem;
 }

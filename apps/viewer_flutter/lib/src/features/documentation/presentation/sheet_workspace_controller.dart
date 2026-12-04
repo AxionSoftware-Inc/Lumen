@@ -474,6 +474,21 @@ class SheetWorkspaceController extends ChangeNotifier {
     _replaceSheet(sheet.copyWith(placements: next));
   }
 
+  void replaceSheets(List<ProjectSheet> sheets) {
+    _sheets
+      ..clear()
+      ..addAll(sheets);
+    _activeSheetId = null;
+    for (final sheet in _sheets) {
+      final numDigits = int.tryParse(sheet.number.replaceAll(RegExp(r'\D'), ''));
+      if (numDigits != null && numDigits >= _nextSheetNumber) {
+        _nextSheetNumber = numDigits + 1;
+      }
+      _nextPlacementId += sheet.placements.length;
+    }
+    notifyListeners();
+  }
+
   void _replaceSheet(ProjectSheet replacement) {
     final index = _sheets.indexWhere((sheet) => sheet.id == replacement.id);
     if (index < 0) return;

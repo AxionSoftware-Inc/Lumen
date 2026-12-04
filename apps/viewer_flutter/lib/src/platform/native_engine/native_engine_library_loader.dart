@@ -13,6 +13,14 @@ final class NativeEngineLibraryLoader {
 
   static String? _androidLibraryPath;
 
+  static String? get androidLibraryPath => _androidLibraryPath;
+
+  static void seedAndroidLibraryPath(String? path) {
+    if (path != null && path.isNotEmpty) {
+      _androidLibraryPath = path;
+    }
+  }
+
   /// Android's classloader knows the ABI-specific extracted location. Passing
   /// that exact path to FFI avoids vendor-dependent bare-name dlopen lookup.
   static Future<void> prepareForCurrentPlatform() async {
