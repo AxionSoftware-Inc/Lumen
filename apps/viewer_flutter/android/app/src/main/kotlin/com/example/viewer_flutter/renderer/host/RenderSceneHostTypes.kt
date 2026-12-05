@@ -113,6 +113,7 @@ internal data class NormalizedInstanceGeometry(
   val geometry: GeometryData,
   val translation: ScenePoint,
   val rotationRadians: Double = 0.0,
+  val rotationMatrix3x3: FloatArray? = null,
 )
 
 

@@ -111,6 +111,7 @@ internal class RenderSceneNativeCacheStreamer(
     chunk: NativeBimCacheChunk,
   ): Boolean {
     if (!isLargeCache(cache) || host.projectionMode == "topDown") return true
+    if (chunk.materialCategory.startsWith("detail:#", ignoreCase = true)) return true
     if (chunk.materialCategory.startsWith("detail:", ignoreCase = true)) return false
     val kind = normalizeKind(chunk.kind)
     return kind !in skippedLargeCacheEdgeKinds

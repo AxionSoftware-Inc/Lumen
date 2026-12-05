@@ -332,23 +332,46 @@ internal object RenderSceneBatchBuilder {
       var transformInstance = transformManager.getInstance(entity)
       if (transformInstance == 0) transformInstance = transformManager.create(entity)
       val transform = FloatArray(16)
-      Matrix.setIdentityM(transform, 0)
-      Matrix.translateM(
-        transform,
-        0,
-        normalized.translation.x.toFloat(),
-        normalized.translation.y.toFloat(),
-        normalized.translation.z.toFloat(),
-      )
-      if (normalized.rotationRadians != 0.0) {
-        Matrix.rotateM(
+      val rotMat = normalized.rotationMatrix3x3
+      if (rotMat != null && rotMat.size == 9) {
+        transform[0] = rotMat[0]
+        transform[1] = rotMat[3]
+        transform[2] = rotMat[6]
+        transform[3] = 0f
+
+        transform[4] = rotMat[1]
+        transform[5] = rotMat[4]
+        transform[6] = rotMat[7]
+        transform[7] = 0f
+
+        transform[8] = rotMat[2]
+        transform[9] = rotMat[5]
+        transform[10] = rotMat[8]
+        transform[11] = 0f
+
+        transform[12] = normalized.translation.x.toFloat()
+        transform[13] = normalized.translation.y.toFloat()
+        transform[14] = normalized.translation.z.toFloat()
+        transform[15] = 1f
+      } else {
+        Matrix.setIdentityM(transform, 0)
+        Matrix.translateM(
           transform,
           0,
-          Math.toDegrees(normalized.rotationRadians).toFloat(),
-          0f,
-          1f,
-          0f,
+          normalized.translation.x.toFloat(),
+          normalized.translation.y.toFloat(),
+          normalized.translation.z.toFloat(),
         )
+        if (normalized.rotationRadians != 0.0) {
+          Matrix.rotateM(
+            transform,
+            0,
+            Math.toDegrees(normalized.rotationRadians).toFloat(),
+            0f,
+            1f,
+            0f,
+          )
+        }
       }
       transformManager.setTransform(transformInstance, transform)
       if (visible) scene.addEntity(entity)

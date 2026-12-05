@@ -330,7 +330,35 @@ internal class RenderSceneBatchController(
       !meta["family_asset_key"].isNullOrBlank()
     if (!hasSymbolKey) return false
     return meta["family_origin"] == "imported_auto_family" ||
+      meta.containsKey("family_symbol_mesh_id") ||
+      meta.containsKey("revit_basis") ||
       meta.containsKey("revit_rotation_rad")
+  }
+
+  private fun parseFilamentRotationMatrix(metadata: Map<String, String>): FloatArray? {
+    if (metadata["revit_mirrored"] == "true") return null
+    val raw = metadata["revit_basis"]?.trim() ?: return null
+    if (raw.isEmpty()) return null
+    val parts = raw.split(',')
+    if (parts.size != 9) return null
+    val vals = DoubleArray(9)
+    for (i in 0 until 9) {
+      val v = parts[i].trim().toDoubleOrNull() ?: return null
+      if (!v.isFinite()) return null
+      vals[i] = v
+    }
+    val bx0 = vals[0]; val bx1 = vals[1]; val bx2 = vals[2]
+    val by0 = vals[3]; val by1 = vals[4]; val by2 = vals[5]
+    val bz0 = vals[6]; val bz1 = vals[7]; val bz2 = vals[8]
+    val det = bx0 * (by1 * bz2 - by2 * bz1) -
+      bx1 * (by0 * bz2 - by2 * bz0) +
+      bx2 * (by0 * bz1 - by1 * bz0)
+    if (det <= 0.5) return null
+    return floatArrayOf(
+      bx0.toFloat(), bz0.toFloat(), (-by0).toFloat(),
+      bx2.toFloat(), bz2.toFloat(), (-by2).toFloat(),
+      (-bx1).toFloat(), (-bz1).toFloat(), by1.toFloat(),
+    )
   }
 
   private fun shouldBuildEdgeForLargeScene(
@@ -403,7 +431,12 @@ internal class RenderSceneBatchController(
       (geometry.bounds.min.y + geometry.bounds.max.y) * 0.5,
       (geometry.bounds.min.z + geometry.bounds.max.z) * 0.5,
     )
-    val rotationRadians = objectData.metadata["revit_rotation_rad"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+    val rotMat = parseFilamentRotationMatrix(objectData.metadata)
+    val rotationRadians = if (rotMat == null) {
+      objectData.metadata["revit_rotation_rad"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+    } else {
+      0.0
+    }
     val cosRot = if (rotationRadians != 0.0) kotlin.math.cos(rotationRadians) else 1.0
     val sinRot = if (rotationRadians != 0.0) kotlin.math.sin(rotationRadians) else 0.0
     val sourceVertices = geometry.vertexData.duplicate().order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer()
@@ -433,10 +466,20 @@ internal class RenderSceneBatchController(
     }
     repeat(geometry.vertexCount) {
       val dx = sourceVertices.get().toDouble() - translation.x
-      val y = sourceVertices.get().toDouble() - translation.y
+      val dy = sourceVertices.get().toDouble() - translation.y
       val dz = sourceVertices.get().toDouble() - translation.z
-      val x = if (rotationRadians != 0.0) dx * cosRot - dz * sinRot else dx
-      val z = if (rotationRadians != 0.0) dx * sinRot + dz * cosRot else dz
+      val x: Double
+      val y: Double
+      val z: Double
+      if (rotMat != null) {
+        x = rotMat[0] * dx + rotMat[3] * dy + rotMat[6] * dz
+        y = rotMat[1] * dx + rotMat[4] * dy + rotMat[7] * dz
+        z = rotMat[2] * dx + rotMat[5] * dy + rotMat[8] * dz
+      } else {
+        x = if (rotationRadians != 0.0) dx * cosRot - dz * sinRot else dx
+        y = dy
+        z = if (rotationRadians != 0.0) dx * sinRot + dz * cosRot else dz
+      }
       if (x < minLx) minLx = x
       if (y < minLy) minLy = y
       if (z < minLz) minLz = z
@@ -446,11 +489,9 @@ internal class RenderSceneBatchController(
       localVertexData?.putFloat(x.toFloat())
       localVertexData?.putFloat(y.toFloat())
       localVertexData?.putFloat(z.toFloat())
-      if (familySymbol.isNullOrEmpty()) {
-        mix(round(x * 1000.0).toLong())
-        mix(round(y * 1000.0).toLong())
-        mix(round(z * 1000.0).toLong())
-      }
+      mix(round(x * 1000.0).toLong())
+      mix(round(y * 1000.0).toLong())
+      mix(round(z * 1000.0).toLong())
     }
     if (!familySymbol.isNullOrEmpty() && minLx.isFinite() && maxLx.isFinite()) {
       mix(round((maxLx - minLx) * 50.0).toLong())
@@ -515,6 +556,7 @@ internal class RenderSceneBatchController(
       geometry = localGeom,
       translation = translation,
       rotationRadians = rotationRadians,
+      rotationMatrix3x3 = rotMat,
     )
   }
 
@@ -1391,7 +1433,10 @@ internal class RenderSceneBatchController(
       val hasWorldMesh = sources.any { (obj, _) ->
         isWorldPrebakedGeometry(obj) && !hasAutoFamilyInstancingKey(obj)
       }
-      val isHighPoly = firstVertCount >= 200 || (sources.size * firstVertCount >= 50_000)
+      val isExplicitSymbol = sources.first().first.metadata.containsKey("family_symbol_mesh_id")
+      val isHighPoly = firstVertCount >= 200 ||
+        (sources.size * firstVertCount >= 50_000) ||
+        (isExplicitSymbol && firstVertCount >= 24)
       val withinEntityBudget = (activeInstanceEntities + sources.size) <= maxInstanceEntities
       val useInstancing = sources.size >= 2 && isHighPoly && withinEntityBudget && !hasWorldMesh
 

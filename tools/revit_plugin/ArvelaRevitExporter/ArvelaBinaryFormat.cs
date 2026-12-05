@@ -16,6 +16,8 @@ namespace ArvelaRevitExporter
     {
         public const uint Magic = 0x42454254; // 'T','B','E','B'
         public const uint Version = 1;
+        public const uint Version2 = 2;
+        public const ushort ChunkVersion1 = 1;
 
         public const ushort KindLevel = 0;
         public const ushort KindWall = 1;
@@ -88,11 +90,38 @@ namespace ArvelaRevitExporter
         public Dictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
     }
 
+    public class BinarySymbolMeshRecord
+    {
+        public uint SymbolId { get; set; }
+        public float[] Vertices { get; set; } = Array.Empty<float>(); // local [x, y, z, ...] in meters
+        public int[] Indices { get; set; } = Array.Empty<int>();
+    }
+
+    public class BinarySymbolInstanceRecord
+    {
+        public long Id { get; set; }
+        public ushort Kind { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public uint Revision { get; set; }
+        public long LevelId { get; set; }
+        public double PosX { get; set; }
+        public double PosY { get; set; }
+        public double PosZ { get; set; }
+        public double Width { get; set; }
+        public double Depth { get; set; }
+        public double Height { get; set; }
+        public uint SymbolId { get; set; }
+        public float[] Transform3x4 { get; set; } = new float[12]; // row-major 3x4 affine matrix in meters
+        public Dictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+    }
+
     public class BinaryProjectDocument
     {
         public string ProjectName { get; set; } = "Arvela Project";
         public List<(long Id, string Name, double Elevation)> Levels { get; set; } = new List<(long, string, double)>();
         public List<BinaryElementRecord> Elements { get; set; } = new List<BinaryElementRecord>();
+        public List<BinarySymbolMeshRecord> Symbols { get; set; } = new List<BinarySymbolMeshRecord>();
+        public List<BinarySymbolInstanceRecord> SymbolInstances { get; set; } = new List<BinarySymbolInstanceRecord>();
     }
 
     public static class ArvelaBinaryWriter
@@ -102,77 +131,191 @@ namespace ArvelaRevitExporter
             using var buffered = new BufferedStream(stream, 65536);
             using var writer = new BinaryWriter(buffered, Encoding.UTF8, leaveOpen: true);
 
-            // 1. Header
+            // 1. 16-byte TBEB v2 Header
             writer.Write(ArvelaBinaryConstants.Magic);
-            writer.Write(ArvelaBinaryConstants.Version);
-            writer.Write((uint)0); // Flags (reserved)
+            writer.Write(ArvelaBinaryConstants.Version2);
+            writer.Write((uint)0); // Flags
+            writer.Write((uint)0); // Reserved
 
-            // 2. Project metadata
-            WriteString(writer, project.ProjectName);
-
-            // 3. Levels
-            writer.Write((uint)project.Levels.Count);
+            long nextId = 1;
             foreach (var lvl in project.Levels)
-            {
-                writer.Write(lvl.Id);
-                WriteString(writer, lvl.Name);
-                writer.Write(lvl.Elevation);
-            }
-
-            // 4. Elements
-            writer.Write((uint)project.Elements.Count);
+                if (lvl.Id >= nextId) nextId = lvl.Id + 1;
             foreach (var elem in project.Elements)
+                if (elem.Id >= nextId) nextId = elem.Id + 1;
+            foreach (var inst in project.SymbolInstances)
+                if (inst.Id >= nextId) nextId = inst.Id + 1;
+
+            using var chunkStream = new MemoryStream(65536);
+            using var cw = new BinaryWriter(chunkStream, Encoding.UTF8, leaveOpen: true);
+
+            // 2. META chunk
+            WriteChunk(writer, chunkStream, cw, "META", ArvelaBinaryConstants.ChunkVersion1, () =>
             {
-                writer.Write(elem.Id);
-                writer.Write(elem.Kind);
-                WriteString(writer, elem.Name);
-                writer.Write(elem.Revision);
-                writer.Write(elem.LevelId);
+                WriteString(cw, project.ProjectName);
+                cw.Write(nextId);
+            });
 
-                writer.Write(elem.PosX);
-                writer.Write(elem.PosY);
-                writer.Write(elem.PosZ);
-                writer.Write(elem.Width);
-                writer.Write(elem.Depth);
-                writer.Write(elem.Height);
-
-                // Mesh buffer
-                int vertCount = elem.Vertices != null ? elem.Vertices.Length : 0;
-                writer.Write((uint)vertCount);
-                if (vertCount > 0 && elem.Vertices != null)
+            // 3. LEVL chunk
+            if (project.Levels.Count > 0)
+            {
+                WriteChunk(writer, chunkStream, cw, "LEVL", ArvelaBinaryConstants.ChunkVersion1, () =>
                 {
-#if NET8_0_OR_GREATER || NETCOREAPP
-                    writer.Write(MemoryMarshal.AsBytes(elem.Vertices.AsSpan()));
-#else
-                    var vBytes = new byte[vertCount * sizeof(float)];
-                    Buffer.BlockCopy(elem.Vertices, 0, vBytes, 0, vBytes.Length);
-                    writer.Write(vBytes);
-#endif
-                }
-
-                int indCount = elem.Indices != null ? elem.Indices.Length : 0;
-                writer.Write((uint)indCount);
-                if (indCount > 0 && elem.Indices != null)
-                {
-#if NET8_0_OR_GREATER || NETCOREAPP
-                    writer.Write(MemoryMarshal.AsBytes(elem.Indices.AsSpan()));
-#else
-                    var iBytes = new byte[indCount * sizeof(int)];
-                    Buffer.BlockCopy(elem.Indices, 0, iBytes, 0, iBytes.Length);
-                    writer.Write(iBytes);
-#endif
-                }
-
-                // Metadata dictionary
-                writer.Write((ushort)elem.Metadata.Count);
-                foreach (var kv in elem.Metadata)
-                {
-                    WriteString(writer, kv.Key);
-                    WriteString(writer, kv.Value ?? string.Empty);
-                }
+                    cw.Write((uint)project.Levels.Count);
+                    foreach (var lvl in project.Levels)
+                    {
+                        cw.Write(lvl.Id);
+                        WriteString(cw, lvl.Name);
+                        cw.Write(lvl.Elevation);
+                        cw.Write(3.0); // default_wall_height_meters
+                        cw.Write((byte)1); // is_story
+                    }
+                });
             }
+
+            // 4. SYMB chunk (shared symbol geometry table)
+            if (project.Symbols.Count > 0)
+            {
+                WriteChunk(writer, chunkStream, cw, "SYMB", ArvelaBinaryConstants.ChunkVersion1, () =>
+                {
+                    cw.Write((uint)project.Symbols.Count);
+                    foreach (var sym in project.Symbols)
+                    {
+                        cw.Write(sym.SymbolId);
+                        WriteFloatArray(cw, sym.Vertices);
+                        WriteIntArray(cw, sym.Indices);
+                    }
+                });
+            }
+
+            // 5. INST chunk (full-mesh elements)
+            if (project.Elements.Count > 0)
+            {
+                WriteChunk(writer, chunkStream, cw, "INST", ArvelaBinaryConstants.ChunkVersion1, () =>
+                {
+                    cw.Write((uint)project.Elements.Count);
+                    foreach (var elem in project.Elements)
+                    {
+                        WriteElementHeader(cw, elem.Id, elem.Kind, elem.Name, elem.Revision, elem.LevelId,
+                            elem.PosX, elem.PosY, elem.PosZ, elem.Width, elem.Depth, elem.Height);
+                        WriteFloatArray(cw, elem.Vertices);
+                        WriteIntArray(cw, elem.Indices);
+                        WriteMetadata(cw, elem.Metadata);
+                    }
+                });
+            }
+
+            // 6. SINS chunk (symbol instances referencing SYMB by SymbolId + 3x4 transform)
+            if (project.SymbolInstances.Count > 0)
+            {
+                WriteChunk(writer, chunkStream, cw, "SINS", ArvelaBinaryConstants.ChunkVersion1, () =>
+                {
+                    cw.Write((uint)project.SymbolInstances.Count);
+                    foreach (var inst in project.SymbolInstances)
+                    {
+                        WriteElementHeader(cw, inst.Id, inst.Kind, inst.Name, inst.Revision, inst.LevelId,
+                            inst.PosX, inst.PosY, inst.PosZ, inst.Width, inst.Depth, inst.Height);
+                        cw.Write(inst.SymbolId);
+                        for (int i = 0; i < 12; i++)
+                        {
+                            cw.Write(i < inst.Transform3x4.Length ? inst.Transform3x4[i] : 0f);
+                        }
+                        WriteMetadata(cw, inst.Metadata);
+                    }
+                });
+            }
+
+            // 7. END! chunk
+            WriteChunk(writer, chunkStream, cw, "END!", ArvelaBinaryConstants.ChunkVersion1, () => { });
 
             writer.Flush();
+        }
+
+        private static void WriteChunk(
+            BinaryWriter rootWriter,
+            MemoryStream chunkStream,
+            BinaryWriter chunkWriter,
+            string tag,
+            ushort chunkVersion,
+            Action writePayload)
+        {
+            chunkStream.Position = 0;
+            chunkStream.SetLength(0);
+            writePayload();
+            chunkWriter.Flush();
+
+            for (int i = 0; i < 4; i++)
+                rootWriter.Write((byte)tag[i]);
+            rootWriter.Write((ushort)0); // chunk_flags
+            rootWriter.Write(chunkVersion);
+            ulong payloadSize = (ulong)chunkStream.Length;
+            rootWriter.Write(payloadSize);
+            if (payloadSize > 0)
+            {
+                rootWriter.Write(chunkStream.GetBuffer(), 0, (int)payloadSize);
+            }
+        }
+
+        private static void WriteElementHeader(
+            BinaryWriter writer,
+            long id, ushort kind, string name, uint revision, long levelId,
+            double posX, double posY, double posZ, double width, double depth, double height)
+        {
+            writer.Write(id);
+            writer.Write(kind);
+            WriteString(writer, name);
+            writer.Write(revision);
+            writer.Write(levelId);
+            writer.Write(posX);
+            writer.Write(posY);
+            writer.Write(posZ);
+            writer.Write(width);
+            writer.Write(depth);
+            writer.Write(height);
+        }
+
+        private static void WriteFloatArray(BinaryWriter writer, float[]? data)
+        {
+            int count = data != null ? data.Length : 0;
+            writer.Write((uint)count);
+            if (count > 0 && data != null)
+            {
+#if NET8_0_OR_GREATER || NETCOREAPP
+                writer.Write(MemoryMarshal.AsBytes(data.AsSpan()));
+#else
+                var bytes = new byte[count * sizeof(float)];
+                Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
+                writer.Write(bytes);
+#endif
+            }
+        }
+
+        private static void WriteIntArray(BinaryWriter writer, int[]? data)
+        {
+            int count = data != null ? data.Length : 0;
+            writer.Write((uint)count);
+            if (count > 0 && data != null)
+            {
+#if NET8_0_OR_GREATER || NETCOREAPP
+                writer.Write(MemoryMarshal.AsBytes(data.AsSpan()));
+#else
+                var bytes = new byte[count * sizeof(int)];
+                Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
+                writer.Write(bytes);
+#endif
+            }
+        }
+
+        private static void WriteMetadata(BinaryWriter writer, Dictionary<string, string> metadata)
+        {
+            int count = Math.Min(metadata.Count, ushort.MaxValue);
+            writer.Write((ushort)count);
+            int written = 0;
+            foreach (var kv in metadata)
+            {
+                if (written++ >= count) break;
+                WriteString(writer, kv.Key);
+                WriteString(writer, kv.Value ?? string.Empty);
+            }
         }
 
         private static void WriteString(BinaryWriter writer, string str)
@@ -215,79 +358,184 @@ namespace ArvelaRevitExporter
             }
 
             uint version = reader.ReadUInt32();
-            if (version > ArvelaBinaryConstants.Version)
+            if (version == 0 || version > ArvelaBinaryConstants.Version2)
             {
                 throw new InvalidDataException($"Unsupported Arvela binary version: {version}");
             }
 
             uint flags = reader.ReadUInt32();
 
-            var project = new BinaryProjectDocument
+            if (version == ArvelaBinaryConstants.Version)
             {
-                ProjectName = ReadString(reader)
-            };
-
-            // Levels
-            uint levelCount = reader.ReadUInt32();
-            for (uint i = 0; i < levelCount; i++)
-            {
-                long id = reader.ReadInt64();
-                string name = ReadString(reader);
-                double elevation = reader.ReadDouble();
-                project.Levels.Add((id, name, elevation));
-            }
-
-            // Elements
-            uint elementCount = reader.ReadUInt32();
-            for (uint i = 0; i < elementCount; i++)
-            {
-                var elem = new BinaryElementRecord
+                var project = new BinaryProjectDocument
                 {
-                    Id = reader.ReadInt64(),
-                    Kind = reader.ReadUInt16(),
-                    Name = ReadString(reader),
-                    Revision = reader.ReadUInt32(),
-                    LevelId = reader.ReadInt64(),
-                    PosX = reader.ReadDouble(),
-                    PosY = reader.ReadDouble(),
-                    PosZ = reader.ReadDouble(),
-                    Width = reader.ReadDouble(),
-                    Depth = reader.ReadDouble(),
-                    Height = reader.ReadDouble()
+                    ProjectName = ReadString(reader)
                 };
 
-                uint vertCount = reader.ReadUInt32();
-                if (vertCount > 0)
+                // Levels
+                uint levelCount = reader.ReadUInt32();
+                for (uint i = 0; i < levelCount; i++)
                 {
-                    elem.Vertices = new float[vertCount];
-                    for (int v = 0; v < vertCount; v++)
-                    {
-                        elem.Vertices[v] = reader.ReadSingle();
-                    }
+                    long id = reader.ReadInt64();
+                    string name = ReadString(reader);
+                    double elevation = reader.ReadDouble();
+                    project.Levels.Add((id, name, elevation));
                 }
 
-                uint indCount = reader.ReadUInt32();
-                if (indCount > 0)
+                // Elements
+                uint elementCount = reader.ReadUInt32();
+                for (uint i = 0; i < elementCount; i++)
                 {
-                    elem.Indices = new int[indCount];
-                    for (int idx = 0; idx < indCount; idx++)
-                    {
-                        elem.Indices[idx] = reader.ReadInt32();
-                    }
+                    project.Elements.Add(ReadElementRecord(reader));
                 }
 
-                ushort metaCount = reader.ReadUInt16();
-                for (ushort m = 0; m < metaCount; m++)
-                {
-                    string key = ReadString(reader);
-                    string val = ReadString(reader);
-                    elem.Metadata[key] = val;
-                }
-
-                project.Elements.Add(elem);
+                return project;
             }
 
-            return project;
+            // TBEB v2 chunked format
+            uint reserved = reader.ReadUInt32();
+            var projectV2 = new BinaryProjectDocument();
+            var baseStream = reader.BaseStream;
+            while (baseStream.Position + 16 <= baseStream.Length)
+            {
+                byte[] tagBytes = reader.ReadBytes(4);
+                string tag = Encoding.ASCII.GetString(tagBytes);
+                ushort chunkFlags = reader.ReadUInt16();
+                ushort chunkVersion = reader.ReadUInt16();
+                ulong payloadSize = reader.ReadUInt64();
+
+                if (tag == "END!")
+                {
+                    if (payloadSize > 0) baseStream.Position += (long)payloadSize;
+                    break;
+                }
+
+                long endPos = baseStream.Position + (long)payloadSize;
+                if (tag == "META")
+                {
+                    projectV2.ProjectName = ReadString(reader);
+                    if (baseStream.Position + 8 <= endPos) _ = reader.ReadInt64();
+                }
+                else if (tag == "LEVL")
+                {
+                    uint lvlCount = reader.ReadUInt32();
+                    for (uint i = 0; i < lvlCount; i++)
+                    {
+                        long id = reader.ReadInt64();
+                        string name = ReadString(reader);
+                        double elevation = reader.ReadDouble();
+                        _ = reader.ReadDouble(); // default wall height
+                        _ = reader.ReadByte(); // is_story
+                        projectV2.Levels.Add((id, name, elevation));
+                    }
+                }
+                else if (tag == "SYMB")
+                {
+                    uint symCount = reader.ReadUInt32();
+                    for (uint i = 0; i < symCount; i++)
+                    {
+                        uint symId = reader.ReadUInt32();
+                        var verts = ReadFloatArray(reader);
+                        var inds = ReadIntArray(reader);
+                        projectV2.Symbols.Add(new BinarySymbolMeshRecord
+                        {
+                            SymbolId = symId,
+                            Vertices = verts ?? Array.Empty<float>(),
+                            Indices = inds ?? Array.Empty<int>(),
+                        });
+                    }
+                }
+                else if (tag == "INST")
+                {
+                    uint elemCount = reader.ReadUInt32();
+                    for (uint i = 0; i < elemCount; i++)
+                    {
+                        projectV2.Elements.Add(ReadElementRecord(reader));
+                    }
+                }
+                else if (tag == "SINS")
+                {
+                    uint instCount = reader.ReadUInt32();
+                    for (uint i = 0; i < instCount; i++)
+                    {
+                        var inst = new BinarySymbolInstanceRecord
+                        {
+                            Id = reader.ReadInt64(),
+                            Kind = reader.ReadUInt16(),
+                            Name = ReadString(reader),
+                            Revision = reader.ReadUInt32(),
+                            LevelId = reader.ReadInt64(),
+                            PosX = reader.ReadDouble(),
+                            PosY = reader.ReadDouble(),
+                            PosZ = reader.ReadDouble(),
+                            Width = reader.ReadDouble(),
+                            Depth = reader.ReadDouble(),
+                            Height = reader.ReadDouble(),
+                            SymbolId = reader.ReadUInt32(),
+                        };
+                        for (int k = 0; k < 12; k++)
+                        {
+                            inst.Transform3x4[k] = reader.ReadSingle();
+                        }
+                        ReadMetadataInto(reader, inst.Metadata);
+                        projectV2.SymbolInstances.Add(inst);
+                    }
+                }
+                baseStream.Position = endPos;
+            }
+
+            return projectV2;
+        }
+
+        private static BinaryElementRecord ReadElementRecord(BinaryReader reader)
+        {
+            var elem = new BinaryElementRecord
+            {
+                Id = reader.ReadInt64(),
+                Kind = reader.ReadUInt16(),
+                Name = ReadString(reader),
+                Revision = reader.ReadUInt32(),
+                LevelId = reader.ReadInt64(),
+                PosX = reader.ReadDouble(),
+                PosY = reader.ReadDouble(),
+                PosZ = reader.ReadDouble(),
+                Width = reader.ReadDouble(),
+                Depth = reader.ReadDouble(),
+                Height = reader.ReadDouble(),
+                Vertices = ReadFloatArray(reader),
+                Indices = ReadIntArray(reader),
+            };
+            ReadMetadataInto(reader, elem.Metadata);
+            return elem;
+        }
+
+        private static float[]? ReadFloatArray(BinaryReader reader)
+        {
+            uint count = reader.ReadUInt32();
+            if (count == 0) return null;
+            var arr = new float[count];
+            for (uint i = 0; i < count; i++) arr[i] = reader.ReadSingle();
+            return arr;
+        }
+
+        private static int[]? ReadIntArray(BinaryReader reader)
+        {
+            uint count = reader.ReadUInt32();
+            if (count == 0) return null;
+            var arr = new int[count];
+            for (uint i = 0; i < count; i++) arr[i] = reader.ReadInt32();
+            return arr;
+        }
+
+        private static void ReadMetadataInto(BinaryReader reader, Dictionary<string, string> metadata)
+        {
+            ushort metaCount = reader.ReadUInt16();
+            for (ushort m = 0; m < metaCount; m++)
+            {
+                string key = ReadString(reader);
+                string val = ReadString(reader);
+                metadata[key] = val;
+            }
         }
 
         private static string ReadString(BinaryReader reader)

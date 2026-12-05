@@ -740,27 +740,30 @@ internal object RenderSceneMaterialFactory {
       ?: "").trim().lowercase()
 
     val hex = when {
+      cat.contains("plumbing fixture") -> "#E2E8F0"
+      cat.contains("mechanical equipment") -> "#475569"
+      cat.contains("electrical equipment") -> "#EA580C"
       sys.contains("hot water") || sys.contains("dhw") -> "#DC2626"
       sys.contains("cold water") || sys.contains("dcw") -> "#0284C7"
       sys.contains("vent") -> "#84CC16"
       sys.contains("sanitary") || sys.contains("waste") || sys.contains("sewer") -> "#15803D"
       sys.contains("storm") || sys.contains("drain") -> "#0D9488"
       sys.contains("fire") || sys.contains("sprinkler") -> "#EF4444"
+      sys.contains("hydronic return") || sys.contains("chw return") -> "#2563EB"
+      sys.contains("hydronic") || sys.contains("heating") -> "#EA580C"
+      sys.contains("outside") || sys.contains("fresh") -> "#10B981"
       sys.contains("supply air") -> "#0EA5E9"
       sys.contains("return air") -> "#8B5CF6"
       sys.contains("exhaust air") -> "#F59E0B"
       cat.contains("wire") -> "#E11D48"
       cat.contains("lighting fixture") -> "#FACC15"
       cat.contains("lighting device") -> "#FBBF24"
-      cat.contains("electrical equipment") -> "#EA580C"
       cat.contains("electrical fixture") -> "#F97316"
       cat.contains("conduit") -> "#D97706"
       cat.contains("cable tray") -> "#B45309"
       cat.contains("data device") || cat.contains("communication") || cat.contains("security") -> "#7C3AED"
-      cat.contains("plumbing fixture") -> "#E2E8F0"
       cat.contains("pipe") -> "#0284C7"
       cat.contains("duct") -> "#38BDF8"
-      cat.contains("mechanical equipment") -> "#475569"
       else -> null
     } ?: return null
     return RenderSceneStyle.parseHexRgba(hex)
@@ -865,13 +868,18 @@ internal object RenderSceneMaterialFactory {
     }
 
     val isMep = isMepObject(objectData, kind)
+    val isDefaultMatCat = objectData.metadata["material_category"]?.equals("default", ignoreCase = true) == true
     val parsedColor = if (displayStyle != "solid" || isMep) {
-      RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
+      val overrideHex = if (materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true) {
+        RenderSceneStyle.parseHexRgba(materialCategoryOverride)
+      } else null
+      overrideHex
+        ?: RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["materialColor"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.materialCategory)
     } else null
-    val customColor = if (isMep && isNeutralColorRgba(parsedColor)) {
+    val customColor = if (isMep && (isNeutralColorRgba(parsedColor) || isDefaultMatCat)) {
       resolveMepContrastColor(objectData) ?: parsedColor
     } else {
       parsedColor

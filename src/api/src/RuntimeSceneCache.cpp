@@ -568,9 +568,68 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
     }
     if (object.kind == ApiElementKind::Proxy) {
         const auto mep_it = object.metadata.find("mep_system_classification");
+        const auto mep_name_it = object.metadata.find("mep_system_name");
+        const auto disc_it = object.metadata.find("discipline");
         const auto hex_it = object.metadata.find("material_color");
-        if (mep_it != object.metadata.end() && hex_it != object.metadata.end() && !hex_it->second.empty()) {
-            return "detail:" + hex_it->second;
+        const auto mat_cat_it = object.metadata.find("material_category");
+        const auto cat_it = object.metadata.find("category");
+        const bool is_mep_proxy =
+            (mep_it != object.metadata.end() && !mep_it->second.empty()) ||
+            (mep_name_it != object.metadata.end() && !mep_name_it->second.empty()) ||
+            (disc_it != object.metadata.end() && normalize_lowercase(disc_it->second) == "mep");
+
+        if (is_mep_proxy) {
+            const std::string cat_lower = cat_it != object.metadata.end() ? normalize_lowercase(cat_it->second) : "";
+            const bool is_equipment_or_fixture =
+                cat_lower.find("plumbing fixture") != std::string::npos ||
+                cat_lower.find("mechanical equipment") != std::string::npos ||
+                cat_lower.find("electrical equipment") != std::string::npos;
+
+            std::string sys_tokens;
+            if (mep_it != object.metadata.end()) sys_tokens += mep_it->second + " ";
+            if (mep_name_it != object.metadata.end()) sys_tokens += mep_name_it->second;
+            const std::string sys_lower = normalize_lowercase(sys_tokens);
+
+            std::string resolved_hex;
+            if (!is_equipment_or_fixture && !sys_lower.empty()) {
+                if (sys_lower.find("hot water") != std::string::npos || sys_lower.find("dhw") != std::string::npos || sys_lower.find("gvs") != std::string::npos) {
+                    resolved_hex = "#DC2626";
+                } else if (sys_lower.find("cold water") != std::string::npos || sys_lower.find("dcw") != std::string::npos || sys_lower.find("hvs") != std::string::npos) {
+                    resolved_hex = "#0284C7";
+                } else if (sys_lower.find("vent") != std::string::npos) {
+                    resolved_hex = "#84CC16";
+                } else if (sys_lower.find("storm") != std::string::npos || sys_lower.find("drain") != std::string::npos) {
+                    resolved_hex = "#0D9488";
+                } else if (sys_lower.find("sanitary") != std::string::npos || sys_lower.find("waste") != std::string::npos || sys_lower.find("sewer") != std::string::npos) {
+                    resolved_hex = "#15803D";
+                } else if (sys_lower.find("fire") != std::string::npos || sys_lower.find("sprinkler") != std::string::npos) {
+                    resolved_hex = "#EF4444";
+                } else if (sys_lower.find("hydronic return") != std::string::npos || sys_lower.find("chw return") != std::string::npos) {
+                    resolved_hex = "#2563EB";
+                } else if (sys_lower.find("hydronic") != std::string::npos || sys_lower.find("heating") != std::string::npos) {
+                    resolved_hex = "#EA580C";
+                } else if (sys_lower.find("outside") != std::string::npos || sys_lower.find("fresh") != std::string::npos) {
+                    resolved_hex = "#10B981";
+                } else if (sys_lower.find("supply air") != std::string::npos) {
+                    resolved_hex = "#0EA5E9";
+                } else if (sys_lower.find("return air") != std::string::npos) {
+                    resolved_hex = "#8B5CF6";
+                } else if (sys_lower.find("exhaust air") != std::string::npos) {
+                    resolved_hex = "#F59E0B";
+                }
+            }
+
+            const std::string raw_hex = hex_it != object.metadata.end() ? hex_it->second : "";
+            const bool is_default_mat = mat_cat_it != object.metadata.end() && normalize_lowercase(mat_cat_it->second) == "default";
+            if (!resolved_hex.empty() && (raw_hex.empty() || is_default_mat || raw_hex == "#0284C7" || raw_hex == "#0EA5E9")) {
+                return "detail:" + resolved_hex;
+            }
+            if (!raw_hex.empty()) {
+                return "detail:" + raw_hex;
+            }
+            if (!resolved_hex.empty()) {
+                return "detail:" + resolved_hex;
+            }
         }
         std::string search_text;
         for (const char* key : {"category", "Category", "family_name", "type_name", "name", "element_name"}) {
@@ -728,7 +787,7 @@ BimCacheSceneDTO compile(
             const auto& p1 = object.mesh.positions[i1];
             const auto& p2 = object.mesh.positions[i2];
             const auto c = cross(subtract(p1, p0), subtract(p2, p0));
-            return dot(c, c) >= 1.0e-16;
+            return dot(c, c) >= 1.0e-20;
         };
 
         // Emit triangles with crease-aware vertex splitting (dot >= 0.75, ~41 deg):

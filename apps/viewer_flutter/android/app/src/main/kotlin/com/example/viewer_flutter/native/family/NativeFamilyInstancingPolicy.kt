@@ -49,11 +49,10 @@ internal object NativeFamilyInstancingPolicy {
     "ductterminal",
     "pipefitting",
     "pipeaccessory",
+    "conduitfitting",
+    "cabletrayfitting",
     "railing",
     "baluster",
-    "curtainwallmullion",
-    "curtainwallmullions",
-    "curtain_wall_mullion",
     "mullion",
     "mullions",
     "entourage",
@@ -81,6 +80,14 @@ internal object NativeFamilyInstancingPolicy {
     "ramps",
     "toposolid",
     "topography",
+    "site",
+    "pipes",
+    "ducts",
+    "conduits",
+    "cable trays",
+    "flex pipes",
+    "flex ducts",
+    "wires",
   )
 
   fun isCandidate(

@@ -7,8 +7,10 @@
 #include "tbe/core/ProjectCatalog.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -3934,6 +3936,170 @@ int main() {
         assert(slab_sched.size() == 1);
         // Gross = 4*4*0.20 = 3.20 m3, col deduction = 0.50*0.50*0.20 = 0.05 m3 -> Net = 3.15 m3
         assert(near(slab_sched.front().volume_cubic_meters, 3.15));
+    }
+
+    // 9) TBEB v2 SYMB + SINS Symbol Table round-trip (translation, 3D rotation, mirrored winding flip)
+    {
+        std::vector<std::uint8_t> bin;
+        auto push_u16 = [&](std::uint16_t v) {
+            bin.push_back(static_cast<std::uint8_t>(v & 0xFF));
+            bin.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+        };
+        auto push_u32 = [&](std::uint32_t v) {
+            bin.push_back(static_cast<std::uint8_t>(v & 0xFF));
+            bin.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            bin.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFF));
+            bin.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFF));
+        };
+        auto push_u64 = [&](std::uint64_t v) {
+            for (int i = 0; i < 8; ++i) bin.push_back(static_cast<std::uint8_t>((v >> (i * 8)) & 0xFF));
+        };
+        auto push_i64 = [&](std::int64_t v) { push_u64(static_cast<std::uint64_t>(v)); };
+        auto push_f32 = [&](float v) {
+            std::uint32_t uv = 0;
+            std::memcpy(&uv, &v, sizeof(v));
+            push_u32(uv);
+        };
+        auto push_f64 = [&](double v) {
+            std::uint64_t uv = 0;
+            std::memcpy(&uv, &v, sizeof(v));
+            push_u64(uv);
+        };
+        auto append_chunk = [&](const char (&tag)[5], const std::vector<std::uint8_t>& payload) {
+            for (int i = 0; i < 4; ++i) bin.push_back(static_cast<std::uint8_t>(tag[i]));
+            push_u16(0);
+            push_u16(1);
+            push_u64(static_cast<std::uint64_t>(payload.size()));
+            bin.insert(bin.end(), payload.begin(), payload.end());
+        };
+        auto w_str = [&](std::vector<std::uint8_t>& out, std::string_view s) {
+            std::uint16_t len = static_cast<std::uint16_t>(s.size());
+            out.push_back(static_cast<std::uint8_t>(len & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((len >> 8) & 0xFF));
+            out.insert(out.end(), s.begin(), s.end());
+        };
+        auto w_u16 = [&](std::vector<std::uint8_t>& out, std::uint16_t v) {
+            out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+        };
+        auto w_u32 = [&](std::vector<std::uint8_t>& out, std::uint32_t v) {
+            out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFF));
+        };
+        auto w_i64 = [&](std::vector<std::uint8_t>& out, std::int64_t v) {
+            std::uint64_t uv = static_cast<std::uint64_t>(v);
+            for (int i = 0; i < 8; ++i) out.push_back(static_cast<std::uint8_t>((uv >> (i * 8)) & 0xFF));
+        };
+        auto w_f32 = [&](std::vector<std::uint8_t>& out, float v) {
+            std::uint32_t uv = 0;
+            std::memcpy(&uv, &v, sizeof(v));
+            w_u32(out, uv);
+        };
+        auto w_f64 = [&](std::vector<std::uint8_t>& out, double v) {
+            std::uint64_t uv = 0;
+            std::memcpy(&uv, &v, sizeof(v));
+            w_i64(out, static_cast<std::int64_t>(uv));
+        };
+
+        // Header: TBEB v2
+        push_u32(0x42454254u);
+        push_u32(2u);
+        push_u32(0u);
+        push_u32(0u);
+
+        // META
+        {
+            std::vector<std::uint8_t> p;
+            w_str(p, "Symbol Table Test");
+            w_i64(p, 200);
+            append_chunk("META", p);
+        }
+        // LEVL
+        {
+            std::vector<std::uint8_t> p;
+            w_u32(p, 1);
+            w_i64(p, 1);
+            w_str(p, "Level 1");
+            w_f64(p, 0.0);
+            w_f64(p, 3.0);
+            p.push_back(1);
+            append_chunk("LEVL", p);
+        }
+        // SYMB: 1 triangle [(0,0,0), (1,0,0), (0,2,0)] with indices [0,1,2]
+        {
+            std::vector<std::uint8_t> p;
+            w_u32(p, 1); // symbol count
+            w_u32(p, 7); // symbol_id = 7
+            w_u32(p, 9); // 9 floats
+            w_f32(p, 0.0f); w_f32(p, 0.0f); w_f32(p, 0.0f);
+            w_f32(p, 1.0f); w_f32(p, 0.0f); w_f32(p, 0.0f);
+            w_f32(p, 0.0f); w_f32(p, 2.0f); w_f32(p, 0.0f);
+            w_u32(p, 3); // 3 indices
+            w_u32(p, 0); w_u32(p, 1); w_u32(p, 2);
+            append_chunk("SYMB", p);
+        }
+        // SINS: 3 instances
+        {
+            std::vector<std::uint8_t> p;
+            w_u32(p, 3);
+            auto emit_inst = [&](std::int64_t id, const std::array<float, 12>& m, const char* basis_str) {
+                w_i64(p, id);
+                w_u16(p, 10); // Proxy
+                w_str(p, "Fitting");
+                w_u32(p, 0);
+                w_i64(p, 1); // level_id
+                w_f64(p, 0.0); w_f64(p, 0.0); w_f64(p, 0.0);
+                w_f64(p, 1.0); w_f64(p, 2.0); w_f64(p, 1.0);
+                w_u32(p, 7); // symbol_id
+                for (float v : m) w_f32(p, v);
+                w_u16(p, 5);
+                w_str(p, "category"); w_str(p, "Pipe Fittings");
+                w_str(p, "family_asset_key"); w_str(p, "revit_symbol:501");
+                w_str(p, "family_name"); w_str(p, "Elbow");
+                w_str(p, "type_name"); w_str(p, "DN100");
+                w_str(p, "revit_basis"); w_str(p, basis_str);
+            };
+            // Instance 101: translated by (10, 20, 3)
+            emit_inst(101, {1,0,0,10, 0,1,0,20, 0,0,1,3}, "1,0,0,0,1,0,0,0,1");
+            // Instance 102: rotated 90 deg around Z at (5, 0, 0)
+            emit_inst(102, {0,-1,0,5, 1,0,0,0, 0,0,1,0}, "0,1,0,-1,0,0,0,0,1");
+            // Instance 103: mirrored across X (det = -1) at (0, 0, 0)
+            emit_inst(103, {-1,0,0,0, 0,1,0,0, 0,0,1,0}, "-1,0,0,0,1,0,0,0,1");
+            append_chunk("SINS", p);
+        }
+        append_chunk("END!", {});
+
+        const auto loaded = tbe::core::Document::from_binary(bin);
+        const auto* e101 = loaded.find_ptr(101);
+        const auto* e102 = loaded.find_ptr(102);
+        const auto* e103 = loaded.find_ptr(103);
+        assert(e101 != nullptr && e101->proxy() != nullptr);
+        assert(e102 != nullptr && e102->proxy() != nullptr);
+        assert(e103 != nullptr && e103->proxy() != nullptr);
+
+        // Verify transformed vertices
+        assert(e101->proxy()->mesh.vertices.size() == 3);
+        assert(near(e101->proxy()->mesh.vertices[1].x, 11.0));
+        assert(near(e101->proxy()->mesh.vertices[1].y, 20.0));
+        assert(near(e101->proxy()->mesh.vertices[1].z, 3.0));
+        assert((e101->proxy()->mesh.indices == std::vector<std::uint32_t>{0, 1, 2}));
+
+        assert(near(e102->proxy()->mesh.vertices[1].x, 5.0));
+        assert(near(e102->proxy()->mesh.vertices[1].y, 1.0));
+        assert(near(e102->proxy()->mesh.vertices[2].x, 3.0)); // 5 + (-1)*2
+        assert(near(e102->proxy()->mesh.vertices[2].y, 0.0));
+
+        // Mirrored instance flips winding [0, 1, 2] -> [0, 2, 1]
+        assert(near(e103->proxy()->mesh.vertices[1].x, -1.0));
+        assert((e103->proxy()->mesh.indices == std::vector<std::uint32_t>{0, 2, 1}));
+
+        // Verify promoted family metadata + symbol id + revit_basis
+        assert(e101->metadata().at("family_symbol_mesh_id").value == "7");
+        assert(e101->metadata().at("family_asset_id").value == "revit_symbol:501");
+        assert(e101->metadata().at("family_origin").value == "imported_auto_family");
+        assert(e102->metadata().at("revit_basis").value == "0,1,0,-1,0,0,0,0,1");
     }
 
     return 0;

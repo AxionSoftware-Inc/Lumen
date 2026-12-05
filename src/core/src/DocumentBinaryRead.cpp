@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace tbe::core {
@@ -408,23 +409,21 @@ void write_element_record(BinaryWriter& writer, const Element& elem) {
     write_metadata(writer, meta);
 }
 
-Element read_element_record(BinaryReader& reader, ElementId& max_id) {
-    std::int64_t id = reader.read_i64();
-    std::uint16_t kind = reader.read_u16();
-    std::string name = reader.read_string();
-    std::uint32_t revision = reader.read_u32();
-    std::int64_t level_id = reader.read_i64();
-
-    double pos_x = reader.read_f64();
-    double pos_y = reader.read_f64();
-    [[maybe_unused]] double pos_z = reader.read_f64();
-    double width = reader.read_f64();
-    double depth = reader.read_f64();
-    double height = reader.read_f64();
-
-    MeshBuffer mesh = read_mesh(reader);
-    auto meta = read_metadata(reader, kind);
-
+Element build_element_from_record(
+    std::int64_t id,
+    std::uint16_t kind,
+    std::string name,
+    std::uint32_t revision,
+    std::int64_t level_id,
+    double pos_x,
+    double pos_y,
+    double width,
+    double depth,
+    double height,
+    MeshBuffer mesh,
+    std::map<std::string, MetadataValue> meta,
+    ElementId& max_id
+) {
     if (static_cast<ElementId>(id) > max_id) {
         max_id = static_cast<ElementId>(id);
     }
@@ -544,6 +543,90 @@ Element read_element_record(BinaryReader& reader, ElementId& max_id) {
 
     elem.metadata() = std::move(meta);
     return elem;
+}
+
+Element read_element_record(BinaryReader& reader, ElementId& max_id) {
+    std::int64_t id = reader.read_i64();
+    std::uint16_t kind = reader.read_u16();
+    std::string name = reader.read_string();
+    std::uint32_t revision = reader.read_u32();
+    std::int64_t level_id = reader.read_i64();
+
+    double pos_x = reader.read_f64();
+    double pos_y = reader.read_f64();
+    [[maybe_unused]] double pos_z = reader.read_f64();
+    double width = reader.read_f64();
+    double depth = reader.read_f64();
+    double height = reader.read_f64();
+
+    MeshBuffer mesh = read_mesh(reader);
+    auto meta = read_metadata(reader, kind);
+
+    return build_element_from_record(
+        id, kind, std::move(name), revision, level_id,
+        pos_x, pos_y, width, depth, height,
+        std::move(mesh), std::move(meta), max_id);
+}
+
+Element read_symbol_instance_record(
+    BinaryReader& reader,
+    const std::unordered_map<std::uint32_t, MeshBuffer>& symbol_meshes,
+    ElementId& max_id
+) {
+    std::int64_t id = reader.read_i64();
+    std::uint16_t kind = reader.read_u16();
+    std::string name = reader.read_string();
+    std::uint32_t revision = reader.read_u32();
+    std::int64_t level_id = reader.read_i64();
+
+    double pos_x = reader.read_f64();
+    double pos_y = reader.read_f64();
+    [[maybe_unused]] double pos_z = reader.read_f64();
+    double width = reader.read_f64();
+    double depth = reader.read_f64();
+    double height = reader.read_f64();
+
+    std::uint32_t symbol_id = reader.read_u32();
+    auto t = reader.read_f32_array(12);
+    auto meta = read_metadata(reader, kind);
+
+    MeshBuffer mesh;
+    if (const auto sym_it = symbol_meshes.find(symbol_id); sym_it != symbol_meshes.end()) {
+        const auto& sym = sym_it->second;
+        mesh.vertices.reserve(sym.vertices.size());
+        const double t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
+        const double t4 = t[4], t5 = t[5], t6 = t[6], t7 = t[7];
+        const double t8 = t[8], t9 = t[9], t10 = t[10], t11 = t[11];
+        for (const auto& v : sym.vertices) {
+            mesh.vertices.push_back(Point3{
+                t0 * v.x + t1 * v.y + t2 * v.z + t3,
+                t4 * v.x + t5 * v.y + t6 * v.z + t7,
+                t8 * v.x + t9 * v.y + t10 * v.z + t11
+            });
+        }
+        const double det =
+            t0 * (t5 * t10 - t6 * t9) -
+            t1 * (t4 * t10 - t6 * t8) +
+            t2 * (t4 * t9 - t5 * t8);
+        mesh.indices = sym.indices;
+        if (det < 0.0) {
+            for (std::size_t idx = 0; idx + 2 < mesh.indices.size(); idx += 3) {
+                std::swap(mesh.indices[idx + 1], mesh.indices[idx + 2]);
+            }
+        }
+    }
+
+    if (meta.find("family_symbol_mesh_id") == meta.end()) {
+        meta["family_symbol_mesh_id"] = MetadataValue{
+            .kind = MetadataValueKind::Text,
+            .value = std::to_string(symbol_id)
+        };
+    }
+
+    return build_element_from_record(
+        id, kind, std::move(name), revision, level_id,
+        pos_x, pos_y, width, depth, height,
+        std::move(mesh), std::move(meta), max_id);
 }
 
 } // namespace
@@ -739,6 +822,7 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
     [[maybe_unused]] std::uint32_t reserved = reader.read_u32();
     std::string project_name = "Tecton Project";
     std::vector<Element> elements;
+    std::unordered_map<std::uint32_t, MeshBuffer> symbol_meshes;
     ElementId max_id = 1;
     ElementId explicit_next_id = 0;
 
@@ -842,11 +926,24 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
                 );
                 elements.back().metadata() = std::move(meta);
             }
+        } else if (tag == "SYMB") {
+            std::uint32_t count = chunk_reader.read_u32();
+            symbol_meshes.reserve(count);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                std::uint32_t symbol_id = chunk_reader.read_u32();
+                symbol_meshes[symbol_id] = read_mesh(chunk_reader);
+            }
         } else if (tag == "INST") {
             std::uint32_t count = chunk_reader.read_u32();
             elements.reserve(elements.size() + count);
             for (std::uint32_t i = 0; i < count; ++i) {
                 elements.push_back(read_element_record(chunk_reader, max_id));
+            }
+        } else if (tag == "SINS") {
+            std::uint32_t count = chunk_reader.read_u32();
+            elements.reserve(elements.size() + count);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                elements.push_back(read_symbol_instance_record(chunk_reader, symbol_meshes, max_id));
             }
         }
         // Unknown chunks are skipped automatically because read_subspan already consumed payload_size bytes.

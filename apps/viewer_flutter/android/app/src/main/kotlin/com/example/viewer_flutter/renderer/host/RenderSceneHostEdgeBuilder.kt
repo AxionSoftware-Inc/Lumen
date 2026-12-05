@@ -222,17 +222,25 @@ internal object RenderSceneHostEdgeBuilder {
       }
       if (points.isEmpty() || triangles.isEmpty()) return
 
-      val minimumLength = when (normalizeKind(range.kind)) {
-        "wall" -> 0.18
-        "window", "door" -> 0.02
-        "column", "beam" -> 0.10
-        "stair" -> 0.08
+      val isMepPrimitive = chunk.materialCategory.startsWith("detail:#", ignoreCase = true) ||
+        range.metadata["discipline"]?.equals("mep", ignoreCase = true) == true
+      val minimumLength = when {
+        isMepPrimitive -> 0.015
+        rangeKind == "wall" -> 0.18
+        rangeKind == "window" || rangeKind == "door" -> 0.02
+        rangeKind == "column" || rangeKind == "beam" -> 0.10
+        rangeKind == "stair" -> 0.08
         else -> 0.12
+      }
+      val creaseDotThreshold = when {
+        rangeKind == "roof" -> 0.995
+        isMepPrimitive -> 0.75
+        else -> 0.90
       }
       val localEdges = RenderSceneEdgeTopology.featureEdges(
         points,
         triangles,
-        creaseDotThreshold = if (normalizeKind(range.kind) == "roof") 0.995 else 0.90,
+        creaseDotThreshold = creaseDotThreshold,
         includeBoundaryEdges = true,
       ).filter { edge ->
         val first = points.getOrNull(edge.first) ?: return@filter false
@@ -243,9 +251,10 @@ internal object RenderSceneHostEdgeBuilder {
         val lengthSquared = dx * dx + dy * dy + dz * dz
         if (lengthSquared < minimumLength * minimumLength) return@filter false
         val boundary = edge.triangleIndices.size == 1
-        val minBoundary = when (rangeKind) {
-          "window", "door" -> 0.03
-          "wall", "roof" -> 0.08
+        val minBoundary = when {
+          isMepPrimitive -> 0.02
+          rangeKind == "window" || rangeKind == "door" -> 0.03
+          rangeKind == "wall" || rangeKind == "roof" -> 0.08
           else -> 0.12
         }
         val longBoundary = boundary && lengthSquared >= (minBoundary * minBoundary)

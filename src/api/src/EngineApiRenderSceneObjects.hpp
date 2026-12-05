@@ -269,12 +269,10 @@ inline std::size_t interactive_triangle_budget(
     const tbe::core::MeshBuffer& mesh,
     RenderSceneDetail detail
 ) {
-    constexpr std::size_t kDetailTriangleBudget = 128;
-    if (detail == RenderSceneDetail::Exact || !is_small_ifc_detail_proxy(element)) return 0;
-    const auto budget = kDetailTriangleBudget;
-    return mesh.indices.size() / 3 > budget
-        ? budget
-        : 0;
+    (void)element;
+    (void)mesh;
+    (void)detail;
+    return 0;
 }
 
 inline RenderSceneMeshDTO make_flat_polygon_mesh(const std::vector<tbe::core::Point2>& polygon, double z, double thickness = 0.02) {
