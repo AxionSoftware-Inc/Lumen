@@ -196,6 +196,13 @@ class AuthoringElementActions {
     });
   }
 
+  bool _isReadOnlyContextObject(RenderSceneObject? obj) {
+    if (obj == null) return false;
+    final underlay = obj.metadata['is_context_underlay']?.toString().toLowerCase();
+    final readOnly = obj.metadata['read_only']?.toString().toLowerCase();
+    return underlay == 'true' || readOnly == 'true';
+  }
+
   Future<void> rotateSelectedObject({double angleDegrees = 90.0}) async {
     final scene = sessionState.scene;
     if (scene == null) return;
@@ -213,9 +220,20 @@ class AuthoringElementActions {
       });
       return;
     }
+    final editableIds = selectedIds.where((id) {
+      final obj = scene.objects.where((o) => o.elementId == id).firstOrNull;
+      return !_isReadOnlyContextObject(obj);
+    }).toSet();
+    if (editableIds.isEmpty) {
+      notifyState(() {
+        uiController.editStatusMessage =
+            "Bog'langan arxitektura foni (Linked) tahrirlanmaydi.";
+      });
+      return;
+    }
     final angleRadians = angleDegrees * math.pi / 180.0;
     if (isEngineBacked() && getEngineRepository() != null) {
-      for (final id in selectedIds) {
+      for (final id in editableIds) {
         final obj = scene.objects.where((o) => o.elementId == id).firstOrNull;
         final center = obj?.bounds.center ?? RenderScenePoint.zero();
         final result = await authoringCommands.rotateElement(
@@ -289,13 +307,21 @@ class AuthoringElementActions {
                   o.elementId != null &&
                   o.elementId != RenderSceneGroundHelper.defaultGroundElementId &&
                   o.kindKey != 'site' &&
-                  o.metadata['is_ground_plane'] != true)
+                  o.metadata['is_ground_plane'] != true &&
+                  !_isReadOnlyContextObject(o))
               .map((o) => o.elementId!)
               .toList(growable: false)
           : selectedIds
               .where(
                   (id) => id != RenderSceneGroundHelper.defaultGroundElementId)
               .toList(growable: false);
+      if (idsToDelete.isEmpty && selectedObjects.any(_isReadOnlyContextObject)) {
+        notifyState(() {
+          uiController.editStatusMessage =
+              "Bog'langan arxitektura foni (Linked) o'chirilmaydi.";
+        });
+        return;
+      }
       if (idsToDelete.isNotEmpty &&
           (scene.objects.length >= 64 || viewportController.hasNativeGeometry)) {
         final allRemovedIds = <int>{...idsToDelete};

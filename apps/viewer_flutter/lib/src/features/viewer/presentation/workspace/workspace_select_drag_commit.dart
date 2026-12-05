@@ -177,6 +177,15 @@ class WorkspaceSelectDragCommit {
         draftSession.moveAnchorPoint != null &&
         draftSession.draftMoveElementPoint != null) {
       final target = draftSession.draftMoveTarget!;
+      if (target.metadata['is_context_underlay']?.toString().toLowerCase() == 'true' ||
+          target.metadata['read_only']?.toString().toLowerCase() == 'true') {
+        runtime.notifyState(() {
+          runtime.uiController.editStatusMessage =
+              "Bog'langan arxitektura foni (Linked) tahrirlanmaydi.";
+        });
+        await clearDraft();
+        return;
+      }
       final delta =
           draftSession.draftMoveElementPoint! - draftSession.moveAnchorPoint!;
       if (delta.x.abs() > 1e-6 || delta.y.abs() > 1e-6) {

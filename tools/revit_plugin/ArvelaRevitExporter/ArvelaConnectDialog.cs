@@ -38,6 +38,7 @@ namespace ArvelaRevitExporter
         private readonly CheckBox? _structCheckBox;
         private readonly CheckBox? _mepCheckBox;
         private readonly CheckBox? _linksCheckBox;
+        private readonly CheckBox? _archContextCheckBox;
 
         private CancellationTokenSource? _scanCts;
 
@@ -208,6 +209,19 @@ namespace ArvelaRevitExporter
                 checkRow.Children.Add(_structCheckBox);
                 checkRow.Children.Add(_mepCheckBox);
                 discStack.Children.Add(checkRow);
+
+                _archContextCheckBox = new CheckBox
+                {
+                    Content = "Asosiy bino foni (tez, shaffof va tahrirlanmaydigan)",
+                    IsChecked = true,
+                    IsEnabled = false,
+                    Margin = new Thickness(0, 8, 0, 0),
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
+                };
+                _archCheckBox.Checked += (s, e) => { if (_archContextCheckBox != null) _archContextCheckBox.IsEnabled = false; };
+                _archCheckBox.Unchecked += (s, e) => { if (_archContextCheckBox != null) _archContextCheckBox.IsEnabled = true; };
+                discStack.Children.Add(_archContextCheckBox);
 
                 if (linkedModelCount > 0)
                 {
@@ -434,7 +448,8 @@ namespace ArvelaRevitExporter
                     IncludeArchitecture = incArch,
                     IncludeStructure = incStruct,
                     IncludeMep = incMep,
-                    IncludeLinkedModels = _linksCheckBox == null || _linksCheckBox.IsChecked == true
+                    IncludeLinkedModels = _linksCheckBox == null || _linksCheckBox.IsChecked == true,
+                    IncludeArchitectureContext = _archContextCheckBox == null || _archContextCheckBox.IsChecked == true
                 };
             }
 

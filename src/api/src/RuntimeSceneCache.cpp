@@ -532,9 +532,34 @@ bool contains_any_token(std::string_view haystack, std::initializer_list<std::st
     return false;
 }
 
+bool is_neutral_grey_hex(const std::string& hex) {
+    if (hex.size() < 7 || hex[0] != '#') return false;
+    auto parse_byte = [](char hi, char lo, int& out) -> bool {
+        auto hex_val = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+            if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+            return -1;
+        };
+        int h = hex_val(hi), l = hex_val(lo);
+        if (h < 0 || l < 0) return false;
+        out = (h << 4) | l;
+        return true;
+    };
+    int r = 0, g = 0, b = 0;
+    if (!parse_byte(hex[1], hex[2], r) || !parse_byte(hex[3], hex[4], g) || !parse_byte(hex[5], hex[6], b)) {
+        return false;
+    }
+    return std::abs(r - g) < 14 && std::abs(g - b) < 14 && std::abs(r - b) < 14;
+}
+
 std::string cache_material_category(const RenderSceneObjectDTO& object) {
     // Consolidate chunk keys into bounded canonical material buckets so large
     // multi-storey models do not shatter into thousands of tiny GPU draw calls.
+    const auto underlay_it = object.metadata.find("is_context_underlay");
+    if (underlay_it != object.metadata.end() && normalize_lowercase(underlay_it->second) == "true") {
+        return "underlay:shell";
+    }
     if (object.kind == ApiElementKind::Wall) {
         const auto is_glass = object.metadata.find("is_glass");
         const bool glass = (is_glass != object.metadata.end() && is_glass->second == "true") ||
@@ -616,12 +641,55 @@ std::string cache_material_category(const RenderSceneObjectDTO& object) {
                     resolved_hex = "#8B5CF6";
                 } else if (sys_lower.find("exhaust air") != std::string::npos) {
                     resolved_hex = "#F59E0B";
+                } else if (sys_lower.find("data") != std::string::npos || sys_lower.find("comm") != std::string::npos ||
+                           sys_lower.find("security") != std::string::npos || sys_lower.find("telephone") != std::string::npos ||
+                           sys_lower.find("nurse call") != std::string::npos) {
+                    resolved_hex = "#7C3AED";
+                } else if (sys_lower.find("power") != std::string::npos || sys_lower.find("circuit") != std::string::npos) {
+                    resolved_hex = "#EA580C";
+                } else if (sys_lower.find("lighting") != std::string::npos) {
+                    resolved_hex = "#FACC15";
+                }
+            }
+            if (resolved_hex.empty()) {
+                if (cat_lower.find("fire alarm") != std::string::npos || cat_lower.find("sprinkler") != std::string::npos) {
+                    resolved_hex = "#EF4444";
+                } else if (cat_lower.find("cable tray") != std::string::npos) {
+                    resolved_hex = "#B45309";
+                } else if (cat_lower.find("conduit") != std::string::npos) {
+                    resolved_hex = "#D97706";
+                } else if (cat_lower.find("wire") != std::string::npos) {
+                    resolved_hex = "#E11D48";
+                } else if (cat_lower.find("lighting fixture") != std::string::npos) {
+                    resolved_hex = "#FACC15";
+                } else if (cat_lower.find("lighting device") != std::string::npos) {
+                    resolved_hex = "#FBBF24";
+                } else if (cat_lower.find("electrical equipment") != std::string::npos) {
+                    resolved_hex = "#EA580C";
+                } else if (cat_lower.find("electrical fixture") != std::string::npos) {
+                    resolved_hex = "#F97316";
+                } else if (cat_lower.find("data device") != std::string::npos || cat_lower.find("communication") != std::string::npos ||
+                           cat_lower.find("security") != std::string::npos || cat_lower.find("telephone") != std::string::npos ||
+                           cat_lower.find("nurse call") != std::string::npos) {
+                    resolved_hex = "#7C3AED";
+                } else if (cat_lower.find("plumbing fixture") != std::string::npos) {
+                    resolved_hex = "#E2E8F0";
+                } else if (cat_lower.find("mechanical equipment") != std::string::npos) {
+                    resolved_hex = "#475569";
+                } else if (cat_lower.find("air terminal") != std::string::npos) {
+                    resolved_hex = "#38BDF8";
+                } else if (cat_lower.find("duct") != std::string::npos) {
+                    resolved_hex = "#0EA5E9";
+                } else if (cat_lower.find("pipe") != std::string::npos) {
+                    resolved_hex = "#0284C7";
                 }
             }
 
             const std::string raw_hex = hex_it != object.metadata.end() ? hex_it->second : "";
             const bool is_default_mat = mat_cat_it != object.metadata.end() && normalize_lowercase(mat_cat_it->second) == "default";
-            if (!resolved_hex.empty() && (raw_hex.empty() || is_default_mat || raw_hex == "#0284C7" || raw_hex == "#0EA5E9")) {
+            if (!resolved_hex.empty() &&
+                (raw_hex.empty() || is_default_mat || is_neutral_grey_hex(raw_hex) ||
+                 raw_hex == "#0284C7" || raw_hex == "#0EA5E9")) {
                 return "detail:" + resolved_hex;
             }
             if (!raw_hex.empty()) {

@@ -652,7 +652,6 @@ internal class RenderSceneViewportController(
         fallback = fallback,
         kindOverride = batch.key.kind,
         materialCategoryOverride = batch.key.materialVariant,
-        baseColorOverride = batch.baseColor,
         activeDiscipline = host.activeDiscipline,
       )
       val replacement = RenderSceneMaterialFactory.createInstance(
@@ -661,7 +660,11 @@ internal class RenderSceneViewportController(
         applySectionBoxState = host::applySectionBoxState,
       )
       val instance = manager.getInstance(batch.entity)
-      if (instance != 0) manager.setMaterialInstanceAt(instance, 0, replacement)
+      if (instance != 0) {
+        manager.setMaterialInstanceAt(instance, 0, replacement)
+        manager.setPriority(instance, if (resolved.isGlass) 6 else 4)
+        manager.setCastShadows(instance, host.shadowsEnabled && !resolved.isGlass && RenderSceneLightingMath.isShadowCasterKind(batch.key.kind))
+      }
       engine.destroyMaterialInstance(batch.materialInstance)
       batch.material = resolved.material
       batch.materialInstance = replacement

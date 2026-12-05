@@ -114,7 +114,8 @@ void material(inout MaterialInputs material) {
 internal const val GLASS_MAT = """
 void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.baseColor = materialParams.baseColor;
+    float4 col = materialParams.baseColor;
+    material.baseColor = float4(col.rgb * col.a, col.a);
 }
 """
 
@@ -300,6 +301,8 @@ internal data class CompiledMaterialKey(
   val screenSpaceEdge: Boolean = false,
   val vertexSource: String? = null,
   val targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
+  val doubleSided: Boolean = true,
+  val singlePassTransparent: Boolean = false,
 )
 
 internal val compiledMaterialPackages =
@@ -317,6 +320,8 @@ internal fun compileMaterialPackage(
   screenSpaceEdge: Boolean = false,
   vertexSource: String? = null,
   targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
+  doubleSided: Boolean = true,
+  singlePassTransparent: Boolean = false,
 ): ByteBuffer? {
   val cacheKey = CompiledMaterialKey(
     source = source,
@@ -328,6 +333,8 @@ internal fun compileMaterialPackage(
     screenSpaceEdge = screenSpaceEdge,
     vertexSource = vertexSource,
     targetApi = targetApi,
+    doubleSided = doubleSided,
+    singlePassTransparent = singlePassTransparent,
   )
   compiledMaterialPackages[cacheKey]?.let { buffer ->
     return synchronized(buffer) {
@@ -337,8 +344,8 @@ internal fun compileMaterialPackage(
   val builder = MaterialBuilder()
     .name(name)
     .shading(if (lit) MaterialBuilder.Shading.LIT else MaterialBuilder.Shading.UNLIT)
-    .culling(MaterialBuilder.CullingMode.NONE)
-    .doubleSided(true)
+    .culling(if (doubleSided) MaterialBuilder.CullingMode.NONE else MaterialBuilder.CullingMode.BACK)
+    .doubleSided(doubleSided)
     .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "baseColor")
     .uniformParameter(MaterialBuilder.UniformType.FLOAT, "displayShade")
     .uniformParameter(MaterialBuilder.UniformType.FLOAT, "surfaceKind")
@@ -391,8 +398,11 @@ internal fun compileMaterialPackage(
   if (transparent) {
     builder
       .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
-      .transparencyMode(MaterialBuilder.TransparencyMode.TWO_PASSES_TWO_SIDES)
-      .depthWrite(false)
+      .transparencyMode(
+        if (singlePassTransparent) MaterialBuilder.TransparencyMode.DEFAULT
+        else MaterialBuilder.TransparencyMode.TWO_PASSES_TWO_SIDES,
+      )
+      .depthWrite(singlePassTransparent && depthWrite)
   }
   val packageData: MaterialPackage = builder.build(engine)
   if (!packageData.isValid) return null
@@ -530,6 +540,8 @@ internal fun buildMaterial(
   screenSpaceEdge: Boolean = false,
   vertexSource: String? = null,
   targetApi: MaterialBuilder.TargetApi = MaterialBuilder.TargetApi.OPENGL,
+  doubleSided: Boolean = true,
+  singlePassTransparent: Boolean = false,
 ): Material? {
   val cacheKey = CompiledMaterialKey(
     source = source,
@@ -541,6 +553,8 @@ internal fun buildMaterial(
     screenSpaceEdge = screenSpaceEdge,
     vertexSource = vertexSource,
     targetApi = targetApi,
+    doubleSided = doubleSided,
+    singlePassTransparent = singlePassTransparent,
   )
   val cachedBuffer = compiledMaterialPackages[cacheKey]?.let { buffer ->
     synchronized(buffer) {
@@ -558,6 +572,8 @@ internal fun buildMaterial(
     screenSpaceEdge = screenSpaceEdge,
     vertexSource = vertexSource,
     targetApi = targetApi,
+    doubleSided = doubleSided,
+    singlePassTransparent = singlePassTransparent,
   )?.let { buffer ->
     synchronized(buffer) {
       buffer.duplicate().apply { rewind() }
@@ -586,6 +602,7 @@ internal data class RenderSceneMaterialBundle(
   val solidWallGlassMaterial: Material,
   val solidWindowMaterial: Material,
   val solidWindowGlassMaterial: Material,
+  val underlayMaterial: Material,
   val edgeMaterial: Material,
   val planEdgeMaterial: Material,
   val gridMaterial: Material,
@@ -598,7 +615,7 @@ internal data class RenderSceneMaterialBundle(
       material, wallMaterial, wallGlassMaterial, windowMaterial, windowGlassMaterial,
       plasterMaterial, woodMaterial, floorMaterial, roofMaterial, concreteMaterial,
       solidMaterial, solidFloorMaterial, solidWallMaterial, solidWallGlassMaterial,
-      solidWindowMaterial, solidWindowGlassMaterial, edgeMaterial, planEdgeMaterial,
+      solidWindowMaterial, solidWindowGlassMaterial, underlayMaterial, edgeMaterial, planEdgeMaterial,
       gridMaterial, groundMaterial, shadowMaterial, sectionCapMaterial,
     )
 
@@ -642,6 +659,18 @@ internal object RenderSceneMaterialFactory {
     val solidWallGlassMaterial = buildMaterial(engine, "RenderSceneSolidWallGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
     val solidWindowMaterial = buildMaterial(engine, "RenderSceneSolidWindow", FLAT_COLOR_MAT, lit = true, targetApi = targetApi) ?: return null
     val solidWindowGlassMaterial = buildMaterial(engine, "RenderSceneSolidWindowGlass", GLASS_MAT, transparent = true, lit = false, targetApi = targetApi) ?: return null
+    val underlayMaterial = buildMaterial(
+      engine,
+      "RenderSceneUnderlay",
+      GLASS_MAT,
+      transparent = true,
+      lit = false,
+      depthCulling = true,
+      depthWrite = true,
+      doubleSided = false,
+      singlePassTransparent = true,
+      targetApi = targetApi,
+    ) ?: return null
     val edgeMaterial = buildMaterial(
       engine,
       "RenderSceneScreenSpaceEdges",
@@ -675,6 +704,7 @@ internal object RenderSceneMaterialFactory {
       solidWallGlassMaterial = solidWallGlassMaterial,
       solidWindowMaterial = solidWindowMaterial,
       solidWindowGlassMaterial = solidWindowGlassMaterial,
+      underlayMaterial = underlayMaterial,
       edgeMaterial = edgeMaterial,
       planEdgeMaterial = planEdgeMaterial,
       gridMaterial = gridMaterial,
@@ -755,13 +785,14 @@ internal object RenderSceneMaterialFactory {
       sys.contains("supply air") -> "#0EA5E9"
       sys.contains("return air") -> "#8B5CF6"
       sys.contains("exhaust air") -> "#F59E0B"
+      cat.contains("fire alarm") -> "#EF4444"
       cat.contains("wire") -> "#E11D48"
       cat.contains("lighting fixture") -> "#FACC15"
       cat.contains("lighting device") -> "#FBBF24"
       cat.contains("electrical fixture") -> "#F97316"
       cat.contains("conduit") -> "#D97706"
       cat.contains("cable tray") -> "#B45309"
-      cat.contains("data device") || cat.contains("communication") || cat.contains("security") -> "#7C3AED"
+      cat.contains("data device") || cat.contains("communication") || cat.contains("security") || cat.contains("telephone") || cat.contains("nurse call") -> "#7C3AED"
       cat.contains("pipe") -> "#0284C7"
       cat.contains("duct") -> "#38BDF8"
       else -> null
@@ -771,6 +802,10 @@ internal object RenderSceneMaterialFactory {
 
   fun isContextUnderlay(objectData: SceneObject, kind: String, activeDiscipline: String): Boolean {
     if (kind == "sectioncap" || kind == "sectioncutedge") return false
+    if (objectData.metadata["is_context_underlay"]?.equals("true", ignoreCase = true) == true ||
+      objectData.materialCategory.startsWith("underlay:", ignoreCase = true)) {
+      return true
+    }
     return when (activeDiscipline.trim().lowercase()) {
       "structure" -> !isStructuralObject(objectData, kind)
       "mep" -> !isMepObject(objectData, kind)
@@ -798,15 +833,17 @@ internal object RenderSceneMaterialFactory {
       materialCategoryOverride = category,
     )
 
-    if (isContextUnderlay(objectData, kind, activeDiscipline)) {
-      val underlayMat = (if (displayStyle == "solid") {
-        materials?.solidWindowGlassMaterial ?: materials?.solidWallGlassMaterial
-      } else {
-        materials?.windowGlassMaterial ?: materials?.wallGlassMaterial
-      }) ?: fallback
+    if (materialCategoryOverride?.startsWith("underlay:", ignoreCase = true) == true ||
+      isContextUnderlay(objectData, kind, activeDiscipline)) {
+      val underlayMat = materials?.underlayMaterial
+        ?: (if (displayStyle == "solid") {
+          materials?.solidWindowGlassMaterial ?: materials?.solidWallGlassMaterial
+        } else {
+          materials?.windowGlassMaterial ?: materials?.wallGlassMaterial
+        }) ?: fallback
       return ResolvedObjectMaterial(
         material = underlayMat,
-        baseColor = floatArrayOf(0.76f, 0.80f, 0.85f, 0.16f),
+        baseColor = floatArrayOf(0.84f, 0.88f, 0.93f, 0.08f),
         surfaceKind = 3.0f,
         floorKind = 0.0f,
         isGlass = true,
@@ -867,19 +904,23 @@ internal object RenderSceneMaterialFactory {
       }
     }
 
-    val isMep = isMepObject(objectData, kind)
+    val hasDetailHex = materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true ||
+      objectData.materialCategory.startsWith("detail:#", ignoreCase = true)
+    val isMep = isMepObject(objectData, kind) || hasDetailHex
     val isDefaultMatCat = objectData.metadata["material_category"]?.equals("default", ignoreCase = true) == true
+    val overrideHex = if (materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true) {
+      RenderSceneStyle.parseHexRgba(materialCategoryOverride)
+    } else null
     val parsedColor = if (displayStyle != "solid" || isMep) {
-      val overrideHex = if (materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true) {
-        RenderSceneStyle.parseHexRgba(materialCategoryOverride)
-      } else null
       overrideHex
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["materialColor"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.materialCategory)
     } else null
-    val customColor = if (isMep && (isNeutralColorRgba(parsedColor) || isDefaultMatCat)) {
+    val customColor = if (overrideHex != null && !isNeutralColorRgba(overrideHex)) {
+      overrideHex
+    } else if (isMep && (isNeutralColorRgba(parsedColor) || isDefaultMatCat)) {
       resolveMepContrastColor(objectData) ?: parsedColor
     } else {
       parsedColor

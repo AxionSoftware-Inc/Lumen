@@ -1112,8 +1112,21 @@ internal class RenderSceneBatchController(
 
   fun refreshTintState() {
     refreshSelectionTintState()
+    val fallback = host.material
     for (entry in host.renderables.values) {
-      val color = host.displayBaseColor(entry.objectData)
+      val color = if (fallback != null) {
+        RenderSceneMaterialFactory.resolveObjectMaterial(
+          materials = host.materials,
+          objectData = entry.objectData,
+          displayStyle = host.displayStyle,
+          viewportTheme = host.viewportTheme,
+          fallback = fallback,
+          baseColorOverride = entry.baseColor,
+          activeDiscipline = host.activeDiscipline,
+        ).baseColor
+      } else {
+        host.displayBaseColor(entry.objectData)
+      }
       host.applyDisplayStyle(entry.materialInstance)
       entry.materialInstance.setParameter(
         "baseColor", Colors.RgbaType.LINEAR,
@@ -1121,7 +1134,19 @@ internal class RenderSceneBatchController(
       )
     }
     for (group in host.instanceFaceGroups) {
-      val color = host.displayBaseColor(group.representative)
+      val color = if (fallback != null) {
+        RenderSceneMaterialFactory.resolveObjectMaterial(
+          materials = host.materials,
+          objectData = group.representative,
+          displayStyle = host.displayStyle,
+          viewportTheme = host.viewportTheme,
+          fallback = fallback,
+          baseColorOverride = group.baseColor,
+          activeDiscipline = host.activeDiscipline,
+        ).baseColor
+      } else {
+        host.displayBaseColor(group.representative)
+      }
       host.applyDisplayStyle(group.materialInstance)
       group.materialInstance.setParameter(
         "baseColor", Colors.RgbaType.LINEAR,
@@ -1140,7 +1165,20 @@ internal class RenderSceneBatchController(
         }
         continue
       }
-      val color = host.displayBaseColor(batch.representative)
+      val color = if (fallback != null) {
+        RenderSceneMaterialFactory.resolveObjectMaterial(
+          materials = host.materials,
+          objectData = batch.representative,
+          displayStyle = host.displayStyle,
+          viewportTheme = host.viewportTheme,
+          fallback = fallback,
+          kindOverride = batch.key.kind,
+          materialCategoryOverride = batch.key.materialVariant,
+          activeDiscipline = host.activeDiscipline,
+        ).baseColor
+      } else {
+        host.displayBaseColor(batch.representative)
+      }
       host.applyDisplayStyle(batch.materialInstance)
       batch.materialInstance.setParameter(
         "baseColor", Colors.RgbaType.LINEAR,

@@ -20,6 +20,9 @@ namespace ArvelaRevitExporter
         public bool IncludeStructure { get; set; } = true;
         public bool IncludeMep { get; set; } = true;
         public bool IncludeLinkedModels { get; set; } = true;
+        public bool IncludeArchitectureContext { get; set; } = true;
+        public bool FastLinkedArchitectureContext { get; set; } = false;
+        public bool OnlyArchitecturalLinks { get; set; } = false;
         public static ExportDisciplineOptions All => new ExportDisciplineOptions();
     }
 
@@ -311,7 +314,6 @@ namespace ArvelaRevitExporter
             // 2b. Bog'langan (Linked) modellar
             if (options.IncludeLinkedModels)
             {
-                var linkMultiFilter = GetLinkMultiFilter(options);
                 var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
 
                 foreach (RevitLinkInstance linkInst in linkCollector)
@@ -320,6 +322,13 @@ namespace ArvelaRevitExporter
                     Document? linkDoc = null;
                     try { linkDoc = linkInst.GetLinkDocument(); } catch { }
                     if (linkDoc == null || !ShouldIncludeLink(linkInst, linkDoc, options)) continue;
+
+                    bool isArchLink = IsArchitecturalLink(linkInst, linkDoc);
+                    bool useFastArchContext = isArchLink &&
+                        ((!options.IncludeArchitecture && options.IncludeArchitectureContext) || options.FastLinkedArchitectureContext);
+                    var linkMultiFilter = useFastArchContext
+                        ? GetCoreArchitecturalShellFilter()
+                        : GetLinkMultiFilter(options);
 
                     Transform linkTransform = Transform.Identity;
                     try { linkTransform = linkInst.GetTotalTransform(); } catch { }
@@ -342,7 +351,8 @@ namespace ArvelaRevitExporter
                         isLinked: true,
                         options: options,
                         geomSymbolTable: geomSymbolTable,
-                        nextSymbolId: ref nextSymbolId);
+                        nextSymbolId: ref nextSymbolId,
+                        forceContextUnderlay: useFastArchContext);
                 }
             }
 
@@ -849,6 +859,8 @@ namespace ArvelaRevitExporter
                 case BuiltInCategory.OST_CommunicationDevices:
                 case BuiltInCategory.OST_DataDevices:
                 case BuiltInCategory.OST_SecurityDevices:
+                case BuiltInCategory.OST_TelephoneDevices:
+                case BuiltInCategory.OST_NurseCallDevices:
                 case BuiltInCategory.OST_MechanicalEquipment:
                 case BuiltInCategory.OST_DuctCurves:
                 case BuiltInCategory.OST_DuctFitting:
@@ -931,6 +943,8 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_CommunicationDevices,
                 BuiltInCategory.OST_DataDevices,
                 BuiltInCategory.OST_SecurityDevices,
+                BuiltInCategory.OST_TelephoneDevices,
+                BuiltInCategory.OST_NurseCallDevices,
                 BuiltInCategory.OST_MechanicalEquipment,
                 BuiltInCategory.OST_DuctCurves,
                 BuiltInCategory.OST_DuctFitting,
@@ -953,12 +967,16 @@ namespace ArvelaRevitExporter
             }
 
             var filtered = new List<BuiltInCategory>();
+            bool includeArchShell = !options.IncludeArchitecture && options.IncludeArchitectureContext && (options.IncludeMep || options.IncludeStructure);
             foreach (var cat in all)
             {
                 string disc = GetDisciplineForCategory(cat);
-                if (disc == "architecture" && options.IncludeArchitecture) filtered.Add(cat);
-                else if (disc == "structure" && options.IncludeStructure) filtered.Add(cat);
-                else if (disc == "mep" && options.IncludeMep) filtered.Add(cat);
+                if (disc == "architecture" && (options.IncludeArchitecture || (includeArchShell && IsCoreArchitecturalShellCategory(cat))))
+                    filtered.Add(cat);
+                else if (disc == "structure" && options.IncludeStructure)
+                    filtered.Add(cat);
+                else if (disc == "mep" && options.IncludeMep)
+                    filtered.Add(cat);
             }
             if (options.IncludeStructure && !options.IncludeArchitecture)
             {
@@ -968,9 +986,51 @@ namespace ArvelaRevitExporter
             return filtered.Count > 0 ? filtered : all;
         }
 
+        private static bool IsCoreArchitecturalShellCategory(BuiltInCategory bic)
+        {
+            return bic == BuiltInCategory.OST_Walls ||
+                   bic == BuiltInCategory.OST_Floors ||
+                   bic == BuiltInCategory.OST_Roofs ||
+                   bic == BuiltInCategory.OST_Ceilings ||
+                   bic == BuiltInCategory.OST_Columns ||
+                   bic == BuiltInCategory.OST_StructuralColumns;
+        }
+
+        private static LogicalOrFilter GetCoreArchitecturalShellFilter()
+        {
+            var filters = new List<ElementFilter>
+            {
+                new ElementCategoryFilter(BuiltInCategory.OST_Walls),
+                new ElementCategoryFilter(BuiltInCategory.OST_Floors),
+                new ElementCategoryFilter(BuiltInCategory.OST_Roofs),
+                new ElementCategoryFilter(BuiltInCategory.OST_Ceilings),
+                new ElementCategoryFilter(BuiltInCategory.OST_Columns),
+                new ElementCategoryFilter(BuiltInCategory.OST_StructuralColumns)
+            };
+            return new LogicalOrFilter(filters);
+        }
+
+        private static bool IsArchitecturalLink(RevitLinkInstance linkInst, Document linkDoc)
+        {
+            string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
+            if (combined.Contains("struct") || combined.Contains("rebar")) return false;
+            if (combined.Contains("mep") ||
+                combined.Contains("hvac") || combined.Contains("elec") ||
+                combined.Contains("plumb") || combined.Contains("fire") ||
+                combined.Contains("mech") || combined.Contains("pip") ||
+                combined.Contains("duct")) return false;
+            if (combined.Contains("site") || combined.Contains("topo") ||
+                combined.Contains("land") || combined.Contains("civil")) return false;
+            return true;
+        }
+
         private static bool ShouldIncludeLink(RevitLinkInstance linkInst, Document linkDoc, ExportDisciplineOptions options)
         {
             if (!options.IncludeLinkedModels) return false;
+            if (options.OnlyArchitecturalLinks)
+            {
+                return IsArchitecturalLink(linkInst, linkDoc);
+            }
             string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
             if (combined.Contains("struct") || combined.Contains("rebar"))
             {
@@ -984,7 +1044,7 @@ namespace ArvelaRevitExporter
             {
                 return options.IncludeMep;
             }
-            return options.IncludeArchitecture;
+            return options.IncludeArchitecture || (options.IncludeArchitectureContext && (options.IncludeMep || options.IncludeStructure));
         }
 
         private static LogicalOrFilter GetLinkMultiFilter(ExportDisciplineOptions? options = null)
@@ -1028,7 +1088,7 @@ namespace ArvelaRevitExporter
         {
             if (elem.Category == null) return false;
 
-            if (options != null && options.IncludeStructure && !options.IncludeArchitecture)
+            if (options != null && options.IncludeStructure && !options.IncludeArchitecture && !options.IncludeArchitectureContext)
             {
                 if (elem is Wall strWall)
                 {
@@ -1169,6 +1229,34 @@ namespace ArvelaRevitExporter
             public int TriangleCount;
         }
 
+        private static bool IsElementContextUnderlay(
+            Element elem,
+            string elemDiscipline,
+            ExportDisciplineOptions? options,
+            bool forceContextUnderlay)
+        {
+            if (forceContextUnderlay && elemDiscipline != "mep")
+                return true;
+            if (options == null || options.IncludeArchitecture || !options.IncludeArchitectureContext)
+                return false;
+            if (elemDiscipline == "mep")
+                return false;
+            if (options.IncludeStructure)
+            {
+                if (elemDiscipline == "structure")
+                    return false;
+                if (elem is Wall strWall && strWall.StructuralUsage != StructuralWallUsage.NonBearing)
+                    return false;
+                if (elem is Floor strFloor)
+                {
+                    var isStrParam = strFloor.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL);
+                    if (isStrParam != null && isStrParam.AsInteger() == 1)
+                        return false;
+                }
+            }
+            return true;
+        }
+
         private static void CollectBinaryElements(
             Document sourceDoc,
             ElementFilter multiFilter,
@@ -1185,7 +1273,8 @@ namespace ArvelaRevitExporter
             bool isLinked,
             ExportDisciplineOptions? options,
             Dictionary<string, List<CachedGeomSymbolPart>?> geomSymbolTable,
-            ref uint nextSymbolId)
+            ref uint nextSymbolId,
+            bool forceContextUnderlay = false)
         {
             var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D, options);
             bool isLargeProject = elements.Count > 3000;
@@ -1197,6 +1286,12 @@ namespace ArvelaRevitExporter
                     IncludeNonVisibleObjects = false
                 }
                 : geomOptions;
+            Options coarseContextGeomOptions = new Options
+            {
+                DetailLevel = ViewDetailLevel.Coarse,
+                ComputeReferences = false,
+                IncludeNonVisibleObjects = false
+            };
             var glassCache = new Dictionary<long, bool>();
             var symbolMeshCache = new Dictionary<long, CachedSymbolMesh?>();
 
@@ -1216,8 +1311,13 @@ namespace ArvelaRevitExporter
                 if (elem.Category == null) continue;
 
                 partsByMat.Clear();
-                bool isMepElem = GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
-                Options elemGeomOpts = isMepElem ? geomOptions : effectiveGeomOptions;
+                BuiltInCategory elemBic = elem.Category.BuiltInCategory;
+                string rawDisc = GetDisciplineForCategory(elemBic);
+                bool isMepElem = rawDisc == "mep";
+                bool isContextUnderlay = IsElementContextUnderlay(elem, rawDisc, options, forceContextUnderlay);
+                Options elemGeomOpts = isMepElem
+                    ? geomOptions
+                    : (isContextUnderlay ? coarseContextGeomOptions : effectiveGeomOptions);
 
                 if (elem is FamilyInstance &&
                     TryCollectBinarySymbolInstance(
@@ -1225,7 +1325,8 @@ namespace ArvelaRevitExporter
                         levelElevMap, levelList, fallbackLevelId,
                         usedIds, ref maxId, project, summary, isLinked,
                         options, isLargeProject, isMepElem, glassCache,
-                        geomSymbolTable, ref nextSymbolId))
+                        geomSymbolTable, ref nextSymbolId,
+                        isContextUnderlay: isContextUnderlay))
                 {
                     continue;
                 }
@@ -1279,7 +1380,9 @@ namespace ArvelaRevitExporter
                     double posX = Math.Round((part.MinX + part.MaxX) * 0.5, 4);
                     double posY = Math.Round((part.MinY + part.MaxY) * 0.5, 4);
 
-                    var matInfo = ResolveMaterialInfoEx(sourceDoc, elem, part.MaterialId, bic, forceGlass: part.IsGlass);
+                    var matInfo = isContextUnderlay
+                        ? (Name: "Context Shell", ColorHex: "#CBD5E1", Category: "default", Transparency: 0, IsGlass: part.IsGlass, Roughness: -1.0, Metallic: -1.0)
+                        : ResolveMaterialInfoEx(sourceDoc, elem, part.MaterialId, bic, forceGlass: part.IsGlass);
 
                     int posCount = part.Positions.Count;
                     float[] vertArray = new float[posCount];
@@ -1336,7 +1439,7 @@ namespace ArvelaRevitExporter
                     if (matInfo.Metallic >= 0.0)
                         record.Metadata["material_metallic"] = Math.Round(matInfo.Metallic, 3).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-                    if (isPrimary && elem is Wall revitWall && revitWall.Location is LocationCurve wallCurve && wallCurve.Curve is Line wallLine)
+                    if (!isContextUnderlay && isPrimary && elem is Wall revitWall && revitWall.Location is LocationCurve wallCurve && wallCurve.Curve is Line wallLine)
                     {
                         var p0 = rootTransform.OfPoint(wallLine.GetEndPoint(0));
                         var p1 = rootTransform.OfPoint(wallLine.GetEndPoint(1));
@@ -1348,10 +1451,18 @@ namespace ArvelaRevitExporter
                         record.Metadata["height"] = Math.Round(height, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }
 
-                    CopyElementTypeMetadata(sourceDoc, elem, record.Metadata, rootTransform);
-                    if (isPrimary)
+                    if (!isContextUnderlay)
+                    {
+                        CopyElementTypeMetadata(sourceDoc, elem, record.Metadata, rootTransform);
+                    }
+                    if (isPrimary && !isContextUnderlay)
                     {
                         CopyParametersToMetadata(elem, record.Metadata, isLargeProject);
+                    }
+                    if (isContextUnderlay)
+                    {
+                        record.Metadata["is_context_underlay"] = "true";
+                        record.Metadata["read_only"] = "true";
                     }
                     if (elemDiscipline == "mep")
                     {
@@ -1622,7 +1733,8 @@ namespace ArvelaRevitExporter
             bool isMepElem,
             Dictionary<long, bool> glassCache,
             Dictionary<string, List<CachedGeomSymbolPart>?> geomSymbolTable,
-            ref uint nextSymbolId)
+            ref uint nextSymbolId,
+            bool isContextUnderlay = false)
         {
             if (!(elem is FamilyInstance fi) || fi.Symbol == null || elem.Category == null)
                 return false;
@@ -1839,9 +1951,14 @@ namespace ArvelaRevitExporter
                     instRecord.Metadata["material_metallic"] = Math.Round(matInfo.Metallic, 3).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
                 CopyElementTypeMetadata(sourceDoc, elem, instRecord.Metadata, rootTransform);
-                if (isPrimary)
+                if (isPrimary && !isContextUnderlay)
                 {
                     CopyParametersToMetadata(elem, instRecord.Metadata, isLargeProject);
+                }
+                if (isContextUnderlay)
+                {
+                    instRecord.Metadata["is_context_underlay"] = "true";
+                    instRecord.Metadata["read_only"] = "true";
                 }
                 if (elemDiscipline == "mep")
                 {
@@ -1978,6 +2095,8 @@ namespace ArvelaRevitExporter
                 case BuiltInCategory.OST_CommunicationDevices:
                 case BuiltInCategory.OST_DataDevices:
                 case BuiltInCategory.OST_SecurityDevices:
+                case BuiltInCategory.OST_TelephoneDevices:
+                case BuiltInCategory.OST_NurseCallDevices:
                     return true;
                 default:
                     return false;
@@ -3816,7 +3935,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_LightingFixtures => "#FACC15",
                 BuiltInCategory.OST_LightingDevices => "#FBBF24",
                 BuiltInCategory.OST_MechanicalEquipment => "#475569",
-                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#7C3AED",
+                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices or BuiltInCategory.OST_TelephoneDevices or BuiltInCategory.OST_NurseCallDevices => "#7C3AED",
                 BuiltInCategory.OST_Roads or BuiltInCategory.OST_Parking => "#94A3B8",
                 BuiltInCategory.OST_Fascia or BuiltInCategory.OST_Cornices or BuiltInCategory.OST_Reveals or BuiltInCategory.OST_Gutter or BuiltInCategory.OST_RoofSoffit or BuiltInCategory.OST_EdgeSlab => "#CBD5E1",
                 BuiltInCategory.OST_SpecialityEquipment => "#CBD5E1",
@@ -3951,7 +4070,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_ElectricalFixtures => "#F97316",
                 BuiltInCategory.OST_LightingFixtures => "#FACC15",
                 BuiltInCategory.OST_LightingDevices => "#FBBF24",
-                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices => "#7C3AED",
+                BuiltInCategory.OST_CommunicationDevices or BuiltInCategory.OST_DataDevices or BuiltInCategory.OST_SecurityDevices or BuiltInCategory.OST_TelephoneDevices or BuiltInCategory.OST_NurseCallDevices => "#7C3AED",
                 _ => null
             };
         }

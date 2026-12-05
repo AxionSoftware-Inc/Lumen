@@ -63,11 +63,34 @@ namespace ArvelaRevitExporter
                         var linkPrompt = new TaskDialog("Arvela BIM — Bog'langan modellar")
                         {
                             MainInstruction = $"Loyihada {linkCount} ta bog'langan (Revit Link) fayl topildi.",
-                            MainContent = "Ularni ham eksportga qo'shishni xohlaysizmi?\n(Yo'q tanlansa eksport ancha tezroq bo'ladi.)",
-                            CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
-                            DefaultButton = TaskDialogResult.No
+                            MainContent = "Bog'langan modellarni qanday eksport qilishni xohlaysiz?",
+                            CommonButtons = TaskDialogCommonButtons.No
                         };
-                        exportOptions.IncludeLinkedModels = linkPrompt.Show() == TaskDialogResult.Yes;
+                        linkPrompt.AddCommandLink(
+                            TaskDialogCommandLinkId.CommandLink1,
+                            "Tez bino foni (Tavsiya etiladi)",
+                            "Faqat devor, pol, tom, eshik va derazalar — tez eksport, shaffof va tahrirlanmaydigan.");
+                        linkPrompt.AddCommandLink(
+                            TaskDialogCommandLinkId.CommandLink2,
+                            "To'liq bog'langan modellar",
+                            "Barcha elementlar bilan to'liq eksport (sekinroq bo'lishi mumkin).");
+                        linkPrompt.DefaultButton = TaskDialogResult.CommandLink1;
+                        var linkRes = linkPrompt.Show();
+                        if (linkRes == TaskDialogResult.CommandLink1)
+                        {
+                            exportOptions.IncludeLinkedModels = true;
+                            exportOptions.FastLinkedArchitectureContext = true;
+                            exportOptions.OnlyArchitecturalLinks = true;
+                        }
+                        else if (linkRes == TaskDialogResult.CommandLink2)
+                        {
+                            exportOptions.IncludeLinkedModels = true;
+                            exportOptions.FastLinkedArchitectureContext = false;
+                        }
+                        else
+                        {
+                            exportOptions.IncludeLinkedModels = false;
+                        }
                     }
                 }
 
