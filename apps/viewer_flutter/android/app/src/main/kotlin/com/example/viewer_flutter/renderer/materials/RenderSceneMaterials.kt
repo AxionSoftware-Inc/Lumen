@@ -926,7 +926,7 @@ internal object RenderSceneMaterialFactory {
       parsedColor
     }
 
-    val baseColor = when {
+    val resolvedColor = when {
       baseColorOverride != null -> baseColorOverride
       customColor != null -> customColor
       isGlass -> if (displayStyle == "solid") {
@@ -943,6 +943,32 @@ internal object RenderSceneMaterialFactory {
         val hexCat = if (displayStyle != "solid") RenderSceneStyle.parseHexRgba(category) else null
         hexCat ?: RenderSceneStyle.displayBaseColor(objectData, displayStyle, viewportTheme)
       }
+    }
+    val mepCat = (objectData.metadata["revit_category"]
+      ?: objectData.metadata["category"]
+      ?: objectData.metadata["family_category"]
+      ?: objectData.metadata["family_name"]
+      ?: "").lowercase()
+    val isFitting = isMep && baseColorOverride == null && (
+      mepCat.contains("fitting") ||
+        mepCat.contains("accessory") ||
+        mepCat.contains("elbow") ||
+        mepCat.contains("tee") ||
+        mepCat.contains("transition") ||
+        mepCat.contains("damper") ||
+        mepCat.contains("valve") ||
+        mepCat.contains("coupling") ||
+        mepCat.contains("union")
+    )
+    val baseColor = if (isFitting) {
+      floatArrayOf(
+        resolvedColor[0] * 0.76f,
+        resolvedColor[1] * 0.76f,
+        resolvedColor[2] * 0.76f,
+        resolvedColor[3],
+      )
+    } else {
+      resolvedColor
     }
 
     val surfaceKind = if (isGlass) 3.0f else RenderSceneStyle.wallSurfaceKind(objectData)

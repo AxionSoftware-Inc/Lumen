@@ -741,6 +741,90 @@ internal object RenderSceneGeometryUtils {
     return triangles.takeIf { it.isNotEmpty() }?.let { points to it }
   }
 
+  private fun isMepFitting(objectData: SceneObject): Boolean {
+    val cat = (objectData.metadata["revit_category"]
+      ?: objectData.metadata["category"]
+      ?: objectData.metadata["family_category"]
+      ?: objectData.metadata["family_name"]
+      ?: "").lowercase()
+    if (cat.isEmpty()) return false
+    return cat.contains("fitting") ||
+      cat.contains("accessory") ||
+      cat.contains("elbow") ||
+      cat.contains("tee") ||
+      cat.contains("transition") ||
+      cat.contains("damper") ||
+      cat.contains("valve") ||
+      cat.contains("coupling") ||
+      cat.contains("union")
+  }
+
+  private fun computeWeldedVertexNormalsFilament(
+    flatPositions: FloatArray,
+    intIndices: IntArray,
+  ): FloatArray {
+    val vertexCount = flatPositions.size / 3
+    val normalsByKey = HashMap<Long, MutableList<FloatArray>>(vertexCount)
+    val vertexKeys = LongArray(vertexCount)
+    for (i in 0 until vertexCount) {
+      val b = i * 3
+      val qx = kotlin.math.round(flatPositions[b] * 1000.0).toLong() + 1048576L
+      val qy = kotlin.math.round(flatPositions[b + 2] * 1000.0).toLong() + 1048576L
+      val qz = kotlin.math.round(-flatPositions[b + 1] * 1000.0).toLong() + 1048576L
+      vertexKeys[i] = (qx shl 42) or ((qy and 0x1FFFFFL) shl 21) or (qz and 0x1FFFFFL)
+    }
+    val triCount = intIndices.size / 3
+    for (t in 0 until triCount) {
+      val base = t * 3
+      val i0 = intIndices[base]
+      val i1 = intIndices[base + 1]
+      val i2 = intIndices[base + 2]
+      if (i0 !in 0 until vertexCount || i1 !in 0 until vertexCount || i2 !in 0 until vertexCount) continue
+      val b0 = i0 * 3; val b1 = i1 * 3; val b2 = i2 * 3
+      val p0x = flatPositions[b0]; val p0y = flatPositions[b0 + 2]; val p0z = -flatPositions[b0 + 1]
+      val p1x = flatPositions[b1]; val p1y = flatPositions[b1 + 2]; val p1z = -flatPositions[b1 + 1]
+      val p2x = flatPositions[b2]; val p2y = flatPositions[b2 + 2]; val p2z = -flatPositions[b2 + 1]
+      val abX = p1x - p0x; val abY = p1y - p0y; val abZ = p1z - p0z
+      val acX = p2x - p0x; val acY = p2y - p0y; val acZ = p2z - p0z
+      val cx = abY * acZ - abZ * acY
+      val cy = abZ * acX - abX * acZ
+      val cz = abX * acY - abY * acX
+      val len = kotlin.math.sqrt((cx * cx + cy * cy + cz * cz).toDouble()).toFloat()
+      if (!len.isFinite() || len <= 1.0e-7f) continue
+      val nx = cx / len; val ny = cy / len; val nz = cz / len
+      for (idx in intArrayOf(i0, i1, i2)) {
+        val key = vertexKeys[idx]
+        val list = normalsByKey.getOrPut(key) { ArrayList(3) }
+        var duplicate = false
+        for (existing in list) {
+          if (existing[0] * nx + existing[1] * ny + existing[2] * nz > 0.985f) {
+            duplicate = true
+            break
+          }
+        }
+        if (!duplicate && list.size < 6) {
+          list.add(floatArrayOf(nx, ny, nz))
+        }
+      }
+    }
+    val out = FloatArray(vertexCount * 3)
+    for (i in 0 until vertexCount) {
+      val list = normalsByKey[vertexKeys[i]] ?: continue
+      var sx = 0f; var sy = 0f; var sz = 0f
+      for (n in list) {
+        sx += n[0]; sy += n[1]; sz += n[2]
+      }
+      val len = kotlin.math.sqrt((sx * sx + sy * sy + sz * sz).toDouble()).toFloat()
+      if (len > 1.0e-6f) {
+        val ob = i * 3
+        out[ob] = sx / len
+        out[ob + 1] = sy / len
+        out[ob + 2] = sz / len
+      }
+    }
+    return out
+  }
+
   fun objectGeometryDirect(
     objectData: SceneObject,
     onInvalidFacesSkipped: ((Int) -> Unit)? = null,
@@ -751,6 +835,11 @@ internal object RenderSceneGeometryUtils {
     if (flatPositions.isEmpty() || intIndices.size < 3) return null
     val vertexCount = flatPositions.size / 3
     val sourceTriangleCount = intIndices.size / 3
+
+    val inflateNormals = if (isMepFitting(objectData)) {
+      computeWeldedVertexNormalsFilament(flatPositions, intIndices)
+    } else null
+    val inflateMeters = 0.011f
 
     val vertexData = ByteBuffer.allocateDirect(vertexCount * 12).order(ByteOrder.nativeOrder())
     val floatBuf = vertexData.asFloatBuffer()
@@ -767,9 +856,14 @@ internal object RenderSceneGeometryUtils {
       val py = flatPositions[base + 1]
       val pz = flatPositions[base + 2]
       if (!px.isFinite() || !py.isFinite() || !pz.isFinite()) return null
-      val fx = px
-      val fy = pz
-      val fz = -py
+      var fx = px
+      var fy = pz
+      var fz = -py
+      if (inflateNormals != null) {
+        fx += inflateNormals[base] * inflateMeters
+        fy += inflateNormals[base + 1] * inflateMeters
+        fz += inflateNormals[base + 2] * inflateMeters
+      }
       floatBuf.put(fx)
       floatBuf.put(fy)
       floatBuf.put(fz)

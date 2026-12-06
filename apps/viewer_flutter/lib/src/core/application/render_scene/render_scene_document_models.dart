@@ -403,6 +403,21 @@ class RenderScene {
 
   static bool _isFamilyPlanObject(RenderSceneObject object) {
     if (object.kindKey != 'column' && object.kindKey != 'proxy') return false;
+    final discipline = (object.metadata['discipline'] ??
+            object.metadata['property.discipline'])
+        ?.toString()
+        .trim()
+        .toLowerCase();
+    if (discipline == 'mep') return false;
+    if ((object.metadata['mep_system_classification'] ??
+                object.metadata['mep_system_name'] ??
+                object.metadata['mep_size'])
+            ?.toString()
+            .trim()
+            .isNotEmpty ??
+        false) {
+      return false;
+    }
     final assetId = object.metadata['family_asset_id'] ??
         object.metadata['property.family_asset_id'];
     return assetId != null && assetId.toString().trim().isNotEmpty;

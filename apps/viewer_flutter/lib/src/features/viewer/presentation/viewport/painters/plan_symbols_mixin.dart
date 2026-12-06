@@ -29,9 +29,35 @@ import 'viewport_painter_models.dart';
 mixin PlanSymbolsMixin on PlanSceneMixin {
   static final Expando<Float32List> _proxyEdgeCache =
       Expando<Float32List>('planProxySharpEdges');
+  static final Expando<Float32List> _fittingEdgeCache =
+      Expando<Float32List>('planFittingSharpEdges');
 
-  static Float32List _extractProxyEdges(RenderSceneMesh mesh) {
-    final cached = _proxyEdgeCache[mesh];
+  static bool _isMepFittingObject(RenderSceneObject object) {
+    final cat = (object.metadata['revit_category'] ??
+            object.metadata['category'] ??
+            object.metadata['family_category'] ??
+            object.metadata['family_name'] ??
+            '')
+        .toString()
+        .toLowerCase();
+    if (cat.isEmpty) return false;
+    return cat.contains('fitting') ||
+        cat.contains('accessory') ||
+        cat.contains('elbow') ||
+        cat.contains('tee') ||
+        cat.contains('transition') ||
+        cat.contains('damper') ||
+        cat.contains('valve') ||
+        cat.contains('coupling') ||
+        cat.contains('union');
+  }
+
+  static Float32List _extractProxyEdges(
+    RenderSceneMesh mesh, {
+    bool isFitting = false,
+  }) {
+    final cache = isFitting ? _fittingEdgeCache : _proxyEdgeCache;
+    final cached = cache[mesh];
     if (cached != null) return cached;
 
     final positions = mesh.positions;
@@ -134,6 +160,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       addEdge(w3, w1);
     }
 
+    final creaseDotThreshold = isFitting ? 0.94 : 0.78;
     final out = <double>[];
     for (final entry in edgeData.entries) {
       final d = entry.value;
@@ -141,7 +168,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       var draw = count == 1;
       if (!draw && count >= 2) {
         final dot = d[1] * d[4] + d[2] * d[5] + d[3] * d[6];
-        draw = dot < 0.78 || (d[3] * d[6] < 0);
+        draw = dot < creaseDotThreshold || (d[3] * d[6] < 0);
       }
       if (!draw) continue;
       final packed = edgeVerts[entry.key]!;
@@ -158,7 +185,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     }
 
     final result = Float32List.fromList(out);
-    _proxyEdgeCache[mesh] = result;
+    cache[mesh] = result;
     return result;
   }
   bool isFamilyPlanObject(RenderSceneObject object) {
@@ -193,6 +220,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
   ) {
     final movingId = draftObjectMove?.object.elementId;
     final visibleBounds = (Offset.zero & projection.canvasSize).inflate(40.0);
+    final deferredFittings = <RenderSceneObject>[];
     for (final object in objects) {
       if (object.elementId == movingId) continue;
       if (selectedLevelId != null &&
@@ -208,7 +236,11 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
       if (ViewerViewportScenePolicy.isMepObject(object)) {
-        _drawPlanCadProxy(canvas, projection, object);
+        if (_isMepFittingObject(object)) {
+          deferredFittings.add(object);
+        } else {
+          _drawPlanCadProxy(canvas, projection, object);
+        }
       } else if (isFamilyPlanObject(object)) {
         final runtimeStore = FamilyRuntimeSceneCache.forScene(scene).store;
         if (!runtimeStore.isEmpty) continue;
@@ -216,6 +248,9 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       } else if (object.kindKey == 'proxy') {
         _drawPlanCadProxy(canvas, projection, object);
       }
+    }
+    for (final fitting in deferredFittings) {
+      _drawPlanCadProxy(canvas, projection, fitting);
     }
   }
 
@@ -315,15 +350,23 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     final isUnderlay =
         object.metadata['is_context_underlay']?.toString().toLowerCase() ==
             'true';
-    final color = isSelected
+    final isFitting = !isUnderlay && _isMepFittingObject(object);
+    final baseColor = isSelected
         ? const Color(0xFF2563EB)
         : id != null && id == highlightedElementId
             ? const Color(0xFFDC2626)
             : _resolvePlanProxyColor(object);
+    final color = isFitting && !isSelected
+        ? (Color.lerp(baseColor, const Color(0xFF0F172A), 0.35) ?? baseColor)
+        : baseColor;
 
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = isSelected ? 2.0 : (isUnderlay ? 0.75 : 1.25)
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = isSelected
+          ? 2.2
+          : (isUnderlay ? 0.75 : (isFitting ? 1.65 : 1.20))
       ..color = color;
 
     if (object.featureEdges.isNotEmpty) {
@@ -335,6 +378,17 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
           path.moveTo(p1.dx, p1.dy);
           path.lineTo(p2.dx, p2.dy);
         }
+      }
+      if (isFitting) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = 2.8
+            ..color = baseColor.withValues(alpha: 0.35),
+        );
       }
       canvas.drawPath(path, paint);
       return;
@@ -349,14 +403,15 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       if (rect.width >= 1.5 || rect.height >= 1.5) {
         final fillPaint = Paint()
           ..style = PaintingStyle.fill
-          ..color = color.withValues(alpha: isUnderlay ? 0.08 : 0.22);
+          ..color = baseColor.withValues(
+              alpha: isUnderlay ? 0.08 : (isFitting ? 0.30 : 0.22));
         canvas.drawRect(rect, fillPaint);
         canvas.drawRect(rect, paint);
       }
       return;
     }
 
-    final segments = _extractProxyEdges(object.mesh);
+    final segments = _extractProxyEdges(object.mesh, isFitting: isFitting);
     if (segments.isEmpty) return;
     final path = Path();
     for (var i = 0; i + 5 < segments.length; i += 6) {
@@ -374,6 +429,17 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
         path.moveTo(p1.dx, p1.dy);
         path.lineTo(p2.dx, p2.dy);
       }
+    }
+    if (isFitting) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 2.8
+          ..color = baseColor.withValues(alpha: 0.35),
+      );
     }
     canvas.drawPath(path, paint);
   }
