@@ -184,10 +184,15 @@ mixin PlanGridsMixin on PlanSceneMixin {
 
     final minorPaint = Paint()
       ..color = const Color(0xFF64748B).withValues(alpha: 0.12)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 0.5;
     final majorPaint = Paint()
       ..color = const Color(0xFF64748B).withValues(alpha: 0.28)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
+
+    final minorPath = Path();
+    final majorPath = Path();
 
     var idxX = (startX / spacing).round();
     for (var x = startX; x <= endX + (spacing * 0.1); x += spacing, idxX++) {
@@ -196,8 +201,9 @@ mixin PlanGridsMixin on PlanSceneMixin {
           .screen;
       final e =
           projection.project(RenderScenePoint(x: x, y: endY, z: 0)).screen;
-      final isMajor = (idxX % majorStep) == 0;
-      canvas.drawLine(s, e, isMajor ? majorPaint : minorPaint);
+      final target = (idxX % majorStep) == 0 ? majorPath : minorPath;
+      target.moveTo(s.dx, s.dy);
+      target.lineTo(e.dx, e.dy);
     }
 
     var idxY = (startY / spacing).round();
@@ -206,9 +212,13 @@ mixin PlanGridsMixin on PlanSceneMixin {
           projection.project(RenderScenePoint(x: startX, y: y, z: 0)).screen;
       final e =
           projection.project(RenderScenePoint(x: endX, y: y, z: 0)).screen;
-      final isMajor = (idxY % majorStep) == 0;
-      canvas.drawLine(s, e, isMajor ? majorPaint : minorPaint);
+      final target = (idxY % majorStep) == 0 ? majorPath : minorPath;
+      target.moveTo(s.dx, s.dy);
+      target.lineTo(e.dx, e.dy);
     }
+
+    canvas.drawPath(minorPath, minorPaint);
+    canvas.drawPath(majorPath, majorPaint);
   }
 
   void drawPlanBuildingGrids(

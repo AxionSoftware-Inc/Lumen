@@ -193,14 +193,26 @@ internal object RenderSceneHostEdgeBuilder {
       // re-welding the entire large chunk once per primitive.
       val points = mutableListOf<ScenePoint>()
       val localBySourceIndex = hashMapOf<Int, Int>()
+      val localByPointKey = hashMapOf<EdgePointKey, Int>()
       fun readLocalPoint(sourceIndex: Int): Int? {
         if (sourceIndex !in 0 until vertexCount) return null
         val existing = localBySourceIndex[sourceIndex]
         if (existing != null) return existing
         val point = readPoint(sourceIndex) ?: return null
+        val key = EdgePointKey(
+          kotlin.math.round(point.x * 1000.0).toLong(),
+          kotlin.math.round(point.y * 1000.0).toLong(),
+          kotlin.math.round(point.z * 1000.0).toLong(),
+        )
+        val welded = localByPointKey[key]
+        if (welded != null) {
+          localBySourceIndex[sourceIndex] = welded
+          return welded
+        }
         val localIndex = points.size
         points.add(point)
         localBySourceIndex[sourceIndex] = localIndex
+        localByPointKey[key] = localIndex
         return localIndex
       }
       val triangles = mutableListOf<IntArray>()

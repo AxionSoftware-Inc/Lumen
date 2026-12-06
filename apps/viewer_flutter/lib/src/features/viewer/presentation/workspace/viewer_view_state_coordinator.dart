@@ -264,6 +264,7 @@ class ViewerViewStateCoordinator {
         projectionMode: effectiveMode,
         activeLevelId: levelId,
         planViewRangeMeters: sessionState.planViewRangeMeters,
+        activeDiscipline: uiController.activeDiscipline,
       ).sceneForViewport(mergedScene),
       resetView: true,
       preserveNativeGeometry: nativeCacheActive || retainedNativeSceneActive,

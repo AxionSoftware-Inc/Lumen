@@ -217,7 +217,7 @@ class FallbackRenderScenePainter extends CustomPainter
         drawSectionLayerSeparators: drawSectionLayerSeparators,
         drawLabels: drawLabels,
       ).paint(canvas, projection);
-    } else if (draftObjectMove == null) {
+    } else {
       if (settings.showGrid) {
         drawPlanBackgroundGrid(canvas, projection, size);
       }
@@ -264,23 +264,6 @@ class FallbackRenderScenePainter extends CustomPainter
           _paintPlanLayers(recordCanvas, recProjection, recVisible);
         },
       );
-    } else {
-      final zoom = math.max(planCamera.zoom, 0.001);
-      final center = planCamera.center;
-      final halfWidthWorld = (size.width * 0.5 + 120.0) / zoom;
-      final halfHeightWorld = (size.height * 0.5 + 120.0) / zoom;
-      final spatialIndex = BimSpatialIndex2D.forScene(scene);
-      final planVisibleObjects = spatialIndex.queryVisible(
-        minX: center.x - halfWidthWorld,
-        minY: center.y - halfHeightWorld,
-        maxX: center.x + halfWidthWorld,
-        maxY: center.y + halfHeightWorld,
-        visibleKinds: visibleKinds,
-      );
-      if (settings.showGrid) {
-        drawPlanBackgroundGrid(canvas, projection, size);
-      }
-      _paintPlanLayers(canvas, projection, planVisibleObjects);
     }
 
     if (projectionMode == RenderSceneProjectionMode.topDown &&
@@ -347,10 +330,34 @@ class FallbackRenderScenePainter extends CustomPainter
     }
   }
 
+  static final Expando<Map<String, RenderSceneObject>> _objectByIdCache =
+      Expando<Map<String, RenderSceneObject>>('planObjectById');
+
+  Map<String, RenderSceneObject> _objectIndexForScene(RenderScene target) {
+    final cached = _objectByIdCache[target];
+    if (cached != null) return cached;
+    final map = <String, RenderSceneObject>{};
+    for (final obj in target.objects) {
+      final id = obj.elementId?.toString();
+      if (id != null) {
+        map[id] = obj;
+      }
+    }
+    _objectByIdCache[target] = map;
+    return map;
+  }
+
   void _drawPlanSelectionHighlights(
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
+    final targetIds = <String>{
+      ...selectedElementIds,
+      if (activeElementId != null) activeElementId!,
+      if (highlightedElementId != null) highlightedElementId!,
+    };
+    if (targetIds.isEmpty) return;
+
     final haloPaint = Paint()
       ..color = const Color(0x552563EB)
       ..style = PaintingStyle.stroke
@@ -365,13 +372,10 @@ class FallbackRenderScenePainter extends CustomPainter
       ..color = const Color(0x2A2563EB)
       ..style = PaintingStyle.fill;
 
-    for (final object in scene.objects) {
-      final id = object.elementId?.toString();
-      if (id == null) continue;
-      final isSelected = selectedElementIds.contains(id) ||
-          id == activeElementId ||
-          id == highlightedElementId;
-      if (!isSelected) continue;
+    final byId = _objectIndexForScene(scene);
+    for (final id in targetIds) {
+      final object = byId[id];
+      if (object == null) continue;
       if (selectedLevelId != null &&
           object.levelId != null &&
           object.levelId != selectedLevelId) {

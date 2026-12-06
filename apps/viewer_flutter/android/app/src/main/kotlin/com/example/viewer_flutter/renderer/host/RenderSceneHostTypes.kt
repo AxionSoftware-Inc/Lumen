@@ -38,6 +38,7 @@ internal data class EdgeBatchKey(
   val curvedWall: Boolean = false,
   val nativeKindMask: Long? = null,
   val nativeChunkIndex: Int? = null,
+  val materialCategory: String = "",
 )
 
 internal data class EdgePointKey(val x: Long, val y: Long, val z: Long)

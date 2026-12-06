@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -13,6 +14,7 @@ import '../../../../elements/domain/types/opening_type_catalog.dart';
 import '../../../../families/application/representation/family_plan_symbol.dart';
 import '../../../../families/domain/document/family_document.dart';
 import '../../../../families/presentation/runtime/family_runtime_scene_cache.dart';
+import '../../../application/viewport/viewer_viewport_scene_policy.dart';
 import '../render_scene_level_overlay.dart';
 import '../render_scene_native_overlay_painter.dart';
 import '../render_scene_viewport_planar.dart';
@@ -25,6 +27,140 @@ import 'viewport_painter_models.dart';
 
 
 mixin PlanSymbolsMixin on PlanSceneMixin {
+  static final Expando<Float32List> _proxyEdgeCache =
+      Expando<Float32List>('planProxySharpEdges');
+
+  static Float32List _extractProxyEdges(RenderSceneMesh mesh) {
+    final cached = _proxyEdgeCache[mesh];
+    if (cached != null) return cached;
+
+    final positions = mesh.positions;
+    final indices = mesh.indices;
+    final weldIds = Int32List(positions.length);
+    for (var i = 0; i < weldIds.length; i++) {
+      weldIds[i] = -1;
+    }
+    final weldMap = <int, int>{};
+    final fallbackWeldMap = <String, int>{};
+    final weldedPts = <RenderScenePoint>[];
+
+    int weldIndex(int rawIdx) {
+      final existing = weldIds[rawIdx];
+      if (existing >= 0) return existing;
+      final pt = positions[rawIdx];
+      final qx = (pt.x * 1000.0).round();
+      final qy = (pt.y * 1000.0).round();
+      final qz = (pt.z * 1000.0).round();
+      final int w;
+      if (qx >= -1048575 &&
+          qx <= 1048575 &&
+          qy >= -1048575 &&
+          qy <= 1048575 &&
+          qz >= -1048575 &&
+          qz <= 1048575) {
+        final key =
+            ((qx + 1048576) << 42) | ((qy + 1048576) << 21) | (qz + 1048576);
+        w = weldMap.putIfAbsent(key, () {
+          final next = weldedPts.length;
+          weldedPts.add(pt);
+          return next;
+        });
+      } else {
+        final key = '$qx,$qy,$qz';
+        w = fallbackWeldMap.putIfAbsent(key, () {
+          final next = weldedPts.length;
+          weldedPts.add(pt);
+          return next;
+        });
+      }
+      weldIds[rawIdx] = w;
+      return w;
+    }
+
+    // Store first two normals per edge without List allocation per edge:
+    // edgeCount[key], n0x, n0y, n0z, n1x, n1y, n1z
+    final edgeData = <int, Float32List>{};
+    final edgeVerts = <int, int>{};
+    final posLen = positions.length;
+
+    for (var i = 0; i + 2 < indices.length; i += 3) {
+      final i1 = indices[i];
+      final i2 = indices[i + 1];
+      final i3 = indices[i + 2];
+      if (i1 >= posLen || i2 >= posLen || i3 >= posLen) continue;
+      final w1 = weldIndex(i1);
+      final w2 = weldIndex(i2);
+      final w3 = weldIndex(i3);
+      if (w1 == w2 || w2 == w3 || w1 == w3) continue;
+      final a = weldedPts[w1];
+      final b = weldedPts[w2];
+      final c = weldedPts[w3];
+      final ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+      final vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+      final cx = uy * vz - uz * vy;
+      final cy = uz * vx - ux * vz;
+      final cz = ux * vy - uy * vx;
+      final len = math.sqrt(cx * cx + cy * cy + cz * cz);
+      if (len < 1e-9) continue;
+      final invLen = 1.0 / len;
+      final nx = cx * invLen, ny = cy * invLen, nz = cz * invLen;
+
+      void addEdge(int ea, int eb) {
+        final lo = ea < eb ? ea : eb;
+        final hi = ea < eb ? eb : ea;
+        final edgeKey = (lo << 21) | hi;
+        final existing = edgeData[edgeKey];
+        if (existing == null) {
+          edgeVerts[edgeKey] = edgeKey;
+          final arr = Float32List(7);
+          arr[0] = 1.0;
+          arr[1] = nx;
+          arr[2] = ny;
+          arr[3] = nz;
+          edgeData[edgeKey] = arr;
+        } else {
+          final count = existing[0].toInt();
+          if (count == 1) {
+            existing[4] = nx;
+            existing[5] = ny;
+            existing[6] = nz;
+          }
+          existing[0] = (count + 1).toDouble();
+        }
+      }
+
+      addEdge(w1, w2);
+      addEdge(w2, w3);
+      addEdge(w3, w1);
+    }
+
+    final out = <double>[];
+    for (final entry in edgeData.entries) {
+      final d = entry.value;
+      final count = d[0].toInt();
+      var draw = count == 1;
+      if (!draw && count >= 2) {
+        final dot = d[1] * d[4] + d[2] * d[5] + d[3] * d[6];
+        draw = dot < 0.78 || (d[3] * d[6] < 0);
+      }
+      if (!draw) continue;
+      final packed = edgeVerts[entry.key]!;
+      final va = packed >> 21;
+      final vb = packed & 0x1FFFFF;
+      final pa = weldedPts[va];
+      final pb = weldedPts[vb];
+      out.add(pa.x);
+      out.add(pa.y);
+      out.add(pa.z);
+      out.add(pb.x);
+      out.add(pb.y);
+      out.add(pb.z);
+    }
+
+    final result = Float32List.fromList(out);
+    _proxyEdgeCache[mesh] = result;
+    return result;
+  }
   bool isFamilyPlanObject(RenderSceneObject object) {
     if (object.kindKey != 'column' &&
         object.kindKey != 'proxy' &&
@@ -71,7 +207,9 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       final screenAabb = Rect.fromPoints(pMin, pMax);
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
-      if (isFamilyPlanObject(object)) {
+      if (ViewerViewportScenePolicy.isMepObject(object)) {
+        _drawPlanCadProxy(canvas, projection, object);
+      } else if (isFamilyPlanObject(object)) {
         final runtimeStore = FamilyRuntimeSceneCache.forScene(scene).store;
         if (!runtimeStore.isEmpty) continue;
         _drawPlanFamilySymbol(canvas, projection, object);
@@ -81,48 +219,163 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     }
   }
 
+  Color _resolvePlanProxyColor(RenderSceneObject object) {
+    final isUnderlay =
+        object.metadata['is_context_underlay']?.toString().toLowerCase() ==
+            'true';
+    if (isUnderlay) {
+      return const Color(0xFF94A3B8).withValues(alpha: 0.45);
+    }
+    final sys = (object.metadata['mep_system_classification'] ??
+            object.metadata['mep_system_name'] ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final cat = (object.metadata['revit_category'] ??
+            object.metadata['category'] ??
+            object.metadata['family_category'] ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    if (cat.contains('plumbing fixture')) return const Color(0xFF64748B);
+    if (cat.contains('mechanical equipment')) return const Color(0xFF475569);
+    if (cat.contains('electrical equipment')) return const Color(0xFFEA580C);
+    if (sys.contains('hot water') || sys.contains('dhw')) {
+      return const Color(0xFFDC2626);
+    }
+    if (sys.contains('cold water') || sys.contains('dcw')) {
+      return const Color(0xFF0284C7);
+    }
+    if (sys.contains('vent')) return const Color(0xFF84CC16);
+    if (sys.contains('sanitary') ||
+        sys.contains('waste') ||
+        sys.contains('sewer')) {
+      return const Color(0xFF15803D);
+    }
+    if (sys.contains('storm') || sys.contains('drain')) {
+      return const Color(0xFF0D9488);
+    }
+    if (sys.contains('fire') || sys.contains('sprinkler')) {
+      return const Color(0xFFEF4444);
+    }
+    if (sys.contains('hydronic return') || sys.contains('chw return')) {
+      return const Color(0xFF2563EB);
+    }
+    if (sys.contains('hydronic') || sys.contains('heating')) {
+      return const Color(0xFFEA580C);
+    }
+    if (sys.contains('outside') || sys.contains('fresh')) {
+      return const Color(0xFF10B981);
+    }
+    if (sys.contains('supply air')) return const Color(0xFF0EA5E9);
+    if (sys.contains('return air')) return const Color(0xFF8B5CF6);
+    if (sys.contains('exhaust air')) return const Color(0xFFF59E0B);
+    if (cat.contains('air terminal')) return const Color(0xFF38BDF8);
+    if (cat.contains('duct')) return const Color(0xFF0EA5E9);
+    if (cat.contains('pipe')) return const Color(0xFF0284C7);
+    if (cat.contains('conduit')) return const Color(0xFFD97706);
+    if (cat.contains('cable tray')) return const Color(0xFFB45309);
+    if (cat.contains('wire')) return const Color(0xFFE11D48);
+    if (cat.contains('lighting fixture')) return const Color(0xFFEAB308);
+    if (cat.contains('lighting device')) return const Color(0xFFF59E0B);
+    if (cat.contains('electrical fixture')) return const Color(0xFFF97316);
+    if (cat.contains('fire alarm')) return const Color(0xFFEF4444);
+    if (cat.contains('data device') ||
+        cat.contains('communication') ||
+        cat.contains('security') ||
+        cat.contains('telephone') ||
+        cat.contains('nurse call')) {
+      return const Color(0xFF7C3AED);
+    }
+    final rawHex = (object.metadata['material_color'] ??
+            object.metadata['color'] ??
+            '')
+        .toString()
+        .trim();
+    if (rawHex.startsWith('#') && rawHex.length >= 7) {
+      final parsed = int.tryParse(rawHex.substring(1, 7), radix: 16);
+      if (parsed != null) return Color(0xFF000000 | parsed);
+    }
+    return const Color(0xFF475569);
+  }
+
   void _drawPlanCadProxy(
     Canvas canvas,
     RenderSceneProjection projection,
     RenderSceneObject object,
   ) {
-    final format = object.metadata['source_format']?.toString().toLowerCase() ?? '';
+    final format =
+        object.metadata['source_format']?.toString().toLowerCase() ?? '';
     if (format == 'image') return;
 
     final id = object.elementId?.toString();
     final isSelected = id != null && selectedElementIds.contains(id);
+    final isUnderlay =
+        object.metadata['is_context_underlay']?.toString().toLowerCase() ==
+            'true';
     final color = isSelected
         ? const Color(0xFF2563EB)
         : id != null && id == highlightedElementId
             ? const Color(0xFFDC2626)
-            : const Color(0xFF475569);
-
-    final positions = object.mesh.positions;
-    final indices = object.mesh.indices;
-    if (positions.isEmpty || indices.isEmpty) return;
+            : _resolvePlanProxyColor(object);
 
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = isSelected ? 1.8 : 1.0
+      ..strokeWidth = isSelected ? 2.0 : (isUnderlay ? 0.75 : 1.25)
       ..color = color;
 
-    for (var i = 0; i + 2 < indices.length; i += 3) {
-      final i1 = indices[i];
-      final i2 = indices[i + 1];
-      final i3 = indices[i + 2];
-      if (i1 >= positions.length || i2 >= positions.length || i3 >= positions.length) continue;
-
-      final p1 = projection.project(positions[i1]).screen;
-      final p2 = projection.project(positions[i2]).screen;
-      final p3 = projection.project(positions[i3]).screen;
-
-      final path = Path()
-        ..moveTo(p1.dx, p1.dy)
-        ..lineTo(p2.dx, p2.dy)
-        ..lineTo(p3.dx, p3.dy)
-        ..close();
+    if (object.featureEdges.isNotEmpty) {
+      final path = Path();
+      for (final edge in object.featureEdges) {
+        final p1 = projection.project(edge.start).screen;
+        final p2 = projection.project(edge.end).screen;
+        if ((p2 - p1).distanceSquared >= 0.25) {
+          path.moveTo(p1.dx, p1.dy);
+          path.lineTo(p2.dx, p2.dy);
+        }
+      }
       canvas.drawPath(path, paint);
+      return;
     }
+
+    final positions = object.mesh.positions;
+    final indices = object.mesh.indices;
+    if (positions.isEmpty || indices.isEmpty) {
+      final pMin = projection.project(object.bounds.min).screen;
+      final pMax = projection.project(object.bounds.max).screen;
+      final rect = Rect.fromPoints(pMin, pMax);
+      if (rect.width >= 1.5 || rect.height >= 1.5) {
+        final fillPaint = Paint()
+          ..style = PaintingStyle.fill
+          ..color = color.withValues(alpha: isUnderlay ? 0.08 : 0.22);
+        canvas.drawRect(rect, fillPaint);
+        canvas.drawRect(rect, paint);
+      }
+      return;
+    }
+
+    final segments = _extractProxyEdges(object.mesh);
+    if (segments.isEmpty) return;
+    final path = Path();
+    for (var i = 0; i + 5 < segments.length; i += 6) {
+      final p1 = projection
+          .project(RenderScenePoint(
+              x: segments[i], y: segments[i + 1], z: segments[i + 2]))
+          .screen;
+      final p2 = projection
+          .project(RenderScenePoint(
+              x: segments[i + 3], y: segments[i + 4], z: segments[i + 5]))
+          .screen;
+      final dx = p2.dx - p1.dx;
+      final dy = p2.dy - p1.dy;
+      if (dx * dx + dy * dy >= 0.25) {
+        path.moveTo(p1.dx, p1.dy);
+        path.lineTo(p2.dx, p2.dy);
+      }
+    }
+    canvas.drawPath(path, paint);
   }
 
   FamilyCategory _familyCategoryForKind(String kindKey) => switch (kindKey) {

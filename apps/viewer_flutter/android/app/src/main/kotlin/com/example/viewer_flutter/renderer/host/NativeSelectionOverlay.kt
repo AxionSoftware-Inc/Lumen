@@ -754,12 +754,39 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
         externalMesh -> externalOutline
         else -> outline
       }
-      for (edge in objectData.featureEdges) {
-        if (!wireframe && !selected && !externalMesh && !isVisibleSolidEdge(objectData, edge)) continue
-        val first = projected.getOrNull(edge.first)
-        val second = projected.getOrNull(edge.second)
-        if (first != null && second != null) {
-          canvas.drawLine(first.x, first.y, second.x, second.y, edgePaint)
+      if (selected && objectData.featureEdges.isEmpty()) {
+        val min = objectData.bounds.min
+        val max = objectData.bounds.max
+        val corners = arrayOf(
+          project(ScenePoint(min.x, min.y, min.z)),
+          project(ScenePoint(max.x, min.y, min.z)),
+          project(ScenePoint(max.x, max.y, min.z)),
+          project(ScenePoint(min.x, max.y, min.z)),
+          project(ScenePoint(min.x, min.y, max.z)),
+          project(ScenePoint(max.x, min.y, max.z)),
+          project(ScenePoint(max.x, max.y, max.z)),
+          project(ScenePoint(min.x, max.y, max.z)),
+        )
+        val boxEdges = arrayOf(
+          0 to 1, 1 to 2, 2 to 3, 3 to 0,
+          4 to 5, 5 to 6, 6 to 7, 7 to 4,
+          0 to 4, 1 to 5, 2 to 6, 3 to 7,
+        )
+        for ((a, b) in boxEdges) {
+          val pa = corners[a]
+          val pb = corners[b]
+          if (pa != null && pb != null) {
+            canvas.drawLine(pa.x, pa.y, pb.x, pb.y, edgePaint)
+          }
+        }
+      } else {
+        for (edge in objectData.featureEdges) {
+          if (!wireframe && !selected && !externalMesh && !isVisibleSolidEdge(objectData, edge)) continue
+          val first = projected.getOrNull(edge.first)
+          val second = projected.getOrNull(edge.second)
+          if (first != null && second != null) {
+            canvas.drawLine(first.x, first.y, second.x, second.y, edgePaint)
+          }
         }
       }
     }

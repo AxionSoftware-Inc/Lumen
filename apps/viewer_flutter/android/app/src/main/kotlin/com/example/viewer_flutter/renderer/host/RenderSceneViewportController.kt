@@ -558,6 +558,7 @@ internal class RenderSceneViewportController(
           tileZ = floor((geometry.bounds.min.z + geometry.bounds.max.z) * 0.5 / 24.0).toInt(),
           nativeKindMask = chunk.kindMask,
           nativeChunkIndex = index,
+          materialCategory = chunk.materialCategory,
         )
         edgeChunks.getOrPut(key) { mutableListOf() }.add(geometry)
       }

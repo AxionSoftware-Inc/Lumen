@@ -8,6 +8,7 @@ import '../../../app/settings/app_settings_model.dart';
 import '../../../core/application/engine/viewer_engine_contracts.dart';
 import '../../../core/application/engine/viewer_project_session.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../../core/domain/disciplines/bim_discipline.dart';
 import '../../../core/domain/units/project_unit_settings.dart';
 import '../../../core/presentation/design_system/arvela_brand.dart';
 import '../../../plugins/architectural_style_renderer/architectural_style_plugin.dart';
@@ -21,6 +22,7 @@ import '../../authoring/presentation/tools/wall_tool_controller.dart';
 import '../../authoring/presentation/viewer_draft_session_controller.dart';
 import '../../documentation/presentation/sheet_workspace_controller.dart';
 import '../../viewer/application/scene_view_service.dart';
+import '../../viewer/application/viewport/viewer_viewport_scene_policy.dart';
 import '../../viewer/application/workspace/opened_view_tab.dart';
 import '../../viewer/application/workspace/view_workspace_store.dart';
 import '../../viewer/domain/view/view_configuration.dart';
@@ -590,6 +592,7 @@ class ProjectLifecycleCoordinator {
             : mergeCustomizationsIntoScene(baseScene);
     viewWorkspace.clearSheetCache();
     final resetViewWorkspace = resetProjectChanges && !preserveViewport;
+    final hadEmptyScene = sessionState.scene?.objects.isEmpty ?? true;
 
     notifyState(() {
       if (scene != null || !preserveViewport) {
@@ -652,6 +655,28 @@ class ProjectLifecycleCoordinator {
             );
           }
         }
+        if (resetViewWorkspace || (hadEmptyScene && scene.objects.isNotEmpty)) {
+          var mepCount = 0;
+          var nonUnderlayArchCount = 0;
+          for (final obj in scene.objects) {
+            if (obj.kindKey == 'level' ||
+                obj.kindKey == 'grid' ||
+                obj.kindKey == 'room' ||
+                obj.metadata['is_context_underlay'] == 'true') {
+              continue;
+            }
+            if (ViewerViewportScenePolicy.isMepObject(obj)) {
+              mepCount++;
+            } else {
+              nonUnderlayArchCount++;
+            }
+          }
+          if (mepCount > 0 && mepCount >= nonUnderlayArchCount) {
+            uiController.activeDiscipline = BimDiscipline.mep;
+          } else if (resetViewWorkspace) {
+            uiController.activeDiscipline = BimDiscipline.architecture;
+          }
+        }
         if (sessionState.usesProjectionDefaultDisplayStyle) {
           sessionState.displayStyle = defaultDisplayStyleForProjection();
         }
@@ -691,6 +716,7 @@ class ProjectLifecycleCoordinator {
       return;
     }
 
+    viewportController.setActiveDiscipline(uiController.activeDiscipline);
     await viewportController.setActiveLevelId(sessionState.activeLevelId);
     if (preserveViewport || nativeGeometryAlreadyLoaded) {
       await viewportController.setProjectionMode(sessionState.projectionMode);

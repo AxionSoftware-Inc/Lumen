@@ -246,6 +246,7 @@ internal class RenderSceneNativeCacheStreamer(
                   tileZ = 0,
                   nativeKindMask = chunk.kindMask,
                   nativeChunkIndex = null,
+                  materialCategory = chunk.materialCategory,
                 )
                 edgeChunks.getOrPut(key) { mutableListOf() }.add(geometry)
               }
@@ -268,6 +269,7 @@ internal class RenderSceneNativeCacheStreamer(
                 tileZ = kotlin.math.floor((geometry.bounds.min.z + geometry.bounds.max.z) * 0.5 / 24.0).toInt(),
                 nativeKindMask = chunk.kindMask,
                 nativeChunkIndex = index,
+                materialCategory = chunk.materialCategory,
               )
               edgeChunks.getOrPut(key) { mutableListOf() }.add(geometry)
             }

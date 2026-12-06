@@ -731,6 +731,16 @@ internal class RenderSceneBatchController(
           batch.materialInstance.setParameter("edgeParams", cutEdgeHalfWidth, 0.0f, 0.0f, 0.0f)
         }
         batch.materialInstance.setParameter("baseColor", Colors.RgbaType.LINEAR, 0.015f, 0.018f, 0.024f, 1.0f)
+      } else if (host.projectionMode == "topDown") {
+        val matCat = batch.key.materialCategory
+        if (matCat.startsWith("detail:#", ignoreCase = true)) {
+          val rgba = RenderSceneStyle.parseHexRgba(matCat)
+          if (rgba != null) {
+            batch.materialInstance.setParameter("baseColor", Colors.RgbaType.LINEAR, rgba[0], rgba[1], rgba[2], 1.0f)
+          }
+        } else if (matCat.startsWith("underlay:", ignoreCase = true)) {
+          batch.materialInstance.setParameter("baseColor", Colors.RgbaType.LINEAR, 0.65f, 0.70f, 0.76f, 0.45f)
+        }
       }
     }
   }

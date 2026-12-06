@@ -30,6 +30,7 @@ internal class RenderSceneTouchHandler(
     val nativeBimCache: NativeBimCacheBridge.NativeBimCache?
     val overriddenRenderableIds: Set<Long>
     val visibleKinds: Set<String>
+    val activeDiscipline: String
 
     var orbitCenter: ScenePoint
     var orbitYawRadians: Double
@@ -403,8 +404,23 @@ internal class RenderSceneTouchHandler(
 
   fun pickVisibleObject(x: Float, y: Float) {
     val view = host.filamentView
+    val pickKinds = when (host.activeDiscipline.trim().lowercase()) {
+      "mep" -> host.visibleKinds
+        .filter { it == "proxy" || it == "pipe" || it == "duct" || it == "cable_tray" || it == "mep_equipment" }
+        .toSet()
+        .ifEmpty { host.visibleKinds }
+      "structure" -> host.visibleKinds
+        .filter {
+          it == "column" || it == "beam" || it == "slab" || it == "wall" ||
+            it == "foundation" || it == "structuralcolumn" || it == "structuralframing" ||
+            it == "structuralfoundation" || it == "proxy"
+        }
+        .toSet()
+        .ifEmpty { host.visibleKinds }
+      else -> host.visibleKinds
+    }
     if (view == null || host.projectionMode == "topDown") {
-      val overlayHit = host.selectionOverlay.pickElementAt(x, y, host.visibleKinds)
+      val overlayHit = host.selectionOverlay.pickElementAt(x, y, pickKinds)
       if (overlayHit != null) {
         val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overlayHit) ?: overlayHit
         host.onObjectTapped(resolved)
@@ -422,7 +438,7 @@ internal class RenderSceneTouchHandler(
       host.selectionOverlay.pickOverriddenByLiveCameraRay(
         x,
         y,
-        host.visibleKinds,
+        pickKinds,
         host.overriddenRenderableIds,
       )
     } else {
@@ -435,17 +451,17 @@ internal class RenderSceneTouchHandler(
     }
     val rayElementId = if (activeCache != null) {
       host.selectionOverlay.liveCameraRay(x, y)?.let { ray ->
-        activeCache.pick(ray.origin, ray.direction, host.visibleKinds)
+        activeCache.pick(ray.origin, ray.direction, pickKinds)
       }
     } else {
-      host.selectionOverlay.pickByLiveCameraRay(x, y, host.visibleKinds)
+      host.selectionOverlay.pickByLiveCameraRay(x, y, pickKinds)
     }
     if (rayElementId != null) {
       val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(rayElementId) ?: rayElementId
       host.onObjectTapped(resolved)
       return
     }
-    host.selectionOverlay.pickElementAt(x, y, host.visibleKinds)?.let {
+    host.selectionOverlay.pickElementAt(x, y, pickKinds)?.let {
       val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(it) ?: it
       host.onObjectTapped(resolved)
       return

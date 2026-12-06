@@ -1017,6 +1017,7 @@ std::optional<ElementIdDTO> pick(
     const auto visit_chunk = [&](std::uint32_t chunk_index) {
         if (chunk_index >= scene.chunks.size()) return;
         const auto& chunk = scene.chunks[chunk_index];
+        if (chunk.material_category.rfind("underlay:", 0) == 0) return;
         double entry_distance{};
         if (!ray_bounds_distance(
                 ray_origin,

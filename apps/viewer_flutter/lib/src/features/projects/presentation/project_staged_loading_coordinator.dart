@@ -91,9 +91,7 @@ class ProjectStagedLoadingCoordinator {
         uiController.statusMessage = '$sourceLabel · loading details...';
       });
       try {
-        final result = sessionState.projectionMode == RenderSceneProjectionMode.topDown
-            ? await sceneViews.refresh()
-            : await sceneViews.setFullSceneRenderScope(true);
+        final result = await sceneViews.setFullSceneRenderScope(true);
         if (!_canCommitStagedLoad(
           session: session,
           generation: generation,
@@ -184,99 +182,12 @@ class ProjectStagedLoadingCoordinator {
       )) {
         return;
       }
-      if (sessionState.projectionMode == RenderSceneProjectionMode.topDown) {
-        unawaited(() async {
-          try {
-            final cachePath = await compileNativeBimCacheIfSupported(session);
-            if (cachePath == null ||
-                !_canCommitStagedLoad(
-                  session: session,
-                  generation: generation,
-                  expectedSceneDataRevision: expectedSceneDataRevision,
-                )) {
-              return;
-            }
-            final bridgeReady = await viewportController.waitForNativeBridge();
-            if (!bridgeReady ||
-                !isMounted() ||
-                !_canCommitStagedLoad(
-                  session: session,
-                  generation: generation,
-                  expectedSceneDataRevision: expectedSceneDataRevision,
-                )) {
-              return;
-            }
-            final payload = await viewportController.prepareNativeBimCache(
-              sourceIfcPath: 'session:${session.hashCode}',
-              cachePath: cachePath,
-            );
-            final currentScene = sessionState.scene;
-            if (payload != null && currentScene != null && isMounted()) {
-              await viewportController.setActiveLevelId(
-                sessionState.projectionMode == RenderSceneProjectionMode.topDown
-                    ? sessionState.activeLevelId
-                    : null,
-              );
-              await viewportController.updateRenderScene(
-                sceneForViewport(currentScene),
-                resetView: false,
-                preserveNativeGeometry: true,
-                syncCompatibilitySceneWithNativeGeometry:
-                    sessionState.projectionMode ==
-                        RenderSceneProjectionMode.topDown,
-                visibleKinds: sessionState.visibleKinds,
-              );
-            }
-          } catch (_) {}
-        }());
-      }
-      if (sessionState.projectionMode != RenderSceneProjectionMode.topDown) {
-        final alreadyFullPrimary =
-            sessionState.scene?.source.contains('full primary') ?? false;
-        if (!alreadyFullPrimary) {
-          try {
-            final cachePath = await compileNativeBimCacheIfSupported(session);
-            if (cachePath != null) {
-              if (!_canCommitStagedLoad(
-                session: session,
-                generation: generation,
-                expectedSceneDataRevision: expectedSceneDataRevision,
-              )) {
-                return;
-              }
-              final bridgeReady = await viewportController.waitForNativeBridge();
-              if (!_canCommitStagedLoad(
-                session: session,
-                generation: generation,
-                expectedSceneDataRevision: expectedSceneDataRevision,
-              )) {
-                return;
-              }
-              if (bridgeReady && isMounted()) {
-                final payload = await viewportController.prepareNativeBimCache(
-                  sourceIfcPath: 'session:${session.hashCode}',
-                  cachePath: cachePath,
-                );
-                if (!_canCommitStagedLoad(
-                  session: session,
-                  generation: generation,
-                  expectedSceneDataRevision: expectedSceneDataRevision,
-                )) {
-                  return;
-                }
-                final currentScene = sessionState.scene;
-                if (payload != null && currentScene != null && isMounted()) {
-                  await viewportController.setActiveLevelId(sessionState.activeLevelId);
-                  await viewportController.updateRenderScene(
-                    sceneForViewport(currentScene),
-                    preserveNativeGeometry: true,
-                  );
-                  return;
-                }
-              }
-            }
-
-            final fullPrimary = await sceneViews.refreshFullPrimary();
+      final alreadyFullPrimary =
+          sessionState.scene?.source.contains('full primary') ?? false;
+      if (!alreadyFullPrimary) {
+        try {
+          final cachePath = await compileNativeBimCacheIfSupported(session);
+          if (cachePath != null) {
             if (!_canCommitStagedLoad(
               session: session,
               generation: generation,
@@ -284,16 +195,64 @@ class ProjectStagedLoadingCoordinator {
             )) {
               return;
             }
-            await sceneCommitQueue.run(
-              () => applyLoadResult(
-                fullPrimary,
-                sourceLabel: '$sourceLabel · structural envelope',
-                preserveViewport: true,
+            final bridgeReady = await viewportController.waitForNativeBridge();
+            if (!_canCommitStagedLoad(
+              session: session,
+              generation: generation,
+              expectedSceneDataRevision: expectedSceneDataRevision,
+            )) {
+              return;
+            }
+            if (bridgeReady && isMounted()) {
+              final payload = await viewportController.prepareNativeBimCache(
+                sourceIfcPath: 'session:${session.hashCode}',
+                cachePath: cachePath,
+              );
+              if (!_canCommitStagedLoad(
+                session: session,
+                generation: generation,
                 expectedSceneDataRevision: expectedSceneDataRevision,
-              ),
-            );
-          } catch (_) {}
-        }
+              )) {
+                return;
+              }
+              final currentScene = sessionState.scene;
+              if (payload != null && currentScene != null && isMounted()) {
+                await viewportController.setActiveLevelId(
+                  sessionState.projectionMode == RenderSceneProjectionMode.topDown
+                      ? sessionState.activeLevelId
+                      : null,
+                );
+                await viewportController.updateRenderScene(
+                  sceneForViewport(currentScene),
+                  resetView: false,
+                  preserveNativeGeometry: true,
+                  syncCompatibilitySceneWithNativeGeometry:
+                      sessionState.projectionMode ==
+                          RenderSceneProjectionMode.topDown,
+                  visibleKinds: sessionState.visibleKinds,
+                );
+                return;
+              }
+            }
+          }
+
+          final fullPrimary = await sceneViews.refreshFullPrimary();
+          if (!_canCommitStagedLoad(
+            session: session,
+            generation: generation,
+            expectedSceneDataRevision: expectedSceneDataRevision,
+          )) {
+            return;
+          }
+          await sceneCommitQueue.run(
+            () => applyLoadResult(
+              fullPrimary,
+              sourceLabel: '$sourceLabel · structural envelope',
+              preserveViewport: true,
+              expectedSceneDataRevision: expectedSceneDataRevision,
+            ),
+          );
+        } catch (_) {}
         return;
       }
 

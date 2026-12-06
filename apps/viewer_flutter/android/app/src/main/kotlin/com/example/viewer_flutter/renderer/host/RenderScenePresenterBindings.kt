@@ -131,6 +131,7 @@ internal class RenderScenePresenterBindings(
         override val nativeBimCache: NativeBimCacheBridge.NativeBimCache? get() = host.nativeBimCache
         override val overriddenRenderableIds: Set<Long> get() = host.renderables.keys
         override val visibleKinds: Set<String> get() = host.visibleKinds
+        override val activeDiscipline: String get() = host.activeDiscipline
 
         override var orbitCenter: ScenePoint
           get() = host.orbitCenter

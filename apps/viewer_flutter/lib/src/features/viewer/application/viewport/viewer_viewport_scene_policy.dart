@@ -121,10 +121,24 @@ final class ViewerViewportScenePolicy {
       final activeLevel = scene.levelById(activeLevelId) ??
           (scene.levels.isNotEmpty ? scene.levels.first : null);
       if (activeLevel != null) {
+        var topMeters = activeLevel.elevationMeters + planViewRangeMeters;
+        if (activeDiscipline == BimDiscipline.mep) {
+          double? nextLevelElevation;
+          for (final level in scene.levels) {
+            if (level.elevationMeters > activeLevel.elevationMeters + 0.5 &&
+                (nextLevelElevation == null ||
+                    level.elevationMeters < nextLevelElevation)) {
+              nextLevelElevation = level.elevationMeters;
+            }
+          }
+          topMeters = nextLevelElevation ??
+              (activeLevel.elevationMeters +
+                  (planViewRangeMeters > 4.5 ? planViewRangeMeters : 4.5));
+        }
         filtered = scene.filteredByVerticalRange(
           activeLevelId: activeLevel.levelId,
           bottomMeters: activeLevel.elevationMeters,
-          topMeters: activeLevel.elevationMeters + planViewRangeMeters,
+          topMeters: topMeters,
           stripFamilyMeshes: true,
         );
       }

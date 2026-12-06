@@ -312,6 +312,10 @@ RenderSceneObject? pickObjectAt({
   var bestPriority = 1 << 30;
 
   for (final object in objects) {
+    if (object.metadata['is_context_underlay'] == 'true' ||
+        object.metadata['read_only'] == 'true') {
+      continue;
+    }
     final hit = _pickScoreForObject(
       object: object,
       localPosition: localPosition,

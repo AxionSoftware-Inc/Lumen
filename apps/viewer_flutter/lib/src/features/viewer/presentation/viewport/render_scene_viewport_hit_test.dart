@@ -52,6 +52,10 @@ class RenderSceneViewportHitTest {
       size: size,
     );
     for (final object in scene.objectsForKinds(controller.visibleKinds)) {
+      if (object.metadata['is_context_underlay'] == 'true' ||
+          object.metadata['read_only'] == 'true') {
+        continue;
+      }
       final id = object.elementId?.toString();
       if (id == null) continue;
       yield MapEntry<String, Rect>(
@@ -109,7 +113,11 @@ class RenderSceneViewportHitTest {
               : authoringPickKinds,
           modelTolerance,
         );
-        if (resolved != null) return resolved;
+        if (resolved != null &&
+            resolved.metadata['is_context_underlay'] != 'true' &&
+            resolved.metadata['read_only'] != 'true') {
+          return resolved;
+        }
       }
     }
 

@@ -49,7 +49,9 @@ internal object NativeSelectionPicker {
     val pixelsPerMeter = (height.toDouble() / (2.0 * halfHeight)).toFloat()
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
-      if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      if (!objectData.selectable ||
+        objectData.metadata["is_context_underlay"]?.equals("true", ignoreCase = true) == true ||
+        (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
       if (topDown && activeLevelId != null) {
         val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
         if (objLevel != null && objLevel != activeLevelId) continue
@@ -205,7 +207,9 @@ internal object NativeSelectionPicker {
     var nearestOpeningId: Long? = null
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
-      if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      if (!objectData.selectable ||
+        objectData.metadata["is_context_underlay"]?.equals("true", ignoreCase = true) == true ||
+        (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
       if (topDown && activeLevelId != null) {
         val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
         if (objLevel != null && objLevel != activeLevelId) continue
@@ -345,7 +349,9 @@ internal object NativeSelectionPicker {
     var nearestOpeningId: Long? = null
     for (objectData in allObjects) {
       val id = objectData.elementId ?: continue
-      if (!objectData.selectable || (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
+      if (!objectData.selectable ||
+        objectData.metadata["is_context_underlay"]?.equals("true", ignoreCase = true) == true ||
+        (visibleKinds.isNotEmpty() && !visibleKinds.contains(objectData.kind))) continue
       if (topDown && activeLevelId != null) {
         val objLevel = objectData.metadata["level_id"]?.toLongOrNull()
         if (objLevel != null && objLevel != activeLevelId) continue

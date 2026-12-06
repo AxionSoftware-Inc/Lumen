@@ -17,9 +17,14 @@ class PlanScenePictureCache {
 
   static final PlanScenePictureCache instance = PlanScenePictureCache._();
 
+  static final Paint _blitPaint = Paint()
+    ..filterQuality = FilterQuality.medium
+    ..isAntiAlias = true;
+
   _CachedPlanPicture? _entry;
 
   void invalidate() {
+    _entry?.image?.dispose();
     _entry?.picture.dispose();
     _entry = null;
   }
@@ -76,25 +81,23 @@ class PlanScenePictureCache {
         (entry.sunAzimuthDegrees - sunAzimuthDegrees).abs() < 0.01 &&
         (entry.sunAltitudeDegrees - sunAltitudeDegrees).abs() < 0.01 &&
         (entry.shadowIntensity - shadowIntensity).abs() < 0.005 &&
-        entry.highlightedElementId == highlightedElementId &&
         setEquals(entry.visibleKinds, visibleKinds) &&
-        setEquals(entry.selectedElementIds, selectedElementIds) &&
-        zoomRatio >= 0.65 &&
-        zoomRatio <= 1.50 &&
+        zoomRatio >= 0.50 &&
+        zoomRatio <= 2.00 &&
         _containsRect(entry.coveredWorldRect, visibleWorldRect);
 
     final _CachedPlanPicture active;
     if (cacheHit) {
       active = entry;
     } else {
+      entry?.image?.dispose();
       entry?.picture.dispose();
-      // Record a generous area around the current camera (2.5x the viewport)
-      // so pan gestures stay 100% cache hits with crisp vector quality.
-      const marginFactor = 2.5;
-      final recHalfW =
-          math.max(halfWWorld * marginFactor, scene.bounds.width * 0.6 + 5.0);
-      final recHalfH =
-          math.max(halfHWorld * marginFactor, scene.bounds.depth * 0.6 + 5.0);
+      // Record a generous area around the current camera (2.0x the viewport)
+      // so pan gestures stay cache hits without querying the whole building
+      // when zoomed in.
+      const marginFactor = 2.0;
+      final recHalfW = halfWWorld * marginFactor;
+      final recHalfH = halfHWorld * marginFactor;
       final refCenter = RenderScenePoint(
         x: planCamera.center.x,
         y: planCamera.center.y,
@@ -114,13 +117,42 @@ class PlanScenePictureCache {
       final recorder = ui.PictureRecorder();
       final recordCanvas = Canvas(
         recorder,
-        Rect.fromLTWH(-1e6, -1e6, 2e6, 2e6),
+        const Rect.fromLTWH(-1e6, -1e6, 2e6, 2e6),
       );
       recordCallback(recordCanvas, recordSize, refCenter, zoom, coveredRect);
       final picture = recorder.endRecording();
 
+      // Rasterize the recorded vector picture into a GPU-backed ui.Image
+      // so pan/zoom frames draw a single textured quad instead of
+      // re-tessellating thousands of paths every frame.
+      ui.Image? rasterImage;
+      try {
+        const maxTexDim = 2560.0;
+        final maxSide = math.max(recordSize.width, recordSize.height);
+        final rasterScale = maxSide > maxTexDim ? (maxTexDim / maxSide) : 1.0;
+        final imgW = math.max(1, (recordSize.width * rasterScale).round());
+        final imgH = math.max(1, (recordSize.height * rasterScale).round());
+        if ((rasterScale - 1.0).abs() < 1e-4) {
+          rasterImage = picture.toImageSync(imgW, imgH);
+        } else {
+          final scaledRecorder = ui.PictureRecorder();
+          final scaledCanvas = Canvas(
+            scaledRecorder,
+            Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
+          );
+          scaledCanvas.scale(rasterScale);
+          scaledCanvas.drawPicture(picture);
+          final scaledPic = scaledRecorder.endRecording();
+          rasterImage = scaledPic.toImageSync(imgW, imgH);
+          scaledPic.dispose();
+        }
+      } catch (_) {
+        rasterImage = null;
+      }
+
       active = _CachedPlanPicture(
         picture: picture,
+        image: rasterImage,
         scene: scene,
         visibleKinds: Set<String>.from(visibleKinds),
         selectedLevelId: selectedLevelId,
@@ -158,7 +190,17 @@ class PlanScenePictureCache {
       -active.recordSize.width * 0.5,
       -active.recordSize.height * 0.5,
     );
-    canvas.drawPicture(active.picture);
+    final raster = active.image;
+    if (raster != null) {
+      canvas.drawImageRect(
+        raster,
+        Rect.fromLTWH(0, 0, raster.width.toDouble(), raster.height.toDouble()),
+        Offset.zero & active.recordSize,
+        _blitPaint,
+      );
+    } else {
+      canvas.drawPicture(active.picture);
+    }
     canvas.restore();
   }
 
@@ -173,6 +215,7 @@ class PlanScenePictureCache {
 class _CachedPlanPicture {
   const _CachedPlanPicture({
     required this.picture,
+    required this.image,
     required this.scene,
     required this.visibleKinds,
     required this.selectedLevelId,
@@ -194,6 +237,7 @@ class _CachedPlanPicture {
   });
 
   final ui.Picture picture;
+  final ui.Image? image;
   final RenderScene scene;
   final Set<String> visibleKinds;
   final int? selectedLevelId;
