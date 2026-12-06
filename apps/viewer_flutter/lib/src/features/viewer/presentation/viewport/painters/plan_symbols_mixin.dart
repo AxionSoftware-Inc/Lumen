@@ -161,11 +161,20 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     }
 
     final creaseDotThreshold = isFitting ? 0.80 : 0.78;
+    var hasClosedEdges = false;
+    if (isFitting) {
+      for (final d in edgeData.values) {
+        if (d[0].toInt() >= 2) {
+          hasClosedEdges = true;
+          break;
+        }
+      }
+    }
     final out = <double>[];
     for (final entry in edgeData.entries) {
       final d = entry.value;
       final count = d[0].toInt();
-      var draw = count == 1;
+      var draw = count == 1 && !(isFitting && hasClosedEdges);
       if (!draw && count >= 2) {
         final dot = d[1] * d[4] + d[2] * d[5] + d[3] * d[6];
         draw = dot < creaseDotThreshold || (d[3] * d[6] < 0);
@@ -439,14 +448,16 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     final positions = object.mesh.positions;
     final indices = object.mesh.indices;
     if (positions.isEmpty || indices.isEmpty) {
+      if (isFitting || ViewerViewportScenePolicy.isMepObject(object)) {
+        return;
+      }
       final pMin = projection.project(object.bounds.min).screen;
       final pMax = projection.project(object.bounds.max).screen;
       final rect = Rect.fromPoints(pMin, pMax);
       if (rect.width >= 1.5 || rect.height >= 1.5) {
         final fillPaint = Paint()
           ..style = PaintingStyle.fill
-          ..color = baseColor.withValues(
-              alpha: isUnderlay ? 0.08 : (isFitting ? 0.30 : 0.22));
+          ..color = baseColor.withValues(alpha: isUnderlay ? 0.08 : 0.22);
         canvas.drawRect(rect, fillPaint);
         canvas.drawRect(rect, paint);
       }
