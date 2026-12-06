@@ -417,6 +417,13 @@ class FallbackRenderScenePainter extends CustomPainter
         }
       }
 
+      final proxyPath = buildCadProxyPlanPath(object, projection);
+      if (proxyPath != null && !proxyPath.getBounds().isEmpty) {
+        canvas.drawPath(proxyPath, haloPaint);
+        canvas.drawPath(proxyPath, strokePaint);
+        continue;
+      }
+
       final pMin = projection.project(object.bounds.min).screen;
       final pMax = projection.project(object.bounds.max).screen;
       final rect = Rect.fromPoints(pMin, pMax).inflate(4.5);

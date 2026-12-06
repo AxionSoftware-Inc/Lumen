@@ -755,28 +755,61 @@ internal class NativeSelectionOverlay(context: Context) : android.view.View(cont
         else -> outline
       }
       if (selected && objectData.featureEdges.isEmpty()) {
-        val min = objectData.bounds.min
-        val max = objectData.bounds.max
-        val corners = arrayOf(
-          project(ScenePoint(min.x, min.y, min.z)),
-          project(ScenePoint(max.x, min.y, min.z)),
-          project(ScenePoint(max.x, max.y, min.z)),
-          project(ScenePoint(min.x, max.y, min.z)),
-          project(ScenePoint(min.x, min.y, max.z)),
-          project(ScenePoint(max.x, min.y, max.z)),
-          project(ScenePoint(max.x, max.y, max.z)),
-          project(ScenePoint(min.x, max.y, max.z)),
-        )
-        val boxEdges = arrayOf(
-          0 to 1, 1 to 2, 2 to 3, 3 to 0,
-          4 to 5, 5 to 6, 6 to 7, 7 to 4,
-          0 to 4, 1 to 5, 2 to 6, 3 to 7,
-        )
-        for ((a, b) in boxEdges) {
-          val pa = corners[a]
-          val pb = corners[b]
-          if (pa != null && pb != null) {
-            canvas.drawLine(pa.x, pa.y, pb.x, pb.y, edgePaint)
+        if (objectData.triangles.isNotEmpty() && objectData.points.size > 8) {
+          val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(85, 37, 99, 235)
+            style = Paint.Style.FILL
+          }
+          val triPath = Path()
+          for (tri in objectData.triangles) {
+            if (tri.size < 3) continue
+            val p0 = projected.getOrNull(tri[0]) ?: continue
+            val p1 = projected.getOrNull(tri[1]) ?: continue
+            val p2 = projected.getOrNull(tri[2]) ?: continue
+            triPath.moveTo(p0.x, p0.y)
+            triPath.lineTo(p1.x, p1.y)
+            triPath.lineTo(p2.x, p2.y)
+            triPath.close()
+          }
+          canvas.drawPath(triPath, fillPaint)
+          val meshEdges = RenderSceneEdgeTopology.featureEdges(
+            objectData.points,
+            objectData.triangles,
+            creaseDotThreshold = 0.80,
+            includeBoundaryEdges = true,
+          )
+          val edgePath = Path()
+          for (edge in meshEdges) {
+            val first = projected.getOrNull(edge.first) ?: continue
+            val second = projected.getOrNull(edge.second) ?: continue
+            edgePath.moveTo(first.x, first.y)
+            edgePath.lineTo(second.x, second.y)
+          }
+          canvas.drawPath(edgePath, edgePaint)
+        } else {
+          val min = objectData.bounds.min
+          val max = objectData.bounds.max
+          val corners = arrayOf(
+            project(ScenePoint(min.x, min.y, min.z)),
+            project(ScenePoint(max.x, min.y, min.z)),
+            project(ScenePoint(max.x, max.y, min.z)),
+            project(ScenePoint(min.x, max.y, min.z)),
+            project(ScenePoint(min.x, min.y, max.z)),
+            project(ScenePoint(max.x, min.y, max.z)),
+            project(ScenePoint(max.x, max.y, max.z)),
+            project(ScenePoint(min.x, max.y, max.z)),
+          )
+          val boxEdges = arrayOf(
+            0 to 1, 1 to 2, 2 to 3, 3 to 0,
+            4 to 5, 5 to 6, 6 to 7, 7 to 4,
+            0 to 4, 1 to 5, 2 to 6, 3 to 7,
+          )
+          for ((a, b) in boxEdges) {
+            val pa = corners[a]
+            val pb = corners[b]
+            if (pa != null && pb != null) {
+              canvas.drawLine(pa.x, pa.y, pb.x, pb.y, edgePaint)
+            }
           }
         }
       } else {

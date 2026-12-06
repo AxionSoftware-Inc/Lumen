@@ -160,7 +160,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       addEdge(w3, w1);
     }
 
-    final creaseDotThreshold = isFitting ? 0.94 : 0.78;
+    final creaseDotThreshold = isFitting ? 0.80 : 0.78;
     final out = <double>[];
     for (final entry in edgeData.entries) {
       final d = entry.value;
@@ -336,6 +336,48 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     return const Color(0xFF475569);
   }
 
+  Path? buildCadProxyPlanPath(
+    RenderSceneObject object,
+    RenderSceneProjection projection,
+  ) {
+    if (object.featureEdges.isNotEmpty) {
+      final path = Path();
+      for (final edge in object.featureEdges) {
+        final p1 = projection.project(edge.start).screen;
+        final p2 = projection.project(edge.end).screen;
+        if ((p2 - p1).distanceSquared >= 0.25) {
+          path.moveTo(p1.dx, p1.dy);
+          path.lineTo(p2.dx, p2.dy);
+        }
+      }
+      return path;
+    }
+    final positions = object.mesh.positions;
+    final indices = object.mesh.indices;
+    if (positions.isEmpty || indices.isEmpty) return null;
+    final segments =
+        _extractProxyEdges(object.mesh, isFitting: _isMepFittingObject(object));
+    if (segments.isEmpty) return null;
+    final path = Path();
+    for (var i = 0; i + 5 < segments.length; i += 6) {
+      final p1 = projection
+          .project(RenderScenePoint(
+              x: segments[i], y: segments[i + 1], z: segments[i + 2]))
+          .screen;
+      final p2 = projection
+          .project(RenderScenePoint(
+              x: segments[i + 3], y: segments[i + 4], z: segments[i + 5]))
+          .screen;
+      final dx = p2.dx - p1.dx;
+      final dy = p2.dy - p1.dy;
+      if (dx * dx + dy * dy >= 0.25) {
+        path.moveTo(p1.dx, p1.dy);
+        path.lineTo(p2.dx, p2.dy);
+      }
+    }
+    return path;
+  }
+
   void _drawPlanCadProxy(
     Canvas canvas,
     RenderSceneProjection projection,
@@ -366,7 +408,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       ..strokeCap = StrokeCap.round
       ..strokeWidth = isSelected
           ? 2.2
-          : (isUnderlay ? 0.75 : (isFitting ? 1.65 : 1.20))
+          : (isUnderlay ? 0.75 : (isFitting ? 1.55 : 1.20))
       ..color = color;
 
     if (object.featureEdges.isNotEmpty) {
@@ -386,8 +428,8 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
             ..style = PaintingStyle.stroke
             ..strokeJoin = StrokeJoin.round
             ..strokeCap = StrokeCap.round
-            ..strokeWidth = 2.8
-            ..color = baseColor.withValues(alpha: 0.35),
+            ..strokeWidth = 2.4
+            ..color = baseColor.withValues(alpha: 0.32),
         );
       }
       canvas.drawPath(path, paint);
@@ -437,8 +479,8 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
           ..style = PaintingStyle.stroke
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round
-          ..strokeWidth = 2.8
-          ..color = baseColor.withValues(alpha: 0.35),
+          ..strokeWidth = 2.4
+          ..color = baseColor.withValues(alpha: 0.32),
       );
     }
     canvas.drawPath(path, paint);
