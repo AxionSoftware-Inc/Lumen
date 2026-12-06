@@ -748,13 +748,14 @@ internal object RenderSceneGeometryUtils {
       ?: objectData.metadata["family_name"]
       ?: "").lowercase()
     if (cat.isEmpty()) return false
+    // Exclude valves/dampers/accessories from normal inflation so handwheels and stems stay crisp.
+    if (cat.contains("valve") || cat.contains("damper") || cat.contains("accessory")) {
+      return false
+    }
     return cat.contains("fitting") ||
-      cat.contains("accessory") ||
       cat.contains("elbow") ||
       cat.contains("tee") ||
       cat.contains("transition") ||
-      cat.contains("damper") ||
-      cat.contains("valve") ||
       cat.contains("coupling") ||
       cat.contains("union")
   }
@@ -839,7 +840,28 @@ internal object RenderSceneGeometryUtils {
     val inflateNormals = if (isMepFitting(objectData)) {
       computeWeldedVertexNormalsFilament(flatPositions, intIndices)
     } else null
-    val inflateMeters = 0.011f
+    val inflateMeters = if (inflateNormals != null) {
+      var rMinX = Float.POSITIVE_INFINITY
+      var rMinY = Float.POSITIVE_INFINITY
+      var rMinZ = Float.POSITIVE_INFINITY
+      var rMaxX = Float.NEGATIVE_INFINITY
+      var rMaxY = Float.NEGATIVE_INFINITY
+      var rMaxZ = Float.NEGATIVE_INFINITY
+      for (i in 0 until vertexCount) {
+        val b = i * 3
+        val x = flatPositions[b]
+        val y = flatPositions[b + 1]
+        val z = flatPositions[b + 2]
+        if (x < rMinX) rMinX = x
+        if (y < rMinY) rMinY = y
+        if (z < rMinZ) rMinZ = z
+        if (x > rMaxX) rMaxX = x
+        if (y > rMaxY) rMaxY = y
+        if (z > rMaxZ) rMaxZ = z
+      }
+      val minSpan = minOf(rMaxX - rMinX, rMaxY - rMinY, rMaxZ - rMinZ)
+      (minSpan * 0.055f).coerceIn(0.002f, 0.010f)
+    } else 0f
 
     val vertexData = ByteBuffer.allocateDirect(vertexCount * 12).order(ByteOrder.nativeOrder())
     val floatBuf = vertexData.asFloatBuffer()

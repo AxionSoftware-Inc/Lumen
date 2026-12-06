@@ -666,7 +666,7 @@ internal object RenderSceneMaterialFactory {
       transparent = true,
       lit = false,
       depthCulling = true,
-      depthWrite = true,
+      depthWrite = false,
       doubleSided = false,
       singlePassTransparent = true,
       targetApi = targetApi,
@@ -770,7 +770,7 @@ internal object RenderSceneMaterialFactory {
       ?: "").trim().lowercase()
 
     val hex = when {
-      cat.contains("plumbing fixture") -> "#E2E8F0"
+      cat.contains("plumbing fixture") -> "#94A3B8"
       cat.contains("mechanical equipment") -> "#475569"
       cat.contains("electrical equipment") -> "#EA580C"
       sys.contains("hot water") || sys.contains("dhw") -> "#DC2626"
@@ -793,8 +793,8 @@ internal object RenderSceneMaterialFactory {
       cat.contains("conduit") -> "#D97706"
       cat.contains("cable tray") -> "#B45309"
       cat.contains("data device") || cat.contains("communication") || cat.contains("security") || cat.contains("telephone") || cat.contains("nurse call") -> "#7C3AED"
-      cat.contains("pipe") -> "#0284C7"
-      cat.contains("duct") -> "#38BDF8"
+      cat.contains("pipe") || objectData.kind.equals("pipe", ignoreCase = true) -> "#0284C7"
+      cat.contains("duct") || objectData.kind.equals("duct", ignoreCase = true) -> "#38BDF8"
       else -> null
     } ?: return null
     return RenderSceneStyle.parseHexRgba(hex)
@@ -843,7 +843,7 @@ internal object RenderSceneMaterialFactory {
         }) ?: fallback
       return ResolvedObjectMaterial(
         material = underlayMat,
-        baseColor = floatArrayOf(0.84f, 0.88f, 0.93f, 0.08f),
+        baseColor = floatArrayOf(0.70f, 0.76f, 0.84f, 0.18f),
         surfaceKind = 3.0f,
         floorKind = 0.0f,
         isGlass = true,
