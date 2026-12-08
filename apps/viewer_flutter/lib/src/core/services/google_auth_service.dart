@@ -18,6 +18,10 @@ class GoogleAuthService {
   static const String androidClientId =
       '937679350559-a9sc41lsbdpdgkjouhgbqos35hku4oob.apps.googleusercontent.com';
 
+  /// Desktop OAuth 2.0 Client ID for Kanso Revit / Desktop connectors.
+  static const String desktopClientId =
+      '937679350559-uugq2i1jv5vuqafdfor4v4nsa7l0cuo7.apps.googleusercontent.com';
+
   final ValueNotifier<GoogleSignInAccount?> currentUser =
       ValueNotifier<GoogleSignInAccount?>(null);
   final ValueNotifier<bool> isBusy = ValueNotifier<bool>(false);

@@ -88,11 +88,17 @@ namespace ArvelaRevitExporter
                 var importSummary = RevitModelImporter.ImportProject(doc, project);
 
                 TaskDialog.Show(
-                    "Arvela BIM — Ikki Tomonlama Import",
-                    $"Fayldan loyiha muvaffaqiyatli import qilindi! 🎉\n\n" +
-                    $"• Yangi parametrik devorlar (Revit Wall): {importSummary.CreatedNativeWalls} ta\n" +
-                    $"• 3D elementlar (DirectShape): {importSummary.CreatedDirectShapes} ta\n" +
-                    $"• Mavjud elementlar (Dublikatsiz moslandi): {importSummary.ExistingMatched} ta\n" +
+                    "Kanso BIM — Ikki Tomonlama Import",
+                    $"Fayldan loyiha muvaffaqiyatli import qilindi!\n\n" +
+                    $"• Yangi parametrik BIM elementlar: {importSummary.CreatedNativeCount} ta " +
+                    $"(Devor: {importSummary.CreatedNativeWalls}, Pol: {importSummary.CreatedNativeFloors}, " +
+                    $"Eshik/Deraza: {importSummary.CreatedNativeOpenings}, Ustun: {importSummary.CreatedNativeColumns}, " +
+                    $"MEP: {importSummary.CreatedNativeMepCurves}, Family: {importSummary.CreatedNativeFamilies}, " +
+                    $"Sheet: {importSummary.CreatedSheets})\n" +
+                    $"• Yangilangan elementlar (Diff Update): {importSummary.UpdatedElements} ta\n" +
+                    $"• O'chirilgan elementlar: {importSummary.DeletedElements} ta\n" +
+                    $"• DirectShape fallback: {importSummary.CreatedDirectShapes} ta\n" +
+                    $"• O'zgarishsiz moslandi: {importSummary.ExistingMatched} ta\n" +
                     $"• Qavatlar: {importSummary.LevelCount} ta\n" +
                     $"• Loyiha nomi: {project.ProjectName}\n" +
                     $"• Fayl: {targetPath}"

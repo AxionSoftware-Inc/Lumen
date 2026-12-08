@@ -60,6 +60,7 @@ final class ViewerViewportScenePolicy {
         category.contains('cable tray') ||
         category.contains('cable_tray') ||
         category.contains('conduit') ||
+        category.contains('wire') ||
         category.contains('sprinkler') ||
         category.contains('plumbing') ||
         category.contains('mechanical') ||
@@ -68,7 +69,9 @@ final class ViewerViewportScenePolicy {
         category.contains('fire alarm') ||
         category.contains('communication') ||
         category.contains('data device') ||
-        category.contains('security device');
+        category.contains('security device') ||
+        category.contains('telephone') ||
+        category.contains('nurse call');
   }
 
   static bool isStructuralObject(RenderSceneObject object) {

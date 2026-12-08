@@ -21,6 +21,7 @@ class WifiSyncHttpServer {
   HttpServer? _server;
   bool _running = false;
   SyncExportBinaryCallback? _exportProvider;
+  SyncExportBinaryCallback? _deltaProvider;
 
   final StreamController<SyncIncomingProject> _incomingProjectController =
       StreamController<SyncIncomingProject>.broadcast();
@@ -36,6 +37,10 @@ class WifiSyncHttpServer {
 
   void setExportBinaryProvider(SyncExportBinaryCallback? provider) {
     _exportProvider = provider;
+  }
+
+  void setExportDeltaProvider(SyncExportBinaryCallback? provider) {
+    _deltaProvider = provider;
   }
 
   Future<void> start() async {
@@ -120,9 +125,10 @@ class WifiSyncHttpServer {
       return;
     }
 
-    // 2. Eksport qilish (Revit planshetdan yuklab olishi - Pull)
+    // 2. Eksport qilish (Revit planshetdan yuklab olishi - Pull / Delta)
     if (request.method == 'GET' &&
-        (path == '/export/binary' ||
+        (path == '/export/delta' ||
+            path == '/export/binary' ||
             path == '/export/project' ||
             path == '/export')) {
       if (!_isAuthorized(request)) {
@@ -130,6 +136,17 @@ class WifiSyncHttpServer {
         response.write('Unauthorized: missing or invalid X-Arvela-Token');
         await response.close();
         return;
+      }
+      if (path == '/export/delta' && _deltaProvider != null) {
+        final deltaBytes = await _deltaProvider!();
+        if (deltaBytes != null && deltaBytes.isNotEmpty) {
+          response.statusCode = HttpStatus.ok;
+          response.headers.contentType = ContentType.binary;
+          response.headers.set('X-Kanso-Sync-Mode', 'delta');
+          response.add(deltaBytes);
+          await response.close();
+          return;
+        }
       }
       await _handleExportRequest(request, response);
       return;

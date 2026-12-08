@@ -589,6 +589,16 @@ RenderSceneLoadResult parseRenderSceneBinary(
       errors: errors,
     );
 
+    final hydratedWallTypes = wallTypes.isNotEmpty
+        ? wallTypes
+        : _hydrateWallTypesFromObjects(objects);
+    final hydratedFloorTypes = floorTypes.isNotEmpty
+        ? floorTypes
+        : _hydrateSurfaceTypesFromObjects(objects, kindKey: 'floor');
+    final hydratedRoofTypes = roofTypes.isNotEmpty
+        ? roofTypes
+        : _hydrateSurfaceTypesFromObjects(objects, kindKey: 'roof');
+
     return RenderSceneLoadResult(
       scene: RenderScene(
         sceneVersion: sceneVersion,
@@ -603,9 +613,9 @@ RenderSceneLoadResult parseRenderSceneBinary(
             ? normalizedLevels
             : _inferLevelsFromObjects(objects),
         materials: materials,
-        wallTypes: wallTypes,
-        floorTypes: floorTypes,
-        roofTypes: roofTypes,
+        wallTypes: hydratedWallTypes,
+        floorTypes: hydratedFloorTypes,
+        roofTypes: hydratedRoofTypes,
         stairTypes: stairTypes,
         grids: List<RenderSceneGridAxis>.unmodifiable(extractedGrids),
         sections: sections,
@@ -628,6 +638,110 @@ RenderSceneLoadResult parseRenderSceneBinary(
       errors: <String>['Unable to parse RenderScene binary from $source: $error'],
     );
   }
+}
+
+List<AssemblyLayerDefinition> _parseCompoundLayersMeta(String raw) {
+  final layers = <AssemblyLayerDefinition>[];
+  for (final entry in raw.split(';')) {
+    if (entry.trim().isEmpty) continue;
+    final parts = entry.split('|');
+    if (parts.length < 3) continue;
+    final thickMm = double.tryParse(parts[2].trim()) ?? 0.0;
+    if (thickMm <= 0.0) continue;
+    final fnLower = parts[0].trim().toLowerCase();
+    final fn = switch (fnLower) {
+      var s when s.contains('structure') => AssemblyLayerFunction.structure,
+      var s when s.contains('insulation') || s.contains('thermal') =>
+        AssemblyLayerFunction.thermalAir,
+      var s when s.contains('membrane') => AssemblyLayerFunction.membrane,
+      var s when s.contains('substrate') => AssemblyLayerFunction.substrate,
+      var s when s.contains('finish1') => AssemblyLayerFunction.finish1,
+      var s when s.contains('finish2') => AssemblyLayerFunction.finish2,
+      _ => AssemblyLayerFunction.generic,
+    };
+    layers.add(
+      AssemblyLayerDefinition(
+        materialId: 0,
+        thicknessMeters: thickMm / 1000.0,
+        function: fn,
+        priority: fn == AssemblyLayerFunction.structure ? 1 : 3,
+        structural: fn == AssemblyLayerFunction.structure,
+        side: AssemblyLayerSide.unspecified,
+        wrapsOpenings: false,
+        wrapsEnds: false,
+      ),
+    );
+  }
+  return List<AssemblyLayerDefinition>.unmodifiable(layers);
+}
+
+List<WallTypeDefinition> _hydrateWallTypesFromObjects(
+  List<RenderSceneObject> objects,
+) {
+  final byName = <String, WallTypeDefinition>{};
+  var nextId = 10000;
+  for (final obj in objects) {
+    if (obj.kindKey != 'wall') continue;
+    final rawLayers = obj.metadata['compound_layers']?.toString() ?? '';
+    final typeName = obj.metadata['type_name']?.toString().trim() ?? '';
+    if (rawLayers.isEmpty || typeName.isEmpty || byName.containsKey(typeName)) {
+      continue;
+    }
+    final layers = _parseCompoundLayersMeta(rawLayers);
+    if (layers.isEmpty) continue;
+    final totalThick = layers.fold<double>(0.0, (s, l) => s + l.thicknessMeters);
+    final coreStart =
+        int.tryParse(obj.metadata['core_start_layer']?.toString() ?? '') ?? 0;
+    final coreEnd =
+        int.tryParse(obj.metadata['core_end_layer']?.toString() ?? '') ??
+            (layers.length - 1);
+    byName[typeName] = WallTypeDefinition(
+      id: nextId++,
+      name: typeName,
+      category: typeName.toLowerCase().contains('ext')
+          ? WallTypeCategory.exterior
+          : WallTypeCategory.interior,
+      totalThicknessMeters: totalThick,
+      layers: layers,
+      coreStartLayer: coreStart.clamp(0, layers.length - 1),
+      coreEndLayer: coreEnd.clamp(0, layers.length - 1),
+    );
+  }
+  return List<WallTypeDefinition>.unmodifiable(byName.values);
+}
+
+List<FloorTypeDefinition> _hydrateSurfaceTypesFromObjects(
+  List<RenderSceneObject> objects, {
+  required String kindKey,
+}) {
+  final byName = <String, FloorTypeDefinition>{};
+  var nextId = 20000;
+  for (final obj in objects) {
+    if (obj.kindKey != kindKey) continue;
+    final rawLayers = obj.metadata['compound_layers']?.toString() ?? '';
+    final typeName = obj.metadata['type_name']?.toString().trim() ?? '';
+    if (rawLayers.isEmpty || typeName.isEmpty || byName.containsKey(typeName)) {
+      continue;
+    }
+    final layers = _parseCompoundLayersMeta(rawLayers);
+    if (layers.isEmpty) continue;
+    final totalThick = layers.fold<double>(0.0, (s, l) => s + l.thicknessMeters);
+    final coreStart =
+        int.tryParse(obj.metadata['core_start_layer']?.toString() ?? '') ?? 0;
+    final coreEnd =
+        int.tryParse(obj.metadata['core_end_layer']?.toString() ?? '') ??
+            (layers.length - 1);
+    byName[typeName] = FloorTypeDefinition(
+      id: nextId++,
+      name: typeName,
+      surfaceKind: FloorSurfaceKind.concrete,
+      totalThicknessMeters: totalThick,
+      layers: layers,
+      coreStartLayer: coreStart.clamp(0, layers.length - 1),
+      coreEndLayer: coreEnd.clamp(0, layers.length - 1),
+    );
+  }
+  return List<FloorTypeDefinition>.unmodifiable(byName.values);
 }
 
 List<AssemblyLayerDefinition> _readBinaryLayers(_BinaryReader reader) {

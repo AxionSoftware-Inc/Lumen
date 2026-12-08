@@ -46,9 +46,14 @@ namespace ArvelaRevitExporter
                     async (ct, updateStatus) =>
                     {
                         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
-                        string pullUrl = $"http://{targetIp}:{targetPort}/export/binary";
+                        string pullUrl = $"http://{targetIp}:{targetPort}/export/delta";
 
                         var response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            pullUrl = $"http://{targetIp}:{targetPort}/export/binary";
+                            response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
+                        }
                         if (!response.IsSuccessStatusCode)
                         {
                             pullUrl = $"http://{targetIp}:{targetPort}/export/project";
@@ -89,11 +94,17 @@ namespace ArvelaRevitExporter
                 ArvelaNetworkManager.SaveDeviceToHistory(targetIp);
 
                 TaskDialog.Show(
-                    "Arvela BIM — Ikki Tomonlama Sinxronizatsiya",
-                    $"Planshetdan loyiha muvaffaqiyatli qabul qilindi! 🎉\n\n" +
-                    $"• Yangi parametrik devorlar (Revit Wall): {importSummary.CreatedNativeWalls} ta\n" +
-                    $"• 3D elementlar (DirectShape): {importSummary.CreatedDirectShapes} ta\n" +
-                    $"• Mavjud elementlar (Dublikatsiz moslandi): {importSummary.ExistingMatched} ta\n" +
+                    "Kanso BIM — Ikki Tomonlama Sinxronizatsiya",
+                    $"Planshetdan loyiha muvaffaqiyatli qabul qilindi!\n\n" +
+                    $"• Yangi parametrik BIM elementlar: {importSummary.CreatedNativeCount} ta " +
+                    $"(Devor: {importSummary.CreatedNativeWalls}, Pol: {importSummary.CreatedNativeFloors}, " +
+                    $"Eshik/Deraza: {importSummary.CreatedNativeOpenings}, Ustun: {importSummary.CreatedNativeColumns}, " +
+                    $"MEP: {importSummary.CreatedNativeMepCurves}, Family: {importSummary.CreatedNativeFamilies}, " +
+                    $"Sheet: {importSummary.CreatedSheets})\n" +
+                    $"• Yangilangan elementlar (Diff Update): {importSummary.UpdatedElements} ta\n" +
+                    $"• O'chirilgan elementlar: {importSummary.DeletedElements} ta\n" +
+                    $"• DirectShape fallback: {importSummary.CreatedDirectShapes} ta\n" +
+                    $"• O'zgarishsiz moslandi: {importSummary.ExistingMatched} ta\n" +
                     $"• Qavatlar: {importSummary.LevelCount} ta\n" +
                     $"• Loyiha nomi: {project.ProjectName}"
                 );

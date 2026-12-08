@@ -35,8 +35,19 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
   }
 
   static Future<void> _copyBundledDefaultProjects(Directory directory) async {
+    // Eski Revit eksportini tozalash
+    try {
+      final legacy = File(
+        '${directory.path}${Platform.pathSeparator}Snowdon Towers Sample Architectural.tbe.bin',
+      );
+      if (await legacy.exists()) {
+        await legacy.delete();
+      }
+    } catch (_) {}
+
     const bundledFileNames = <String>[
-      'Snowdon Towers Sample Architectural.tbe.bin',
+      'Structural.tbe.bin',
+      'Electrical.tbe.bin',
       'HVAC.tbe.bin',
       'Plumbing.tbe.bin',
     ];

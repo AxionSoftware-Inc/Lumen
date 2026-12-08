@@ -1675,6 +1675,7 @@ namespace ArvelaRevitExporter
                     {
                         PopulateMepMetadata(sourceDoc, elem, bic, record.Metadata, isDefaultFallbackMaterial: matInfo.Category == "default");
                     }
+                    PopulateCompoundStructureMetadata(sourceDoc, elem, record.Metadata);
 
                     project.Elements.Add(record);
                     summary.ObjectCount++;
@@ -2204,6 +2205,7 @@ namespace ArvelaRevitExporter
                 {
                     PopulateMepMetadata(sourceDoc, elem, bic, instRecord.Metadata, isDefaultFallbackMaterial: matInfo.Category == "default");
                 }
+                PopulateCompoundStructureMetadata(sourceDoc, elem, instRecord.Metadata);
 
                 project.SymbolInstances.Add(instRecord);
                 summary.ObjectCount++;
@@ -3268,7 +3270,31 @@ namespace ArvelaRevitExporter
 
                     if (mepCurve.Location is LocationCurve locCurve && locCurve.Curve != null)
                     {
-                        AppendTessellatedRebarCurve(locCurve.Curve, rootTransform, radiusMeters, targetPart, sides: 16);
+                        bool isRectTrayOrDuct = false;
+                        double wMeters = 0.0, hMeters = 0.0;
+                        if (elem is CableTray || (diameterFeet <= 1e-5))
+                        {
+                            try
+                            {
+                                double rw = mepCurve.Width;
+                                double rh = mepCurve.Height;
+                                if (rw > 1e-5 && rh > 1e-5)
+                                {
+                                    isRectTrayOrDuct = true;
+                                    wMeters = rw * FeetToMeters;
+                                    hMeters = rh * FeetToMeters;
+                                }
+                            }
+                            catch { }
+                        }
+                        if (isRectTrayOrDuct)
+                        {
+                            AppendRectangularAlongCurve(locCurve.Curve, rootTransform, wMeters, hMeters, targetPart);
+                        }
+                        else
+                        {
+                            AppendTessellatedRebarCurve(locCurve.Curve, rootTransform, radiusMeters, targetPart, sides: 16);
+                        }
                     }
                     if (targetPart.Positions.Count == before && elem is FlexPipe flexPipe && flexPipe.Points != null)
                     {
@@ -3285,6 +3311,76 @@ namespace ArvelaRevitExporter
                 }
             }
             catch { }
+        }
+
+        private static void AppendRectangularAlongCurve(
+            Curve curve,
+            Transform rootTransform,
+            double widthMeters,
+            double heightMeters,
+            ExtractedMeshPart targetPart)
+        {
+            var rawPts = curve.Tessellate();
+            if (rawPts == null || rawPts.Count < 2) return;
+            double hw = Math.Max(0.005, widthMeters * 0.5);
+            double hh = Math.Max(0.005, heightMeters * 0.5);
+
+            for (int i = 0; i < rawPts.Count - 1; i++)
+            {
+                XYZ a = rootTransform.OfPoint(rawPts[i]);
+                XYZ b = rootTransform.OfPoint(rawPts[i + 1]);
+                double dx = (b.X - a.X) * FeetToMeters;
+                double dy = (b.Y - a.Y) * FeetToMeters;
+                double dz = (b.Z - a.Z) * FeetToMeters;
+                double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (len < 1e-5) continue;
+
+                double fx = dx / len, fy = dy / len, fz = dz / len;
+                // Side vector perpendicular to curve tangent (prefer horizontal XY plane)
+                double sx = -fy, sy = fx, sz = 0.0;
+                double sLen = Math.Sqrt(sx * sx + sy * sy);
+                if (sLen < 1e-5)
+                {
+                    sx = 1.0; sy = 0.0; sz = 0.0;
+                }
+                else
+                {
+                    sx /= sLen; sy /= sLen;
+                }
+                // Up vector = forward x side
+                double ux = fy * sz - fz * sy;
+                double uy = fz * sx - fx * sz;
+                double uz = fx * sy - fy * sx;
+
+                double ax = a.X * FeetToMeters, ay = a.Y * FeetToMeters, az = a.Z * FeetToMeters;
+                double bx = b.X * FeetToMeters, by = b.Y * FeetToMeters, bz = b.Z * FeetToMeters;
+
+                int baseIdx = targetPart.Positions.Count / 3;
+                void AddV(double px, double py, double pz)
+                {
+                    targetPart.Positions.Add((float)px);
+                    targetPart.Positions.Add((float)py);
+                    targetPart.Positions.Add((float)pz);
+                }
+
+                // 4 corners at start (0..3) and end (4..7)
+                double[] ox = { -sx * hw - ux * hh, sx * hw - ux * hh, sx * hw + ux * hh, -sx * hw + ux * hh };
+                double[] oy = { -sy * hw - uy * hh, sy * hw - uy * hh, sy * hw + uy * hh, -sy * hw + uy * hh };
+                double[] oz = { -sz * hw - uz * hh, sz * hw - uz * hh, sz * hw + uz * hh, -sz * hw + uz * hh };
+                for (int k = 0; k < 4; k++) AddV(ax + ox[k], ay + oy[k], az + oz[k]);
+                for (int k = 0; k < 4; k++) AddV(bx + ox[k], by + oy[k], bz + oz[k]);
+
+                int[] quad = { 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7 };
+                for (int q = 0; q < 16; q += 4)
+                {
+                    targetPart.Indices.Add(baseIdx + quad[q]);
+                    targetPart.Indices.Add(baseIdx + quad[q + 1]);
+                    targetPart.Indices.Add(baseIdx + quad[q + 2]);
+                    targetPart.Indices.Add(baseIdx + quad[q]);
+                    targetPart.Indices.Add(baseIdx + quad[q + 2]);
+                    targetPart.Indices.Add(baseIdx + quad[q + 3]);
+                }
+            }
         }
 
         private static void TryExtractRebarFallbackGeometry(
@@ -4176,7 +4272,11 @@ namespace ArvelaRevitExporter
             (BuiltInParameter.WALL_ATTR_WIDTH_PARAM, "Width"),
             (BuiltInParameter.RBS_PIPE_DIAMETER_PARAM, "Diameter"),
             (BuiltInParameter.RBS_CURVE_WIDTH_PARAM, "Duct Width"),
-            (BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, "Duct Height")
+            (BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, "Duct Height"),
+            (BuiltInParameter.RBS_CTC_SERVICE_TYPE, "Service Type"),
+            (BuiltInParameter.RBS_ELEC_PANEL_NAME, "Panel"),
+            (BuiltInParameter.RBS_ELEC_CIRCUIT_NUMBER, "Circuit Number"),
+            (BuiltInParameter.RBS_ELEC_VOLTAGE, "Voltage")
         };
 
         private static void CopyParametersToMetadata(Element elem, Dictionary<string, string> metadata, bool isLargeProject = false)
@@ -4347,6 +4447,87 @@ namespace ArvelaRevitExporter
             };
         }
 
+        private static readonly Dictionary<long, string> _compoundLayerCache = new Dictionary<long, string>();
+
+        private static void PopulateCompoundStructureMetadata(
+            Document doc,
+            Element elem,
+            Dictionary<string, string> meta)
+        {
+            try
+            {
+                ElementType? elemType = null;
+                CompoundStructure? cs = null;
+                if (elem is Wall wall)
+                {
+                    elemType = wall.WallType;
+                    cs = wall.WallType?.GetCompoundStructure();
+                }
+                else if (elem is Floor floor)
+                {
+                    elemType = floor.FloorType;
+                    cs = floor.FloorType?.GetCompoundStructure();
+                }
+                else if (elem is RoofBase roof)
+                {
+                    elemType = roof.RoofType;
+                    cs = roof.RoofType?.GetCompoundStructure();
+                }
+                if (elemType == null || cs == null) return;
+
+                if (!string.IsNullOrWhiteSpace(elemType.Name) && !meta.ContainsKey("type_name"))
+                {
+                    meta["type_name"] = elemType.Name.Trim();
+                }
+
+                long typeId = elemType.Id.GetId();
+                if (!_compoundLayerCache.TryGetValue(typeId, out string? encoded))
+                {
+                    var layers = cs.GetLayers();
+                    if (layers != null && layers.Count > 0)
+                    {
+                        var inv = System.Globalization.CultureInfo.InvariantCulture;
+                        var parts = new List<string>(layers.Count);
+                        foreach (var layer in layers)
+                        {
+                            double thickMm = Math.Round(layer.Width * 304.8, 2);
+                            string fn = layer.Function.ToString();
+                            string matName = "Generic";
+                            string hex = "#CBD5E1";
+                            if (layer.MaterialId != ElementId.InvalidElementId &&
+                                doc.GetElement(layer.MaterialId) is Material mat)
+                            {
+                                matName = (mat.Name ?? "Generic").Replace("|", "/").Replace(";", ",");
+                                if (mat.Color != null && mat.Color.IsValid)
+                                {
+                                    hex = $"#{mat.Color.Red:X2}{mat.Color.Green:X2}{mat.Color.Blue:X2}";
+                                }
+                            }
+                            parts.Add($"{fn}|{matName}|{thickMm.ToString(inv)}|{hex}");
+                        }
+                        encoded = string.Join(";", parts);
+                    }
+                    else
+                    {
+                        encoded = string.Empty;
+                    }
+                    _compoundLayerCache[typeId] = encoded;
+                }
+
+                if (!string.IsNullOrEmpty(encoded))
+                {
+                    meta["compound_layers"] = encoded;
+                    try
+                    {
+                        meta["core_start_layer"] = cs.GetFirstCoreLayerIndex().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        meta["core_end_layer"] = cs.GetLastCoreLayerIndex().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
         private static void PopulateMepMetadata(
             Document doc,
             Element elem,
@@ -4357,6 +4538,78 @@ namespace ArvelaRevitExporter
             string? sysClass = elem.get_Parameter(BuiltInParameter.RBS_SYSTEM_CLASSIFICATION_PARAM)?.AsString();
             string? sysName = elem.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString();
             string? sizeStr = elem.get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString();
+
+            // Electrical tizimlar (CableTray, Conduit, Panel, Circuit, Lighting, Devices) uchun
+            // Revit'da RBS_SYSTEM_* bo'sh bo'lgani uchun Service Type va ElectricalSystem o'qiladi.
+            if (string.IsNullOrWhiteSpace(sysClass))
+            {
+                sysClass = elem.get_Parameter(BuiltInParameter.RBS_CTC_SERVICE_TYPE)?.AsString();
+            }
+            if (elem is MEPCurve mepCurveForSize && string.IsNullOrWhiteSpace(sizeStr))
+            {
+                try
+                {
+                    if (mepCurveForSize is CableTray)
+                    {
+                        double wMm = Math.Round(mepCurveForSize.Width * 304.8);
+                        double hMm = Math.Round(mepCurveForSize.Height * 304.8);
+                        if (wMm > 0 && hMm > 0) sizeStr = $"{wMm}x{hMm} mm";
+                    }
+                    else if (mepCurveForSize is Conduit)
+                    {
+                        double dMm = Math.Round(mepCurveForSize.Diameter * 304.8);
+                        if (dMm > 0) sizeStr = $"Ø{dMm} mm";
+                    }
+                }
+                catch { }
+            }
+            if (bic == BuiltInCategory.OST_ElectricalEquipment)
+            {
+                string? panelName = elem.get_Parameter(BuiltInParameter.RBS_ELEC_PANEL_NAME)?.AsString();
+                if (string.IsNullOrWhiteSpace(sysName) && !string.IsNullOrWhiteSpace(panelName))
+                    sysName = panelName;
+                if (string.IsNullOrWhiteSpace(sysClass))
+                    sysClass = "Power Distribution";
+                string? distSys = elem.LookupParameter("Distribution System")?.AsValueString();
+                if (!string.IsNullOrWhiteSpace(distSys) && !meta.ContainsKey("distribution_system"))
+                    meta["distribution_system"] = distSys.Trim();
+            }
+            try
+            {
+                ElectricalSystem? elecSys = (elem as Wire)?.MEPSystem as ElectricalSystem;
+                if (elecSys == null && elem is FamilyInstance elecFi)
+                {
+                    var systems = elecFi.MEPModel?.GetElectricalSystems();
+                    if (systems != null)
+                    {
+                        foreach (ElectricalSystem es in systems)
+                        {
+                            elecSys = es;
+                            break;
+                        }
+                    }
+                }
+                if (elecSys != null)
+                {
+                    if (string.IsNullOrWhiteSpace(sysClass))
+                        sysClass = elecSys.SystemType.ToString();
+                    string panel = elecSys.PanelName ?? string.Empty;
+                    string circuit = elecSys.CircuitNumber ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(sysName))
+                    {
+                        sysName = !string.IsNullOrWhiteSpace(panel) && !string.IsNullOrWhiteSpace(circuit)
+                            ? $"{panel} / {circuit}"
+                            : (!string.IsNullOrWhiteSpace(elecSys.Name) ? elecSys.Name : panel);
+                    }
+                    if (!string.IsNullOrWhiteSpace(circuit) && !meta.ContainsKey("circuit_number"))
+                        meta["circuit_number"] = circuit;
+                    if (!string.IsNullOrWhiteSpace(panel) && !meta.ContainsKey("panel_name"))
+                        meta["panel_name"] = panel;
+                    if (!string.IsNullOrWhiteSpace(elecSys.LoadName) && !meta.ContainsKey("load_name"))
+                        meta["load_name"] = elecSys.LoadName;
+                }
+            }
+            catch { }
 
             if (!string.IsNullOrWhiteSpace(sysClass))
                 meta["mep_system_classification"] = sysClass.Trim();
@@ -4458,7 +4711,13 @@ namespace ArvelaRevitExporter
                 if (token.Contains("supply air") || token.Contains("приточ")) return "#0EA5E9";
                 if (token.Contains("return air") || token.Contains("рецирк")) return "#8B5CF6";
                 if (token.Contains("exhaust air") || token.Contains("вытяж") || token.Contains("дымоудал")) return "#F59E0B";
-                if (token.Contains("data") || token.Contains("comm") || token.Contains("security")) return "#7C3AED";
+                if (token.Contains("data") || token.Contains("comm") || token.Contains("security") || token.Contains("tele") || token.Contains("nurse") || token.Contains("low voltage")) return "#7C3AED";
+                if (token.Contains("fire") || token.Contains("sprinkler") || token.Contains("пожар")) return "#EF4444";
+                if (token.Contains("emergency") || token.Contains("авар")) return "#DC2626";
+                if (token.Contains("lighting") || token.Contains("освещ")) return "#FACC15";
+                if (token.Contains("cable tray") || token.Contains("лоток")) return "#B45309";
+                if (token.Contains("conduit") || token.Contains("гофр")) return "#D97706";
+                if (token.Contains("power") || token.Contains("elec") || token.Contains("panel") || token.Contains("circuit") || token.Contains("силов") || token.Contains("электр")) return "#EA580C";
             }
             return bic switch
             {
