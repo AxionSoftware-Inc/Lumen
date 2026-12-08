@@ -1145,21 +1145,7 @@ namespace ArvelaRevitExporter
             }
             catch { }
 
-            // 3. Faol 3D ko'rinishda yashirilgan element va kategoriyalarni o'tkazib yuborish
-            // (MEP va Structure kategoriyalari ko'pincha arxitektura {3D} ko'rinishida yashirilgan bo'ladi)
-            if (active3D != null)
-            {
-                try
-                {
-                    if (elem.IsHidden(active3D)) return false;
-                    string disc = GetDisciplineForCategory(elem.Category.BuiltInCategory);
-                    if (disc == "architecture" && active3D.GetCategoryHidden(elem.Category.Id))
-                        return false;
-                }
-                catch { }
-            }
-
-            // 4. Curtain Wall (vitraj) va Stacked Wall ota-elementlarini solid devor qilib chiqarmaslik:
+            // 3. Curtain Wall (vitraj) va Stacked Wall ota-elementlarini solid devor qilib chiqarmaslik:
             // Vitraj panel va mullionlari alohida eksport qilinadi, aks holda ochiq joyda yopiq devor paydo bo'ladi.
             if (elem is Wall wall)
             {
@@ -1304,6 +1290,28 @@ namespace ArvelaRevitExporter
                 }
                 : null;
 
+            var levelPlanViews = new Dictionary<long, ViewPlan>();
+            ViewPlan? fallbackPlanView = null;
+            try
+            {
+                foreach (ViewPlan vp in new FilteredElementCollector(sourceDoc).OfClass(typeof(ViewPlan)))
+                {
+                    if (vp.IsTemplate) continue;
+                    if (vp.ViewType != ViewType.FloorPlan &&
+                        vp.ViewType != ViewType.EngineeringPlan &&
+                        vp.ViewType != ViewType.CeilingPlan)
+                    {
+                        continue;
+                    }
+                    fallbackPlanView ??= vp;
+                    if (vp.GenLevel != null && !levelPlanViews.ContainsKey(vp.GenLevel.Id.GetId()))
+                    {
+                        levelPlanViews[vp.GenLevel.Id.GetId()] = vp;
+                    }
+                }
+            }
+            catch { }
+
             var partsByMat = new Dictionary<long, ExtractedMeshPart>();
 
             foreach (Element elem in elements)
@@ -1315,17 +1323,19 @@ namespace ArvelaRevitExporter
                 string rawDisc = GetDisciplineForCategory(elemBic);
                 bool isMepElem = rawDisc == "mep";
                 bool isContextUnderlay = IsElementContextUnderlay(elem, rawDisc, options, forceContextUnderlay);
-                Options elemGeomOpts = isMepElem
+                bool isFamilyInst = elem is FamilyInstance;
+                Options elemGeomOpts = (isMepElem || isFamilyInst)
                     ? geomOptions
                     : (isContextUnderlay ? coarseContextGeomOptions : effectiveGeomOptions);
 
-                if (elem is FamilyInstance &&
+                if (isFamilyInst &&
                     TryCollectBinarySymbolInstance(
                         sourceDoc, elem, rootTransform, elemGeomOpts,
                         levelElevMap, levelList, fallbackLevelId,
                         usedIds, ref maxId, project, summary, isLinked,
                         options, isLargeProject, isMepElem, glassCache,
                         geomSymbolTable, ref nextSymbolId,
+                        levelPlanViews, fallbackPlanView,
                         isContextUnderlay: isContextUnderlay))
                 {
                     continue;
@@ -1338,6 +1348,12 @@ namespace ArvelaRevitExporter
                     ExtractElementGeometryByMaterial(
                         sourceDoc, elem, rootTransform, elemGeomOpts,
                         fallbackViewOptions, partsByMat, glassCache, isLargeProject);
+                    if (partsByMat.Count == 0 && !ReferenceEquals(elemGeomOpts, geomOptions))
+                    {
+                        ExtractElementGeometryByMaterial(
+                            sourceDoc, elem, rootTransform, geomOptions,
+                            fallbackViewOptions, partsByMat, glassCache, isLargeProject);
+                    }
                 }
 
                 var validParts = new List<ExtractedMeshPart>(partsByMat.Count);
@@ -1734,6 +1750,8 @@ namespace ArvelaRevitExporter
             Dictionary<long, bool> glassCache,
             Dictionary<string, List<CachedGeomSymbolPart>?> geomSymbolTable,
             ref uint nextSymbolId,
+            Dictionary<long, ViewPlan>? levelPlanViews = null,
+            ViewPlan? fallbackPlanView = null,
             bool isContextUnderlay = false)
         {
             if (!(elem is FamilyInstance fi) || fi.Symbol == null || elem.Category == null)
@@ -1746,21 +1764,26 @@ namespace ArvelaRevitExporter
             if (geomElem == null) return false;
 
             GeometryInstance? singleGi = null;
+            bool hasDirectSolidsOrMultiple = false;
             foreach (GeometryObject obj in geomElem)
             {
-                if (obj is Solid s && !s.Faces.IsEmpty) return false;
-                if (obj is Mesh m && m.NumTriangles > 0) return false;
+                if (obj is Solid s && !s.Faces.IsEmpty) { hasDirectSolidsOrMultiple = true; break; }
+                if (obj is Mesh m && m.NumTriangles > 0) { hasDirectSolidsOrMultiple = true; break; }
                 if (obj is GeometryInstance gi)
                 {
-                    if (singleGi != null) return false;
+                    if (singleGi != null) { hasDirectSolidsOrMultiple = true; break; }
                     singleGi = gi;
                 }
             }
 
-            if (singleGi == null || fi.Symbol.Id == ElementId.InvalidElementId)
+            if (fi.Symbol.Id == ElementId.InvalidElementId)
                 return false;
 
-            Transform giTransform = singleGi.Transform;
+            bool useFamilyTransform = hasDirectSolidsOrMultiple || singleGi == null;
+            if (useFamilyTransform && fi.Host != null)
+                return false;
+
+            Transform giTransform = useFamilyTransform ? fi.GetTransform() : singleGi!.Transform;
             if (Math.Abs(giTransform.Determinant) < 1e-9)
                 return false;
 
@@ -1773,30 +1796,44 @@ namespace ArvelaRevitExporter
             if (!geomSymbolTable.TryGetValue(cacheKey, out List<CachedGeomSymbolPart>? cachedParts))
             {
                 var localParts = new Dictionary<long, ExtractedMeshPart>();
-                try
-                {
-                    GeometryElement? instGeom = singleGi.GetInstanceGeometry();
-                    if (instGeom != null)
-                    {
-                        Transform invGi = giTransform.Inverse;
-                        ExtractSolidGeometryByMaterial(
-                            sourceDoc, elem, instGeom, invGi,
-                            localParts, glassCache: glassCache, isLargeProject: isLargeProject, isMep: isMepElem);
-                    }
-                }
-                catch { }
-
-                if (localParts.Count == 0)
+                if (!useFamilyTransform && singleGi != null)
                 {
                     try
                     {
-                        GeometryElement? symGeom = singleGi.GetSymbolGeometry();
-                        if (symGeom != null)
+                        GeometryElement? instGeom = singleGi.GetInstanceGeometry();
+                        if (instGeom != null)
                         {
+                            Transform invGi = giTransform.Inverse;
                             ExtractSolidGeometryByMaterial(
-                                sourceDoc, elem, symGeom, Transform.Identity,
-                                localParts, glassCache: glassCache, isLargeProject: isLargeProject, isMep: isMepElem);
+                                sourceDoc, elem, instGeom, invGi,
+                                localParts, glassCache: glassCache, isLargeProject: false, isMep: isMepElem);
                         }
+                    }
+                    catch { }
+
+                    if (localParts.Count == 0)
+                    {
+                        try
+                        {
+                            GeometryElement? symGeom = singleGi.GetSymbolGeometry();
+                            if (symGeom != null)
+                            {
+                                ExtractSolidGeometryByMaterial(
+                                    sourceDoc, elem, symGeom, Transform.Identity,
+                                    localParts, glassCache: glassCache, isLargeProject: false, isMep: isMepElem);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                else
+                {
+                    try
+                    {
+                        Transform invGi = giTransform.Inverse;
+                        ExtractSolidGeometryByMaterial(
+                            sourceDoc, elem, geomElem, invGi,
+                            localParts, glassCache: glassCache, isLargeProject: false, isMep: isMepElem);
                     }
                     catch { }
                 }
@@ -1954,6 +1991,12 @@ namespace ArvelaRevitExporter
                 if (isPrimary && !isContextUnderlay)
                 {
                     CopyParametersToMetadata(elem, instRecord.Metadata, isLargeProject);
+                    string? planSvg = ExtractFamilyPlanSvg(
+                        fi, rootTransform, posX, posY, assignedLevelId, levelPlanViews, fallbackPlanView);
+                    if (!string.IsNullOrEmpty(planSvg))
+                    {
+                        instRecord.Metadata["family_plan_svg"] = planSvg;
+                    }
                 }
                 if (isContextUnderlay)
                 {
@@ -1972,6 +2015,122 @@ namespace ArvelaRevitExporter
             }
 
             return true;
+        }
+
+        private static string? ExtractFamilyPlanSvg(
+            FamilyInstance fi,
+            Transform rootTransform,
+            double centerX,
+            double centerY,
+            long assignedLevelId,
+            Dictionary<long, ViewPlan>? levelPlanViews,
+            ViewPlan? fallbackPlanView)
+        {
+            ViewPlan? planView = null;
+            if (levelPlanViews != null && levelPlanViews.TryGetValue(assignedLevelId, out var lvlVp))
+            {
+                planView = lvlVp;
+            }
+            planView ??= fallbackPlanView;
+            if (planView == null) return null;
+
+            GeometryElement? planGeom = null;
+            try
+            {
+                var planOpts = new Options
+                {
+                    View = planView,
+                    DetailLevel = ViewDetailLevel.Fine,
+                    ComputeReferences = false,
+                    IncludeNonVisibleObjects = false
+                };
+                planGeom = fi.get_Geometry(planOpts);
+            }
+            catch { }
+
+            if (planGeom == null) return null;
+
+            var paths = new List<string>();
+            CollectPlanSvgPaths(planGeom, rootTransform, centerX, centerY, paths, depth: 0);
+            if (paths.Count == 0) return null;
+            if (paths.Count > 64) paths.RemoveRange(64, paths.Count - 64);
+
+            var sb = new System.Text.StringBuilder(256);
+            sb.Append("<svg>");
+            foreach (var d in paths)
+            {
+                sb.Append("<path d=\"").Append(d).Append("\"/>");
+            }
+            sb.Append("</svg>");
+            return sb.ToString();
+        }
+
+        private static void CollectPlanSvgPaths(
+            GeometryElement geomElem,
+            Transform transform,
+            double centerX,
+            double centerY,
+            List<string> paths,
+            int depth)
+        {
+            if (depth > 3 || paths.Count >= 64) return;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+            foreach (GeometryObject obj in geomElem)
+            {
+                if (paths.Count >= 64) break;
+                if (obj is Curve curve)
+                {
+                    IList<XYZ>? pts = null;
+                    try { pts = curve.Tessellate(); } catch { }
+                    if (pts == null || pts.Count < 2) continue;
+
+                    var sb = new System.Text.StringBuilder(pts.Count * 14);
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        XYZ wp = transform.OfPoint(pts[i]);
+                        double dx = Math.Round(wp.X * FeetToMeters - centerX, 4);
+                        double dy = Math.Round(wp.Y * FeetToMeters - centerY, 4);
+                        sb.Append(i == 0 ? 'M' : 'L')
+                          .Append(' ')
+                          .Append(dx.ToString(inv))
+                          .Append(' ')
+                          .Append(dy.ToString(inv));
+                        if (i + 1 < pts.Count) sb.Append(' ');
+                    }
+                    paths.Add(sb.ToString());
+                }
+                else if (obj is PolyLine poly)
+                {
+                    IList<XYZ>? pts = null;
+                    try { pts = poly.GetCoordinates(); } catch { }
+                    if (pts == null || pts.Count < 2) continue;
+
+                    var sb = new System.Text.StringBuilder(pts.Count * 14);
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        XYZ wp = transform.OfPoint(pts[i]);
+                        double dx = Math.Round(wp.X * FeetToMeters - centerX, 4);
+                        double dy = Math.Round(wp.Y * FeetToMeters - centerY, 4);
+                        sb.Append(i == 0 ? 'M' : 'L')
+                          .Append(' ')
+                          .Append(dx.ToString(inv))
+                          .Append(' ')
+                          .Append(dy.ToString(inv));
+                        if (i + 1 < pts.Count) sb.Append(' ');
+                    }
+                    paths.Add(sb.ToString());
+                }
+                else if (obj is GeometryInstance gi)
+                {
+                    GeometryElement? sub = null;
+                    try { sub = gi.GetInstanceGeometry(); } catch { }
+                    if (sub != null)
+                    {
+                        CollectPlanSvgPaths(sub, transform, centerX, centerY, paths, depth + 1);
+                    }
+                }
+            }
         }
 
         private static readonly string[] _variantDimensionParamNames =
@@ -2080,6 +2239,14 @@ namespace ArvelaRevitExporter
         {
             switch (bic)
             {
+                case BuiltInCategory.OST_Doors:
+                case BuiltInCategory.OST_Windows:
+                case BuiltInCategory.OST_Columns:
+                case BuiltInCategory.OST_StructuralColumns:
+                case BuiltInCategory.OST_PlumbingFixtures:
+                case BuiltInCategory.OST_MechanicalEquipment:
+                case BuiltInCategory.OST_ElectricalEquipment:
+                case BuiltInCategory.OST_DuctTerminal:
                 case BuiltInCategory.OST_Furniture:
                 case BuiltInCategory.OST_FurnitureSystems:
                 case BuiltInCategory.OST_Casework:
@@ -2611,7 +2778,7 @@ namespace ArvelaRevitExporter
             // Tessellate each Revit Face independently instead of SolidUtils.TessellateSolidOrShell:
             // closed welded shells share corner vertices between cylinders and caps, producing
             // blurred "clay-like" normals. Per-face triangulation keeps sharp edges and clean UVs.
-            double curvedLod = isMep ? (isLargeProject ? 0.45 : 0.60) : (isLargeProject ? 0.35 : 0.60);
+            double curvedLod = isMep ? (isLargeProject ? 0.55 : 0.65) : (isLargeProject ? 0.50 : 0.65);
             foreach (Face face in solid.Faces)
             {
                 var part = GetOrCreateMaterialPart(doc, partsByMat, face.MaterialElementId, glassCache);
@@ -3172,7 +3339,7 @@ namespace ArvelaRevitExporter
             bool isLargeProject = false,
             bool isMep = false)
         {
-            double curvedLod = isMep ? (isLargeProject ? 0.45 : 0.60) : (isLargeProject ? 0.35 : 0.60);
+            double curvedLod = isMep ? (isLargeProject ? 0.55 : 0.65) : (isLargeProject ? 0.50 : 0.65);
             foreach (Face face in solid.Faces)
             {
                 Mesh? revitMesh = null;
@@ -4041,24 +4208,24 @@ namespace ArvelaRevitExporter
             string token = $"{sysClass ?? ""} {sysName ?? ""}".Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(token))
             {
-                if (token.Contains("hot water") || token.Contains("dhw") || token.Contains("gvs")) return "#DC2626";
-                if (token.Contains("cold water") || token.Contains("dcw") || token.Contains("hvs")) return "#0284C7";
-                if (token.Contains("vent")) return "#84CC16";
-                if (token.Contains("storm") || token.Contains("drain")) return "#0D9488";
-                if (token.Contains("sanitary") || token.Contains("waste") || token.Contains("sewer")) return "#15803D";
-                if (token.Contains("fire") || token.Contains("sprinkler")) return "#EF4444";
-                if (token.Contains("hydronic return") || token.Contains("chw return")) return "#2563EB";
-                if (token.Contains("hydronic") || token.Contains("heating")) return "#EA580C";
+                if (token.Contains("hot water") || token.Contains("dhw") || token.Contains("gvs") || token.Contains("гвс") || token.Contains("горяч")) return "#DC2626";
+                if (token.Contains("cold water") || token.Contains("dcw") || token.Contains("hvs") || token.Contains("хвс") || token.Contains("холод")) return "#0284C7";
+                if (token.Contains("vent") || token.Contains("вытяж") && token.Contains("фан")) return "#84CC16";
+                if (token.Contains("storm") || token.Contains("drain") || token.Contains("дренаж") || token.Contains("ливн")) return "#0D9488";
+                if (token.Contains("sanitary") || token.Contains("waste") || token.Contains("sewer") || token.Contains("канализ")) return "#15803D";
+                if (token.Contains("fire") || token.Contains("sprinkler") || token.Contains("пожар")) return "#EF4444";
+                if (token.Contains("hydronic return") || token.Contains("chw return") || token.Contains("обрат")) return "#2563EB";
+                if (token.Contains("hydronic") || token.Contains("heating") || token.Contains("отоп") || token.Contains("тепл")) return "#EA580C";
                 if (token.Contains("outside") || token.Contains("fresh")) return "#10B981";
-                if (token.Contains("supply air")) return "#0EA5E9";
-                if (token.Contains("return air")) return "#8B5CF6";
-                if (token.Contains("exhaust air")) return "#F59E0B";
+                if (token.Contains("supply air") || token.Contains("приточ")) return "#0EA5E9";
+                if (token.Contains("return air") || token.Contains("рецирк")) return "#8B5CF6";
+                if (token.Contains("exhaust air") || token.Contains("вытяж") || token.Contains("дымоудал")) return "#F59E0B";
                 if (token.Contains("data") || token.Contains("comm") || token.Contains("security")) return "#7C3AED";
             }
             return bic switch
             {
                 BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
-                BuiltInCategory.OST_PlumbingFixtures => "#E2E8F0",
+                BuiltInCategory.OST_PlumbingFixtures => "#94A3B8",
                 BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
                 BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctInsulations => "#0EA5E9",
                 BuiltInCategory.OST_DuctTerminal => "#38BDF8",

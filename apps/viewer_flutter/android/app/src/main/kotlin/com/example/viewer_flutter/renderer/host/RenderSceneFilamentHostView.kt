@@ -178,7 +178,7 @@ internal class RenderSceneFilamentHostView(
   internal fun pauseShadowsDuringInteraction() {
     sectionBoxHandler.removeCallbacks(shadowResume)
     val faceDraws = renderables.size + faceBatches.size + instanceFaceGroups.size
-    if (faceDraws <= 160) return
+    if (faceDraws <= 2500) return
     if (lightingManager.realShadowVisible(projectionMode)) {
       filamentView?.setShadowingEnabled(false)
     }
@@ -510,7 +510,7 @@ internal class RenderSceneFilamentHostView(
       filamentView = filamentEngine.createView()
       filamentView?.isFrustumCullingEnabled = true
       filamentView?.isTransparentPickingEnabled = true
-      filamentView?.antiAliasing = View.AntiAliasing.NONE
+      filamentView?.antiAliasing = View.AntiAliasing.FXAA
       filamentView?.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
         enabled = true
         sampleCount = 4

@@ -666,7 +666,10 @@ internal object RenderSceneMaterialFactory {
       transparent = true,
       lit = false,
       depthCulling = true,
-      depthWrite = false,
+      // MEP faces are rendered before this translucent context. Writing the
+      // nearest context depth prevents back faces and rear edges accumulating
+      // through the building while keeping already-rendered MEP visible.
+      depthWrite = true,
       doubleSided = false,
       singlePassTransparent = true,
       targetApi = targetApi,
@@ -843,7 +846,7 @@ internal object RenderSceneMaterialFactory {
         }) ?: fallback
       return ResolvedObjectMaterial(
         material = underlayMat,
-        baseColor = floatArrayOf(0.70f, 0.76f, 0.84f, 0.18f),
+        baseColor = floatArrayOf(0.74f, 0.79f, 0.85f, 0.11f),
         surfaceKind = 3.0f,
         floorKind = 0.0f,
         isGlass = true,
@@ -852,6 +855,9 @@ internal object RenderSceneMaterialFactory {
       )
     }
 
+    val isMep = isMepObject(objectData, kind) ||
+      materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true ||
+      objectData.materialCategory.startsWith("detail:#", ignoreCase = true)
     val isWindow = kind == "window"
     val isGlass = category.contains("glass") ||
       category.contains("shisha") ||
@@ -871,6 +877,7 @@ internal object RenderSceneMaterialFactory {
       when {
         isGlass -> materials.windowGlassMaterial ?: materials.wallGlassMaterial ?: fallback
         isWindow -> materials.windowMaterial ?: fallback
+        isMep -> materials.solidMaterial ?: fallback
         kind == "wall" -> materials.wallMaterial ?: fallback
         kind == "door" -> materials.woodMaterial ?: fallback
         kind == "floor" || kind == "slab" || kind == "site" || kind == "ground" ->
@@ -904,9 +911,6 @@ internal object RenderSceneMaterialFactory {
       }
     }
 
-    val hasDetailHex = materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true ||
-      objectData.materialCategory.startsWith("detail:#", ignoreCase = true)
-    val isMep = isMepObject(objectData, kind) || hasDetailHex
     val isDefaultMatCat = objectData.metadata["material_category"]?.equals("default", ignoreCase = true) == true
     val overrideHex = if (materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true) {
       RenderSceneStyle.parseHexRgba(materialCategoryOverride)

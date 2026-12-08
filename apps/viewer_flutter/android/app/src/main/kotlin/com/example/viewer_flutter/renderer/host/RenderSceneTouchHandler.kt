@@ -31,6 +31,11 @@ internal class RenderSceneTouchHandler(
     val overriddenRenderableIds: Set<Long>
     val visibleKinds: Set<String>
     val activeDiscipline: String
+    val orbitProjectionStyle: String
+    val selectedElementIds: Set<Long>
+    val surfaceWidth: Int
+    val surfaceHeight: Int
+    fun toFilamentPoint(point: ScenePoint): ScenePoint
 
     var orbitCenter: ScenePoint
     var orbitYawRadians: Double
@@ -93,6 +98,7 @@ internal class RenderSceneTouchHandler(
     private set
   var lastInertiaFrameNanos = 0L
     private set
+  private var orbitPivotAnchoredForGesture = false
 
   val isInteracting: Boolean
     get() = touching || multiTouching || orbitInertiaActive
@@ -105,6 +111,7 @@ internal class RenderSceneTouchHandler(
         cancelOrbitInertia()
         orbitYawVelocity = 0.0
         orbitPitchVelocity = 0.0
+        reanchorOrbitPivotIfNeeded(detector.focusX, detector.focusY)
         return true
       }
 
@@ -119,7 +126,7 @@ internal class RenderSceneTouchHandler(
         } else {
           val scale = detector.scaleFactor.toDouble()
           val nextDistance = host.orbitDistance / scale
-          if (scale > 1.0 && (nextDistance < 1.5 || host.orbitDistance < 1.5)) {
+          if (scale > 1.0 && host.selectedElementIds.isEmpty() && (nextDistance < 1.5 || host.orbitDistance < 1.5)) {
             // Push orbitCenter forward along camera gaze vector so zoom never stalls or slows to a crawl
             val cosPitch = kotlin.math.cos(host.orbitPitchRadians)
             val forwardX = -cosPitch * kotlin.math.cos(host.orbitYawRadians)
@@ -164,6 +171,7 @@ internal class RenderSceneTouchHandler(
         touchDownX = event.x
         touchDownY = event.y
         touchMoved = false
+        orbitPivotAnchoredForGesture = false
         touching = true
         host.pauseShadowsDuringInteraction()
         host.requestRender(250L)
@@ -244,8 +252,12 @@ internal class RenderSceneTouchHandler(
               host.panPlanarCamera(dx, dy)
             }
           } else {
+            if (!orbitPivotAnchoredForGesture) {
+              orbitPivotAnchoredForGesture = true
+              reanchorOrbitPivotIfNeeded(touchDownX, touchDownY)
+            }
             host.orbitYawRadians += dx * 0.01
-            host.orbitPitchRadians = (host.orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
+            host.orbitPitchRadians = (host.orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(-88.0), Math.toRadians(88.0))
           }
           host.markCameraDirty()
           if (host.isPlanarProjection()) {
@@ -362,7 +374,7 @@ internal class RenderSceneTouchHandler(
 
     host.orbitYawRadians += orbitYawVelocity * deltaSeconds
     host.orbitPitchRadians = (host.orbitPitchRadians + orbitPitchVelocity * deltaSeconds)
-      .coerceIn(Math.toRadians(0.1), Math.toRadians(88.0))
+      .coerceIn(Math.toRadians(-88.0), Math.toRadians(88.0))
     val friction = Math.exp(-6.5 * deltaSeconds)
     orbitYawVelocity *= friction
     orbitPitchVelocity *= friction
@@ -402,7 +414,80 @@ internal class RenderSceneTouchHandler(
     host.requestRender()
   }
 
-  fun pickVisibleObject(x: Float, y: Float) {
+  private fun reanchorOrbitPivotIfNeeded(screenX: Float, screenY: Float) {
+    if (host.projectionMode != "isometric") return
+    val selected = host.selectedElementIds
+    val pivotBounds = if (selected.isNotEmpty()) {
+      host.selectionOverlay.boundsForSelection(selected)
+    } else {
+      val cx = host.surfaceWidth * 0.5f
+      val cy = host.surfaceHeight * 0.5f
+      val step = 36f * host.displayDensity
+      val hitId = findElementIdAt(screenX, screenY)
+        ?: if (host.surfaceWidth > 0 && host.surfaceHeight > 0) {
+          findElementIdAt(cx, cy)
+            ?: findElementIdAt(cx - step, cy)
+            ?: findElementIdAt(cx + step, cy)
+            ?: findElementIdAt(cx, cy - step)
+            ?: findElementIdAt(cx, cy + step)
+        } else null
+      hitId?.let { host.selectionOverlay.boundsForSelection(setOf(it)) }
+    } ?: return
+
+    val targetCenter = host.toFilamentPoint(
+      ScenePoint(
+        (pivotBounds.min.x + pivotBounds.max.x) * 0.5,
+        (pivotBounds.min.y + pivotBounds.max.y) * 0.5,
+        (pivotBounds.min.z + pivotBounds.max.z) * 0.5,
+      ),
+    )
+
+    if (host.orbitProjectionStyle == "orthographic") {
+      // In orthographic projection, orbitDistance is the zoom scale while the
+      // camera eye sits far back (>= 450m). Re-anchoring orbitCenter keeps
+      // zoom and viewing angles intact and locks rotation around targetCenter.
+      host.orbitCenter = targetCenter
+      return
+    }
+
+    val cosPitch = cos(host.orbitPitchRadians)
+    val fwdX = -cosPitch * cos(host.orbitYawRadians)
+    val fwdZ = -cosPitch * sin(host.orbitYawRadians)
+    val fwdY = -sin(host.orbitPitchRadians)
+    val eyeX = host.orbitCenter.x - fwdX * host.orbitDistance
+    val eyeY = host.orbitCenter.y - fwdY * host.orbitDistance
+    val eyeZ = host.orbitCenter.z - fwdZ * host.orbitDistance
+
+    val toTargetX = targetCenter.x - eyeX
+    val toTargetY = targetCenter.y - eyeY
+    val toTargetZ = targetCenter.z - eyeZ
+    val forwardDot = toTargetX * fwdX + toTargetY * fwdY + toTargetZ * fwdZ
+    if (forwardDot <= 0.05) {
+      if (selected.isNotEmpty()) {
+        host.orbitCenter = targetCenter
+      }
+      return
+    }
+
+    val dx = eyeX - targetCenter.x
+    val dy = eyeY - targetCenter.y
+    val dz = eyeZ - targetCenter.z
+    val newDist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+    if (!newDist.isFinite() || newDist < host.minimumOrbitDistance()) return
+    // If nothing was explicitly selected, only pivot to the hit object when it is
+    // reasonably close to the gaze axis so off-center taps do not snap the view.
+    if (selected.isEmpty() && (forwardDot / newDist) < 0.35) return
+
+    val horiz = hypot(dx, dz)
+    val newPitch = kotlin.math.atan2(dy, horiz).coerceIn(Math.toRadians(-88.0), Math.toRadians(88.0))
+    val newYaw = kotlin.math.atan2(dz, dx)
+    host.orbitCenter = targetCenter
+    host.orbitDistance = newDist
+    host.orbitYawRadians = newYaw
+    host.orbitPitchRadians = newPitch
+  }
+
+  private fun findElementIdAt(x: Float, y: Float): Long? {
     val view = host.filamentView
     val pickKinds = when (host.activeDiscipline.trim().lowercase()) {
       "mep" -> host.visibleKinds
@@ -422,17 +507,10 @@ internal class RenderSceneTouchHandler(
     if (view == null || host.projectionMode == "topDown") {
       val overlayHit = host.selectionOverlay.pickElementAt(x, y, pickKinds)
       if (overlayHit != null) {
-        val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overlayHit) ?: overlayHit
-        host.onObjectTapped(resolved)
-        return
+        return NativeBimCacheBridge.virtualIfcPartSourceId(overlayHit) ?: overlayHit
       }
     }
-    if (view == null) {
-      host.onObjectTapped(null)
-      return
-    }
-    // The ray is evaluated against Filament's live view/projection matrices,
-    // therefore it remains correct after a native orbit.
+    if (view == null) return null
     val activeCache = host.nativeBimCache
     val overriddenHit = if (activeCache != null && host.overriddenRenderableIds.isNotEmpty()) {
       host.selectionOverlay.pickOverriddenByLiveCameraRay(
@@ -445,9 +523,7 @@ internal class RenderSceneTouchHandler(
       null
     }
     if (overriddenHit != null) {
-      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(overriddenHit) ?: overriddenHit
-      host.onObjectTapped(resolved)
-      return
+      return NativeBimCacheBridge.virtualIfcPartSourceId(overriddenHit) ?: overriddenHit
     }
     val rayElementId = if (activeCache != null) {
       host.selectionOverlay.liveCameraRay(x, y)?.let { ray ->
@@ -457,16 +533,15 @@ internal class RenderSceneTouchHandler(
       host.selectionOverlay.pickByLiveCameraRay(x, y, pickKinds)
     }
     if (rayElementId != null) {
-      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(rayElementId) ?: rayElementId
-      host.onObjectTapped(resolved)
-      return
+      return NativeBimCacheBridge.virtualIfcPartSourceId(rayElementId) ?: rayElementId
     }
-    host.selectionOverlay.pickElementAt(x, y, pickKinds)?.let {
-      val resolved = NativeBimCacheBridge.virtualIfcPartSourceId(it) ?: it
-      host.onObjectTapped(resolved)
-      return
+    return host.selectionOverlay.pickElementAt(x, y, pickKinds)?.let {
+      NativeBimCacheBridge.virtualIfcPartSourceId(it) ?: it
     }
-    host.onObjectTapped(null)
+  }
+
+  fun pickVisibleObject(x: Float, y: Float) {
+    host.onObjectTapped(findElementIdAt(x, y))
   }
 
   fun pickNormalized(normalizedX: Double, normalizedY: Double) {

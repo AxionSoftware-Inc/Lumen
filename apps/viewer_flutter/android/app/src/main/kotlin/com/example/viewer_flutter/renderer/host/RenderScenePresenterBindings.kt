@@ -132,6 +132,11 @@ internal class RenderScenePresenterBindings(
         override val overriddenRenderableIds: Set<Long> get() = host.renderables.keys
         override val visibleKinds: Set<String> get() = host.visibleKinds
         override val activeDiscipline: String get() = host.activeDiscipline
+        override val orbitProjectionStyle: String get() = host.orbitProjectionStyle
+        override val selectedElementIds: Set<Long> get() = authoringPresenter.selectedElementIds
+        override val surfaceWidth: Int get() = host.width
+        override val surfaceHeight: Int get() = host.height
+        override fun toFilamentPoint(point: ScenePoint): ScenePoint = RenderSceneGeometryUtils.toFilamentPoint(point)
 
         override var orbitCenter: ScenePoint
           get() = host.orbitCenter

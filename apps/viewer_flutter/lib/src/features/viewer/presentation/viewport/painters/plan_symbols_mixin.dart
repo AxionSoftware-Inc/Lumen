@@ -245,7 +245,18 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       if (!screenAabb.overlaps(visibleBounds)) continue;
 
       if (ViewerViewportScenePolicy.isMepObject(object)) {
-        if (_isMepFittingObject(object)) {
+        final hasPlanSvg = (object.metadata['family_plan_svg'] ??
+                    object.metadata['property.family_plan_svg'])
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
+            false;
+        if (hasPlanSvg &&
+            !_isMepFittingObject(object) &&
+            object.kindKey != 'pipe' &&
+            object.kindKey != 'duct') {
+          _drawPlanFamilySymbol(canvas, projection, object);
+        } else if (_isMepFittingObject(object)) {
           deferredFittings.add(object);
         } else {
           _drawPlanCadProxy(canvas, projection, object);

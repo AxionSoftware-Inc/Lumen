@@ -82,8 +82,8 @@ class PlanScenePictureCache {
         (entry.sunAltitudeDegrees - sunAltitudeDegrees).abs() < 0.01 &&
         (entry.shadowIntensity - shadowIntensity).abs() < 0.005 &&
         setEquals(entry.visibleKinds, visibleKinds) &&
-        zoomRatio >= 0.50 &&
-        zoomRatio <= 2.00 &&
+        zoomRatio >= 0.80 &&
+        zoomRatio <= 1.25 &&
         _containsRect(entry.coveredWorldRect, visibleWorldRect);
 
     final _CachedPlanPicture active;
@@ -92,10 +92,9 @@ class PlanScenePictureCache {
     } else {
       entry?.image?.dispose();
       entry?.picture.dispose();
-      // Record a generous area around the current camera (2.0x the viewport)
-      // so pan gestures stay cache hits without querying the whole building
-      // when zoomed in.
-      const marginFactor = 2.0;
+      // Record a generous area around the current camera (1.5x the viewport)
+      // so pan gestures stay cache hits while keeping 1:1 native pixel density.
+      const marginFactor = 1.5;
       final recHalfW = halfWWorld * marginFactor;
       final recHalfH = halfHWorld * marginFactor;
       final refCenter = RenderScenePoint(
@@ -127,7 +126,7 @@ class PlanScenePictureCache {
       // re-tessellating thousands of paths every frame.
       ui.Image? rasterImage;
       try {
-        const maxTexDim = 2560.0;
+        const maxTexDim = 4096.0;
         final maxSide = math.max(recordSize.width, recordSize.height);
         final rasterScale = maxSide > maxTexDim ? (maxTexDim / maxSide) : 1.0;
         final imgW = math.max(1, (recordSize.width * rasterScale).round());
@@ -191,7 +190,7 @@ class PlanScenePictureCache {
       -active.recordSize.height * 0.5,
     );
     final raster = active.image;
-    if (raster != null) {
+    if (raster != null && (scale - 1.0).abs() <= 0.08) {
       canvas.drawImageRect(
         raster,
         Rect.fromLTWH(0, 0, raster.width.toDouble(), raster.height.toDouble()),

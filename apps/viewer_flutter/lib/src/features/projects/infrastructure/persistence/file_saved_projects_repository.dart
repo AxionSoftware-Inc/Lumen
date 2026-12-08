@@ -15,7 +15,7 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
   const FileSavedProjectsRepository();
 
   static List<SavedProjectSummary>? _memoryCache;
-  static bool _bundledProjectsChecked = false;
+  static Future<void>? _bundledProjectsFuture;
 
   /// Synchronously returns saved projects cached in memory during this session.
   static List<SavedProjectSummary> get cachedProjects =>
@@ -30,26 +30,33 @@ final class FileSavedProjectsRepository implements SavedProjectsRepository {
     _memoryCache = null;
   }
 
-  static Future<void> _ensureBundledDefaultProjects(Directory directory) async {
-    if (_bundledProjectsChecked) return;
-    _bundledProjectsChecked = true;
-    try {
-      const defaultFileName = 'Snowdon Towers Sample Architectural.tbe.bin';
-      final defaultTarget = File(
-        '${directory.path}${Platform.pathSeparator}$defaultFileName',
-      );
-      if (!await defaultTarget.exists()) {
-        final byteData = await rootBundle.load(
-          'assets/projects/$defaultFileName',
+  static Future<void> _ensureBundledDefaultProjects(Directory directory) {
+    return _bundledProjectsFuture ??= _copyBundledDefaultProjects(directory);
+  }
+
+  static Future<void> _copyBundledDefaultProjects(Directory directory) async {
+    const bundledFileNames = <String>[
+      'Snowdon Towers Sample Architectural.tbe.bin',
+      'HVAC.tbe.bin',
+      'Plumbing.tbe.bin',
+    ];
+    for (final fileName in bundledFileNames) {
+      try {
+        final target = File(
+          '${directory.path}${Platform.pathSeparator}$fileName',
         );
-        final bytes = byteData.buffer.asUint8List(
-          byteData.offsetInBytes,
-          byteData.lengthInBytes,
-        );
-        await defaultTarget.writeAsBytes(bytes, flush: true);
+        final byteData = await rootBundle.load('assets/projects/$fileName');
+        if (!await target.exists() ||
+            await target.length() != byteData.lengthInBytes) {
+          final bytes = byteData.buffer.asUint8List(
+            byteData.offsetInBytes,
+            byteData.lengthInBytes,
+          );
+          await target.writeAsBytes(bytes, flush: true);
+        }
+      } catch (_) {
+        // Bundled assets are optional or might not exist in headless environments
       }
-    } catch (_) {
-      // Bundled assets are optional or might not exist in headless environments
     }
   }
 
