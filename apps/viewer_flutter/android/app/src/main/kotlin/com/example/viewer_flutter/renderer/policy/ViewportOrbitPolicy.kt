@@ -42,10 +42,12 @@ internal object ViewportOrbitPolicy {
     nextDistance: Double,
     currentDistance: Double,
   ): Boolean {
-    return scale > 1.0 && selectedIds.isEmpty() && (nextDistance < 1.5 || currentDistance < 1.5)
+    // Keep orbitCenter pinned to the selected/target object when zooming in
+    // instead of pushing the pivot past the object into empty space.
+    return false
   }
 
-  fun resolveTargetBounds(
+  fun resolveTargetCenterFilament(
     selectedIds: Set<Long>,
     selectionOverlay: NativeSelectionOverlay,
     nativeBimCache: NativeBimCacheBridge.NativeBimCache?,
@@ -55,10 +57,19 @@ internal object ViewportOrbitPolicy {
     surfaceHeight: Int,
     displayDensity: Float,
     findElementIdAt: (Float, Float) -> Long?,
-  ): SceneBounds? {
+    toFilamentPoint: (ScenePoint) -> ScenePoint,
+  ): ScenePoint? {
+    fun centerOf(bounds: SceneBounds): ScenePoint = ScenePoint(
+      (bounds.min.x + bounds.max.x) * 0.5,
+      (bounds.min.y + bounds.max.y) * 0.5,
+      (bounds.min.z + bounds.max.z) * 0.5,
+    )
+
     if (selectedIds.isNotEmpty()) {
-      return selectionOverlay.boundsForSelection(selectedIds)
-        ?: nativeBimCache?.boundsForSelection(selectedIds)
+      // NativeSelectionOverlay stores bounds already converted to Filament (Y-up) space.
+      selectionOverlay.boundsForSelection(selectedIds)?.let { return centerOf(it) }
+      // NativeBimCache stores sourceBounds in Z-up scene space.
+      return nativeBimCache?.boundsForSelection(selectedIds)?.let { toFilamentPoint(centerOf(it)) }
     }
     val cx = surfaceWidth * 0.5f
     val cy = surfaceHeight * 0.5f
@@ -74,8 +85,8 @@ internal object ViewportOrbitPolicy {
         null
       }
     val hitSet = hitId?.let(::setOf) ?: return null
-    return selectionOverlay.boundsForSelection(hitSet)
-      ?: nativeBimCache?.boundsForSelection(hitSet)
+    selectionOverlay.boundsForSelection(hitSet)?.let { return centerOf(it) }
+    return nativeBimCache?.boundsForSelection(hitSet)?.let { toFilamentPoint(centerOf(it)) }
   }
 
   data class ReanchoredOrbit(
@@ -86,7 +97,7 @@ internal object ViewportOrbitPolicy {
   )
 
   fun computeReanchoredOrbit(
-    targetBounds: SceneBounds,
+    targetCenter: ScenePoint,
     hasExplicitSelection: Boolean,
     orbitProjectionStyle: String,
     currentCenter: ScenePoint,
@@ -94,15 +105,7 @@ internal object ViewportOrbitPolicy {
     currentYawRadians: Double,
     currentPitchRadians: Double,
     minimumOrbitDistance: Double,
-    toFilamentPoint: (ScenePoint) -> ScenePoint,
   ): ReanchoredOrbit? {
-    val targetCenter = toFilamentPoint(
-      ScenePoint(
-        (targetBounds.min.x + targetBounds.max.x) * 0.5,
-        (targetBounds.min.y + targetBounds.max.y) * 0.5,
-        (targetBounds.min.z + targetBounds.max.z) * 0.5,
-      ),
-    )
 
     if (orbitProjectionStyle == "orthographic") {
       return ReanchoredOrbit(
@@ -126,16 +129,7 @@ internal object ViewportOrbitPolicy {
     val toTargetZ = targetCenter.z - eyeZ
     val forwardDot = toTargetX * fwdX + toTargetY * fwdY + toTargetZ * fwdZ
     if (forwardDot <= 0.05) {
-      return if (hasExplicitSelection) {
-        ReanchoredOrbit(
-          orbitCenter = targetCenter,
-          orbitDistance = currentDistance,
-          orbitYawRadians = currentYawRadians,
-          orbitPitchRadians = currentPitchRadians,
-        )
-      } else {
-        null
-      }
+      return null
     }
 
     val dx = eyeX - targetCenter.x

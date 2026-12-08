@@ -416,7 +416,7 @@ internal class RenderSceneTouchHandler(
   private fun reanchorOrbitPivotIfNeeded(screenX: Float, screenY: Float) {
     if (host.projectionMode != "isometric") return
     val selected = host.selectedElementIds
-    val pivotBounds = ViewportOrbitPolicy.resolveTargetBounds(
+    val targetCenter = ViewportOrbitPolicy.resolveTargetCenterFilament(
       selectedIds = selected,
       selectionOverlay = host.selectionOverlay,
       nativeBimCache = host.nativeBimCache,
@@ -426,10 +426,11 @@ internal class RenderSceneTouchHandler(
       surfaceHeight = host.surfaceHeight,
       displayDensity = host.displayDensity,
       findElementIdAt = ::findElementIdAt,
+      toFilamentPoint = host::toFilamentPoint,
     ) ?: return
 
     val updated = ViewportOrbitPolicy.computeReanchoredOrbit(
-      targetBounds = pivotBounds,
+      targetCenter = targetCenter,
       hasExplicitSelection = selected.isNotEmpty(),
       orbitProjectionStyle = host.orbitProjectionStyle,
       currentCenter = host.orbitCenter,
@@ -437,7 +438,6 @@ internal class RenderSceneTouchHandler(
       currentYawRadians = host.orbitYawRadians,
       currentPitchRadians = host.orbitPitchRadians,
       minimumOrbitDistance = host.minimumOrbitDistance(),
-      toFilamentPoint = host::toFilamentPoint,
     ) ?: return
 
     host.orbitCenter = updated.orbitCenter
