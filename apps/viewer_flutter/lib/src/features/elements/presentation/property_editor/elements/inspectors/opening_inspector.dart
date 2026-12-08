@@ -28,9 +28,32 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
   late int _levelId;
   bool _locked = true;
   bool _busy = false;
+  late double _widthMeters;
+  late double _heightMeters;
+  late double _sillHeightMeters;
+  late double _offsetMeters;
+  late final TextEditingController _widthController;
+  late final TextEditingController _heightController;
+  late final TextEditingController _sillController;
+  late final TextEditingController _offsetController;
+
+  bool get _isWallOpening {
+    final objName = widget.object.metadata['name']?.toString() ??
+        widget.object.metadata['property.name']?.toString();
+    return widget.object.kindKey == 'opening' ||
+        widget.object.kind.trim().toLowerCase() == 'opening' ||
+        objName == 'Wall Opening' ||
+        widget.object.metadata['opening_role'] == 'wall_opening' ||
+        widget.object.metadata['is_wall_opening'] == true;
+  }
+
   @override
   void initState() {
     super.initState();
+    _widthController = TextEditingController();
+    _heightController = TextEditingController();
+    _sillController = TextEditingController();
+    _offsetController = TextEditingController();
     _loadFromObject(widget.object);
   }
 
@@ -38,9 +61,30 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
   void didUpdateWidget(covariant _OpeningPropertiesSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.object.elementId != widget.object.elementId ||
-        oldWidget.object.revision != widget.object.revision) {
+        oldWidget.object.revision != widget.object.revision ||
+        oldWidget.units != widget.units) {
       _loadFromObject(widget.object);
     }
+  }
+
+  @override
+  void dispose() {
+    _widthController.dispose();
+    _heightController.dispose();
+    _sillController.dispose();
+    _offsetController.dispose();
+    super.dispose();
+  }
+
+  void _syncDimensionControllers() {
+    _widthController.text =
+        widget.units.formatLength(_widthMeters, withUnit: false);
+    _heightController.text =
+        widget.units.formatLength(_heightMeters, withUnit: false);
+    _sillController.text =
+        widget.units.formatLength(_sillHeightMeters, withUnit: false);
+    _offsetController.text =
+        widget.units.formatLength(_offsetMeters, withUnit: false);
   }
 
   void _loadFromObject(RenderSceneObject object) {
@@ -54,18 +98,23 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
           .where((e) => e.name == typeStr || typeStr.contains(e.name))
           .firstOrNull;
     }
+    _widthMeters = parameters.widthMeters ?? 0.9;
+    _heightMeters =
+        parameters.heightMeters ?? (object.kindKey == 'window' ? 1.2 : 2.1);
+    _sillHeightMeters = parameters.sillHeightMeters ??
+        (object.kindKey == 'window' ? 0.9 : 0.0);
+    _offsetMeters = parameters.offsetMeters ?? 0.0;
     _preset = openingPresetForValues(
       kind: object.kindKey,
-      widthMeters: parameters.widthMeters ?? 0.9,
-      heightMeters:
-          parameters.heightMeters ?? (object.kindKey == 'window' ? 1.2 : 2.1),
-      sillHeightMeters: parameters.sillHeightMeters ??
-          (object.kindKey == 'window' ? 0.9 : 0.0),
+      widthMeters: _widthMeters,
+      heightMeters: _heightMeters,
+      sillHeightMeters: _sillHeightMeters,
       preferredType: preferredType,
     );
     _levelId = parameters.levelId ??
         (widget.levels.isNotEmpty ? widget.levels.first.levelId : 0);
     _locked = parameters.levelLocked;
+    _syncDimensionControllers();
   }
 
   Future<bool> _runSave({
@@ -139,6 +188,73 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
     );
   }
 
+  Future<void> _applyDimensions() async {
+    final id = widget.object.elementId;
+    if (id == null || _busy) return;
+    final rawWidth = double.tryParse(_widthController.text.trim());
+    final rawHeight = double.tryParse(_heightController.text.trim());
+    final rawSill = double.tryParse(_sillController.text.trim());
+    final rawOffset = double.tryParse(_offsetController.text.trim());
+    if (rawWidth == null ||
+        rawHeight == null ||
+        rawSill == null ||
+        rawOffset == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('O‘lcham qiymatlarini to‘g‘ri kiriting.')),
+      );
+      return;
+    }
+    final nextWidth = widget.units.toMeters(rawWidth);
+    final nextHeight = widget.units.toMeters(rawHeight);
+    final nextSill = widget.units.toMeters(rawSill);
+    final nextOffset = widget.units.toMeters(rawOffset);
+    if (nextWidth <= 0.05 ||
+        nextHeight <= 0.05 ||
+        nextSill < 0.0 ||
+        nextOffset < 0.0) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Kenglik va balandlik musbat, masofa manfiy bo‘lmasligi kerak.'),
+        ),
+      );
+      return;
+    }
+
+    final prevWidth = _widthMeters;
+    final prevHeight = _heightMeters;
+    final prevSill = _sillHeightMeters;
+    final prevOffset = _offsetMeters;
+
+    setState(() {
+      _widthMeters = nextWidth;
+      _heightMeters = nextHeight;
+      _sillHeightMeters = nextSill;
+      _offsetMeters = nextOffset;
+    });
+
+    await _runSave(
+      operation: () => widget.commands.updateOpening(
+        object: widget.object,
+        offsetMeters: nextOffset,
+        widthMeters: nextWidth,
+        heightMeters: nextHeight,
+        sillHeightMeters:
+            (_isWallOpening || widget.object.kindKey.contains('window'))
+                ? nextSill
+                : 0.0,
+      ),
+      restore: () {
+        setState(() {
+          _widthMeters = prevWidth;
+          _heightMeters = prevHeight;
+          _sillHeightMeters = prevSill;
+          _offsetMeters = prevOffset;
+          _syncDimensionControllers();
+        });
+      },
+    );
+  }
+
   Future<void> _saveLevel(int previousLevelId, int nextLevelId) async {
     final parameters = OpeningElementParameters.fromObject(widget.object);
     final id = widget.object.elementId;
@@ -171,21 +287,73 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final isWindow = widget.object.kindKey.contains('window');
+    final isWallOpening = _isWallOpening;
     final hostWallId =
         OpeningElementParameters.fromObject(widget.object).hostWallId;
+    final unitSym = widget.units.lengthSymbol;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _InspectorCard(
-          title: isWindow ? 'Oyna sozlamalari' : 'Eshik sozlamalari',
-          icon: _icon(widget.object.kindKey),
+          title: isWallOpening
+              ? 'Devor o‘yig‘i (Wall Opening)'
+              : (isWindow ? 'Oyna sozlamalari' : 'Eshik sozlamalari'),
+          icon: isWallOpening
+              ? Icons.crop_square_outlined
+              : _icon(widget.object.kindKey),
           children: <Widget>[
-            _openingPresetDrop(),
-            const SizedBox(height: 6),
+            if (!isWallOpening) ...<Widget>[
+              _openingPresetDrop(),
+              const SizedBox(height: 6),
+            ],
+            _fieldPair(
+              'Kenglik ($unitSym)',
+              _widthController,
+              'Balandlik ($unitSym)',
+              _heightController,
+              numeric: true,
+              onEditingComplete: () => unawaited(_applyDimensions()),
+            ),
+            const SizedBox(height: 4),
+            if (isWallOpening || isWindow)
+              _fieldPair(
+                'Pastki masofa ($unitSym)',
+                _sillController,
+                'Masofa ($unitSym)',
+                _offsetController,
+                numeric: true,
+                onEditingComplete: () => unawaited(_applyDimensions()),
+              )
+            else
+              _field(
+                'Devor bo‘ylab masofa ($unitSym)',
+                _offsetController,
+                numeric: true,
+                onEditingComplete: () => unawaited(_applyDimensions()),
+              ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                key: const ValueKey('opening_apply_dimensions_btn'),
+                style: FilledButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text(
+                  'O‘lchamni saqlash',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                onPressed: _busy ? null : () => unawaited(_applyDimensions()),
+              ),
+            ),
+            const SizedBox(height: 8),
             _openingLevelDrop(),
             const SizedBox(height: 4),
             _compactSwitch(

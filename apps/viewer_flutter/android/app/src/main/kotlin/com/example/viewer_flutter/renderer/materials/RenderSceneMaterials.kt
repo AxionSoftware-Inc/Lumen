@@ -915,7 +915,7 @@ internal object RenderSceneMaterialFactory {
     val overrideHex = if (materialCategoryOverride?.startsWith("detail:#", ignoreCase = true) == true) {
       RenderSceneStyle.parseHexRgba(materialCategoryOverride)
     } else null
-    val parsedColor = if (displayStyle != "solid" || isMep) {
+    val parsedColor = if (displayStyle != "solid") {
       overrideHex
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["material_color"])
         ?: RenderSceneStyle.parseHexRgba(objectData.metadata["materialColor"])
@@ -924,7 +924,7 @@ internal object RenderSceneMaterialFactory {
     } else null
     val customColor = if (overrideHex != null && !isNeutralColorRgba(overrideHex)) {
       overrideHex
-    } else if (isMep && (isNeutralColorRgba(parsedColor) || isDefaultMatCat)) {
+    } else if (displayStyle != "solid" && isMep && (isNeutralColorRgba(parsedColor) || isDefaultMatCat)) {
       resolveMepContrastColor(objectData) ?: parsedColor
     } else {
       parsedColor

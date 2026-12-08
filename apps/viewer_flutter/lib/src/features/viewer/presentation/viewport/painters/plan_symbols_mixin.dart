@@ -426,11 +426,17 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
         object.metadata['is_context_underlay']?.toString().toLowerCase() ==
             'true';
     final isFitting = !isUnderlay && _isMepFittingObject(object);
+    final isMonochromeSolid = !isSelected &&
+        !isUnderlay &&
+        displayStyle == RenderSceneDisplayStyle.solid &&
+        ViewerViewportScenePolicy.isMepObject(object);
     final baseColor = isSelected
         ? const Color(0xFF2563EB)
         : id != null && id == highlightedElementId
             ? const Color(0xFFDC2626)
-            : _resolvePlanProxyColor(object);
+            : isMonochromeSolid
+                ? const Color(0xFF334155)
+                : _resolvePlanProxyColor(object);
     final color = isFitting && !isSelected
         ? (Color.lerp(baseColor, const Color(0xFF0F172A), 0.35) ?? baseColor)
         : baseColor;
@@ -454,7 +460,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
           path.lineTo(p2.dx, p2.dy);
         }
       }
-      if (isFitting) {
+      if (isFitting && displayStyle != RenderSceneDisplayStyle.wireframe) {
         canvas.drawPath(
           path,
           Paint()

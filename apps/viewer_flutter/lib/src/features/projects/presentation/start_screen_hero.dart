@@ -140,24 +140,38 @@ class _StartHeader extends StatelessWidget {
               icon: const Icon(Icons.settings_outlined),
             ),
             ArvelaSpacing.hGapXs,
-            Tooltip(
-              message: 'Workspace Profile',
-              child: InkWell(
-                onTap: () => _showProfileDialog(context),
-                borderRadius: BorderRadius.circular(18),
-                child: CircleAvatar(
-                  radius: 16,
-                  backgroundColor: colors.primaryContainer,
-                  child: Text(
-                    'AR',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: colors.onPrimaryContainer,
+            ValueListenableBuilder<GoogleSignInAccount?>(
+              valueListenable: GoogleAuthService.instance.currentUser,
+              builder: (context, user, _) {
+                final photoUrl = user?.photoUrl;
+                final initials = GoogleAuthService.initialsFor(user);
+                return Tooltip(
+                  message: user == null
+                      ? 'Sign in with Google'
+                      : (user.displayName ?? user.email),
+                  child: InkWell(
+                    onTap: () => _showProfileDialog(context),
+                    borderRadius: BorderRadius.circular(18),
+                    child: CircleAvatar(
+                      radius: 16,
+                      backgroundColor: colors.primaryContainer,
+                      backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
+                          ? NetworkImage(photoUrl)
+                          : null,
+                      child: (photoUrl == null || photoUrl.isEmpty)
+                          ? Text(
+                              initials,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: colors.onPrimaryContainer,
+                              ),
+                            )
+                          : null,
                     ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ],
         );

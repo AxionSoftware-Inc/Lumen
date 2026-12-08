@@ -111,6 +111,29 @@ mixin PlanOpeningsMixin on PlanSceneMixin {
               ? const Color(0xFFDC2626)
               : const Color(0xFF0F172A);
 
+      final openingName = opening.metadata['name']?.toString() ??
+          opening.metadata['property.name']?.toString();
+      final isWallOpening = opening.kindKey == 'opening' ||
+          opening.kind.trim().toLowerCase() == 'opening' ||
+          openingName == 'Wall Opening' ||
+          opening.metadata['opening_role'] == 'wall_opening' ||
+          opening.metadata['is_wall_opening'] == true;
+      if (isWallOpening) {
+        final openingPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2.0 : 1.15
+          ..color = openingOutlineColor;
+        canvas.drawLine(firstOuter, firstInner, openingPaint);
+        canvas.drawLine(secondOuter, secondInner, openingPaint);
+        final guidePaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 1.4 : 0.9
+          ..color = openingOutlineColor.withValues(alpha: 0.45);
+        canvas.drawLine(firstOuter, secondOuter, guidePaint);
+        canvas.drawLine(firstInner, secondInner, guidePaint);
+        continue;
+      }
+
       if (geom.isWindow) {
         // Architectural Window Representation:
         // 1. Exterior & interior sill projection lines

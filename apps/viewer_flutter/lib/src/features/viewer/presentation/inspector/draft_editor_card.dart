@@ -604,6 +604,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
               value: widget.openingWidthMeters,
               min: 0.2,
               max: 20.0,
+              allowDirectEdit: true,
               onChanged: widget.onOpeningWidthChanged,
             ),
             const SizedBox(height: 8),
@@ -612,6 +613,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
               value: widget.openingHeightMeters,
               min: 0.3,
               max: 10.0,
+              allowDirectEdit: true,
               onChanged: widget.onOpeningHeightChanged,
             ),
             const SizedBox(height: 8),
@@ -620,7 +622,8 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
               value: widget.openingSillHeightMeters,
               min: 0.0,
               max: 5.0,
-              decrementGuardMin: 0.05,
+              decrementGuardMin: 0.0,
+              allowDirectEdit: true,
               onChanged: widget.onOpeningSillHeightChanged,
             ),
             const SizedBox(height: 8),
@@ -665,6 +668,67 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
     }
   }
 
+  Future<void> _promptNumericValue({
+    required String label,
+    required double currentValue,
+    required double min,
+    required double max,
+    required bool isRawNumber,
+    required ValueChanged<double> onChanged,
+  }) async {
+    final controller = TextEditingController(
+      text: isRawNumber
+          ? currentValue.toStringAsFixed(0)
+          : widget.units.formatLength(currentValue, withUnit: false),
+    );
+    final result = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label, style: const TextStyle(fontSize: 16)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            suffixText: isRawNumber ? '' : widget.units.lengthSymbol,
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (raw) {
+            final parsed = double.tryParse(raw.trim());
+            if (parsed != null) {
+              final meters =
+                  isRawNumber ? parsed : widget.units.toMeters(parsed);
+              Navigator.of(dialogContext).pop(meters.clamp(min, max));
+            }
+          },
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = double.tryParse(controller.text.trim());
+              if (parsed == null) {
+                Navigator.of(dialogContext).pop();
+                return;
+              }
+              final meters =
+                  isRawNumber ? parsed : widget.units.toMeters(parsed);
+              Navigator.of(dialogContext).pop(meters.clamp(min, max));
+            },
+            child: const Text('Saqlash'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result != null && mounted) {
+      onChanged(result);
+    }
+  }
+
   Widget _stepperInfoRow({
     required String label,
     required double value,
@@ -672,6 +736,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
     required double max,
     double step = 0.1,
     bool isRawNumber = false,
+    bool allowDirectEdit = false,
     double? decrementGuardMin,
     required ValueChanged<double>? onChanged,
   }) {
@@ -680,11 +745,24 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
     return Row(
       children: <Widget>[
         Expanded(
-          child: InfoRow(
-            label: label,
-            value: isRawNumber
-                ? value.toStringAsFixed(0)
-                : widget.units.formatLength(value),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: allowDirectEdit && onChanged != null
+                ? () => unawaited(_promptNumericValue(
+                      label: label,
+                      currentValue: value,
+                      min: min,
+                      max: max,
+                      isRawNumber: isRawNumber,
+                      onChanged: onChanged,
+                    ))
+                : null,
+            child: InfoRow(
+              label: label,
+              value: isRawNumber
+                  ? value.toStringAsFixed(0)
+                  : widget.units.formatLength(value),
+            ),
           ),
         ),
         IconButton.filledTonal(

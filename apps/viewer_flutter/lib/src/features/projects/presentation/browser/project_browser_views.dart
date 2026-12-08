@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:viewer_flutter/src/core/application/render_scene/render_scene_models.dart';
 import 'package:viewer_flutter/src/features/documentation/application/document_models.dart';
+import 'package:viewer_flutter/src/features/schedules/presentation/widgets/revit_schedule_table.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/opened_view_tab.dart';
 import 'package:viewer_flutter/src/features/viewer/application/workspace/view_workspace_store.dart';
 import 'package:viewer_flutter/src/features/viewer/presentation/viewport/render_scene_viewport_planar.dart';
@@ -414,6 +415,50 @@ class ProjectBrowserViews extends StatelessWidget {
                 ),
             ],
           ),
+          if (scene.importedSchedules.isNotEmpty)
+            _ProjectBrowserGroup(
+              storageKey: 'project-browser-revit-schedules',
+              icon: Icons.table_chart_outlined,
+              title: Text('Jadvallar (${scene.importedSchedules.length})'),
+              children: <Widget>[
+                for (final sched in scene.importedSchedules)
+                  viewRow(
+                    label: sched.name,
+                    subtitle: '${sched.category} • ${sched.rows.length} qator',
+                    selected: false,
+                    icon: Icons.table_rows_outlined,
+                    onTap: () async {
+                      await showDialog<void>(
+                        context: context,
+                        builder: (ctx) => Dialog(
+                          insetPadding: const EdgeInsets.all(24),
+                          child: SizedBox(
+                            width: 920,
+                            height: 600,
+                            child: Column(
+                              children: <Widget>[
+                                Expanded(
+                                  child: RevitScheduleTable(schedule: sched),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: FilledButton(
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                      child: const Text('Yopish'),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
         ],
       ),
     );

@@ -2389,5 +2389,44 @@ int main() {
         tbe_engine_destroy(handle);
     }
 
+    // Wall Opening test: creating an opening named "Wall Opening" must cut
+    // the host wall without emitting a door leaf or window glass mesh.
+    {
+        auto wo_session_res = tbe::api::create_session("Wall Opening Test");
+        assert(wo_session_res.ok() && wo_session_res.value.has_value());
+        auto wo_session = std::move(*wo_session_res.value);
+        const auto wo_lvl = wo_session->create_level("Level 1", 0.0, 3.0);
+        assert(wo_lvl.ok() && wo_lvl.value.has_value());
+        const auto wo_wall = wo_session->create_wall(
+            "Host Wall", {.x = 0.0, .y = 0.0}, {.x = 6.0, .y = 0.0}, 0.20, 3.0, wo_lvl.value->value);
+        assert(wo_wall.ok() && wo_wall.value.has_value());
+        const auto wo_floor_open = wo_session->create_door(
+            "Wall Opening", wo_wall.value->value, 2.0, 1.2, 2.1);
+        const auto wo_elev_open = wo_session->create_window(
+            "Wall Opening", wo_wall.value->value, 4.5, 1.0, 1.2, 0.8);
+        assert(wo_floor_open.ok() && wo_floor_open.value.has_value());
+        assert(wo_elev_open.ok() && wo_elev_open.value.has_value());
+
+        const auto wo_scene = wo_session->get_render_scene();
+        assert(wo_scene.ok() && wo_scene.value.has_value());
+
+        int found_wall_openings = 0;
+        for (const auto& obj : wo_scene.value->objects) {
+            if (obj.element_id.value == wo_floor_open.value->value ||
+                obj.element_id.value == wo_elev_open.value->value) {
+                found_wall_openings++;
+                assert(obj.mesh.positions.empty());
+                assert(obj.mesh.indices.empty());
+                assert(!obj.feature_edges.empty());
+                assert(obj.bounds.max.x > obj.bounds.min.x);
+                assert(obj.bounds.max.z > obj.bounds.min.z);
+                assert(obj.metadata.at("opening_role") == "wall_opening");
+            }
+            assert(obj.metadata.find("sub_part") == obj.metadata.end() ||
+                   obj.metadata.at("sub_part") != "glazing");
+        }
+        assert(found_wall_openings == 2);
+    }
+
     return 0;
 }

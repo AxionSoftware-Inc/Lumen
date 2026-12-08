@@ -533,7 +533,10 @@ namespace ArvelaRevitExporter
                 foreach (ViewPlan vp in viewPlans)
                 {
                     if (vp.IsTemplate) continue;
-                    if (vp.ViewType != ViewType.FloorPlan && vp.ViewType != ViewType.CeilingPlan) continue;
+                    if (vp.ViewType != ViewType.FloorPlan &&
+                        vp.ViewType != ViewType.CeilingPlan &&
+                        vp.ViewType != ViewType.EngineeringPlan &&
+                        vp.ViewType != ViewType.AreaPlan) continue;
 
                     long lvlId = vp.GenLevel != null && levelElevMap.ContainsKey(vp.GenLevel.Id.GetId())
                         ? vp.GenLevel.Id.GetId()
@@ -553,6 +556,33 @@ namespace ArvelaRevitExporter
 
                     long id = ++maxId;
                     usedIds.Add(id);
+                    var planMeta = new Dictionary<string, string>
+                    {
+                        { "arvela_type", "floor_plan" },
+                        { "category", "Views" },
+                        { "view_type", vp.ViewType.ToString() },
+                        { "discipline", vp.Discipline.ToString() },
+                        { "cut_offset_m", cutOffset.ToString(inv) },
+                        { "top_offset_m", topOffset.ToString(inv) },
+                        { "bottom_offset_m", bottomOffset.ToString(inv) },
+                        { "scale", vp.Scale.ToString(inv) },
+                        { "revit_id", vp.Id.GetId().ToString() }
+                    };
+                    try
+                    {
+                        if (vp.CropBoxActive)
+                        {
+                            BoundingBoxXYZ cb = vp.CropBox;
+                            XYZ cMin = cb.Transform.OfPoint(cb.Min);
+                            XYZ cMax = cb.Transform.OfPoint(cb.Max);
+                            planMeta["crop_min_x"] = Math.Round(Math.Min(cMin.X, cMax.X) * FeetToMeters, 4).ToString(inv);
+                            planMeta["crop_min_y"] = Math.Round(Math.Min(cMin.Y, cMax.Y) * FeetToMeters, 4).ToString(inv);
+                            planMeta["crop_max_x"] = Math.Round(Math.Max(cMin.X, cMax.X) * FeetToMeters, 4).ToString(inv);
+                            planMeta["crop_max_y"] = Math.Round(Math.Max(cMin.Y, cMax.Y) * FeetToMeters, 4).ToString(inv);
+                        }
+                    }
+                    catch { }
+
                     project.Elements.Add(new BinaryElementRecord
                     {
                         Id = id,
@@ -561,17 +591,7 @@ namespace ArvelaRevitExporter
                         LevelId = lvlId,
                         Vertices = Array.Empty<float>(),
                         Indices = Array.Empty<int>(),
-                        Metadata = new Dictionary<string, string>
-                        {
-                            { "arvela_type", "floor_plan" },
-                            { "category", "Views" },
-                            { "view_type", vp.ViewType.ToString() },
-                            { "cut_offset_m", cutOffset.ToString(inv) },
-                            { "top_offset_m", topOffset.ToString(inv) },
-                            { "bottom_offset_m", bottomOffset.ToString(inv) },
-                            { "scale", vp.Scale.ToString(inv) },
-                            { "revit_id", vp.Id.GetId().ToString() }
-                        }
+                        Metadata = planMeta
                     });
                 }
             }
@@ -583,17 +603,44 @@ namespace ArvelaRevitExporter
                 var sections = new FilteredElementCollector(doc).OfClass(typeof(ViewSection));
                 foreach (ViewSection vs in sections)
                 {
-                    if (vs.IsTemplate || vs.ViewType != ViewType.Section) continue;
+                    if (vs.IsTemplate || (vs.ViewType != ViewType.Section && vs.ViewType != ViewType.Detail)) continue;
                     BoundingBoxXYZ? crop = null;
                     try { crop = vs.CropBox; } catch { }
                     if (crop == null || crop.Transform == null) continue;
 
                     XYZ p0 = crop.Transform.OfPoint(new XYZ(crop.Min.X, crop.Min.Y, 0));
                     XYZ p1 = crop.Transform.OfPoint(new XYZ(crop.Max.X, crop.Min.Y, 0));
+                    XYZ pTop = crop.Transform.OfPoint(new XYZ(crop.Min.X, crop.Max.Y, 0));
                     if (p0.DistanceTo(p1) < 0.5) continue;
+
+                    double minZ = Math.Min(p0.Z, pTop.Z) * FeetToMeters;
+                    double maxZ = Math.Max(p0.Z, pTop.Z) * FeetToMeters;
 
                     long id = ++maxId;
                     usedIds.Add(id);
+                    var secMeta = new Dictionary<string, string>
+                    {
+                        { "arvela_type", "section" },
+                        { "category", "Sections" },
+                        { "view_type", vs.ViewType.ToString() },
+                        { "start_x", Math.Round(p0.X * FeetToMeters, 4).ToString(inv) },
+                        { "start_y", Math.Round(p0.Y * FeetToMeters, 4).ToString(inv) },
+                        { "end_x", Math.Round(p1.X * FeetToMeters, 4).ToString(inv) },
+                        { "end_y", Math.Round(p1.Y * FeetToMeters, 4).ToString(inv) },
+                        { "min_z", Math.Round(minZ, 4).ToString(inv) },
+                        { "max_z", Math.Round(maxZ, 4).ToString(inv) },
+                        { "scale", vs.Scale.ToString(inv) },
+                        { "revit_id", vs.Id.GetId().ToString() }
+                    };
+                    try
+                    {
+                        XYZ dir = vs.ViewDirection;
+                        secMeta["view_dir_x"] = Math.Round(dir.X, 4).ToString(inv);
+                        secMeta["view_dir_y"] = Math.Round(dir.Y, 4).ToString(inv);
+                        secMeta["view_dir_z"] = Math.Round(dir.Z, 4).ToString(inv);
+                    }
+                    catch { }
+
                     project.Elements.Add(new BinaryElementRecord
                     {
                         Id = id,
@@ -604,17 +651,7 @@ namespace ArvelaRevitExporter
                         PosY = Math.Round((p0.Y + p1.Y) * 0.5 * FeetToMeters, 4),
                         Vertices = Array.Empty<float>(),
                         Indices = Array.Empty<int>(),
-                        Metadata = new Dictionary<string, string>
-                        {
-                            { "arvela_type", "section" },
-                            { "category", "Sections" },
-                            { "start_x", Math.Round(p0.X * FeetToMeters, 4).ToString(inv) },
-                            { "start_y", Math.Round(p0.Y * FeetToMeters, 4).ToString(inv) },
-                            { "end_x", Math.Round(p1.X * FeetToMeters, 4).ToString(inv) },
-                            { "end_y", Math.Round(p1.Y * FeetToMeters, 4).ToString(inv) },
-                            { "scale", vs.Scale.ToString(inv) },
-                            { "revit_id", vs.Id.GetId().ToString() }
-                        }
+                        Metadata = secMeta
                     });
                 }
             }
@@ -676,9 +713,27 @@ namespace ArvelaRevitExporter
                     {
                         { "arvela_type", "view_3d" },
                         { "category", "3D Views" },
+                        { "discipline", v3d.Discipline.ToString() },
                         { "is_perspective", v3d.IsPerspective ? "true" : "false" },
+                        { "section_box_active", v3d.IsSectionBoxActive ? "true" : "false" },
                         { "revit_id", v3d.Id.GetId().ToString() }
                     };
+                    try
+                    {
+                        if (v3d.IsSectionBoxActive)
+                        {
+                            BoundingBoxXYZ sb = v3d.GetSectionBox();
+                            XYZ sMin = sb.Transform.OfPoint(sb.Min);
+                            XYZ sMax = sb.Transform.OfPoint(sb.Max);
+                            meta["sb_min_x"] = Math.Round(Math.Min(sMin.X, sMax.X) * FeetToMeters, 4).ToString(inv);
+                            meta["sb_min_y"] = Math.Round(Math.Min(sMin.Y, sMax.Y) * FeetToMeters, 4).ToString(inv);
+                            meta["sb_min_z"] = Math.Round(Math.Min(sMin.Z, sMax.Z) * FeetToMeters, 4).ToString(inv);
+                            meta["sb_max_x"] = Math.Round(Math.Max(sMin.X, sMax.X) * FeetToMeters, 4).ToString(inv);
+                            meta["sb_max_y"] = Math.Round(Math.Max(sMin.Y, sMax.Y) * FeetToMeters, 4).ToString(inv);
+                            meta["sb_max_z"] = Math.Round(Math.Max(sMin.Z, sMax.Z) * FeetToMeters, 4).ToString(inv);
+                        }
+                    }
+                    catch { }
                     try
                     {
                         ViewOrientation3D ori = v3d.GetOrientation();
@@ -763,6 +818,55 @@ namespace ArvelaRevitExporter
                     }
                     catch { }
 
+                    // Sheetga joylashtirilgan ScheduleSheetInstance larni ham yig'amiz
+                    try
+                    {
+                        var schedInstances = new FilteredElementCollector(doc, sheet.Id)
+                            .OfClass(typeof(ScheduleSheetInstance));
+                        foreach (ScheduleSheetInstance ssi in schedInstances)
+                        {
+                            if (ssi.IsTitleblockRevisionSchedule) continue;
+                            ViewSchedule? vs = doc.GetElement(ssi.ScheduleId) as ViewSchedule;
+                            string sName = (vs?.Name ?? ssi.Name ?? "Schedule").Replace("|", "/").Replace(";", ",");
+                            BoundingBoxXYZ? bb = null;
+                            try { bb = ssi.get_BoundingBox(sheet); } catch { }
+                            if (bb == null) continue;
+                            double cxMm = Math.Round(((bb.Min.X + bb.Max.X) * 0.5 - originX) * feetToMm, 1);
+                            double cyMm = Math.Round(((bb.Min.Y + bb.Max.Y) * 0.5 - originY) * feetToMm, 1);
+                            double wMm = Math.Round(Math.Max(40.0, (bb.Max.X - bb.Min.X) * feetToMm), 1);
+                            double hMm = Math.Round(Math.Max(30.0, (bb.Max.Y - bb.Min.Y) * feetToMm), 1);
+                            vpEntries.Add(
+                                $"{ssi.ScheduleId.GetId()}|{sName}|Schedule|{cxMm.ToString(inv)}|{cyMm.ToString(inv)}|{wMm.ToString(inv)}|{hMm.ToString(inv)}|1");
+                        }
+                    }
+                    catch { }
+
+                    var sheetMeta = new Dictionary<string, string>
+                    {
+                        { "arvela_type", "sheet" },
+                        { "category", "Sheets" },
+                        { "sheet_number", sheet.SheetNumber ?? string.Empty },
+                        { "sheet_name", sheet.Name ?? string.Empty },
+                        { "width_mm", widthMm.ToString(inv) },
+                        { "height_mm", heightMm.ToString(inv) },
+                        { "viewports", string.Join(";", vpEntries) },
+                        { "revit_id", sheet.Id.GetId().ToString() }
+                    };
+                    try
+                    {
+                        string drawnBy = sheet.get_Parameter(BuiltInParameter.SHEET_DRAWN_BY)?.AsString() ?? string.Empty;
+                        string checkedBy = sheet.get_Parameter(BuiltInParameter.SHEET_CHECKED_BY)?.AsString() ?? string.Empty;
+                        string approvedBy = sheet.get_Parameter(BuiltInParameter.SHEET_APPROVED_BY)?.AsString() ?? string.Empty;
+                        string issueDate = sheet.get_Parameter(BuiltInParameter.SHEET_ISSUE_DATE)?.AsString() ?? string.Empty;
+                        string currentRev = sheet.get_Parameter(BuiltInParameter.SHEET_CURRENT_REVISION)?.AsString() ?? string.Empty;
+                        if (!string.IsNullOrWhiteSpace(drawnBy)) sheetMeta["drawn_by"] = drawnBy;
+                        if (!string.IsNullOrWhiteSpace(checkedBy)) sheetMeta["checked_by"] = checkedBy;
+                        if (!string.IsNullOrWhiteSpace(approvedBy)) sheetMeta["approved_by"] = approvedBy;
+                        if (!string.IsNullOrWhiteSpace(issueDate)) sheetMeta["issue_date"] = issueDate;
+                        if (!string.IsNullOrWhiteSpace(currentRev)) sheetMeta["revision"] = currentRev;
+                    }
+                    catch { }
+
                     project.Elements.Add(new BinaryElementRecord
                     {
                         Id = id,
@@ -771,18 +875,103 @@ namespace ArvelaRevitExporter
                         LevelId = fallbackLevelId,
                         Vertices = Array.Empty<float>(),
                         Indices = Array.Empty<int>(),
-                        Metadata = new Dictionary<string, string>
-                        {
-                            { "arvela_type", "sheet" },
-                            { "category", "Sheets" },
-                            { "sheet_number", sheet.SheetNumber ?? string.Empty },
-                            { "sheet_name", sheet.Name ?? string.Empty },
-                            { "width_mm", widthMm.ToString(inv) },
-                            { "height_mm", heightMm.ToString(inv) },
-                            { "viewports", string.Join(";", vpEntries) },
-                            { "revit_id", sheet.Id.GetId().ToString() }
-                        }
+                        Metadata = sheetMeta
                     });
+                }
+            }
+            catch { }
+
+            // 8. Jadvallar va miqdorlar (ViewSchedule / Quantity Takeoffs)
+            try
+            {
+                var schedules = new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule));
+                foreach (ViewSchedule vs in schedules)
+                {
+                    if (vs.IsTemplate || vs.IsTitleblockRevisionSchedule || vs.IsInternalKeynoteSchedule) continue;
+                    try
+                    {
+                        TableData td = vs.GetTableData();
+                        TableSectionData body = td.GetSectionData(SectionType.Body);
+                        if (body == null || body.NumberOfColumns <= 0) continue;
+
+                        int colCount = body.NumberOfColumns;
+                        int rowCount = body.NumberOfRows;
+                        var headers = new List<string>(colCount);
+                        int dataStartRow = 0;
+
+                        if (vs.Definition.ShowHeaders && rowCount > 0)
+                        {
+                            for (int c = 0; c < colCount; c++)
+                            {
+                                headers.Add(vs.GetCellText(SectionType.Body, 0, c)?.Trim() ?? $"Col {c + 1}");
+                            }
+                            dataStartRow = 1;
+                        }
+                        else
+                        {
+                            for (int c = 0; c < colCount; c++)
+                            {
+                                string colName = $"Col {c + 1}";
+                                try
+                                {
+                                    var field = vs.Definition.GetField(c);
+                                    if (!string.IsNullOrWhiteSpace(field?.ColumnHeading))
+                                        colName = field.ColumnHeading;
+                                }
+                                catch { }
+                                headers.Add(colName);
+                            }
+                        }
+
+                        var rows = new List<List<string>>();
+                        int maxRows = Math.Min(rowCount, dataStartRow + 2000);
+                        for (int r = dataStartRow; r < maxRows; r++)
+                        {
+                            var row = new List<string>(colCount);
+                            bool anyNonEmpty = false;
+                            for (int c = 0; c < colCount; c++)
+                            {
+                                string cell = vs.GetCellText(SectionType.Body, r, c)?.Trim() ?? string.Empty;
+                                if (!string.IsNullOrEmpty(cell)) anyNonEmpty = true;
+                                row.Add(cell);
+                            }
+                            if (anyNonEmpty) rows.Add(row);
+                        }
+
+                        string catName = "Multi-Category";
+                        try
+                        {
+                            if (vs.Definition.CategoryId != ElementId.InvalidElementId)
+                            {
+                                catName = Category.GetCategory(doc, vs.Definition.CategoryId)?.Name ?? catName;
+                            }
+                        }
+                        catch { }
+
+                        long id = ++maxId;
+                        usedIds.Add(id);
+                        project.Elements.Add(new BinaryElementRecord
+                        {
+                            Id = id,
+                            Kind = ArvelaBinaryConstants.KindProxy,
+                            Name = vs.Name ?? "Schedule",
+                            LevelId = fallbackLevelId,
+                            Vertices = Array.Empty<float>(),
+                            Indices = Array.Empty<int>(),
+                            Metadata = new Dictionary<string, string>
+                            {
+                                { "arvela_type", "schedule" },
+                                { "category", "Schedules" },
+                                { "schedule_name", vs.Name ?? "Schedule" },
+                                { "schedule_category", catName },
+                                { "headers_json", JsonSerializer.Serialize(headers) },
+                                { "rows_json", JsonSerializer.Serialize(rows) },
+                                { "row_count", rows.Count.ToString(inv) },
+                                { "revit_id", vs.Id.GetId().ToString() }
+                            }
+                        });
+                    }
+                    catch { }
                 }
             }
             catch { }
@@ -970,7 +1159,10 @@ namespace ArvelaRevitExporter
             foreach (var cat in all)
             {
                 string disc = GetDisciplineForCategory(cat);
-                if (disc == "architecture" && (options.IncludeArchitecture || (includeArchShell && IsCoreArchitecturalShellCategory(cat))))
+                if (disc == "architecture" &&
+                    (options.IncludeArchitecture ||
+                     (includeArchShell && IsCoreArchitecturalShellCategory(cat)) ||
+                     (options.IncludeMep && (cat == BuiltInCategory.OST_SpecialityEquipment || cat == BuiltInCategory.OST_GenericModel))))
                     filtered.Add(cat);
                 else if (disc == "structure" && options.IncludeStructure)
                     filtered.Add(cat);
@@ -1810,7 +2002,13 @@ namespace ArvelaRevitExporter
                     }
                     catch { }
 
-                    if (localParts.Count == 0)
+                    if (localParts.Count == 0 &&
+                        bic != BuiltInCategory.OST_DuctFitting &&
+                        bic != BuiltInCategory.OST_PipeFitting &&
+                        bic != BuiltInCategory.OST_ConduitFitting &&
+                        bic != BuiltInCategory.OST_CableTrayFitting &&
+                        bic != BuiltInCategory.OST_DuctAccessory &&
+                        bic != BuiltInCategory.OST_PipeAccessory)
                     {
                         try
                         {
@@ -2205,28 +2403,58 @@ namespace ArvelaRevitExporter
             }
             catch { }
 
+            bool isMepFittingOrAccessory =
+                bic == BuiltInCategory.OST_PipeFitting ||
+                bic == BuiltInCategory.OST_DuctFitting ||
+                bic == BuiltInCategory.OST_ConduitFitting ||
+                bic == BuiltInCategory.OST_CableTrayFitting ||
+                bic == BuiltInCategory.OST_PipeAccessory ||
+                bic == BuiltInCategory.OST_DuctAccessory;
+
             int dimParamCount = 0;
-            foreach (var pName in _variantDimensionParamNames)
+            if (isMepFittingOrAccessory)
             {
+                var paramTokens = new List<string>();
                 try
                 {
-                    Parameter? p = fi.LookupParameter(pName);
-                    if (p != null && p.HasValue && !p.IsReadOnly && p.StorageType == StorageType.Double)
+                    foreach (Parameter p in fi.Parameters)
                     {
-                        dimParamCount++;
-                        sb.Append('|').Append(pName).Append('=').Append(Math.Round(p.AsDouble(), 5).ToString(inv));
+                        if (p == null || !p.HasValue || p.IsReadOnly) continue;
+                        if (p.StorageType != StorageType.Double && p.StorageType != StorageType.Integer) continue;
+                        string? pName = p.Definition?.Name;
+                        if (string.IsNullOrWhiteSpace(pName)) continue;
+                        string val = p.StorageType == StorageType.Double
+                            ? Math.Round(p.AsDouble(), 5).ToString(inv)
+                            : p.AsInteger().ToString(inv);
+                        paramTokens.Add($"{pName}={val}");
+                    }
+                    paramTokens.Sort(StringComparer.Ordinal);
+                    dimParamCount = paramTokens.Count;
+                    foreach (var tok in paramTokens)
+                    {
+                        sb.Append('|').Append(tok);
                     }
                 }
                 catch { }
             }
+            else
+            {
+                foreach (var pName in _variantDimensionParamNames)
+                {
+                    try
+                    {
+                        Parameter? p = fi.LookupParameter(pName);
+                        if (p != null && p.HasValue && !p.IsReadOnly && p.StorageType == StorageType.Double)
+                        {
+                            dimParamCount++;
+                            sb.Append('|').Append(pName).Append('=').Append(Math.Round(p.AsDouble(), 5).ToString(inv));
+                        }
+                    }
+                    catch { }
+                }
+            }
 
-            if (isMepElem && connectorCount == 0 && dimParamCount == 0 &&
-                (bic == BuiltInCategory.OST_PipeFitting ||
-                 bic == BuiltInCategory.OST_DuctFitting ||
-                 bic == BuiltInCategory.OST_ConduitFitting ||
-                 bic == BuiltInCategory.OST_CableTrayFitting ||
-                 bic == BuiltInCategory.OST_PipeAccessory ||
-                 bic == BuiltInCategory.OST_DuctAccessory))
+            if (isMepElem && connectorCount == 0 && dimParamCount == 0 && isMepFittingOrAccessory)
             {
                 return null;
             }
@@ -2282,9 +2510,10 @@ namespace ArvelaRevitExporter
         {
             if (!(elem is FamilyInstance fi) || fi.Symbol == null || elem.Category == null)
                 return false;
-            if (fi.HasModifiedGeometry())
+            if (fi.HasModifiedGeometry() || fi.Host != null)
                 return false;
-            if (!IsCacheableSymbolCategory(elem.Category.BuiltInCategory))
+            BuiltInCategory fbBic = elem.Category.BuiltInCategory;
+            if (GetDisciplineForCategory(fbBic) == "mep" || !IsCacheableSymbolCategory(fbBic))
                 return false;
 
             long symId = fi.Symbol.Id.GetId();
@@ -2467,9 +2696,10 @@ namespace ArvelaRevitExporter
         {
             if (!(elem is FamilyInstance fi) || fi.Symbol == null || elem.Category == null)
                 return false;
-            if (fi.HasModifiedGeometry())
+            if (fi.HasModifiedGeometry() || fi.Host != null)
                 return false;
-            if (!IsCacheableSymbolCategory(elem.Category.BuiltInCategory))
+            BuiltInCategory fbBic = elem.Category.BuiltInCategory;
+            if (GetDisciplineForCategory(fbBic) == "mep" || !IsCacheableSymbolCategory(fbBic))
                 return false;
 
             long symId = fi.Symbol.Id.GetId();
@@ -3940,7 +4170,13 @@ namespace ArvelaRevitExporter
             (BuiltInParameter.ALL_MODEL_MARK, "Mark"),
             (BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, "Comments"),
             (BuiltInParameter.HOST_AREA_COMPUTED, "Area"),
-            (BuiltInParameter.HOST_VOLUME_COMPUTED, "Volume")
+            (BuiltInParameter.HOST_VOLUME_COMPUTED, "Volume"),
+            (BuiltInParameter.CURVE_ELEM_LENGTH, "Length"),
+            (BuiltInParameter.WALL_USER_HEIGHT_PARAM, "Height"),
+            (BuiltInParameter.WALL_ATTR_WIDTH_PARAM, "Width"),
+            (BuiltInParameter.RBS_PIPE_DIAMETER_PARAM, "Diameter"),
+            (BuiltInParameter.RBS_CURVE_WIDTH_PARAM, "Duct Width"),
+            (BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, "Duct Height")
         };
 
         private static void CopyParametersToMetadata(Element elem, Dictionary<string, string> metadata, bool isLargeProject = false)

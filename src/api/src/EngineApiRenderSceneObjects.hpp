@@ -312,6 +312,89 @@ inline RenderSceneMeshDTO make_flat_polygon_mesh(const std::vector<tbe::core::Po
     return dto;
 }
 
+inline AABB3D make_opening_void_bounds_and_edges(
+    const tbe::core::WallData& wall,
+    const tbe::core::HostedOpening& opening,
+    double z_offset = 0.0,
+    std::vector<RenderSceneFeatureEdgeDTO>* out_edges = nullptr
+) {
+    const auto& axis = wall.axis;
+    const auto dx = axis.end.x - axis.start.x;
+    const auto dy = axis.end.y - axis.start.y;
+    const auto length = wall.arc.has_value()
+        ? std::abs(wall.arc->radius_meters * wall.arc->sweep_radians)
+        : std::sqrt((dx * dx) + (dy * dy));
+    const auto wall_thickness = wall.thickness_meters;
+    if (!std::isfinite(length) || length <= 1.0e-9 ||
+        !std::isfinite(opening.offset_meters) ||
+        !std::isfinite(opening.width_meters) ||
+        !std::isfinite(opening.height_meters) ||
+        !std::isfinite(opening.sill_height_meters) ||
+        !std::isfinite(opening.vertical_offset_meters) ||
+        !std::isfinite(wall_thickness) ||
+        opening.width_meters <= 0.0 || opening.height_meters <= 0.0 || wall_thickness <= 0.0) {
+        return AABB3D{};
+    }
+    double ux = dx / length;
+    double uy = dy / length;
+    double center_x = axis.start.x + (ux * opening.offset_meters);
+    double center_y = axis.start.y + (uy * opening.offset_meters);
+    if (wall.arc.has_value()) {
+        const auto& arc = *wall.arc;
+        const auto fraction = std::clamp(opening.offset_meters / length, 0.0, 1.0);
+        const auto angle = arc.start_angle_radians + (arc.sweep_radians * fraction);
+        center_x = arc.center.x + (std::cos(angle) * arc.radius_meters);
+        center_y = arc.center.y + (std::sin(angle) * arc.radius_meters);
+        const auto direction = arc.sweep_radians >= 0.0 ? 1.0 : -1.0;
+        ux = -std::sin(angle) * direction;
+        uy = std::cos(angle) * direction;
+    }
+    const auto nx = -uy;
+    const auto ny = ux;
+    const auto sill = safe_value(opening.sill_height_meters);
+    const auto half_width = opening.width_meters / 2.0;
+    const auto half_t = wall_thickness / 2.0;
+    const auto bottom = opening.vertical_offset_meters + sill + z_offset;
+    const auto top = opening.vertical_offset_meters + sill + opening.height_meters + z_offset;
+
+    auto pt = [&](double u, double n, double z) -> Vec3 {
+        return Vec3{
+            .x = center_x + (ux * u) + (nx * n),
+            .y = center_y + (uy * u) + (ny * n),
+            .z = z,
+        };
+    };
+
+    const Vec3 corners[8] = {
+        pt(-half_width, -half_t, bottom),
+        pt( half_width, -half_t, bottom),
+        pt( half_width, -half_t, top),
+        pt(-half_width, -half_t, top),
+        pt(-half_width,  half_t, bottom),
+        pt( half_width,  half_t, bottom),
+        pt( half_width,  half_t, top),
+        pt(-half_width,  half_t, top),
+    };
+
+    if (out_edges != nullptr) {
+        const int edge_pairs[12][2] = {
+            {0, 1}, {1, 2}, {2, 3}, {3, 0},
+            {4, 5}, {5, 6}, {6, 7}, {7, 4},
+            {0, 4}, {1, 5}, {2, 6}, {3, 7},
+        };
+        for (const auto& pair : edge_pairs) {
+            out_edges->push_back(RenderSceneFeatureEdgeDTO{
+                .start = corners[pair[0]],
+                .end = corners[pair[1]],
+                .role = RenderSceneFeatureEdgeRole::OpeningContour,
+            });
+        }
+    }
+
+    std::vector<Vec3> pts(std::begin(corners), std::end(corners));
+    return make_bounds3d(pts);
+}
+
 inline RenderSceneMeshDTO make_opening_mesh(
     const tbe::core::WallData& wall,
     const tbe::core::HostedOpening& opening,

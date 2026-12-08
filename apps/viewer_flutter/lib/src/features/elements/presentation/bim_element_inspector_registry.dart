@@ -21,6 +21,9 @@ final class BimElementInspectorRegistry {
   String keyForKind(String kind) {
     final canonical =
         kind.trim().toLowerCase().replaceAll('_', '').replaceAll('-', '');
+    if (canonical == 'opening' || canonical == 'wallopening') {
+      return BimElementInspectorKeys.opening;
+    }
     if (canonical == 'furniture' ||
         canonical == 'sofa' ||
         canonical == 'divan' ||

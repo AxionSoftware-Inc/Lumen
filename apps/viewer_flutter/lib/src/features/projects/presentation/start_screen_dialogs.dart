@@ -214,83 +214,188 @@ class _UserProfileDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final auth = GoogleAuthService.instance;
 
-    return AlertDialog(
-      title: Row(
-        children: <Widget>[
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: colors.primaryContainer,
-            child: Text(
-              'TE',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: colors.onPrimaryContainer,
-              ),
-            ),
-          ),
-          ArvelaSpacing.hGapMd,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return ValueListenableBuilder<GoogleSignInAccount?>(
+      valueListenable: auth.currentUser,
+      builder: (context, user, _) {
+        final photoUrl = user?.photoUrl;
+        final initials = GoogleAuthService.initialsFor(user);
+        final displayName = user == null
+            ? 'Kanso Account'
+            : (user.displayName?.trim().isNotEmpty ?? false)
+                ? user.displayName!
+                : 'Google User';
+        final email = user?.email ?? 'Not signed in';
+
+        return AlertDialog(
+          title: Row(
             children: <Widget>[
-              Text('Project Architect', style: theme.textTheme.titleMedium),
-              Text(
-                'architect@tecton.local',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: colors.primaryContainer,
+                backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
+                    ? NetworkImage(photoUrl)
+                    : null,
+                child: (photoUrl == null || photoUrl.isEmpty)
+                    ? Text(
+                        initials,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: colors.onPrimaryContainer,
+                        ),
+                      )
+                    : null,
+              ),
+              ArvelaSpacing.hGapMd,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      displayName,
+                      style: theme.textTheme.titleMedium,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      email,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-        ],
-      ),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Divider(height: 1),
-            ArvelaSpacing.vGapSm,
-            _LicenseStatusDialog._infoRow(theme, 'Role', 'Lead Modeler / Admin'),
-            _LicenseStatusDialog._infoRow(theme, 'Organization', 'Tecton Studio'),
-            _LicenseStatusDialog._infoRow(theme, 'Access', 'Full Read & Write'),
-            ArvelaSpacing.vGapSm,
-            Container(
-              padding: ArvelaSpacing.paddingSm,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
-                borderRadius: ArvelaRadius.borderMd,
-                border: Border.fromBorderSide(
-                  isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
-                ),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.cloud_done_outlined,
-                    size: 16,
-                    color: colors.primary,
-                  ),
-                  ArvelaSpacing.hGapSm,
-                  Expanded(
-                    child: Text(
-                      'All local projects backed up to disk',
-                      style: theme.textTheme.labelSmall,
+          content: SizedBox(
+            width: 360,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: auth.isBusy,
+              builder: (context, busy, _) {
+                return ValueListenableBuilder<String?>(
+                  valueListenable: auth.lastError,
+                  builder: (context, error, _) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Divider(height: 1),
+                        ArvelaSpacing.vGapSm,
+                        _LicenseStatusDialog._infoRow(
+                          theme,
+                          'Workspace',
+                          ArvelaBrand.name,
+                        ),
+                        _LicenseStatusDialog._infoRow(
+                          theme,
+                          'Status',
+                          user != null ? 'Signed in with Google' : 'Local Mode',
+                        ),
+                        if (user != null)
+                          _LicenseStatusDialog._infoRow(
+                            theme,
+                            'Account ID',
+                            user.id,
+                          ),
+                        if (error != null && error.isNotEmpty) ...<Widget>[
+                          ArvelaSpacing.vGapSm,
+                          Text(
+                            error,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.error,
+                            ),
+                          ),
+                        ],
+                        ArvelaSpacing.vGapSm,
+                        Container(
+                          padding: ArvelaSpacing.paddingSm,
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest
+                                .withValues(alpha: 0.5),
+                            borderRadius: ArvelaRadius.borderMd,
+                            border: Border.fromBorderSide(
+                              isDark
+                                  ? ArvelaBorders.sideDark
+                                  : ArvelaBorders.sideLight,
+                            ),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                user != null
+                                    ? Icons.verified_user_outlined
+                                    : Icons.cloud_off_outlined,
+                                size: 16,
+                                color: colors.primary,
+                              ),
+                              ArvelaSpacing.hGapSm,
+                              Expanded(
+                                child: Text(
+                                  user != null
+                                      ? 'Google OAuth active for com.kanso.app'
+                                      : 'Sign in with Google to sync your Kanso profile',
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (busy) ...<Widget>[
+                          ArvelaSpacing.vGapSm,
+                          const LinearProgressIndicator(minHeight: 2),
+                        ],
+                      ],
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          actions: <Widget>[
+            ValueListenableBuilder<bool>(
+              valueListenable: auth.isBusy,
+              builder: (context, busy, _) {
+                if (user == null) {
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      TextButton(
+                        onPressed:
+                            busy ? null : () => Navigator.of(context).pop(),
+                        child: const Text('Close'),
+                      ),
+                      ArvelaSpacing.hGapXs,
+                      FilledButton.icon(
+                        onPressed: busy ? null : () => auth.signIn(),
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text('Sign in with Google'),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : () => auth.signOut(),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: const Text('Sign out'),
                     ),
-                  ),
-                ],
-              ),
+                    ArvelaSpacing.hGapXs,
+                    FilledButton(
+                      onPressed:
+                          busy ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
-        ),
-      ),
-      actions: <Widget>[
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
-      ],
+        );
+      },
     );
   }
 }

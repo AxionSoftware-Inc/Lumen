@@ -173,14 +173,19 @@ class OpeningAuthoringViewportHandler {
     }
 
     final offset = openingTool.offsetMeters;
-    final kind =
-        draftSession.interactionMode == RenderSceneInteractionMode.addDoor ||
+    final isWallOpening =
+        draftSession.interactionMode == RenderSceneInteractionMode.addWallOpening;
+    final kind = isWallOpening
+        ? 'Wall Opening'
+        : (draftSession.interactionMode == RenderSceneInteractionMode.addDoor ||
                 (draftSession.interactionMode ==
                         RenderSceneInteractionMode.moveOpening &&
                     draftSession.draftMoveTarget?.kindKey == 'door')
             ? 'Door'
-            : 'Window';
-    final sillHeight = kind == 'Window' ? openingTool.sillHeightMeters : 0.0;
+            : 'Window');
+    final sillHeight = (kind == 'Window' || isWallOpening)
+        ? openingTool.sillHeightMeters
+        : 0.0;
     final valid = OpeningAuthoringGeometry.isValid(
       hostWall: hostWall,
       offsetMeters: offset,

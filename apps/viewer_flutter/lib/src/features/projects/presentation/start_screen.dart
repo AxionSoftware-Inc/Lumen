@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../core/services/google_auth_service.dart';
 import '../application/start_screen/saved_projects_repository.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
@@ -81,6 +83,7 @@ class _StartScreenState extends State<StartScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(GoogleAuthService.instance.initialize());
     unawaited(_loadTemplatePreferences());
     unawaited(_loadProjectPreviews());
     unawaited(_loadSavedProjects());

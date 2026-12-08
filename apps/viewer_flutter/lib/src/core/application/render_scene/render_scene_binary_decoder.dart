@@ -345,6 +345,7 @@ RenderSceneLoadResult parseRenderSceneBinary(
     final extractedGrids = <RenderSceneGridAxis>[];
     final importedSheets = <RenderSceneImportedSheet>[];
     final importedCameras = <RenderSceneImportedCamera>[];
+    final importedSchedules = <RenderSceneImportedSchedule>[];
     final filteredObjects = <RenderSceneObject>[];
     for (final obj in rawObjects) {
       final arvelaType =
@@ -478,6 +479,53 @@ RenderSceneLoadResult parseRenderSceneBinary(
         );
         continue;
       }
+      if (arvelaType == 'schedule') {
+        final name = obj.metadata['schedule_name']?.toString() ??
+            obj.metadata['element_name']?.toString() ??
+            'Schedule';
+        final cat =
+            obj.metadata['schedule_category']?.toString() ?? 'Multi-Category';
+        final revitId = obj.metadata['revit_id']?.toString() ??
+            '${obj.elementId ?? importedSchedules.length}';
+        var headers = const <String>[];
+        var rows = const <List<String>>[];
+        try {
+          final rawH = obj.metadata['headers_json']?.toString() ?? '';
+          if (rawH.isNotEmpty) {
+            final decoded = jsonDecode(rawH);
+            if (decoded is List) {
+              headers = List<String>.unmodifiable(
+                decoded.map((e) => e?.toString() ?? ''),
+              );
+            }
+          }
+          final rawR = obj.metadata['rows_json']?.toString() ?? '';
+          if (rawR.isNotEmpty) {
+            final decoded = jsonDecode(rawR);
+            if (decoded is List) {
+              rows = List<List<String>>.unmodifiable(
+                decoded.whereType<List>().map(
+                      (r) => List<String>.unmodifiable(
+                        r.map((c) => c?.toString() ?? ''),
+                      ),
+                    ),
+              );
+            }
+          }
+        } catch (_) {}
+        if (headers.isNotEmpty || rows.isNotEmpty) {
+          importedSchedules.add(
+            RenderSceneImportedSchedule(
+              id: 'schedule-revit-$revitId',
+              name: name,
+              category: cat,
+              headers: headers,
+              rows: rows,
+            ),
+          );
+        }
+        continue;
+      }
       if (arvelaType == 'floor_plan' || arvelaType == 'elevation') {
         continue;
       }
@@ -565,6 +613,8 @@ RenderSceneLoadResult parseRenderSceneBinary(
             List<RenderSceneImportedSheet>.unmodifiable(importedSheets),
         importedCameras:
             List<RenderSceneImportedCamera>.unmodifiable(importedCameras),
+        importedSchedules:
+            List<RenderSceneImportedSchedule>.unmodifiable(importedSchedules),
         source: source,
         diagnostics: diagnostics,
       ),

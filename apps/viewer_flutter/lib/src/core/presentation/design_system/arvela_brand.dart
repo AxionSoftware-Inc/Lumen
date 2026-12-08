@@ -8,9 +8,9 @@ export 'arvela_tokens.dart';
 /// code. Other presentation modules consume this contract instead of defining
 /// local product names, fonts or wordmark styling.
 abstract final class ArvelaBrand {
-  static const String name = 'Tecton';
+  static const String name = 'Kanso';
   static const String releaseVersion = 'v0.4.0';
-  static const String projectName = 'Tecton Project';
+  static const String projectName = 'Kanso Project';
   static const String displayFontFamily = 'Avenir Next';
   static const String bodyFontFamily = 'sans-serif';
   static const List<String> fontFallback = <String>[

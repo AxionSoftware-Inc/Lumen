@@ -147,7 +147,8 @@ class DraftConfirmCoordinator {
         final openingDraft = viewportController.draftOpening;
         final selectedWall = selectedObject(scene)?.kindKey == 'wall';
         final selectedOpening = selectedObject(scene)?.kindKey == 'door' ||
-            selectedObject(scene)?.kindKey == 'window';
+            selectedObject(scene)?.kindKey == 'window' ||
+            selectedObject(scene)?.kindKey == 'opening';
         return openingDraft != null &&
             openingDraft.valid &&
             (openingTool.hostWall != null || selectedWall || selectedOpening);

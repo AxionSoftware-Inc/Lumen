@@ -116,7 +116,11 @@ RenderSceneDTO build_render_scene(
             scene.objects.push_back(std::move(object));
             return;
         }
-        if (object.mesh.positions.empty() || object.mesh.indices.empty()) {
+        const auto is_wall_opening_obj =
+            object.metadata.find("opening_role") != object.metadata.end() &&
+            object.metadata.at("opening_role") == "wall_opening";
+        if (!is_wall_opening_obj &&
+            (object.mesh.positions.empty() || object.mesh.indices.empty())) {
             return;
         }
         for (const auto& point : object.mesh.positions) {
@@ -398,13 +402,18 @@ RenderSceneDTO build_render_scene(
                 // (column/beam) is rendered once as its own authoritative
                 // object. Never emit a duplicate selectable opening object.
                 if (opening.kind == tbe::core::OpeningKind::StructuralVoid) continue;
+                const auto* opening_element = document.find_ptr(opening.element_id);
+                const auto is_wall_opening = opening_element != nullptr && (
+                    opening_element->name() == "Wall Opening" ||
+                    (opening_element->metadata().contains("opening_role") &&
+                     opening_element->metadata().at("opening_role").value == "wall_opening")
+                );
                 const auto opening_kind = opening.kind == tbe::core::OpeningKind::Door ? ApiElementKind::Door : ApiElementKind::Window;
                 // Do not build opening meshes that the current startup stage
                 // will immediately discard. Large projects request these in
                 // the dedicated Openings stage, which keeps the structural
                 // first frame cheap without changing the source document.
                 if (!render_scene_stage_includes_kind(stage, opening_kind)) continue;
-                const auto* opening_element = document.find_ptr(opening.element_id);
                 const auto opening_level_id =
                     opening_element != nullptr && opening_element->door() != nullptr
                         ? opening_element->door()->level_id
@@ -426,18 +435,29 @@ RenderSceneDTO build_render_scene(
                 std::vector<RenderSceneFeatureEdgeDTO> opening_edges;
                 std::vector<RenderSceneFeatureEdgeDTO> glass_edges;
                 RenderSceneMeshDTO glass_mesh;
-                const auto is_window = opening.kind == tbe::core::OpeningKind::Window;
-                const auto opening_mesh = make_opening_mesh(
-                    *wall,
-                    opening,
-                    base_elevation,
-                    &opening_edges,
-                    is_window ? &glass_mesh : nullptr,
-                    is_window ? &glass_edges : nullptr
-                );
-                std::string opening_material = is_window
-                    ? "window_frame"
-                    : material_category_name(opening_kind);
+                const auto is_window = !is_wall_opening && opening.kind == tbe::core::OpeningKind::Window;
+                AABB3D void_bounds{};
+                RenderSceneMeshDTO opening_mesh;
+                if (is_wall_opening) {
+                    void_bounds = make_opening_void_bounds_and_edges(
+                        *wall,
+                        opening,
+                        base_elevation,
+                        &opening_edges
+                    );
+                } else {
+                    opening_mesh = make_opening_mesh(
+                        *wall,
+                        opening,
+                        base_elevation,
+                        &opening_edges,
+                        is_window ? &glass_mesh : nullptr,
+                        is_window ? &glass_edges : nullptr
+                    );
+                }
+                std::string opening_material = is_wall_opening
+                    ? "generic"
+                    : (is_window ? "window_frame" : material_category_name(opening_kind));
                 const auto host_op_mat = element.metadata().find("opening." + std::to_string(opening.element_id) + ".material_name");
                 if (host_op_mat != element.metadata().end() && !host_op_mat->second.value.empty()) {
                     opening_material = host_op_mat->second.value;
@@ -455,6 +475,10 @@ RenderSceneDTO build_render_scene(
                     {"level_offset_meters", std::to_string(opening_level_offset)},
                     {"level_locked", opening_locked ? "true" : "false"},
                 };
+                if (is_wall_opening) {
+                    opening_meta["opening_role"] = "wall_opening";
+                    opening_meta["name"] = "Wall Opening";
+                }
                 if (host_op_mat != element.metadata().end()) opening_meta["material_name"] = host_op_mat->second.value;
                 if (host_op_color != element.metadata().end()) opening_meta["material_color"] = host_op_color->second.value;
                 if (host_op_id != element.metadata().end()) opening_meta["material_id"] = host_op_id->second.value;
@@ -468,6 +492,9 @@ RenderSceneDTO build_render_scene(
                     opening_material,
                     std::move(opening_meta)
                 );
+                if (is_wall_opening) {
+                    opening_object.bounds = void_bounds;
+                }
                 opening_object.feature_edges = std::move(opening_edges);
                 append_object(std::move(opening_object), opening_element);
 

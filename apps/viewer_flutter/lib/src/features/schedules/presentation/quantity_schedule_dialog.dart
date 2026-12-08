@@ -7,6 +7,7 @@ import '../application/schedule_csv_export_service.dart';
 import '../domain/project_schedule_kind.dart';
 import 'widgets/opening_schedule_tables.dart';
 import 'widgets/quantity_schedule_table.dart';
+import 'widgets/revit_schedule_table.dart';
 import 'widgets/room_schedule_table.dart';
 import 'widgets/wall_schedule_table.dart';
 
@@ -41,6 +42,7 @@ class QuantityScheduleWorkspace extends StatefulWidget {
 class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
   RenderScene? _detectedScene;
   bool _isLoading = false;
+  int _selectedImportedScheduleIndex = -1;
 
   @override
   void initState() {
@@ -113,12 +115,54 @@ class _QuantityScheduleWorkspaceState extends State<QuantityScheduleWorkspace> {
   }
 
   Widget _buildActiveTable(RenderSceneEstimateSummary summary) {
-    return switch (widget.kind) {
-      ProjectScheduleKind.rooms => RoomScheduleTable(scene: _effectiveScene),
-      ProjectScheduleKind.quantities => QuantityScheduleTable(summary: summary),
-      ProjectScheduleKind.walls => WallScheduleTable(scene: _effectiveScene),
-      ProjectScheduleKind.doors => DoorScheduleTable(scene: _effectiveScene),
-      ProjectScheduleKind.windows => WindowScheduleTable(scene: _effectiveScene),
-    };
+    final imported = _effectiveScene.importedSchedules;
+    if (widget.kind != ProjectScheduleKind.quantities || imported.isEmpty) {
+      return switch (widget.kind) {
+        ProjectScheduleKind.rooms => RoomScheduleTable(scene: _effectiveScene),
+        ProjectScheduleKind.quantities => QuantityScheduleTable(summary: summary),
+        ProjectScheduleKind.walls => WallScheduleTable(scene: _effectiveScene),
+        ProjectScheduleKind.doors => DoorScheduleTable(scene: _effectiveScene),
+        ProjectScheduleKind.windows => WindowScheduleTable(scene: _effectiveScene),
+      };
+    }
+
+    final activeIdx = _selectedImportedScheduleIndex >= imported.length
+        ? -1
+        : _selectedImportedScheduleIndex;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: Row(
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('Umumiy Miqdorlar'),
+                selected: activeIdx == -1,
+                onSelected: (_) =>
+                    setState(() => _selectedImportedScheduleIndex = -1),
+              ),
+              const SizedBox(width: 8),
+              for (var i = 0; i < imported.length; i++) ...<Widget>[
+                ChoiceChip(
+                  label: Text(imported[i].name),
+                  selected: activeIdx == i,
+                  onSelected: (_) =>
+                      setState(() => _selectedImportedScheduleIndex = i),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: activeIdx == -1
+              ? QuantityScheduleTable(summary: summary)
+              : RevitScheduleTable(schedule: imported[activeIdx]),
+        ),
+      ],
+    );
   }
 }

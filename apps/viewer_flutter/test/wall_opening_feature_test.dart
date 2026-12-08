@@ -28,6 +28,79 @@ class _MockAuthoringGateway
         ViewerRoofAuthoringGateway,
         ViewerStairAuthoringGateway {
   RenderScene? scene;
+  Map<String, Object?>? lastCreateDoorArgs;
+  Map<String, Object?>? lastCreateWindowArgs;
+  Map<String, Object?>? lastUpdateOpeningArgs;
+
+  @override
+  Future<RenderSceneLoadResult> createDoor({
+    required String name,
+    required int hostWallId,
+    required double offsetMeters,
+    required double widthMeters,
+    required double heightMeters,
+  }) async {
+    lastCreateDoorArgs = <String, Object?>{
+      'name': name,
+      'hostWallId': hostWallId,
+      'offsetMeters': offsetMeters,
+      'widthMeters': widthMeters,
+      'heightMeters': heightMeters,
+    };
+    return RenderSceneLoadResult(
+      scene: scene,
+      warnings: const <String>[],
+      errors: const <String>[],
+    );
+  }
+
+  @override
+  Future<RenderSceneLoadResult> createWindow({
+    required String name,
+    required int hostWallId,
+    required double offsetMeters,
+    required double widthMeters,
+    required double heightMeters,
+    double sillHeightMeters = 0.0,
+  }) async {
+    lastCreateWindowArgs = <String, Object?>{
+      'name': name,
+      'hostWallId': hostWallId,
+      'offsetMeters': offsetMeters,
+      'widthMeters': widthMeters,
+      'heightMeters': heightMeters,
+      'sillHeightMeters': sillHeightMeters,
+    };
+    return RenderSceneLoadResult(
+      scene: scene,
+      warnings: const <String>[],
+      errors: const <String>[],
+    );
+  }
+
+  @override
+  Future<RenderSceneLoadResult> updateHostedOpening({
+    required int openingId,
+    required String kind,
+    required double offsetMeters,
+    required double widthMeters,
+    required double heightMeters,
+    double sillHeightMeters = 0.0,
+  }) async {
+    lastUpdateOpeningArgs = <String, Object?>{
+      'openingId': openingId,
+      'kind': kind,
+      'offsetMeters': offsetMeters,
+      'widthMeters': widthMeters,
+      'heightMeters': heightMeters,
+      'sillHeightMeters': sillHeightMeters,
+    };
+    return RenderSceneLoadResult(
+      scene: scene,
+      warnings: const <String>[],
+      errors: const <String>[],
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -135,5 +208,159 @@ void main() {
     expect(opening.metadata['host_wall_id'], wallObject.elementId);
     expect(opening.metadata['width_meters'], 1.2);
     expect(opening.metadata['height_meters'], 2.1);
+  });
+
+  testWidgets(
+      'Wall inspector shows Openings section and quick-add creates Wall Opening with configured dimensions',
+      (WidgetTester tester) async {
+    final rawJson =
+        File('test/fixtures/render_scene_sample.json').readAsStringSync();
+    final scene = parseRenderSceneJson(rawJson, source: 'test').scene!;
+    final wallObject = scene.objects.firstWhere(
+      (o) => o.kind == 'Wall' || o.elementId == 2,
+    );
+
+    final mock = _MockAuthoringGateway()..scene = scene;
+    final ports = ViewerAuthoringPorts(
+      levels: mock,
+      walls: mock,
+      openings: mock,
+      elements: mock,
+      roofs: mock,
+      stairs: mock,
+    );
+    final commands = AuthoringCommandService(
+      ports: () => ports,
+      creationGateway: () => mock,
+      engineEnabled: () => true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PropertyEditor(
+              scene: scene,
+              target: InspectorTarget.object(wallObject),
+              commands: commands,
+              familyAssets: const LocalFamilyAssetRepository(),
+              units: const ProjectUnitSettings.defaults(),
+              onApplied: (res, msg) async {},
+              onClearSelection: () {},
+              viewRangeMeters: 2,
+              onViewRangeChanged: (val) async {},
+              showPlanViewRange: true,
+              activePlanLevel: scene.levels.firstOrNull,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('DEVOR O‘YIQLARI (OPENINGS)'), findsOneWidget);
+    final quickAddBtn = find.byKey(const ValueKey('wall_quick_add_opening_btn'));
+    expect(quickAddBtn, findsOneWidget);
+
+    await tester.ensureVisible(quickAddBtn);
+    await tester.tap(quickAddBtn);
+    await tester.pumpAndSettle();
+
+    expect(
+      mock.lastCreateDoorArgs != null || mock.lastCreateWindowArgs != null,
+      isTrue,
+    );
+    final name = mock.lastCreateDoorArgs?['name'] ??
+        mock.lastCreateWindowArgs?['name'];
+    expect(name, 'Wall Opening');
+  });
+
+  testWidgets(
+      'Opening inspector allows editing Width, Height, Sill and Offset for Wall Opening',
+      (WidgetTester tester) async {
+    final rawJson =
+        File('test/fixtures/render_scene_sample.json').readAsStringSync();
+    final scene = parseRenderSceneJson(rawJson, source: 'test').scene!;
+    final wallObject = scene.objects.firstWhere(
+      (o) => o.kind == 'Wall' || o.elementId == 2,
+    );
+    final openingScene = RenderSceneEditor.addWallOpening(
+      scene: scene,
+      hostWall: wallObject,
+      offsetMeters: 2.0,
+      widthMeters: 1.2,
+      heightMeters: 2.1,
+      sillHeightMeters: 0.4,
+    );
+    final opening = openingScene.objects.last;
+
+    final mock = _MockAuthoringGateway()..scene = openingScene;
+    final ports = ViewerAuthoringPorts(
+      levels: mock,
+      walls: mock,
+      openings: mock,
+      elements: mock,
+      roofs: mock,
+      stairs: mock,
+    );
+    final commands = AuthoringCommandService(
+      ports: () => ports,
+      creationGateway: () => mock,
+      engineEnabled: () => true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PropertyEditor(
+              scene: openingScene,
+              target: InspectorTarget.object(opening),
+              commands: commands,
+              familyAssets: const LocalFamilyAssetRepository(),
+              units: const ProjectUnitSettings.defaults(),
+              onApplied: (res, msg) async {},
+              onClearSelection: () {},
+              viewRangeMeters: 2,
+              onViewRangeChanged: (val) async {},
+              showPlanViewRange: true,
+              activePlanLevel: openingScene.levels.firstOrNull,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Devor o‘yig‘i (Wall Opening)'), findsOneWidget);
+    final applyBtn = find.byKey(const ValueKey('opening_apply_dimensions_btn'));
+    expect(applyBtn, findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Kenglik (m)'),
+      '1.50',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Balandlik (m)'),
+      '2.20',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Pastki masofa (m)'),
+      '0.50',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Masofa (m)'),
+      '2.50',
+    );
+
+    await tester.ensureVisible(applyBtn);
+    await tester.tap(applyBtn);
+    await tester.pumpAndSettle();
+
+    expect(mock.lastUpdateOpeningArgs, isNotNull);
+    expect(mock.lastUpdateOpeningArgs!['widthMeters'], closeTo(1.5, 1e-4));
+    expect(mock.lastUpdateOpeningArgs!['heightMeters'], closeTo(2.2, 1e-4));
+    expect(mock.lastUpdateOpeningArgs!['sillHeightMeters'], closeTo(0.5, 1e-4));
+    expect(mock.lastUpdateOpeningArgs!['offsetMeters'], closeTo(2.5, 1e-4));
   });
 }

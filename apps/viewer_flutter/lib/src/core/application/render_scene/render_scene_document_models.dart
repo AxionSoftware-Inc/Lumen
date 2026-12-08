@@ -62,6 +62,23 @@ class RenderSceneImportedCamera {
 }
 
 @immutable
+class RenderSceneImportedSchedule {
+  const RenderSceneImportedSchedule({
+    required this.id,
+    required this.name,
+    this.category = 'Multi-Category',
+    this.headers = const <String>[],
+    this.rows = const <List<String>>[],
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final List<String> headers;
+  final List<List<String>> rows;
+}
+
+@immutable
 class RenderScene {
   const RenderScene({
     required this.sceneVersion,
@@ -82,6 +99,7 @@ class RenderScene {
     required this.sections,
     this.importedSheets = const <RenderSceneImportedSheet>[],
     this.importedCameras = const <RenderSceneImportedCamera>[],
+    this.importedSchedules = const <RenderSceneImportedSchedule>[],
     required this.source,
     required this.diagnostics,
   });
@@ -104,6 +122,7 @@ class RenderScene {
   final List<RenderSceneSection> sections;
   final List<RenderSceneImportedSheet> importedSheets;
   final List<RenderSceneImportedCamera> importedCameras;
+  final List<RenderSceneImportedSchedule> importedSchedules;
   final String source;
   final RenderSceneDiagnostics diagnostics;
 
@@ -134,6 +153,7 @@ class RenderScene {
     List<RenderSceneSection>? sections,
     List<RenderSceneImportedSheet>? importedSheets,
     List<RenderSceneImportedCamera>? importedCameras,
+    List<RenderSceneImportedSchedule>? importedSchedules,
     String? source,
     RenderSceneDiagnostics? diagnostics,
   }) {
@@ -156,6 +176,7 @@ class RenderScene {
       sections: sections ?? this.sections,
       importedSheets: importedSheets ?? this.importedSheets,
       importedCameras: importedCameras ?? this.importedCameras,
+      importedSchedules: importedSchedules ?? this.importedSchedules,
       source: source ?? this.source,
       diagnostics: diagnostics ?? this.diagnostics,
     );
@@ -396,6 +417,7 @@ class RenderScene {
       sections: sections,
       importedSheets: importedSheets,
       importedCameras: importedCameras,
+      importedSchedules: importedSchedules,
       source: sourceLabel,
       diagnostics: filteredDiagnostics,
     );

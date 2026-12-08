@@ -17,6 +17,7 @@ dependencies:
   pdf: ^3.13.0
   printing: ^5.15.0
   sentry_flutter: ^9.27.0
+  google_sign_in: ^7.2.0
 
 dev_dependencies:
   flutter_lints: ^4.0.0
