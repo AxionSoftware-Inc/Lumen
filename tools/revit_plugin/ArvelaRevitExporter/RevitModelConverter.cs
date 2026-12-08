@@ -1102,7 +1102,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_Railings,
                 BuiltInCategory.OST_Planting,
                 BuiltInCategory.OST_Ceilings,
-                BuiltInCategory.OST_Toposolid,
+                RevitCompat.ToposolidCategory,
                 BuiltInCategory.OST_Topography,
                 BuiltInCategory.OST_Site,
                 BuiltInCategory.OST_SiteProperty,
@@ -1510,7 +1510,7 @@ namespace ArvelaRevitExporter
                 if (elem.Category == null) continue;
 
                 partsByMat.Clear();
-                BuiltInCategory elemBic = elem.Category.BuiltInCategory;
+                BuiltInCategory elemBic = RevitCompat.GetBuiltInCategory(elem.Category);
                 string rawDisc = GetDisciplineForCategory(elemBic);
                 bool isMepElem = rawDisc == "mep";
                 bool isContextUnderlay = IsElementContextUnderlay(elem, rawDisc, options, forceContextUnderlay);
@@ -1560,7 +1560,7 @@ namespace ArvelaRevitExporter
 
                 long rawElemId = elem.Id.GetId();
                 string catName = elem.Category.Name;
-                BuiltInCategory bic = elem.Category.BuiltInCategory;
+                BuiltInCategory bic = RevitCompat.GetBuiltInCategory(elem.Category);
                 string elemDiscipline = GetDisciplineForCategory(bic);
                 if (options != null && options.IncludeStructure && !options.IncludeArchitecture &&
                     (elem is Wall || elem is Floor))
@@ -1631,7 +1631,8 @@ namespace ArvelaRevitExporter
                             { "material_color", matInfo.ColorHex },
                             { "material_category", matInfo.Category },
                             { "element_name", elem.Name },
-                            { "revit_id", rawElemId.ToString() }
+                            { "revit_id", rawElemId.ToString() },
+                            { "revit_unique_id", elem.UniqueId }
                         }
                     };
 
@@ -1746,7 +1747,7 @@ namespace ArvelaRevitExporter
 
                 long rawElemId = elem.Id.GetId();
                 string catName = elem.Category.Name;
-                BuiltInCategory bic = elem.Category.BuiltInCategory;
+                BuiltInCategory bic = RevitCompat.GetBuiltInCategory(elem.Category);
 
                 if (hasOpaque)
                 {
@@ -1886,7 +1887,7 @@ namespace ArvelaRevitExporter
             };
             CopyElementTypeMetadata(sourceDoc, elem, metaMap, rootTransform);
             CopyParametersToMetadata(elem, metaMap);
-            BuiltInCategory jsonBic = elem.Category?.BuiltInCategory ?? BuiltInCategory.INVALID;
+            BuiltInCategory jsonBic = RevitCompat.GetBuiltInCategory(elem.Category);
             if (GetDisciplineForCategory(jsonBic) == "mep")
             {
                 PopulateMepMetadata(sourceDoc, elem, jsonBic, metaMap, isDefaultFallbackMaterial: matInfo.Category == "default");
@@ -1979,7 +1980,7 @@ namespace ArvelaRevitExporter
             if (Math.Abs(giTransform.Determinant) < 1e-9)
                 return false;
 
-            BuiltInCategory bic = elem.Category.BuiltInCategory;
+            BuiltInCategory bic = RevitCompat.GetBuiltInCategory(elem.Category);
             string? variantSig = BuildSymbolVariantSignature(fi, giTransform, bic, isMepElem);
             if (variantSig == null)
                 return false;
@@ -2170,6 +2171,7 @@ namespace ArvelaRevitExporter
                         { "material_category", matInfo.Category },
                         { "element_name", elem.Name },
                         { "revit_id", rawElemId.ToString() },
+                        { "revit_unique_id", elem.UniqueId },
                         { "family_symbol_mesh_id", part.SymbolId.ToString() },
                     }
                 };
@@ -2514,7 +2516,7 @@ namespace ArvelaRevitExporter
                 return false;
             if (fi.HasModifiedGeometry() || fi.Host != null)
                 return false;
-            BuiltInCategory fbBic = elem.Category.BuiltInCategory;
+            BuiltInCategory fbBic = RevitCompat.GetBuiltInCategory(elem.Category);
             if (GetDisciplineForCategory(fbBic) == "mep" || !IsCacheableSymbolCategory(fbBic))
                 return false;
 
@@ -2529,7 +2531,7 @@ namespace ArvelaRevitExporter
                     GeometryElement? symGeom = fi.Symbol.get_Geometry(geomOptions);
                     if (symGeom != null)
                     {
-                        bool isMep = elem.Category != null && GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+                        bool isMep = elem.Category != null && GetDisciplineForCategory(RevitCompat.GetBuiltInCategory(elem.Category)) == "mep";
                         ExtractSolidGeometry(
                             sourceDoc, elem, symGeom, Transform.Identity,
                             localOpaque, localGlass,
@@ -2700,7 +2702,7 @@ namespace ArvelaRevitExporter
                 return false;
             if (fi.HasModifiedGeometry() || fi.Host != null)
                 return false;
-            BuiltInCategory fbBic = elem.Category.BuiltInCategory;
+            BuiltInCategory fbBic = RevitCompat.GetBuiltInCategory(elem.Category);
             if (GetDisciplineForCategory(fbBic) == "mep" || !IsCacheableSymbolCategory(fbBic))
                 return false;
 
@@ -2713,7 +2715,7 @@ namespace ArvelaRevitExporter
                     GeometryElement? symGeom = fi.Symbol.get_Geometry(geomOptions);
                     if (symGeom != null)
                     {
-                        bool isMep = elem.Category != null && GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+                        bool isMep = elem.Category != null && GetDisciplineForCategory(RevitCompat.GetBuiltInCategory(elem.Category)) == "mep";
                         ExtractSolidGeometryByMaterial(
                             sourceDoc, elem, symGeom, Transform.Identity,
                             localParts, glassCache: glassCache, isLargeProject: isLargeProject, isMep: isMep);
@@ -2811,23 +2813,23 @@ namespace ArvelaRevitExporter
             bool isLargeProject = false)
         {
             bool isHostSweep = elem is WallSweep ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Cornices ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Reveals ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Fascia ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Gutter ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_RoofSoffit ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_EdgeSlab;
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Cornices ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Reveals ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Fascia ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Gutter ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_RoofSoffit ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_EdgeSlab;
 
-            bool isMep = elem.Category != null && GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+            bool isMep = elem.Category != null && GetDisciplineForCategory(RevitCompat.GetBuiltInCategory(elem.Category)) == "mep";
             bool isViewPriority = !isMep && (isHostSweep ||
                                   elem is Wall ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Walls ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Walls ||
                                   elem is FamilyInstance ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Windows ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Doors ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_GenericModel ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Site ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid);
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Windows ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Doors ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_GenericModel ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Site ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == RevitCompat.ToposolidCategory);
 
             if (isViewPriority && fallbackViewOptions != null)
             {
@@ -3057,23 +3059,23 @@ namespace ArvelaRevitExporter
             bool isLargeProject = false)
         {
             bool isHostSweep = elem is WallSweep ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Cornices ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Reveals ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Fascia ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_Gutter ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_RoofSoffit ||
-                               elem.Category?.BuiltInCategory == BuiltInCategory.OST_EdgeSlab;
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Cornices ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Reveals ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Fascia ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Gutter ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_RoofSoffit ||
+                               RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_EdgeSlab;
 
-            bool isMep = elem.Category != null && GetDisciplineForCategory(elem.Category.BuiltInCategory) == "mep";
+            bool isMep = elem.Category != null && GetDisciplineForCategory(RevitCompat.GetBuiltInCategory(elem.Category)) == "mep";
             bool isViewPriority = !isMep && (isHostSweep ||
                                   elem is Wall ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Walls ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Walls ||
                                   elem is FamilyInstance ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Windows ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Doors ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_GenericModel ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Site ||
-                                  elem.Category?.BuiltInCategory == BuiltInCategory.OST_Toposolid);
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Windows ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Doors ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_GenericModel ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == BuiltInCategory.OST_Site ||
+                                  RevitCompat.GetBuiltInCategory(elem.Category) == RevitCompat.ToposolidCategory);
 
             // 1. Agar element View talab qilsa (karniz, sweep, deraza, fasad dekoratsiyasi) va fallbackViewOptions mavjud bo'lsa:
             if (isViewPriority && fallbackViewOptions != null)
@@ -3395,9 +3397,7 @@ namespace ArvelaRevitExporter
                 if (elem is Rebar rebar)
                 {
                     var barType = sourceDoc.GetElement(rebar.GetTypeId()) as RebarBarType;
-                    double diameterFeet = barType != null && barType.BarModelDiameter > 1e-6
-                        ? barType.BarModelDiameter
-                        : (12.0 / 304.8);
+                    double diameterFeet = barType?.get_Parameter(BuiltInParameter.REBAR_BAR_DIAMETER)?.AsDouble() ?? (12.0 / 304.8);
                     double radiusMeters = diameterFeet * 0.5 * FeetToMeters;
 
                     int barCount = rebar.NumberOfBarPositions;
@@ -3407,8 +3407,13 @@ namespace ArvelaRevitExporter
                         IList<Curve>? curves = null;
                         try
                         {
+#if REVIT2024_OR_GREATER
                             curves = rebar.GetTransformedCenterlineCurves(
                                 false, false, false, MultiplanarOption.IncludeAllMultiplanarCurves, i);
+#else
+                            curves = rebar.GetCenterlineCurves(
+                                false, false, false, MultiplanarOption.IncludeAllMultiplanarCurves, i);
+#endif
                         }
                         catch
                         {
@@ -3429,9 +3434,7 @@ namespace ArvelaRevitExporter
                 else if (elem is RebarInSystem rebarInSys)
                 {
                     var barType = sourceDoc.GetElement(rebarInSys.GetTypeId()) as RebarBarType;
-                    double diameterFeet = barType != null && barType.BarModelDiameter > 1e-6
-                        ? barType.BarModelDiameter
-                        : (12.0 / 304.8);
+                    double diameterFeet = barType?.get_Parameter(BuiltInParameter.REBAR_BAR_DIAMETER)?.AsDouble() ?? (12.0 / 304.8);
                     double radiusMeters = diameterFeet * 0.5 * FeetToMeters;
 
                     int barCount = rebarInSys.NumberOfBarPositions;
@@ -3931,9 +3934,9 @@ namespace ArvelaRevitExporter
                         var rgba = colorProp.GetValueAsDoubles();
                         if (rgba != null && rgba.Count >= 3)
                         {
-                            byte r = (byte)Math.Clamp(Math.Round(rgba[0] * 255.0), 0, 255);
-                            byte g = (byte)Math.Clamp(Math.Round(rgba[1] * 255.0), 0, 255);
-                            byte b = (byte)Math.Clamp(Math.Round(rgba[2] * 255.0), 0, 255);
+                            byte r = (byte)RevitCompat.Clamp(Math.Round(rgba[0] * 255.0), 0, 255);
+                            byte g = (byte)RevitCompat.Clamp(Math.Round(rgba[1] * 255.0), 0, 255);
+                            byte b = (byte)RevitCompat.Clamp(Math.Round(rgba[2] * 255.0), 0, 255);
                             diffuseHex = $"#{r:X2}{g:X2}{b:X2}";
                             break;
                         }
@@ -3942,11 +3945,11 @@ namespace ArvelaRevitExporter
 
                 if (asset.FindByName("generic_glossiness") is AssetPropertyDouble glossProp)
                 {
-                    roughness = Math.Clamp(1.0 - glossProp.Value, 0.02, 1.0);
+                    roughness = RevitCompat.Clamp(1.0 - glossProp.Value, 0.02, 1.0);
                 }
                 else if (asset.FindByName("generic_roughness") is AssetPropertyDouble roughProp)
                 {
-                    roughness = Math.Clamp(roughProp.Value, 0.02, 1.0);
+                    roughness = RevitCompat.Clamp(roughProp.Value, 0.02, 1.0);
                 }
 
                 if (asset.FindByName("generic_is_metal") is AssetPropertyBoolean metalBool)
@@ -3955,7 +3958,7 @@ namespace ArvelaRevitExporter
                 }
                 else if (asset.FindByName("generic_reflectivity_at_0deg") is AssetPropertyDouble reflProp && reflProp.Value > 0.5)
                 {
-                    metallic = Math.Clamp(reflProp.Value, 0.0, 1.0);
+                    metallic = RevitCompat.Clamp(reflProp.Value, 0.0, 1.0);
                 }
             }
             catch { }
@@ -4144,7 +4147,7 @@ namespace ArvelaRevitExporter
                 if (isGlass)
                 {
                     if (transparency <= 0) transparency = 70;
-                    int alpha = (int)Math.Clamp(Math.Round((1.0 - transparency / 100.0) * 255.0), 30, 240);
+                    int alpha = (int)RevitCompat.Clamp(Math.Round((1.0 - transparency / 100.0) * 255.0), 30, 240);
                     if (!isBlackOrUnset)
                     {
                         colorHex = $"#{alpha:X2}{revColor.Red:X2}{revColor.Green:X2}{revColor.Blue:X2}";
@@ -4376,9 +4379,9 @@ namespace ArvelaRevitExporter
                 if (param != null && param.HasValue)
                 {
                     ElementId id = param.AsElementId();
-                    if (id != null && id != ElementId.InvalidElementId && levelElevMap.ContainsKey(id.Value))
+                    if (id != null && id != ElementId.InvalidElementId && levelElevMap.ContainsKey(id.GetId()))
                     {
-                        return id.Value;
+                        return id.GetId();
                     }
                 }
             }
@@ -4424,7 +4427,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_CurtainWallPanels => "#93C5FD",
                 BuiltInCategory.OST_CurtainWallMullions => "#64748B",
                 BuiltInCategory.OST_Planting => "#CBD5E1",
-                BuiltInCategory.OST_Toposolid or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#CBD5E1",
+                RevitCompat.ToposolidCategory or BuiltInCategory.OST_Topography or BuiltInCategory.OST_Site or BuiltInCategory.OST_SiteProperty or BuiltInCategory.OST_BuildingPad => "#CBD5E1",
                 BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves or BuiltInCategory.OST_PipeInsulations => "#0284C7",
                 BuiltInCategory.OST_Sprinklers or BuiltInCategory.OST_FireAlarmDevices => "#EF4444",
                 BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves or BuiltInCategory.OST_DuctInsulations => "#0EA5E9",

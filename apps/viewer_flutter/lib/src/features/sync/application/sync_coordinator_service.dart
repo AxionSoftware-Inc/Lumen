@@ -27,6 +27,7 @@ final class SyncCoordinatorService extends ApplicationChangeNotifier {
   SyncServerStatus get status => _status;
   bool get isRunning => _server.isRunning;
   int? get port => _server.actualPort;
+  String get authToken => _server.authToken;
   SyncIncomingProject? get pendingIncomingProject => _pendingIncomingProject;
   bool get hasPendingProject => _pendingIncomingProject != null;
 

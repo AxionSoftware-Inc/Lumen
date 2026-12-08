@@ -12,6 +12,18 @@ namespace ArvelaRevitExporter
     /// </summary>
     public static class RevitCompat
     {
+#if REVIT2024_OR_GREATER
+        public const BuiltInCategory ToposolidCategory = BuiltInCategory.OST_Toposolid;
+#else
+        public const BuiltInCategory ToposolidCategory = (BuiltInCategory)(-9999999);
+#endif
+
+        public static BuiltInCategory GetBuiltInCategory(Category? category) =>
+            category == null ? BuiltInCategory.INVALID : (BuiltInCategory)category.Id.GetId();
+
+        public static double Clamp(double value, double min, double max) =>
+            Math.Min(max, Math.Max(min, value));
+
         /// <summary>
         /// ElementId ni xavfsiz long (int64) qiymat sifatida olish.
         /// Revit 2024+ da ElementId.Value, Revit 2021-2023 da ElementId.IntegerValue ishlatiladi.

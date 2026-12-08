@@ -79,14 +79,28 @@ void main() {
       expect(statusBody, contains('Arvela BIM'));
       expect(statusBody, contains('ready'));
 
+      final unauthorizedPost = await client.postUrl(
+        Uri.parse('http://127.0.0.1:49999/project?name=Smoke'),
+      );
+      unauthorizedPost.add([0x54, 0x42, 0x45, 0x42]);
+      final unauthorizedPostResponse = await unauthorizedPost.close();
+      expect(unauthorizedPostResponse.statusCode, HttpStatus.unauthorized);
+      await unauthorizedPostResponse.drain<void>();
+
       // 2. Test GET /export/binary with registered exporter
       final testBinary = Uint8List.fromList([0x54, 0x42, 0x45, 0x42, 0x01, 0x00, 0x00, 0x00]);
       server.setExportBinaryProvider(() async => testBinary);
 
       final exportReq = await client.getUrl(Uri.parse('http://127.0.0.1:49999/export/binary'));
       final exportResp = await exportReq.close();
-      expect(exportResp.statusCode, equals(HttpStatus.ok));
-      final exportBytes = await exportResp.fold<List<int>>([], (p, e) => p..addAll(e));
+      expect(exportResp.statusCode, equals(HttpStatus.unauthorized));
+      await exportResp.drain<void>();
+
+      final authorizedReq = await client.getUrl(Uri.parse('http://127.0.0.1:49999/export/binary'));
+      authorizedReq.headers.set('X-Arvela-Token', server.authToken);
+      final authorizedResp = await authorizedReq.close();
+      expect(authorizedResp.statusCode, equals(HttpStatus.ok));
+      final exportBytes = await authorizedResp.fold<List<int>>([], (p, e) => p..addAll(e));
       expect(exportBytes, equals(testBinary));
     });
   });

@@ -28,6 +28,7 @@ class StartScreen extends StatefulWidget {
     this.onCreateFamily,
     required this.onSelectTemplate,
     required this.onSettings,
+    this.syncToken,
     required this.templatePreferencesRepository,
     required this.projectPreviewRepository,
     this.savedProjectsRepository,
@@ -47,6 +48,7 @@ class StartScreen extends StatefulWidget {
   final VoidCallback? onCreateFamily;
   final ValueChanged<ProjectTemplate> onSelectTemplate;
   final VoidCallback onSettings;
+  final String? syncToken;
   final StartScreenTemplatePreferencesRepository templatePreferencesRepository;
   final StartScreenProjectPreviewRepository projectPreviewRepository;
   final SavedProjectsRepository? savedProjectsRepository;
@@ -429,6 +431,15 @@ class _StartScreenState extends State<StartScreen> {
                         busy: widget.busy,
                         onSettings: widget.onSettings,
                       ),
+                      if (widget.syncToken != null) ...<Widget>[
+                        ArvelaSpacing.vGapSm,
+                        SelectableText(
+                          'Wi-Fi ulanish tokeni: ${widget.syncToken}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                       ArvelaSpacing.vGapLg,
                       _StartHero(
                         busy: widget.busy,

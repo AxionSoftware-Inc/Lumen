@@ -49,6 +49,38 @@ namespace ArvelaRevitExporter
         public static ImportSummary ImportProject(Document doc, BinaryProjectDocument project)
         {
             var summary = new ImportSummary();
+            var importRecords = new List<BinaryElementRecord>(project.Elements);
+            var symbols = project.Symbols.ToDictionary(s => s.SymbolId);
+            foreach (var inst in project.SymbolInstances)
+            {
+                if (!symbols.TryGetValue(inst.SymbolId, out var symbol))
+                {
+                    summary.Messages.Add($"Symbol #{inst.SymbolId} topilmadi; element #{inst.Id} o'tkazib yuborildi.");
+                    continue;
+                }
+                var vertices = new float[symbol.Vertices.Length];
+                var m = inst.Transform3x4;
+                if (m.Length != 12 || symbol.Vertices.Length % 3 != 0)
+                {
+                    summary.Messages.Add($"Element #{inst.Id} transformi noto'g'ri.");
+                    continue;
+                }
+                for (int i = 0; i < vertices.Length; i += 3)
+                {
+                    float x = symbol.Vertices[i], y = symbol.Vertices[i + 1], z = symbol.Vertices[i + 2];
+                    vertices[i] = m[0] * x + m[1] * y + m[2] * z + m[3];
+                    vertices[i + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
+                    vertices[i + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
+                }
+                importRecords.Add(new BinaryElementRecord
+                {
+                    Id = inst.Id, Kind = inst.Kind, Name = inst.Name, Revision = inst.Revision,
+                    LevelId = inst.LevelId, PosX = inst.PosX, PosY = inst.PosY,
+                    PosZ = inst.PosZ, Width = inst.Width, Depth = inst.Depth, Height = inst.Height,
+                    Vertices = vertices, Indices = symbol.Indices,
+                    Metadata = new Dictionary<string, string>(inst.Metadata)
+                });
+            }
 
             using var tx = new Transaction(doc, "Kanso BIM Ikki Tomonlama Sinxronizatsiya");
             tx.Start();
@@ -82,9 +114,10 @@ namespace ArvelaRevitExporter
                             levelMap[lvl.Id] = newLvl.Id;
                             summary.LevelCount++;
                         }
-                        catch
+                        catch (Exception ex)
                         {
                             levelMap[lvl.Id] = fallbackLevelId;
+                            summary.Messages.Add($"Qavat '{lvl.Name}' yaratilmadi: {ex.Message}");
                         }
                     }
                 }
@@ -126,7 +159,7 @@ namespace ArvelaRevitExporter
 
                 var defaultCatId = RevitCompat.ToCategoryId(BuiltInCategory.OST_GenericModel);
 
-                foreach (var record in project.Elements)
+                foreach (var record in importRecords)
                 {
                     string arvelaType = record.Metadata.TryGetValue("arvela_type", out var atVal)
                         ? (atVal ?? string.Empty).Trim().ToLowerInvariant()
@@ -160,6 +193,12 @@ namespace ArvelaRevitExporter
                         Element? existingElem = doc.GetElement(RevitCompat.ToElementId(origRevitId));
                         if (existingElem != null)
                         {
+                            if (!record.Metadata.TryGetValue("revit_unique_id", out var expectedUniqueId) ||
+                                !string.Equals(existingElem.UniqueId, expectedUniqueId, StringComparison.Ordinal))
+                            {
+                                summary.Messages.Add($"Element #{record.Id}: Revit UniqueId mos kelmadi; o'zgartirish o'tkazib yuborildi.");
+                                continue;
+                            }
                             if (record.Metadata.TryGetValue("deleted", out var delVal) &&
                                 string.Equals(delVal, "true", StringComparison.OrdinalIgnoreCase))
                             {
@@ -169,11 +208,14 @@ namespace ArvelaRevitExporter
                                     existingElementIds.Remove(origRevitId);
                                     summary.DeletedElements++;
                                 }
-                                catch { }
+                                catch (Exception ex)
+                                {
+                                    summary.Messages.Add($"Element #{record.Id} o'chirilmadi: {ex.Message}");
+                                }
                                 continue;
                             }
 
-                            if (TryUpdateExistingElement(existingElem, record, ResolveLevelElevationFeet(project, levelMap, existingLevels, record.LevelId)))
+                            if (TryUpdateExistingElement(existingElem, record, ResolveLevelElevationFeet(project, levelMap, existingLevels, record.LevelId), summary))
                             {
                                 summary.UpdatedElements++;
                             }
@@ -198,8 +240,11 @@ namespace ArvelaRevitExporter
                     if (levelMap.TryGetValue(record.LevelId, out var mappedId))
                     {
                         targetLevelId = mappedId;
-                        var matchedLvl = project.Levels.FirstOrDefault(l => l.Id == record.LevelId);
-                        if (matchedLvl.Id != 0) levelElevMeters = matchedLvl.Elevation;
+                        var matchedElevation = project.Levels
+                            .Where(l => l.Id == record.LevelId)
+                            .Select(l => (double?)l.Elevation)
+                            .FirstOrDefault();
+                        if (matchedElevation.HasValue) levelElevMeters = matchedElevation.Value;
                     }
                     else
                     {
@@ -268,6 +313,7 @@ namespace ArvelaRevitExporter
                     if (record.Vertices == null || record.Vertices.Length < 9 ||
                         record.Indices == null || record.Indices.Length < 3)
                     {
+                        summary.Messages.Add($"Element #{record.Id}: native element ham, 3D geometriya ham yaratilmadi.");
                         continue;
                     }
 
@@ -348,11 +394,12 @@ namespace ArvelaRevitExporter
                     }
                 }
 
-                tx.Commit();
+                if (tx.Commit() != TransactionStatus.Committed)
+                    throw new InvalidOperationException("Revit import tranzaksiyasini yakunlay olmadi.");
             }
             catch (Exception ex)
             {
-                tx.RollBack();
+                if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack();
                 summary.Messages.Add($"Import xatoligi: {ex.Message}");
                 throw;
             }
@@ -366,12 +413,15 @@ namespace ArvelaRevitExporter
             Dictionary<string, Level> existingLevels,
             long recordLevelId)
         {
-            var matchedLvl = project.Levels.FirstOrDefault(l => l.Id == recordLevelId);
-            if (matchedLvl.Id != 0) return matchedLvl.Elevation * MetersToFeet;
+            var matchedElevation = project.Levels
+                .Where(l => l.Id == recordLevelId)
+                .Select(l => (double?)l.Elevation)
+                .FirstOrDefault();
+            if (matchedElevation.HasValue) return matchedElevation.Value * MetersToFeet;
             return existingLevels.Values.FirstOrDefault()?.Elevation ?? 0.0;
         }
 
-        private static bool TryUpdateExistingElement(Element elem, BinaryElementRecord record, double levelElevFeet)
+        private static bool TryUpdateExistingElement(Element elem, BinaryElementRecord record, double levelElevFeet, ImportSummary summary)
         {
             bool changed = false;
             try
@@ -413,6 +463,12 @@ namespace ArvelaRevitExporter
                         }
                     }
                 }
+                else if (elem is DirectShape directShape &&
+                         TryBuildMeshGeometry(record, levelElevFeet, out var geometry))
+                {
+                    directShape.SetShape(geometry);
+                    changed = true;
+                }
                 else if (elem.Location is LocationPoint lp && (Math.Abs(record.PosX) > 1e-5 || Math.Abs(record.PosY) > 1e-5))
                 {
                     XYZ target = new XYZ(record.PosX * MetersToFeet, record.PosY * MetersToFeet, lp.Point.Z);
@@ -434,8 +490,47 @@ namespace ArvelaRevitExporter
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                summary.Messages.Add($"Element #{record.Id} yangilanmadi: {ex.Message}");
+            }
             return changed;
+        }
+
+        private static bool TryBuildMeshGeometry(BinaryElementRecord record, double levelElevFeet, out IList<GeometryObject> geometry)
+        {
+            geometry = new List<GeometryObject>();
+            if (record.Vertices == null || record.Indices == null ||
+                record.Vertices.Length % 3 != 0 || record.Indices.Length % 3 != 0)
+                return false;
+            var builder = new TessellatedShapeBuilder
+            {
+                Target = TessellatedShapeBuilderTarget.AnyGeometry,
+                Fallback = TessellatedShapeBuilderFallback.Mesh
+            };
+            builder.OpenConnectedFaceSet(false);
+            int faceCount = 0;
+            for (int i = 0; i < record.Indices.Length; i += 3)
+            {
+                int a = record.Indices[i], b = record.Indices[i + 1], c = record.Indices[i + 2];
+                int vertexCount = record.Vertices.Length / 3;
+                if (a < 0 || b < 0 || c < 0 || a >= vertexCount || b >= vertexCount || c >= vertexCount)
+                    continue;
+                XYZ Point(int index) => new XYZ(
+                    record.Vertices[index * 3] * MetersToFeet,
+                    record.Vertices[index * 3 + 1] * MetersToFeet,
+                    record.Vertices[index * 3 + 2] * MetersToFeet + levelElevFeet);
+                XYZ p0 = Point(a), p1 = Point(b), p2 = Point(c);
+                if (p0.DistanceTo(p1) < 0.001 || p1.DistanceTo(p2) < 0.001 || p2.DistanceTo(p0) < 0.001)
+                    continue;
+                builder.AddFace(new TessellatedFace(new List<XYZ> { p0, p1, p2 }, ElementId.InvalidElementId));
+                faceCount++;
+            }
+            builder.CloseConnectedFaceSet();
+            if (faceCount == 0) return false;
+            builder.Build();
+            geometry = builder.GetBuildResult().GetGeometricalObjects();
+            return geometry.Count > 0;
         }
 
         private static bool TryParseAxisPoints(BinaryElementRecord record, double levelElevFeet, out XYZ p0, out XYZ p1)

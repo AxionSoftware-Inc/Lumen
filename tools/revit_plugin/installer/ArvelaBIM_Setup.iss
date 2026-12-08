@@ -1,9 +1,9 @@
 ; Arvela BIM Connector for Autodesk Revit
-; Inno Setup Installer Script (Creates ArvelaBIM_Setup_v1.1.0.exe)
+; Inno Setup Installer Script (Creates ArvelaBIM_Setup_v1.1.1.exe)
 ; Supports: Autodesk Revit 2021, 2022, 2023, 2024, 2025, 2026
 
 #define MyAppName "Arvela BIM Connector for Revit"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "Arvela BIM Systems"
 #define MyAppURL "https://arvelabim.com"
 

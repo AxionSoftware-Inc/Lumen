@@ -709,6 +709,7 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     }
     final recoveryEntry = _recoveryEntry;
     return StartScreen(
+      syncToken: widget.dependencies.syncCoordinator?.authToken,
       onOpen: _openProject,
       onCreate: _createProject,
       onCreateFamily: () => unawaited(_createFamily()),

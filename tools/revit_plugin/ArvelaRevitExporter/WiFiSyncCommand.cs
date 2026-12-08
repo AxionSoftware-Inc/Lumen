@@ -41,6 +41,7 @@ namespace ArvelaRevitExporter
 
             string targetIp = dialog.SelectedIp;
             int targetPort = dialog.SelectedPort;
+            string targetToken = dialog.SelectedToken;
 
             try
             {
@@ -75,6 +76,8 @@ namespace ArvelaRevitExporter
                         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
                         string uploadUrl = $"http://{targetIp}:{targetPort}/project?name={Uri.EscapeDataString(doc.Title)}&format=binary";
                         using var content = new ByteArrayContent(gzBytes);
+                        if (!string.IsNullOrEmpty(targetToken))
+                            client.DefaultRequestHeaders.Add("X-Arvela-Token", targetToken);
                         content.Headers.Add("Content-Encoding", "gzip");
                         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
 

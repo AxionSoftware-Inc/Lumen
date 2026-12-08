@@ -128,8 +128,7 @@ namespace ArvelaRevitExporter
     {
         public static void Write(Stream stream, BinaryProjectDocument project)
         {
-            using var buffered = new BufferedStream(stream, 65536);
-            using var writer = new BinaryWriter(buffered, Encoding.UTF8, leaveOpen: true);
+            using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
 
             // 1. 16-byte TBEB v2 Header
             writer.Write(ArvelaBinaryConstants.Magic);
@@ -347,8 +346,29 @@ namespace ArvelaRevitExporter
 
     public static class ArvelaBinaryReader
     {
+        private const int MaxImportBytes = 512 * 1024 * 1024;
+        private const uint MaxArrayItems = 5_000_000;
+
         public static BinaryProjectDocument Read(Stream stream)
         {
+            // GZipStream and ZIP entry streams cannot seek. The v2 chunk reader needs
+            // Position/Length, so materialize these streams before parsing.
+            if (!stream.CanSeek)
+            {
+                using var seekable = new MemoryStream();
+                byte[] block = new byte[65536];
+                int read;
+                while ((read = stream.Read(block, 0, block.Length)) != 0)
+                {
+                    if (seekable.Length + read > MaxImportBytes)
+                        throw new InvalidDataException("Import file exceeds 512 MB.");
+                    seekable.Write(block, 0, read);
+                }
+                seekable.Position = 0;
+                return Read(seekable);
+            }
+            if (stream.Length - stream.Position > MaxImportBytes)
+                throw new InvalidDataException("Import file exceeds 512 MB.");
             using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
 
             uint magic = reader.ReadUInt32();
@@ -374,6 +394,7 @@ namespace ArvelaRevitExporter
 
                 // Levels
                 uint levelCount = reader.ReadUInt32();
+                if (levelCount > MaxArrayItems) throw new InvalidDataException("Too many levels.");
                 for (uint i = 0; i < levelCount; i++)
                 {
                     long id = reader.ReadInt64();
@@ -384,6 +405,7 @@ namespace ArvelaRevitExporter
 
                 // Elements
                 uint elementCount = reader.ReadUInt32();
+                if (elementCount > MaxArrayItems) throw new InvalidDataException("Too many elements.");
                 for (uint i = 0; i < elementCount; i++)
                 {
                     project.Elements.Add(ReadElementRecord(reader));
@@ -403,6 +425,8 @@ namespace ArvelaRevitExporter
                 ushort chunkFlags = reader.ReadUInt16();
                 ushort chunkVersion = reader.ReadUInt16();
                 ulong payloadSize = reader.ReadUInt64();
+                if (payloadSize > (ulong)(baseStream.Length - baseStream.Position))
+                    throw new InvalidDataException($"Invalid {tag} chunk length: {payloadSize}");
 
                 if (tag == "END!")
                 {
@@ -419,6 +443,7 @@ namespace ArvelaRevitExporter
                 else if (tag == "LEVL")
                 {
                     uint lvlCount = reader.ReadUInt32();
+                    if (lvlCount > MaxArrayItems) throw new InvalidDataException("Too many levels.");
                     for (uint i = 0; i < lvlCount; i++)
                     {
                         long id = reader.ReadInt64();
@@ -432,6 +457,7 @@ namespace ArvelaRevitExporter
                 else if (tag == "SYMB")
                 {
                     uint symCount = reader.ReadUInt32();
+                    if (symCount > MaxArrayItems) throw new InvalidDataException("Too many symbols.");
                     for (uint i = 0; i < symCount; i++)
                     {
                         uint symId = reader.ReadUInt32();
@@ -448,6 +474,7 @@ namespace ArvelaRevitExporter
                 else if (tag == "INST")
                 {
                     uint elemCount = reader.ReadUInt32();
+                    if (elemCount > MaxArrayItems) throw new InvalidDataException("Too many elements.");
                     for (uint i = 0; i < elemCount; i++)
                     {
                         projectV2.Elements.Add(ReadElementRecord(reader));
@@ -456,6 +483,7 @@ namespace ArvelaRevitExporter
                 else if (tag == "SINS")
                 {
                     uint instCount = reader.ReadUInt32();
+                    if (instCount > MaxArrayItems) throw new InvalidDataException("Too many instances.");
                     for (uint i = 0; i < instCount; i++)
                     {
                         var inst = new BinarySymbolInstanceRecord
@@ -512,6 +540,7 @@ namespace ArvelaRevitExporter
         private static float[]? ReadFloatArray(BinaryReader reader)
         {
             uint count = reader.ReadUInt32();
+            if (count > MaxArrayItems) throw new InvalidDataException("Too many vertices.");
             if (count == 0) return null;
             var arr = new float[count];
             for (uint i = 0; i < count; i++) arr[i] = reader.ReadSingle();
@@ -521,6 +550,7 @@ namespace ArvelaRevitExporter
         private static int[]? ReadIntArray(BinaryReader reader)
         {
             uint count = reader.ReadUInt32();
+            if (count > MaxArrayItems) throw new InvalidDataException("Too many indices.");
             if (count == 0) return null;
             var arr = new int[count];
             for (uint i = 0; i < count; i++) arr[i] = reader.ReadInt32();
@@ -543,6 +573,7 @@ namespace ArvelaRevitExporter
             ushort len = reader.ReadUInt16();
             if (len == 0) return string.Empty;
             byte[] bytes = reader.ReadBytes(len);
+            if (bytes.Length != len) throw new EndOfStreamException("Truncated TBEB string.");
             return Encoding.UTF8.GetString(bytes);
         }
     }

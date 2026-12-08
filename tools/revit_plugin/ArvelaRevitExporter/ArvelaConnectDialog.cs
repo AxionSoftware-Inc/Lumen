@@ -23,12 +23,14 @@ namespace ArvelaRevitExporter
     {
         public string SelectedIp { get; private set; } = ArvelaNetworkManager.DefaultIp;
         public int SelectedPort { get; private set; } = ArvelaNetworkManager.DefaultPort;
+        public string SelectedToken { get; private set; } = string.Empty;
         public bool IsConfirmed { get; private set; } = false;
         public ExportDisciplineOptions ExportOptions { get; private set; } = ExportDisciplineOptions.All;
 
         private readonly ConnectDialogMode _mode;
         private readonly ComboBox _ipComboBox;
         private readonly TextBox _portTextBox;
+        private readonly PasswordBox _tokenTextBox;
         private readonly TextBlock _statusBadge;
         private readonly Button _actionButton;
         private readonly Button _pingButton;
@@ -52,8 +54,8 @@ namespace ArvelaRevitExporter
 
             Width = 480;
             Height = mode == ConnectDialogMode.PushToTablet
-                ? (linkedModelCount > 0 ? 490 : 450)
-                : 380;
+                ? (linkedModelCount > 0 ? 540 : 500)
+                : 430;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ResizeMode = ResizeMode.NoResize;
             Background = new SolidColorBrush(Color.FromRgb(248, 249, 250));
@@ -118,6 +120,8 @@ namespace ArvelaRevitExporter
             var formGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             formGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             formGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            formGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            formGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var ipBoxStack = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             var ipLabel = new TextBlock
@@ -177,6 +181,14 @@ namespace ArvelaRevitExporter
             portBoxStack.Children.Add(_portTextBox);
             Grid.SetColumn(portBoxStack, 1);
             formGrid.Children.Add(portBoxStack);
+
+            var tokenStack = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            tokenStack.Children.Add(new TextBlock { Text = "Qurilma tokeni (agar yoqilgan bo'lsa):", FontSize = 12 });
+            _tokenTextBox = new PasswordBox { Height = 32, FontSize = 13, Padding = new Thickness(6, 4, 6, 4) };
+            tokenStack.Children.Add(_tokenTextBox);
+            Grid.SetRow(tokenStack, 1);
+            Grid.SetColumnSpan(tokenStack, 2);
+            formGrid.Children.Add(tokenStack);
 
             Grid.SetRow(formGrid, 2);
             mainGrid.Children.Add(formGrid);
@@ -455,6 +467,7 @@ namespace ArvelaRevitExporter
 
             SelectedIp = ip;
             SelectedPort = port;
+            SelectedToken = _tokenTextBox.Password.Trim();
             IsConfirmed = true;
 
             ArvelaNetworkManager.SaveDeviceToHistory(ip);

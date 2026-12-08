@@ -37,6 +37,7 @@ namespace ArvelaRevitExporter
 
             string targetIp = dialog.SelectedIp;
             int targetPort = dialog.SelectedPort;
+            string targetToken = dialog.SelectedToken;
 
             try
             {
@@ -46,26 +47,43 @@ namespace ArvelaRevitExporter
                     async (ct, updateStatus) =>
                     {
                         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+                        if (!string.IsNullOrEmpty(targetToken))
+                            client.DefaultRequestHeaders.Add("X-Arvela-Token", targetToken);
                         string pullUrl = $"http://{targetIp}:{targetPort}/export/delta";
 
                         var response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
                         if (!response.IsSuccessStatusCode)
                         {
+                            response.Dispose();
                             pullUrl = $"http://{targetIp}:{targetPort}/export/binary";
                             response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
                         }
                         if (!response.IsSuccessStatusCode)
                         {
+                            response.Dispose();
                             pullUrl = $"http://{targetIp}:{targetPort}/export/project";
                             response = await client.GetAsync(pullUrl, ct).ConfigureAwait(false);
                         }
 
                         if (!response.IsSuccessStatusCode)
                         {
+                            response.Dispose();
                             throw new InvalidOperationException($"Planshetdan loyihani olib bo'lmadi: {response.StatusCode}");
                         }
 
-                        byte[] raw = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        const int maxBytes = 512 * 1024 * 1024;
+                        using var bodyStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                        using var bodyBuffer = new MemoryStream();
+                        byte[] block = new byte[65536];
+                        int count;
+                        while ((count = await bodyStream.ReadAsync(block, 0, block.Length, ct).ConfigureAwait(false)) > 0)
+                        {
+                            if (bodyBuffer.Length + count > maxBytes)
+                                throw new InvalidDataException("Planshetdan kelgan loyiha 512 MB dan katta.");
+                            bodyBuffer.Write(block, 0, count);
+                        }
+                        byte[] raw = bodyBuffer.ToArray();
+                        response.Dispose();
                         if (raw == null || raw.Length == 0)
                         {
                             throw new InvalidOperationException("Planshetdan bo'sh ma'lumot keldi.");
@@ -77,7 +95,12 @@ namespace ArvelaRevitExporter
                             using var ms = new MemoryStream(raw);
                             using var gz = new GZipStream(ms, CompressionMode.Decompress);
                             using var decompressed = new MemoryStream();
-                            await gz.CopyToAsync(decompressed, ct).ConfigureAwait(false);
+                            while ((count = await gz.ReadAsync(block, 0, block.Length, ct).ConfigureAwait(false)) > 0)
+                            {
+                                if (decompressed.Length + count > maxBytes)
+                                    throw new InvalidDataException("Ochilgan loyiha 512 MB dan katta.");
+                                decompressed.Write(block, 0, count);
+                            }
                             raw = decompressed.ToArray();
                         }
                         return raw;
@@ -90,6 +113,9 @@ namespace ArvelaRevitExporter
                 }
 
                 var importSummary = RevitModelImporter.ImportProject(doc, project);
+                string warnings = importSummary.Messages.Count == 0 ? string.Empty :
+                    "\n\nOgohlantirishlar (" + importSummary.Messages.Count + "):\n" +
+                    string.Join("\n", importSummary.Messages.GetRange(0, Math.Min(5, importSummary.Messages.Count)));
 
                 ArvelaNetworkManager.SaveDeviceToHistory(targetIp);
 
@@ -106,7 +132,7 @@ namespace ArvelaRevitExporter
                     $"• DirectShape fallback: {importSummary.CreatedDirectShapes} ta\n" +
                     $"• O'zgarishsiz moslandi: {importSummary.ExistingMatched} ta\n" +
                     $"• Qavatlar: {importSummary.LevelCount} ta\n" +
-                    $"• Loyiha nomi: {project.ProjectName}"
+                    $"• Loyiha nomi: {project.ProjectName}" + warnings
                 );
 
                 return Result.Succeeded;

@@ -3,7 +3,7 @@
 # plaginni kompilyatsiya qiladi va ArvelaBIM.bundle papkasiga joylaydi.
 
 param(
-    [int[]]$Versions = @(2021, 2022, 2023, 2024, 2025),
+    [int[]]$Versions = @(2021, 2022, 2023, 2024, 2025, 2026),
     [string]$Configuration = "Release",
     [switch]$UseNuGet = $false
 )
@@ -51,7 +51,10 @@ foreach ($v in $Versions) {
         # Chiqish fayllarini bundle ga nusxalash
         $binDir = Join-Path $rootDir "ArvelaRevitExporter\bin\$Configuration\$targetTfm"
         if (Test-Path $binDir) {
-            Get-ChildItem -Path $binDir -Filter "ArvelaRevitExporter.*" | ForEach-Object {
+            Get-ChildItem -Path $binDir -File | Where-Object {
+                $_.Extension -in @('.dll', '.pdb', '.json') -and
+                $_.Name -notmatch '^RevitAPI(UI)?\.dll$'
+            } | ForEach-Object {
                 Copy-Item $_.FullName -Destination $targetContentsDir -Force
             }
             # .addin faylini nusxalash

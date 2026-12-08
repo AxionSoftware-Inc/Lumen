@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -12,11 +13,13 @@ import '../domain/sync_models.dart';
 class WifiSyncHttpServer {
   WifiSyncHttpServer({
     this.port = 48888,
-    this.authToken,
-  });
+    String? authToken,
+  }) : authToken = authToken == null || authToken.trim().isEmpty
+           ? List<String>.generate(4, (_) => Random.secure().nextInt(65536).toRadixString(16).padLeft(4, '0')).join()
+           : authToken.trim();
 
   final int port;
-  final String? authToken;
+  final String authToken;
 
   HttpServer? _server;
   bool _running = false;
@@ -335,11 +338,9 @@ class WifiSyncHttpServer {
   }
 
   bool _isAuthorized(HttpRequest request) {
-    final expected = authToken?.trim();
-    if (expected == null || expected.isEmpty) return true;
+    final expected = authToken;
     final headerToken = request.headers.value('x-arvela-token')?.trim();
-    final queryToken = request.uri.queryParameters['token']?.trim();
-    return headerToken == expected || queryToken == expected;
+    return headerToken == expected;
   }
 
   /// Moves a staged incoming file into the canonical project directory once the

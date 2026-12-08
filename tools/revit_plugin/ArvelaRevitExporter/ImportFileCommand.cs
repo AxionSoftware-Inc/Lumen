@@ -86,6 +86,9 @@ namespace ArvelaRevitExporter
                 }
 
                 var importSummary = RevitModelImporter.ImportProject(doc, project);
+                string warnings = importSummary.Messages.Count == 0 ? string.Empty :
+                    "\n\nOgohlantirishlar (" + importSummary.Messages.Count + "):\n" +
+                    string.Join("\n", importSummary.Messages.GetRange(0, Math.Min(5, importSummary.Messages.Count)));
 
                 TaskDialog.Show(
                     "Kanso BIM — Ikki Tomonlama Import",
@@ -101,7 +104,7 @@ namespace ArvelaRevitExporter
                     $"• O'zgarishsiz moslandi: {importSummary.ExistingMatched} ta\n" +
                     $"• Qavatlar: {importSummary.LevelCount} ta\n" +
                     $"• Loyiha nomi: {project.ProjectName}\n" +
-                    $"• Fayl: {targetPath}"
+                    $"• Fayl: {targetPath}" + warnings
                 );
 
                 return Result.Succeeded;

@@ -16,13 +16,14 @@
     <AssemblyTitle>Arvela BIM Revit Connector</AssemblyTitle>
     <Company>Arvela BIM Systems</Company>
     <Product>Arvela BIM Connector for Autodesk Revit</Product>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Authors>Arvela BIM Systems</Authors>
     <Description>High-speed wireless synchronization between Autodesk Revit and Arvela Mobile/Tablet CAD.</Description>
     <Copyright>Copyright © 2026 Arvela BIM</Copyright>
 
     <!-- Preprocessor constants for multi-version conditional compilation -->
     <DefineConstants>$(DefineConstants);REVIT$(RevitVersion)</DefineConstants>
+    <DefineConstants Condition="$(RevitVersion) &gt;= 2022">$(DefineConstants);REVIT2022_OR_GREATER</DefineConstants>
     <DefineConstants Condition="$(RevitVersion) &gt;= 2024">$(DefineConstants);REVIT2024_OR_GREATER</DefineConstants>
     <DefineConstants Condition="$(RevitVersion) &gt;= 2025">$(DefineConstants);REVIT2025_OR_GREATER</DefineConstants>
 
@@ -56,6 +57,8 @@
 
   <!-- Additional .NET Framework 4.8 packages for modern JSON & HTTP support -->
   <ItemGroup Condition="$(RevitVersion) &lt; 2025">
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <PackageReference Include="System.Net.Http" Version="4.3.4" />
   </ItemGroup>

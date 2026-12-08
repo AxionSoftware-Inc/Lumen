@@ -50,7 +50,8 @@ Agar siz skriptsiz o'zingiz o'rnatmoqchi bo'lsangiz:
 3. Revitda xohlagan loyihangizni oching.
 4. "Arvela BIM" lentasidan "Planshetga Uzatish (Wi-Fi)" tugmasini bosing.
 5. Chiqqan oynada planshet IP manzilini kiriting (yoki "Qurilmalarni qidirish"
-   tugmasini bosing) va "Uzatish" tugmasini bosing.
+   tugmasini bosing). Planshet bosh sahifasidagi Wi-Fi ulanish tokenini
+   "Qurilma tokeni" maydoniga kiriting va "Uzatish" tugmasini bosing.
 6. Bir zumda model planshetda 3D ko'rinishda ochiladi!
 7. Planshetda devorlar yoki o'zgarishlar kiritgach, Revitda
    "Planshetdan Qabul Qilish (Wi-Fi)" tugmasini bosing — barcha yangi devorlar
