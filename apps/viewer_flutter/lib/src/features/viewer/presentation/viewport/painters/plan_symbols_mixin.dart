@@ -281,6 +281,28 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     if (isUnderlay) {
       return const Color(0xFF94A3B8).withValues(alpha: 0.45);
     }
+    final rawHex = (object.metadata['material_color'] ??
+            object.metadata['color'] ??
+            '')
+        .toString()
+        .trim();
+    Color? parsedColor;
+    if (rawHex.startsWith('#') && rawHex.length >= 7) {
+      final parsed = int.tryParse(rawHex.substring(1, 7), radix: 16);
+      if (parsed != null) {
+        parsedColor = Color(0xFF000000 | parsed);
+        final r = (parsed >> 16) & 0xFF;
+        final g = (parsed >> 8) & 0xFF;
+        final b = parsed & 0xFF;
+        final maxDiff = math.max(
+          (r - g).abs(),
+          math.max((g - b).abs(), (r - b).abs()),
+        );
+        if (maxDiff >= 20) {
+          return parsedColor;
+        }
+      }
+    }
     final sys = (object.metadata['mep_system_classification'] ??
             object.metadata['mep_system_name'] ??
             '')
@@ -344,16 +366,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
         cat.contains('nurse call')) {
       return const Color(0xFF7C3AED);
     }
-    final rawHex = (object.metadata['material_color'] ??
-            object.metadata['color'] ??
-            '')
-        .toString()
-        .trim();
-    if (rawHex.startsWith('#') && rawHex.length >= 7) {
-      final parsed = int.tryParse(rawHex.substring(1, 7), radix: 16);
-      if (parsed != null) return Color(0xFF000000 | parsed);
-    }
-    return const Color(0xFF475569);
+    return parsedColor ?? const Color(0xFF475569);
   }
 
   Path? buildCadProxyPlanPath(

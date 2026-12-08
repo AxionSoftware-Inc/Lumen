@@ -4137,8 +4137,11 @@ namespace ArvelaRevitExporter
                 ?? ResolveMepSystemColorHex(sysClass, sysName, bic);
             if (!string.IsNullOrEmpty(mepColor))
             {
-                // Apply authentic MEP system color when material was a generic fallback or neutral grey
-                if (isDefaultFallbackMaterial ||
+                // For MEP distribution elements (pipes, ducts, fittings, terminals),
+                // Revit system color is authoritative so every element in a system
+                // shares one consistent color across 2D and 3D.
+                if (!isEquipmentOrFixture ||
+                    isDefaultFallbackMaterial ||
                     !meta.TryGetValue("material_color", out var existingHex) ||
                     IsNeutralGreyHex(existingHex))
                 {
@@ -4171,16 +4174,16 @@ namespace ArvelaRevitExporter
 
                 if (doc.GetElement(mepSys.GetTypeId()) is MEPSystemType sysType)
                 {
+                    if (sysType.LineColor != null && sysType.LineColor.IsValid)
+                    {
+                        string lineHex = $"#{sysType.LineColor.Red:X2}{sysType.LineColor.Green:X2}{sysType.LineColor.Blue:X2}";
+                        if (!IsNeutralGreyHex(lineHex)) return lineHex;
+                    }
                     if (sysType.MaterialId != null && sysType.MaterialId != ElementId.InvalidElementId &&
                         doc.GetElement(sysType.MaterialId) is Material sysMat && sysMat.Color != null && sysMat.Color.IsValid)
                     {
                         string matHex = $"#{sysMat.Color.Red:X2}{sysMat.Color.Green:X2}{sysMat.Color.Blue:X2}";
                         if (!IsNeutralGreyHex(matHex)) return matHex;
-                    }
-                    if (sysType.LineColor != null && sysType.LineColor.IsValid)
-                    {
-                        string lineHex = $"#{sysType.LineColor.Red:X2}{sysType.LineColor.Green:X2}{sysType.LineColor.Blue:X2}";
-                        if (!IsNeutralGreyHex(lineHex)) return lineHex;
                     }
                 }
             }
