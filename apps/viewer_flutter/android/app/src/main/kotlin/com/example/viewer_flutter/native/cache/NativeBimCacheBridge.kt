@@ -758,6 +758,18 @@ internal object NativeBimCacheBridge {
       return elementId.takeIf { it != 0L && !isHidden(it) }
     }
 
+    fun boundsForSelection(ids: Set<Long>): SceneBounds? {
+      if (closed || ids.isEmpty()) return null
+      var merged: SceneBounds? = null
+      for (primitive in primitives) {
+        val rawId = primitive.elementId
+        val srcId = virtualIfcPartSourceId(rawId) ?: rawId
+        if (!ids.contains(rawId) && !ids.contains(srcId)) continue
+        merged = merged?.let { unionSceneBounds(it, primitive.sourceBounds) } ?: primitive.sourceBounds
+      }
+      return merged
+    }
+
     override fun close() {
       synchronized(this) {
         if (!closed) {

@@ -126,7 +126,7 @@ internal class RenderSceneTouchHandler(
         } else {
           val scale = detector.scaleFactor.toDouble()
           val nextDistance = host.orbitDistance / scale
-          if (scale > 1.0 && host.selectedElementIds.isEmpty() && (nextDistance < 1.5 || host.orbitDistance < 1.5)) {
+          if (ViewportOrbitPolicy.shouldPushCenterDuringZoom(scale, host.selectedElementIds, nextDistance, host.orbitDistance)) {
             // Push orbitCenter forward along camera gaze vector so zoom never stalls or slows to a crawl
             val cosPitch = kotlin.math.cos(host.orbitPitchRadians)
             val forwardX = -cosPitch * kotlin.math.cos(host.orbitYawRadians)
@@ -257,7 +257,7 @@ internal class RenderSceneTouchHandler(
               reanchorOrbitPivotIfNeeded(touchDownX, touchDownY)
             }
             host.orbitYawRadians += dx * 0.01
-            host.orbitPitchRadians = (host.orbitPitchRadians + dy * 0.01).coerceIn(Math.toRadians(-88.0), Math.toRadians(88.0))
+            host.orbitPitchRadians = ViewportOrbitPolicy.clampPitchRadians(host.orbitPitchRadians + dy * 0.01)
           }
           host.markCameraDirty()
           if (host.isPlanarProjection()) {
@@ -373,8 +373,7 @@ internal class RenderSceneTouchHandler(
     if (deltaSeconds <= 0.0) return
 
     host.orbitYawRadians += orbitYawVelocity * deltaSeconds
-    host.orbitPitchRadians = (host.orbitPitchRadians + orbitPitchVelocity * deltaSeconds)
-      .coerceIn(Math.toRadians(-88.0), Math.toRadians(88.0))
+    host.orbitPitchRadians = ViewportOrbitPolicy.clampPitchRadians(host.orbitPitchRadians + orbitPitchVelocity * deltaSeconds)
     val friction = Math.exp(-6.5 * deltaSeconds)
     orbitYawVelocity *= friction
     orbitPitchVelocity *= friction
@@ -417,93 +416,39 @@ internal class RenderSceneTouchHandler(
   private fun reanchorOrbitPivotIfNeeded(screenX: Float, screenY: Float) {
     if (host.projectionMode != "isometric") return
     val selected = host.selectedElementIds
-    val pivotBounds = if (selected.isNotEmpty()) {
-      host.selectionOverlay.boundsForSelection(selected)
-    } else {
-      val cx = host.surfaceWidth * 0.5f
-      val cy = host.surfaceHeight * 0.5f
-      val step = 36f * host.displayDensity
-      val hitId = findElementIdAt(screenX, screenY)
-        ?: if (host.surfaceWidth > 0 && host.surfaceHeight > 0) {
-          findElementIdAt(cx, cy)
-            ?: findElementIdAt(cx - step, cy)
-            ?: findElementIdAt(cx + step, cy)
-            ?: findElementIdAt(cx, cy - step)
-            ?: findElementIdAt(cx, cy + step)
-        } else null
-      hitId?.let { host.selectionOverlay.boundsForSelection(setOf(it)) }
-    } ?: return
+    val pivotBounds = ViewportOrbitPolicy.resolveTargetBounds(
+      selectedIds = selected,
+      selectionOverlay = host.selectionOverlay,
+      nativeBimCache = host.nativeBimCache,
+      screenX = screenX,
+      screenY = screenY,
+      surfaceWidth = host.surfaceWidth,
+      surfaceHeight = host.surfaceHeight,
+      displayDensity = host.displayDensity,
+      findElementIdAt = ::findElementIdAt,
+    ) ?: return
 
-    val targetCenter = host.toFilamentPoint(
-      ScenePoint(
-        (pivotBounds.min.x + pivotBounds.max.x) * 0.5,
-        (pivotBounds.min.y + pivotBounds.max.y) * 0.5,
-        (pivotBounds.min.z + pivotBounds.max.z) * 0.5,
-      ),
-    )
+    val updated = ViewportOrbitPolicy.computeReanchoredOrbit(
+      targetBounds = pivotBounds,
+      hasExplicitSelection = selected.isNotEmpty(),
+      orbitProjectionStyle = host.orbitProjectionStyle,
+      currentCenter = host.orbitCenter,
+      currentDistance = host.orbitDistance,
+      currentYawRadians = host.orbitYawRadians,
+      currentPitchRadians = host.orbitPitchRadians,
+      minimumOrbitDistance = host.minimumOrbitDistance(),
+      toFilamentPoint = host::toFilamentPoint,
+    ) ?: return
 
-    if (host.orbitProjectionStyle == "orthographic") {
-      // In orthographic projection, orbitDistance is the zoom scale while the
-      // camera eye sits far back (>= 450m). Re-anchoring orbitCenter keeps
-      // zoom and viewing angles intact and locks rotation around targetCenter.
-      host.orbitCenter = targetCenter
-      return
-    }
-
-    val cosPitch = cos(host.orbitPitchRadians)
-    val fwdX = -cosPitch * cos(host.orbitYawRadians)
-    val fwdZ = -cosPitch * sin(host.orbitYawRadians)
-    val fwdY = -sin(host.orbitPitchRadians)
-    val eyeX = host.orbitCenter.x - fwdX * host.orbitDistance
-    val eyeY = host.orbitCenter.y - fwdY * host.orbitDistance
-    val eyeZ = host.orbitCenter.z - fwdZ * host.orbitDistance
-
-    val toTargetX = targetCenter.x - eyeX
-    val toTargetY = targetCenter.y - eyeY
-    val toTargetZ = targetCenter.z - eyeZ
-    val forwardDot = toTargetX * fwdX + toTargetY * fwdY + toTargetZ * fwdZ
-    if (forwardDot <= 0.05) {
-      if (selected.isNotEmpty()) {
-        host.orbitCenter = targetCenter
-      }
-      return
-    }
-
-    val dx = eyeX - targetCenter.x
-    val dy = eyeY - targetCenter.y
-    val dz = eyeZ - targetCenter.z
-    val newDist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-    if (!newDist.isFinite() || newDist < host.minimumOrbitDistance()) return
-    // If nothing was explicitly selected, only pivot to the hit object when it is
-    // reasonably close to the gaze axis so off-center taps do not snap the view.
-    if (selected.isEmpty() && (forwardDot / newDist) < 0.35) return
-
-    val horiz = hypot(dx, dz)
-    val newPitch = kotlin.math.atan2(dy, horiz).coerceIn(Math.toRadians(-88.0), Math.toRadians(88.0))
-    val newYaw = kotlin.math.atan2(dz, dx)
-    host.orbitCenter = targetCenter
-    host.orbitDistance = newDist
-    host.orbitYawRadians = newYaw
-    host.orbitPitchRadians = newPitch
+    host.orbitCenter = updated.orbitCenter
+    host.orbitDistance = updated.orbitDistance
+    host.orbitYawRadians = updated.orbitYawRadians
+    host.orbitPitchRadians = updated.orbitPitchRadians
   }
 
   private fun findElementIdAt(x: Float, y: Float): Long? {
     val view = host.filamentView
-    val pickKinds = when (host.activeDiscipline.trim().lowercase()) {
-      "mep" -> host.visibleKinds
-        .filter { it == "proxy" || it == "pipe" || it == "duct" || it == "cable_tray" || it == "mep_equipment" }
-        .toSet()
-        .ifEmpty { host.visibleKinds }
-      "structure" -> host.visibleKinds
-        .filter {
-          it == "column" || it == "beam" || it == "slab" || it == "wall" ||
-            it == "foundation" || it == "structuralcolumn" || it == "structuralframing" ||
-            it == "structuralfoundation" || it == "proxy"
-        }
-        .toSet()
-        .ifEmpty { host.visibleKinds }
-      else -> host.visibleKinds
-    }
+    val pickKinds = ViewportOrbitPolicy.pickableKinds(host.activeDiscipline, host.visibleKinds)
     if (view == null || host.projectionMode == "topDown") {
       val overlayHit = host.selectionOverlay.pickElementAt(x, y, pickKinds)
       if (overlayHit != null) {

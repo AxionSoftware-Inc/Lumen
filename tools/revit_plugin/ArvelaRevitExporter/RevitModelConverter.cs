@@ -318,7 +318,6 @@ namespace ArvelaRevitExporter
 
                 foreach (RevitLinkInstance linkInst in linkCollector)
                 {
-                    if (default3D != null && linkInst.IsHidden(default3D)) continue;
                     Document? linkDoc = null;
                     try { linkDoc = linkInst.GetLinkDocument(); } catch { }
                     if (linkDoc == null || !ShouldIncludeLink(linkInst, linkDoc, options)) continue;

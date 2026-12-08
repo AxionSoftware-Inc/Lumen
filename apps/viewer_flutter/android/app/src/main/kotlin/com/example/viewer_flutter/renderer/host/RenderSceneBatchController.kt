@@ -222,6 +222,9 @@ internal class RenderSceneBatchController(
       return host.projectionMode != "topDown" && host.edgeLineStyle != "off" &&
         (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded")
     }
+    if (!ViewportUnderlayPolicy.isEdgeVisibleInDiscipline(host.activeDiscipline, host.projectionMode, key.kind)) {
+      return false
+    }
     return (host.projectionMode == "topDown" || host.edgeLineStyle != "off") &&
       (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }

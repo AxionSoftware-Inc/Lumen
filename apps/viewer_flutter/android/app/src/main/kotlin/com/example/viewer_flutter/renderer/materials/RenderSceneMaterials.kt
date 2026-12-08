@@ -846,7 +846,7 @@ internal object RenderSceneMaterialFactory {
         }) ?: fallback
       return ResolvedObjectMaterial(
         material = underlayMat,
-        baseColor = floatArrayOf(0.74f, 0.79f, 0.85f, 0.11f),
+        baseColor = ViewportUnderlayPolicy.underlayBaseColor(),
         surfaceKind = 3.0f,
         floorKind = 0.0f,
         isGlass = true,
