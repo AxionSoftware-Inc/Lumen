@@ -219,13 +219,16 @@ internal class RenderSceneBatchController(
 
   fun edgeVisible(key: EdgeBatchKey): Boolean {
     if (key.kind == "sectioncutedge") {
-      return host.projectionMode != "topDown" && host.edgeLineStyle != "off" &&
-        (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded")
+      return host.projectionMode != "topDown" &&
+        (host.displayStyle == "wireframe" || (host.edgeLineStyle != "off" &&
+          (host.displayStyle == "solid" || host.displayStyle == "shaded")))
     }
-    if (!ViewportUnderlayPolicy.isEdgeVisibleInDiscipline(host.activeDiscipline, host.projectionMode, key.kind)) {
+    if (host.displayStyle != "wireframe" &&
+      !ViewportUnderlayPolicy.isEdgeVisibleInDiscipline(host.activeDiscipline, host.projectionMode, key.kind)
+    ) {
       return false
     }
-    return (host.projectionMode == "topDown" || host.edgeLineStyle != "off") &&
+    return (host.projectionMode == "topDown" || host.displayStyle == "wireframe" || host.edgeLineStyle != "off") &&
       (host.displayStyle == "wireframe" || host.displayStyle == "solid" || host.displayStyle == "shaded") &&
       (key.nativeKindMask?.let { mask -> host.nativeCacheBatchVisible(mask, key.levelId) }
         ?: (kindVisible(key.kind) && levelVisible(key.levelId))) &&

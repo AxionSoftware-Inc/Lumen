@@ -148,13 +148,6 @@ internal class RenderSceneViewportController(
     if (host.projectionMode == mode) return
     val edgeGeometryNeedsRefresh =
       (host.projectionMode == "topDown") != (mode == "topDown")
-    val familyFaceRepresentationNeedsRefresh =
-      edgeGeometryNeedsRefresh &&
-        host.currentScene?.objects?.any { objectData ->
-          normalizeKind(objectData.kind) in setOf("column", "proxy", "furniture", "fixture", "equipment", "generic") &&
-            !objectData.metadata["family_asset_id"].isNullOrBlank()
-        } == true &&
-        host.nativeBimCache == null
     val previousMode = host.projectionMode
     host.projectionMode = mode
     if (mode != "topDown" && host.activeLevelId != null) {
@@ -170,21 +163,9 @@ internal class RenderSceneViewportController(
     if (host.supportsFilamentShadows(mode) && shadowsActive && host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady) {
       host.createGroundReceiver(host.engine ?: return, host.scene ?: return, host.currentScene!!)
     }
-    if (familyFaceRepresentationNeedsRefresh && host.materialBuilderReady) {
-      host.rebuildScene()
-    } else if (edgeGeometryNeedsRefresh && host.nativeBimCache == null && host.currentScene != null && host.materialBuilderReady) {
+    if (edgeGeometryNeedsRefresh && host.edgeBatches.isEmpty() && host.nativeBimCache == null && host.currentScene != null && host.materialBuilderReady) {
       host.rebuildEdgeBatchesForProjection()
-      host.syncVisibility()
       host.refreshTintState()
-    }
-    if (edgeGeometryNeedsRefresh && host.nativeBimCache == null) {
-      host.currentScene?.let { sceneState ->
-        host.selectionOverlay.setVisualScene(
-          sceneState.objects.map(host::toVisualObject),
-          sceneState.levels.map { level -> level.name to level.elevationMeters },
-          host.sceneMetrics.bounds,
-        )
-      }
     }
     if (mode == "isometric" && host.gridBatch == null && host.currentScene != null && host.materialBuilderReady) {
       host.createGridBatch(host.engine ?: return, host.scene ?: return, host.currentScene!!)
@@ -192,7 +173,7 @@ internal class RenderSceneViewportController(
       host.destroyGridBatch(host.engine, host.scene)
     }
     host.syncVisibility()
-    if (mode == "isometric" && previousMode != "isometric" && host.nativeBimCache != null) {
+    if (mode == "isometric" && previousMode != "isometric") {
       host.fitCamera()
       host.updateSunLightDirection(mode)
     } else {
@@ -510,6 +491,13 @@ internal class RenderSceneViewportController(
     host.updateSunLightDirection(host.projectionMode)
     host.selectionOverlay.setDisplayStyle(style)
     if (style != "wireframe") refreshFaceMaterials()
+    if (style == "wireframe" && host.edgeBatches.isEmpty()) {
+      if (host.nativeBimCache != null) {
+        rebuildNativeBimCacheEdgeBatches()
+      } else {
+        host.rebuildEdgeBatchesForProjection()
+      }
+    }
     if (style != "wireframe" && host.shadowsEnabled && host.supportsFilamentShadows(host.projectionMode) &&
       host.groundReceiver == null && host.currentScene != null && host.materialBuilderReady
     ) {

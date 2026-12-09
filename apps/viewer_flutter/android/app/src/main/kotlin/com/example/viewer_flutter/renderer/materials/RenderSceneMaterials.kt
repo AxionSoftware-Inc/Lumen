@@ -666,12 +666,11 @@ internal object RenderSceneMaterialFactory {
       transparent = true,
       lit = false,
       depthCulling = true,
-      // MEP faces are rendered before this translucent context. Writing the
-      // nearest context depth prevents back faces and rear edges accumulating
-      // through the building while keeping already-rendered MEP visible.
-      depthWrite = true,
-      doubleSided = false,
-      singlePassTransparent = true,
+      // Keep depthWrite = false and doubleSided = true so front underlay walls
+      // never occlude floors and rear walls behind them.
+      depthWrite = false,
+      doubleSided = true,
+      singlePassTransparent = false,
       targetApi = targetApi,
     ) ?: return null
     val edgeMaterial = buildMaterial(

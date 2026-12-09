@@ -111,20 +111,23 @@ internal class RenderSceneTouchHandler(
         cancelOrbitInertia()
         orbitYawVelocity = 0.0
         orbitPitchVelocity = 0.0
-        reanchorOrbitPivotIfNeeded(detector.focusX, detector.focusY)
+        orbitPivotAnchoredForGesture = true
         return true
       }
 
       override fun onScale(detector: ScaleGestureDetector): Boolean {
+        val rawScale = detector.scaleFactor.toDouble()
+        if (!rawScale.isFinite() || rawScale <= 0.0) return false
+        val scale = rawScale.coerceIn(0.85, 1.18)
+        if (kotlin.math.abs(scale - 1.0) < 1e-4) return true
         if (host.isPlanarProjection()) {
           if (host.projectionMode == "topDown") {
-            host.topDownZoom = (host.topDownZoom / detector.scaleFactor.toDouble()).coerceIn(0.5, 200.0)
+            host.topDownZoom = (host.topDownZoom / scale).coerceIn(0.5, 200.0)
           } else {
-            host.orbitDistance = (host.orbitDistance / detector.scaleFactor.toDouble())
+            host.orbitDistance = (host.orbitDistance / scale)
               .coerceIn(host.minimumPlanarOrbitDistance(), 1200.0)
           }
         } else {
-          val scale = detector.scaleFactor.toDouble()
           val nextDistance = host.orbitDistance / scale
           if (ViewportOrbitPolicy.shouldPushCenterDuringZoom(scale, host.selectedElementIds, nextDistance, host.orbitDistance)) {
             // Push orbitCenter forward along camera gaze vector so zoom never stalls or slows to a crawl
@@ -205,7 +208,11 @@ internal class RenderSceneTouchHandler(
             } else {
               val focusDx = focusX - multiTouchFocusX
               val focusDy = focusY - multiTouchFocusY
-              if (focusDx != 0f || focusDy != 0f) {
+              val maxStepPx = 120f * host.displayDensity
+              if ((focusDx != 0f || focusDy != 0f) &&
+                kotlin.math.abs(focusDx) < maxStepPx &&
+                kotlin.math.abs(focusDy) < maxStepPx
+              ) {
                 if (host.projectionMode == "isometric") {
                   host.panOrbitCamera(focusDx, focusDy)
                   host.markCameraDirty()

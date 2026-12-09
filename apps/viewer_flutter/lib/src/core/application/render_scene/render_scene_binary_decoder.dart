@@ -650,13 +650,15 @@ List<AssemblyLayerDefinition> _parseCompoundLayersMeta(String raw) {
     if (thickMm <= 0.0) continue;
     final fnLower = parts[0].trim().toLowerCase();
     final fn = switch (fnLower) {
-      var s when s.contains('structure') => AssemblyLayerFunction.structure,
+      var s when s.contains('structure') || s.contains('core') =>
+        AssemblyLayerFunction.core,
       var s when s.contains('insulation') || s.contains('thermal') =>
-        AssemblyLayerFunction.thermalAir,
-      var s when s.contains('membrane') => AssemblyLayerFunction.membrane,
-      var s when s.contains('substrate') => AssemblyLayerFunction.substrate,
-      var s when s.contains('finish1') => AssemblyLayerFunction.finish1,
-      var s when s.contains('finish2') => AssemblyLayerFunction.finish2,
+        AssemblyLayerFunction.insulation,
+      var s when s.contains('air') => AssemblyLayerFunction.airGap,
+      var s when s.contains('finish1') || s.contains('exterior') =>
+        AssemblyLayerFunction.exteriorFinish,
+      var s when s.contains('finish2') || s.contains('interior') =>
+        AssemblyLayerFunction.interiorFinish,
       _ => AssemblyLayerFunction.generic,
     };
     layers.add(
@@ -664,8 +666,8 @@ List<AssemblyLayerDefinition> _parseCompoundLayersMeta(String raw) {
         materialId: 0,
         thicknessMeters: thickMm / 1000.0,
         function: fn,
-        priority: fn == AssemblyLayerFunction.structure ? 1 : 3,
-        structural: fn == AssemblyLayerFunction.structure,
+        priority: fn == AssemblyLayerFunction.core ? 1 : 3,
+        structural: fn == AssemblyLayerFunction.core,
         side: AssemblyLayerSide.unspecified,
         wrapsOpenings: false,
         wrapsEnds: false,

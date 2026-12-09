@@ -230,12 +230,36 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     final movingId = draftObjectMove?.object.elementId;
     final visibleBounds = (Offset.zero & projection.canvasSize).inflate(40.0);
     final deferredFittings = <RenderSceneObject>[];
+
+    double? activeLevelMinZ;
+    double? activeLevelMaxZ;
+    if (selectedLevelId != null && scene.levels.isNotEmpty) {
+      final sortedLevels = List<RenderSceneLevel>.of(scene.levels)
+        ..sort((a, b) => a.elevationMeters.compareTo(b.elevationMeters));
+      final idx = sortedLevels.indexWhere((l) => l.levelId == selectedLevelId);
+      if (idx >= 0) {
+        final elev = sortedLevels[idx].elevationMeters;
+        final nextElev = idx + 1 < sortedLevels.length
+            ? sortedLevels[idx + 1].elevationMeters
+            : elev + 3.8;
+        activeLevelMinZ = elev - 0.6;
+        activeLevelMaxZ = math.max(nextElev + 0.3, elev + 3.2);
+      }
+    }
+
     for (final object in objects) {
       if (object.elementId == movingId) continue;
-      if (selectedLevelId != null &&
-          object.levelId != null &&
-          object.levelId != selectedLevelId) {
-        continue;
+      if (selectedLevelId != null) {
+        if (object.levelId != null && object.levelId != 0) {
+          if (object.levelId != selectedLevelId) continue;
+        } else if (activeLevelMinZ != null &&
+            activeLevelMaxZ != null &&
+            object.bounds.isFinite) {
+          final midZ = (object.bounds.min.z + object.bounds.max.z) * 0.5;
+          if (midZ < activeLevelMinZ || midZ > activeLevelMaxZ) {
+            continue;
+          }
+        }
       }
 
       // Fast AABB screen culling
@@ -256,6 +280,8 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
             object.kindKey != 'pipe' &&
             object.kindKey != 'duct') {
           _drawPlanFamilySymbol(canvas, projection, object);
+        } else if (_tryDrawElectricalPlanSymbol(canvas, projection, object)) {
+          continue;
         } else if (_isMepFittingObject(object)) {
           deferredFittings.add(object);
         } else {
@@ -272,6 +298,186 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
     for (final fitting in deferredFittings) {
       _drawPlanCadProxy(canvas, projection, fitting);
     }
+  }
+
+  bool _tryDrawElectricalPlanSymbol(
+    Canvas canvas,
+    RenderSceneProjection projection,
+    RenderSceneObject object,
+  ) {
+    final cat = (object.metadata['revit_category'] ??
+            object.metadata['category'] ??
+            object.metadata['family_category'] ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    if (cat.isEmpty) return false;
+
+    final isWire = cat.contains('wire');
+    final isLightingFix = cat.contains('lighting fixture');
+    final isLightingDev = cat.contains('lighting device');
+    final isElecFix = cat.contains('electrical fixture');
+    final isElecEquip = cat.contains('electrical equipment');
+    final isFireAlarm = cat.contains('fire alarm');
+    final isLowVolt = cat.contains('data device') ||
+        cat.contains('communication') ||
+        cat.contains('security') ||
+        cat.contains('telephone') ||
+        cat.contains('nurse call');
+    final isConduitOrTray =
+        cat.contains('conduit') || cat.contains('cable tray');
+
+    if (!isWire &&
+        !isLightingFix &&
+        !isLightingDev &&
+        !isElecFix &&
+        !isElecEquip &&
+        !isFireAlarm &&
+        !isLowVolt &&
+        !isConduitOrTray) {
+      return false;
+    }
+
+    final id = object.elementId?.toString();
+    final isSelected = id != null && selectedElementIds.contains(id);
+    final color = isSelected
+        ? const Color(0xFF2563EB)
+        : (displayStyle == RenderSceneDisplayStyle.solid
+            ? const Color(0xFF334155)
+            : _resolvePlanProxyColor(object));
+
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSelected ? 2.2 : 1.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = color;
+    final fill = Paint()
+      ..style = PaintingStyle.fill
+      ..color = color.withValues(alpha: isSelected ? 0.25 : 0.14);
+
+    if (isWire) {
+      final pts = object.mesh.positions;
+      if (pts.length >= 2) {
+        final start = projection.project(pts.first).screen;
+        final end = projection.project(pts.last).screen;
+        if ((end - start).distance >= 2.0) {
+          final mid = Offset(
+            (start.dx + end.dx) * 0.5,
+            (start.dy + end.dy) * 0.5 - math.min(18.0, (end - start).distance * 0.12),
+          );
+          final path = Path()
+            ..moveTo(start.dx, start.dy)
+            ..quadraticBezierTo(mid.dx, mid.dy, end.dx, end.dy);
+          canvas.drawPath(
+            path,
+            stroke..strokeWidth = isSelected ? 2.0 : 1.15,
+          );
+        }
+      }
+      return true;
+    }
+
+    if (isConduitOrTray) {
+      if (_isMepFittingObject(object)) {
+        final center = projection.project(object.bounds.center).screen;
+        canvas.drawCircle(center, 3.2, fill);
+        canvas.drawCircle(center, 3.2, stroke);
+        return true;
+      }
+      final pMin = projection.project(object.bounds.min).screen;
+      final pMax = projection.project(object.bounds.max).screen;
+      final rect = Rect.fromPoints(pMin, pMax);
+      if (cat.contains('cable tray')) {
+        canvas.drawRect(rect, fill);
+        canvas.drawRect(rect, stroke);
+      } else {
+        // Conduit: crisp single line along major axis
+        if (rect.width >= rect.height) {
+          canvas.drawLine(
+            Offset(rect.left, rect.center.dy),
+            Offset(rect.right, rect.center.dy),
+            stroke..strokeWidth = isSelected ? 2.2 : 1.5,
+          );
+        } else {
+          canvas.drawLine(
+            Offset(rect.center.dx, rect.top),
+            Offset(rect.center.dx, rect.bottom),
+            stroke..strokeWidth = isSelected ? 2.2 : 1.5,
+          );
+        }
+      }
+      return true;
+    }
+
+    final center = projection.project(object.bounds.center).screen;
+    final pMin = projection.project(object.bounds.min).screen;
+    final pMax = projection.project(object.bounds.max).screen;
+    final rect = Rect.fromPoints(pMin, pMax);
+
+    if (isElecEquip) {
+      final box = Rect.fromCenter(
+        center: center,
+        width: rect.width.clamp(12.0, 36.0),
+        height: rect.height.clamp(8.0, 24.0),
+      );
+      canvas.drawRect(box, fill);
+      canvas.drawRect(box, stroke);
+      final tri = Path()
+        ..moveTo(box.left, box.bottom)
+        ..lineTo(box.right, box.top)
+        ..lineTo(box.right, box.bottom)
+        ..close();
+      canvas.drawPath(tri, Paint()..color = color.withValues(alpha: 0.45));
+      return true;
+    }
+
+    if (isLightingFix) {
+      if (rect.width > 16.0 || rect.height > 16.0) {
+        final box = Rect.fromCenter(
+          center: center,
+          width: rect.width.clamp(10.0, 40.0),
+          height: rect.height.clamp(6.0, 24.0),
+        );
+        canvas.drawRect(box, fill);
+        canvas.drawRect(box, stroke);
+        canvas.drawLine(box.topLeft, box.bottomRight, stroke..strokeWidth = 1.0);
+        canvas.drawLine(box.bottomLeft, box.topRight, stroke..strokeWidth = 1.0);
+      } else {
+        const r = 6.5;
+        canvas.drawCircle(center, r, fill);
+        canvas.drawCircle(center, r, stroke);
+        canvas.drawLine(center + const Offset(-4, -4), center + const Offset(4, 4), stroke);
+        canvas.drawLine(center + const Offset(-4, 4), center + const Offset(4, -4), stroke);
+      }
+      return true;
+    }
+
+    if (isLightingDev || isElecFix) {
+      const r = 5.5;
+      canvas.drawCircle(center, r, fill);
+      canvas.drawCircle(center, r, stroke);
+      if (isElecFix) {
+        canvas.drawLine(center + const Offset(-3, -2), center + const Offset(-7, -2), stroke);
+        canvas.drawLine(center + const Offset(-3, 2), center + const Offset(-7, 2), stroke);
+      } else {
+        canvas.drawLine(center, center + const Offset(6, -6), stroke);
+      }
+      return true;
+    }
+
+    // Fire Alarm / Low Voltage: crisp diamond symbol
+    const d = 6.0;
+    final diamond = Path()
+      ..moveTo(center.dx, center.dy - d)
+      ..lineTo(center.dx + d, center.dy)
+      ..lineTo(center.dx, center.dy + d)
+      ..lineTo(center.dx - d, center.dy)
+      ..close();
+    canvas.drawPath(diamond, fill);
+    canvas.drawPath(diamond, stroke);
+    return true;
   }
 
   Color _resolvePlanProxyColor(RenderSceneObject object) {

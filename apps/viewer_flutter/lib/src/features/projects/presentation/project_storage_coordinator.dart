@@ -403,7 +403,7 @@ class ProjectStorageCoordinator {
     }
 
     if (!sessionState.projectHasChanges) {
-      await saveStartScreenProjectPreview();
+      unawaited(saveStartScreenProjectPreview());
       try {
         await recoveryStore.deleteForProject(sessionState.currentProjectName);
       } catch (_) {}
@@ -521,7 +521,9 @@ class ProjectStorageCoordinator {
         }
       }
 
-      imageBytes ??= await renderSemanticStartScreenPreview(scene);
+      if (scene.objects.length <= 400) {
+        imageBytes ??= await renderSemanticStartScreenPreview(scene);
+      }
       final bytes = imageBytes;
       if (bytes == null || bytes.isEmpty) return;
 
