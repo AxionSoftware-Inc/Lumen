@@ -54,16 +54,38 @@ namespace ArvelaRevitExporter
                 var exportOptions = new ExportDisciplineOptions { IncludeLinkedModels = false };
                 if (!isAuto)
                 {
-                    int linkCount = new FilteredElementCollector(doc)
+                    var allLinks = new FilteredElementCollector(doc)
                         .OfClass(typeof(RevitLinkInstance))
                         .Cast<RevitLinkInstance>()
-                        .Count(l => { try { return l.GetLinkDocument() != null; } catch { return false; } });
-                    if (linkCount > 0)
+                        .ToList();
+                    var loadedLinkNames = new List<string>();
+                    var unloadedLinkNames = new List<string>();
+                    foreach (var l in allLinks)
                     {
+                        Document? ld = null;
+                        try { ld = l.GetLinkDocument(); } catch { }
+                        if (ld != null)
+                            loadedLinkNames.Add(ld.Title);
+                        else
+                            unloadedLinkNames.Add(l.Name);
+                    }
+                    int linkCount = loadedLinkNames.Count;
+                    if (linkCount > 0 || unloadedLinkNames.Count > 0)
+                    {
+                        string unloadedNote = unloadedLinkNames.Count > 0
+                            ? $"\n\nDIQQAT — {unloadedLinkNames.Count} ta link yuklanmagan (Unloaded), ular eksportga kirmaydi:\n• " +
+                              string.Join("\n• ", unloadedLinkNames) +
+                              "\n(Revit → Manage Links orqali Reload qiling)"
+                            : string.Empty;
                         var linkPrompt = new TaskDialog("Arvela BIM — Bog'langan modellar")
                         {
-                            MainInstruction = $"Loyihada {linkCount} ta bog'langan (Revit Link) fayl topildi.",
-                            MainContent = "Bog'langan modellarni qanday eksport qilishni xohlaysiz?",
+                            MainInstruction = $"Yuklangan linklar: {linkCount} ta" +
+                                (unloadedLinkNames.Count > 0 ? $" (Yuklanmagan: {unloadedLinkNames.Count} ta)" : string.Empty),
+                            MainContent = (loadedLinkNames.Count > 0
+                                ? "Yuklangan modellar:\n• " + string.Join("\n• ", loadedLinkNames)
+                                : "Hech qanday link yuklanmagan.") +
+                                unloadedNote +
+                                "\n\nBog'langan modellarni qanday eksport qilishni xohlaysiz?",
                             CommonButtons = TaskDialogCommonButtons.No
                         };
                         linkPrompt.AddCommandLink(

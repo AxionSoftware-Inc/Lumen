@@ -9,35 +9,45 @@ export 'arvela_tokens.dart';
 /// local product names, fonts or wordmark styling.
 abstract final class ArvelaBrand {
   static const String name = 'Kanso';
+  static const String japaneseMark = '簡素';
   static const String releaseVersion = 'v0.4.0';
   static const String projectName = 'Kanso Project';
-  static const String displayFontFamily = 'Avenir Next';
+  static const String displayFontFamily = 'ShipporiMincho';
   static const String bodyFontFamily = 'sans-serif';
+  static const String monoFontFamily = 'monospace';
   static const List<String> fontFallback = <String>[
+    'ShipporiMincho',
+    'Georgia',
+    'serif',
     'sans-serif',
-    'Roboto',
   ];
 
   static ThemeData applyTypography(ThemeData theme) {
     final text = theme.textTheme.apply(fontFamily: bodyFontFamily);
 
-    TextStyle? display(TextStyle? style, FontWeight weight) => style?.copyWith(
+    TextStyle? display(
+      TextStyle? style,
+      FontWeight weight, {
+      double? letterSpacing,
+    }) =>
+        style?.copyWith(
           fontFamily: displayFontFamily,
           fontFamilyFallback: fontFallback,
           fontWeight: weight,
+          letterSpacing: letterSpacing ?? -0.2,
         );
 
     return theme.copyWith(
       textTheme: text.copyWith(
-        displayLarge: display(text.displayLarge, FontWeight.w600),
-        displayMedium: display(text.displayMedium, FontWeight.w600),
-        displaySmall: display(text.displaySmall, FontWeight.w600),
-        headlineLarge: display(text.headlineLarge, FontWeight.w600),
-        headlineMedium: display(text.headlineMedium, FontWeight.w600),
-        headlineSmall: display(text.headlineSmall, FontWeight.w600),
-        titleLarge: display(text.titleLarge, FontWeight.w600),
-        titleMedium: display(text.titleMedium, FontWeight.w500),
-        titleSmall: display(text.titleSmall, FontWeight.w500),
+        displayLarge: display(text.displayLarge, FontWeight.w700, letterSpacing: -0.5),
+        displayMedium: display(text.displayMedium, FontWeight.w700, letterSpacing: -0.4),
+        displaySmall: display(text.displaySmall, FontWeight.w600, letterSpacing: -0.3),
+        headlineLarge: display(text.headlineLarge, FontWeight.w700, letterSpacing: -0.3),
+        headlineMedium: display(text.headlineMedium, FontWeight.w600, letterSpacing: -0.2),
+        headlineSmall: display(text.headlineSmall, FontWeight.w600, letterSpacing: -0.15),
+        titleLarge: display(text.titleLarge, FontWeight.w700, letterSpacing: -0.15),
+        titleMedium: display(text.titleMedium, FontWeight.w600, letterSpacing: -0.1),
+        titleSmall: display(text.titleSmall, FontWeight.w600, letterSpacing: 0.0),
       ),
     );
   }

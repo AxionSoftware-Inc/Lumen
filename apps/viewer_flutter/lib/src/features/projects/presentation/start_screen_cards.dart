@@ -1,25 +1,48 @@
 part of 'start_screen.dart';
 
 class _StartSectionHeader extends StatelessWidget {
-  const _StartSectionHeader({required this.title});
+  const _StartSectionHeader({required this.title, this.trailing});
 
   final String title;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
+        Container(
+          width: 2.5,
+          height: 15,
+          decoration: BoxDecoration(
+            color: isDark ? ArvelaColors.accentDark : ArvelaColors.primary,
+            borderRadius: ArvelaRadius.borderFull,
+          ),
+        ),
+        ArvelaSpacing.hGapSm,
         Text(
           title,
           style: theme.textTheme.titleMedium?.copyWith(
             fontFamily: ArvelaBrand.displayFontFamily,
             fontFamilyFallback: ArvelaBrand.fontFallback,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.2,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.1,
           ),
         ),
+        ArvelaSpacing.hGapMd,
+        Expanded(
+          child: Container(
+            height: 1,
+            color: (isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight)
+                .withValues(alpha: 0.75),
+          ),
+        ),
+        if (trailing != null) ...<Widget>[
+          ArvelaSpacing.hGapMd,
+          trailing!,
+        ],
       ],
     );
   }

@@ -170,6 +170,7 @@ void paintPlanSectionGuide(
   RenderSceneSection section,
   double z, {
   bool isDraft = false,
+  List<Offset>? drawnBubbleCenters,
 }) {
   final start = RenderScenePoint(x: section.start.x, y: section.start.y, z: z);
   final end = RenderScenePoint(x: section.end.x, y: section.end.y, z: z);
@@ -178,19 +179,30 @@ void paintPlanSectionGuide(
   final sDelta = pEnd - pStart;
   final sLen = sDelta.distance;
 
+  final pxPerMeter = (projection
+              .project(const RenderScenePoint(x: 1.0, y: 0.0, z: 0.0))
+              .screen -
+          projection.project(RenderScenePoint.zero()).screen)
+      .distance;
+  final zoomScale = isDraft ? 1.0 : (pxPerMeter / 16.0).clamp(0.32, 1.0);
+  final bubbleRadius = (13.0 * zoomScale).clamp(4.2, 13.0);
+  final arrowLength = (9.0 * zoomScale).clamp(3.2, 9.0);
+  final arrowHalfBase = (6.0 * zoomScale).clamp(2.2, 6.0);
+  final tailHalfWidth = (10.0 * zoomScale).clamp(3.5, 10.0);
+
   const sectionColor = Color(0xFF0284C7);
   if (sLen <= 8.0) {
     if (isDraft) {
       canvas.drawCircle(
         pStart,
-        13.0,
+        bubbleRadius,
         Paint()
           ..color = const Color(0xFFE0F2FE)
           ..style = PaintingStyle.fill,
       );
       canvas.drawCircle(
         pStart,
-        13.0,
+        bubbleRadius,
         Paint()
           ..color = sectionColor
           ..style = PaintingStyle.stroke
@@ -205,16 +217,17 @@ void paintPlanSectionGuide(
 
   final linePaint = Paint()
     ..style = PaintingStyle.stroke
-    ..strokeWidth = isDraft ? 2.4 : 2.0
+    ..strokeWidth = isDraft ? 2.4 : (2.0 * zoomScale).clamp(0.85, 2.0)
     ..color = isDraft
         ? const Color(0xFF0284C7)
-        : sectionColor.withValues(alpha: 0.92);
+        : sectionColor.withValues(alpha: zoomScale < 0.55 ? 0.65 : 0.92);
 
-  const dash = 12.0;
-  const gap = 5.0;
-  const dot = 3.0;
-  var dist = 16.0;
-  final maxDist = sLen - 16.0;
+  final dash = (12.0 * zoomScale).clamp(5.0, 12.0);
+  final gap = (5.0 * zoomScale).clamp(2.5, 5.0);
+  final dot = (3.0 * zoomScale).clamp(1.5, 3.0);
+  final lineInset = bubbleRadius + 2.0;
+  var dist = lineInset;
+  final maxDist = sLen - lineInset;
   while (dist < maxDist) {
     final d1 = math.min(dist + dash, maxDist);
     canvas.drawLine(
@@ -233,53 +246,69 @@ void paintPlanSectionGuide(
     dist += dot + gap;
   }
 
-  const bubbleRadius = 13.0;
   final bubbleCenter = pStart;
-  canvas.drawCircle(
-    bubbleCenter,
-    bubbleRadius,
-    Paint()
-      ..color = isDraft ? const Color(0xFFE0F2FE) : Colors.white
-      ..style = PaintingStyle.fill,
-  );
-  canvas.drawCircle(
-    bubbleCenter,
-    bubbleRadius,
-    Paint()
-      ..color = sectionColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = isDraft ? 2.5 : 2.0,
-  );
+  final minDistSq = (bubbleRadius * 2.25) * (bubbleRadius * 2.25);
+  final overlaps = !isDraft &&
+      drawnBubbleCenters != null &&
+      drawnBubbleCenters.any(
+        (prev) => (prev - bubbleCenter).distanceSquared < minDistSq,
+      );
+  if (!overlaps) {
+    drawnBubbleCenters?.add(bubbleCenter);
+    canvas.drawCircle(
+      bubbleCenter,
+      bubbleRadius,
+      Paint()
+        ..color = isDraft ? const Color(0xFFE0F2FE) : Colors.white
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawCircle(
+      bubbleCenter,
+      bubbleRadius,
+      Paint()
+        ..color = sectionColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isDraft ? 2.5 : (2.0 * zoomScale).clamp(0.9, 2.0),
+    );
 
-  final arrowTip = bubbleCenter + sInward * (bubbleRadius + 9.0);
-  final arrowBase1 = bubbleCenter + sInward * bubbleRadius + sAlong * 6.0;
-  final arrowBase2 = bubbleCenter + sInward * bubbleRadius - sAlong * 6.0;
-  final arrowPath = Path()
-    ..moveTo(arrowBase1.dx, arrowBase1.dy)
-    ..lineTo(arrowTip.dx, arrowTip.dy)
-    ..lineTo(arrowBase2.dx, arrowBase2.dy)
-    ..close();
-  canvas.drawPath(
-    arrowPath,
-    Paint()
-      ..color = sectionColor
-      ..style = PaintingStyle.fill,
-  );
+    final arrowTip = bubbleCenter + sInward * (bubbleRadius + arrowLength);
+    final arrowBase1 =
+        bubbleCenter + sInward * bubbleRadius + sAlong * arrowHalfBase;
+    final arrowBase2 =
+        bubbleCenter + sInward * bubbleRadius - sAlong * arrowHalfBase;
+    final arrowPath = Path()
+      ..moveTo(arrowBase1.dx, arrowBase1.dy)
+      ..lineTo(arrowTip.dx, arrowTip.dy)
+      ..lineTo(arrowBase2.dx, arrowBase2.dy)
+      ..close();
+    canvas.drawPath(
+      arrowPath,
+      Paint()
+        ..color = sectionColor
+        ..style = PaintingStyle.fill,
+    );
 
-  final labelSymbol = _sectionSymbol(section.name);
-  final textPainter = getSectionGuideTextPainter(labelSymbol);
-  textPainter.paint(
-    canvas,
-    bubbleCenter - Offset(textPainter.width * 0.5, textPainter.height * 0.5),
-  );
+    if (bubbleRadius >= 5.5) {
+      final labelSymbol = _sectionSymbol(section.name);
+      final textPainter = getSectionGuideTextPainter(labelSymbol);
+      final textScale = (bubbleRadius / 13.0).clamp(0.45, 1.0);
+      canvas.save();
+      canvas.translate(bubbleCenter.dx, bubbleCenter.dy);
+      canvas.scale(textScale);
+      textPainter.paint(
+        canvas,
+        Offset(-textPainter.width * 0.5, -textPainter.height * 0.5),
+      );
+      canvas.restore();
+    }
+  }
 
-  const tailHalfWidth = 10.0;
   canvas.drawLine(
     pEnd - sInward * tailHalfWidth,
     pEnd + sInward * tailHalfWidth,
     Paint()
       ..color = sectionColor
-      ..strokeWidth = isDraft ? 2.8 : 2.4,
+      ..strokeWidth = isDraft ? 2.8 : (2.4 * zoomScale).clamp(1.0, 2.4),
   );
 
   if (isDraft) {
@@ -320,9 +349,17 @@ mixin PlanAnnotationsMixin on PlanSceneMixin {
   ) {
     final z = scene.levelById(selectedLevelId)?.elevationMeters ?? 0.0;
     final sections = scene.sections;
+    final drawnBubbleCenters = <Offset>[];
 
     for (final section in sections) {
-      paintPlanSectionGuide(canvas, projection, section, z, isDraft: false);
+      paintPlanSectionGuide(
+        canvas,
+        projection,
+        section,
+        z,
+        isDraft: false,
+        drawnBubbleCenters: drawnBubbleCenters,
+      );
     }
     if (draftSection != null) {
       paintPlanSectionGuide(
@@ -386,7 +423,15 @@ mixin PlanAnnotationsMixin on PlanSceneMixin {
     ];
 
     const markerColor = Color(0xFF0F766E);
-    const radius = 12.0;
+    final pxPerMeter = (projection
+                .project(const RenderScenePoint(x: 1.0, y: 0.0, z: 0.0))
+                .screen -
+            projection.project(RenderScenePoint.zero()).screen)
+        .distance;
+    final zoomScale = (pxPerMeter / 16.0).clamp(0.35, 1.0);
+    final radius = (12.0 * zoomScale).clamp(4.5, 12.0);
+    final arrowLength = (8.0 * zoomScale).clamp(3.0, 8.0);
+    final arrowHalfBase = (5.5 * zoomScale).clamp(2.0, 5.5);
 
     for (final (pt, label, arrowDir) in markers) {
       final center = projection.project(pt).screen;
@@ -405,14 +450,14 @@ mixin PlanAnnotationsMixin on PlanSceneMixin {
         Paint()
           ..color = markerColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8,
+          ..strokeWidth = (1.8 * zoomScale).clamp(0.9, 1.8),
       );
 
       // Pointing triangle toward building
-      final tip = center + arrowDir * (radius + 8.0);
+      final tip = center + arrowDir * (radius + arrowLength);
       final perp = Offset(-arrowDir.dy, arrowDir.dx);
-      final b1 = center + arrowDir * radius + perp * 5.5;
-      final b2 = center + arrowDir * radius - perp * 5.5;
+      final b1 = center + arrowDir * radius + perp * arrowHalfBase;
+      final b2 = center + arrowDir * radius - perp * arrowHalfBase;
       final arrowPath = Path()
         ..moveTo(b1.dx, b1.dy)
         ..lineTo(tip.dx, tip.dy)
@@ -427,10 +472,15 @@ mixin PlanAnnotationsMixin on PlanSceneMixin {
 
       // Letter text
       final textPainter = getElevationCalloutTextPainter(label);
+      final textScale = (radius / 12.0).clamp(0.45, 1.0);
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.scale(textScale);
       textPainter.paint(
         canvas,
-        center - Offset(textPainter.width * 0.5, textPainter.height * 0.5),
+        Offset(-textPainter.width * 0.5, -textPainter.height * 0.5),
       );
+      canvas.restore();
     }
   }
 }

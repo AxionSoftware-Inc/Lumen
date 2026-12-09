@@ -34,88 +34,9 @@ internal object RenderSceneEnvironmentBatches {
     applySectionBoxState: (MaterialInstance) -> Unit,
     viewportGroundColor: () -> FloatArray,
   ): GroundReceiverEntry? {
-    val receiverMaterial = groundMaterial ?: return null
-    if (sceneState.objects.isEmpty()) return null
-    if (sceneState.objects.any {
-        val norm = normalizeKind(it.kind)
-        norm == "site" || norm == "ground" || norm == "slab" || norm == "floor"
-      }) {
-      return null
-    }
-    val allBounds = sceneState.objects
-      .map { RenderSceneGeometryUtils.transformBounds(it.bounds) }
-      .reduce(RenderSceneGeometryUtils::unionBounds)
-    val buildingHeight = allBounds.max.y - allBounds.min.y
-    val horizontalMargin = max(35.0, buildingHeight * 2.8 + 20.0)
-    val y = allBounds.min.y - 0.08
-    val minX = allBounds.min.x - horizontalMargin
-    val maxX = allBounds.max.x + horizontalMargin
-    val minZ = allBounds.min.z - horizontalMargin
-    val maxZ = allBounds.max.z + horizontalMargin
-    val positionData = ByteBuffer.allocateDirect(4 * 12).order(ByteOrder.nativeOrder()).apply {
-      putFloat(minX.toFloat()); putFloat(y.toFloat()); putFloat(minZ.toFloat())
-      putFloat(maxX.toFloat()); putFloat(y.toFloat()); putFloat(minZ.toFloat())
-      putFloat(maxX.toFloat()); putFloat(y.toFloat()); putFloat(maxZ.toFloat())
-      putFloat(minX.toFloat()); putFloat(y.toFloat()); putFloat(maxZ.toFloat())
-      flip()
-    }
-    val indexData = ByteBuffer.allocateDirect(6 * Int.SIZE_BYTES)
-      .order(ByteOrder.nativeOrder()).asIntBuffer().apply {
-        put(0); put(2); put(1); put(0); put(3); put(2)
-        flip()
-      }
-    val geometry = GeometryData(
-      vertexCount = 4,
-      indexCount = 6,
-      vertexData = positionData,
-      indexData = indexData,
-      bounds = SceneBounds(
-        ScenePoint(minX, y, minZ),
-        ScenePoint(maxX, y, maxZ),
-      ),
-    )
-    val vertexBuffer = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(geometry.vertexCount)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 28)
-      .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 28)
-      .build(engine)
-      .also { it.setBufferAt(engine, 0, RenderSceneGeometryUtils.vertexDataWithTangents(geometry)) }
-    val indexBuffer = IndexBuffer.Builder()
-      .indexCount(geometry.indexCount)
-      .bufferType(IndexBuffer.Builder.IndexType.UINT)
-      .build(engine)
-      .also { it.setBuffer(engine, geometry.indexData) }
-    val materialInstance = receiverMaterial.createInstance().also { instance ->
-      applySectionBoxState(instance)
-      instance.setParameter("displayShade", 0.0f)
-      instance.setParameter("pbrParams", 0.92f, 0.0f, 0.28f, 1.0f)
-      val groundColor = viewportGroundColor()
-      instance.setParameter(
-        "baseColor",
-        Colors.RgbaType.LINEAR,
-        groundColor[0], groundColor[1], groundColor[2], groundColor[3],
-      )
-    }
-    val entity = EntityManager.get().create()
-    RenderableManager.Builder(1)
-      .boundingBox(RenderSceneGeometryUtils.filamentBox(geometry.bounds))
-      .culling(false)
-      .castShadows(false)
-      .receiveShadows(true)
-      .geometry(0, PrimitiveType.TRIANGLES, vertexBuffer, indexBuffer, 0, geometry.indexCount)
-      .material(0, materialInstance)
-      .build(engine, entity)
-    val attached = realShadowVisible
-    if (attached) scene.addEntity(entity)
-    Log.i(TAG, "Real shadow receiver: ${horizontalMargin.format(2)}m perimeter plane")
-    return GroundReceiverEntry(
-      entity = entity,
-      vertexBuffer = vertexBuffer,
-      indexBuffer = indexBuffer,
-      materialInstance = materialInstance,
-      attached = attached,
-    )
+    // Default shadow-catching ground plane is disabled; users model an
+    // explicit Floor slab when they want ground shadows.
+    return null
   }
 
   fun destroyGroundReceiver(

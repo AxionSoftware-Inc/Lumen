@@ -55,6 +55,7 @@ final class ViewerAppSettings {
     this.polarTracking = true,
     // 4. Reference Grid & Work Plane
     this.showGrid = true,
+    this.autoGridsEnabled = true,
     this.gridSpacing = 1.0,
     this.gridSnap = false,
     this.majorGridDivisions = 5,
@@ -131,6 +132,7 @@ final class ViewerAppSettings {
         snapTolerancePixels = 16.0,
         polarTracking = true,
         showGrid = true,
+        autoGridsEnabled = true,
         gridSpacing = 1.0,
         gridSnap = false,
         majorGridDivisions = 5,
@@ -207,6 +209,7 @@ final class ViewerAppSettings {
 
   // 4. Reference Grid
   final bool showGrid;
+  final bool autoGridsEnabled;
   final double gridSpacing;
   final bool gridSnap;
   final int majorGridDivisions;
@@ -288,6 +291,7 @@ final class ViewerAppSettings {
     double? snapTolerancePixels,
     bool? polarTracking,
     bool? showGrid,
+    bool? autoGridsEnabled,
     double? gridSpacing,
     bool? gridSnap,
     int? majorGridDivisions,
@@ -358,6 +362,7 @@ final class ViewerAppSettings {
       snapTolerancePixels: snapTolerancePixels ?? this.snapTolerancePixels,
       polarTracking: polarTracking ?? this.polarTracking,
       showGrid: showGrid ?? this.showGrid,
+      autoGridsEnabled: autoGridsEnabled ?? this.autoGridsEnabled,
       gridSpacing: gridSpacing ?? this.gridSpacing,
       gridSnap: gridSnap ?? this.gridSnap,
       majorGridDivisions: majorGridDivisions ?? this.majorGridDivisions,
@@ -431,6 +436,7 @@ final class ViewerAppSettings {
         'snapTolerancePixels': snapTolerancePixels,
         'polarTracking': polarTracking,
         'showGrid': showGrid,
+        'autoGridsEnabled': autoGridsEnabled,
         'gridSpacing': gridSpacing,
         'gridSnap': gridSnap,
         'majorGridDivisions': majorGridDivisions,
@@ -518,6 +524,7 @@ final class ViewerAppSettings {
           (json['snapTolerancePixels'] as num?)?.toDouble() ?? 16.0,
       polarTracking: json['polarTracking'] != false,
       showGrid: json['showGrid'] != false,
+      autoGridsEnabled: json['autoGridsEnabled'] != false,
       gridSpacing: (json['gridSpacing'] as num?)?.toDouble() ?? 1.0,
       gridSnap: json['gridSnap'] == true,
       majorGridDivisions:

@@ -225,7 +225,7 @@ mixin PlanGridsMixin on PlanSceneMixin {
     Canvas canvas,
     RenderSceneProjection projection,
   ) {
-    final grids = scene.effectiveGrids;
+    final grids = settings.autoGridsEnabled ? scene.effectiveGrids : scene.grids;
     if (grids.isEmpty) return;
 
     final visibleBounds = Offset.zero & projection.canvasSize;
@@ -256,12 +256,23 @@ mixin PlanGridsMixin on PlanSceneMixin {
       ..color = const Color(0xFF334155);
 
     final annotativeScale = AnnotativeScale.fromRatio(scaleDenominator);
+    final baseBubbleRadius =
+        (annotativeScale.computeScreenFontSize() * 1.05).clamp(8.0, 20.0);
+    final pxPerMeter = (projection
+                .project(const RenderScenePoint(x: 1.0, y: 0.0, z: 0.0))
+                .screen -
+            projection.project(RenderScenePoint.zero()).screen)
+        .distance;
+    // Zoom out qilganda kallakchalar ekranni to'sib qo'ymasligi uchun
+    // ekran pikseli bo'yicha o'lchamni chegaralaymiz va ustma-ust tushganlarini yashiramiz.
     final bubbleRadius =
-        (annotativeScale.computeScreenFontSize() * 1.05).clamp(8.0, 24.0);
-    final gridFontSize = (bubbleRadius * 0.85).clamp(7.0, 18.0);
+        (baseBubbleRadius * (pxPerMeter / 18.0).clamp(0.32, 1.0))
+            .clamp(4.5, 20.0);
+    final gridFontSize = (bubbleRadius * 0.82).clamp(5.2, 16.0);
 
     final uGrids = <(RenderSceneGridAxis, Offset, Offset)>[];
     final vGrids = <(RenderSceneGridAxis, Offset, Offset)>[];
+    final drawnBubbles = <Offset>[];
 
     for (final axis in grids) {
       final p0 = projection.project(axis.start).screen;
@@ -286,17 +297,24 @@ mixin PlanGridsMixin on PlanSceneMixin {
           : (p0.dx < p1.dx ? p0 : p1);
 
       if (visibleBounds.inflate(bubbleRadius * 2).contains(bubbleCenter)) {
-        canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleFillPaint);
-        canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleBorderPaint);
-
-        final textPainter = getGridTextPainter(axis.tag, gridFontSize);
-        textPainter.paint(
-          canvas,
-          Offset(
-            bubbleCenter.dx - textPainter.width * 0.5,
-            bubbleCenter.dy - textPainter.height * 0.5,
-          ),
+        final minBubbleDistSq = (bubbleRadius * 2.25) * (bubbleRadius * 2.25);
+        final overlaps = drawnBubbles.any(
+          (prev) => (prev - bubbleCenter).distanceSquared < minBubbleDistSq,
         );
+        if (!overlaps) {
+          drawnBubbles.add(bubbleCenter);
+          canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleFillPaint);
+          canvas.drawCircle(bubbleCenter, bubbleRadius, bubbleBorderPaint);
+
+          final textPainter = getGridTextPainter(axis.tag, gridFontSize);
+          textPainter.paint(
+            canvas,
+            Offset(
+              bubbleCenter.dx - textPainter.width * 0.5,
+              bubbleCenter.dy - textPainter.height * 0.5,
+            ),
+          );
+        }
       }
     }
 
@@ -310,7 +328,7 @@ mixin PlanGridsMixin on PlanSceneMixin {
           final topY = math.min(prev.$2.dy, curr.$2.dy) - bubbleRadius - 8;
           final pA = Offset(prev.$2.dx, topY);
           final pB = Offset(curr.$2.dx, topY);
-          if ((pB.dx - pA.dx).abs() > 30.0) {
+          if ((pB.dx - pA.dx).abs() > 42.0) {
             canvas.drawLine(pA, pB, dimLinePaint);
             _drawGridDimTick(canvas, pA, tickPaint);
             _drawGridDimTick(canvas, pB, tickPaint);
@@ -342,7 +360,7 @@ mixin PlanGridsMixin on PlanSceneMixin {
           final leftX = math.min(prev.$2.dx, curr.$2.dx) - bubbleRadius - 8;
           final pA = Offset(leftX, prev.$2.dy);
           final pB = Offset(leftX, curr.$2.dy);
-          if ((pB.dy - pA.dy).abs() > 30.0) {
+          if ((pB.dy - pA.dy).abs() > 42.0) {
             canvas.drawLine(pA, pB, dimLinePaint);
             _drawGridDimTick(canvas, pA, tickPaint);
             _drawGridDimTick(canvas, pB, tickPaint);

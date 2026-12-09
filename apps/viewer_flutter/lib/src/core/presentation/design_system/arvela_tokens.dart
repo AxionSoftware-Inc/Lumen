@@ -11,16 +11,20 @@ import 'arvela_brand.dart';
 /// - Nordic Forest / Pine Teal primary with Architectural Slate neutrals
 /// - Precision CAD blue/cyan for selection and drafting guides
 abstract final class ArvelaColors {
-  // Brand Primary (Cobalt Blue)
-  static const Color primary = Color(0xFF1E40AF);
-  static const Color primaryHover = Color(0xFF1E3A8A);
-  static const Color primaryContainer = Color(0xFFDBEAFE);
+  // Brand Primary (Ai-iro / Japanese Architectural Indigo)
+  static const Color primary = Color(0xFF23415A);
+  static const Color primaryHover = Color(0xFF1A3144);
+  static const Color primaryContainer = Color(0xFFE2EAF0);
   static const Color onPrimary = Color(0xFFFFFFFF);
-  static const Color onPrimaryContainer = Color(0xFF172554);
+  static const Color onPrimaryContainer = Color(0xFF16293A);
 
-  // Dark Mode Accent (Electric Sky / Cobalt Highlight)
-  static const Color accentDark = Color(0xFF60A5FA);
-  static const Color onAccentDark = Color(0xFF0F172A);
+  // Signature Japanese Hanko Seal Accent (Vermilion Clay)
+  static const Color hankoAccent = Color(0xFFB8432E);
+  static const Color hankoContainer = Color(0xFFF6E7E3);
+
+  // Dark Mode Accent (Soft Indigo Mist)
+  static const Color accentDark = Color(0xFF8BB3D1);
+  static const Color onAccentDark = Color(0xFF161614);
 
   // BIM & CAD Precision Accents
   static const Color bimSelect = Color(0xFF2563EB);
@@ -57,33 +61,44 @@ abstract final class ArvelaColors {
   static const Color infoContainer = Color(0xFFE0F2FE);
   static const Color onInfoContainer = Color(0xFF075985);
 
-  // Neutral Architectural Slate Ramp
-  static const Color slate950 = Color(0xFF080C10);
-  static const Color slate900 = Color(0xFF0F172A);
-  static const Color slate800 = Color(0xFF1E293B);
-  static const Color slate700 = Color(0xFF334155);
-  static const Color slate600 = Color(0xFF475569);
-  static const Color slate500 = Color(0xFF64748B);
-  static const Color slate400 = Color(0xFF94A3B8);
-  static const Color slate300 = Color(0xFFCBD5E1);
-  static const Color slate200 = Color(0xFFE2E8F0);
-  static const Color slate100 = Color(0xFFF1F5F9);
-  static const Color slate50 = Color(0xFFF8FAFC);
+  // Neutral Sumi Ink & Washi Stone Ramp
+  static const Color slate950 = Color(0xFF11110F);
+  static const Color slate900 = Color(0xFF1C1B18);
+  static const Color slate800 = Color(0xFF2A2925);
+  static const Color slate700 = Color(0xFF3E3C36);
+  static const Color slate600 = Color(0xFF57544D);
+  static const Color slate500 = Color(0xFF757168);
+  static const Color slate400 = Color(0xFF9C978C);
+  static const Color slate300 = Color(0xFFD0CBC0);
+  static const Color slate200 = Color(0xFFE3DFD5);
+  static const Color slate100 = Color(0xFFEFECE4);
+  static const Color slate50 = Color(0xFFF6F4EF);
   static const Color white = Color(0xFFFFFFFF);
 
-  // Surfaces & Backgrounds (Architectural Slate)
-  static const Color canvasLight = Color(0xFFF8FAFC);
-  static const Color surfaceLight = Color(0xFFFFFFFF);
-  static const Color surfaceLightSubtle = Color(0xFFF1F5F9);
+  // Surfaces & Backgrounds (Warm Washi Paper & Kuro-Sumi Charcoal)
+  static const Color canvasLight = Color(0xFFF6F4EF);
+  static const Color surfaceLight = Color(0xFFFCFBF8);
+  static const Color surfaceLightSubtle = Color(0xFFEFECE4);
 
-  static const Color surfaceDark = Color(0xFF0F172A);
-  static const Color surfaceDarkContainer = Color(0xFF1E293B);
+  // Kuro-Sumi Dark Ramp
+  static const Color surfaceDark = Color(0xFF161614);
+  static const Color surfaceDarkLow = Color(0xFF1C1B18);
+  static const Color surfaceDarkContainer = Color(0xFF201F1C);
+  static const Color surfaceDarkHigh = Color(0xFF2A2925);
+  static const Color surfaceDarkHighest = Color(0xFF35332E);
+
+  // AMOLED Pure Black Ramp
   static const Color surfaceAmoled = Color(0xFF000000);
+  static const Color surfaceAmoledLow = Color(0xFF060605);
+  static const Color surfaceAmoledContainer = Color(0xFF0B0B0A);
+  static const Color surfaceAmoledHigh = Color(0xFF121210);
+  static const Color surfaceAmoledHighest = Color(0xFF1A1917);
 
-  // Borders
-  static const Color borderLight = Color(0xFFE2E8F0);
-  static const Color borderLightSubtle = Color(0xFFF1F5F9);
-  static const Color borderDark = Color(0xFF334155);
+  // Borders (Delicate Shoji Hairlines)
+  static const Color borderLight = Color(0xFFE3DFD5);
+  static const Color borderLightSubtle = Color(0xFFECE8DF);
+  static const Color borderDark = Color(0xFF32302B);
+  static const Color borderAmoled = Color(0xFF1E1D1A);
 }
 
 /// Strict 4px/8px modular spacing system.
@@ -246,14 +261,14 @@ abstract final class ArvelaTypography {
   ];
 
   static const TextStyle mono = TextStyle(
-    fontFamily: 'monospace',
+    fontFamily: ArvelaBrand.monoFontFamily,
     fontFamilyFallback: monoFallbacks,
     fontWeight: FontWeight.w500,
     letterSpacing: -0.2,
   );
 
   static const TextStyle dimensionBadge = TextStyle(
-    fontFamily: 'monospace',
+    fontFamily: ArvelaBrand.monoFontFamily,
     fontFamilyFallback: monoFallbacks,
     fontSize: 11.5,
     fontWeight: FontWeight.w600,

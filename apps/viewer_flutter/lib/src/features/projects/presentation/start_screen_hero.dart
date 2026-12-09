@@ -41,13 +41,42 @@ class _StartHeader extends StatelessWidget {
         final isNarrow = constraints.maxWidth < 640;
         return Row(
           children: <Widget>[
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? ArvelaColors.hankoAccent.withValues(alpha: 0.14)
+                    : ArvelaColors.hankoContainer,
+                borderRadius: ArvelaRadius.borderXs,
+                border: Border.all(
+                  color: ArvelaColors.hankoAccent.withValues(alpha: 0.7),
+                  width: 1.1,
+                ),
+              ),
+              child: Text(
+                ArvelaBrand.japaneseMark,
+                style: TextStyle(
+                  fontFamily: ArvelaBrand.displayFontFamily,
+                  fontFamilyFallback: ArvelaBrand.fontFallback,
+                  color: ArvelaColors.hankoAccent,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1.0,
+                ),
+              ),
+            ),
+            ArvelaSpacing.hGapSm,
             Text(
               ArvelaBrand.name,
               style: TextStyle(
+                fontFamily: ArvelaBrand.displayFontFamily,
+                fontFamilyFallback: ArvelaBrand.fontFallback,
                 color: colors.onSurface,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
+                fontSize: 25,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
                 height: 1.05,
               ),
             ),
@@ -244,14 +273,45 @@ class _StartHero extends StatelessWidget {
               ),
             ],
           );
-          final title = Text(
-            'Start a project',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontFamily: ArvelaBrand.displayFontFamily,
-              fontFamilyFallback: ArvelaBrand.fontFallback,
-              fontWeight: FontWeight.w700,
-              color: colors.onSurface,
-            ),
+          final title = Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Container(
+                width: 3,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: ArvelaColors.hankoAccent.withValues(alpha: 0.85),
+                  borderRadius: ArvelaRadius.borderFull,
+                ),
+              ),
+              ArvelaSpacing.hGapMd,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      'Start a project',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontFamily: ArvelaBrand.displayFontFamily,
+                        fontFamilyFallback: ArvelaBrand.fontFallback,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Architectural BIM authoring · 2D & 3D studio',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           );
           if (constraints.maxWidth < 620) {
             return Column(
@@ -262,6 +322,7 @@ class _StartHero extends StatelessWidget {
           return Row(
             children: <Widget>[
               Expanded(child: title),
+              ArvelaSpacing.hGapBase,
               actions,
             ],
           );

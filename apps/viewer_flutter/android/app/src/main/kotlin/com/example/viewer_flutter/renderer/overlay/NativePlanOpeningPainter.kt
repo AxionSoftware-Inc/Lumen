@@ -171,7 +171,12 @@ internal object NativePlanOpeningPainter {
           ?: opening.metadata["style"]
           ?: opening.metadata["subtype"]
           ?: "").lowercase()
-        val nameStr = (opening.metadata["name"] ?: "").lowercase()
+        val nameStr = (opening.metadata["name"] ?: opening.metadata["property.name"] ?: "").lowercase()
+        val openingRole = (opening.metadata["opening_role"] ?: "").lowercase()
+        val isWallOpening = normalizedKind == "opening" ||
+          openingRole == "wall_opening" ||
+          nameStr == "wall opening" ||
+          nameStr.contains("wall opening")
         val isSliding = typeStr.contains("sliding") || typeStr.contains("surilma") || nameStr.contains("sliding") || nameStr.contains("surilma")
         val isPocket = typeStr.contains("pocket") || typeStr.contains("kasseta") || nameStr.contains("pocket")
         val isDouble = typeStr.contains("double") || typeStr.contains("ikki") || nameStr.contains("double") || nameStr.contains("ikki") ||
@@ -180,6 +185,7 @@ internal object NativePlanOpeningPainter {
           nameStr.contains("panoramic") || nameStr.contains("vitraj") || (normalizedKind == "window" && widthMeters >= 2.05)
 
         val resolvedType = when {
+          isWallOpening -> "wallOpening"
           isSliding -> "sliding"
           isPocket -> "pocket"
           isFixed -> "fixed"
@@ -300,6 +306,18 @@ internal object NativePlanOpeningPainter {
         Color.rgb(37, 99, 235)
       } else {
         Color.rgb(17, 24, 39)
+      }
+      if (opening.openingType == "wallOpening") {
+        canvas.drawLine(cutStart.x, cutStart.y, cutStartBack.x, cutStartBack.y, openingPaint)
+        canvas.drawLine(cutEnd.x, cutEnd.y, cutEndBack.x, cutEndBack.y, openingPaint)
+        windowSillPaint.color = if (opening.elementId != null && selectedIds.contains(opening.elementId)) {
+          Color.rgb(37, 99, 235)
+        } else {
+          Color.argb(120, 100, 116, 139)
+        }
+        canvas.drawLine(cutStart.x, cutStart.y, cutEnd.x, cutEnd.y, windowSillPaint)
+        canvas.drawLine(cutStartBack.x, cutStartBack.y, cutEndBack.x, cutEndBack.y, windowSillPaint)
+        continue
       }
       if (opening.kind == "window") {
         val selected = opening.elementId != null && selectedIds.contains(opening.elementId)

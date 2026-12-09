@@ -121,6 +121,8 @@ abstract final class RevitViewsHydration {
         viewNumber++;
       }
 
+      final resolvedPlacements = _resolveSheetOverlaps(placements);
+
       sheets.add(
         ProjectSheet(
           id: rawSheet.id,
@@ -129,11 +131,72 @@ abstract final class RevitViewsHydration {
           paperSize: paperSize,
           orientation: orientation,
           projectName: projectName,
-          placements: placements,
+          placements: resolvedPlacements,
         ),
       );
     }
     return sheets;
+  }
+
+  static List<SheetViewportPlacement> _resolveSheetOverlaps(
+    List<SheetViewportPlacement> placements,
+  ) {
+    if (placements.length <= 1) return placements;
+    var hasOverlap = false;
+    for (var i = 0; i < placements.length && !hasOverlap; i++) {
+      final a = placements[i];
+      for (var j = i + 1; j < placements.length; j++) {
+        final b = placements[j];
+        final ix = math.max(
+          0.0,
+          math.min(a.left + a.width, b.left + b.width) - math.max(a.left, b.left),
+        );
+        final iy = math.max(
+          0.0,
+          math.min(a.top + a.height, b.top + b.height) - math.max(a.top, b.top),
+        );
+        final interArea = ix * iy;
+        final minArea = math.min(a.width * a.height, b.width * b.height);
+        if (minArea > 0 && interArea > minArea * 0.08) {
+          hasOverlap = true;
+          break;
+        }
+      }
+    }
+    if (!hasOverlap) return placements;
+
+    // Revit's Viewport.GetBoxOutline() includes annotation/grid tails extending
+    // beyond the crop region, causing adjacent viewports to overlap on sheets.
+    // Re-pack into a clean non-overlapping grid preserving top-to-bottom,
+    // left-to-right reading order inside the printable sheet area.
+    final ordered = List<SheetViewportPlacement>.from(placements)
+      ..sort((a, b) {
+        final rowDiff = (a.top - b.top).abs();
+        if (rowDiff > 0.14) return a.top.compareTo(b.top);
+        return a.left.compareTo(b.left);
+      });
+
+    const marginX = 0.02;
+    const marginTop = 0.02;
+    const printableW = 0.96;
+    const printableH = 0.84;
+    const gap = 0.015;
+
+    final count = ordered.length;
+    final cols = count <= 3 ? count : math.min(3, math.sqrt(count).ceil());
+    final rows = (count / cols).ceil();
+    final cellW = (printableW - gap * (cols - 1)) / cols;
+    final cellH = (printableH - gap * (rows - 1)) / rows;
+
+    return <SheetViewportPlacement>[
+      for (var i = 0; i < count; i++)
+        ordered[i].copyWith(
+          left: marginX + (i % cols) * (cellW + gap),
+          top: marginTop + (i ~/ cols) * (cellH + gap),
+          width: cellW,
+          height: cellH,
+        ),
+    ];
   }
 
   static SheetPaperSize _nearestPaperSize(double widthMm, double heightMm) {

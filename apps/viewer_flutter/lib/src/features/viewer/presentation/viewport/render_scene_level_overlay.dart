@@ -122,6 +122,7 @@ void paintLevelOverlayEntries({
     fontSize: 11,
     fontWeight: FontWeight.w600,
   );
+  final paintedLabelYs = <double>[];
   for (final overlay in overlays) {
     final selected = overlay.level.levelId == selectedLevelId;
     final color =
@@ -135,6 +136,13 @@ void paintLevelOverlayEntries({
         ..color = color
         ..strokeWidth = selected ? 3.0 : 1.6,
     );
+    final labelY = overlay.labelOrigin.dy;
+    final collidesWithExistingLabel = !selected &&
+        paintedLabelYs.any((prevY) => (prevY - labelY).abs() < 16.0);
+    if (collidesWithExistingLabel) {
+      continue;
+    }
+    paintedLabelYs.add(labelY);
     if (overlay.headCenter != null) {
       _drawLevelDatumHead(
         canvas,

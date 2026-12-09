@@ -462,20 +462,15 @@ class _StartScreenState extends State<StartScreen> {
                       ],
                       if (_savedProjects.isNotEmpty) ...<Widget>[
                         ArvelaSpacing.vGapXl,
-                        Row(
-                          children: <Widget>[
-                            const _StartSectionHeader(
-                              title: 'Saved projects (Saqlangan loyihalar)',
+                        _StartSectionHeader(
+                          title: 'Saved projects (Saqlangan loyihalar)',
+                          trailing: Text(
+                            '${_savedProjects.length} ta loyiha',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
                             ),
-                            const Spacer(),
-                            Text(
-                              '${_savedProjects.length} ta loyiha',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                         ArvelaSpacing.vGapMd,
                         _StartCardGrid(

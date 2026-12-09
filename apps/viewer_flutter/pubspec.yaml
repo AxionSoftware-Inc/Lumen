@@ -28,6 +28,15 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: ShipporiMincho
+      fonts:
+        - asset: assets/fonts/ShipporiMincho-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/ShipporiMincho-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/ShipporiMincho-Bold.ttf
+          weight: 700
   assets:
     - assets/sample_project.json
     - assets/render_scene.json

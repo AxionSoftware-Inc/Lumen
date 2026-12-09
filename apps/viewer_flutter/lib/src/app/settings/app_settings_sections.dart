@@ -251,6 +251,13 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
             subtitle: const Text('Planda va 3D fazoda fon to‘r chiziqlarini chiqarish'),
             onChanged: (val) => _applyChange(_current.copyWith(showGrid: val)),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _current.autoGridsEnabled,
+            title: const Text('Avtomatik o‘qlar (Auto Grids)'),
+            subtitle: const Text('Loyihada o‘qlar bo‘lmasa avtomatik o‘q va kallakchalar qo‘yish'),
+            onChanged: (val) => _applyChange(_current.copyWith(autoGridsEnabled: val)),
+          ),
           const Divider(),
           _dropdownTile<double>(
             title: 'Asosiy to‘r qadami (Grid Spacing)',
