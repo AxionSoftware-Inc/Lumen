@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../../core/domain/units/project_unit_settings.dart';
 import '../../authoring/application/authoring_command_service.dart';
-import '../../elements/application/element_parameter_values.dart';
 import '../../elements/application/parameters/linear_element_parameters.dart';
 import '../../viewer/presentation/inspector/numeric_field.dart';
 import '../domain/structural_presets.dart';
@@ -37,8 +36,6 @@ class _StructuralInspectorSectionState
   late final TextEditingController _depthCtrl;
   late final TextEditingController _heightCtrl;
   late final TextEditingController _offsetCtrl;
-  late final TextEditingController _startCutbackCtrl;
-  late final TextEditingController _endCutbackCtrl;
   late BeamVerticalJustificationOption _justification;
   bool _busy = false;
 
@@ -51,8 +48,6 @@ class _StructuralInspectorSectionState
     _depthCtrl = TextEditingController();
     _heightCtrl = TextEditingController();
     _offsetCtrl = TextEditingController();
-    _startCutbackCtrl = TextEditingController();
-    _endCutbackCtrl = TextEditingController();
     _syncFromObject();
   }
 
@@ -88,14 +83,6 @@ class _StructuralInspectorSectionState
       params.elevationOffsetMeters,
       withUnit: false,
     );
-    _startCutbackCtrl.text = widget.units.formatLength(
-      params.startCutbackMeters,
-      withUnit: false,
-    );
-    _endCutbackCtrl.text = widget.units.formatLength(
-      params.endCutbackMeters,
-      withUnit: false,
-    );
     _justification = params.verticalJustification;
   }
 
@@ -105,8 +92,6 @@ class _StructuralInspectorSectionState
     _depthCtrl.dispose();
     _heightCtrl.dispose();
     _offsetCtrl.dispose();
-    _startCutbackCtrl.dispose();
-    _endCutbackCtrl.dispose();
     super.dispose();
   }
 
@@ -180,25 +165,6 @@ class _StructuralInspectorSectionState
     }
   }
 
-  Future<void> _commitCutbacks() async {
-    final elementId = widget.object.elementId;
-    if (elementId == null || _busy) return;
-    final s = _parseLength(_startCutbackCtrl.text);
-    final e = _parseLength(_endCutbackCtrl.text);
-    if (s == null || e == null || s < 0 || e < 0) return;
-    setState(() => _busy = true);
-    try {
-      final res = await widget.commands.setBeamCutbacks(
-        beamId: elementId,
-        startCutbackMeters: s,
-        endCutbackMeters: e,
-      );
-      await widget.onApplied(res, 'Balka kesimi (coping) yangilandi.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Widget _readOnlyRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -220,9 +186,6 @@ class _StructuralInspectorSectionState
   Widget build(BuildContext context) {
     final params = LinearElementParameters.fromObject(widget.object);
     final level = widget.scene.levelById(widget.object.levelId);
-    final familyName = elementParameterText(widget.object, 'property.family_name');
-    final familyType =
-        elementParameterText(widget.object, 'property.family_type_name');
     final unitSym = widget.units.lengthSymbol;
     final theme = Theme.of(context);
 
@@ -233,97 +196,6 @@ class _StructuralInspectorSectionState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
-                  _isColumn
-                      ? Icons.view_column_outlined
-                      : Icons.horizontal_rule,
-                  size: 18,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _isColumn
-                        ? 'Strukturaviy ustun (Column)'
-                        : 'Strukturaviy balka (Beam)',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'TEZ KESIM (PRESETLAR)',
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.4,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _isColumn
-                  ? StructuralPresets.columnPresets
-                      .map(
-                        (preset) => ActionChip(
-                          label: Text(
-                            preset.label,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: _busy
-                              ? null
-                              : () {
-                                  _widthCtrl.text = widget.units.formatLength(
-                                    preset.widthMeters,
-                                    withUnit: false,
-                                  );
-                                  _depthCtrl.text = widget.units.formatLength(
-                                    preset.depthMeters,
-                                    withUnit: false,
-                                  );
-                                  _commitColumn(
-                                    widthMeters: preset.widthMeters,
-                                    depthMeters: preset.depthMeters,
-                                  );
-                                },
-                        ),
-                      )
-                      .toList(growable: false)
-                  : StructuralPresets.beamPresets
-                      .map(
-                        (preset) => ActionChip(
-                          label: Text(
-                            preset.label,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: _busy
-                              ? null
-                              : () {
-                                  _widthCtrl.text = widget.units.formatLength(
-                                    preset.widthMeters,
-                                    withUnit: false,
-                                  );
-                                  _heightCtrl.text = widget.units.formatLength(
-                                    preset.heightMeters,
-                                    withUnit: false,
-                                  );
-                                  _commitBeam(
-                                    widthMeters: preset.widthMeters,
-                                    heightMeters: preset.heightMeters,
-                                  );
-                                },
-                        ),
-                      )
-                      .toList(growable: false),
-            ),
-            const SizedBox(height: 10),
             if (_isColumn) ...<Widget>[
               Row(
                 children: <Widget>[
@@ -414,33 +286,11 @@ class _StructuralInspectorSectionState
                       },
               ),
               const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: NumericField(
-                      label: 'Bosh kesim ($unitSym)',
-                      controller: _startCutbackCtrl,
-                      onChanged: (_) {},
-                      onEditingComplete: _commitCutbacks,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: NumericField(
-                      label: 'Oxir kesim ($unitSym)',
-                      controller: _endCutbackCtrl,
-                      onChanged: (_) {},
-                      onEditingComplete: _commitCutbacks,
-                    ),
-                  ),
-                ],
-              ),
+
             ],
             const Divider(height: 14),
-            if (familyName != null) _readOnlyRow('Family', familyName),
-            if (familyType != null) _readOnlyRow('Type', familyType),
             _readOnlyRow(
-              'Qavat (Level)',
+              'Qavat',
               level?.name ??
                   (widget.object.levelId != null
                       ? 'Qavat ${widget.object.levelId}'
@@ -451,12 +301,7 @@ class _StructuralInspectorSectionState
                 'Uzunlik ($unitSym)',
                 widget.units.formatLength(params.lengthMeters!),
               ),
-            if (params.volumeCubicMeters != null &&
-                params.volumeCubicMeters! > 0)
-              _readOnlyRow(
-                'Hajm (m³)',
-                '${params.volumeCubicMeters!.toStringAsFixed(3)} m³',
-              ),
+
           ],
         ),
       ),

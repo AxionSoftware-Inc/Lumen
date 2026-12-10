@@ -85,40 +85,8 @@ class _SitePropertiesSectionState extends State<_SitePropertiesSection> {
     }
   }
 
-  Future<void> _applyColor(String hexColor, String colorName) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final updatedMetadata = Map<String, Object?>.from(widget.object.metadata)
-        ..['material_color'] = hexColor
-        ..['material_name'] = colorName;
-      final updatedGround = widget.object.copyWith(
-        metadata: updatedMetadata,
-        revision: widget.object.revision + 1,
-      );
-      final nextObjects = widget.scene.objects
-          .map((o) => o.elementId == widget.object.elementId ? updatedGround : o)
-          .toList(growable: false);
-      final updatedScene = widget.scene.copyWith(objects: nextObjects);
-      final result = RenderSceneLoadResult(
-        scene: updatedScene,
-        warnings: const <String>[],
-        errors: const <String>[],
-      );
-      await widget.onApplied(result, 'Yer rangi $colorName ga o‘rnatildi');
-    } catch (_) {
-      // Ignore
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final currentColor = widget.object.metadata['material_color']?.toString() ?? '#DCE1E3';
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -161,122 +129,12 @@ class _SitePropertiesSectionState extends State<_SitePropertiesSection> {
               ],
             ),
             const SizedBox(height: 8),
-            // Quick Level Selection Chips
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                ActionChip(
-                  label: const Text('0.00 m (Standart)', style: TextStyle(fontSize: 10)),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _applyElevation(0.0),
-                ),
-                ActionChip(
-                  label: const Text('-0.05 m (Ostki)', style: TextStyle(fontSize: 10)),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _applyElevation(-0.05),
-                ),
-                ActionChip(
-                  label: const Text('-0.50 m', style: TextStyle(fontSize: 10)),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _applyElevation(-0.50),
-                ),
-                for (final lvl in widget.levels.take(2))
-                  ActionChip(
-                    label: Text('${lvl.name} (${widget.units.formatLength(lvl.elevationMeters)})',
-                        style: const TextStyle(fontSize: 10)),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _applyElevation(lvl.elevationMeters - 0.005),
-                  ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
 
-        // Material & Color Presets Card
-        _InspectorCard(
-          title: 'Yer Qoplamasi va Rangi',
-          icon: Icons.palette_outlined,
-          children: <Widget>[
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                _buildColorPreset(
-                  color: const Color(0xFFDCE1E3),
-                  hex: '#DCE1E3',
-                  name: 'Arxitektura Kulrang',
-                  isSelected: currentColor.toUpperCase() == '#DCE1E3',
-                ),
-                _buildColorPreset(
-                  color: const Color(0xFF70A288),
-                  hex: '#70A288',
-                  name: 'Tabiiy Maysazor',
-                  isSelected: currentColor.toUpperCase() == '#70A288',
-                ),
-                _buildColorPreset(
-                  color: const Color(0xFFA4917B),
-                  hex: '#A4917B',
-                  name: 'Quruq Tuproq',
-                  isSelected: currentColor.toUpperCase() == '#A4917B',
-                ),
-                _buildColorPreset(
-                  color: const Color(0xFF94A3B8),
-                  hex: '#94A3B8',
-                  name: 'Asfalt / Yo‘l',
-                  isSelected: currentColor.toUpperCase() == '#94A3B8',
-                ),
-                _buildColorPreset(
-                  color: const Color(0xFF0F2B48),
-                  hex: '#0F2B48',
-                  name: 'Chizma (Cyan)',
-                  isSelected: currentColor.toUpperCase() == '#0F2B48',
-                ),
-              ],
-            ),
           ],
         ),
+
       ],
     );
   }
 
-  Widget _buildColorPreset({
-    required Color color,
-    required String hex,
-    required String name,
-    required bool isSelected,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => _applyColor(hex, name),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.25),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: isSelected ? Theme.of(context).colorScheme.primary : color,
-            width: isSelected ? 2.0 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.black26),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(name, style: const TextStyle(fontSize: 11)),
-          ],
-        ),
-      ),
-    );
-  }
 }

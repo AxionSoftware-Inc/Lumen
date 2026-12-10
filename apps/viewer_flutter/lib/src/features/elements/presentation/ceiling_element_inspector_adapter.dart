@@ -26,7 +26,13 @@ final class CeilingElementInspectorAdapter
           object: object,
           title: 'Shift sozlamalari',
           rows: <String, String>{
-            'Qavat (Level)': level,
+            'Qavat': level,
+            if (parameters.verticalOffsetMeters != null)
+              'Qavatdan balandlik': inspector.units.formatLength(
+                parameters.verticalOffsetMeters!, withUnit: true),
+            if (parameters.thicknessMeters != null)
+              'Qalinlik': inspector.units.formatLength(
+                parameters.thicknessMeters!, withUnit: true),
             if (parameters.areaSquareMeters != null)
               'Maydoni (${inspector.units.areaSymbol})':
                   inspector.units.formatArea(parameters.areaSquareMeters!),
@@ -39,7 +45,7 @@ final class CeilingElementInspectorAdapter
             child: OutlinedButton.icon(
               onPressed: () => inspector.onEditBoundary!(object),
               icon: const Icon(Icons.polyline_outlined, size: 18),
-              label: const Text('Chegarani tahrirlash (Edit boundary)'),
+              label: const Text('Chegarani tahrirlash'),
             ),
           ),
         ],

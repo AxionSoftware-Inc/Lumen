@@ -274,20 +274,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       // 1. Verify Sofa identity and furniture category
-      expect(find.text('Sofa · Three Seat'), findsOneWidget);
+      expect(find.text('Sofa · Three Seat'), findsNothing);
       expect(find.text('Three Seat 2200 × 900 × 850'), findsOneWidget);
-      expect(find.text('Furniture'), findsOneWidget);
+      expect(find.text('Furniture'), findsNothing);
       expect(find.text('Birinchi qavat'), findsOneWidget);
 
       // 2. Verify Sofa dimensions
-      expect(find.text("GEOMETRIYA VA O'LCHAMLAR"), findsOneWidget);
+      expect(find.text("GEOMETRIYA VA O'LCHAMLAR"), findsNothing);
       expect(find.text('2.20 m'), findsOneWidget); // Width (4.2 - 2.0)
       expect(find.text('0.90 m'), findsOneWidget); // Depth (3.9 - 3.0)
       expect(find.text('0.85 m'), findsOneWidget); // Height
 
       // 3. Verify IFC entity
-      expect(find.text('IfcFurnishingElement'), findsOneWidget);
-      expect(find.text('#42'), findsOneWidget);
+      expect(find.text('IfcFurnishingElement'), findsNothing);
+      expect(find.textContaining('#42'), findsNothing);
 
       // 4. GUARANTEE: Zero wall parameters must appear anywhere in the sofa inspector!
       expect(find.text('Wall properties'), findsNothing);

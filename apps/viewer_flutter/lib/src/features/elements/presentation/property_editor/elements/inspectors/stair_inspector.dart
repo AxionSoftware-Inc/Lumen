@@ -272,8 +272,8 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
           ),
           const SizedBox(height: 8),
         ],
-        _row('Asosiy qavat (Base)', baseLevel),
-        _row('Yuqori qavat (Top)', topLevel),
+        _row('Asosiy qavat', baseLevel),
+        _row('Yuqori qavat', topLevel),
         if (parameters.riserCount != null)
           _row("Pog'onalar soni", '${parameters.riserCount} ta'),
         if (parameters.totalRiseMeters != null)
@@ -318,21 +318,21 @@ class _StairPropertiesSectionState extends State<_StairPropertiesSection> {
         DropdownButtonFormField<int>(
           isExpanded: true,
           initialValue: _layoutKind,
-          decoration: _dropdownDecoration('Shakli (Layout)'),
+          decoration: _dropdownDecoration('Shakli'),
           items: <DropdownMenuItem<int>>[
             if (!hasEditablePath || _pathPoints.length == 2)
-              const DropdownMenuItem(value: 0, child: Text('To‘g‘ri (Straight)')),
+              const DropdownMenuItem(value: 0, child: Text('To‘g‘ri')),
             if (!hasEditablePath || _pathPoints.length >= 3)
-              const DropdownMenuItem(value: 1, child: Text('G-simon (L-shaped)')),
+              const DropdownMenuItem(value: 1, child: Text('G-simon')),
             if (!hasEditablePath || _pathPoints.length >= 4)
-              const DropdownMenuItem(value: 2, child: Text('P-simon (U-shaped)')),
+              const DropdownMenuItem(value: 2, child: Text('P-simon')),
             if (hasEditablePath && _pathPoints.length >= 2)
-              const DropdownMenuItem(value: 3, child: Text('Ixtiyoriy (Custom)')),
+              const DropdownMenuItem(value: 3, child: Text('Ixtiyoriy')),
           ],
           onChanged: _selectLayout,
         ),
         _compactSwitch(
-          label: 'Panjara (Railing)',
+          label: 'Panjara',
           value: _railingEnabled,
           onChanged: _busy
               ? null

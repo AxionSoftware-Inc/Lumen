@@ -512,57 +512,21 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
           angleFormat: _angleFormat,
         );
       case RenderSceneInteractionMode.addColumn:
-        return const Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'Ustun qo‘yish: 2D rejada ustun joylashadigan nuqtani bosing (o‘q va devor burchaklariga avtomatik bog‘lanadi).',
-            ),
-            SizedBox(height: 10),
-            InfoRow(label: 'Standart kesim', value: '400 × 400 mm'),
-            SizedBox(height: 4),
-            InfoRow(label: 'Avto-kesish', value: 'Devor va balkaga bog‘lanadi'),
-          ],
-        );
+        return const Text('Ustun joyini bosing.');
       case RenderSceneInteractionMode.addBeam:
-        return const Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'Balka chizish: ikki ustun yoki nuqta orasini bosing yoxud sudrab torting.',
-            ),
-            SizedBox(height: 10),
-            InfoRow(label: 'Standart kesim', value: '300 × 500 mm (Yuqori)'),
-            SizedBox(height: 4),
-            InfoRow(label: 'Coping', value: 'Ustunga avtomatik moslashadi'),
-          ],
-        );
+        return const Text('Balkaning ikki nuqtasini belgilang.');
       case RenderSceneInteractionMode.addSection:
-        return const Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'Revit kabi 2D rejada 2 nuqtani bosish yoki sichqoncha/barmoq bilan sudrab qirqim chizig\'ini chizing.',
-            ),
-            SizedBox(height: 12),
-            InfoRow(label: 'Rejim', value: '2D reja qirqimi (Section)'),
-            SizedBox(height: 8),
-            InfoRow(
-              label: 'Qo\'llanma',
-              value: 'Rejada 2 nuqtani bosing yoki torting',
-            ),
-          ],
-        );
+        return const Text('Qirqimning ikki nuqtasini belgilang.');
       case RenderSceneInteractionMode.addCamera:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             const Text(
-              'Revit usulida: 1-nuqta kamera turadigan joy, 2-nuqta kamera qaraydigan nishon.',
+              'Kamera joyi va nishonini belgilang.',
             ),
             const SizedBox(height: 12),
             _stepperInfoRow(
-              label: 'Kamera balandligi (Eye)',
+              label: 'Kamera balandligi',
               value: widget.cameraEyeOffsetMeters,
               min: 0.3,
               max: 30.0,
@@ -571,7 +535,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
             ),
             const SizedBox(height: 8),
             _stepperInfoRow(
-              label: 'Nishon balandligi (Target)',
+              label: 'Nishon balandligi',
               value: widget.cameraTargetOffsetMeters,
               min: 0.0,
               max: 30.0,
@@ -602,7 +566,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
             ),
             const SizedBox(height: 8),
             _stepperInfoRow(
-              label: 'Uzunlik (Length)',
+              label: 'Kenglik',
               value: widget.openingWidthMeters,
               min: 0.2,
               max: 20.0,
@@ -611,7 +575,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
             ),
             const SizedBox(height: 8),
             _stepperInfoRow(
-              label: 'Balandlik (Height)',
+              label: 'Balandlik',
               value: widget.openingHeightMeters,
               min: 0.3,
               max: 10.0,
@@ -620,7 +584,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
             ),
             const SizedBox(height: 8),
             _stepperInfoRow(
-              label: 'Pastki masofa (Sill)',
+              label: 'Pastki masofa',
               value: widget.openingSillHeightMeters,
               min: 0.0,
               max: 5.0,
@@ -629,10 +593,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
               onChanged: widget.onOpeningSillHeightChanged,
             ),
             const SizedBox(height: 8),
-            const InfoRow(
-              label: 'Chizish',
-              value: 'Devorda suring yoki nuqtani bosing',
-            ),
+
           ],
         );
       case RenderSceneInteractionMode.addRoom:
@@ -643,8 +604,8 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             InfoRow(
-              label: 'Host wall',
-              value: wall?.elementId?.toString() ?? 'Select a wall',
+              label: 'Devor',
+              value: wall == null ? 'Devorni tanlang' : 'Tanlangan',
             ),
             const SizedBox(height: 8),
             OpeningPresetField(
@@ -656,15 +617,7 @@ class _DraftEditorCardState extends State<DraftEditorCard> {
               onChanged: widget.onOpeningPresetChanged,
             ),
             const SizedBox(height: 6),
-            const InfoRow(
-              label: 'Placement',
-              value: 'Tap or drag on the host wall',
-            ),
-            const SizedBox(height: 8),
-            InfoRow(
-              label: 'Preview',
-              value: wall == null ? 'No wall selected' : 'Ready',
-            ),
+
           ],
         );
     }

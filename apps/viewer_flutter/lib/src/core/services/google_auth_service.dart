@@ -59,13 +59,10 @@ class GoogleAuthService {
         },
       );
 
-      final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
-      if (attempt != null) {
-        final user = await attempt;
-        if (user != null) {
-          currentUser.value = user;
-        }
-      }
+      // Do NOT call attemptLightweightAuthentication() automatically on cold
+      // startup — on Android Credential Manager this triggers an annoying
+      // "Signing back into your account..." prompt every time the app opens.
+      // Interactive sign-in / Drive access runs only when the user taps Google.
     } catch (error) {
       debugPrint('GoogleAuthService initialize skipped: $error');
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
+import '../../../core/presentation/design_system/arvela_tokens.dart';
 import '../application/bim_element_registry.dart';
 
 /// Shared Inspector card chrome for standalone element adapters.
@@ -10,11 +11,13 @@ class BimInspectorCard extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.children,
+    this.showTitle = true,
   });
 
   final String title;
   final IconData icon;
   final List<Widget> children;
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -25,17 +28,18 @@ class BimInspectorCard extends StatelessWidget {
       elevation: 0,
       color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: ArvelaRadius.borderMd,
         side: BorderSide(
           color: colors.outlineVariant.withValues(alpha: 0.7),
         ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+        padding: const EdgeInsets.all(ArvelaSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            if (showTitle) ...[
             Row(
               children: <Widget>[
                 Container(
@@ -65,7 +69,8 @@ class BimInspectorCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 7),
+            ArvelaSpacing.vGapSm,
+            ],
             ...children,
           ],
         ),
@@ -90,6 +95,7 @@ class BimReadOnlyObjectSection extends StatelessWidget {
   Widget build(BuildContext context) => BimInspectorCard(
         title: title,
         icon: bimInspectorIcon(object.kindKey),
+        showTitle: false,
         children: <Widget>[
           for (final entry in rows.entries)
             Padding(
@@ -109,7 +115,7 @@ class BimReadOnlyObjectSection extends StatelessWidget {
                       textAlign: TextAlign.right,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

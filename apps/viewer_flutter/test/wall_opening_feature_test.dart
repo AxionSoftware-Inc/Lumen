@@ -172,7 +172,7 @@ void main() {
     // The Wall Opening button should be visible in the inspector
     final openingButtonFinder = find.byKey(const ValueKey('wall_opening_btn'));
     expect(openingButtonFinder, findsOneWidget);
-    expect(find.text('Devor o‘yig‘i (Wall Opening)'), findsOneWidget);
+    expect(find.text('Devor o‘yig‘i'), findsOneWidget);
 
     // Tap the button
     await tester.tap(openingButtonFinder);
@@ -211,7 +211,7 @@ void main() {
   });
 
   testWidgets(
-      'Wall inspector shows Openings section and quick-add creates Wall Opening with configured dimensions',
+      'Wall inspector does not list hosted openings or duplicate quick-add controls',
       (WidgetTester tester) async {
     final rawJson =
         File('test/fixtures/render_scene_sample.json').readAsStringSync();
@@ -258,21 +258,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('DEVOR O‘YIQLARI (OPENINGS)'), findsOneWidget);
-    final quickAddBtn = find.byKey(const ValueKey('wall_quick_add_opening_btn'));
-    expect(quickAddBtn, findsOneWidget);
-
-    await tester.ensureVisible(quickAddBtn);
-    await tester.tap(quickAddBtn);
-    await tester.pumpAndSettle();
-
-    expect(
-      mock.lastCreateDoorArgs != null || mock.lastCreateWindowArgs != null,
-      isTrue,
-    );
-    final name = mock.lastCreateDoorArgs?['name'] ??
-        mock.lastCreateWindowArgs?['name'];
-    expect(name, 'Wall Opening');
+    expect(find.text('Devor o‘yiqlari'), findsNothing);
+    expect(find.byKey(const ValueKey('wall_quick_add_opening_btn')), findsNothing);
+    expect(find.byKey(const ValueKey('flip_wall_btn')), findsOneWidget);
   });
 
   testWidgets(
@@ -332,7 +320,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Devor o‘yig‘i (Wall Opening)'), findsOneWidget);
+    expect(find.text('Devor o‘yig‘i'), findsNothing);
     final applyBtn = find.byKey(const ValueKey('opening_apply_dimensions_btn'));
     expect(applyBtn, findsOneWidget);
 

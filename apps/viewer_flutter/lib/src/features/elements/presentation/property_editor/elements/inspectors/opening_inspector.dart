@@ -298,7 +298,7 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
       children: <Widget>[
         _InspectorCard(
           title: isWallOpening
-              ? 'Devor o‘yig‘i (Wall Opening)'
+              ? 'Devor o‘yig‘i'
               : (isWindow ? 'Oyna sozlamalari' : 'Eshik sozlamalari'),
           icon: isWallOpening
               ? Icons.crop_square_outlined
@@ -357,7 +357,7 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
             _openingLevelDrop(),
             const SizedBox(height: 4),
             _compactSwitch(
-              label: 'Qavatga bog‘lash (Lock to level)',
+              label: 'Qavatga bog‘lash',
               value: _locked,
               onChanged: (value) {
                 if (_busy) return;
@@ -368,7 +368,7 @@ class _OpeningPropertiesSectionState extends State<_OpeningPropertiesSection> {
             ),
             const SizedBox(height: 4),
             _propertyRow(
-              'Asosiy devor (Host)',
+              'Asosiy devor',
               hostWallId != null ? 'Devor #$hostWallId' : 'Bog‘lanmagan',
             ),
           ],

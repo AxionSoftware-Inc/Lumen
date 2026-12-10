@@ -30,7 +30,8 @@ void main() {
 
       // Verify compact header
       expect(find.text('Kamera & Viewport'), findsOneWidget);
-      expect(find.text('3D Perspektiv'), findsOneWidget);
+      expect(find.text('3D Perspektiv'), findsNothing);
+      expect(find.text('PROYEKSIYA'), findsNothing);
 
       // Verify projection segment button
       expect(find.text('Perspektiv'), findsOneWidget);
@@ -38,8 +39,8 @@ void main() {
 
       // Verify action buttons
       expect(find.text('Markazlash'), findsOneWidget);
-      expect(find.text('Section Box (3D Kesim)'), findsOneWidget);
-      expect(find.text('Render oynasi (Chizma / Gips)'), findsOneWidget);
+      expect(find.text('3D kesim'), findsOneWidget);
+      expect(find.text('Render'), findsOneWidget);
 
       // Verify that old verbose clutter/marketing copy is gone
       expect(find.text('CAD chizma, gips va rangli uslublarda 2K/4K/8K rasm yaratish'), findsNothing);
@@ -49,7 +50,7 @@ void main() {
       await tester.tap(find.text('Markazlash'));
       expect(fitCameraTapped, isTrue);
 
-      await tester.tap(find.text('Render oynasi (Chizma / Gips)'));
+      await tester.tap(find.text('Render'));
       expect(renderTapped, isTrue);
     });
   });

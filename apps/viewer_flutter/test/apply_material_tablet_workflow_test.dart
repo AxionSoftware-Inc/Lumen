@@ -124,7 +124,7 @@ void main() {
       expect(materialRegistry.getMaterial(42)?.name, equals('Oltin rang yog‘och panel'));
     });
 
-    testWidgets('PropertyEditor Material chip opens dialog and applies material to object',
+    testWidgets('PropertyEditor does not expose material or copy actions',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -227,33 +227,12 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Find Material... ActionChip in Inspector header
-      final materialChip = find.text('Material...');
-      expect(materialChip, findsOneWidget);
-
-      // Tap Material... chip to open BimMaterialManagerDialog
-      await tester.tap(materialChip);
-      await tester.pumpAndSettle();
-
-      // Verify dialog is open and knows the target object
-      expect(find.byType(BimMaterialManagerDialog), findsOneWidget);
-      expect(find.textContaining('Wall #55'), findsWidgets);
-
-      // Verify apply button is present
-      final applyBtn = find.byKey(const ValueKey('apply_to_element_btn'));
-      expect(applyBtn, findsOneWidget);
-
-      // Tap Apply to Element
-      await tester.tap(applyBtn);
-      await tester.pumpAndSettle();
-
-      // Verify dialog closed
+      expect(find.text('Material...'), findsNothing);
       expect(find.byType(BimMaterialManagerDialog), findsNothing);
-
-      // Verify styleRegistry has custom style applied to element 55
-      expect(styleRegistry.hasCustomStyle('55'), isTrue);
-      expect(appliedMessage, contains('qo‘llandi'));
-      expect(lastResult?.scene?.objectById(55)?.materialCategory, isNotEmpty);
+      expect(find.byIcon(Icons.copy_outlined), findsNothing);
+      expect(styleRegistry.hasCustomStyle('55'), isFalse);
+      expect(appliedMessage, isNull);
+      expect(lastResult, isNull);
     });
 
     testWidgets(

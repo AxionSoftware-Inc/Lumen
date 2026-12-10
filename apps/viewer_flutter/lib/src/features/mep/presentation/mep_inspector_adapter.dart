@@ -34,15 +34,11 @@ final class MepElementInspectorAdapter implements BimElementInspectorAdapter {
         (params.levelId != null ? 'Qavat ${params.levelId}' : '-');
 
     final rows = <String, String>{
-      'Yo\'nalish (Domain)': params.domain.label,
-      if (matchedSystem != null) 'Tizim (System)': matchedSystem.name,
-      if (params.systemClassification != null)
-        'Tasnif (Classification)': params.systemClassification!,
-      if (params.systemName != null) 'Tizim nomi': params.systemName!,
-      if (params.sizeLabel != null) "O'lchami (Size)": params.sizeLabel!,
-      if (params.familyName != null) 'Oilasi (Family)': params.familyName!,
-      if (params.familyTypeName != null) 'Turi (Type)': params.familyTypeName!,
-      'Qavat (Level)': levelName,
+      if (matchedSystem != null) 'Tizim': matchedSystem.name,
+      if (matchedSystem == null && params.systemName != null)
+        'Tizim': params.systemName!,
+      if (params.sizeLabel != null) "O‘lchami": params.sizeLabel!,
+      'Qavat': levelName,
       if (params.lengthMeters != null)
         'Uzunligi (${inspector.units.lengthSymbol})':
             inspector.units.formatLength(params.lengthMeters!),
@@ -50,12 +46,11 @@ final class MepElementInspectorAdapter implements BimElementInspectorAdapter {
         'Balandligi (${inspector.units.lengthSymbol})':
             inspector.units.formatLength(params.elevationMeters!),
       if (params.slopePercent != null)
-        'Nishablik (Slope)': '${params.slopePercent!.toStringAsFixed(2)}%',
-      if (params.flowLabel != null) 'Sarf (Flow)': params.flowLabel!,
+        'Nishablik': '${params.slopePercent!.toStringAsFixed(2)}%',
+      if (params.flowLabel != null) 'Sarf': params.flowLabel!,
       if (params.insulationThicknessMeters != null)
         'Izolyatsiya (${inspector.units.lengthSymbol})':
             inspector.units.formatLength(params.insulationThicknessMeters!),
-      if (params.materialName != null) 'Material': params.materialName!,
     };
 
     final canMoveMepCurve = MepNetworkGeometry.isMepCurve(object) &&

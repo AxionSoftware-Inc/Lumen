@@ -245,8 +245,8 @@ class WallDraftSummary extends StatelessWidget {
     if (start == null || end == null) {
       return Text(
         drawMode == WallDrawMode.rectangle
-            ? 'Tap once to set the first rectangle corner.'
-            : 'Tap once to set the wall start point.',
+            ? 'Birinchi burchakni belgilang.'
+            : 'Devor boshlanishini belgilang.',
       );
     }
 
@@ -255,22 +255,12 @@ class WallDraftSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        InfoRow(
-          label: 'Start',
-          value: '(${units.formatLength(start!.x, withUnit: false)}, '
-              '${units.formatLength(start!.y, withUnit: false)})',
-        ),
-        InfoRow(
-          label: 'End',
-          value: '(${units.formatLength(end!.x, withUnit: false)}, '
-              '${units.formatLength(end!.y, withUnit: false)})',
-        ),
         if (drawMode == WallDrawMode.rectangle) ...<Widget>[
-          InfoRow(label: 'Width', value: units.formatLength(width)),
-          InfoRow(label: 'Depth', value: units.formatLength(depth)),
+          InfoRow(label: 'Kenglik', value: units.formatLength(width)),
+          InfoRow(label: 'Chuqurlik', value: units.formatLength(depth)),
         ] else
           InfoRow(
-            label: 'Length',
+            label: 'Uzunlik',
             value: units.formatLength(start!.distanceTo(end!)),
           ),
       ],
@@ -282,26 +272,21 @@ class WallDraftSummary extends StatelessWidget {
     final secondPoint = arcEnd;
     final bendPoint = arcControl;
     if (firstPoint == null) {
-      return const Text('Tap the first point of the curved wall.');
+      return const Text('Egri devorning boshlanishini belgilang.');
     }
     if (secondPoint == null) {
-      return InfoRow(
-        label: 'First point',
-        value: '(${units.formatLength(firstPoint.x, withUnit: false)}, '
-            '${units.formatLength(firstPoint.y, withUnit: false)}) · '
-            'tap second point',
-      );
+      return const Text('Ikkinchi nuqtani belgilang.');
     }
     if (bendPoint == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           InfoRow(
-            label: 'Chord',
+            label: 'Uzunlik',
             value: units.formatLength(firstPoint.distanceTo(secondPoint)),
           ),
           const Text(
-              'The midpoint handle is ready. Drag it to set the radius.'),
+              'Egrilikni tortib sozlang.'),
         ],
       );
     }
@@ -311,7 +296,7 @@ class WallDraftSummary extends StatelessWidget {
       bend: bendPoint,
     );
     if (geometry == null) {
-      return const Text('Arc needs a larger radius and a visible bend.');
+      return const Text('Egrilikni oshiring.');
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,12 +306,8 @@ class WallDraftSummary extends StatelessWidget {
           value: units.formatLength(geometry.radiusMeters),
         ),
         InfoRow(
-          label: 'Angle',
+          label: 'Burchak',
           value: '${geometry.sweepDegrees.abs().toStringAsFixed(1)}°',
-        ),
-        const InfoRow(
-          label: 'Model',
-          value: '1 curved wall',
         ),
       ],
     );
@@ -348,54 +329,14 @@ class TrimExtendDraftSummary extends StatelessWidget {
   final PlanSketchTrimResult? preview;
   final ProjectUnitSettings units;
 
-  String _endpointLabel(PlanSketchEndpoint endpoint) =>
-      endpoint == PlanSketchEndpoint.start ? 'Start' : 'End';
-
   @override
   Widget build(BuildContext context) {
-    if (first == null) {
-      return const Text(
-        'Tap the first wall near the endpoint you want to edit.',
-      );
+    if (first == null) return const Text('Birinchi devorni tanlang.');
+    if (second == null) return const Text('Ikkinchi devorni tanlang.');
+    if (preview == null) {
+      return const Text('Boshqa devor uchini tanlang.');
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        InfoRow(
-          label: 'First wall',
-          value:
-              '#${first!.wall.elementId} · ${_endpointLabel(first!.endpoint)}',
-        ),
-        if (second == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: Text(
-              'Now tap the second wall near the endpoint to trim or extend.',
-            ),
-          )
-        else ...<Widget>[
-          InfoRow(
-            label: 'Second wall',
-            value:
-                '#${second!.wall.elementId} · ${_endpointLabel(second!.endpoint)}',
-          ),
-          if (preview != null)
-            InfoRow(
-              label: 'Join point',
-              value:
-                  '(${units.formatLength(preview!.intersection.x, withUnit: false)}, '
-                  '${units.formatLength(preview!.intersection.y, withUnit: false)})',
-            )
-          else
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                'These endpoints would create a parallel or very short result. Choose another endpoint.',
-              ),
-            ),
-        ],
-      ],
-    );
+    return const Text('Birlashtirishga tayyor.');
   }
 }
 
@@ -415,27 +356,9 @@ class LevelDraftSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (start == null || end == null) {
-      return const Text(
-        'Fasad (Elevation) ko‘rinishida kerakli balandlikni bosing yoki barmoq bilan chiziq torting. Balandlik avtomatik 0.1m va qavat balandligiga snap bo‘ladi.',
-      );
+      return const Text('Fasadda qavat balandligini belgilang.');
     }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        InfoRow(
-          label: 'Elevation',
-          value: units.formatLength(end!.z),
-        ),
-        InfoRow(
-          label: 'Line',
-          value: '(${units.formatLength(start!.x, withUnit: false)}, '
-              '${units.formatLength(start!.z, withUnit: false)}) → '
-              '(${units.formatLength(end!.x, withUnit: false)}, '
-              '${units.formatLength(end!.z, withUnit: false)})',
-        ),
-      ],
-    );
+    return InfoRow(label: 'Balandlik', value: units.formatLength(end!.z));
   }
 }
 
@@ -465,18 +388,18 @@ class SurfaceDraftSummary extends StatelessWidget {
     final theme = Theme.of(context);
     final status = switch (drawMode) {
       RenderSceneSurfaceDrawMode.pickWalls => wallCount == 0
-          ? 'No boundary walls selected'
+          ? 'Devorlarni tanlang'
           : wallCount == 1
-              ? '1 boundary wall selected'
-              : '$wallCount boundary walls selected',
-      RenderSceneSurfaceDrawMode.polyline => '$pointCount boundary points',
+              ? '1 ta devor tanlandi'
+              : '$wallCount ta devor tanlandi',
+      RenderSceneSurfaceDrawMode.polyline => '$pointCount ta nuqta',
       RenderSceneSurfaceDrawMode.autoRoom =>
         mode == RenderSceneInteractionMode.addRoof
-            ? 'Auto Room unavailable for roofs'
-            : 'Room boundary detection',
+            ? 'Tom uchun bu rejim mavjud emas'
+            : 'Xona chegarasini aniqlash',
       RenderSceneSurfaceDrawMode.rectangle => start == null || end == null
-          ? 'Rectangle not started'
-          : 'Rectangle ready',
+          ? 'Birinchi burchakni tanlang'
+          : 'Chegara tayyor',
     };
     final hasBounds = start != null && end != null;
     return Column(
@@ -491,7 +414,7 @@ class SurfaceDraftSummary extends StatelessWidget {
         if (hasBounds) ...<Widget>[
           const SizedBox(height: 4),
           InfoRow(
-            label: 'Bounds',
+            label: 'O‘lcham',
             value:
                 '${units.formatLength((end!.x - start!.x).abs(), withUnit: false)} × '
                 '${units.formatLength((end!.y - start!.y).abs())}',

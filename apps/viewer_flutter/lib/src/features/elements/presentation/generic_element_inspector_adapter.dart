@@ -21,7 +21,7 @@ final class GenericElementInspectorAdapter
       object: object,
       title: '${bimInspectorLabel(object)} sozlamalari',
       rows: <String, String>{
-        'Qavat (Level)': level,
+        'Qavat': level,
       },
     );
   }

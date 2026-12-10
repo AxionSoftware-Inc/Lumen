@@ -32,7 +32,7 @@ if (-not $cert) {
 
 $cerPath = Join-Path $scriptDir "KansoCodeSigning.cer"
 Export-Certificate -Cert $cert -FilePath $cerPath -Force | Out-Null
-Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
+# Install into CurrentUser\TrustedPublisher (no interactive Windows confirmation dialog)
 Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\TrustedPublisher" | Out-Null
 
 if (Test-Path $outputDll) {

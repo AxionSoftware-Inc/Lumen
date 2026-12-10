@@ -92,7 +92,7 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
                 )
                     ? _assemblyId
                     : null,
-                decoration: _dropdownDecoration('Pol turi (Floor type)'),
+                decoration: _dropdownDecoration('Pol turi'),
                 hint: const Text('Pol turini tanlang'),
                 items: [
                   for (final floorType in widget.scene.floorTypes)
@@ -116,7 +116,7 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
             ] else if (parameters.typeName != null) ...[
               _propertyRow('Pol turi', parameters.typeName!),
             ],
-            _propertyRow('Qavat (Level)', level),
+            _propertyRow('Qavat', level),
             if (parameters.areaSquareMeters != null)
               _propertyRow(
                 'Maydoni (${widget.units.areaSymbol})',
@@ -129,7 +129,7 @@ class _FloorPropertiesSectionState extends State<_FloorPropertiesSection> {
                 child: OutlinedButton.icon(
                   onPressed: () => widget.onEditBoundary!(widget.object),
                   icon: const Icon(Icons.polyline_outlined, size: 18),
-                  label: const Text('Chegarani tahrirlash (Edit boundary)'),
+                  label: const Text('Chegarani tahrirlash'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: colors.primary,
                     side: BorderSide(color: colors.primary.withValues(alpha: 0.6)),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -72,7 +73,7 @@ class SheetCanvas extends StatelessWidget {
         }
 
         return ColoredBox(
-          color: const Color(0xFFE8ECEA),
+          color: const Color(0xFF1E293B),
           child: Column(
             children: <Widget>[
               RepaintBoundary(
@@ -88,7 +89,7 @@ class SheetCanvas extends StatelessWidget {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    const outerPadding = 24.0;
+                    const outerPadding = 28.0;
                     final availableWidth =
                         math.max(1.0, constraints.maxWidth - outerPadding * 2);
                     final availableHeight = math.max(
@@ -101,20 +102,34 @@ class SheetCanvas extends StatelessWidget {
                       availableHeight * aspect,
                     );
                     final height = width / aspect;
-                    return Center(
-                      child: SizedBox(
-                        width: width,
-                        height: height,
-                        child: _SheetPaper(
-                          sheet: sheet,
-                          controller: controller,
-                          fallbackScene: fallbackScene,
-                          resolvedScenes: resolvedScenes,
-                          onPlaceView: onPlaceView,
-                          onAddView: showAddView,
-                          onEditSheet: showEditSheet,
-                          onClose: onClose,
-                          onOpenView: onOpenView,
+                    return InteractiveViewer(
+                      minScale: 0.65,
+                      maxScale: 5.0,
+                      boundaryMargin: const EdgeInsets.all(140),
+                      child: Center(
+                        child: Container(
+                          width: width,
+                          height: height,
+                          decoration: const BoxDecoration(
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: Color(0x55000000),
+                                blurRadius: 28,
+                                offset: Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: _SheetPaper(
+                            sheet: sheet,
+                            controller: controller,
+                            fallbackScene: fallbackScene,
+                            resolvedScenes: resolvedScenes,
+                            onPlaceView: onPlaceView,
+                            onAddView: showAddView,
+                            onEditSheet: showEditSheet,
+                            onClose: onClose,
+                            onOpenView: onOpenView,
+                          ),
                         ),
                       ),
                     );
@@ -424,6 +439,7 @@ class _SheetPaper extends StatefulWidget {
 class _SheetPaperState extends State<_SheetPaper> {
   final GlobalKey _paperKey = GlobalKey();
   bool _dragHover = false;
+  String? _selectedPlacementId;
   final Map<String, RenderScene> _localSceneCache = <String, RenderScene>{};
   RenderScene? _lastFallbackScene;
 
@@ -476,11 +492,17 @@ class _SheetPaperState extends State<_SheetPaper> {
             unawaited(_acceptDrop(details));
           },
           builder: (context, candidates, rejected) {
-            return Material(
-              color: Colors.white,
-              elevation: 8,
-              shadowColor: Colors.black26,
-              child: Stack(
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () {
+                if (_selectedPlacementId != null) {
+                  setState(() => _selectedPlacementId = null);
+                }
+              },
+              child: Material(
+                color: Colors.white,
+                elevation: 0,
+                child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
                   // Grid overlay wrapped in RepaintBoundary for lag-free paper dragging
@@ -565,6 +587,7 @@ class _SheetPaperState extends State<_SheetPaper> {
                   ),
                 ],
               ),
+            ),
             );
           },
         );
@@ -589,6 +612,12 @@ class _SheetPaperState extends State<_SheetPaper> {
           key: ValueKey('viewport-body-${placement.id}'),
           placement: placement,
           scene: scene,
+          isSelected: _selectedPlacementId == placement.id,
+          onSelect: () {
+            if (_selectedPlacementId != placement.id) {
+              setState(() => _selectedPlacementId = placement.id);
+            }
+          },
           paperPixelsPerMm: paperPixelsPerMm,
           onMove: (delta) => widget.controller.movePlacement(
             placement.id,

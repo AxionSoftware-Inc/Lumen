@@ -646,13 +646,14 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
     final widthText = widget.units.formatLength(bounds.width, withUnit: true);
     final depthText = widget.units.formatLength(bounds.depth, withUnit: true);
     final heightText = widget.units.formatLength(bounds.height, withUnit: true);
-    final areaText = widget.units.formatArea(bounds.width * bounds.depth, withUnit: true);
 
     final centerXText = '${bounds.center.x.toStringAsFixed(2)} ${widget.units.lengthSymbol}';
     final centerYText = '${bounds.center.y.toStringAsFixed(2)} ${widget.units.lengthSymbol}';
     final elevationText = '${bounds.min.z.toStringAsFixed(2)} ${widget.units.lengthSymbol}';
 
-    final definitions = _definitions;
+    final definitions = _definitions
+        .where((parameter) => parameter.kind != FamilyParameterKind.material)
+        .toList(growable: false);
 
     final isFurniture = object.kindKey == 'furniture' ||
         category.toLowerCase() == 'furniture' ||
@@ -672,9 +673,8 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
           title: title,
           icon: iconData,
           children: <Widget>[
-            _row('Turi (Type)', typeName),
-            _row('Kategoriya', _familyInspectorCategoryLabel(category)),
-            _row('Qavat (Level)', levelName),
+            _row('Turi', typeName),
+            _row('Qavat', levelName),
             if (_loading) const LinearProgressIndicator(minHeight: 2),
           ],
         ),
@@ -684,21 +684,12 @@ class _FamilyPropertiesSectionState extends State<_FamilyPropertiesSection> {
             title: "GEOMETRIYA VA O'LCHAMLAR",
             icon: Icons.straighten_outlined,
             children: <Widget>[
-              _row('Kengligi (Width)', widthText),
-              _row('Chuqurligi (Depth)', depthText),
-              _row('Balandligi (Height)', heightText),
-              _row('Maydoni (Area)', areaText),
+              _row('Kengligi', widthText),
+              _row('Chuqurligi', depthText),
+              _row('Balandligi', heightText),
             ],
           ),
-          const SizedBox(height: 8),
-          _InspectorCard(
-            title: 'BIM / IFC IDENTIFIKATSIYASI',
-            icon: Icons.fingerprint,
-            children: <Widget>[
-              _row('IFC Entity', 'IfcFurnishingElement'),
-              _row('Element ID', '#${object.elementId}'),
-            ],
-          ),
+
         ],
         if (definitions.isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),

@@ -136,40 +136,12 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                     onPressed: onReturnToStandard3D,
-                  )
-                else
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: (isDark ? ArvelaColors.slate800 : ArvelaColors.slate100),
-                      borderRadius: BorderRadius.circular(ArvelaRadius.xs),
-                    ),
-                    child: Text(
-                      orbitProjectionStyle == RenderSceneOrbitProjectionStyle.perspective
-                          ? '3D Perspektiv'
-                          : '3D Ortografik',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? ArvelaColors.slate300 : ArvelaColors.slate600,
-                      ),
-                    ),
                   ),
               ],
             ),
             ArvelaSpacing.vGapMd,
 
-            // 1. Camera Projection Selector
-            Text(
-              'PROYEKSIYA',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.5,
-                color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
-              ),
-            ),
-            ArvelaSpacing.vGapXs,
+            // Camera projection selector.
             SizedBox(
               height: 32,
               child: SegmentedButton<RenderSceneOrbitProjectionStyle>(
@@ -362,20 +334,14 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Section Box (3D Kesim)',
+                          '3D kesim',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: hasSectionBox ? ArvelaColors.primary : null,
                           ),
                         ),
-                        Text(
-                          hasSectionBox ? 'Faol kesim' : 'O‘chirilgan',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isDark ? ArvelaColors.slate400 : ArvelaColors.slate500,
-                          ),
-                        ),
+
                       ],
                     ),
                   ),
@@ -402,187 +368,6 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
             ),
             ArvelaSpacing.vGapMd,
 
-            if (settings != null && onUpdateSettings != null) ...[
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? ArvelaColors.slate800.withValues(alpha: 0.45)
-                      : ArvelaColors.slate100,
-                  borderRadius: BorderRadius.circular(ArvelaRadius.sm),
-                  border: Border.all(
-                    color: isDark ? ArvelaColors.slate700 : ArvelaColors.slate200,
-                    width: 0.5,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Qirqim va Soya',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? ArvelaColors.slate200 : ArvelaColors.slate800,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final item in <(String, String, Color)>[
-                          ('charcoal', 'Ko‘mir', const Color(0xFF1E2022)),
-                          ('black', 'Qora', const Color(0xFF0F1115)),
-                          ('slate', 'Kulrang', const Color(0xFF64748B)),
-                          ('light', 'Och', const Color(0xFFE2E8F0)),
-                          ('terracotta', 'G‘isht', const Color(0xFF8B3A2B)),
-                          ('material', 'Material', ArvelaColors.primary),
-                        ])
-                          InkWell(
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: () => onUpdateSettings!(
-                              settings!.copyWith(sectionCutFillColor: item.$1),
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(6),
-                                color: settings!.sectionCutFillColor == item.$1
-                                    ? ArvelaColors.primary.withValues(alpha: 0.16)
-                                    : Colors.transparent,
-                                border: Border.all(
-                                  color: settings!.sectionCutFillColor == item.$1
-                                      ? ArvelaColors.primary
-                                      : (isDark ? ArvelaColors.slate700 : ArvelaColors.slate300),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 10,
-                                    height: 10,
-                                    decoration: BoxDecoration(
-                                      color: item.$3,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.black26, width: 0.5),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(item.$2, style: const TextStyle(fontSize: 10.5)),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('Ramka', style: TextStyle(fontSize: 11)),
-                        ),
-                        Switch.adaptive(
-                          value: settings!.showSectionBoxFrame,
-                          onChanged: (v) => onUpdateSettings!(
-                            settings!.copyWith(showSectionBoxFrame: v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('Soya', style: TextStyle(fontSize: 11)),
-                        ),
-                        Switch.adaptive(
-                          value: settings!.dynamicShadows,
-                          onChanged: (v) => onUpdateSettings!(
-                            settings!.copyWith(dynamicShadows: v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('Burchak soyasi (SSAO)', style: TextStyle(fontSize: 11)),
-                        ),
-                        Switch.adaptive(
-                          value: settings!.ambientOcclusion,
-                          onChanged: (v) => onUpdateSettings!(
-                            settings!.copyWith(ambientOcclusion: v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        Text(
-                          'Quyosh ${settings!.sunAzimuthDegrees.round()}°',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: settings!.sunAzimuthDegrees.clamp(0.0, 360.0),
-                            min: 0.0,
-                            max: 360.0,
-                            divisions: 36,
-                            onChanged: (v) => onUpdateSettings!(
-                              settings!.copyWith(sunAzimuthDegrees: v),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        Text(
-                          'Soya ${(settings!.shadowIntensity * 100).round()}%',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: settings!.shadowIntensity.clamp(0.10, 0.90),
-                            min: 0.10,
-                            max: 0.90,
-                            divisions: 16,
-                            onChanged: (v) => onUpdateSettings!(
-                              settings!.copyWith(shadowIntensity: v),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        for (final soft in <(String, String)>[
-                          ('sharp', 'Qirrali'),
-                          ('balanced', 'O‘rta'),
-                          ('soft', 'Yumshoq'),
-                        ])
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 2),
-                              child: ChoiceChip(
-                                label: Text(soft.$2, style: const TextStyle(fontSize: 10.5)),
-                                selected: settings!.shadowSoftness == soft.$1,
-                                visualDensity: VisualDensity.compact,
-                                onSelected: (_) => onUpdateSettings!(
-                                  settings!.copyWith(shadowSoftness: soft.$1),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              ArvelaSpacing.vGapMd,
-            ],
-
             // 4. Architectural Render Launch Button
             SizedBox(
               height: 34,
@@ -599,7 +384,7 @@ class ViewportSettingsInspectorCard extends StatelessWidget {
                 ),
                 icon: const Icon(Icons.auto_awesome, size: 15),
                 label: const Text(
-                  'Render oynasi (Chizma / Gips)',
+                  'Render',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,

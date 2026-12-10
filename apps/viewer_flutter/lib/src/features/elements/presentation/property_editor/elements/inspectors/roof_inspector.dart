@@ -169,7 +169,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
               initialValue: widget.scene.levels.any((l) => l.levelId == _levelId)
                   ? _levelId
                   : null,
-              decoration: _dropdownDecoration('Qavat (Level)'),
+              decoration: _dropdownDecoration('Qavat'),
               hint: const Text('Qavatni tanlang'),
               items: <DropdownMenuItem<int>>[
                 for (final level in widget.scene.levels)
@@ -197,7 +197,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
               )
                   ? _assemblyId
                   : null,
-              decoration: _dropdownDecoration('Tom turi (Roof type)'),
+              decoration: _dropdownDecoration('Tom turi'),
               hint: const Text('Tom turini tanlang'),
               items: <DropdownMenuItem<int>>[
                 for (final roofType in widget.scene.roofTypes)
@@ -219,7 +219,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
             ),
           DropdownButtonFormField<int>(
             initialValue: _roofType,
-            decoration: _dropdownDecoration('Tom shakli (Shape)'),
+            decoration: _dropdownDecoration('Tom shakli'),
             items: const <DropdownMenuItem<int>>[
               DropdownMenuItem(value: 0, child: Text('Yassi (Flat)')),
               DropdownMenuItem(value: 1, child: Text('Ikki nishabli (Gable)')),
@@ -251,7 +251,7 @@ class _RoofPropertiesSectionState extends State<_RoofPropertiesSection> {
               child: OutlinedButton.icon(
                 onPressed: () => widget.onEditBoundary!(widget.object),
                 icon: const Icon(Icons.polyline_outlined, size: 18),
-                label: const Text('Chegarani tahrirlash (Edit boundary)'),
+                label: const Text('Chegarani tahrirlash'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.primary,
                   side: BorderSide(

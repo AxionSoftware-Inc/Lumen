@@ -38,7 +38,7 @@ Widget _buildLinearInspectorFromParameters(
   final rows = <String, String>{
     if (familyName != null) 'Family': familyName,
     if (familyType != null) 'Type': familyType,
-    'Qavat (Level)': level?.name ??
+    'Qavat': level?.name ??
         (context.object.levelId != null ? 'Qavat ${context.object.levelId}' : '-'),
     if (isColumn) ...<String, String>{
       'Kengligi (${context.units.lengthSymbol})': parameters.widthMeters == null

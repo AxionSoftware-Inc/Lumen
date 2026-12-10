@@ -110,7 +110,7 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
       title: 'Xona sozlamalari',
       icon: Icons.meeting_room_outlined,
       children: <Widget>[
-        _row('Qavat (Level)', level),
+        _row('Qavat', level),
         _fieldPair(
           'Xona nomi',
           _name,
@@ -118,7 +118,7 @@ class _RoomPropertiesSectionState extends State<_RoomPropertiesSection> {
           _number,
           onEditingComplete: _save,
         ),
-        _row('Maydoni (Area)', areaText),
+        _row('Maydoni', areaText),
         _row('Perimetri', perimeterText),
       ],
     );

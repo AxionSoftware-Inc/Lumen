@@ -110,13 +110,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Collapsible Section headers: Level constraints preserved, others removed
-    expect(find.text('QAVAT VA CHEGARALAR'), findsOneWidget);
+    expect(find.text('Qavat va Chegaralar'), findsOneWidget);
+    expect(find.text('Asosiy qavat: '), findsOneWidget);
     expect(find.text('GEOMETRIYA VA BIRLASHMALAR'), findsNothing);
     expect(find.text('KONSTRUKSIYA VA QATLAMLAR'), findsNothing);
     expect(find.text('BIM / IFC STANDART'), findsNothing);
 
     // Verify Base Offset label exists
-    expect(find.text('Pastki chekinish (Base offset, m)'), findsOneWidget);
+    expect(find.text('Pastki chekinish (m)'), findsOneWidget);
 
     // Verify removed buttons do not exist
     expect(find.byKey(const ValueKey('open_wall_layer_editor_btn')), findsNothing);
@@ -128,7 +129,8 @@ void main() {
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
 
-    expect(find.text('Yuqori chekinish (Top offset, m)'), findsOneWidget);
+    expect(find.text('Yuqori chekinish (m)'), findsOneWidget);
+    expect(find.text('Yuqori qavat: '), findsOneWidget);
   });
 
   testWidgets('Door selection displays OpeningInspector and does NOT show wall layers or wall offsets',
@@ -182,16 +184,87 @@ void main() {
     await tester.pumpAndSettle();
 
     // Opening Inspector elements should be present
-    expect(find.text('Eshik sozlamalari'), findsOneWidget);
-    expect(find.text('Asosiy devor (Host)'), findsOneWidget);
-    expect(find.text('Qavatga bog‘lash (Lock to level)'), findsOneWidget);
+    expect(find.text('Eshik sozlamalari'), findsNothing);
+    expect(find.text('Asosiy devor'), findsOneWidget);
+    expect(find.text('Qavatga bog‘lash'), findsOneWidget);
 
     // Wall specific items MUST NOT exist
     expect(find.text('Qatlamlar va Materiallar (To‘liq oyna)'), findsNothing);
     expect(
         find.byKey(const ValueKey('open_wall_layer_editor_btn')), findsNothing);
-    expect(find.text('Pastki chekinish (Base offset, m)'), findsNothing);
-    expect(find.text('Yuqori chekinish (Top offset, m)'), findsNothing);
+    expect(find.text('Pastki chekinish (m)'), findsNothing);
+    expect(find.text('Yuqori chekinish (m)'), findsNothing);
     expect(find.text('Devor xususiyatlari'), findsNothing);
   });
+  testWidgets('Ceiling shows available dimensions and opens boundary editing',
+      (tester) async {
+    final rawJson = File('test/fixtures/render_scene_sample.json').readAsStringSync();
+    final scene = parseRenderSceneJson(rawJson, source: 'test').scene!;
+    final ceiling = scene.objects.first.copyWith(
+      kind: 'Ceiling',
+      metadata: const {'vertical_offset_meters': 2.6, 'thickness_meters': 0.12},
+    );
+    final mock = _MockAuthoringGateway()..scene = scene;
+    final ports = ViewerAuthoringPorts(
+      levels: mock, walls: mock, openings: mock, elements: mock,
+      roofs: mock, stairs: mock,
+    );
+    final commands = AuthoringCommandService(
+      ports: () => ports, creationGateway: () => mock, engineEnabled: () => true,
+    );
+    RenderSceneObject? edited;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: PropertyEditor(
+        scene: scene, target: InspectorTarget.object(ceiling), commands: commands,
+        familyAssets: const LocalFamilyAssetRepository(),
+        units: const ProjectUnitSettings.defaults(), onApplied: (res, msg) async {},
+        onClearSelection: () {}, viewRangeMeters: 2,
+        onViewRangeChanged: (value) async {}, showPlanViewRange: false,
+        activePlanLevel: scene.levels.firstOrNull,
+        onEditBoundary: (object) => edited = object,
+      ),
+    ))));
+    expect(find.text('Shift sozlamalari'), findsNothing);
+    expect(find.text('Qavatdan balandlik'), findsOneWidget);
+    expect(find.text('Qalinlik'), findsOneWidget);
+    await tester.tap(find.text('Chegarani tahrirlash'));
+    expect(edited, same(ceiling));
+  });
+
+  testWidgets('Object inspectors start with properties without headers or material actions',
+      (tester) async {
+    final rawJson = File('test/fixtures/render_scene_sample.json').readAsStringSync();
+    final scene = parseRenderSceneJson(rawJson, source: 'test').scene!;
+    final mock = _MockAuthoringGateway()..scene = scene;
+    final ports = ViewerAuthoringPorts(
+      levels: mock, walls: mock, openings: mock, elements: mock,
+      roofs: mock, stairs: mock,
+    );
+    final commands = AuthoringCommandService(
+      ports: () => ports, creationGateway: () => mock, engineEnabled: () => true,
+    );
+    for (final kind in ['Wall', 'Door', 'Window', 'Floor', 'Roof', 'Ceiling']) {
+      final object = scene.objects.first.copyWith(kind: kind);
+      await tester.pumpWidget(MaterialApp(key: ValueKey(kind), home: Scaffold(body: SingleChildScrollView(
+        child: PropertyEditor(
+          scene: scene, target: InspectorTarget.object(object), commands: commands,
+          familyAssets: const LocalFamilyAssetRepository(),
+          units: const ProjectUnitSettings.defaults(), onApplied: (res, msg) async {},
+          onClearSelection: () {}, viewRangeMeters: 2,
+          onViewRangeChanged: (value) async {}, showPlanViewRange: false,
+          activePlanLevel: scene.levels.firstOrNull,
+          onCopy: () {},
+        ),
+      ))));
+      await tester.pump();
+      expect(find.text('Material...'), findsNothing, reason: kind);
+      expect(find.byIcon(Icons.copy_outlined), findsNothing, reason: kind);
+      expect(find.text('Tom sozlamalari'), findsNothing, reason: kind);
+      expect(find.text('Pol sozlamalari'), findsNothing, reason: kind);
+      expect(find.text('Eshik sozlamalari'), findsNothing, reason: kind);
+      expect(find.text('Oyna sozlamalari'), findsNothing, reason: kind);
+      expect(find.text('Shift sozlamalari'), findsNothing, reason: kind);
+    }
+  });
+
 }

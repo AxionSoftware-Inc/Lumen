@@ -262,10 +262,10 @@ class _LevelPropertiesSectionState extends State<_LevelPropertiesSection> {
           numeric: true,
           onEditingComplete: _save,
         ),
-        _row('Qavat oralig\'i (Storey height)', widget.units.formatLength(storeyHeight)),
+        _row('Qavat oralig\'i', widget.units.formatLength(storeyHeight)),
         const SizedBox(height: 6),
         _compactSwitch(
-          label: 'Kaskadli siljitish (Cascade)',
+          label: 'Kaskadli siljitish',
           value: _cascade,
           onChanged: (val) => setState(() => _cascade = val),
         ),

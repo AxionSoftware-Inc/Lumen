@@ -871,6 +871,7 @@ RenderSceneDTO build_render_scene(
             std::move(mesh),
             material_category_name(ApiElementKind::CeilingSystem),
             {{"assembly_id", std::to_string(system.assembly_id)},
+             {"vertical_offset_meters", std::to_string(system.height_offset_meters)},
              {"footprint_points", polygon_points_string(system.boundary_polygon)},
              {"stair_opening_count", std::to_string(system.stair_opening_ids.size())}}
         ));

@@ -55,6 +55,8 @@ class _PlacedSheetViewport extends StatefulWidget {
     super.key,
     required this.placement,
     required this.scene,
+    this.isSelected = false,
+    this.onSelect,
     required this.onMove,
     required this.onResize,
     required this.onRemove,
@@ -70,6 +72,8 @@ class _PlacedSheetViewport extends StatefulWidget {
 
   final SheetViewportPlacement placement;
   final RenderScene scene;
+  final bool isSelected;
+  final VoidCallback? onSelect;
   final ValueChanged<Offset> onMove;
   final ValueChanged<Offset> onResize;
   final VoidCallback onRemove;
@@ -121,19 +125,25 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
 
   @override
   Widget build(BuildContext context) {
-    const bottomBarHeight = 32.0;
+    const bottomBarHeight = 28.0;
     final placement = widget.placement;
+    final isSelected = widget.isSelected;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: const Color(0xFF64748B), width: 1.2),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x18000000),
-            blurRadius: 5,
-            offset: Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFCBD5E1),
+          width: isSelected ? 1.6 : 0.7,
+        ),
+        boxShadow: isSelected
+            ? const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x282563EB),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ]
+            : null,
       ),
       child: Stack(
         fit: StackFit.expand,
@@ -145,7 +155,12 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
             child: RepaintBoundary(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onPanUpdate: _handlePan,
+                onTap: () {
+                  widget.onSelect?.call();
+                  widget.onBringToFront?.call();
+                },
+                onPanStart: (_) => widget.onSelect?.call(),
+                onPanUpdate: isSelected ? _handlePan : null,
                 child: ClipRect(
                   child: placement.view.kind == SheetViewKind.schedule
                       ? _SheetSchedulePreview(
@@ -215,20 +230,27 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
                 ),
               ),
             ),
-          // Architectural View Title Block at bottom
+          // Architectural View Title Block at bottom (always clean like Revit)
           Positioned(
             left: 0,
-            right: 36,
+            right: isSelected ? 24 : 0,
             bottom: 0,
             height: bottomBarHeight,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanUpdate: (details) => widget.onMove(details.delta),
+              onTap: () {
+                widget.onSelect?.call();
+                widget.onBringToFront?.call();
+              },
+              onPanUpdate: isSelected ? (details) => widget.onMove(details.delta) : null,
               child: Container(
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF8FAFC),
+                decoration: BoxDecoration(
+                  color: Colors.white,
                   border: Border(
-                    top: BorderSide(color: Color(0xFF64748B), width: 1),
+                    top: BorderSide(
+                      color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
+                      width: 0.8,
+                    ),
                   ),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -326,10 +348,11 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
               ),
             ),
           ),
-          // Top action buttons bar
+          // Top action buttons bar (visible ONLY when viewport is selected, keeping sheet clean like Revit)
+          if (isSelected)
           Positioned(
-            left: 2,
-            top: 2,
+            left: 4,
+            top: 4,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -540,7 +563,8 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
               ],
             ),
           ),
-          // Close / Remove button at top-right
+          // Close / Remove button at top-right (only when selected)
+          if (isSelected)
           Positioned(
             right: -6,
             top: -6,
@@ -566,25 +590,26 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
               ),
             ),
           ),
-          // Resize corner handle at bottom-right
+          // Resize corner handle at bottom-right (only when selected)
+          if (isSelected)
           Positioned(
             right: 0,
             bottom: 0,
-            width: 36,
-            height: 36,
+            width: 24,
+            height: 28,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (details) => widget.onResize(details.delta),
               child: Container(
                 decoration: const BoxDecoration(
-                  color: Color(0xFFF1F5F9),
+                  color: Color(0xFFEFF6FF),
                   border: Border(
-                    top: BorderSide(color: Color(0xFF94A3B8), width: 1),
-                    left: BorderSide(color: Color(0xFF94A3B8), width: 1),
+                    top: BorderSide(color: Color(0xFF2563EB), width: 1),
+                    left: BorderSide(color: Color(0xFF2563EB), width: 1),
                   ),
                 ),
                 child: const Center(
-                  child: Icon(Icons.filter_none, size: 14, color: Color(0xFF475569)),
+                  child: Icon(Icons.open_in_full, size: 12, color: Color(0xFF2563EB)),
                 ),
               ),
             ),
@@ -595,7 +620,7 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
   }
 }
 
-class _SheetViewPreview extends StatelessWidget {
+class _SheetViewPreview extends StatefulWidget {
   const _SheetViewPreview({
     required this.scene,
     required this.reference,
@@ -613,65 +638,167 @@ class _SheetViewPreview extends StatelessWidget {
   final double panY;
 
   @override
+  State<_SheetViewPreview> createState() => _SheetViewPreviewState();
+}
+
+class _SheetViewPreviewState extends State<_SheetViewPreview> {
+  static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
+  static const int _maxCacheEntries = 24;
+
+  ui.Image? _image;
+  String? _activeKey;
+
+  @override
+  void dispose() {
+    super.dispose();
+  }
+
+  String _cacheKeyFor(Size size) {
+    return '${widget.scene.sceneVersion}|${widget.scene.objectCount}|'
+        '${widget.reference.id}|${widget.reference.levelId}|'
+        '${widget.reference.projectionMode.name}|${widget.reference.displayStyle.name}|'
+        '${widget.scale}|${widget.panX.toStringAsFixed(2)}|${widget.panY.toStringAsFixed(2)}|'
+        '${size.width.round()}x${size.height.round()}';
+  }
+
+  void _ensureRaster(Size size) {
+    if (size.width < 8 || size.height < 8) return;
+    final key = _cacheKeyFor(size);
+    if (_activeKey == key && _image != null) return;
+    _activeKey = key;
+
+    final cached = _rasterCache[key];
+    if (cached != null) {
+      _image = cached;
+      return;
+    }
+
+    // Bake the viewport into an offscreen ui.Image once after frame layout
+    // so subsequent pans, zooms, and sheet interactions run at 60 FPS.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _activeKey != key) return;
+      final pixelRatio = (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.5)
+          .clamp(1.0, 1.5);
+      final targetW = (size.width * pixelRatio).round().clamp(16, 1200);
+      final targetH = (size.height * pixelRatio).round().clamp(16, 1200);
+
+      final planCamera = _fitPlanCamera(
+        widget.scene.bounds,
+        widget.reference.projectionMode,
+        size,
+        scale: widget.scale,
+        paperPixelsPerMm: widget.paperPixelsPerMm,
+        panX: widget.panX,
+        panY: widget.panY,
+      );
+      final maxExtent = math.max(
+        math.max(widget.scene.bounds.width, widget.scene.bounds.depth),
+        widget.scene.bounds.height,
+      );
+      final aspect = size.width / math.max(size.height, 1.0);
+      final zoomScale = (aspect < 1.0 ? 1.75 * aspect : 1.75).clamp(0.6, 2.2);
+      final camera = RenderSceneCameraState(
+        center: RenderScenePoint(
+          x: widget.scene.bounds.center.x + widget.panX,
+          y: widget.scene.bounds.center.y + widget.panY,
+          z: widget.scene.bounds.center.z,
+        ),
+        distance: math.max(maxExtent * 2.6, 10),
+        yawRadians: math.pi / 4,
+        pitchRadians: math.pi / 5.2,
+        zoomScale: zoomScale,
+      );
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.scale(targetW / size.width, targetH / size.height);
+      final painter = FallbackRenderScenePainter(
+        scene: widget.scene,
+        visibleKinds: const <String>{},
+        selectedElementIds: const <String>{},
+        activeElementId: null,
+        selectedLevelId: widget.reference.levelId,
+        highlightedElementId: null,
+        projectionMode: widget.reference.projectionMode,
+        orbitProjectionStyle: widget.reference.orbitProjectionStyle,
+        displayStyle: widget.reference.displayStyle,
+        camera: camera,
+        planCamera: planCamera,
+        draftWallStart: null,
+        draftWallEnd: null,
+        draftOpening: null,
+        draftSurface: null,
+        draftWallThicknessMeters: 0.2,
+        draftWallHeightMeters: 3,
+        showObjectLabels: false,
+        showReferenceGrid: false,
+      );
+      painter.paint(canvas, size);
+      final picture = recorder.endRecording();
+      final img = await picture.toImage(targetW, targetH);
+      picture.dispose();
+
+      if (_rasterCache.length >= _maxCacheEntries) {
+        final oldestKey = _rasterCache.keys.first;
+        _rasterCache.remove(oldestKey)?.dispose();
+      }
+      _rasterCache[key] = img;
+      if (mounted && _activeKey == key) {
+        setState(() => _image = img);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
-        final planCamera = _fitPlanCamera(
-          scene.bounds,
-          reference.projectionMode,
-          size,
-          scale: scale,
-          paperPixelsPerMm: paperPixelsPerMm,
-          panX: panX,
-          panY: panY,
-        );
-        final maxExtent = math.max(
-          math.max(scene.bounds.width, scene.bounds.depth),
-          scene.bounds.height,
-        );
-        final aspect = size.width / math.max(size.height, 1.0);
-        final zoomScale = (aspect < 1.0 ? 1.75 * aspect : 1.75).clamp(0.6, 2.2);
-        final camera = RenderSceneCameraState(
-          center: RenderScenePoint(
-            x: scene.bounds.center.x + panX,
-            y: scene.bounds.center.y + panY,
-            z: scene.bounds.center.z,
-          ),
-          distance: math.max(maxExtent * 2.6, 10),
-          yawRadians: math.pi / 4,
-          pitchRadians: math.pi / 5.2,
-          zoomScale: zoomScale,
-        );
-        return RepaintBoundary(
-          child: CustomPaint(
-            painter: FallbackRenderScenePainter(
-              scene: scene,
-              visibleKinds: const <String>{},
-              selectedElementIds: const <String>{},
-              activeElementId: null,
-              selectedLevelId: reference.levelId,
-              highlightedElementId: null,
-              projectionMode: reference.projectionMode,
-              orbitProjectionStyle: reference.orbitProjectionStyle,
-              displayStyle: reference.displayStyle,
-              camera: camera,
-              planCamera: planCamera,
-              draftWallStart: null,
-              draftWallEnd: null,
-              draftOpening: null,
-              draftSurface: null,
-              draftWallThicknessMeters: 0.2,
-              draftWallHeightMeters: 3,
-              showObjectLabels: false,
-              showReferenceGrid: false,
+        _ensureRaster(size);
+        final img = _image;
+        if (img == null) {
+          return const Center(
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            size: Size.infinite,
-          ),
+          );
+        }
+        return CustomPaint(
+          painter: _CachedSheetImagePainter(img),
+          size: Size.infinite,
         );
       },
     );
   }
+}
+
+class _CachedSheetImagePainter extends CustomPainter {
+  const _CachedSheetImagePainter(this.image);
+
+  final ui.Image image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
+    final dst = Offset.zero & size;
+    canvas.drawImageRect(
+      image,
+      src,
+      dst,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CachedSheetImagePainter oldDelegate) =>
+      oldDelegate.image != image;
 }
 
 class _SheetSchedulePreview extends StatelessWidget {
