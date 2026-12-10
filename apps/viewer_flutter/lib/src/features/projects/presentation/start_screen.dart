@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../core/presentation/design_system/arvela_brand.dart';
 import '../../../core/services/google_auth_service.dart';
+import '../../../core/services/google_drive_service.dart';
 import '../application/start_screen/saved_projects_repository.dart';
 import '../application/start_screen/start_screen_models.dart';
 import '../application/start_screen/start_screen_project_preview_repository.dart';
@@ -41,6 +43,7 @@ class StartScreen extends StatefulWidget {
     this.onDismissRecovery,
     this.busy = false,
     this.errorMessage,
+    this.onOpenGoogleDrive,
   });
 
   final VoidCallback onOpen;
@@ -63,6 +66,7 @@ class StartScreen extends StatefulWidget {
   final VoidCallback? onDismissRecovery;
   final bool busy;
   final String? errorMessage;
+  final VoidCallback? onOpenGoogleDrive;
 
   @override
   State<StartScreen> createState() => _StartScreenState();
@@ -446,6 +450,7 @@ class _StartScreenState extends State<StartScreen> {
                         onOpen: widget.onOpen,
                         onCreate: widget.onCreate,
                         onCreateFamily: widget.onCreateFamily,
+                        onOpenGoogleDrive: widget.onOpenGoogleDrive,
                       ),
                       if (widget.recoveryEntry != null) ...<Widget>[
                         ArvelaSpacing.vGapMd,

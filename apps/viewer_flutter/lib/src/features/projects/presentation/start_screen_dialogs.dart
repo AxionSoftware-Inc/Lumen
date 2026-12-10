@@ -206,6 +206,173 @@ class _LicenseStatusDialog extends StatelessWidget {
   }
 }
 
+Future<void> showGoogleDriveProjectsDialog(
+  BuildContext context, {
+  required void Function(String path, String name) onOpenFile,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => _GoogleDriveProjectsDialog(onOpenFile: onOpenFile),
+  );
+}
+
+class _GoogleDriveProjectsDialog extends StatefulWidget {
+  const _GoogleDriveProjectsDialog({required this.onOpenFile});
+
+  final void Function(String path, String name) onOpenFile;
+
+  @override
+  State<_GoogleDriveProjectsDialog> createState() =>
+      _GoogleDriveProjectsDialogState();
+}
+
+class _GoogleDriveProjectsDialogState extends State<_GoogleDriveProjectsDialog> {
+  bool _loading = true;
+  bool _downloading = false;
+  String? _error;
+  List<GoogleDriveBimFile> _files = const <GoogleDriveBimFile>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final files = await GoogleDriveService.instance.listProjects();
+      if (!mounted) return;
+      setState(() {
+        _files = files;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _openDriveFile(GoogleDriveBimFile file) async {
+    setState(() {
+      _downloading = true;
+      _error = null;
+    });
+    try {
+      final bytes = await GoogleDriveService.instance.downloadProject(file.id);
+      final localFile = File('${Directory.systemTemp.path}/${file.name}');
+      await localFile.writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      widget.onOpenFile(localFile.path, file.name);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Yuklab olishda xato: $e';
+        _downloading = false;
+      });
+    }
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return AlertDialog(
+      title: Row(
+        children: <Widget>[
+          Icon(Icons.add_to_drive_rounded, color: colors.primary),
+          ArvelaSpacing.hGapSm,
+          const Expanded(child: Text('Google Drive (Kanso BIM)')),
+          IconButton(
+            tooltip: 'Yangilash',
+            onPressed: _loading || _downloading ? null : _load,
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        height: 300,
+        child: _loading || _downloading
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const CircularProgressIndicator(),
+                    ArvelaSpacing.vGapSm,
+                    Text(
+                      _downloading
+                          ? 'Loyiha yuklab olinmoqda...'
+                          : 'Google Drive papkasi tekshirilmoqda...',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              )
+            : _error != null
+                ? Center(
+                    child: Text(
+                      _error!,
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: colors.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : _files.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Google Drive dagi "Kanso BIM" papkasida .tbe.bin fayllar topilmadi.\n'
+                          'Revit plaginidan "Bulutga Yuklash" tugmasini bosing.',
+                          style: theme.textTheme.bodySmall,
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: _files.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final f = _files[index];
+                          return ListTile(
+                            leading: Icon(
+                              Icons.view_in_ar_rounded,
+                              color: colors.primary,
+                            ),
+                            title: Text(
+                              f.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(_formatSize(f.sizeBytes)),
+                            trailing: const Icon(Icons.download_rounded),
+                            onTap: () => _openDriveFile(f),
+                          );
+                        },
+                      ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed:
+              _downloading ? null : () => Navigator.of(context).pop(),
+          child: const Text('Yopish'),
+        ),
+      ],
+    );
+  }
+}
+
 class _UserProfileDialog extends StatelessWidget {
   const _UserProfileDialog();
 

@@ -215,12 +215,14 @@ class _StartHero extends StatelessWidget {
     required this.onOpen,
     required this.onCreate,
     this.onCreateFamily,
+    this.onOpenGoogleDrive,
   });
 
   final bool busy;
   final VoidCallback onOpen;
   final VoidCallback onCreate;
   final VoidCallback? onCreateFamily;
+  final VoidCallback? onOpenGoogleDrive;
 
   @override
   Widget build(BuildContext context) {
@@ -271,6 +273,15 @@ class _StartHero extends StatelessWidget {
                 icon: const Icon(Icons.folder_open_outlined, size: 18),
                 label: const Text('Open project'),
               ),
+              if (onOpenGoogleDrive != null)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : onOpenGoogleDrive,
+                  style: _startActionButtonStyle(
+                    isDark ? ArvelaColors.borderDark : ArvelaColors.borderLight,
+                  ),
+                  icon: const Icon(Icons.add_to_drive_rounded, size: 18),
+                  label: const Text('Google Drive'),
+                ),
             ],
           );
           final title = Row(

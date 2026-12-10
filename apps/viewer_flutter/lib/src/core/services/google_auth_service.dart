@@ -99,6 +99,29 @@ class GoogleAuthService {
     }
   }
 
+  static const String driveFileScope =
+      'https://www.googleapis.com/auth/drive.file';
+
+  /// Returns a valid OAuth access token authorized for Google Drive (`drive.file`).
+  Future<String?> authorizeDriveToken() async {
+    try {
+      await initialize();
+      var user = currentUser.value ?? await signIn();
+      if (user == null) return null;
+      final authClient = user.authorizationClient;
+      var auth = await authClient.authorizationForScopes(
+        const <String>[driveFileScope],
+      );
+      auth ??= await authClient.authorizeScopes(
+        const <String>[driveFileScope],
+      );
+      return auth.accessToken;
+    } catch (e) {
+      lastError.value = 'Google Drive ruxsatida xato: $e';
+      return null;
+    }
+  }
+
   /// Signs out the current Google account.
   Future<void> signOut() async {
     if (isBusy.value) return;

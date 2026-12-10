@@ -179,22 +179,12 @@ namespace ArvelaRevitExporter
                     summary,
                     isLinked: false);
 
-                // Bog'langan (Linked) modellar
+                // Bog'langan (Linked) modellar (ichki/nested linklar bilan birga)
                 if (options.IncludeLinkedModels)
                 {
-                    var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
                     var linkMultiFilter = GetLinkMultiFilter(options);
-
-                    foreach (RevitLinkInstance linkInst in linkCollector)
+                    foreach (var (linkDoc, linkTransform, linkInst) in CollectExportableLinks(doc, options))
                     {
-                        if (default3D != null && linkInst.IsHidden(default3D)) continue;
-                        Document? linkDoc = null;
-                        try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                        if (linkDoc == null || !ShouldIncludeLink(linkInst, linkDoc, options)) continue;
-
-                        Transform linkTransform = Transform.Identity;
-                        try { linkTransform = linkInst.GetTotalTransform(); } catch { }
-
                         View3D? link3D = FindBest3DView(linkDoc);
 
                         WriteElementsFromDocument(
@@ -314,23 +304,14 @@ namespace ArvelaRevitExporter
             // 2b. Bog'langan (Linked) modellar
             if (options.IncludeLinkedModels)
             {
-                var linkCollector = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance));
-
-                foreach (RevitLinkInstance linkInst in linkCollector)
+                foreach (var (linkDoc, linkTransform, linkInst) in CollectExportableLinks(doc, options))
                 {
-                    Document? linkDoc = null;
-                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
-                    if (linkDoc == null || !ShouldIncludeLink(linkInst, linkDoc, options)) continue;
-
                     bool isArchLink = IsArchitecturalLink(linkInst, linkDoc);
                     bool useFastArchContext = isArchLink &&
                         ((!options.IncludeArchitecture && options.IncludeArchitectureContext) || options.FastLinkedArchitectureContext);
                     var linkMultiFilter = useFastArchContext
                         ? GetCoreArchitecturalShellFilter()
                         : GetLinkMultiFilter(options);
-
-                    Transform linkTransform = Transform.Identity;
-                    try { linkTransform = linkInst.GetTotalTransform(); } catch { }
 
                     View3D? link3D = FindBest3DView(linkDoc);
 
@@ -1187,6 +1168,46 @@ namespace ArvelaRevitExporter
                    bic == BuiltInCategory.OST_StructuralColumns;
         }
 
+        private static List<(Document LinkDoc, Transform LinkTransform, RevitLinkInstance LinkInst)> CollectExportableLinks(
+            Document rootDoc,
+            ExportDisciplineOptions options)
+        {
+            var results = new List<(Document, Transform, RevitLinkInstance)>();
+            var visitedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void Traverse(Document currentDoc, Transform parentTransform, int depth)
+            {
+                if (depth > 4) return;
+                var linkCollector = new FilteredElementCollector(currentDoc).OfClass(typeof(RevitLinkInstance));
+                foreach (RevitLinkInstance linkInst in linkCollector)
+                {
+                    Document? linkDoc = null;
+                    try { linkDoc = linkInst.GetLinkDocument(); } catch { }
+                    if (linkDoc == null) continue;
+
+                    Transform localTransform = Transform.Identity;
+                    try { localTransform = linkInst.GetTotalTransform(); } catch { }
+                    Transform combinedTransform = parentTransform.Multiply(localTransform);
+
+                    string docKey = !string.IsNullOrEmpty(linkDoc.PathName)
+                        ? linkDoc.PathName
+                        : linkDoc.Title;
+                    string instanceKey = $"{docKey}|{Math.Round(combinedTransform.Origin.X, 3)}|{Math.Round(combinedTransform.Origin.Y, 3)}|{Math.Round(combinedTransform.Origin.Z, 3)}";
+                    if (!visitedKeys.Add(instanceKey)) continue;
+
+                    if (ShouldIncludeLink(linkInst, linkDoc, options))
+                    {
+                        results.Add((linkDoc, combinedTransform, linkInst));
+                    }
+
+                    Traverse(linkDoc, combinedTransform, depth + 1);
+                }
+            }
+
+            Traverse(rootDoc, Transform.Identity, 0);
+            return results;
+        }
+
         private static LogicalOrFilter GetCoreArchitecturalShellFilter()
         {
             var filters = new List<ElementFilter>
@@ -1196,7 +1217,9 @@ namespace ArvelaRevitExporter
                 new ElementCategoryFilter(BuiltInCategory.OST_Roofs),
                 new ElementCategoryFilter(BuiltInCategory.OST_Ceilings),
                 new ElementCategoryFilter(BuiltInCategory.OST_Columns),
-                new ElementCategoryFilter(BuiltInCategory.OST_StructuralColumns)
+                new ElementCategoryFilter(BuiltInCategory.OST_StructuralColumns),
+                new ElementCategoryFilter(BuiltInCategory.OST_CurtainWallPanels),
+                new ElementCategoryFilter(BuiltInCategory.OST_CurtainWallMullions)
             };
             return new LogicalOrFilter(filters);
         }
@@ -1204,6 +1227,9 @@ namespace ArvelaRevitExporter
         private static bool IsArchitecturalLink(RevitLinkInstance linkInst, Document linkDoc)
         {
             string combined = $"{linkInst.Name} {linkDoc.Title}".ToLowerInvariant();
+            if (combined.Contains("arch") || combined.Contains("facade") ||
+                combined.Contains("shell") || combined.Contains("arx") ||
+                combined.Contains("bino")) return true;
             if (combined.Contains("struct") || combined.Contains("rebar")) return false;
             if (combined.Contains("mep") ||
                 combined.Contains("hvac") || combined.Contains("elec") ||
@@ -1275,7 +1301,7 @@ namespace ArvelaRevitExporter
             }
         }
 
-        private static bool ShouldExportElement(Document sourceDoc, Element elem, View3D? active3D, ExportDisciplineOptions? options = null)
+        private static bool ShouldExportElement(Document sourceDoc, Element elem, View3D? active3D, ExportDisciplineOptions? options = null, bool isLinked = false)
         {
             if (elem.Category == null) return false;
 
@@ -1319,7 +1345,7 @@ namespace ArvelaRevitExporter
                     return false;
                 }
 
-                if (active3D != null)
+                if (!isLinked && active3D != null)
                 {
                     Parameter? phaseParam = active3D.get_Parameter(BuiltInParameter.VIEW_PHASE);
                     if (phaseParam != null && phaseParam.HasValue)
@@ -1352,7 +1378,7 @@ namespace ArvelaRevitExporter
             return true;
         }
 
-        private static List<Element> GetAllExportableElements(Document sourceDoc, ElementFilter multiFilter, View3D? active3D, ExportDisciplineOptions? options = null)
+        private static List<Element> GetAllExportableElements(Document sourceDoc, ElementFilter multiFilter, View3D? active3D, ExportDisciplineOptions? options = null, bool isLinked = false)
         {
             var baseList = new FilteredElementCollector(sourceDoc)
                 .WherePasses(multiFilter)
@@ -1364,7 +1390,7 @@ namespace ArvelaRevitExporter
 
             foreach (var elem in baseList)
             {
-                if (!ShouldExportElement(sourceDoc, elem, active3D, options)) continue;
+                if (!ShouldExportElement(sourceDoc, elem, active3D, options, isLinked)) continue;
                 if (seenIds.Add(elem.Id.GetId()))
                 {
                     result.Add(elem);
@@ -1383,7 +1409,7 @@ namespace ArvelaRevitExporter
 
                     foreach (var sw in sweeps)
                     {
-                        if (!ShouldExportElement(sourceDoc, sw, active3D, options)) continue;
+                        if (!ShouldExportElement(sourceDoc, sw, active3D, options, isLinked)) continue;
                         if (seenIds.Add(sw.Id.GetId()))
                         {
                             result.Add(sw);
@@ -1453,7 +1479,7 @@ namespace ArvelaRevitExporter
             ref uint nextSymbolId,
             bool forceContextUnderlay = false)
         {
-            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D, options);
+            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D, options, isLinked);
             bool isLargeProject = elements.Count > 3000;
             Options effectiveGeomOptions = isLargeProject
                 ? new Options
@@ -1759,7 +1785,7 @@ namespace ArvelaRevitExporter
             ConversionSummary summary,
             bool isLinked)
         {
-            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D);
+            var elements = GetAllExportableElements(sourceDoc, multiFilter, default3D, options: null, isLinked: isLinked);
             bool isLargeProject = elements.Count > 3000;
             Options effectiveGeomOptions = isLargeProject
                 ? new Options

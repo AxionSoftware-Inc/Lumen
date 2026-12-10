@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/presentation/design_system/design_system.dart';
+
 enum ImportActionChoice {
   model3D,
   cadAddToProject,
@@ -8,8 +10,8 @@ enum ImportActionChoice {
   imageOpenProject,
 }
 
-/// Tablet-optimized modal dialog / bottom sheet for importing 3D models,
-/// AutoCAD drawings (DWG/DXF), and reference underlay images.
+/// Minimalist tablet-optimized modal dialog / bottom sheet for importing
+/// 3D models, CAD drawings (DWG/DXF), and reference underlay images.
 class ImportActionModal extends StatelessWidget {
   const ImportActionModal({
     super.key,
@@ -30,12 +32,34 @@ class ImportActionModal extends StatelessWidget {
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(ArvelaRadius.xl),
+          ),
+        ),
         builder: (ctx) => SafeArea(
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: ImportActionModal(
-              hasActiveProject: hasActiveProject,
-              onSelect: (choice) => Navigator.of(ctx).pop(choice),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Import',
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontFamily: ArvelaBrand.displayFontFamily,
+                          fontFamilyFallback: ArvelaBrand.fontFallback,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+                ImportActionModal(
+                  hasActiveProject: hasActiveProject,
+                  onSelect: (choice) => Navigator.of(ctx).pop(choice),
+                ),
+              ],
             ),
           ),
         ),
@@ -44,50 +68,39 @@ class ImportActionModal extends StatelessWidget {
 
     return showDialog<ImportActionChoice>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-        contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF2563EB).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        return AlertDialog(
+          shape: ArvelaRadius.shapeXl,
+          titlePadding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          title: Row(
+            children: <Widget>[
+              Text(
+                'Import',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontFamily: ArvelaBrand.displayFontFamily,
+                  fontFamilyFallback: ArvelaBrand.fontFallback,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              child: const Icon(
-                Icons.file_download_outlined,
-                color: Color(0xFF2563EB),
-                size: 24,
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.close, size: 20),
+                tooltip: 'Yopish',
+                onPressed: () => Navigator.of(ctx).pop(),
               ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Model, CAD va Rasm Importi',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  Text(
-                    'Kerakli format va import turini tanlang',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
-          child: ImportActionModal(
-            hasActiveProject: hasActiveProject,
-            onSelect: (choice) => Navigator.of(ctx).pop(choice),
+            ],
           ),
-        ),
-      ),
+          content: SizedBox(
+            width: 440,
+            child: ImportActionModal(
+              hasActiveProject: hasActiveProject,
+              onSelect: (choice) => Navigator.of(ctx).pop(choice),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -97,68 +110,53 @@ class ImportActionModal extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 1. 3D BIM & Meshes
-          _buildCategoryCard(
-            context,
-            icon: Icons.view_in_ar_rounded,
-            iconColor: const Color(0xFF2563EB),
-            title: '3D BIM Model (IFC, FBX, OBJ, glTF)',
-            subtitle: 'To\'liq 3D modelni ochish (Zero-loss ierarxiya va meshlar)',
-            actions: [
+        children: <Widget>[
+          _ImportCategoryRow(
+            icon: Icons.view_in_ar_outlined,
+            title: '3D Model',
+            formats: 'IFC · FBX · OBJ · glTF',
+            actions: <Widget>[
               _ActionButton(
-                label: '3D Model Ochish',
-                icon: Icons.file_open_outlined,
+                label: 'Ochish',
                 isPrimary: true,
                 onPressed: () => onSelect(ImportActionChoice.model3D),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-
-          // 2. CAD Drawing (DWG / DXF)
-          _buildCategoryCard(
-            context,
-            icon: Icons.architecture_rounded,
-            iconColor: const Color(0xFF0D9488),
-            title: 'AutoCAD Chizma (DWG, DXF)',
-            subtitle: '2D/3D CAD chizmasi (qavat plani, qatlamlar va chiziqlar)',
-            actions: [
+          ArvelaSpacing.vGapSm,
+          _ImportCategoryRow(
+            icon: Icons.architecture_outlined,
+            title: 'CAD Chizma',
+            formats: 'DWG · DXF',
+            actions: <Widget>[
               if (hasActiveProject)
                 _ActionButton(
-                  label: 'Joriy qavatga qo\'shish (CAD Reference)',
-                  icon: Icons.add_circle_outline,
+                  label: 'Qavatga qo‘shish',
                   isPrimary: true,
                   onPressed: () => onSelect(ImportActionChoice.cadAddToProject),
                 ),
               _ActionButton(
-                label: hasActiveProject ? 'Yangi loyiha sifatida ochish' : 'CAD Chizmani Ochish',
-                icon: Icons.file_open_outlined,
+                label: hasActiveProject ? 'Yangi loyiha' : 'Ochish',
                 isPrimary: !hasActiveProject,
                 onPressed: () => onSelect(ImportActionChoice.cadOpenProject),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-
-          // 3. Raster Reference Image (PNG, JPG, BMP)
-          _buildCategoryCard(
-            context,
+          ArvelaSpacing.vGapSm,
+          _ImportCategoryRow(
             icon: Icons.image_outlined,
-            iconColor: const Color(0xFFD97706),
-            title: 'Taglik Rasm (PNG, JPG, BMP)',
-            subtitle: 'Arxitektura eskizi, qavat plani yoki xarita tagligi (Underlay)',
-            actions: [
+            title: 'Taglik rasm',
+            formats: 'PNG · JPG · BMP',
+            actions: <Widget>[
               if (hasActiveProject)
                 _ActionButton(
-                  label: 'Joriy qavatga qo\'shish (Taglik Underlay)',
-                  icon: Icons.add_photo_alternate_outlined,
+                  label: 'Taglik qo‘shish',
                   isPrimary: true,
-                  onPressed: () => onSelect(ImportActionChoice.imageAddToProject),
+                  onPressed: () =>
+                      onSelect(ImportActionChoice.imageAddToProject),
                 ),
               _ActionButton(
-                label: hasActiveProject ? 'Yangi loyiha sifatida ochish' : 'Rasmni Ochish',
-                icon: Icons.file_open_outlined,
+                label: hasActiveProject ? 'Yangi loyiha' : 'Ochish',
                 isPrimary: !hasActiveProject,
                 onPressed: () => onSelect(ImportActionChoice.imageOpenProject),
               ),
@@ -168,64 +166,65 @@ class ImportActionModal extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildCategoryCard(
-    BuildContext context, {
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required List<Widget> actions,
-  }) {
+class _ImportCategoryRow extends StatelessWidget {
+  const _ImportCategoryRow({
+    required this.icon,
+    required this.title,
+    required this.formats,
+    required this.actions,
+  });
+
+  final IconData icon;
+  final String title;
+  final String formats;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.15)),
+    final colors = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: ArvelaRadius.borderLg,
+        border: Border.all(color: colors.outline),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, color: iconColor, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
-                      ),
-                    ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(icon, size: 19, color: colors.primary),
+              ArvelaSpacing.hGapSm,
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSurface,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: actions,
-            ),
-          ],
-        ),
+              ),
+              Text(
+                formats,
+                style: ArvelaTypography.dimensionBadge.copyWith(
+                  fontSize: 10.5,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          ArvelaSpacing.vGapSm,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: actions,
+          ),
+        ],
       ),
     );
   }
@@ -234,40 +233,38 @@ class ImportActionModal extends StatelessWidget {
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
     required this.label,
-    required this.icon,
     required this.onPressed,
     this.isPrimary = false,
   });
 
   final String label;
-  final IconData icon;
   final VoidCallback onPressed;
   final bool isPrimary;
 
   @override
   Widget build(BuildContext context) {
     if (isPrimary) {
-      return FilledButton.tonalIcon(
+      return FilledButton.tonal(
         onPressed: onPressed,
-        icon: Icon(icon, size: 16),
-        label: Text(label, style: const TextStyle(fontSize: 12)),
         style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           minimumSize: Size.zero,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: ArvelaRadius.shapeMd,
         ),
+        child: Text(label, style: const TextStyle(fontSize: 12.5)),
       );
     }
 
-    return OutlinedButton.icon(
+    return OutlinedButton(
       onPressed: onPressed,
-      icon: Icon(icon, size: 16),
-      label: Text(label, style: const TextStyle(fontSize: 12)),
       style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: ArvelaRadius.shapeMd,
       ),
+      child: Text(label, style: const TextStyle(fontSize: 12.5)),
     );
   }
 }

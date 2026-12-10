@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Windows.Media;
 using Autodesk.Revit.UI;
 
 namespace ArvelaRevitExporter
@@ -10,7 +11,7 @@ namespace ArvelaRevitExporter
         {
             try
             {
-                string tabName = "Arvela BIM";
+                string tabName = "Kanso";
                 try
                 {
                     application.CreateRibbonTab(tabName);
@@ -20,69 +21,72 @@ namespace ArvelaRevitExporter
                     // Tab allaqachon mavjud bo'lishi mumkin
                 }
 
-                RibbonPanel panel = application.CreateRibbonPanel(tabName, "Sinxronizatsiya");
                 string assemblyPath = Assembly.GetExecutingAssembly().Location;
 
-                // 1. Wi-Fi orqali planshetga to'g'ridan-to'g'ri uzatish (Binary)
-                PushButtonData wifiButton = new PushButtonData(
-                    "SyncToTabletWiFi",
-                    "Planshetga\nUzatish (Wi-Fi)",
+                // Bitta qatorda, dropdownsiz asosiy Kanso tugmalari
+                RibbonPanel panel = application.CreateRibbonPanel(tabName, "Kanso");
+
+                PushButtonData googleShareBtn = new PushButtonData(
+                    "KansoGoogleShare",
+                    "Google\nYuborish",
                     assemblyPath,
-                    "ArvelaRevitExporter.WiFiSyncCommand"
+                    "ArvelaRevitExporter.GoogleShareCommand"
                 )
                 {
-                    ToolTip = "Loyihani Wi-Fi orqali yuqori tezlikda (Binary) to'g'ridan-to'g'ri planshetga uzatish",
-                    LongDescription = "Loyiha ixcham Arvela Binary formatida RAMdan siqilgan holda uzatiladi. Planshetda model bir lahzada ochiladi.",
-                    LargeImage = RevitCompat.LoadEmbeddedPng("wifi_push_32.png"),
-                    Image = RevitCompat.LoadEmbeddedPng("wifi_push_16.png")
+                    ToolTip = "Loyihani Google orqali foydalanuvchilarga yuborish (Canva uslubida)",
+                    LongDescription = "Ro'yxatdan o'tgan Google foydalanuvchilarini email yoki ism orqali qidirib, loyihani to'g'ridan-to'g'ri ulashing.",
+                    LargeImage = KansoUiTheme.RenderBadgeIcon(32, Color.FromRgb(26, 115, 232), "G"),
+                    Image = KansoUiTheme.RenderBadgeIcon(16, Color.FromRgb(26, 115, 232), "G")
                 };
 
-                // 2. Wi-Fi orqali planshetdagi loyihani Revitga yuklash (Pull)
-                PushButtonData pullButton = new PushButtonData(
-                    "PullFromTabletWiFi",
-                    "Planshetdan\nQabul (Wi-Fi)",
-                    assemblyPath,
-                    "ArvelaRevitExporter.WiFiPullCommand"
-                )
-                {
-                    ToolTip = "Planshetdagi loyihani Wi-Fi orqali Revit ichiga qabul qilish",
-                    LongDescription = "Planshetda yaratilgan yoki tahrirlangan devorlar, qavatlar va 3D modellarni to'g'ridan-to'g'ri Revit modeliga qo'shadi.",
-                    LargeImage = RevitCompat.LoadEmbeddedPng("wifi_pull_32.png"),
-                    Image = RevitCompat.LoadEmbeddedPng("wifi_pull_16.png")
-                };
-
-                // 3. Faylga eksport qilish (*.tbe.bin / *.tbe.json)
-                PushButtonData exportButton = new PushButtonData(
-                    "ExportToArvela",
+                PushButtonData exportBtn = new PushButtonData(
+                    "ExportToKanso",
                     "Faylga\nEksport",
                     assemblyPath,
                     "ArvelaRevitExporter.ExportCommand"
                 )
                 {
-                    ToolTip = "Revit loyihasini Arvela Binary (*.tbe.bin) formatida saqlash",
-                    LongDescription = "Ushbu buyruq modeldagi barcha elementlarni ixcham binary formatda saqlab beradi.",
-                    LargeImage = RevitCompat.LoadEmbeddedPng("export_bin_32.png"),
+                    ToolTip = "Revit loyihasini Kanso Binary (*.tbe.bin) formatida saqlash",
+                    LongDescription = "Modeldagi barcha elementlarni ixcham binary formatda saqlab beradi.",
+                    LargeImage = RevitCompat.LoadEmbeddedPng("export_bin_32.png")
+                        ?? KansoUiTheme.RenderBadgeIcon(32, Color.FromRgb(15, 118, 110), "EX"),
                     Image = RevitCompat.LoadEmbeddedPng("export_bin_16.png")
+                        ?? KansoUiTheme.RenderBadgeIcon(16, Color.FromRgb(15, 118, 110), "EX")
                 };
 
-                // 4. Fayldan import qilish (*.tbe.bin)
-                PushButtonData importFileButton = new PushButtonData(
-                    "ImportFromArvela",
+                PushButtonData importBtn = new PushButtonData(
+                    "ImportFromKanso",
                     "Fayldan\nImport",
                     assemblyPath,
                     "ArvelaRevitExporter.ImportFileCommand"
                 )
                 {
-                    ToolTip = "Arvela Binary (*.tbe.bin) faylini Revitga yuklash",
+                    ToolTip = "Kanso Binary (*.tbe.bin) faylini Revitga yuklash",
                     LongDescription = "Planshetdan eksport qilingan binary loyihani Revit modeliga import qiladi.",
-                    LargeImage = RevitCompat.LoadEmbeddedPng("import_bin_32.png"),
+                    LargeImage = RevitCompat.LoadEmbeddedPng("import_bin_32.png")
+                        ?? KansoUiTheme.RenderBadgeIcon(32, Color.FromRgb(71, 85, 105), "IM"),
                     Image = RevitCompat.LoadEmbeddedPng("import_bin_16.png")
+                        ?? KansoUiTheme.RenderBadgeIcon(16, Color.FromRgb(71, 85, 105), "IM")
                 };
 
-                panel.AddItem(wifiButton);
-                panel.AddItem(pullButton);
-                panel.AddItem(exportButton);
-                panel.AddItem(importFileButton);
+                PushButtonData googleAccountBtn = new PushButtonData(
+                    "KansoGoogleAccount",
+                    "Google\nHisob",
+                    assemblyPath,
+                    "ArvelaRevitExporter.GoogleAccountCommand"
+                )
+                {
+                    ToolTip = "Google hisobni ulash yoki almashtirish",
+                    LongDescription = $"Kanso Google OAuth 2.0 ({KansoAuthConfig.DesktopClientId})",
+                    LargeImage = KansoUiTheme.RenderBadgeIcon(32, Color.FromRgb(15, 23, 42), "ID"),
+                    Image = KansoUiTheme.RenderBadgeIcon(16, Color.FromRgb(15, 23, 42), "ID")
+                };
+
+                panel.AddItem(googleShareBtn);
+                panel.AddItem(exportBtn);
+                panel.AddItem(importBtn);
+                panel.AddItem(googleAccountBtn);
+
                 return Result.Succeeded;
             }
             catch (Exception)

@@ -49,8 +49,8 @@ namespace ArvelaRevitExporter
             _mode = mode;
 
             Title = mode == ConnectDialogMode.PushToTablet
-                ? "Arvela BIM — Planshetga Uzatish (Wi-Fi)"
-                : "Arvela BIM — Planshetdan Qabul Qilish (Wi-Fi)";
+                ? "Kanso BIM — Planshetga Uzatish (Wi-Fi)"
+                : "Kanso BIM — Planshetdan Qabul Qilish (Wi-Fi)";
 
             Width = 480;
             Height = mode == ConnectDialogMode.PushToTablet
@@ -82,7 +82,7 @@ namespace ArvelaRevitExporter
             };
             var subtitleText = new TextBlock
             {
-                Text = "Wi-Fi tarmog'i orqali planshetdagi Arvela ilovasi bilan to'g'ridan-to'g'ri aloqa.",
+                Text = "Wi-Fi tarmog'i orqali planshetdagi Kanso ilovasi bilan to'g'ridan-to'g'ri aloqa.",
                 FontSize = 12,
                 Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
                 Margin = new Thickness(0, 4, 0, 0)

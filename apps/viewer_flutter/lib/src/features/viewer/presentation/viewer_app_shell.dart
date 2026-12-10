@@ -711,6 +711,14 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     return StartScreen(
       syncToken: widget.dependencies.syncCoordinator?.authToken,
       onOpen: _openProject,
+      onOpenGoogleDrive: () => showGoogleDriveProjectsDialog(
+        context,
+        onOpenFile: (path, name) => _launch.openProject(
+          json: '',
+          projectName: name,
+          projectPath: path,
+        ),
+      ),
       onCreate: _createProject,
       onCreateFamily: () => unawaited(_createFamily()),
       onSelectTemplate: _selectTemplate,

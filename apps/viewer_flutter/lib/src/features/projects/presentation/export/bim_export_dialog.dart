@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
+import '../../../../core/presentation/design_system/design_system.dart';
 import '../../application/export/bim_export_models.dart';
 import '../../application/export/bim_export_service.dart';
 import '../../application/project_persistence_service.dart';
@@ -19,7 +20,7 @@ extension _BimExportFormatPresentation on BimExportFormat {
       };
 }
 
-/// Tablet-optimized modal dialog for configuring multi-format project exports.
+/// Minimalist tablet-optimized modal dialog for project exports.
 class BimExportDialog extends StatefulWidget {
   const BimExportDialog({
     super.key,
@@ -61,14 +62,14 @@ class BimExportDialog extends StatefulWidget {
       context: context,
       barrierDismissible: true,
       builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        shape: ArvelaRadius.shapeXl,
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
-            maxWidth: 920,
-            maxHeight: 660,
-            minWidth: 420,
+            maxWidth: 720,
+            maxHeight: 540,
+            minWidth: 360,
           ),
           child: BimExportDialog(
             projectName: projectName,
@@ -111,9 +112,9 @@ class _BimExportDialogState extends State<BimExportDialog> {
     _selectedScope = BimExportScope.wholeProject;
     _selectedUnit = BimExportUnit.millimeters;
 
-    final initialName = widget.projectName.isNotEmpty
-        ? widget.projectName
-        : 'Tecton_BIM_Project';
+    final initialName = widget.projectName.trim().isNotEmpty
+        ? widget.projectName.trim()
+        : ArvelaBrand.projectName.replaceAll(' ', '_');
     _nameController = TextEditingController(text: initialName);
   }
 
@@ -122,6 +123,16 @@ class _BimExportDialogState extends State<BimExportDialog> {
     _nameController.dispose();
     super.dispose();
   }
+
+  bool get _hasUnitOption =>
+      _selectedFormat == BimExportFormat.ifc ||
+      _selectedFormat == BimExportFormat.obj ||
+      _selectedFormat == BimExportFormat.dxf;
+
+  bool get _hasExtraOptions =>
+      _selectedFormat == BimExportFormat.ifc ||
+      _selectedFormat == BimExportFormat.obj ||
+      _selectedFormat == BimExportFormat.dxf;
 
   Future<void> _handleExport() async {
     setState(() {
@@ -187,16 +198,18 @@ class _BimExportDialogState extends State<BimExportDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isCompact = MediaQuery.of(context).size.width < 720;
+    final isCompact = MediaQuery.of(context).size.width < 660;
 
     return Scaffold(
       backgroundColor: colors.surface,
       body: Column(
         children: <Widget>[
-          _buildHeader(context, colors),
+          _buildHeader(context, theme, colors),
           const Divider(height: 1),
           Expanded(
-            child: isCompact ? _buildCompactBody(colors) : _buildWideBody(colors),
+            child: isCompact
+                ? _buildCompactBody(theme, colors)
+                : _buildWideBody(theme, colors),
           ),
           const Divider(height: 1),
           _buildFooter(context, colors),
@@ -205,43 +218,26 @@ class _BimExportDialogState extends State<BimExportDialog> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, ColorScheme colors) {
+  Widget _buildHeader(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+  ) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 16, 14),
+      padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
       child: Row(
         children: <Widget>[
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: colors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.ios_share_rounded, color: colors.primary, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  'Loyiha eksporti (Export Settings)',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 19,
-                      ),
-                ),
-                Text(
-                  'Format, qamrov, o‘lcham birliklari va saqlash sozlamalari',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                ),
-              ],
+          Text(
+            'Eksport',
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontFamily: ArvelaBrand.displayFontFamily,
+              fontFamilyFallback: ArvelaBrand.fontFallback,
+              fontWeight: FontWeight.w700,
             ),
           ),
+          const Spacer(),
           IconButton(
-            icon: const Icon(Icons.close),
+            icon: const Icon(Icons.close, size: 20),
             tooltip: 'Yopish',
             onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
           ),
@@ -250,63 +246,62 @@ class _BimExportDialogState extends State<BimExportDialog> {
     );
   }
 
-  Widget _buildWideBody(ColorScheme colors) {
+  Widget _buildWideBody(ThemeData theme, ColorScheme colors) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // Left Column: Format selection
         SizedBox(
-          width: 310,
+          width: 224,
           child: Container(
-            color: colors.surfaceContainerLowest,
-            child: _buildFormatSelector(colors),
+            color: colors.surfaceContainerLow.withValues(alpha: 0.45),
+            child: _buildFormatList(colors),
           ),
         ),
         const VerticalDivider(width: 1),
-        // Right Column: Options & Settings
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(22),
-            child: _buildSettingsForm(colors),
+            padding: const EdgeInsets.all(20),
+            child: _buildSettingsForm(theme, colors),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildCompactBody(ColorScheme colors) {
+  Widget _buildCompactBody(ThemeData theme, ColorScheme colors) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          _buildFormatSelector(colors),
-          const SizedBox(height: 16),
-          const Divider(),
-          const SizedBox(height: 16),
-          _buildSettingsForm(colors),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final format in BimExportFormat.values)
+                ChoiceChip(
+                  avatar: Icon(format.icon, size: 15),
+                  label: Text('.${format.extension}'),
+                  selected: _selectedFormat == format,
+                  onSelected: _isExporting
+                      ? null
+                      : (val) {
+                          if (val) setState(() => _selectedFormat = format);
+                        },
+                ),
+            ],
+          ),
+          ArvelaSpacing.vGapBase,
+          _buildSettingsForm(theme, colors),
         ],
       ),
     );
   }
 
-  Widget _buildFormatSelector(ColorScheme colors) {
+  Widget _buildFormatList(ColorScheme colors) {
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      shrinkWrap: true,
+      padding: const EdgeInsets.all(10),
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(left: 6, bottom: 8),
-          child: Text(
-            'EKSPORT FORMATINI TANLANG',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-        ),
         for (final format in BimExportFormat.values)
           _buildFormatTile(format, colors),
       ],
@@ -317,84 +312,51 @@ class _BimExportDialogState extends State<BimExportDialog> {
     final isSelected = _selectedFormat == format;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 4),
       child: InkWell(
         onTap: _isExporting
             ? null
-            : () {
-                setState(() {
-                  _selectedFormat = format;
-                });
-              },
-        borderRadius: BorderRadius.circular(10),
+            : () => setState(() => _selectedFormat = format),
+        borderRadius: ArvelaRadius.borderMd,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected
                 ? colors.primary.withValues(alpha: 0.10)
-                : colors.surface,
-            borderRadius: BorderRadius.circular(10),
+                : Colors.transparent,
+            borderRadius: ArvelaRadius.borderMd,
             border: Border.all(
-              color: isSelected
-                  ? colors.primary
-                  : colors.outlineVariant.withValues(alpha: 0.6),
-              width: isSelected ? 1.8 : 1.0,
+              color: isSelected ? colors.primary : Colors.transparent,
+              width: 1.2,
             ),
           ),
           child: Row(
             children: <Widget>[
               Icon(
                 format.icon,
-                size: 20,
+                size: 18,
                 color: isSelected ? colors.primary : colors.onSurfaceVariant,
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      format.displayName,
-                      style: TextStyle(
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w600,
-                        fontSize: 13.5,
-                        color: isSelected ? colors.primary : colors.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      format.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  format.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    fontSize: 13,
+                    color: isSelected ? colors.primary : colors.onSurface,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? colors.primary
-                      : colors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '.${format.extension}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isSelected
-                        ? colors.onPrimary
-                        : colors.onSurfaceVariant,
-                  ),
+              Text(
+                '.${format.extension}',
+                style: ArvelaTypography.dimensionBadge.copyWith(
+                  fontSize: 10.5,
+                  color: isSelected ? colors.primary : colors.onSurfaceVariant,
                 ),
               ),
             ],
@@ -404,70 +366,53 @@ class _BimExportDialogState extends State<BimExportDialog> {
     );
   }
 
-  Widget _buildSettingsForm(ColorScheme colors) {
+  Widget _buildSettingsForm(ThemeData theme, ColorScheme colors) {
     final ext = _selectedFormat.extension;
     final hasSelection = widget.selectedElementIds.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // File Name
-        Text(
-          'Fayl nomi (File name)',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13.5,
-            color: colors.onSurface,
-          ),
-        ),
-        const SizedBox(height: 6),
+        _sectionLabel('Fayl nomi', colors),
+        ArvelaSpacing.vGapXs,
         TextField(
           controller: _nameController,
           enabled: !_isExporting,
           decoration: InputDecoration(
             isDense: true,
             hintText: 'Loyiha nomi',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             suffixText: '.$ext',
-            suffixStyle: TextStyle(
-              fontWeight: FontWeight.bold,
+            suffixStyle: ArvelaTypography.mono.copyWith(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
               color: colors.primary,
             ),
           ),
         ),
-        const SizedBox(height: 20),
-
-        // Scope
-        Text(
-          'Model qamrovi (Export Scope)',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13.5,
-            color: colors.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
+        ArvelaSpacing.vGapBase,
+        _sectionLabel('Qamrov', colors),
+        ArvelaSpacing.vGapSm,
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: <Widget>[
             ChoiceChip(
-              avatar: const Icon(Icons.public_outlined, size: 16),
               label: const Text('Butun model'),
               selected: _selectedScope == BimExportScope.wholeProject,
               onSelected: _isExporting
                   ? null
                   : (val) {
                       if (val) {
-                        setState(() => _selectedScope = BimExportScope.wholeProject);
+                        setState(
+                          () => _selectedScope = BimExportScope.wholeProject,
+                        );
                       }
                     },
             ),
             ChoiceChip(
-              avatar: const Icon(Icons.layers_outlined, size: 16),
               label: Text(
                 widget.activeLevelName != null
-                    ? 'Qavat: ${widget.activeLevelName}'
+                    ? widget.activeLevelName!
                     : 'Joriy qavat',
               ),
               selected: _selectedScope == BimExportScope.activeLevel,
@@ -475,218 +420,139 @@ class _BimExportDialogState extends State<BimExportDialog> {
                   ? null
                   : (val) {
                       if (val) {
-                        setState(() => _selectedScope = BimExportScope.activeLevel);
+                        setState(
+                          () => _selectedScope = BimExportScope.activeLevel,
+                        );
                       }
                     },
             ),
             ChoiceChip(
-              avatar: const Icon(Icons.highlight_alt_outlined, size: 16),
               label: Text(
                 hasSelection
                     ? 'Tanlangan (${widget.selectedElementIds.length})'
-                    : 'Tanlanganlar (yo‘q)',
+                    : 'Tanlanganlar',
               ),
               selected: _selectedScope == BimExportScope.selectedOnly,
               onSelected: (!hasSelection || _isExporting)
                   ? null
                   : (val) {
                       if (val) {
-                        setState(() => _selectedScope = BimExportScope.selectedOnly);
+                        setState(
+                          () => _selectedScope = BimExportScope.selectedOnly,
+                        );
                       }
                     },
             ),
           ],
         ),
-        const SizedBox(height: 20),
-
-        // Unit / Scale
-        if (_selectedFormat == BimExportFormat.ifc ||
-            _selectedFormat == BimExportFormat.obj ||
-            _selectedFormat == BimExportFormat.dxf) ...<Widget>[
-          Text(
-            'O‘lcham birligi (Units & Scale)',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 13.5,
-              color: colors.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
+        if (_hasUnitOption) ...<Widget>[
+          ArvelaSpacing.vGapBase,
+          _sectionLabel('Birlik', colors),
+          ArvelaSpacing.vGapSm,
           SegmentedButton<BimExportUnit>(
             segments: const <ButtonSegment<BimExportUnit>>[
               ButtonSegment<BimExportUnit>(
                 value: BimExportUnit.millimeters,
-                label: Text('Millimetr (mm)'),
+                label: Text('mm'),
               ),
               ButtonSegment<BimExportUnit>(
                 value: BimExportUnit.meters,
-                label: Text('Metr (m)'),
+                label: Text('m'),
               ),
               ButtonSegment<BimExportUnit>(
                 value: BimExportUnit.centimeters,
-                label: Text('Santimetr (cm)'),
+                label: Text('cm'),
               ),
             ],
             selected: <BimExportUnit>{_selectedUnit},
             onSelectionChanged: _isExporting
                 ? null
-                : (set) {
-                    setState(() => _selectedUnit = set.first);
-                  },
+                : (set) => setState(() => _selectedUnit = set.first),
           ),
-          const SizedBox(height: 20),
         ],
-
-        // Format-specific settings
-        Text(
-          'Qo‘shimcha parametrlar',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13.5,
-            color: colors.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.6)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Column(
-            children: <Widget>[
-              if (_selectedFormat == BimExportFormat.ifc) ...<Widget>[
-                ListTile(
-                  dense: true,
-                  title: const Text('IFC Standart sxemasi'),
-                  subtitle: Text(_ifcSchema == 'IFC2X3'
-                      ? 'IFC 2x3 Coordination View 2.0 (Ommabop)'
-                      : 'IFC 4 Design Transfer View'),
-                  trailing: DropdownButton<String>(
-                    value: _ifcSchema,
-                    underline: const SizedBox(),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'IFC2X3',
-                        child: Text('IFC 2x3'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'IFC4',
-                        child: Text('IFC 4'),
-                      ),
-                    ],
+        if (_hasExtraOptions) ...<Widget>[
+          ArvelaSpacing.vGapBase,
+          _sectionLabel('Parametrlar', colors),
+          ArvelaSpacing.vGapSm,
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.outline),
+              borderRadius: ArvelaRadius.borderMd,
+            ),
+            child: Column(
+              children: <Widget>[
+                if (_selectedFormat == BimExportFormat.ifc) ...<Widget>[
+                  ListTile(
+                    dense: true,
+                    title: const Text('IFC sxemasi'),
+                    trailing: DropdownButton<String>(
+                      value: _ifcSchema,
+                      underline: const SizedBox(),
+                      items: const <DropdownMenuItem<String>>[
+                        DropdownMenuItem(value: 'IFC2X3', child: Text('IFC 2x3')),
+                        DropdownMenuItem(value: 'IFC4', child: Text('IFC 4')),
+                      ],
+                      onChanged: _isExporting
+                          ? null
+                          : (val) {
+                              if (val != null) setState(() => _ifcSchema = val);
+                            },
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    title: const Text('Element xususiyatlari'),
+                    value: _includeProperties,
                     onChanged: _isExporting
                         ? null
-                        : (val) {
-                            if (val != null) setState(() => _ifcSchema = val);
-                          },
+                        : (val) => setState(() => _includeProperties = val),
                   ),
-                ),
-                SwitchListTile(
-                  dense: true,
-                  title: const Text('Element xususiyatlari (Properties & Quantities)'),
-                  subtitle: const Text('Parametrlar, materiallar va o‘lchamlar'),
-                  value: _includeProperties,
-                  onChanged: _isExporting
-                      ? null
-                      : (val) => setState(() => _includeProperties = val),
-                ),
+                ],
+                if (_selectedFormat == BimExportFormat.obj)
+                  SwitchListTile(
+                    dense: true,
+                    title: const Text('Normallar (Normals)'),
+                    value: _includeNormals,
+                    onChanged: _isExporting
+                        ? null
+                        : (val) => setState(() => _includeNormals = val),
+                  ),
+                if (_selectedFormat == BimExportFormat.dxf) ...<Widget>[
+                  SwitchListTile(
+                    dense: true,
+                    title: const Text('Faqat 2D reja (Z = 0)'),
+                    value: _dxf2DOnly,
+                    onChanged: _isExporting
+                        ? null
+                        : (val) => setState(() => _dxf2DOnly = val),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    title: const Text('BIM qatlamlari (Layers)'),
+                    value: _includeGrids,
+                    onChanged: _isExporting
+                        ? null
+                        : (val) => setState(() => _includeGrids = val),
+                  ),
+                ],
               ],
-              if (_selectedFormat == BimExportFormat.obj) ...<Widget>[
-                SwitchListTile(
-                  dense: true,
-                  title: const Text('Geometriya normallari (Normals)'),
-                  subtitle: const Text('Silliq soyalar va to‘g‘ri yorug‘lik akslanishi uchun'),
-                  value: _includeNormals,
-                  onChanged: _isExporting
-                      ? null
-                      : (val) => setState(() => _includeNormals = val),
-                ),
-              ],
-              if (_selectedFormat == BimExportFormat.dxf) ...<Widget>[
-                SwitchListTile(
-                  dense: true,
-                  title: const Text('2D Qavat rejasi sifatida eksport qilish'),
-                  subtitle: const Text('Barcha chiziqlarni tekis Z=0 koordinataga proyeksiya qilish'),
-                  value: _dxf2DOnly,
-                  onChanged: _isExporting
-                      ? null
-                      : (val) => setState(() => _dxf2DOnly = val),
-                ),
-                SwitchListTile(
-                  dense: true,
-                  title: const Text('BIM Qatlamlari (Layers: WALLS, DOORS, etc.)'),
-                  subtitle: const Text('Element turlari bo‘yicha AutoCAD qatlamlariga ajratish'),
-                  value: _includeGrids,
-                  onChanged: _isExporting
-                      ? null
-                      : (val) => setState(() => _includeGrids = val),
-                ),
-              ],
-              if (_selectedFormat == BimExportFormat.pdf) ...<Widget>[
-                const ListTile(
-                  dense: true,
-                  leading: Icon(Icons.picture_as_pdf_outlined),
-                  title: Text('Vektor chizma hujjati'),
-                  subtitle: Text('Joriy reja va spetsifikatsiyalarni A3/A4 varaqda chop etish yoki PDF saqlash'),
-                ),
-              ],
-              if (_selectedFormat == BimExportFormat.json) ...<Widget>[
-                const ListTile(
-                  dense: true,
-                  leading: Icon(Icons.data_object_outlined),
-                  title: Text('Native Tecton loyihasi'),
-                  subtitle: Text('Loyiha elementlari, qavatlar va assemblylarni to‘liq o‘z ichiga oladi'),
-                ),
-              ],
-              if (_selectedFormat == BimExportFormat.binary) ...<Widget>[
-                const ListTile(
-                  dense: true,
-                  leading: Icon(Icons.speed_outlined),
-                  title: Text('Arvela Ikkilik formati (.tbe.bin)'),
-                  subtitle: Text('Revit va boshqa qurilmalar bilan xotirani tejovchi va o‘ta tezkor sinxronlash'),
-                ),
-              ],
-              if (_selectedFormat == BimExportFormat.png) ...<Widget>[
-                const ListTile(
-                  dense: true,
-                  leading: Icon(Icons.image_outlined),
-                  title: Text('Yuqori aniqlikdagi tasvir'),
-                  subtitle: Text('Ekranda ko‘rinib turgan 2D/3D holatining toza rasmi'),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Storage Banner
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: colors.primaryContainer.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: colors.primary.withValues(alpha: 0.25),
             ),
           ),
-          child: Row(
-            children: <Widget>[
-              Icon(Icons.folder_special_outlined,
-                  size: 20, color: colors.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Eksport qilish tugmasini bosganingizda tizim fayl saqlash oynasi ochiladi va istalgan papkaga saqlashingiz mumkin.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: colors.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ],
+    );
+  }
+
+  Widget _sectionLabel(String text, ColorScheme colors) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontWeight: FontWeight.w600,
+        fontSize: 12.5,
+        color: colors.onSurfaceVariant,
+      ),
     );
   }
 
@@ -709,34 +575,32 @@ class _BimExportDialogState extends State<BimExportDialog> {
               ),
             )
           else
-            Expanded(
-              child: Text(
-                'Tanlangan: ${_selectedFormat.displayName} (.${_selectedFormat.extension})',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
+            const Spacer(),
           const SizedBox(width: 12),
           TextButton(
             onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
             child: const Text('Bekor qilish'),
           ),
           const SizedBox(width: 8),
-          FilledButton.icon(
+          FilledButton(
             onPressed: _isExporting ? null : _handleExport,
-            icon: _isExporting
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
+            child: _isExporting
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: colors.onPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text('Saqlanmoqda...'),
+                    ],
                   )
-                : const Icon(Icons.file_upload_outlined, size: 18),
-            label: Text(_isExporting ? 'Eksport qilinmoqda...' : 'Eksport qilish'),
+                : Text('Eksport (.${_selectedFormat.extension})'),
           ),
         ],
       ),
