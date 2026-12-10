@@ -346,6 +346,7 @@ RenderSceneLoadResult parseRenderSceneBinary(
     final importedSheets = <RenderSceneImportedSheet>[];
     final importedCameras = <RenderSceneImportedCamera>[];
     final importedSchedules = <RenderSceneImportedSchedule>[];
+    final importedFloorPlans = <RenderSceneImportedFloorPlan>[];
     final filteredObjects = <RenderSceneObject>[];
     for (final obj in rawObjects) {
       final arvelaType =
@@ -412,14 +413,43 @@ RenderSceneLoadResult parseRenderSceneBinary(
               '${obj.elementId ?? importedCameras.length}';
           final isPerspective =
               obj.metadata['is_perspective']?.toString().toLowerCase() == 'true';
+          RenderSceneBounds? sectionBox;
+          if (obj.metadata['section_box_active']?.toString().toLowerCase() ==
+              'true') {
+            final sbMinX =
+                double.tryParse(obj.metadata['sb_min_x']?.toString() ?? '');
+            final sbMinY =
+                double.tryParse(obj.metadata['sb_min_y']?.toString() ?? '');
+            final sbMinZ =
+                double.tryParse(obj.metadata['sb_min_z']?.toString() ?? '');
+            final sbMaxX =
+                double.tryParse(obj.metadata['sb_max_x']?.toString() ?? '');
+            final sbMaxY =
+                double.tryParse(obj.metadata['sb_max_y']?.toString() ?? '');
+            final sbMaxZ =
+                double.tryParse(obj.metadata['sb_max_z']?.toString() ?? '');
+            if (sbMinX != null &&
+                sbMinY != null &&
+                sbMinZ != null &&
+                sbMaxX != null &&
+                sbMaxY != null &&
+                sbMaxZ != null) {
+              sectionBox = RenderSceneBounds(
+                min: RenderScenePoint(x: sbMinX, y: sbMinY, z: sbMinZ),
+                max: RenderScenePoint(x: sbMaxX, y: sbMaxY, z: sbMaxZ),
+              );
+            }
+          }
           importedCameras.add(
             RenderSceneImportedCamera(
               id: 'camera-revit-$revitId',
+              revitId: revitId,
               name: name,
               isPerspective: isPerspective,
               eye: RenderScenePoint(x: ex, y: ey, z: ez),
               forward: RenderScenePoint(x: fx, y: fy, z: fz),
               up: RenderScenePoint(x: ux, y: uy, z: uz),
+              sectionBox: sectionBox,
             ),
           );
         }
@@ -461,6 +491,9 @@ RenderSceneLoadResult parseRenderSceneBinary(
                 widthMm: wMm,
                 heightMm: hMm,
                 scaleDenominator: (int.tryParse(parts[7]) ?? 100).clamp(1, 5000),
+                detailNumber: parts.length >= 9 && parts[8].trim().isNotEmpty
+                    ? parts[8].trim()
+                    : null,
               ),
             );
           }
@@ -472,6 +505,10 @@ RenderSceneLoadResult parseRenderSceneBinary(
             name: title.isNotEmpty ? title : fallbackName,
             widthMm: widthMm > 10.0 ? widthMm : 841.0,
             heightMm: heightMm > 10.0 ? heightMm : 594.0,
+            drawnBy: obj.metadata['drawn_by']?.toString().trim() ?? '',
+            checkedBy: obj.metadata['checked_by']?.toString().trim() ?? '',
+            approvedBy: obj.metadata['approved_by']?.toString().trim() ?? '',
+            issueDate: obj.metadata['issue_date']?.toString().trim() ?? '',
             viewports: List<RenderSceneImportedSheetViewport>.unmodifiable(
               parsedViewports,
             ),
@@ -527,6 +564,42 @@ RenderSceneLoadResult parseRenderSceneBinary(
         continue;
       }
       if (arvelaType == 'floor_plan' || arvelaType == 'elevation') {
+        final revitId = obj.metadata['revit_id']?.toString() ?? '';
+        final name = obj.metadata['element_name']?.toString() ??
+            obj.metadata['name']?.toString() ??
+            'Floor Plan';
+        final viewType = obj.metadata['view_type']?.toString() ?? 'FloorPlan';
+        final scale = int.tryParse(obj.metadata['scale']?.toString() ?? '') ?? 100;
+        final cMinX =
+            double.tryParse(obj.metadata['crop_min_x']?.toString() ?? '');
+        final cMinY =
+            double.tryParse(obj.metadata['crop_min_y']?.toString() ?? '');
+        final cMaxX =
+            double.tryParse(obj.metadata['crop_max_x']?.toString() ?? '');
+        final cMaxY =
+            double.tryParse(obj.metadata['crop_max_y']?.toString() ?? '');
+        RenderSceneBounds? cropBounds;
+        if (cMinX != null &&
+            cMinY != null &&
+            cMaxX != null &&
+            cMaxY != null &&
+            (cMaxX - cMinX).abs() > 0.1 &&
+            (cMaxY - cMinY).abs() > 0.1) {
+          cropBounds = RenderSceneBounds(
+            min: RenderScenePoint(x: cMinX, y: cMinY, z: -10.0),
+            max: RenderScenePoint(x: cMaxX, y: cMaxY, z: 50.0),
+          );
+        }
+        importedFloorPlans.add(
+          RenderSceneImportedFloorPlan(
+            revitId: revitId,
+            name: name,
+            viewType: viewType,
+            levelId: obj.levelId,
+            scaleDenominator: scale.clamp(1, 5000),
+            cropBounds: cropBounds,
+          ),
+        );
         continue;
       }
       filteredObjects.add(obj);
@@ -625,6 +698,8 @@ RenderSceneLoadResult parseRenderSceneBinary(
             List<RenderSceneImportedCamera>.unmodifiable(importedCameras),
         importedSchedules:
             List<RenderSceneImportedSchedule>.unmodifiable(importedSchedules),
+        importedFloorPlans:
+            List<RenderSceneImportedFloorPlan>.unmodifiable(importedFloorPlans),
         source: source,
         diagnostics: diagnostics,
       ),

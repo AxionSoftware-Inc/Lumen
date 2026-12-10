@@ -63,13 +63,7 @@ class RoomScheduleTable extends StatelessWidget {
     final perimeter = params.perimeterMeters ??
         ((room.bounds.width + room.bounds.depth) * 2.0);
     final finish = room.metadata['floor_finish']?.toString() ??
-        room.metadata['finish']?.toString() ??
-        (name.toLowerCase().contains('hammom') ||
-                name.toLowerCase().contains('bath') ||
-                name.toLowerCase().contains('oshxona') ||
-                name.toLowerCase().contains('kitchen')
-            ? 'Keramik plitka'
-            : 'Laminat / Parket');
+        room.metadata['finish']?.toString() ?? '—';
 
     final levelName = scene.levelById(room.levelId)?.name ?? '1-qavat';
     final wallCount =

@@ -141,12 +141,14 @@ class BimSpatialIndex2D {
     Set<String>? visibleKinds,
   }) {
     if (_totalObjects == 0) return const <RenderSceneObject>[];
+    final effectiveKinds =
+        (visibleKinds == null || visibleKinds.isEmpty) ? null : visibleKinds;
 
     // For very small scenes (e.g. <= 16 objects), spatial query overhead is
     // unnecessary: simply scan directly.
     if (_totalObjects <= 16) {
       final results = <RenderSceneObject>[];
-      _root.collectAllFiltered(results, minX, minY, maxX, maxY, visibleKinds);
+      _root.collectAllFiltered(results, minX, minY, maxX, maxY, effectiveKinds);
       return results;
     }
 
@@ -158,7 +160,7 @@ class BimSpatialIndex2D {
     );
 
     final results = <RenderSceneObject>[];
-    _root.query(queryRect, results, visibleKinds);
+    _root.query(queryRect, results, effectiveKinds);
     return results;
   }
 

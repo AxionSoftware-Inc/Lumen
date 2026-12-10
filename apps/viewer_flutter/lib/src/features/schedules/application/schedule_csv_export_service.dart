@@ -120,7 +120,7 @@ String _doorScheduleCsv(
     final w = (params.widthMeters ?? door.bounds.width) * 1000;
     final h = (params.heightMeters ?? door.bounds.height) * 1000;
     final area = (params.widthMeters ?? door.bounds.width) * (params.heightMeters ?? door.bounds.height);
-    final fire = door.metadata['property.FireRating'] ?? door.metadata['FireRating'] ?? 'EI 30';
+    final fire = door.metadata['property.FireRating'] ?? door.metadata['FireRating'] ?? '—';
     lines.add(<Object?>[
       'D-${(index + 1).toString().padLeft(2, '0')}',
       scene.levelById(door.levelId)?.name ?? 'Unassigned',
@@ -228,7 +228,7 @@ String _wallScheduleCsv(
       h.toStringAsFixed(2),
       area.toStringAsFixed(2),
       vol.toStringAsFixed(2),
-      'Yes',
+      '—',
       isExcluded ? 'Excluded' : 'Included',
     ].map(_csvCell).join(','));
   }
@@ -319,7 +319,7 @@ String _roomScheduleCsv(
 
 String _quantityScheduleCsv(RenderSceneEstimateSummary summary) {
   final lines = <String>[
-    <String>['Category', 'Quantity', 'Unit', 'Unit cost', 'Total cost']
+    <String>['Category', 'Estimated quantity', 'Unit', 'Assumed unit cost', 'Estimated total cost']
         .map(_csvCell)
         .join(','),
   ];

@@ -52,7 +52,7 @@ class DoorScheduleTable extends StatelessWidget {
         .toStringAsFixed(2);
     final fire = d.metadata['property.FireRating'] ??
         d.metadata['FireRating'] ??
-        'EI 30';
+        '—';
     final mark = d.metadata['mark']?.toString().isNotEmpty == true
         ? d.metadata['mark'].toString()
         : 'D-${index.toString().padLeft(2, '0')}';

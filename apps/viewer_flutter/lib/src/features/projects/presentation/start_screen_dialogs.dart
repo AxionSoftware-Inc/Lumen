@@ -12,7 +12,7 @@ class _HelpDocumentationDialog extends StatelessWidget {
         children: <Widget>[
           Icon(Icons.menu_book_rounded, color: colors.primary),
           ArvelaSpacing.hGapSm,
-          const Expanded(child: Text('Arvela BIM Documentation')),
+          const Expanded(child: Text('Kanso Documentation')),
         ],
       ),
       content: SizedBox(

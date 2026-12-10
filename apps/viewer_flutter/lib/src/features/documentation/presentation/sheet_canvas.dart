@@ -516,15 +516,21 @@ class _SheetPaperState extends State<_SheetPaper> {
                         ),
                       ),
                     ),
-                  // Paper boundary
+                  // Revit-style architectural drawing margin frame
                   Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: _dragHover
-                              ? Theme.of(context).colorScheme.primary
-                              : const Color(0xFF111827),
-                          width: _dragHover ? 3 : 1.2,
+                    left: 10,
+                    top: 10,
+                    right: 10,
+                    bottom: 10,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: _dragHover
+                                ? Theme.of(context).colorScheme.primary
+                                : const Color(0xFF111827),
+                            width: _dragHover ? 3 : 1.4,
+                          ),
                         ),
                       ),
                     ),

@@ -53,6 +53,13 @@ void main() {
     expect(compact.openingArea, closeTo(legacy.openingArea, compactTolerance));
     expect(compact.totalCost, closeTo(legacy.totalCost, compactTolerance));
   });
+
+  test('rectangular walls deduct hosted door and window volumes', () {
+    final summary = RenderSceneEstimator.summarize(_scene());
+    // Two walls: 10×0.2×3 + 8×0.2×3; openings: (1×2.1 + 1.5×1.2)×0.2.
+    expect(summary.wallGrossVolume, closeTo(10.8, 1e-9));
+    expect(summary.wallNetVolume, closeTo(10.02, 1e-9));
+  });
 }
 
 RenderScene _scene() {

@@ -171,7 +171,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                           ),
                         ),
                         Text(
-                          'Arvela BIM',
+                          'Kanso',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),

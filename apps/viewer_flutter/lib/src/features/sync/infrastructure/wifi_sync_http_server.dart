@@ -118,7 +118,7 @@ class WifiSyncHttpServer {
       response.statusCode = HttpStatus.ok;
       response.headers.contentType = ContentType.json;
       response.write(jsonEncode(<String, Object?>{
-        'app': 'Arvela BIM',
+        'app': 'Kanso',
         'status': 'ready',
         'device': Platform.operatingSystem,
         'port': _server?.port,
@@ -136,7 +136,7 @@ class WifiSyncHttpServer {
             path == '/export')) {
       if (!_isAuthorized(request)) {
         response.statusCode = HttpStatus.unauthorized;
-        response.write('Unauthorized: missing or invalid X-Arvela-Token');
+        response.write('Unauthorized: missing or invalid authentication token');
         await response.close();
         return;
       }
@@ -159,7 +159,7 @@ class WifiSyncHttpServer {
     if (request.method == 'POST' && (path == '/project' || path == '/sync')) {
       if (!_isAuthorized(request)) {
         response.statusCode = HttpStatus.unauthorized;
-        response.write('Unauthorized: missing or invalid X-Arvela-Token');
+        response.write('Unauthorized: missing or invalid authentication token');
         await response.close();
         return;
       }

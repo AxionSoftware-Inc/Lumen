@@ -106,6 +106,8 @@ abstract final class RevitViewsHydration {
           SheetViewKind.schedule => 'Jadval',
           _ => '1:${vp.scaleDenominator}',
         };
+        final parsedDetailNum =
+            int.tryParse(vp.detailNumber?.trim() ?? '');
         placements.add(
           SheetViewportPlacement(
             id: '${rawSheet.id}-vp-$viewNumber',
@@ -115,7 +117,7 @@ abstract final class RevitViewsHydration {
             width: normW,
             height: normH,
             scale: scaleLabel,
-            viewNumber: viewNumber,
+            viewNumber: parsedDetailNum ?? viewNumber,
           ),
         );
         viewNumber++;
@@ -131,6 +133,12 @@ abstract final class RevitViewsHydration {
           paperSize: paperSize,
           orientation: orientation,
           projectName: projectName,
+          designer: rawSheet.drawnBy.isNotEmpty ? rawSheet.drawnBy : 'Architect',
+          checker:
+              rawSheet.checkedBy.isNotEmpty ? rawSheet.checkedBy : 'Lead Engineer',
+          date: rawSheet.issueDate,
+          customWidthMm: rawSheet.widthMm > 10.0 ? rawSheet.widthMm : null,
+          customHeightMm: rawSheet.heightMm > 10.0 ? rawSheet.heightMm : null,
           placements: resolvedPlacements,
         ),
       );
@@ -222,11 +230,23 @@ abstract final class RevitViewsHydration {
     final nameLower = vp.viewName.trim().toLowerCase();
 
     if (typeLower.contains('threed') || typeLower == '3d') {
+      RenderSceneImportedCamera? matchedCam;
+      for (final cam in scene.importedCameras) {
+        if ((cam.revitId.isNotEmpty && cam.revitId == vp.viewId) ||
+            cam.name.trim().toLowerCase() == nameLower) {
+          matchedCam = cam;
+          break;
+        }
+      }
       return SheetViewReference(
-        id: ViewWorkspaceStore.threeDViewId,
+        id: matchedCam?.id ?? ViewWorkspaceStore.threeDViewId,
         label: vp.viewName,
         kind: SheetViewKind.threeD,
         projectionMode: RenderSceneProjectionMode.isometric,
+        orbitProjectionStyle: matchedCam?.isPerspective == true
+            ? RenderSceneOrbitProjectionStyle.perspective
+            : RenderSceneOrbitProjectionStyle.orthographic,
+        camera: matchedCam,
         scaleDenominator: vp.scaleDenominator,
       );
     }
@@ -293,15 +313,26 @@ abstract final class RevitViewsHydration {
     }
 
     // FloorPlan, CeilingPlan, EngineeringPlan, AreaPlan, etc.
-    RenderSceneLevel? matchedLevel;
-    for (final lvl in scene.levels) {
-      final lvlLower = lvl.name.trim().toLowerCase();
-      if (lvlLower.isNotEmpty &&
-          (lvlLower == nameLower ||
-              nameLower.contains(lvlLower) ||
-              lvlLower.contains(nameLower))) {
-        matchedLevel = lvl;
+    RenderSceneImportedFloorPlan? matchedPlan;
+    for (final fp in scene.importedFloorPlans) {
+      if ((fp.revitId.isNotEmpty && fp.revitId == vp.viewId) ||
+          fp.name.trim().toLowerCase() == nameLower) {
+        matchedPlan = fp;
         break;
+      }
+    }
+    RenderSceneLevel? matchedLevel =
+        matchedPlan?.levelId != null ? scene.levelById(matchedPlan!.levelId) : null;
+    if (matchedLevel == null) {
+      for (final lvl in scene.levels) {
+        final lvlLower = lvl.name.trim().toLowerCase();
+        if (lvlLower.isNotEmpty &&
+            (lvlLower == nameLower ||
+                nameLower.contains(lvlLower) ||
+                lvlLower.contains(nameLower))) {
+          matchedLevel = lvl;
+          break;
+        }
       }
     }
     matchedLevel ??= scene.levels.isNotEmpty ? scene.levels.first : null;
@@ -312,6 +343,7 @@ abstract final class RevitViewsHydration {
         kind: SheetViewKind.floorPlan,
         projectionMode: RenderSceneProjectionMode.topDown,
         levelId: matchedLevel.levelId,
+        cropBounds: matchedPlan?.cropBounds,
         scaleDenominator: vp.scaleDenominator,
       );
     }

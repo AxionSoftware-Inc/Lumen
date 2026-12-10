@@ -30,14 +30,14 @@ enum BimExportFormat {
   ),
   json(
     extension: 'tbe.json',
-    displayName: 'Arvela BIM Zaxirasi',
+    displayName: 'Kanso Zaxirasi',
     shortLabel: 'JSON',
     description: 'To‘liq parametrik BIM ma’lumotlar bazasi va zaxira nusxasi.',
     mimeType: 'application/json',
   ),
   binary(
     extension: 'tbe.bin',
-    displayName: 'Arvela Ikkilik (Revit Fast Sync)',
+    displayName: 'Kanso Ikkilik (Revit Fast Sync)',
     shortLabel: 'BINARY',
     description: 'Revit va boshqa qurilmalar bilan o‘ta tezkor va ixcham ikkilik almashinuv formati.',
     mimeType: 'application/octet-stream',

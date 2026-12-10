@@ -1,6 +1,6 @@
 part of 'render_scene_models.dart';
 
-/// The renderer-neutral coordinate contract accepted by BIM-Mobile v0.1.
+/// The renderer-neutral coordinate contract accepted by Kanso v0.1.
 ///
 /// Keeping this value object next to [RenderScene] gives every adapter one
 /// answer to the otherwise easy-to-miss questions of unit, axes and supported
@@ -29,13 +29,13 @@ final class RenderSceneCoordinateContract {
     }
     if (sceneUnits != units) {
       issues.add(
-        'Unsupported RenderScene units "$sceneUnits"; BIM-Mobile v0.1 requires $units.',
+        'Unsupported RenderScene units "$sceneUnits"; Kanso v0.1 requires $units.',
       );
     }
     if (sceneCoordinateSystem != coordinateSystem) {
       issues.add(
         'Unsupported RenderScene coordinate system "$sceneCoordinateSystem"; '
-        'BIM-Mobile v0.1 requires "$coordinateSystem".',
+        'Kanso v0.1 requires "$coordinateSystem".',
       );
     }
     return List<String>.unmodifiable(issues);

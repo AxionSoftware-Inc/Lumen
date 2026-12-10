@@ -74,7 +74,7 @@ ScheduleTableData resolveScheduleTableData(
           includedCount += 1;
           totalArea += area;
         }
-        final fire = d.metadata['property.FireRating'] ?? d.metadata['FireRating'] ?? 'EI 30';
+        final fire = d.metadata['property.FireRating'] ?? d.metadata['FireRating'] ?? '—';
         final mark = d.metadata['mark']?.toString().trim().isNotEmpty == true
             ? d.metadata['mark'].toString()
             : 'D-${(i + 1).toString().padLeft(2, '0')}';
@@ -82,7 +82,7 @@ ScheduleTableData resolveScheduleTableData(
           mark,
           scene.levelById(d.levelId)?.name ?? 'Level',
           '${w.toStringAsFixed(0)} × ${h.toStringAsFixed(0)}',
-          '${area.round()} m²',
+          '${area.toStringAsFixed(2)} m²',
           '$fire',
           isExcluded ? 'Istisno qilingan' : 'Hisobda',
         ]);
@@ -131,7 +131,7 @@ ScheduleTableData resolveScheduleTableData(
           scene.levelById(win.levelId)?.name ?? 'Level',
           '${w.toStringAsFixed(0)} × ${h.toStringAsFixed(0)}',
           '${sill.toStringAsFixed(0)} mm',
-          '${area.round()} m²',
+          '${area.toStringAsFixed(2)} m²',
           isExcluded ? 'Istisno qilingan' : 'Hisobda',
         ]);
       }
@@ -171,7 +171,7 @@ ScheduleTableData resolveScheduleTableData(
           includedCount += 1;
           totalArea += area;
         }
-        final fire = wall.metadata['property.FireRating'] ?? wall.metadata['FireRating'] ?? 'REI 60';
+        final fire = wall.metadata['property.FireRating'] ?? wall.metadata['FireRating'] ?? '—';
         rows.add(<String>[
           'Wall ${wall.elementId ?? i + 1}',
           scene.levelById(wall.levelId)?.name ?? 'Level',
@@ -240,18 +240,12 @@ ScheduleTableData resolveScheduleTableData(
         }
 
         final finish = room.metadata['floor_finish']?.toString() ??
-            room.metadata['finish']?.toString() ??
-            (name.toLowerCase().contains('hammom') ||
-                    name.toLowerCase().contains('bath') ||
-                    name.toLowerCase().contains('oshxona') ||
-                    name.toLowerCase().contains('kitchen')
-                ? 'Keramik plitka'
-                : 'Laminat / Parket');
+            room.metadata['finish']?.toString() ?? '—';
         rows.add(<String>[
           roomNumber,
           name,
           scene.levelById(room.levelId)?.name ?? '1-qavat',
-          '${area.round()} m²',
+          '${area.toStringAsFixed(2)} m²',
           '${perim.toStringAsFixed(2)} m',
           finish,
           isExcluded ? 'Istisno qilingan' : 'Hisobda',
@@ -262,7 +256,7 @@ ScheduleTableData resolveScheduleTableData(
           '∑',
           'JAMI MAYDON / HISOBGA OLINGAN ($includedCount ta xona)',
           '—',
-          '${totalArea.round()} m²',
+          '${totalArea.toStringAsFixed(2)} m²',
           '—',
           '—',
           '—',
@@ -296,11 +290,11 @@ ScheduleTableData resolveScheduleTableData(
       }
       final headers = <String>['Category', 'Count (Hisobda)', 'IFC Type', 'Status'];
       final rows = <List<String>>[
-        <String>['Walls (Devorlar)', '${counts['wall'] ?? 0}', 'IfcWallStandardCase', 'Verified'],
-        <String>['Doors (Eshiklar)', '${counts['door'] ?? 0}', 'IfcDoor', 'Verified'],
-        <String>['Windows (Oynalar)', '${counts['window'] ?? 0}', 'IfcWindow', 'Verified'],
-        <String>['Slabs / Floors (Pol/Poydevor)', '${(counts['floor'] ?? 0) + (counts['slab'] ?? 0)}', 'IfcSlab', 'Verified'],
-        <String>['Rooms / Spaces (Xonalar)', '${counts['room'] ?? 0}', 'IfcSpace', 'Verified'],
+        <String>['Walls (Devorlar)', '${counts['wall'] ?? 0}', 'IfcWallStandardCase', '—'],
+        <String>['Doors (Eshiklar)', '${counts['door'] ?? 0}', 'IfcDoor', '—'],
+        <String>['Windows (Oynalar)', '${counts['window'] ?? 0}', 'IfcWindow', '—'],
+        <String>['Slabs / Floors (Pol/Poydevor)', '${(counts['floor'] ?? 0) + (counts['slab'] ?? 0)}', 'IfcSlab', '—'],
+        <String>['Rooms / Spaces (Xonalar)', '${counts['room'] ?? 0}', 'IfcSpace', '—'],
       ];
       return ScheduleTableData(
         title: 'QUANTITY TAKEOFF (HAJMLAR VEDOMOSTI)',

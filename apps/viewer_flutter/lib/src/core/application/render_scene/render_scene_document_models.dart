@@ -11,6 +11,7 @@ class RenderSceneImportedSheetViewport {
     required this.widthMm,
     required this.heightMm,
     this.scaleDenominator = 100,
+    this.detailNumber,
   });
 
   final String viewId;
@@ -21,6 +22,7 @@ class RenderSceneImportedSheetViewport {
   final double widthMm;
   final double heightMm;
   final int scaleDenominator;
+  final String? detailNumber;
 }
 
 @immutable
@@ -31,6 +33,10 @@ class RenderSceneImportedSheet {
     required this.name,
     required this.widthMm,
     required this.heightMm,
+    this.drawnBy = '',
+    this.checkedBy = '',
+    this.approvedBy = '',
+    this.issueDate = '',
     this.viewports = const <RenderSceneImportedSheetViewport>[],
   });
 
@@ -39,26 +45,53 @@ class RenderSceneImportedSheet {
   final String name;
   final double widthMm;
   final double heightMm;
+  final String drawnBy;
+  final String checkedBy;
+  final String approvedBy;
+  final String issueDate;
   final List<RenderSceneImportedSheetViewport> viewports;
+}
+
+@immutable
+class RenderSceneImportedFloorPlan {
+  const RenderSceneImportedFloorPlan({
+    required this.revitId,
+    required this.name,
+    required this.viewType,
+    this.levelId,
+    this.scaleDenominator = 100,
+    this.cropBounds,
+  });
+
+  final String revitId;
+  final String name;
+  final String viewType;
+  final int? levelId;
+  final int scaleDenominator;
+  final RenderSceneBounds? cropBounds;
 }
 
 @immutable
 class RenderSceneImportedCamera {
   const RenderSceneImportedCamera({
     required this.id,
+    this.revitId = '',
     required this.name,
     required this.isPerspective,
     required this.eye,
     required this.forward,
     required this.up,
+    this.sectionBox,
   });
 
   final String id;
+  final String revitId;
   final String name;
   final bool isPerspective;
   final RenderScenePoint eye;
   final RenderScenePoint forward;
   final RenderScenePoint up;
+  final RenderSceneBounds? sectionBox;
 }
 
 @immutable
@@ -100,6 +133,7 @@ class RenderScene {
     this.importedSheets = const <RenderSceneImportedSheet>[],
     this.importedCameras = const <RenderSceneImportedCamera>[],
     this.importedSchedules = const <RenderSceneImportedSchedule>[],
+    this.importedFloorPlans = const <RenderSceneImportedFloorPlan>[],
     required this.source,
     required this.diagnostics,
   });
@@ -123,6 +157,7 @@ class RenderScene {
   final List<RenderSceneImportedSheet> importedSheets;
   final List<RenderSceneImportedCamera> importedCameras;
   final List<RenderSceneImportedSchedule> importedSchedules;
+  final List<RenderSceneImportedFloorPlan> importedFloorPlans;
   final String source;
   final RenderSceneDiagnostics diagnostics;
 
@@ -154,6 +189,7 @@ class RenderScene {
     List<RenderSceneImportedSheet>? importedSheets,
     List<RenderSceneImportedCamera>? importedCameras,
     List<RenderSceneImportedSchedule>? importedSchedules,
+    List<RenderSceneImportedFloorPlan>? importedFloorPlans,
     String? source,
     RenderSceneDiagnostics? diagnostics,
   }) {
@@ -177,6 +213,7 @@ class RenderScene {
       importedSheets: importedSheets ?? this.importedSheets,
       importedCameras: importedCameras ?? this.importedCameras,
       importedSchedules: importedSchedules ?? this.importedSchedules,
+      importedFloorPlans: importedFloorPlans ?? this.importedFloorPlans,
       source: source ?? this.source,
       diagnostics: diagnostics ?? this.diagnostics,
     );

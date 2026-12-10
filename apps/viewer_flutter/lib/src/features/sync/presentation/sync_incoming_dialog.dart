@@ -108,7 +108,7 @@ class SyncIncomingDialog extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Format: ${project.isBinary ? 'Arvela Binary (TBEB)' : 'JSON'} • ${project.megabytes} MB',
+                      'Format: ${project.isBinary ? 'Kanso Binary (TBEB)' : 'JSON'} • ${project.megabytes} MB',
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ],

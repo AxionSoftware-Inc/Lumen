@@ -793,8 +793,11 @@ namespace ArvelaRevitExporter
                             double cyMm = Math.Round((center.Y - originY) * feetToMm, 1);
                             double wMm = Math.Round((box.MaximumPoint.X - box.MinimumPoint.X) * feetToMm, 1);
                             double hMm = Math.Round((box.MaximumPoint.Y - box.MinimumPoint.Y) * feetToMm, 1);
+                            string detailNum = (vp.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.AsString() ?? string.Empty)
+                                .Replace("|", "/")
+                                .Replace(";", ",");
                             vpEntries.Add(
-                                $"{vp.ViewId.GetId()}|{vName}|{vType}|{cxMm.ToString(inv)}|{cyMm.ToString(inv)}|{wMm.ToString(inv)}|{hMm.ToString(inv)}|{vScale}");
+                                $"{vp.ViewId.GetId()}|{vName}|{vType}|{cxMm.ToString(inv)}|{cyMm.ToString(inv)}|{wMm.ToString(inv)}|{hMm.ToString(inv)}|{vScale}|{detailNum}");
                         }
                     }
                     catch { }

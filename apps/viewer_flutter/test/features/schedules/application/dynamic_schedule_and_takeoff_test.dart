@@ -19,6 +19,26 @@ void main() {
   });
 
   group('Dynamic BIM Estimator Scoping & Exclusion Tests', () {
+    test('Missing fire rating and room finish are not invented', () async {
+      final base = scene.objects.first;
+      final door = base.copyWith(kind: 'Door', metadata: const {
+        'width_meters': 0.9, 'height_meters': 2.0,
+      });
+      final room = base.copyWith(kind: 'Room', metadata: const {
+        'name': 'Hammom', 'area_m2': 3.45, 'perimeter_meters': 8.0,
+      });
+      final testScene = scene.copyWith(objects: [door, room]);
+      final doors = resolveScheduleTableData(testScene, ProjectScheduleKind.doors);
+      final rooms = resolveScheduleTableData(testScene, ProjectScheduleKind.rooms);
+      expect(doors.rows.first[4], '—');
+      expect(rooms.rows.first[5], '—');
+      expect(rooms.rows.first[3], '3.45 m²');
+      final port = _MockScheduleCsvExportPort();
+      await ScheduleCsvExportService(port).export(
+        scene: testScene, kind: ProjectScheduleKind.doors,
+      );
+      expect(port.contents, isNot(contains('EI 30')));
+    });
     test('Calculates full baseline summary with all elements included', () {
       final summary = RenderSceneEstimator.summarize(scene);
       expect(summary.wallCount, greaterThan(0));

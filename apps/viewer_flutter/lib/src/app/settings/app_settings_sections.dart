@@ -870,12 +870,12 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionHeader('Dastur haqida va Diagnostika (About & Diagnostics)',
-            'Arvela BIM tizimi, C++ yadrosi va qurilma ma‘lumotlari'),
+            'Kanso tizimi, C++ yadrosi va qurilma ma‘lumotlari'),
         _cardContainer([
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.verified, color: Color(0xFF10B981)),
-            title: const Text('Arvela BIM Professional Mobile Edition'),
+            title: const Text('Kanso Professional Mobile Edition'),
             subtitle: const Text('Versiya: v0.3.8-pro • Build: 2026.11-arm64'),
           ),
           const Divider(),

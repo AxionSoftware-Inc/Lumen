@@ -92,7 +92,7 @@ class _SheetTitleBlock extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 7.5,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF0284C7),
+                            color: Color(0xFF475569),
                           ),
                         ),
                       ],
@@ -106,17 +106,28 @@ class _SheetTitleBlock extends StatelessWidget {
                 ),
                 Expanded(
                   flex: 4,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: <Widget>[
+                              const Text(
+                                'SHEET NAME',
+                                style: TextStyle(
+                                  fontSize: 6.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.6,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
                               Text(
-                                sheet.title,
+                                sheet.title.toUpperCase(),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -125,38 +136,41 @@ class _SheetTitleBlock extends StatelessWidget {
                                   color: Color(0xFF0F172A),
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              const Text(
-                                'Tahrirlash',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 7.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF2563EB),
-                                ),
-                              ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: const Color(0xFF0F172A), width: 1.2),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                          child: Text(
-                            sheet.number,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
+                      ),
+                      Container(
+                        width: 1,
+                        color: dividerColor,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            const Text(
+                              'SHEET NO.',
+                              style: TextStyle(
+                                fontSize: 6.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
-                          ),
+                            Text(
+                              sheet.number,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -173,24 +187,58 @@ RenderScene _sceneForReference(
   RenderScene scene,
   SheetViewReference reference,
 ) {
-  if (reference.kind == SheetViewKind.floorPlan && reference.levelId != null) {
-    final filtered = scene.filteredByLevel(reference.levelId);
-    if (filtered.objects.isNotEmpty) {
-      return filtered;
-    }
+  final level = reference.levelId != null
+      ? scene.levelById(reference.levelId)
+      : null;
+  final crop = reference.cropBounds;
+  if (level == null && crop == null) {
+    return scene;
   }
-  return scene;
+
+  final cutMinZ = level != null ? level.elevationMeters - 1.5 : -1e9;
+  final cutMaxZ = level != null ? level.elevationMeters + 3.2 : 1e9;
+  const cropMargin = 1.5;
+
+  final filteredObjects = scene.objects.where((obj) {
+    if (crop != null && crop.isFinite && obj.bounds.isFinite) {
+      if (obj.bounds.max.x < crop.min.x - cropMargin ||
+          obj.bounds.min.x > crop.max.x + cropMargin ||
+          obj.bounds.max.y < crop.min.y - cropMargin ||
+          obj.bounds.min.y > crop.max.y + cropMargin) {
+        return false;
+      }
+    }
+    if (level != null && reference.kind == SheetViewKind.floorPlan) {
+      if (obj.levelId == level.levelId) return true;
+      if (obj.bounds.isFinite) {
+        return obj.bounds.max.z >= cutMinZ && obj.bounds.min.z <= cutMaxZ;
+      }
+      return obj.levelId == null;
+    }
+    return true;
+  }).toList(growable: false);
+
+  if (filteredObjects.isEmpty) {
+    return scene;
+  }
+  return scene.copyWith(
+    objects: filteredObjects,
+    objectCount: filteredObjects.length,
+  );
 }
 
 RenderScenePlanCameraState _fitPlanCamera(
-  RenderSceneBounds bounds,
+  RenderSceneBounds sceneBounds,
   RenderSceneProjectionMode mode,
   Size size, {
+  RenderSceneBounds? cropBounds,
   String scale = 'Fit',
   double? paperPixelsPerMm,
   double panX = 0.0,
   double panY = 0.0,
 }) {
+  final bounds =
+      (cropBounds != null && cropBounds.isFinite) ? cropBounds : sceneBounds;
   final descriptor = mode.planarDescriptor;
   if (descriptor == null) {
     return RenderScenePlanCameraState(center: bounds.center, zoom: 1);

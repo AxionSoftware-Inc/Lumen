@@ -87,6 +87,8 @@ class SheetViewReference {
     this.section,
     this.scheduleKind,
     this.scaleDenominator = 100,
+    this.cropBounds,
+    this.camera,
     RenderSceneDisplayStyle displayStyle = RenderSceneDisplayStyle.solid,
     RenderSceneOrbitProjectionStyle orbitProjectionStyle =
         RenderSceneOrbitProjectionStyle.perspective,
@@ -103,6 +105,8 @@ class SheetViewReference {
   final RenderSceneSection? section;
   final ProjectScheduleKind? scheduleKind;
   final int scaleDenominator;
+  final RenderSceneBounds? cropBounds;
+  final RenderSceneImportedCamera? camera;
   final ViewPresentation presentation;
 
   RenderSceneDisplayStyle get displayStyle => presentation.displayStyle;
@@ -124,6 +128,8 @@ class SheetViewReference {
       section: section,
       scheduleKind: scheduleKind ?? this.scheduleKind,
       scaleDenominator: scaleDenominator ?? this.scaleDenominator,
+      cropBounds: cropBounds,
+      camera: camera,
       displayStyle: displayStyle ?? this.displayStyle,
       orbitProjectionStyle: orbitProjectionStyle ?? this.orbitProjectionStyle,
     );
@@ -242,6 +248,8 @@ class ProjectSheet {
     this.revision = '01',
     this.status = 'Preliminary',
     this.generalNotes = '',
+    this.customWidthMm,
+    this.customHeightMm,
     this.placements = const <SheetViewportPlacement>[],
   });
 
@@ -257,16 +265,24 @@ class ProjectSheet {
   final String revision;
   final String status;
   final String generalNotes;
+  final double? customWidthMm;
+  final double? customHeightMm;
   final List<SheetViewportPlacement> placements;
 
   double get widthMm =>
-      orientation.isLandscape ? paperSize.longerMm : paperSize.shorterMm;
+      customWidthMm ??
+      (orientation.isLandscape ? paperSize.longerMm : paperSize.shorterMm);
   double get heightMm =>
-      orientation.isLandscape ? paperSize.shorterMm : paperSize.longerMm;
+      customHeightMm ??
+      (orientation.isLandscape ? paperSize.shorterMm : paperSize.longerMm);
   double get aspectRatio => widthMm / heightMm;
 
-  String get formatLabel =>
-      '${paperSize.name.toUpperCase()} ${orientation == SheetOrientation.landscape ? 'Landscape' : 'Portrait'}';
+  String get formatLabel {
+    if (customWidthMm != null && customHeightMm != null) {
+      return '${customWidthMm!.round()}×${customHeightMm!.round()} mm';
+    }
+    return '${paperSize.name.toUpperCase()} ${orientation == SheetOrientation.landscape ? 'Landscape' : 'Portrait'}';
+  }
 
   ProjectSheet copyWith({
     String? id,
@@ -296,6 +312,8 @@ class ProjectSheet {
       revision: revision ?? this.revision,
       status: status ?? this.status,
       generalNotes: generalNotes ?? this.generalNotes,
+      customWidthMm: customWidthMm,
+      customHeightMm: customHeightMm,
       placements: placements ?? this.placements,
     );
   }

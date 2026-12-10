@@ -164,11 +164,11 @@ Project make_showcase_template_impl(int template_kind) {
         : template_kind == 1
             ? "Modern Glass Residential Tower"
             : is_megacity
-                ? "Arvela Megacity · 100 Skyscrapers × 90 Storeys"
+                ? "Kanso Megacity · 100 Skyscrapers × 90 Storeys"
                 : is_megatown
-                    ? "Arvela Megatown · 100 Buildings × 9 Storeys"
+                    ? "Kanso Megatown · 100 Buildings × 9 Storeys"
                     : is_town
-                        ? "Arvela Meadow Town"
+                        ? "Kanso Meadow Town"
                         : "Modern Glass Courtyard Campus";
     Project project{project_name};
     auto& document = project.active_document();

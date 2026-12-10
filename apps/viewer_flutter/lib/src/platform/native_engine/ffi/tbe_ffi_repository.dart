@@ -260,11 +260,11 @@ class ViewerRepository
       0 => 'Modern Glass Courtyard House',
       1 => 'Modern Glass Residential Tower',
       2 => 'Modern Glass Courtyard Campus',
-      4 => 'Arvela Meadow Town · 9 storeys',
+      4 => 'Kanso Meadow Town · 9 storeys',
       5 => 'Structural Concrete Frame',
       6 => 'Structural Frame + Infill Walls',
-      7 => 'Arvela Megatown · 100 buildings, 9 storeys',
-      8 => 'Arvela Megacity · 100 skyscrapers, 90 storeys',
+      7 => 'Kanso Megatown · 100 buildings, 9 storeys',
+      8 => 'Kanso Megacity · 100 skyscrapers, 90 storeys',
       _ => 'Modern Courtyard Villa · 2 Storey',
     };
     _currentJson = null;

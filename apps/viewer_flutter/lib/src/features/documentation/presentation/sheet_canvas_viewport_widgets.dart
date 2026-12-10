@@ -130,11 +130,10 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
     final isSelected = widget.isSelected;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(
-          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFCBD5E1),
-          width: isSelected ? 1.6 : 0.7,
-        ),
+        color: isSelected ? Colors.white.withValues(alpha: 0.96) : Colors.transparent,
+        border: isSelected
+            ? Border.all(color: const Color(0xFF2563EB), width: 1.5)
+            : null,
         boxShadow: isSelected
             ? const <BoxShadow>[
                 BoxShadow(
@@ -159,6 +158,7 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
                   widget.onSelect?.call();
                   widget.onBringToFront?.call();
                 },
+                onDoubleTap: widget.onOpenView,
                 onPanStart: (_) => widget.onSelect?.call(),
                 onPanUpdate: isSelected ? _handlePan : null,
                 child: ClipRect(
@@ -245,24 +245,23 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
               onPanUpdate: isSelected ? (details) => widget.onMove(details.delta) : null,
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border(
-                    top: BorderSide(
-                      color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
-                      width: 0.8,
-                    ),
-                  ),
+                  color: Colors.white.withValues(alpha: 0.94),
+                  border: isSelected
+                      ? const Border(
+                          top: BorderSide(color: Color(0xFF2563EB), width: 0.8),
+                        )
+                      : null,
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(
                   children: <Widget>[
                     // View number badge circle
                     Container(
-                      width: 18,
-                      height: 18,
+                      width: 19,
+                      height: 19,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: const Color(0xFF0F172A), width: 1.2),
+                        border: Border.all(color: const Color(0xFF0F172A), width: 1.3),
                         color: Colors.white,
                       ),
                       alignment: Alignment.center,
@@ -288,43 +287,32 @@ class _PlacedSheetViewportState extends State<_PlacedSheetViewport> {
                             style: const TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                              letterSpacing: 0.35,
                               color: Color(0xFF0F172A),
                             ),
                           ),
                           Container(
-                            margin: const EdgeInsets.only(top: 1),
-                            height: 1,
+                            margin: const EdgeInsets.only(top: 1.5),
+                            height: 1.2,
                             color: const Color(0xFF0F172A),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Scale selector chip
+                    // Revit-style inline scale text (tappable to change scale)
                     PopupMenuButton<String>(
                       tooltip: 'Masshtabni o\'zgartirish',
                       padding: EdgeInsets.zero,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              placement.scale,
-                              style: const TextStyle(
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0284C7),
-                              ),
-                            ),
-                            const Icon(Icons.arrow_drop_down, size: 12, color: Color(0xFF0284C7)),
-                          ],
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        child: Text(
+                          'Scale ${placement.scale}',
+                          style: const TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF334155),
+                          ),
                         ),
                       ),
                       onSelected: (scale) => widget.onScaleChanged?.call(scale),
@@ -642,10 +630,10 @@ class _SheetViewPreview extends StatefulWidget {
 }
 
 class _SheetViewPreviewState extends State<_SheetViewPreview> {
-  static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
+  static final Map<String, ui.Picture> _pictureCache = <String, ui.Picture>{};
   static const int _maxCacheEntries = 24;
 
-  ui.Image? _image;
+  ui.Picture? _picture;
   String? _activeKey;
 
   @override
@@ -654,38 +642,39 @@ class _SheetViewPreviewState extends State<_SheetViewPreview> {
   }
 
   String _cacheKeyFor(Size size) {
-    return '${widget.scene.sceneVersion}|${widget.scene.objectCount}|'
-        '${widget.reference.id}|${widget.reference.levelId}|'
+    final cb = widget.reference.cropBounds;
+    final cropKey = cb != null && cb.isFinite
+        ? '${cb.min.x.toStringAsFixed(2)},${cb.min.y.toStringAsFixed(2)},${cb.max.x.toStringAsFixed(2)},${cb.max.y.toStringAsFixed(2)}'
+        : 'full';
+    return 'vec2|${widget.scene.sceneVersion}|${widget.scene.objectCount}|'
+        '${widget.reference.id}|${widget.reference.levelId}|$cropKey|'
         '${widget.reference.projectionMode.name}|${widget.reference.displayStyle.name}|'
         '${widget.scale}|${widget.panX.toStringAsFixed(2)}|${widget.panY.toStringAsFixed(2)}|'
         '${size.width.round()}x${size.height.round()}';
   }
 
-  void _ensureRaster(Size size) {
+  void _ensureVectorPicture(Size size) {
     if (size.width < 8 || size.height < 8) return;
     final key = _cacheKeyFor(size);
-    if (_activeKey == key && _image != null) return;
+    if (_activeKey == key && _picture != null) return;
     _activeKey = key;
 
-    final cached = _rasterCache[key];
+    final cached = _pictureCache[key];
     if (cached != null) {
-      _image = cached;
+      _picture = cached;
       return;
     }
 
-    // Bake the viewport into an offscreen ui.Image once after frame layout
-    // so subsequent pans, zooms, and sheet interactions run at 60 FPS.
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    // Record the viewport as a pure vector ui.Picture once after frame layout
+    // so InteractiveViewer zoom/pan stays 60 FPS and razor-sharp at any scale.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _activeKey != key) return;
-      final pixelRatio = (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.5)
-          .clamp(1.0, 1.5);
-      final targetW = (size.width * pixelRatio).round().clamp(16, 1200);
-      final targetH = (size.height * pixelRatio).round().clamp(16, 1200);
 
       final planCamera = _fitPlanCamera(
         widget.scene.bounds,
         widget.reference.projectionMode,
         size,
+        cropBounds: widget.reference.cropBounds,
         scale: widget.scale,
         paperPixelsPerMm: widget.paperPixelsPerMm,
         panX: widget.panX,
@@ -697,21 +686,50 @@ class _SheetViewPreviewState extends State<_SheetViewPreview> {
       );
       final aspect = size.width / math.max(size.height, 1.0);
       final zoomScale = (aspect < 1.0 ? 1.75 * aspect : 1.75).clamp(0.6, 2.2);
-      final camera = RenderSceneCameraState(
-        center: RenderScenePoint(
-          x: widget.scene.bounds.center.x + widget.panX,
-          y: widget.scene.bounds.center.y + widget.panY,
-          z: widget.scene.bounds.center.z,
-        ),
-        distance: math.max(maxExtent * 2.6, 10),
-        yawRadians: math.pi / 4,
-        pitchRadians: math.pi / 5.2,
-        zoomScale: zoomScale,
-      );
+      final RenderSceneCameraState camera;
+      final importedCam = widget.reference.camera;
+      if (importedCam != null) {
+        final fx = importedCam.forward.x;
+        final fy = importedCam.forward.y;
+        final fz = importedCam.forward.z;
+        final fLen = math.sqrt(fx * fx + fy * fy + fz * fz);
+        final nfx = fLen > 1e-6 ? fx / fLen : 0.7071;
+        final nfy = fLen > 1e-6 ? fy / fLen : 0.7071;
+        final nfz = fLen > 1e-6 ? fz / fLen : -0.35;
+        final bc = widget.scene.bounds.center;
+        final dist = math
+            .sqrt((bc.x - importedCam.eye.x) * (bc.x - importedCam.eye.x) +
+                (bc.y - importedCam.eye.y) * (bc.y - importedCam.eye.y) +
+                (bc.z - importedCam.eye.z) * (bc.z - importedCam.eye.z))
+            .clamp(4.0, 120.0);
+        camera = RenderSceneCameraState(
+          center: RenderScenePoint(
+            x: importedCam.eye.x + nfx * dist + widget.panX,
+            y: importedCam.eye.y + nfy * dist + widget.panY,
+            z: importedCam.eye.z + nfz * dist,
+          ),
+          distance: dist,
+          yawRadians: math.atan2(nfy, -nfx),
+          pitchRadians: math.asin((-nfz).clamp(-0.98, 0.98)),
+          zoomScale: 1.0,
+          fovDegrees: importedCam.isPerspective ? 48.0 : 35.0,
+        );
+      } else {
+        camera = RenderSceneCameraState(
+          center: RenderScenePoint(
+            x: widget.scene.bounds.center.x + widget.panX,
+            y: widget.scene.bounds.center.y + widget.panY,
+            z: widget.scene.bounds.center.z,
+          ),
+          distance: math.max(maxExtent * 2.6, 10),
+          yawRadians: math.pi / 4,
+          pitchRadians: math.pi / 5.2,
+          zoomScale: zoomScale,
+        );
+      }
 
       final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      canvas.scale(targetW / size.width, targetH / size.height);
+      final canvas = Canvas(recorder, Offset.zero & size);
       final painter = FallbackRenderScenePainter(
         scene: widget.scene,
         visibleKinds: const <String>{},
@@ -732,19 +750,18 @@ class _SheetViewPreviewState extends State<_SheetViewPreview> {
         draftWallHeightMeters: 3,
         showObjectLabels: false,
         showReferenceGrid: false,
+        isSheetViewport: true,
       );
       painter.paint(canvas, size);
       final picture = recorder.endRecording();
-      final img = await picture.toImage(targetW, targetH);
-      picture.dispose();
 
-      if (_rasterCache.length >= _maxCacheEntries) {
-        final oldestKey = _rasterCache.keys.first;
-        _rasterCache.remove(oldestKey)?.dispose();
+      if (_pictureCache.length >= _maxCacheEntries) {
+        final oldestKey = _pictureCache.keys.first;
+        _pictureCache.remove(oldestKey)?.dispose();
       }
-      _rasterCache[key] = img;
+      _pictureCache[key] = picture;
       if (mounted && _activeKey == key) {
-        setState(() => _image = img);
+        setState(() => _picture = picture);
       }
     });
   }
@@ -754,9 +771,9 @@ class _SheetViewPreviewState extends State<_SheetViewPreview> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
-        _ensureRaster(size);
-        final img = _image;
-        if (img == null) {
+        _ensureVectorPicture(size);
+        final pic = _picture;
+        if (pic == null) {
           return const Center(
             child: SizedBox(
               width: 18,
@@ -766,7 +783,7 @@ class _SheetViewPreviewState extends State<_SheetViewPreview> {
           );
         }
         return CustomPaint(
-          painter: _CachedSheetImagePainter(img),
+          painter: _CachedSheetPicturePainter(pic),
           size: Size.infinite,
         );
       },
@@ -774,31 +791,19 @@ class _SheetViewPreviewState extends State<_SheetViewPreview> {
   }
 }
 
-class _CachedSheetImagePainter extends CustomPainter {
-  const _CachedSheetImagePainter(this.image);
+class _CachedSheetPicturePainter extends CustomPainter {
+  const _CachedSheetPicturePainter(this.picture);
 
-  final ui.Image image;
+  final ui.Picture picture;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final src = Rect.fromLTWH(
-      0,
-      0,
-      image.width.toDouble(),
-      image.height.toDouble(),
-    );
-    final dst = Offset.zero & size;
-    canvas.drawImageRect(
-      image,
-      src,
-      dst,
-      Paint()..filterQuality = FilterQuality.medium,
-    );
+    canvas.drawPicture(picture);
   }
 
   @override
-  bool shouldRepaint(covariant _CachedSheetImagePainter oldDelegate) =>
-      oldDelegate.image != image;
+  bool shouldRepaint(covariant _CachedSheetPicturePainter oldDelegate) =>
+      oldDelegate.picture != picture;
 }
 
 class _SheetSchedulePreview extends StatelessWidget {

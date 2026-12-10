@@ -1,7 +1,7 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import 'bim_export_models.dart';
 
-/// Wavefront OBJ 3D mesh exporter for Arvela BIM models.
+/// Wavefront OBJ 3D mesh exporter for Kanso models.
 class BimObjExporter {
   const BimObjExporter();
 
@@ -15,7 +15,7 @@ class BimObjExporter {
     final buffer = StringBuffer();
     final scale = config.unit.scaleFromMeters;
 
-    buffer.writeln('# Arvela BIM Wavefront OBJ Exporter');
+    buffer.writeln('# Kanso Wavefront OBJ Exporter');
     buffer.writeln('# Exported: ${DateTime.now().toUtc().toIso8601String()}');
     buffer.writeln('# Units: ${config.unit.label} (scale factor: $scale)');
     buffer.writeln();

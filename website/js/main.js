@@ -1,5 +1,5 @@
 /**
- * ARVELA BIM / CAD — Official Scripts
+ * KANSO / CAD — Official Scripts
  * Lightweight, zero-dependency navigation and UI interactions
  */
 

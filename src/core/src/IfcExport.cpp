@@ -89,7 +89,7 @@ void export_ifc(const Document& document, const std::filesystem::path& path, Ifc
     file << "ISO-10303-21;\nHEADER;\n"
          << "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');\n"
          << "FILE_NAME('" << path.filename().string() << "'," << now
-         << ",('Arvela'),('AxionSoftware-Inc'),'Arvela IFC4 exporter','Arvela','');\n"
+         << ",('Kanso'),('AxionSoftware-Inc'),'Kanso IFC4 exporter','Kanso','');\n"
          << "FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n";
 
     int current_id = 1;

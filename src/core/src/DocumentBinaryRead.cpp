@@ -762,12 +762,12 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
 
     std::uint32_t magic = reader.read_u32();
     if (magic != TBEB_MAGIC) {
-        throw std::invalid_argument("Invalid Arvela binary format magic header");
+        throw std::invalid_argument("Invalid Kanso binary format magic header");
     }
 
     std::uint32_t version = reader.read_u32();
     if (version == 0 || version > TBEB_VERSION_2) {
-        throw std::invalid_argument("Unsupported Arvela binary format version: " + std::to_string(version));
+        throw std::invalid_argument("Unsupported Kanso binary format version: " + std::to_string(version));
     }
 
     [[maybe_unused]] std::uint32_t flags = reader.read_u32();
@@ -775,7 +775,7 @@ Document Document::from_binary(std::span<const std::uint8_t> bytes) {
     if (version == TBEB_VERSION_1) {
         std::string project_name = reader.read_string();
         if (project_name.empty()) {
-            project_name = "Arvela Project";
+            project_name = "Kanso Project";
         }
 
         Document document(project_name);

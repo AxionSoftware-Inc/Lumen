@@ -76,6 +76,7 @@ class FallbackRenderScenePainter extends CustomPainter
     this.draftWallEditElementId,
     this.showObjectLabels = true,
     this.showReferenceGrid = true,
+    this.isSheetViewport = false,
     this.scaleDenominator = 100,
     this.units = const ProjectUnitSettings.defaults(),
     ViewerAppSettings? settings,
@@ -158,6 +159,7 @@ class FallbackRenderScenePainter extends CustomPainter
   final int? draftWallEditElementId;
   final bool showObjectLabels;
   final bool showReferenceGrid;
+  final bool isSheetViewport;
   @override
   final ProjectUnitSettings units;
 
@@ -166,11 +168,13 @@ class FallbackRenderScenePainter extends CustomPainter
     canvas.drawRect(
       Offset.zero & size,
       Paint()
-        ..color = switch (viewportTheme) {
-          RenderSceneViewportTheme.light => const Color(0xFFF5F8F6),
-          RenderSceneViewportTheme.standardDark => const Color(0xFF202427),
-          RenderSceneViewportTheme.amoledBlack => Colors.black,
-        },
+        ..color = isSheetViewport
+            ? Colors.white
+            : switch (viewportTheme) {
+                RenderSceneViewportTheme.light => const Color(0xFFF5F8F6),
+                RenderSceneViewportTheme.standardDark => const Color(0xFF202427),
+                RenderSceneViewportTheme.amoledBlack => Colors.black,
+              },
     );
 
     if (size.width <= 1 || size.height <= 1) {
@@ -217,6 +221,20 @@ class FallbackRenderScenePainter extends CustomPainter
         drawSectionLayerSeparators: drawSectionLayerSeparators,
         drawLabels: drawLabels,
       ).paint(canvas, projection);
+    } else if (isSheetViewport) {
+      // Sheet viewports record directly into a pure vector ui.Picture so zooming
+      // on the sheet remains razor-sharp at any magnification.
+      final halfWWorld = (size.width * 0.5) / math.max(planCamera.zoom, 1e-4);
+      final halfHWorld = (size.height * 0.5) / math.max(planCamera.zoom, 1e-4);
+      final spatialIndex = BimSpatialIndex2D.forScene(scene);
+      final visibleObjects = spatialIndex.queryVisible(
+        minX: planCamera.center.x - halfWWorld * 1.15,
+        minY: planCamera.center.y - halfHWorld * 1.15,
+        maxX: planCamera.center.x + halfWWorld * 1.15,
+        maxY: planCamera.center.y + halfHWorld * 1.15,
+        visibleKinds: visibleKinds,
+      );
+      _paintPlanLayers(canvas, projection, visibleObjects);
     } else {
       if (settings.showGrid) {
         drawPlanBackgroundGrid(canvas, projection, size);
@@ -293,13 +311,15 @@ class FallbackRenderScenePainter extends CustomPainter
       );
     }
 
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = const Color(0xFFCBD5E1),
-    );
+    if (!isSheetViewport) {
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = const Color(0xFFCBD5E1),
+      );
+    }
   }
 
   void _paintPlanLayers(

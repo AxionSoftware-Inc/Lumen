@@ -1,6 +1,6 @@
-# Arvela BIM / CAD — Rasmiy Vebsayt
+# Kanso / CAD — Rasmiy Vebsayt
 
-Arvela — C++20 va Open CASCADE asosidagi parametrik BIM/CAD tizimining rasmiy vebsayti.
+Kanso — C++20 va Open CASCADE asosidagi parametrik BIM/CAD tizimining rasmiy vebsayti.
 
 ## Texnologiyalar
 - HTML5 & CSS3 (Autodesk / Adobe Pro Design System)

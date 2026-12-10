@@ -143,7 +143,7 @@ class QuantityScheduleTable extends StatelessWidget {
           cells: <DataCell>[
             DataCell(
               Text(
-                'JAMI SMETA BAHOSI',
+                'TAXMINIY SMETA BAHOSI',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: Theme.of(context).colorScheme.onSurface,

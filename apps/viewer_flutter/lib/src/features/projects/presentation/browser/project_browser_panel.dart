@@ -179,7 +179,7 @@ class ProjectBrowserPanel extends StatelessWidget {
                                   size: 18),
                               title: const Text('Wall schedule'),
                               subtitle: const Text(
-                                  'Types, net areas and volumes'),
+                                  'Types, gross areas and volumes'),
                               onTap: () =>
                                   onOpenSchedule(ProjectScheduleKind.walls),
                             ),
