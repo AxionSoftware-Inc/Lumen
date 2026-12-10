@@ -19,6 +19,7 @@ import '../../../authoring/presentation/tools/wall_tool_controller.dart';
 import '../../../authoring/presentation/viewer_draft_session_controller.dart';
 import '../../../elements/application/element_parameter_values.dart';
 import '../../../elements/application/parameters/stair_element_parameters.dart';
+import '../../../mep/application/mep_network_geometry.dart';
 import '../../../structure/domain/structural_presets.dart';
 import '../../domain/view/view_configuration.dart';
 import '../viewport/render_scene_viewport_controller.dart';
@@ -461,6 +462,9 @@ class WorkspaceSceneInteractionCoordinator {
             if (!_beginStairVertexDragIfHit(object, details.modelPoint)) {
               handleMoveElementStart(scene, object, details.modelPoint);
             }
+          } else if (MepNetworkGeometry.isMepCurve(object) &&
+              !MepNetworkGeometry.isContextReadOnly(object)) {
+            handleMoveElementStart(scene, object, details.modelPoint);
           } else if (object.isFamilyInstance ||
               object.kindKey == 'column' ||
               object.kindKey == 'beam') {
@@ -779,6 +783,29 @@ class WorkspaceSceneInteractionCoordinator {
           } else if (target?.kindKey == 'door' || target?.kindKey == 'window') {
             updateMoveOpeningPreview(
                 scene: scene, opening: target!, point: point);
+          } else if (target != null && MepNetworkGeometry.isMepCurve(target)) {
+            final anchor = draftSession.moveAnchorPoint;
+            if (anchor != null) {
+              final delta = point - anchor;
+              draftSession.draftMoveElementPoint = point;
+              viewportController.setObjectMoveDraft(
+                RenderSceneObjectMoveDraft(
+                  object: target,
+                  delta: delta,
+                ),
+              );
+              final plan = MepNetworkGeometry.computeMepMovePlan(
+                scene: scene,
+                target: target,
+                delta: delta,
+              );
+              uiController.editStatusMessage =
+                  '${prettySceneKind(target.kind)} siljitish: '
+                  '${plan.translatedFittingIds.length} ta tirsak, '
+                  '${plan.stretchedNeighborCount} ta ulangan segment.';
+            } else {
+              draftSession.draftMoveElementPoint = point;
+            }
           } else if (target?.isFamilyInstance == true ||
               target?.kindKey == 'stair') {
             final anchor = draftSession.moveAnchorPoint;

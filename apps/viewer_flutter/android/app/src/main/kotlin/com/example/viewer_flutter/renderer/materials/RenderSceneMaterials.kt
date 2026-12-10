@@ -666,10 +666,10 @@ internal object RenderSceneMaterialFactory {
       transparent = true,
       lit = false,
       depthCulling = true,
-      // Keep depthWrite = false and doubleSided = true so front underlay walls
-      // never occlude floors and rear walls behind them.
+      // Keep depthWrite = false and single-sided culling so underlay walls
+      // stay a faint ghost silhouette and never fog over MEP elements.
       depthWrite = false,
-      doubleSided = true,
+      doubleSided = false,
       singlePassTransparent = false,
       targetApi = targetApi,
     ) ?: return null

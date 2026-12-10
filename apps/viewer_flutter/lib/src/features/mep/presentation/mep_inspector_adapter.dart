@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/application/render_scene/render_scene_models.dart';
 import '../../elements/domain/bim_element_module.dart';
 import '../../elements/presentation/bim_element_inspector_adapter.dart';
 import '../../elements/presentation/bim_inspector_primitives.dart';
+import '../application/mep_network_geometry.dart';
 import '../application/mep_system_registry.dart';
 import '../domain/mep_system_domain.dart';
 
@@ -56,16 +58,94 @@ final class MepElementInspectorAdapter implements BimElementInspectorAdapter {
       if (params.materialName != null) 'Material': params.materialName!,
     };
 
+    final canMoveMepCurve = MepNetworkGeometry.isMepCurve(object) &&
+        !MepNetworkGeometry.isContextReadOnly(object) &&
+        object.elementId != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (canMoveMepCurve) ...[
+          _MepMoveControlCard(inspector: inspector),
+          const SizedBox(height: 10),
+        ],
         BimReadOnlyObjectSection(
           object: object,
           title: 'MEP tizim parametrlari',
           rows: rows,
         ),
       ],
+    );
+  }
+}
+
+class _MepMoveControlCard extends StatelessWidget {
+  const _MepMoveControlCard({required this.inspector});
+
+  final BimInspectorContext inspector;
+
+  Future<void> _nudge(RenderScenePoint delta) async {
+    final result = MepNetworkGeometry.applyMepMove(
+      scene: inspector.scene,
+      target: inspector.object,
+      delta: delta,
+    );
+    await inspector.onApplied(
+      RenderSceneLoadResult(
+        scene: result.scene,
+        warnings: const <String>[],
+        errors: const <String>[],
+      ),
+      'MEP element siljitildi (${result.plan.translatedFittingIds.length} ta tirsak, '
+      '${result.plan.stretchedNeighborCount} ta ulangan segment).',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '3D Siljitish (tirsak & ulanganlar bilan)',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _nudgeBtn('Z +0.3m', const RenderScenePoint(x: 0, y: 0, z: 0.3)),
+                _nudgeBtn('Z -0.3m', const RenderScenePoint(x: 0, y: 0, z: -0.3)),
+                _nudgeBtn('X +0.5m', const RenderScenePoint(x: 0.5, y: 0, z: 0)),
+                _nudgeBtn('X -0.5m', const RenderScenePoint(x: -0.5, y: 0, z: 0)),
+                _nudgeBtn('Y +0.5m', const RenderScenePoint(x: 0, y: 0.5, z: 0)),
+                _nudgeBtn('Y -0.5m', const RenderScenePoint(x: 0, y: -0.5, z: 0)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _nudgeBtn(String label, RenderScenePoint delta) {
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: () => _nudge(delta),
+      child: Text(label, style: const TextStyle(fontSize: 12)),
     );
   }
 }

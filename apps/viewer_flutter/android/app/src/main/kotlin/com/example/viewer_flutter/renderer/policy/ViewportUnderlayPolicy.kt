@@ -5,7 +5,7 @@ package com.example.viewer_flutter
  * across all BIM disciplines and scene sources.
  */
 internal object ViewportUnderlayPolicy {
-  fun underlayBaseColor(): FloatArray = floatArrayOf(0.76f, 0.81f, 0.88f, 0.22f)
+  fun underlayBaseColor(): FloatArray = floatArrayOf(0.84f, 0.88f, 0.93f, 0.03f)
 
   fun isEdgeVisibleInDiscipline(
     activeDiscipline: String,

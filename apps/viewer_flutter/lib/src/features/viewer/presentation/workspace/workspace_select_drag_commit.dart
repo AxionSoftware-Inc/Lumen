@@ -1,6 +1,7 @@
 import '../../../../core/application/render_scene/render_scene_models.dart';
 import '../../../authoring/application/geometry/datum_guide_editor.dart';
 import '../../../elements/application/parameters/stair_element_parameters.dart';
+import '../../../mep/application/mep_network_geometry.dart';
 import '../viewport/render_scene_viewport_planar.dart';
 import 'workspace_coordinator_bundle.dart';
 import 'workspace_runtime_context.dart';
@@ -167,6 +168,48 @@ class WorkspaceSelectDragCommit {
           sillHeightMeters: openingTool.sillHeightMeters,
         ),
       );
+      await clearDraft();
+      return;
+    }
+
+    if (draftSession.draftMoveTarget != null &&
+        MepNetworkGeometry.isMepCurve(draftSession.draftMoveTarget!) &&
+        draftSession.draftMoveTarget?.elementId != null &&
+        draftSession.moveAnchorPoint != null &&
+        draftSession.draftMoveElementPoint != null &&
+        sessionState.scene != null) {
+      final target = draftSession.draftMoveTarget!;
+      if (MepNetworkGeometry.isContextReadOnly(target)) {
+        runtime.notifyState(() {
+          runtime.uiController.editStatusMessage =
+              "Bog'langan arxitektura/MEP foni (Linked) tahrirlanmaydi.";
+        });
+        await clearDraft();
+        return;
+      }
+      final delta =
+          draftSession.draftMoveElementPoint! - draftSession.moveAnchorPoint!;
+      if (delta.x.abs() > 1e-6 ||
+          delta.y.abs() > 1e-6 ||
+          delta.z.abs() > 1e-6) {
+        final result = MepNetworkGeometry.applyMepMove(
+          scene: sessionState.scene!,
+          target: target,
+          delta: delta,
+        );
+        runtime.notifyState(() {
+          sessionState.scene = result.scene;
+          sessionState.projectHasChanges = true;
+          runtime.uiController.statusMessage =
+              '${prettySceneKind(target.kind)} siljitildi '
+              '(${result.plan.translatedFittingIds.length} ta tirsak, '
+              '${result.plan.stretchedNeighborCount} ta ulangan segment yangilandi).';
+          runtime.uiController.editStatusMessage = null;
+        });
+        await runtime.viewportController.updateRenderScene(
+          bundle.viewStateCoordinator.policy.sceneForViewport(result.scene),
+        );
+      }
       await clearDraft();
       return;
     }

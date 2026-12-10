@@ -1659,6 +1659,64 @@ namespace ArvelaRevitExporter
                         record.Metadata["height"] = Math.Round(height, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }
 
+                    if (!isContextUnderlay && isPrimary && elem is MEPCurve mepCurve && mepCurve.Location is LocationCurve mepLocCurve && mepLocCurve.Curve != null)
+                    {
+                        var inv = System.Globalization.CultureInfo.InvariantCulture;
+                        var p0 = rootTransform.OfPoint(mepLocCurve.Curve.GetEndPoint(0));
+                        var p1 = rootTransform.OfPoint(mepLocCurve.Curve.GetEndPoint(1));
+                        record.Metadata["axis_start_x"] = Math.Round(p0.X * FeetToMeters, 4).ToString(inv);
+                        record.Metadata["axis_start_y"] = Math.Round(p0.Y * FeetToMeters, 4).ToString(inv);
+                        record.Metadata["axis_start_z"] = Math.Round(p0.Z * FeetToMeters, 4).ToString(inv);
+                        record.Metadata["axis_end_x"] = Math.Round(p1.X * FeetToMeters, 4).ToString(inv);
+                        record.Metadata["axis_end_y"] = Math.Round(p1.Y * FeetToMeters, 4).ToString(inv);
+                        record.Metadata["axis_end_z"] = Math.Round(p1.Z * FeetToMeters, 4).ToString(inv);
+                        try
+                        {
+                            if (mepCurve.Diameter > 1e-5)
+                                record.Metadata["diameter_m"] = Math.Round(mepCurve.Diameter * FeetToMeters, 4).ToString(inv);
+                        }
+                        catch { }
+                        try
+                        {
+                            if (mepCurve.Width > 1e-5)
+                                record.Metadata["width_m"] = Math.Round(mepCurve.Width * FeetToMeters, 4).ToString(inv);
+                            if (mepCurve.Height > 1e-5)
+                                record.Metadata["height_m"] = Math.Round(mepCurve.Height * FeetToMeters, 4).ToString(inv);
+                        }
+                        catch { }
+                    }
+                    if (!isContextUnderlay && isPrimary && elemDiscipline == "mep")
+                    {
+                        try
+                        {
+                            ConnectorSet? conns = (elem as MEPCurve)?.ConnectorManager?.Connectors
+                                ?? (elem as FamilyInstance)?.MEPModel?.ConnectorManager?.Connectors;
+                            if (conns != null)
+                            {
+                                var connectedIds = new List<string>();
+                                long selfId = elem.Id.GetId();
+                                foreach (Connector c in conns)
+                                {
+                                    if (!c.IsConnected) continue;
+                                    foreach (Connector refConn in c.AllRefs)
+                                    {
+                                        if (refConn.Owner == null) continue;
+                                        long otherId = refConn.Owner.Id.GetId();
+                                        if (otherId != selfId)
+                                        {
+                                            string idStr = otherId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                            if (!connectedIds.Contains(idStr))
+                                                connectedIds.Add(idStr);
+                                        }
+                                    }
+                                }
+                                if (connectedIds.Count > 0)
+                                    record.Metadata["mep_connected_ids"] = string.Join(",", connectedIds);
+                            }
+                        }
+                        catch { }
+                    }
+
                     if (!isContextUnderlay)
                     {
                         CopyElementTypeMetadata(sourceDoc, elem, record.Metadata, rootTransform);
