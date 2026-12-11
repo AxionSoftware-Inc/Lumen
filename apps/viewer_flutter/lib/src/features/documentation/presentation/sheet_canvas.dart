@@ -74,33 +74,20 @@ class SheetCanvas extends StatelessWidget {
           );
         }
 
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return ColoredBox(
-          color: const Color(0xFF1E293B),
-          child: Column(
-            children: <Widget>[
-              RepaintBoundary(
-                child: _SheetContextBar(
-                  sheet: sheet,
-                  controller: controller,
-                  onClose: onClose,
-                  onOpenPdf: onOpenPdf,
-                  onAddView: showAddView,
-                  onEditSheet: showEditSheet,
-                ),
-              ),
-              Expanded(
-                child: _Sheet2dViewport(
-                  sheet: sheet,
-                  controller: controller,
-                  fallbackScene: fallbackScene,
-                  resolvedScenes: resolvedScenes,
-                  onPlaceView: onPlaceView,
-                  onAddView: showAddView,
-                  onEditSheet: showEditSheet,
-                  onOpenView: onOpenView,
-                ),
-              ),
-            ],
+          color: isDark ? const Color(0xFF1E242B) : const Color(0xFFF8FAFC),
+          child: _Sheet2dViewport(
+            sheet: sheet,
+            controller: controller,
+            fallbackScene: fallbackScene,
+            resolvedScenes: resolvedScenes,
+            onPlaceView: onPlaceView,
+            onAddView: showAddView,
+            onEditSheet: showEditSheet,
+            onOpenPdf: onOpenPdf,
+            onClose: onClose,
+            onOpenView: onOpenView,
           ),
         );
       },

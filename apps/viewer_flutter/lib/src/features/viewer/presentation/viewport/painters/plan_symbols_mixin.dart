@@ -495,7 +495,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
         object.metadata['is_context_underlay']?.toString().toLowerCase() ==
             'true';
     if (isUnderlay) {
-      return const Color(0xFF94A3B8).withValues(alpha: 0.45);
+      return const Color(0xFF475569).withValues(alpha: 0.80);
     }
     final rawHex = (object.metadata['material_color'] ??
             object.metadata['color'] ??
@@ -657,7 +657,7 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       ..strokeCap = StrokeCap.round
       ..strokeWidth = isSelected
           ? 2.2
-          : (isUnderlay ? 0.75 : (isFitting ? 1.55 : 1.20))
+          : (isUnderlay ? 0.95 : (isFitting ? 1.55 : 1.20))
       ..color = color;
 
     if (object.featureEdges.isNotEmpty) {

@@ -14,6 +14,8 @@ class _Sheet2dViewport extends StatefulWidget {
     required this.onPlaceView,
     required this.onAddView,
     required this.onEditSheet,
+    required this.onOpenPdf,
+    required this.onClose,
     this.onOpenView,
   });
 
@@ -24,6 +26,8 @@ class _Sheet2dViewport extends StatefulWidget {
   final SheetViewDropCallback onPlaceView;
   final VoidCallback onAddView;
   final VoidCallback onEditSheet;
+  final VoidCallback onOpenPdf;
+  final VoidCallback onClose;
   final ValueChanged<SheetViewReference>? onOpenView;
 
   @override
@@ -554,6 +558,7 @@ class _Sheet2dViewportState extends State<_Sheet2dViewport> {
                 .where((e) => e.id == _selectedPlacementId)
                 .firstOrNull;
 
+        final isDarkSurround = Theme.of(context).brightness == Brightness.dark;
         Offset? lastTapDownLocal;
 
         return DragTarget<SheetViewReference>(
@@ -590,23 +595,26 @@ class _Sheet2dViewportState extends State<_Sheet2dViewport> {
                   fit: StackFit.expand,
                   children: <Widget>[
                     // Unified 2D BIM Sheet Canvas (paper + title block + live vector viewports)
-                    CustomPaint(
-                      painter: _Sheet2dViewportPainter(
-                        sheet: widget.sheet,
-                        cameraCenterMm: _cameraCenterMm,
-                        zoomPxPerMm: _zoomPxPerMm,
-                        showGrid: widget.controller.showGrid,
-                        dragHover: _dragHover,
-                        selectedPlacementId: _selectedPlacementId,
-                        activatedPlacementId: _activatedPlacementId,
-                        pictures: pictures,
-                        titleBarMm: _titleBarMm,
-                        marginMm: _marginMm,
-                        titleBlockWidthMm: _titleBlockWidthMm(),
-                        alignGuidesXMm: _activeAlignGuidesXMm,
-                        alignGuidesYMm: _activeAlignGuidesYMm,
+                    RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _Sheet2dViewportPainter(
+                          sheet: widget.sheet,
+                          cameraCenterMm: _cameraCenterMm,
+                          zoomPxPerMm: _zoomPxPerMm,
+                          isDarkSurround: isDarkSurround,
+                          showGrid: widget.controller.showGrid,
+                          dragHover: _dragHover,
+                          selectedPlacementId: _selectedPlacementId,
+                          activatedPlacementId: _activatedPlacementId,
+                          pictures: pictures,
+                          titleBarMm: _titleBarMm,
+                          marginMm: _marginMm,
+                          titleBlockWidthMm: _titleBlockWidthMm(),
+                          alignGuidesXMm: _activeAlignGuidesXMm,
+                          alignGuidesYMm: _activeAlignGuidesYMm,
+                        ),
+                        size: Size.infinite,
                       ),
-                      size: Size.infinite,
                     ),
 
                     // Interactive Schedule tables positioned in screen space
@@ -623,9 +631,14 @@ class _Sheet2dViewportState extends State<_Sheet2dViewport> {
                         ),
                       ),
 
-                    // Floating Revit Viewport contextual toolbar when selected
-                    if (selected != null)
+                    // Floating Revit Viewport contextual toolbar & corner delete when selected
+                    if (selected != null) ...[
                       _buildSelectedToolbar(selected, viewportSize),
+                      _buildSelectedCornerDelete(selected, viewportSize),
+                    ],
+
+                    // Compact floating Sheet tools at top-right (replaces heavy top bar)
+                    _buildCompactSheetTools(context),
 
                     // Activated View status pill (Revit "Activate View" mode)
                     if (_activatedPlacementId != null)
@@ -860,6 +873,152 @@ class _Sheet2dViewportState extends State<_Sheet2dViewport> {
       ),
     );
   }
+
+  Widget _buildSelectedCornerDelete(
+    SheetViewportPlacement selected,
+    Size viewportSize,
+  ) {
+    final tr = _paperToScreen(_placementRectMm(selected).topRight, viewportSize);
+    return Positioned(
+      left: (tr.dx - 14.0).clamp(4.0, math.max(4.0, viewportSize.width - 32.0)),
+      top: (tr.dy - 14.0).clamp(4.0, math.max(4.0, viewportSize.height - 32.0)),
+      child: GestureDetector(
+        onTap: () {
+          widget.controller.removePlacement(selected.id);
+          setState(() {
+            _selectedPlacementId = null;
+            if (_activatedPlacementId == selected.id) {
+              _activatedPlacementId = null;
+            }
+          });
+        },
+        child: Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFFDC2626), width: 1.4),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(
+                  color: Color(0x28000000), blurRadius: 4, offset: Offset(0, 1)),
+            ],
+          ),
+          child: const Icon(Icons.close, size: 15, color: Color(0xFFDC2626)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactSheetTools(BuildContext context) {
+    return Positioned(
+      top: 10,
+      left: 16,
+      child: Material(
+        color: Colors.white.withValues(alpha: 0.94),
+        elevation: 2,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              IconButton(
+                tooltip: 'View qo\'shish',
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                icon: const Icon(Icons.add_to_photos_outlined,
+                    color: Color(0xFF0F172A)),
+                onPressed: widget.onAddView,
+              ),
+              IconButton(
+                tooltip: 'PDF eksport',
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                icon: const Icon(Icons.picture_as_pdf_outlined,
+                    color: Color(0xFF0F172A)),
+                onPressed: widget.onOpenPdf,
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Sheet amallari',
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                icon: const Icon(Icons.more_vert, color: Color(0xFF0F172A)),
+                onSelected: (action) {
+                  switch (action) {
+                    case 'format':
+                      _showPaperFormatPicker(
+                        context: context,
+                        sheet: widget.sheet,
+                        controller: widget.controller,
+                      );
+                      break;
+                    case 'grid':
+                      widget.controller.toggleGrid();
+                      break;
+                    case 'snap':
+                      widget.controller.toggleSnap();
+                      break;
+                    case 'edit':
+                      widget.onEditSheet();
+                      break;
+                    case 'duplicate':
+                      widget.controller.duplicateSheet(widget.sheet.id);
+                      break;
+                    case 'delete':
+                      _showDeleteSheetDialog(
+                        context: context,
+                        sheet: widget.sheet,
+                        controller: widget.controller,
+                        onClose: widget.onClose,
+                      );
+                      break;
+                  }
+                },
+                itemBuilder: (_) => <PopupMenuEntry<String>>[
+                  PopupMenuItem(
+                    value: 'format',
+                    child: Text('Format (${widget.sheet.formatLabel})'),
+                  ),
+                  PopupMenuItem(
+                    value: 'grid',
+                    child: Text(widget.controller.showGrid
+                        ? 'Setkani yashirish'
+                        : 'Setkani ko\'rsatish'),
+                  ),
+                  PopupMenuItem(
+                    value: 'snap',
+                    child: Text(widget.controller.snapToGrid
+                        ? 'Snap o\'chirish'
+                        : 'Snap yoqish'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Text('Shtampni tahrirlash'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'duplicate',
+                    child: Text('Nusxa olish'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text('Sheetni o\'chirish',
+                        style: TextStyle(color: Color(0xFFDC2626))),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Sheet2dViewportPainter extends CustomPainter {
@@ -867,6 +1026,7 @@ class _Sheet2dViewportPainter extends CustomPainter {
     required this.sheet,
     required this.cameraCenterMm,
     required this.zoomPxPerMm,
+    required this.isDarkSurround,
     required this.showGrid,
     required this.dragHover,
     required this.selectedPlacementId,
@@ -882,6 +1042,7 @@ class _Sheet2dViewportPainter extends CustomPainter {
   final ProjectSheet sheet;
   final Offset cameraCenterMm;
   final double zoomPxPerMm;
+  final bool isDarkSurround;
   final bool showGrid;
   final bool dragHover;
   final String? selectedPlacementId;
@@ -910,10 +1071,12 @@ class _Sheet2dViewportPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Dark workspace surround behind the sheet paper
+    // 1. Surround background bound to theme settings (light/white in Light mode)
     canvas.drawRect(
       Offset.zero & size,
-      Paint()..color = const Color(0xFF1E293B),
+      Paint()
+        ..color =
+            isDarkSurround ? const Color(0xFF1E242B) : const Color(0xFFF8FAFC),
     );
 
     final paperPx = _mmRectToPx(
@@ -923,12 +1086,23 @@ class _Sheet2dViewportPainter extends CustomPainter {
 
     // 2. Paper drop shadow & crisp white sheet paper
     canvas.drawRect(
-      paperPx.shift(const Offset(0, 8)),
+      paperPx.shift(const Offset(0, 6)),
       Paint()
-        ..color = const Color(0x55000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+        ..color = isDarkSurround
+            ? const Color(0x55000000)
+            : const Color(0x220F172A)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
     );
     canvas.drawRect(paperPx, Paint()..color = Colors.white);
+    if (!isDarkSurround) {
+      canvas.drawRect(
+        paperPx,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = const Color(0xFFCBD5E1),
+      );
+    }
 
     // Clip all sheet contents to paper bounds
     canvas.save();
@@ -952,6 +1126,7 @@ class _Sheet2dViewportPainter extends CustomPainter {
     }
 
     // 4. Live 2D Viewports (each drawn directly in vector at 1px = 1mm scaled)
+    final viewportBounds = Offset.zero & size;
     for (final p in sheet.placements) {
       final fullMm = Rect.fromLTWH(
         p.left * sheet.widthMm,
@@ -959,11 +1134,12 @@ class _Sheet2dViewportPainter extends CustomPainter {
         p.width * sheet.widthMm,
         p.height * sheet.heightMm,
       );
+      final fullPx = _mmRectToPx(fullMm, size);
+      if (!fullPx.overlaps(viewportBounds)) continue;
       final barMm = math.min(titleBarMm, fullMm.height * 0.25);
       final drawMm = Rect.fromLTRB(
           fullMm.left, fullMm.top, fullMm.right, fullMm.bottom - barMm);
       final drawPx = _mmRectToPx(drawMm, size);
-      final fullPx = _mmRectToPx(fullMm, size);
 
       if (p.view.kind != SheetViewKind.schedule) {
         final pic = pictures[p.id];
@@ -1128,7 +1304,7 @@ class _Sheet2dViewportPainter extends CustomPainter {
     )..layout(maxWidth: maxTextW);
     titleTp.paint(canvas, Offset(textLeft, centerY - titleTp.height - 1));
 
-    // Revit horizontal extension line under title
+    // Revit horizontal extension line under title + inline Scale on right
     final lineY = centerY + 1;
     canvas.drawLine(
       Offset(textLeft, lineY),
@@ -1142,15 +1318,23 @@ class _Sheet2dViewportPainter extends CustomPainter {
       text: TextSpan(
         text: 'Scale ${p.scale}',
         style: TextStyle(
-          fontSize: (titleFontSize * 0.85).clamp(5.5, 9.5),
+          fontSize: (titleFontSize * 0.82).clamp(5.5, 9.0),
           fontWeight: FontWeight.w600,
           color: const Color(0xFF334155),
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    scaleTp.paint(canvas, Offset(textLeft, lineY + 2));
+    scaleTp.paint(
+      canvas,
+      Offset(
+        math.max(textLeft, fullPx.right - scaleTp.width - 4),
+        centerY - scaleTp.height - 1,
+      ),
+    );
   }
+
+  static final Map<String, ui.Picture> _titleBlockCache = <String, ui.Picture>{};
 
   void _paintRightTitleBlock(Canvas canvas, Size size, Rect framePx) {
     final tbMm = Rect.fromLTRB(
@@ -1160,23 +1344,49 @@ class _Sheet2dViewportPainter extends CustomPainter {
       sheet.heightMm - marginMm,
     );
     final tbPx = _mmRectToPx(tbMm, size);
+    if (!tbPx.overlaps(Offset.zero & size)) return;
+
+    final dateStr =
+        sheet.date.isEmpty ? DateTime.now().year.toString() : sheet.date;
+    final tbKey =
+        '${sheet.id}|${sheet.number}|${sheet.title}|${sheet.projectName}|'
+        '${sheet.revision}|$dateStr|${sheet.designer}|${sheet.checker}|'
+        '${sheet.formatLabel}|${tbMm.width.round()}x${tbMm.height.round()}';
+
+    final cached = _titleBlockCache[tbKey];
+    final ui.Picture pic;
+    if (cached != null) {
+      pic = cached;
+    } else {
+      pic = _recordTitleBlockPicture(tbMm.size, dateStr);
+      if (_titleBlockCache.length >= 16) {
+        final oldest = _titleBlockCache.keys.first;
+        _titleBlockCache.remove(oldest)?.dispose();
+      }
+      _titleBlockCache[tbKey] = pic;
+    }
+
+    canvas.save();
+    canvas.clipRect(tbPx);
+    canvas.translate(tbPx.left, tbPx.top);
+    canvas.scale(zoomPxPerMm, zoomPxPerMm);
+    canvas.drawPicture(pic);
+    canvas.restore();
+  }
+
+  ui.Picture _recordTitleBlockPicture(Size tbSizeMm, String dateStr) {
+    final recorder = ui.PictureRecorder();
+    final c = Canvas(recorder, Offset.zero & tbSizeMm);
     const lineColor = Color(0xFF111827);
     final borderPaint = Paint()
       ..color = lineColor
-      ..strokeWidth = 1.2;
+      ..strokeWidth = 1.1;
     final thinPaint = Paint()
       ..color = const Color(0xFFCBD5E1)
-      ..strokeWidth = 0.6;
+      ..strokeWidth = 0.55;
 
-    // White background for title block
-    canvas.drawRect(tbPx, Paint()..color = Colors.white);
-    // Left vertical separator
-    canvas.drawLine(tbPx.topLeft, tbPx.bottomLeft, borderPaint);
-
-    // Scale typography proportionally to zoomPxPerMm so text zooms smoothly
-    final s = zoomPxPerMm;
-    final dateStr =
-        sheet.date.isEmpty ? DateTime.now().year.toString() : sheet.date;
+    c.drawRect(Offset.zero & tbSizeMm, Paint()..color = Colors.white);
+    c.drawLine(Offset.zero, Offset(0, tbSizeMm.height), borderPaint);
 
     void drawText(
       String text,
@@ -1184,103 +1394,83 @@ class _Sheet2dViewportPainter extends CustomPainter {
       double fontSizeMm = 4.2,
       FontWeight weight = FontWeight.w600,
       Color color = lineColor,
-      double? maxWidthPx,
       int maxLines = 1,
     }) {
-      final fs = (fontSizeMm * s).clamp(3.0, 28.0);
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: TextStyle(fontSize: fs, fontWeight: weight, color: color),
+          style: TextStyle(fontSize: fontSizeMm, fontWeight: weight, color: color),
         ),
         maxLines: maxLines,
         ellipsis: '...',
         textDirection: TextDirection.ltr,
-      )..layout(maxWidth: maxWidthPx ?? math.max(8.0, tbPx.width - 10 * s));
-      tp.paint(canvas, pos);
+      )..layout(maxWidth: math.max(8.0, tbSizeMm.width - 12.0));
+      tp.paint(c, pos);
     }
 
-    // Section Y coordinates in mm from top of title block
-    double yMm = tbMm.top;
+    double yMm = 0.0;
     void divider(double nextYMm) {
-      final py = _mmToPx(0, nextYMm, size).dy;
-      canvas.drawLine(
-          Offset(tbPx.left, py), Offset(tbPx.right, py), borderPaint);
+      c.drawLine(Offset(0, nextYMm), Offset(tbSizeMm.width, nextYMm), borderPaint);
       yMm = nextYMm;
     }
 
-    // 1. KANSO Logo header (42mm)
-    final padX = 5.0 * s;
-    drawText('KANSO', Offset(tbPx.left + padX, _mmToPx(0, yMm + 8, size).dy),
-        fontSizeMm: 7.5, weight: FontWeight.w900);
-    drawText('BIM DOCUMENTATION',
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 20, size).dy),
-        fontSizeMm: 3.4, color: const Color(0xFF64748B));
-    divider(yMm + 36);
+    const padX = 6.0;
+    // 1. KANSO Logo header
+    drawText('KANSO', Offset(padX, yMm + 8),
+        fontSizeMm: 10.5, weight: FontWeight.w900);
+    drawText('BIM DOCUMENTATION', Offset(padX, yMm + 24),
+        fontSizeMm: 4.5, color: const Color(0xFF64748B));
+    divider(yMm + 40);
 
-    // 2. Drawn / Checked / Format (58mm)
-    drawText('DRAWN BY', Offset(tbPx.left + padX, _mmToPx(0, yMm + 4, size).dy),
-        fontSizeMm: 3.2, color: const Color(0xFF64748B));
-    drawText(sheet.designer,
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 9, size).dy),
-        fontSizeMm: 4.2);
-    drawText('CHECKED BY',
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 20, size).dy),
-        fontSizeMm: 3.2, color: const Color(0xFF64748B));
-    drawText(sheet.checker,
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 25, size).dy),
-        fontSizeMm: 4.2);
-    drawText('FORMAT', Offset(tbPx.left + padX, _mmToPx(0, yMm + 36, size).dy),
-        fontSizeMm: 3.2, color: const Color(0xFF64748B));
-    drawText(sheet.formatLabel,
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 41, size).dy),
-        fontSizeMm: 4.2);
-    divider(yMm + 54);
+    // 2. Drawn / Checked / Format
+    drawText('DRAWN BY', Offset(padX, yMm + 5),
+        fontSizeMm: 4.2, color: const Color(0xFF64748B));
+    drawText(sheet.designer, Offset(padX, yMm + 11), fontSizeMm: 5.5);
+    drawText('CHECKED BY', Offset(padX, yMm + 24),
+        fontSizeMm: 4.2, color: const Color(0xFF64748B));
+    drawText(sheet.checker, Offset(padX, yMm + 30), fontSizeMm: 5.5);
+    drawText('FORMAT', Offset(padX, yMm + 43),
+        fontSizeMm: 4.2, color: const Color(0xFF64748B));
+    drawText(sheet.formatLabel, Offset(padX, yMm + 49), fontSizeMm: 5.5);
+    divider(yMm + 64);
 
-    // 3. Revisions table (down to bottom - 150mm)
-    final bottomStartMm = tbMm.bottom - 145;
-    if (bottomStartMm > yMm + 30) {
-      drawText('No.   Description        Date',
-          Offset(tbPx.left + padX, _mmToPx(0, yMm + 4, size).dy),
-          fontSizeMm: 3.4, color: const Color(0xFF475569));
-      final hdrPy = _mmToPx(0, yMm + 12, size).dy;
-      canvas.drawLine(
-          Offset(tbPx.left, hdrPy), Offset(tbPx.right, hdrPy), borderPaint);
-      drawText('${sheet.revision}     Issued             $dateStr',
-          Offset(tbPx.left + padX, _mmToPx(0, yMm + 15, size).dy),
-          fontSizeMm: 3.5);
-      for (double ry = yMm + 24; ry < bottomStartMm - 4; ry += 12) {
-        final py = _mmToPx(0, ry, size).dy;
-        canvas.drawLine(
-            Offset(tbPx.left, py), Offset(tbPx.right, py), thinPaint);
+    // 3. Revisions table
+    final bottomStartMm = tbSizeMm.height - 175;
+    if (bottomStartMm > yMm + 36) {
+      drawText('No.  Description       Date', Offset(padX, yMm + 5),
+          fontSizeMm: 4.4, color: const Color(0xFF475569));
+      c.drawLine(
+          Offset(0, yMm + 14), Offset(tbSizeMm.width, yMm + 14), borderPaint);
+      drawText('${sheet.revision}    Issued            $dateStr',
+          Offset(padX, yMm + 18),
+          fontSizeMm: 4.5);
+      for (double ry = yMm + 30; ry < bottomStartMm - 4; ry += 14) {
+        c.drawLine(Offset(0, ry), Offset(tbSizeMm.width, ry), thinPaint);
       }
       divider(bottomStartMm);
     }
 
-    // 4. PROJECT (45mm)
-    drawText('PROJECT', Offset(tbPx.left + padX, _mmToPx(0, yMm + 5, size).dy),
-        fontSizeMm: 3.4, color: const Color(0xFF64748B));
-    drawText(sheet.projectName.toUpperCase(),
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 12, size).dy),
-        fontSizeMm: 5.5, weight: FontWeight.w800, maxLines: 2);
-    divider(yMm + 42);
+    // 4. PROJECT
+    drawText('PROJECT', Offset(padX, yMm + 6),
+        fontSizeMm: 4.4, color: const Color(0xFF64748B));
+    drawText(sheet.projectName.toUpperCase(), Offset(padX, yMm + 14),
+        fontSizeMm: 7.5, weight: FontWeight.w800, maxLines: 2);
+    divider(yMm + 50);
 
-    // 5. SHEET NAME (52mm)
-    drawText('SHEET NAME',
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 5, size).dy),
-        fontSizeMm: 3.4, color: const Color(0xFF64748B));
-    drawText(sheet.title.toUpperCase(),
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 12, size).dy),
-        fontSizeMm: 5.0, weight: FontWeight.w700, maxLines: 2);
-    divider(yMm + 48);
+    // 5. SHEET NAME
+    drawText('SHEET NAME', Offset(padX, yMm + 6),
+        fontSizeMm: 4.4, color: const Color(0xFF64748B));
+    drawText(sheet.title.toUpperCase(), Offset(padX, yMm + 14),
+        fontSizeMm: 6.8, weight: FontWeight.w700, maxLines: 2);
+    divider(yMm + 60);
 
-    // 6. SHEET NUMBER (bottom cell)
-    drawText('SHEET NUMBER',
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 6, size).dy),
-        fontSizeMm: 3.4, color: const Color(0xFF64748B));
-    drawText(sheet.number,
-        Offset(tbPx.left + padX, _mmToPx(0, yMm + 16, size).dy),
-        fontSizeMm: 12.0, weight: FontWeight.w900);
+    // 6. SHEET NUMBER
+    drawText('SHEET NUMBER', Offset(padX, yMm + 8),
+        fontSizeMm: 4.4, color: const Color(0xFF64748B));
+    drawText(sheet.number, Offset(padX, yMm + 20),
+        fontSizeMm: 16.0, weight: FontWeight.w900);
+
+    return recorder.endRecording();
   }
 
   void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
@@ -1301,6 +1491,7 @@ class _Sheet2dViewportPainter extends CustomPainter {
       old.sheet != sheet ||
       old.cameraCenterMm != cameraCenterMm ||
       old.zoomPxPerMm != zoomPxPerMm ||
+      old.isDarkSurround != isDarkSurround ||
       old.showGrid != showGrid ||
       old.dragHover != dragHover ||
       old.selectedPlacementId != selectedPlacementId ||
