@@ -73,10 +73,11 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
     view = engine.createView()
     cameraEntity = EntityManager.get().create()
     camera = engine.createCamera(cameraEntity)
-    camera.setExposure(16f, 1f / 125f, 100f)
+    camera.setExposure(16f, 1f / 200f, 100f)
     view.scene = scene
     view.camera = camera
-    view.antiAliasing = View.AntiAliasing.FXAA
+    // MSAA handles geometry edges; FXAA also blurs fine texture detail.
+    view.antiAliasing = View.AntiAliasing.NONE
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.7f }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
@@ -92,7 +93,7 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
       val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/default/default_env_ibl.ktx"))
       ibl = environment.indirectLight
       iblTexture = environment.cubemap
-      ibl?.intensity = 30000f
+      ibl?.intensity = 22000f
       scene.indirectLight = ibl
       sample = TexturedGltfAsset.load(engine, scene, readAsset("flutter_assets/assets/visualization/bedroom_interior.glb"))
       sample?.bounds?.let { bounds ->
