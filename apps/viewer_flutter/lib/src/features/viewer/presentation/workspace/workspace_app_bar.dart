@@ -9,6 +9,7 @@ import '../../../../plugins/bim_material_manager/bim_material_manager_plugin.dar
 class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   const WorkspaceAppBar({
     super.key,
+    this.visualizerOnly = false,
     required this.statusMessage,
     required this.busy,
     required this.engineBacked,
@@ -46,6 +47,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   final String? statusMessage;
+  final bool visualizerOnly;
   final bool busy;
   final bool engineBacked;
   final bool hasScene;
@@ -82,8 +84,7 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ValueChanged<BimDiscipline>? onDisciplineChanged;
 
   Widget _buildBrandWordmark(BuildContext context) {
-    final baseColor =
-        Theme.of(context).appBarTheme.foregroundColor ??
+    final baseColor = Theme.of(context).appBarTheme.foregroundColor ??
         Theme.of(context).colorScheme.onSurface;
     return Text(
       ArvelaBrand.name,
@@ -102,6 +103,51 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (visualizerOnly) {
+      return AppBar(
+        toolbarHeight: preferredSize.height,
+        title: InkWell(
+          onTap:
+              busy || onReturnToStart == null ? null : () => onReturnToStart!(),
+          child: _buildBrandWordmark(context),
+        ),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'Modelni ochish',
+            onPressed: busy || !engineBacked ? null : () => onImportIfc(),
+            icon: const Icon(Icons.file_open_outlined),
+          ),
+          IconButton(
+            tooltip: 'Materiallar',
+            onPressed:
+                busy || !engineBacked || !hasScene ? null : onOpenMaterials,
+            icon: const Icon(Icons.texture_outlined),
+          ),
+          IconButton(
+            tooltip: 'Badiiy ko‘rinish',
+            onPressed: busy || !hasScene ? null : onToggleRender,
+            icon: Icon(isRenderActive
+                ? Icons.auto_awesome
+                : Icons.auto_awesome_outlined),
+          ),
+          IconButton(
+            tooltip: 'Model tarkibi',
+            onPressed: busy || !hasScene ? null : onToggleBrowser,
+            icon: const Icon(Icons.account_tree_outlined),
+          ),
+          IconButton(
+            tooltip: 'Saqlash',
+            onPressed: busy || !engineBacked ? null : onSave,
+            icon: const Icon(Icons.save_outlined),
+          ),
+          IconButton(
+            tooltip: 'Sozlamalar',
+            onPressed: busy ? null : onSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 840;
@@ -251,7 +297,8 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
                               ? Icons.auto_awesome
                               : Icons.auto_awesome_outlined,
                         ),
-                        title: Text(isRenderActive ? 'Render (Faol)' : 'Render'),
+                        title:
+                            Text(isRenderActive ? 'Render (Faol)' : 'Render'),
                         contentPadding: EdgeInsets.zero,
                       ),
                     ),
@@ -305,7 +352,6 @@ class WorkspaceAppBar extends StatelessWidget implements PreferredSizeWidget {
       },
     );
   }
-
 }
 
 enum WorkspaceTemplate {
@@ -429,4 +475,3 @@ class _DisciplineSwitcherBar extends StatelessWidget {
     );
   }
 }
-

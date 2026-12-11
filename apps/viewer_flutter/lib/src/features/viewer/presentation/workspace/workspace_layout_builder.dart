@@ -100,8 +100,7 @@ class WorkspaceLayoutBuilder {
       bundle.projectLifecycleCoordinator.handleEscapePressed();
   Future<void> rotateSelectedObject() =>
       bundle.authoringStateCoordinator.rotateSelectedObject();
-  Future<void> redoProject() =>
-      bundle.projectStorageCoordinator.redoProject();
+  Future<void> redoProject() => bundle.projectStorageCoordinator.redoProject();
   Future<void> deleteSelectedObject() =>
       bundle.authoringStateCoordinator.deleteSelectedObject();
   Future<void> selectOpenedViewTab(String id) =>
@@ -142,8 +141,7 @@ class WorkspaceLayoutBuilder {
       bundle.authoringStateCoordinator.toggleBoundaryClosed();
   Future<void> confirmDraft() => bundle.draftConfirmCoordinator.confirmDraft();
   Future<void> clearDraft() => bundle.authoringStateCoordinator.clearDraft();
-  Future<void> undoProject() =>
-      bundle.projectStorageCoordinator.undoProject();
+  Future<void> undoProject() => bundle.projectStorageCoordinator.undoProject();
   Future<bool> placeSheetView(
     SheetViewReference view,
     double xMeters,
@@ -187,9 +185,9 @@ class WorkspaceLayoutBuilder {
   }
 
   bool get _showAuthoringToolbar {
-    if (_isScheduleWorkspace) return false;
-    if (sheetWorkspace.activeSheet != null) return false;
-    return true;
+    // The product is a visualization workspace; model authoring is not
+    // exposed here. The import and renderer still share the existing engine.
+    return false;
   }
 
   Widget buildWorkspace(BuildContext context) {
@@ -379,7 +377,8 @@ class WorkspaceLayoutBuilder {
               border: Border(
                 left: isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
                 top: isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
-                bottom: isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
+                bottom:
+                    isDark ? ArvelaBorders.sideDark : ArvelaBorders.sideLight,
               ),
             ),
             child: Row(
@@ -436,6 +435,7 @@ class WorkspaceLayoutBuilder {
     RenderScene? viewportScene,
   ) {
     return WorkspaceAppBar(
+      visualizerOnly: true,
       statusMessage: uiController.statusMessage,
       busy: isWorkspaceBusy(),
       engineBacked: isEngineBacked(),
@@ -444,8 +444,8 @@ class WorkspaceLayoutBuilder {
           viewportController.selectedElementId != null,
       browserVisible: uiController.showSidePanel &&
           uiController.sidePanelTab == WorkspaceSidePanelTab.projectBrowser,
-      inspectorVisible:
-          uiController.showSidePanel && uiController.sidePanelTab == WorkspaceSidePanelTab.inspector,
+      inspectorVisible: uiController.showSidePanel &&
+          uiController.sidePanelTab == WorkspaceSidePanelTab.inspector,
       activeSectionName: sessionState.activeSectionView?.name,
       onExitSection: sessionState.activeSectionView == null
           ? null
@@ -483,7 +483,8 @@ class WorkspaceLayoutBuilder {
     final fullScene = sessionState.scene;
     notifyState(() {
       uiController.activeDiscipline = discipline;
-      uiController.statusMessage = '${discipline.label} bo‘limi faollashtirildi.';
+      uiController.statusMessage =
+          '${discipline.label} bo‘limi faollashtirildi.';
       if (fullScene != null) {
         final policy = bundle.viewStateCoordinator.policy;
         if (sessionState.usesProjectionDefaultVisibility) {
@@ -557,21 +558,24 @@ class WorkspaceLayoutBuilder {
         highContrast: getWidget().highContrast,
         textScale: getWidget().textScale,
         settings: currentSettings,
-        onAppThemeChanged: (theme) => getWidget().onAppThemeChanged?.call(theme),
+        onAppThemeChanged: (theme) =>
+            getWidget().onAppThemeChanged?.call(theme),
         onViewportThemeChanged: (theme) {
           getWidget().onViewportThemeChanged?.call(theme);
           viewportController.setViewportTheme(theme.renderSceneTheme);
         },
         onLargeTouchTargetsChanged: (val) =>
             getWidget().onLargeTouchTargetsChanged?.call(val),
-        onHighContrastChanged: (val) => getWidget().onHighContrastChanged?.call(val),
+        onHighContrastChanged: (val) =>
+            getWidget().onHighContrastChanged?.call(val),
         onTextScaleChanged: (val) => getWidget().onTextScaleChanged?.call(val),
         onSettingsChanged: (updated) async {
           getWidget().onSettingsChanged?.call(updated);
           applySettingsToWorkspace(updated);
           if (updated.lengthUnit != sessionState.units.length ||
               updated.angleUnit != sessionState.units.angle) {
-            final isImperial = updated.lengthUnit == 'foot' || updated.lengthUnit == 'inch';
+            final isImperial =
+                updated.lengthUnit == 'foot' || updated.lengthUnit == 'inch';
             await projectPersistence.setUnitSettings(
               system: isImperial ? 'imperial' : 'metric',
               length: updated.lengthUnit,
@@ -600,7 +604,8 @@ class WorkspaceLayoutBuilder {
 
   void toggleInspectorPanel() {
     notifyState(() {
-      if (!uiController.showSidePanel || uiController.sidePanelTab != WorkspaceSidePanelTab.inspector) {
+      if (!uiController.showSidePanel ||
+          uiController.sidePanelTab != WorkspaceSidePanelTab.inspector) {
         uiController.showSidePanel = true;
         uiController.sidePanelTab = WorkspaceSidePanelTab.inspector;
       } else {
@@ -665,12 +670,12 @@ class WorkspaceLayoutBuilder {
     );
   }
 
-
   Widget _buildViewportPanel(BuildContext context) {
     final sheet = sheetWorkspace.activeSheet;
     final scene = sessionState.scene;
-    final activeTab =
-        getActiveViewTabId() == null ? null : openedViewTabById(getActiveViewTabId()!);
+    final activeTab = getActiveViewTabId() == null
+        ? null
+        : openedViewTabById(getActiveViewTabId()!);
     final isSchedule =
         scene != null && activeTab?.kind == OpenedViewKind.schedule;
     final isSheet = !isSchedule && sheet != null && scene != null;
@@ -748,24 +753,27 @@ class WorkspaceLayoutBuilder {
               onSceneDragStart: sceneInteractions.handleSceneDragStart,
               onSceneDragUpdate: sceneInteractions.handleSceneDragUpdate,
               onSceneDragEnd: sceneInteractions.handleSceneDragEnd,
-              onSceneMultiTouchStart: sceneInteractions.handleSceneMultiTouchStart,
+              onSceneMultiTouchStart:
+                  sceneInteractions.handleSceneMultiTouchStart,
               onSceneMultiTouchEnd: sceneInteractions.handleSceneMultiTouchEnd,
               onSceneSecondaryTap: sceneInteractions.handleSceneSecondaryTap,
               onSceneHover: handleSceneHover,
               authoringPickKinds: getAuthoringPickKinds(),
               directSurfaceDrag: isSurfaceAuthoring() &&
-                  (surfaceTool.drawMode == RenderSceneSurfaceDrawMode.rectangle ||
-                      surfaceTool.drawMode == RenderSceneSurfaceDrawMode.polyline),
+                  (surfaceTool.drawMode ==
+                          RenderSceneSurfaceDrawMode.rectangle ||
+                      surfaceTool.drawMode ==
+                          RenderSceneSurfaceDrawMode.polyline),
               planPickResolver: resolvePlanPick,
               onLevelElevationSubmitted: moveSelectedLevelElevation,
               draftSurfaceWallIds: surfaceTool.wallIds,
               draftWallThicknessMeters:
                   RenderSceneEditor.defaultWallThicknessMeters,
-              draftWallHeightMeters:
-                  RenderSceneEditor.defaultWallHeightMeters,
-              draftWallEditElementId: draftSession.draftMoveTarget?.kindKey == 'wall'
-                  ? draftSession.draftMoveTarget?.elementId
-                  : null,
+              draftWallHeightMeters: RenderSceneEditor.defaultWallHeightMeters,
+              draftWallEditElementId:
+                  draftSession.draftMoveTarget?.kindKey == 'wall'
+                      ? draftSession.draftMoveTarget?.elementId
+                      : null,
               showDiagnostics: uiController.showDiagnostics,
               units: sessionState.units,
             ),
@@ -777,17 +785,20 @@ class WorkspaceLayoutBuilder {
           right: 16,
           bottom: 16,
           child: ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[styleController, viewportController]),
+            listenable: Listenable.merge(
+                <Listenable>[styleController, viewportController]),
             builder: (context, _) => ViewportControlDeck(
               hasScene: sessionState.scene != null && !isWorkspaceBusy(),
               projectionMode: sessionState.projectionMode,
               displayStyle: sessionState.displayStyle,
               shadowsEnabled: viewportController.shadowsEnabled,
-              onToggleShadows: () => viewportController.setShadowsEnabled(!viewportController.shadowsEnabled),
+              onToggleShadows: () => viewportController
+                  .setShadowsEnabled(!viewportController.shadowsEnabled),
               onProjectionChanged: setProjectionMode,
               onDisplayStyleChanged: setDisplayStyle,
               onCamera: _showCameraControls,
-              scaleDenominator: viewWorkspace.activeTab?.scaleDenominator ?? 100,
+              scaleDenominator:
+                  viewWorkspace.activeTab?.scaleDenominator ?? 100,
               onScaleChanged: updateActiveViewScale,
             ),
           ),
@@ -804,7 +815,8 @@ class WorkspaceLayoutBuilder {
               child: _buildSurfaceDraftActionBar(context),
             ),
           ),
-        if (draftSession.interactionMode == RenderSceneInteractionMode.addWallOpening &&
+        if (draftSession.interactionMode ==
+                RenderSceneInteractionMode.addWallOpening &&
             openingTool.hostWall != null)
           Positioned(
             top: getOpenedViewTabs().isNotEmpty ? 52 : 14,
@@ -878,8 +890,6 @@ class WorkspaceLayoutBuilder {
       onCancel: () => unawaited(clearDraft()),
     );
   }
-
-
 }
 
 class _UndoWorkspaceIntent extends Intent {

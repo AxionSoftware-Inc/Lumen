@@ -313,21 +313,35 @@ internal class RenderSceneLightingManager(
 
   fun loadHdriEnvironment(engine: Engine): Boolean {
     return try {
-      // Uniform Band-0 Spherical Harmonic ambient light:
-      // Eliminates directional cubemap hotspots so all 4 building facades receive
-      // identical, crisp ambient illumination without 3 darker walls vs 1 bright wall.
-      indirectLight = IndirectLight.Builder()
-        .irradiance(1, floatArrayOf(1.0f, 1.0f, 1.0f))
-        .intensity(BIM_IBL_INTENSITY)
-        .build(engine)
+      // The packaged prefiltered environment provides both diffuse lighting and
+      // reflection mipmaps. Keep the viewport background independent so existing
+      // theme and CAD view controls still work.
+      val environment = KTX1Loader.createIndirectLight(
+        engine,
+        readAssetBuffer("envs/default/default_env_ibl.ktx"),
+      )
+      indirectLight = environment.indirectLight
+      indirectLightTexture = environment.cubemap
       applyDisplayLightingPreset()
       host.scene?.indirectLight = indirectLight
-      host.onStatusUpdate("Uniform architectural ambient IBL enabled.")
+      host.onStatusUpdate("Environment lighting and reflections enabled.")
       true
     } catch (error: Throwable) {
-      host.onStatusUpdate("Ambient IBL unavailable; using directional lighting.")
-      Log.w("RenderSceneHostView", "Uniform IBL init failed: ${error.message ?: error::class.java.simpleName}", error)
-      false
+      Log.w("RenderSceneHostView", "Environment IBL init failed; using uniform ambient light", error)
+      try {
+        indirectLight = IndirectLight.Builder()
+          .irradiance(1, floatArrayOf(1.0f, 1.0f, 1.0f))
+          .intensity(BIM_IBL_INTENSITY)
+          .build(engine)
+        applyDisplayLightingPreset()
+        host.scene?.indirectLight = indirectLight
+        host.onStatusUpdate("Environment unavailable; uniform ambient lighting enabled.")
+        true
+      } catch (fallbackError: Throwable) {
+        host.onStatusUpdate("Ambient lighting unavailable; using directional lighting.")
+        Log.w("RenderSceneHostView", "Fallback IBL init failed", fallbackError)
+        false
+      }
     }
   }
 
