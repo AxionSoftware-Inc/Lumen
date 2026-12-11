@@ -288,9 +288,19 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
           _drawPlanCadProxy(canvas, projection, object);
         }
       } else if (isFamilyPlanObject(object)) {
-        final runtimeStore = FamilyRuntimeSceneCache.forScene(scene).store;
-        if (!runtimeStore.isEmpty) continue;
-        _drawPlanFamilySymbol(canvas, projection, object);
+        final hasPlanSvg = (object.metadata['family_plan_svg'] ??
+                    object.metadata['property.family_plan_svg'])
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
+            false;
+        final hasMesh =
+            object.featureEdges.isNotEmpty || object.mesh.indices.isNotEmpty;
+        if (hasPlanSvg || !hasMesh) {
+          _drawPlanFamilySymbol(canvas, projection, object);
+        } else {
+          _drawPlanCadProxy(canvas, projection, object);
+        }
       } else if (object.kindKey == 'proxy') {
         _drawPlanCadProxy(canvas, projection, object);
       }
@@ -632,17 +642,11 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
         object.metadata['is_context_underlay']?.toString().toLowerCase() ==
             'true';
     final isFitting = !isUnderlay && _isMepFittingObject(object);
-    final isMonochromeSolid = !isSelected &&
-        !isUnderlay &&
-        displayStyle == RenderSceneDisplayStyle.solid &&
-        ViewerViewportScenePolicy.isMepObject(object);
     final baseColor = isSelected
         ? const Color(0xFF2563EB)
         : id != null && id == highlightedElementId
             ? const Color(0xFFDC2626)
-            : isMonochromeSolid
-                ? const Color(0xFF334155)
-                : _resolvePlanProxyColor(object);
+            : _resolvePlanProxyColor(object);
     final color = isFitting && !isSelected
         ? (Color.lerp(baseColor, const Color(0xFF0F172A), 0.35) ?? baseColor)
         : baseColor;

@@ -29,7 +29,7 @@ void main() {
   });
 
   testWidgets(
-      'QuantityScheduleWorkspace renders pure table without nested tabs or clutter',
+      'QuantityScheduleWorkspace renders the table and lets users choose its scope',
       (tester) async {
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1.0;
@@ -51,13 +51,13 @@ void main() {
 
     // Verify quantities table content is rendered immediately as a DataTable
     expect(find.byType(DataTable), findsOneWidget);
-    expect(find.text('Devorlar soni (Walls count)'), findsOneWidget);
-    expect(find.text('Beton poydevor / orayopma (Concrete)'), findsOneWidget);
-    expect(find.text('JAMI SMETA BAHOSI'), findsOneWidget);
+    expect(find.text('Devor · sof hajm'), findsOneWidget);
+    expect(find.text('Ko‘rsatkich'), findsOneWidget);
+    expect(find.text('JAMI SMETA BAHOSI'), findsNothing);
 
-    // Verify there are NO inner nested tab bars or filter chips
+    // The category and floor controls live above the table.
     expect(find.byType(SegmentedButton<ProjectScheduleKind>), findsNothing);
-    expect(find.byType(DropdownButton<int?>), findsNothing);
+    expect(find.byType(DropdownButton<int?>), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
 
     // Test Room schedule renders table cleanly
@@ -75,8 +75,8 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(DataTable), findsOneWidget);
-    expect(find.text('Xona nomi'), findsOneWidget);
-    expect(find.text('Maydoni (m²)'), findsOneWidget);
+    expect(find.text('Xona nomi (Name)'), findsOneWidget);
+    expect(find.text('Maydoni (Area)'), findsOneWidget);
 
     // Test Wall schedule renders table cleanly
     await tester.pumpWidget(
@@ -94,6 +94,6 @@ void main() {
     await tester.pump();
     expect(find.byType(DataTable), findsOneWidget);
     expect(find.text('Qalinlik (mm)'), findsOneWidget);
-    expect(find.text('Hajmi (m³)'), findsOneWidget);
+    expect(find.text('Sof hajm (m³)'), findsOneWidget);
   });
 }

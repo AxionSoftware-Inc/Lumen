@@ -60,6 +60,17 @@ void main() {
     expect(summary.wallGrossVolume, closeTo(10.8, 1e-9));
     expect(summary.wallNetVolume, closeTo(10.02, 1e-9));
   });
+
+  test('wall openings are deducted from wall net volume', () {
+    final scene = _scene();
+    final door = scene.objects.firstWhere((object) => object.kindKey == 'door');
+    final opening = door.copyWith(kind: 'Opening');
+    final updated = scene.copyWith(objects: [
+      for (final object in scene.objects) object == door ? opening : object,
+    ]);
+    expect(RenderSceneEstimator.summarize(updated).wallNetVolume,
+        closeTo(10.02, 1e-9));
+  });
 }
 
 RenderScene _scene() {

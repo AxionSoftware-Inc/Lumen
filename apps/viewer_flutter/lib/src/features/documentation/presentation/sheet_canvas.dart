@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/application/render_scene/render_scene_models.dart';
@@ -18,6 +19,7 @@ import 'sheet_workspace_controller.dart';
 part 'sheet_canvas_dialogs.dart';
 part 'sheet_canvas_viewport_widgets.dart';
 part 'sheet_canvas_title_block.dart';
+part 'sheet_2d_viewport.dart';
 
 typedef SheetViewDropCallback = Future<bool> Function(
   SheetViewReference view,
@@ -87,53 +89,15 @@ class SheetCanvas extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    const outerPadding = 28.0;
-                    final availableWidth =
-                        math.max(1.0, constraints.maxWidth - outerPadding * 2);
-                    final availableHeight = math.max(
-                      1.0,
-                      constraints.maxHeight - outerPadding * 2,
-                    );
-                    final aspect = sheet.aspectRatio;
-                    final width = math.min(
-                      availableWidth,
-                      availableHeight * aspect,
-                    );
-                    final height = width / aspect;
-                    return InteractiveViewer(
-                      minScale: 0.65,
-                      maxScale: 5.0,
-                      boundaryMargin: const EdgeInsets.all(140),
-                      child: Center(
-                        child: Container(
-                          width: width,
-                          height: height,
-                          decoration: const BoxDecoration(
-                            boxShadow: <BoxShadow>[
-                              BoxShadow(
-                                color: Color(0x55000000),
-                                blurRadius: 28,
-                                offset: Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: _SheetPaper(
-                            sheet: sheet,
-                            controller: controller,
-                            fallbackScene: fallbackScene,
-                            resolvedScenes: resolvedScenes,
-                            onPlaceView: onPlaceView,
-                            onAddView: showAddView,
-                            onEditSheet: showEditSheet,
-                            onClose: onClose,
-                            onOpenView: onOpenView,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                child: _Sheet2dViewport(
+                  sheet: sheet,
+                  controller: controller,
+                  fallbackScene: fallbackScene,
+                  resolvedScenes: resolvedScenes,
+                  onPlaceView: onPlaceView,
+                  onAddView: showAddView,
+                  onEditSheet: showEditSheet,
+                  onOpenView: onOpenView,
                 ),
               ),
             ],
@@ -547,8 +511,8 @@ class _SheetPaperState extends State<_SheetPaper> {
                   // General Notes card on sheet
                   if (widget.sheet.generalNotes.isNotEmpty)
                     Positioned(
-                      left: 14,
-                      bottom: 70,
+                      left: 18,
+                      bottom: 18,
                       child: Container(
                         constraints: const BoxConstraints(maxWidth: 240, maxHeight: 110),
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -589,6 +553,7 @@ class _SheetPaperState extends State<_SheetPaper> {
                     ),
                   _SheetTitleBlock(
                     sheet: widget.sheet,
+                    width: (paperSize.width * 0.13).clamp(96.0, 140.0),
                     onTap: widget.onEditSheet,
                   ),
                 ],

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/application/render_scene/render_scene_models.dart';
-import '../../application/render_scene_estimator.dart';
 import '../../application/schedule_csv_export_service.dart';
 import '../quantity_schedule_dialog.dart';
 
@@ -13,7 +12,6 @@ Future<void> exportProjectScheduleCsv(
   Set<int>? excludedElementIds,
   Set<int>? includedElementIds,
   int? filterLevelId,
-  RenderSceneEstimateCatalog? catalog,
 }) async {
   try {
     final location = await service.export(
@@ -22,7 +20,6 @@ Future<void> exportProjectScheduleCsv(
       excludedElementIds: excludedElementIds,
       includedElementIds: includedElementIds,
       filterLevelId: filterLevelId,
-      catalog: catalog,
     );
     if (location == null) return;
     if (context.mounted) {
@@ -47,11 +44,13 @@ class QuantityScheduleDialog extends StatelessWidget {
     required this.scene,
     required this.kind,
     this.selectedElementIds = const <int>{},
+    this.csvExportService,
   });
 
   final RenderScene scene;
   final ProjectScheduleKind kind;
   final Set<int> selectedElementIds;
+  final ScheduleCsvExportService? csvExportService;
 
   @override
   Widget build(BuildContext context) {
@@ -69,9 +68,7 @@ class QuantityScheduleDialog extends StatelessWidget {
                   scene: scene,
                   kind: kind,
                   selectedElementIds: selectedElementIds,
-                  csvExportService: const ScheduleCsvExportService(
-                    _DummyScheduleCsvExportPort(),
-                  ),
+                  csvExportService: csvExportService,
                 ),
               ),
               Container(
@@ -89,17 +86,5 @@ class QuantityScheduleDialog extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-final class _DummyScheduleCsvExportPort implements ScheduleCsvExportPort {
-  const _DummyScheduleCsvExportPort();
-
-  @override
-  Future<String?> saveTextFile({
-    required String suggestedName,
-    required String contents,
-  }) async {
-    return suggestedName;
   }
 }

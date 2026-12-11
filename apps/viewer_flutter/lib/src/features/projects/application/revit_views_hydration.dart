@@ -92,14 +92,14 @@ abstract final class RevitViewsHydration {
           scene: scene,
           browserSections: browserSections,
         );
-        final normW = (vp.widthMm / sheetW).clamp(0.12, 0.92);
-        final normH = (vp.heightMm / sheetH).clamp(0.12, 0.84);
+        final normW = (vp.widthMm / sheetW).clamp(0.12, 0.83);
+        final normH = (vp.heightMm / sheetH).clamp(0.12, 0.94);
         final rawLeft = (vp.centerXMm - vp.widthMm * 0.5) / sheetW;
         // Revit sheet coordinates have +Y upward from bottom-left; Flutter paper
         // layout has +Y downward from top-left.
         final rawTop = 1.0 - ((vp.centerYMm + vp.heightMm * 0.5) / sheetH);
-        final left = rawLeft.clamp(0.015, 0.985 - normW);
-        final top = rawTop.clamp(0.015, 0.88 - normH);
+        final left = rawLeft.clamp(0.015, math.max(0.015, 0.85 - normW)).toDouble();
+        final top = rawTop.clamp(0.015, math.max(0.015, 0.985 - normH)).toDouble();
 
         final scaleLabel = switch (reference.kind) {
           SheetViewKind.threeD => 'NTS',
@@ -185,9 +185,10 @@ abstract final class RevitViewsHydration {
       });
 
     const marginX = 0.02;
-    const marginTop = 0.02;
-    const printableW = 0.96;
-    const printableH = 0.84;
+    const marginTop = 0.025;
+    // Reserve the right ~14% of the sheet for the Revit-style vertical title block.
+    const printableW = 0.83;
+    const printableH = 0.95;
     const gap = 0.015;
 
     final count = ordered.length;

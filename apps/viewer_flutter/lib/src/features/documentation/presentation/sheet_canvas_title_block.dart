@@ -3,184 +3,289 @@ part of 'sheet_canvas.dart';
 class _SheetTitleBlock extends StatelessWidget {
   const _SheetTitleBlock({
     required this.sheet,
+    required this.width,
     this.onTap,
   });
 
   final ProjectSheet sheet;
+  final double width;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final border = Border.all(color: const Color(0xFF111827), width: 1.2);
-    const dividerColor = Color(0xFF111827);
+    const lineColor = Color(0xFF111827);
+    const labelStyle = TextStyle(
+      fontSize: 6.0,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.4,
+      color: Color(0xFF64748B),
+    );
+    const valueStyle = TextStyle(
+      fontSize: 7.5,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFF0F172A),
+    );
+    final dateStr =
+        sheet.date.isEmpty ? DateTime.now().year.toString() : sheet.date;
 
     return Positioned(
-      left: 10,
+      top: 10,
       right: 10,
       bottom: 10,
-      height: 56,
+      width: width,
       child: RepaintBoundary(
         child: Material(
           color: Colors.white,
           child: InkWell(
-          onTap: onTap,
-          child: Container(
-            decoration: BoxDecoration(border: border),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                // Organization & Project block
-                Expanded(
-                  flex: 5,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            onTap: onTap,
+            child: Container(
+              decoration: const BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: lineColor, width: 1.3),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  // 1. Brand / Studio Header (Revit top title block cell)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: lineColor, width: 1.0)),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
                       children: <Widget>[
-                        Text(
-                          sheet.projectName.toUpperCase(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          'Rev: ${sheet.revision} · Sana: ${sheet.date.isEmpty ? DateTime.now().year.toString() : sheet.date}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 8, color: Color(0xFF475569)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Designer / Engineer credits block
-                Container(
-                  width: 1,
-                  color: dividerColor,
-                ),
-                Expanded(
-                  flex: 4,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        Text(
-                          'Chizdi: ${sheet.designer}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 8.5, color: Color(0xFF1E293B)),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          'Tekshirdi: ${sheet.checker}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 8.5, color: Color(0xFF1E293B)),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          'Format: ${sheet.formatLabel}',
-                          style: const TextStyle(
-                            fontSize: 7.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Sheet title & Sheet number block
-                Container(
-                  width: 1,
-                  color: dividerColor,
-                ),
-                Expanded(
-                  flex: 4,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              const Text(
-                                'SHEET NAME',
-                                style: TextStyle(
-                                  fontSize: 6.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.6,
-                                  color: Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                sheet.title.toUpperCase(),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF0F172A),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Container(
-                        width: 1,
-                        color: dividerColor,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Row(
                           children: <Widget>[
-                            const Text(
-                              'SHEET NO.',
-                              style: TextStyle(
-                                fontSize: 6.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                                color: Color(0xFF64748B),
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                border: Border.all(color: lineColor, width: 1.2),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Text(
+                                'K',
+                                style: TextStyle(
+                                  fontSize: 7.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: lineColor,
+                                ),
                               ),
                             ),
-                            Text(
-                              sheet.number,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.4,
-                                color: Color(0xFF0F172A),
+                            const SizedBox(width: 5),
+                            const Expanded(
+                              child: Text(
+                                'KANSO',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                  color: lineColor,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        const Text(
+                          'BIM DOCUMENTATION',
+                          style: TextStyle(
+                            fontSize: 5.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.6,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  // 2. Consultant / Credits Boxes
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: lineColor, width: 0.8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text('DRAWN BY', style: labelStyle),
+                        Text(
+                          sheet.designer,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: valueStyle,
+                        ),
+                        const SizedBox(height: 3),
+                        const Text('CHECKED BY', style: labelStyle),
+                        Text(
+                          sheet.checker,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: valueStyle,
+                        ),
+                        const SizedBox(height: 3),
+                        const Text('FORMAT', style: labelStyle),
+                        Text(
+                          sheet.formatLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: valueStyle,
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 3. Revit-style Revisions Schedule Table
+                  Expanded(
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        border: Border(bottom: BorderSide(color: lineColor, width: 1.0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFF8FAFC),
+                              border: Border(bottom: BorderSide(color: lineColor, width: 0.8)),
+                            ),
+                            child: const Row(
+                              children: <Widget>[
+                                SizedBox(width: 18, child: Text('No.', style: labelStyle)),
+                                Expanded(child: Text('Description', style: labelStyle)),
+                                SizedBox(width: 28, child: Text('Date', style: labelStyle)),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            decoration: const BoxDecoration(
+                              border: Border(bottom: BorderSide(color: Color(0xFFCBD5E1), width: 0.6)),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                SizedBox(
+                                  width: 18,
+                                  child: Text(
+                                    sheet.revision,
+                                    style: const TextStyle(fontSize: 6.5, color: lineColor),
+                                  ),
+                                ),
+                                const Expanded(
+                                  child: Text(
+                                    'Issued',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 6.5, color: lineColor),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 28,
+                                  child: Text(
+                                    dateStr,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 6.0, color: Color(0xFF475569)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          for (var i = 0; i < 6; i++)
+                            Expanded(
+                              child: Container(
+                                decoration: const BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(color: Color(0xFFE2E8F0), width: 0.5),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // 4. Project Name
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: lineColor, width: 0.8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text('PROJECT', style: labelStyle),
+                        const SizedBox(height: 1),
+                        Text(
+                          sheet.projectName.toUpperCase(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w800,
+                            color: lineColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 5. Sheet Name
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: lineColor, width: 0.8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text('SHEET NAME', style: labelStyle),
+                        const SizedBox(height: 1),
+                        Text(
+                          sheet.title.toUpperCase(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 8.0,
+                            fontWeight: FontWeight.w700,
+                            color: lineColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 6. Sheet Number Cell (Bottom-Right Revit box)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    color: const Color(0xFFF8FAFC),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        const Text('SHEET NUMBER', style: labelStyle),
+                        const SizedBox(height: 2),
+                        Text(
+                          sheet.number,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            color: lineColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 }
 
 RenderScene _sceneForReference(

@@ -27,9 +27,9 @@ void main() {
     expect(port.suggestedName, 'quantity_takeoff.csv');
     expect(
       port.contents,
-      contains('"Category","Quantity","Unit","Unit cost","Total cost"'),
+      contains('"Ko‘rsatkich","Miqdor","Birlik","Holati"'),
     );
-    expect(port.contents, contains('Estimated total'));
+    expect(port.contents, contains('Devor · sof hajm'));
   });
 
   test('door, window, and wall CSV exports delegate correct headers', () async {
@@ -45,15 +45,15 @@ void main() {
 
     await service.export(scene: scene!, kind: ProjectScheduleKind.doors);
     expect(port.suggestedName, 'door_schedule.csv');
-    expect(port.contents, contains('"Mark","Level","Width (mm)","Height (mm)"'));
+    expect(port.contents, contains('"Mark","Level","Size (mm)"'));
 
     await service.export(scene: scene, kind: ProjectScheduleKind.windows);
     expect(port.suggestedName, 'window_schedule.csv');
-    expect(port.contents, contains('"Mark","Level","Width (mm)","Height (mm)"'));
+    expect(port.contents, contains('"Mark","Level","Size (mm)"'));
 
     await service.export(scene: scene, kind: ProjectScheduleKind.walls);
     expect(port.suggestedName, 'wall_schedule.csv');
-    expect(port.contents, contains('"Wall #","Type","Level","Thickness (mm)"'));
+    expect(port.contents, contains('"Devor","Qavat","Qalinlik (mm)"'));
   });
 }
 

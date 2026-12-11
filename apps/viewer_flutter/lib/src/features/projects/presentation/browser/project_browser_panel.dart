@@ -76,7 +76,6 @@ class ProjectBrowserPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeScene = scene;
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -115,89 +114,10 @@ class ProjectBrowserPanel extends StatelessWidget {
                       const Divider(height: 20),
                       Material(
                         color: Colors.transparent,
-                        child: ExpansionTile(
-                          key: const PageStorageKey<String>(
-                              'project-browser-schedules'),
-                          dense: true,
-                          visualDensity: VisualDensity.compact,
-                          initiallyExpanded: true,
-                          backgroundColor: Colors.transparent,
-                          collapsedBackgroundColor: Colors.transparent,
-                          leading:
-                              const Icon(Icons.table_chart_outlined, size: 18),
-                          title: const Text('Schedules'),
-                          children: <Widget>[
-                            ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              minLeadingWidth: 24,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              leading: const Icon(Icons.meeting_room_outlined,
-                                  size: 18),
-                              title: const Text('Room schedule'),
-                              subtitle: const Text(
-                                  'Area, perimeter and boundary walls'),
-                              onTap: () =>
-                                  onOpenSchedule(ProjectScheduleKind.rooms),
-                            ),
-                            ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              minLeadingWidth: 24,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              leading: const Icon(Icons.door_front_door_outlined,
-                                  size: 18),
-                              title: const Text('Door schedule'),
-                              subtitle: const Text(
-                                  'Marks, dimensions, fire rating'),
-                              onTap: () =>
-                                  onOpenSchedule(ProjectScheduleKind.doors),
-                            ),
-                            ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              minLeadingWidth: 24,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              leading: const Icon(Icons.window_outlined,
-                                  size: 18),
-                              title: const Text('Window schedule'),
-                              subtitle: const Text(
-                                  'Marks, dimensions, sill heights'),
-                              onTap: () =>
-                                  onOpenSchedule(ProjectScheduleKind.windows),
-                            ),
-                            ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              minLeadingWidth: 24,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              leading: const Icon(Icons.view_column_outlined,
-                                  size: 18),
-                              title: const Text('Wall schedule'),
-                              subtitle: const Text(
-                                  'Types, gross areas and volumes'),
-                              onTap: () =>
-                                  onOpenSchedule(ProjectScheduleKind.walls),
-                            ),
-                            ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              minLeadingWidth: 24,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              leading: const Icon(Icons.calculate_outlined,
-                                  size: 18),
-                              title: const Text('Quantity takeoff'),
-                              subtitle: const Text(
-                                  'Walls, floors, openings and cost lines'),
-                              onTap: () => onOpenSchedule(
-                                  ProjectScheduleKind.quantities),
-                            ),
-                          ],
+                        child: ListTile(
+                          leading: const Icon(Icons.table_chart_outlined),
+                          title: const Text('Jadvallar va miqdorlar'),
+                          onTap: () => onOpenSchedule(ProjectScheduleKind.quantities),
                         ),
                       ),
                       if (showDeferredInteriorAction &&

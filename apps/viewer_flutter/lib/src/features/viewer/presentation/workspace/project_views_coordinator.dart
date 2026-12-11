@@ -474,13 +474,7 @@ class ProjectViewsCoordinator {
   }
 
   Future<void> openScheduleViewTab(ProjectScheduleKind kind) {
-    final label = switch (kind) {
-      ProjectScheduleKind.rooms => 'Room schedule',
-      ProjectScheduleKind.quantities => 'Quantity takeoff',
-      ProjectScheduleKind.doors => 'Door schedule',
-      ProjectScheduleKind.windows => 'Window schedule',
-      ProjectScheduleKind.walls => 'Wall schedule',
-    };
+    final label = kind == ProjectScheduleKind.quantities ? 'Jadvallar' : kind.label;
     return openViewTab(OpenedViewTab(
       id: 'schedule-${kind.name}',
       label: label,

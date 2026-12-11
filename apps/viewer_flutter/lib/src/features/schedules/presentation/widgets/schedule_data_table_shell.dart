@@ -6,10 +6,14 @@ class ScheduleDataTableShell extends StatelessWidget {
     super.key,
     required this.columns,
     required this.rows,
+    this.sortColumnIndex,
+    this.sortAscending = true,
   });
 
   final List<DataColumn> columns;
   final List<DataRow> rows;
+  final int? sortColumnIndex;
+  final bool sortAscending;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +39,8 @@ class ScheduleDataTableShell extends StatelessWidget {
                 dataRowMaxHeight: 48,
                 horizontalMargin: 16,
                 columnSpacing: 24,
+                sortColumnIndex: sortColumnIndex,
+                sortAscending: sortAscending,
                 columns: columns,
                 rows: rows,
               ),

@@ -22,23 +22,72 @@ void main() {
     test('Missing fire rating and room finish are not invented', () async {
       final base = scene.objects.first;
       final door = base.copyWith(kind: 'Door', metadata: const {
-        'width_meters': 0.9, 'height_meters': 2.0,
+        'width_meters': 0.9,
+        'height_meters': 2.0,
       });
       final room = base.copyWith(kind: 'Room', metadata: const {
-        'name': 'Hammom', 'area_m2': 3.45, 'perimeter_meters': 8.0,
+        'name': 'Hammom',
+        'area_m2': 3.45,
+        'perimeter_meters': 8.0,
       });
       final testScene = scene.copyWith(objects: [door, room]);
-      final doors = resolveScheduleTableData(testScene, ProjectScheduleKind.doors);
-      final rooms = resolveScheduleTableData(testScene, ProjectScheduleKind.rooms);
+      final doors =
+          resolveScheduleTableData(testScene, ProjectScheduleKind.doors);
+      final rooms =
+          resolveScheduleTableData(testScene, ProjectScheduleKind.rooms);
       expect(doors.rows.first[4], '—');
       expect(rooms.rows.first[5], '—');
       expect(rooms.rows.first[3], '3.45 m²');
       final port = _MockScheduleCsvExportPort();
       await ScheduleCsvExportService(port).export(
-        scene: testScene, kind: ProjectScheduleKind.doors,
+        scene: testScene,
+        kind: ProjectScheduleKind.doors,
       );
       expect(port.contents, isNot(contains('EI 30')));
     });
+    test('Concave contour and wall material quantities reach the same CSV',
+        () async {
+      final base = scene.objects.first;
+      final wall = base.copyWith(kind: 'Wall', metadata: const {
+        'length_meters': 5,
+        'height_meters': 3,
+        'thickness_meters': 0.2,
+        'opening_area_m2': 3,
+        'material_id': 42,
+        'curve_kind': 'straight',
+        'curve_radius_meters': '',
+        'layer_profile': '42:0.2',
+      });
+      final slab = base.copyWith(kind: 'Slab', metadata: const {
+        'footprint_points': '0,0;4,0;4,1;1,1;1,3;0,3',
+        'thickness_meters': 0.1,
+        'material_id': 42,
+      });
+      final model = scene.copyWith(objects: [
+        wall,
+        slab
+      ], materials: const [
+        RenderSceneMaterial(
+            id: 42,
+            name: 'Test material',
+            category: 'generic',
+            displayColor: '#000000'),
+      ]);
+      final table =
+          resolveScheduleTableData(model, ProjectScheduleKind.quantities);
+      expect(table.rows.singleWhere((row) => row.first == 'slab · maydon')[1],
+          '6.000');
+      expect(
+          table.rows
+              .singleWhere((row) => row.first == 'Material · Test material')[1],
+          '3.000');
+      final port = _MockScheduleCsvExportPort();
+      await ScheduleCsvExportService(port)
+          .exportTable(table, kind: ProjectScheduleKind.quantities);
+      expect(
+          port.contents, contains('"Material · Test material","3.000","m³"'));
+    });
+
     test('Calculates full baseline summary with all elements included', () {
       final summary = RenderSceneEstimator.summarize(scene);
       expect(summary.wallCount, greaterThan(0));
@@ -49,7 +98,8 @@ void main() {
       expect(summary.excludedWallCount, 0);
     });
 
-    test('Excluding a specific wall reduces wall count and updates net volume', () {
+    test('Excluding a specific wall reduces wall count and updates net volume',
+        () {
       final base = RenderSceneEstimator.summarize(scene);
       final firstWall = scene.objects.firstWhere((o) => o.kindKey == 'wall');
       final firstWallId = firstWall.elementId!;
@@ -65,8 +115,11 @@ void main() {
       expect(scoped.totalCost, lessThan(base.totalCost));
     });
 
-    test('Excluding a room isolates area and updates excluded metrics correctly', () {
-      final roomObjects = scene.objects.where((o) => o.kindKey == 'room').toList();
+    test(
+        'Excluding a room isolates area and updates excluded metrics correctly',
+        () {
+      final roomObjects =
+          scene.objects.where((o) => o.kindKey == 'room').toList();
       if (roomObjects.isNotEmpty) {
         final targetRoom = roomObjects.first;
         final targetRoomId = targetRoom.elementId ?? targetRoom.hashCode;
@@ -92,26 +145,34 @@ void main() {
           scene,
           filterLevelId: targetLevelId,
         );
-        expect(scoped.wallCount, lessThanOrEqualTo(RenderSceneEstimator.summarize(scene).wallCount));
+        expect(scoped.wallCount,
+            lessThanOrEqualTo(RenderSceneEstimator.summarize(scene).wallCount));
       }
     });
 
-    test('Dynamic table data marks excluded rooms and subtracts from total area', () {
-      final roomObjects = scene.objects.where((o) => o.kindKey == 'room').toList();
+    test(
+        'Dynamic table data marks excluded rooms and subtracts from total area',
+        () {
+      final roomObjects =
+          scene.objects.where((o) => o.kindKey == 'room').toList();
       if (roomObjects.length >= 2) {
-        final excludedId = roomObjects.first.elementId ?? roomObjects.first.hashCode;
+        final excludedId =
+            roomObjects.first.elementId ?? roomObjects.first.hashCode;
         final tableData = resolveScheduleTableData(
           scene,
           ProjectScheduleKind.rooms,
           excludedElementIds: <int>{excludedId},
         );
 
-        expect(tableData.rows.any((r) => r.contains('Istisno qilingan')), isTrue);
-        expect(tableData.rows.any((r) => r.contains('ISTISNO QILINGAN MAYDON')), isTrue);
+        expect(
+            tableData.rows.any((r) => r.contains('Istisno qilingan')), isTrue);
+        expect(tableData.rows.any((r) => r.contains('ISTISNO QILINGAN MAYDON')),
+            isTrue);
       }
     });
 
-    test('CSV export includes exclusion status and dynamic subtotal summaries', () async {
+    test('CSV export includes exclusion status and dynamic subtotal summaries',
+        () async {
       final port = _MockScheduleCsvExportPort();
       final service = ScheduleCsvExportService(port);
 
@@ -124,9 +185,9 @@ void main() {
         excludedElementIds: <int>{firstWallId},
       );
 
-      expect(port.contents, contains('"Status"'));
-      expect(port.contents, contains('"Excluded"'));
-      expect(port.contents, contains('"Included"'));
+      expect(port.contents, contains('"Holati"'));
+      expect(port.contents, contains('"Istisno qilingan"'));
+      expect(port.contents, contains('"Hisobda"'));
     });
   });
 }

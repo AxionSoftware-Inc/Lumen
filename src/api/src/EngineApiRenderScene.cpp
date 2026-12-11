@@ -375,6 +375,11 @@ RenderSceneDTO build_render_scene(
                         ? wall_type_category_name(wall_type->category)
                         : "Generic"},
                     {"height_meters", std::to_string(resolved_wall_height(*wall, elevations))},
+                    {"opening_area_m2", std::to_string(std::accumulate(
+                        wall->openings.begin(), wall->openings.end(), 0.0,
+                        [](double area, const auto& opening) {
+                            return area + opening.width_meters * opening.height_meters;
+                        }))},
                     {"base_level_id", std::to_string(wall->base_level_id)},
                     {"top_level_id", std::to_string(wall->top_level_id)},
                     {"base_offset_meters", std::to_string(wall->base_offset_meters)},
@@ -621,6 +626,9 @@ RenderSceneDTO build_render_scene(
                 {
                     {"elevation_offset_meters", std::to_string(slab->elevation_offset_meters)},
                     {"assembly_id", std::to_string(slab->assembly_id)},
+                    {"thickness_meters", std::to_string(slab->thickness_meters)},
+                    {"area_m2", std::to_string(slab->area_square_meters)},
+                    {"material_id", std::to_string(resolved_material_id)},
                     {"floor_type", surface_key},
                     {"floor_type_name", assembly == nullptr ? "Generic Floor" : assembly->name},
                     {"material_name", resolved_mat != nullptr ? resolved_mat->name : ""},
@@ -655,6 +663,8 @@ RenderSceneDTO build_render_scene(
                     {"slope_degrees", roof->slope_degrees.has_value() ? std::to_string(*roof->slope_degrees) : ""},
                     {"overhang_meters", roof->overhang_meters.has_value() ? std::to_string(*roof->overhang_meters) : ""},
                     {"footprint_points", polygon_points_string(roof->boundary_polygon)},
+                    {"area_m2", std::to_string(roof->area_square_meters)},
+                    {"thickness_meters", std::to_string(roof->thickness_meters)},
                 }
             );
             roof_object.feature_edges = roof_feature_edges(*roof, roof_base_elevation);
@@ -852,6 +862,7 @@ RenderSceneDTO build_render_scene(
             std::move(mesh),
             material_category_name(ApiElementKind::FloorSystem),
             {{"assembly_id", std::to_string(system.assembly_id)},
+             {"area_m2", std::to_string(system.area_square_meters)},
              {"floor_type", floor_surface_key(document, assembly)},
              {"floor_type_name", assembly == nullptr ? "Generic Floor" : assembly->name},
              {"footprint_points", polygon_points_string(system.boundary_polygon)},
@@ -862,6 +873,14 @@ RenderSceneDTO build_render_scene(
     for (const auto& [system_id, system] : document.ceiling_systems()) {
         if (!render_scene_stage_includes_kind(stage, ApiElementKind::CeilingSystem)) continue;
         const auto elevation = level_elevation(elevations, system.level_id, 0.0) + system.height_offset_meters;
+        std::string quantity_layers;
+        if (const auto* assembly = document.get_layered_assembly(system.assembly_id)) {
+            for (const auto& layer : assembly->layers) {
+                if (!quantity_layers.empty()) quantity_layers += ';';
+                quantity_layers += std::to_string(layer.material_id) + "," +
+                    std::to_string(layer.thickness_meters);
+            }
+        }
         auto mesh = make_flat_polygon_mesh(system.boundary_polygon, elevation, 0.02);
         append_object(make_object_dto(
             system_id,
@@ -872,6 +891,8 @@ RenderSceneDTO build_render_scene(
             material_category_name(ApiElementKind::CeilingSystem),
             {{"assembly_id", std::to_string(system.assembly_id)},
              {"vertical_offset_meters", std::to_string(system.height_offset_meters)},
+             {"quantity_layers", quantity_layers},
+             {"area_m2", std::to_string(system.area_square_meters)},
              {"footprint_points", polygon_points_string(system.boundary_polygon)},
              {"stair_opening_count", std::to_string(system.stair_opening_ids.size())}}
         ));

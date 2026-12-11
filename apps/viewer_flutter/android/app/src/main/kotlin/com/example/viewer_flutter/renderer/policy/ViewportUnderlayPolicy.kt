@@ -5,7 +5,7 @@ package com.example.viewer_flutter
  * across all BIM disciplines and scene sources.
  */
 internal object ViewportUnderlayPolicy {
-  fun underlayBaseColor(): FloatArray = floatArrayOf(0.84f, 0.88f, 0.93f, 0.03f)
+  fun underlayBaseColor(): FloatArray = floatArrayOf(0.95f, 0.96f, 0.98f, 0.04f)
 
   fun isEdgeVisibleInDiscipline(
     activeDiscipline: String,
@@ -15,11 +15,11 @@ internal object ViewportUnderlayPolicy {
     if (projectionMode != "isometric") return true
     return when (activeDiscipline.trim().lowercase()) {
       "mep" -> when (kind) {
-        "ceiling", "roof", "stair", "furniture", "door", "window", "railing", "site", "plant", "entourage" -> false
+        "ceiling", "plant", "entourage" -> false
         else -> true
       }
       "structure" -> when (kind) {
-        "ceiling", "furniture", "door", "window", "railing", "site", "plant", "entourage" -> false
+        "ceiling", "furniture", "plant", "entourage" -> false
         else -> true
       }
       else -> true

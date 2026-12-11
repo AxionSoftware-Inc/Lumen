@@ -151,7 +151,8 @@ class RenderSceneEstimator {
 
     final openingsByWall = <int, List<RenderSceneObject>>{};
     for (final object in scene.objects) {
-      if (object.kindKey != 'door' && object.kindKey != 'window') {
+      if (object.kindKey != 'door' && object.kindKey != 'window' &&
+          object.kindKey != 'opening') {
         continue;
       }
       final hostWallId = OpeningElementParameters.fromObject(object).hostWallId;

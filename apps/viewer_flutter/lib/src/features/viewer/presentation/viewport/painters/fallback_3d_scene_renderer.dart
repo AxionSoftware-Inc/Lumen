@@ -125,7 +125,7 @@ class Fallback3dSceneRenderer {
           );
 
       final fillAlpha = isMepContextUnderlay
-          ? (displayStyle == RenderSceneDisplayStyle.wireframe ? 0.0 : 0.06)
+          ? (displayStyle == RenderSceneDisplayStyle.wireframe ? 0.0 : 0.44)
           : displayStyle == RenderSceneDisplayStyle.wireframe
               ? 0.0
               : _fillAlphaForObject(
@@ -136,13 +136,13 @@ class Fallback3dSceneRenderer {
                 );
 
       final effectiveFillColor = isMepContextUnderlay
-          ? const Color(0xFFCBD5E1).withValues(alpha: fillAlpha)
+          ? const Color(0xFFF8FAFC).withValues(alpha: fillAlpha)
           : _withScaledAlpha(
               objectColor.withValues(alpha: fillAlpha),
               depthWeight,
             );
       final effectiveStrokeColor = isMepContextUnderlay
-          ? const Color(0xFF94A3B8).withValues(alpha: 0.28)
+          ? const Color(0xFF64748B).withValues(alpha: 0.58)
           : _withScaledAlpha(
               objectColor.withValues(alpha: 0.96),
               depthWeight,
@@ -177,7 +177,7 @@ class Fallback3dSceneRenderer {
               ? _buildOutlineSegments(object, projection)
               : const <Fallback3dOutlineSegment>[],
           outlineColor: isMepContextUnderlay
-              ? const Color(0xFF64748B).withValues(alpha: 0.35)
+              ? const Color(0xFF64748B).withValues(alpha: 0.62)
               : _outlineColor(
                   kind: object.kindKey,
                   objectColor: objectColor,
@@ -759,9 +759,12 @@ class Fallback3dSceneRenderer {
     required bool isHighlighted,
     required bool denseModel,
   }) {
-    if (projectionMode.isPlanar) {
+    if (projectionMode.isPlanar || isSelected || isHighlighted) {
       return true;
     }
-    return isSelected || isHighlighted;
+    return kind == 'pipe' ||
+        kind == 'duct' ||
+        kind == 'equipment' ||
+        kind == 'fixture';
   }
 }

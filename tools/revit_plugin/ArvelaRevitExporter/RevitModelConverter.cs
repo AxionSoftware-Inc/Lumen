@@ -333,6 +333,17 @@ namespace ArvelaRevitExporter
                         geomSymbolTable: geomSymbolTable,
                         nextSymbolId: ref nextSymbolId,
                         forceContextUnderlay: useFastArchContext);
+
+                    // Bog'langan arxitektura modelidagi xonalar (Rooms) ham eksport qilinsin
+                    CollectRoomsFromDocument(
+                        linkDoc,
+                        linkTransform,
+                        levelElevMap,
+                        fallbackLevelId,
+                        usedIds,
+                        ref maxId,
+                        project,
+                        includeMepSpaces: false);
                 }
             }
 
@@ -396,116 +407,16 @@ namespace ArvelaRevitExporter
             }
             catch { }
 
-            // 2. Xonalar (Rooms)
-            try
-            {
-                var boundaryOpts = new SpatialElementBoundaryOptions
-                {
-                    SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish
-                };
-                var rooms = new FilteredElementCollector(doc)
-                    .OfCategory(BuiltInCategory.OST_Rooms)
-                    .WhereElementIsNotElementType();
-
-                foreach (Element elem in rooms)
-                {
-                    if (!(elem is SpatialElement room)) continue;
-                    if (room.Location == null || room.Area <= 1e-4) continue;
-
-                    long rawId = room.Id.GetId();
-                    long id = !usedIds.Contains(rawId) ? rawId : ++maxId;
-                    if (id > maxId) maxId = id;
-                    usedIds.Add(id);
-
-                    long lvlId = room.LevelId != ElementId.InvalidElementId && levelElevMap.ContainsKey(room.LevelId.GetId())
-                        ? room.LevelId.GetId()
-                        : fallbackLevelId;
-
-                    string roomName = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name ?? "Room";
-                    string roomNumber = room.Number ?? string.Empty;
-                    double areaSqm = Math.Round(room.Area * 0.09290304, 3);
-                    double perimM = Math.Round(room.Perimeter * FeetToMeters, 3);
-                    double heightM = 3.0;
-                    var hParam = room.get_Parameter(BuiltInParameter.ROOM_HEIGHT);
-                    if (hParam != null && hParam.HasValue && hParam.AsDouble() > 0.1)
-                    {
-                        heightM = Math.Round(hParam.AsDouble() * FeetToMeters, 3);
-                    }
-
-                    double minX = double.MaxValue, minY = double.MaxValue;
-                    double maxX = double.MinValue, maxY = double.MinValue;
-                    var polyPts = new List<string>();
-
-                    try
-                    {
-                        var loops = room.GetBoundarySegments(boundaryOpts);
-                        if (loops != null && loops.Count > 0)
-                        {
-                            foreach (BoundarySegment seg in loops[0])
-                            {
-                                XYZ pt = seg.GetCurve().GetEndPoint(0);
-                                double x = Math.Round(pt.X * FeetToMeters, 4);
-                                double y = Math.Round(pt.Y * FeetToMeters, 4);
-                                polyPts.Add($"{x.ToString(inv)},{y.ToString(inv)}");
-                                if (x < minX) minX = x;
-                                if (y < minY) minY = y;
-                                if (x > maxX) maxX = x;
-                                if (y > maxY) maxY = y;
-                            }
-                        }
-                    }
-                    catch { }
-
-                    if (polyPts.Count < 3 && room.Location is LocationPoint lp)
-                    {
-                        double cx = Math.Round(lp.Point.X * FeetToMeters, 4);
-                        double cy = Math.Round(lp.Point.Y * FeetToMeters, 4);
-                        minX = cx - 1.0; maxX = cx + 1.0;
-                        minY = cy - 1.0; maxY = cy + 1.0;
-                    }
-                    if (minX > maxX) { minX = 0; maxX = 1; minY = 0; maxY = 1; }
-
-                    double posX = Math.Round((minX + maxX) * 0.5, 4);
-                    double posY = Math.Round((minY + maxY) * 0.5, 4);
-                    double width = Math.Max(0.2, Math.Round(maxX - minX, 4));
-                    double depth = Math.Max(0.2, Math.Round(maxY - minY, 4));
-
-                    var meta = new Dictionary<string, string>
-                    {
-                        { "arvela_type", "room" },
-                        { "category", "Rooms" },
-                        { "element_name", roomName },
-                        { "number", roomNumber },
-                        { "room_number", roomNumber },
-                        { "area_m2", areaSqm.ToString(inv) },
-                        { "perimeter_m", perimM.ToString(inv) },
-                        { "height_m", heightM.ToString(inv) },
-                        { "revit_id", rawId.ToString() }
-                    };
-                    if (polyPts.Count >= 3)
-                    {
-                        meta["boundary_polygon"] = string.Join(";", polyPts);
-                    }
-
-                    project.Elements.Add(new BinaryElementRecord
-                    {
-                        Id = id,
-                        Kind = ArvelaBinaryConstants.KindRoom,
-                        Name = roomName,
-                        LevelId = lvlId,
-                        PosX = posX,
-                        PosY = posY,
-                        PosZ = 0.0,
-                        Width = width,
-                        Depth = depth,
-                        Height = heightM,
-                        Vertices = Array.Empty<float>(),
-                        Indices = Array.Empty<int>(),
-                        Metadata = meta
-                    });
-                }
-            }
-            catch { }
+            // 2. Xonalar (Rooms) va MEP Spaces
+            CollectRoomsFromDocument(
+                doc,
+                Transform.Identity,
+                levelElevMap,
+                fallbackLevelId,
+                usedIds,
+                ref maxId,
+                project,
+                includeMepSpaces: true);
 
             // 3. FloorPlan ko'rinishlari (ViewPlan)
             try
@@ -1222,9 +1133,178 @@ namespace ArvelaRevitExporter
                 new ElementCategoryFilter(BuiltInCategory.OST_Columns),
                 new ElementCategoryFilter(BuiltInCategory.OST_StructuralColumns),
                 new ElementCategoryFilter(BuiltInCategory.OST_CurtainWallPanels),
-                new ElementCategoryFilter(BuiltInCategory.OST_CurtainWallMullions)
+                new ElementCategoryFilter(BuiltInCategory.OST_CurtainWallMullions),
+                new ElementCategoryFilter(BuiltInCategory.OST_Doors),
+                new ElementCategoryFilter(BuiltInCategory.OST_Windows),
+                new ElementCategoryFilter(BuiltInCategory.OST_Stairs),
+                new ElementCategoryFilter(BuiltInCategory.OST_StairsRuns),
+                new ElementCategoryFilter(BuiltInCategory.OST_StairsLandings),
+                new ElementCategoryFilter(BuiltInCategory.OST_Railings),
+                new ElementCategoryFilter(BuiltInCategory.OST_Furniture),
+                new ElementCategoryFilter(BuiltInCategory.OST_FurnitureSystems),
+                new ElementCategoryFilter(BuiltInCategory.OST_Casework),
+                new ElementCategoryFilter(BuiltInCategory.OST_PlumbingFixtures),
+                new ElementCategoryFilter(BuiltInCategory.OST_SpecialityEquipment),
+                new ElementCategoryFilter(BuiltInCategory.OST_GenericModel)
             };
             return new LogicalOrFilter(filters);
+        }
+
+        private static void CollectRoomsFromDocument(
+            Document sourceDoc,
+            Transform transform,
+            Dictionary<long, double> levelElevMap,
+            long fallbackLevelId,
+            HashSet<long> usedIds,
+            ref long maxId,
+            BinaryProjectDocument project,
+            bool includeMepSpaces)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            try
+            {
+                var boundaryOpts = new SpatialElementBoundaryOptions
+                {
+                    SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish
+                };
+
+                var collectors = new List<FilteredElementCollector>
+                {
+                    new FilteredElementCollector(sourceDoc)
+                        .OfCategory(BuiltInCategory.OST_Rooms)
+                        .WhereElementIsNotElementType()
+                };
+                if (includeMepSpaces)
+                {
+                    collectors.Add(
+                        new FilteredElementCollector(sourceDoc)
+                            .OfCategory(BuiltInCategory.OST_MEPSpaces)
+                            .WhereElementIsNotElementType());
+                }
+
+                foreach (var collector in collectors)
+                {
+                    foreach (Element elem in collector)
+                    {
+                        if (!(elem is SpatialElement room)) continue;
+                        if (room.Location == null || room.Area <= 1e-4) continue;
+
+                        long rawId = room.Id.GetId();
+                        long id = !usedIds.Contains(rawId) ? rawId : ++maxId;
+                        if (id > maxId) maxId = id;
+                        usedIds.Add(id);
+
+                        long lvlId = fallbackLevelId;
+                        if (room.LevelId != ElementId.InvalidElementId)
+                        {
+                            long srcLvlId = room.LevelId.GetId();
+                            if (levelElevMap.ContainsKey(srcLvlId))
+                            {
+                                lvlId = srcLvlId;
+                            }
+                            else if (sourceDoc.GetElement(room.LevelId) is Level srcLvl && levelElevMap.Count > 0)
+                            {
+                                double targetElev = srcLvl.Elevation * FeetToMeters + transform.Origin.Z * FeetToMeters;
+                                double bestDiff = double.MaxValue;
+                                foreach (var kv in levelElevMap)
+                                {
+                                    double diff = Math.Abs(kv.Value - targetElev);
+                                    if (diff < bestDiff)
+                                    {
+                                        bestDiff = diff;
+                                        lvlId = kv.Key;
+                                    }
+                                }
+                            }
+                        }
+
+                        string roomName = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name ?? "Room";
+                        string roomNumber = room.Number ?? string.Empty;
+                        double areaSqm = Math.Round(room.Area * 0.09290304, 3);
+                        double perimM = Math.Round(room.Perimeter * FeetToMeters, 3);
+                        double heightM = 3.0;
+                        var hParam = room.get_Parameter(BuiltInParameter.ROOM_HEIGHT);
+                        if (hParam != null && hParam.HasValue && hParam.AsDouble() > 0.1)
+                        {
+                            heightM = Math.Round(hParam.AsDouble() * FeetToMeters, 3);
+                        }
+
+                        double minX = double.MaxValue, minY = double.MaxValue;
+                        double maxX = double.MinValue, maxY = double.MinValue;
+                        var polyPts = new List<string>();
+
+                        try
+                        {
+                            var loops = room.GetBoundarySegments(boundaryOpts);
+                            if (loops != null && loops.Count > 0)
+                            {
+                                foreach (BoundarySegment seg in loops[0])
+                                {
+                                    XYZ pt = transform.OfPoint(seg.GetCurve().GetEndPoint(0));
+                                    double x = Math.Round(pt.X * FeetToMeters, 4);
+                                    double y = Math.Round(pt.Y * FeetToMeters, 4);
+                                    polyPts.Add($"{x.ToString(inv)},{y.ToString(inv)}");
+                                    if (x < minX) minX = x;
+                                    if (y < minY) minY = y;
+                                    if (x > maxX) maxX = x;
+                                    if (y > maxY) maxY = y;
+                                }
+                            }
+                        }
+                        catch { }
+
+                        if (polyPts.Count < 3 && room.Location is LocationPoint lp)
+                        {
+                            XYZ pt = transform.OfPoint(lp.Point);
+                            double cx = Math.Round(pt.X * FeetToMeters, 4);
+                            double cy = Math.Round(pt.Y * FeetToMeters, 4);
+                            minX = cx - 1.0; maxX = cx + 1.0;
+                            minY = cy - 1.0; maxY = cy + 1.0;
+                        }
+                        if (minX > maxX) { minX = 0; maxX = 1; minY = 0; maxY = 1; }
+
+                        double posX = Math.Round((minX + maxX) * 0.5, 4);
+                        double posY = Math.Round((minY + maxY) * 0.5, 4);
+                        double width = Math.Max(0.2, Math.Round(maxX - minX, 4));
+                        double depth = Math.Max(0.2, Math.Round(maxY - minY, 4));
+
+                        var meta = new Dictionary<string, string>
+                        {
+                            { "arvela_type", "room" },
+                            { "category", "Rooms" },
+                            { "element_name", roomName },
+                            { "number", roomNumber },
+                            { "room_number", roomNumber },
+                            { "area_m2", areaSqm.ToString(inv) },
+                            { "perimeter_m", perimM.ToString(inv) },
+                            { "height_m", heightM.ToString(inv) },
+                            { "revit_id", rawId.ToString() }
+                        };
+                        if (polyPts.Count >= 3)
+                        {
+                            meta["boundary_polygon"] = string.Join(";", polyPts);
+                        }
+
+                        project.Elements.Add(new BinaryElementRecord
+                        {
+                            Id = id,
+                            Kind = ArvelaBinaryConstants.KindRoom,
+                            Name = roomName,
+                            LevelId = lvlId,
+                            PosX = posX,
+                            PosY = posY,
+                            PosZ = 0.0,
+                            Width = width,
+                            Depth = depth,
+                            Height = heightM,
+                            Vertices = Array.Empty<float>(),
+                            Indices = Array.Empty<int>(),
+                            Metadata = meta
+                        });
+                    }
+                }
+            }
+            catch { }
         }
 
         private static bool IsArchitecturalLink(RevitLinkInstance linkInst, Document linkDoc)
