@@ -14,3 +14,5 @@ geometry only and does not preserve the original glTF textures.
 
 - `modern_apartment_interior.glb`: [Modern apartment interior by Katydid](https://sketchfab.com/3d-models/modern-apartment-interior-400c9069181a4342a7142433dfa3466e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - `modern-apartment-4k.glb`: [Modern Apartment by Visthétique](https://sketchfab.com/3d-models/modern-apartment-1fbb649cd6624f2bb7b7d6e30c6533a5), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This 299 MB file is kept outside Git and placed in the Android app's external `files/models` directory for local testing.
+
+The Android daylight environment is derived from [Cloud Layers by Poly Haven](https://polyhaven.com/a/cloud_layers), CC0. Filament cmgen 1.71.6 generated the prefiltered IBL and skybox KTX files from the 2K HDR source. The IBL source is partially desaturated to reduce outdoor color cast in indoor previews; the visible skybox retains the original colors.

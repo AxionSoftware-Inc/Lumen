@@ -59,6 +59,7 @@ internal class VisualizationSampleView(private val context: Context, private val
   private var ibl: com.google.android.filament.IndirectLight? = null
   private var iblTexture: com.google.android.filament.Texture? = null
   private var skybox: com.google.android.filament.Skybox? = null
+  private var skyboxTexture: com.google.android.filament.Texture? = null
   private var disposed = false
   private var frameScheduled = false
   private var yaw = 0.0
@@ -109,8 +110,6 @@ internal class VisualizationSampleView(private val context: Context, private val
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.7f }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.setShadowingEnabled(true)
-    skybox = com.google.android.filament.Skybox.Builder().color(0.91f, 0.92f, 0.93f, 1f).build(engine)
-    scene.skybox = skybox
     sun = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = 1024
@@ -122,11 +121,15 @@ internal class VisualizationSampleView(private val context: Context, private val
       .shadowOptions(shadowOptions).build(engine, sun)
     scene.addEntity(sun)
     try {
-      val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/default/default_env_ibl.ktx"))
+      val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
       ibl = environment.indirectLight
       iblTexture = environment.cubemap
-      ibl?.intensity = 22000f
+      ibl?.intensity = 100000f
       scene.indirectLight = ibl
+      skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
+      skybox = com.google.android.filament.Skybox.Builder()
+        .environment(skyboxTexture!!).build(engine)
+      scene.skybox = skybox
       val bytes = if (sceneId == "apartment4k") {
         val file = File(context.getExternalFilesDir("models"), "modern-apartment-4k.glb")
         require(file.isFile) { "4K model qurilmada topilmadi" }
@@ -165,8 +168,8 @@ internal class VisualizationSampleView(private val context: Context, private val
         }
         MotionEvent.ACTION_MOVE -> {
           if (!scale.isInProgress && event.pointerCount == 1) {
-            yaw -= (event.x - lastX) * 0.006
-            pitch = (pitch + (event.y - lastY) * 0.006).coerceIn(-0.15, 1.4)
+            yaw += (event.x - lastX) * 0.006
+            pitch = (pitch - (event.y - lastY) * 0.006).coerceIn(-0.15, 1.4)
             updateCamera()
           }
           lastX = event.x; lastY = event.y
@@ -200,7 +203,7 @@ internal class VisualizationSampleView(private val context: Context, private val
       val entity = EntityManager.get().create()
       LightManager.Builder(LightManager.Type.POINT)
         .color(1.0f, 0.83f, 0.66f)
-        .intensity(900.0f)
+        .intensity(400.0f)
         .position(center[0] + half[0] * offset, center[1] + half[1] * 0.72f, center[2])
         .falloff(half[1] * 3.0f)
         .castShadows(false)
@@ -298,6 +301,7 @@ internal class VisualizationSampleView(private val context: Context, private val
     iblTexture?.let { engine.destroyTexture(it) }
     scene.skybox = null
     skybox?.let { engine.destroySkybox(it) }
+    skyboxTexture?.let { engine.destroyTexture(it) }
     view.colorGrading = null
     engine.destroyColorGrading(colorGrading)
     engine.destroyView(view); engine.destroyScene(scene); engine.destroyRenderer(renderer)
