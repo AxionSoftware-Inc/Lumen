@@ -383,7 +383,9 @@ class GltfDocument {
       'name': 'Level 1',
       'revision': 0,
       'level': <String, Object?>{
+        'name': 'Level 1',
         'elevation': 0.0,
+        'default_wall_height': 3.0,
         'is_story': true,
       },
     });
@@ -417,15 +419,20 @@ class GltfDocument {
           'element_name': elem.name,
           'ifc_guid': elem.name,
           'ifc_entity': 'GLTF_MODEL',
-          'ifc_exact_geometry': true,
+          'ifc_exact_geometry': 'true',
         },
       });
     }
 
     return jsonEncode(<String, Object?>{
-      'name': projectName,
-      'next_id': nextId + 10,
-      'elements': elementsJson,
+      'schema': 'tbe.project.v1',
+      'project_name': projectName,
+      'document': <String, Object?>{
+        'schema': 'tbe.document.v1',
+        'name': projectName,
+        'next_id': nextId + 10,
+        'elements': elementsJson,
+      },
     });
   }
 }
