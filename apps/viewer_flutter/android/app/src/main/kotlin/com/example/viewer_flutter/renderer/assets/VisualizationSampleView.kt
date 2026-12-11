@@ -8,6 +8,8 @@ import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.View as AndroidView
+import android.widget.FrameLayout
+import android.widget.TextView
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -24,16 +26,21 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.io.File
+import java.io.RandomAccessFile
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
 internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-  override fun create(context: Context, viewId: Int, args: Any?): PlatformView = VisualizationSampleView(context)
+  override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
+    VisualizationSampleView(context, (args as? Map<*, *>)?.get("scene") as? String ?: "interior")
 }
 
 /** A self-contained PBR preview. All Filament calls run on the UI/render thread. */
-internal class VisualizationSampleView(private val context: Context) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
+internal class VisualizationSampleView(private val context: Context, private val sceneId: String) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
+  private val container = FrameLayout(context)
   private val surface = SurfaceView(context)
   private val ui = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
   private val engine: Engine
@@ -50,21 +57,25 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
   private var skybox: com.google.android.filament.Skybox? = null
   private var disposed = false
   private var frameScheduled = false
-  private var yaw = 0.85
-  private var pitch = 0.48
+  private var yaw = 0.0
+  private var pitch = 0.0
   private var distance = 4.0
+  private var maxDistance = 100.0
   private var center = floatArrayOf(0f, 0f, 0f)
+  private var viewportWidth = 1
+  private var viewportHeight = 1
   private var lastX = 0f
   private var lastY = 0f
   private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
     override fun onScale(detector: ScaleGestureDetector): Boolean {
-      distance = (distance / detector.scaleFactor).coerceIn(1.0, 15.0)
+      distance = (distance / detector.scaleFactor).coerceIn(0.2, maxDistance)
       updateCamera()
       return true
     }
   })
 
   init {
+    container.addView(surface, FrameLayout.LayoutParams(-1, -1))
     Filament.init()
     Utils.init()
     engine = Engine.create(Engine.Backend.OPENGL)
@@ -95,15 +106,30 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
       iblTexture = environment.cubemap
       ibl?.intensity = 22000f
       scene.indirectLight = ibl
-      sample = TexturedGltfAsset.load(engine, scene, readAsset("flutter_assets/assets/visualization/bedroom_interior.glb"))
+      val bytes = if (sceneId == "apartment4k") {
+        val file = File(context.getExternalFilesDir("models"), "modern-apartment-4k.glb")
+        require(file.isFile) { "4K model qurilmada topilmadi" }
+        RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
+      } else {
+        readAsset("flutter_assets/assets/visualization/modern_apartment_interior.glb")
+      }
+      sample = TexturedGltfAsset.load(engine, scene, bytes)
       sample?.bounds?.let { bounds ->
         center = bounds.center
         val half = bounds.halfExtent
-        distance = (max(half[0], max(half[1], half[2])) * 4.4).coerceAtLeast(2.0)
+        distance = (half[1] * 0.5).coerceAtLeast(0.2)
+        maxDistance = max(100.0, distance * 4.0)
+        Log.i("LumenSample", "Loaded $sceneId center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
       }
       updateCamera()
     } catch (error: Throwable) {
       Log.e("LumenSample", "Could not load visualization sample", error)
+      container.addView(TextView(context).apply {
+        text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+        textSize = 18f
+        setTextColor(android.graphics.Color.DKGRAY)
+        setPadding(32, 100, 32, 32)
+      })
     }
     surface.setOnTouchListener { _, event ->
       scale.onTouchEvent(event)
@@ -131,10 +157,16 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
   }
 
   private fun updateCamera() {
+    updateProjection()
     val cp = cos(pitch)
     camera.lookAt(center[0] + distance * cp * cos(yaw), center[1] + distance * sin(pitch),
       center[2] + distance * cp * sin(yaw), center[0].toDouble(), center[1].toDouble(), center[2].toDouble(), 0.0, 1.0, 0.0)
     requestRender()
+  }
+
+  private fun updateProjection() {
+    camera.setProjection(45.0, viewportWidth.toDouble() / viewportHeight.toDouble(),
+      max(0.01, distance / 10000.0), max(100.0, distance * 12.0), Camera.Fov.VERTICAL)
   }
 
   private fun requestRender() {
@@ -143,7 +175,7 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
     Choreographer.getInstance().postFrameCallback(this)
   }
 
-  override fun getView(): AndroidView = surface
+  override fun getView(): AndroidView = container
   override fun onNativeWindowChanged(surface: Surface) {
     swapChain?.let { engine.destroySwapChain(it) }
     swapChain = engine.createSwapChain(surface)
@@ -155,8 +187,9 @@ internal class VisualizationSampleView(private val context: Context) : PlatformV
   }
   override fun onResized(width: Int, height: Int) {
     val w = width.coerceAtLeast(1); val h = height.coerceAtLeast(1)
+    viewportWidth = w; viewportHeight = h
     view.viewport = Viewport(0, 0, w, h)
-    camera.setProjection(45.0, w.toDouble() / h.toDouble(), 0.05, 100.0, Camera.Fov.VERTICAL)
+    updateProjection()
     requestRender()
   }
   override fun doFrame(frameTimeNanos: Long) {

@@ -166,19 +166,58 @@ class _ViewerAppState extends State<ViewerApp> {
   }
 }
 
-class _VisualizationSamplePage extends StatelessWidget {
+class _VisualizationSamplePage extends StatefulWidget {
   const _VisualizationSamplePage();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
+  State<_VisualizationSamplePage> createState() => _VisualizationSamplePageState();
+}
+
+class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
+  String _scene = 'interior';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
         body: Stack(
           children: <Widget>[
-            Positioned.fill(child: AndroidView(viewType: 'lumen/visualization_sample')),
-            Positioned(
+            Positioned.fill(
+              child: AndroidView(
+                key: ValueKey<String>(_scene),
+                viewType: 'lumen/visualization_sample',
+                creationParams: <String, Object>{'scene': _scene},
+                creationParamsCodec: const StandardMessageCodec(),
+              ),
+            ),
+            const Positioned(
               left: 20,
               top: 20,
               child: SafeArea(
                 child: Text('LUMEN', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 3)),
+              ),
+            ),
+            Positioned(
+              top: 20,
+              right: 20,
+              child: SafeArea(
+                child: Material(
+                  elevation: 2,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _scene,
+                        items: const <DropdownMenuItem<String>>[
+                          DropdownMenuItem(value: 'interior', child: Text('Kvartira')),
+                          DropdownMenuItem(value: 'apartment4k', child: Text('Kvartira 4K')),
+                        ],
+                        onChanged: (value) {
+                          if (value != null && value != _scene) setState(() => _scene = value);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
