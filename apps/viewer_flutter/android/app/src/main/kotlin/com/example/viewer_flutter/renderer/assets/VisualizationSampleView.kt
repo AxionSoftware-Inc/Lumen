@@ -11,6 +11,7 @@ import android.view.View as AndroidView
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
@@ -42,12 +43,14 @@ internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageC
 internal class VisualizationSampleView(private val context: Context, private val sceneId: String) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
   private val container = FrameLayout(context)
   private val surface = SurfaceView(context)
+  private val loadingLabel = TextView(context)
   private val ui = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
   private val engine: Engine
   private val renderer: com.google.android.filament.Renderer
   private val scene: com.google.android.filament.Scene
   private val view: View
   private val camera: Camera
+  private val colorGrading: ColorGrading
   private val cameraEntity: Int
   private val sun: Int
   private val interiorLights = mutableListOf<Int>()
@@ -67,6 +70,7 @@ internal class VisualizationSampleView(private val context: Context, private val
   private var viewportHeight = 1
   private var lastX = 0f
   private var lastY = 0f
+  private var interactionResolution = false
   private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
     override fun onScale(detector: ScaleGestureDetector): Boolean {
       distance = (distance / detector.scaleFactor).coerceIn(0.2, maxDistance)
@@ -77,6 +81,13 @@ internal class VisualizationSampleView(private val context: Context, private val
 
   init {
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
+    loadingLabel.apply {
+      text = "Sahna yuklanmoqda…"
+      textSize = 18f
+      setTextColor(android.graphics.Color.DKGRAY)
+      setPadding(32, 100, 32, 32)
+    }
+    container.addView(loadingLabel)
     Filament.init()
     Utils.init()
     engine = Engine.create(Engine.Backend.OPENGL)
@@ -85,9 +96,12 @@ internal class VisualizationSampleView(private val context: Context, private val
     view = engine.createView()
     cameraEntity = EntityManager.get().create()
     camera = engine.createCamera(cameraEntity)
-    camera.setExposure(16f, 1f / 200f, 100f)
+    // Recover interior midtones while the ACES curve keeps highlights controlled.
+    camera.setExposure(16f, 1f / 125f, 100f)
     view.scene = scene
     view.camera = camera
+    colorGrading = ColorGrading.Builder().toneMapping(ColorGrading.ToneMapping.ACES).build(engine)
+    view.colorGrading = colorGrading
     // MSAA handles geometry edges; FXAA also blurs fine texture detail.
     view.antiAliasing = View.AntiAliasing.NONE
     // Two samples avoid full-screen FXAA blur while reducing bandwidth on tablets.
@@ -130,6 +144,7 @@ internal class VisualizationSampleView(private val context: Context, private val
           enabled = true
           radius = (half[1] * 0.16f).coerceAtLeast(0.01f)
           intensity = 0.7f
+          resolution = 0.5f
         }
         if (sceneId == "apartment4k") addInteriorLights(half)
         distance = (half[1] * 0.5).coerceAtLeast(0.2)
@@ -139,17 +154,15 @@ internal class VisualizationSampleView(private val context: Context, private val
       updateCamera()
     } catch (error: Throwable) {
       Log.e("LumenSample", "Could not load visualization sample", error)
-      container.addView(TextView(context).apply {
-        text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
-        textSize = 18f
-        setTextColor(android.graphics.Color.DKGRAY)
-        setPadding(32, 100, 32, 32)
-      })
+      loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
     }
     surface.setOnTouchListener { _, event ->
       scale.onTouchEvent(event)
       when (event.actionMasked) {
-        MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y }
+        MotionEvent.ACTION_DOWN -> {
+          lastX = event.x; lastY = event.y
+          setInteractionResolution(true)
+        }
         MotionEvent.ACTION_MOVE -> {
           if (!scale.isInProgress && event.pointerCount == 1) {
             yaw -= (event.x - lastX) * 0.006
@@ -158,11 +171,26 @@ internal class VisualizationSampleView(private val context: Context, private val
           }
           lastX = event.x; lastY = event.y
         }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> setInteractionResolution(false)
       }
       true
     }
     ui.renderCallback = this
     ui.attachTo(surface)
+    requestRender()
+  }
+
+  private fun setInteractionResolution(active: Boolean) {
+    if (interactionResolution == active) return
+    interactionResolution = active
+    if (active && surface.width > 1 && surface.height > 1) {
+      surface.holder.setFixedSize(
+        (surface.width * 0.7f).toInt().coerceAtLeast(1),
+        (surface.height * 0.7f).toInt().coerceAtLeast(1),
+      )
+    } else {
+      surface.holder.setSizeFromLayout()
+    }
     requestRender()
   }
 
@@ -227,6 +255,24 @@ internal class VisualizationSampleView(private val context: Context, private val
     frameScheduled = false
     if (disposed) return
     val chain = swapChain ?: return
+    val asset = sample
+    if (asset != null && asset.isLoading) {
+      try {
+        asset.update()
+        if (asset.isLoading) {
+          loadingLabel.text = "Sahna yuklanmoqda… ${(asset.progress * 100).toInt().coerceIn(0, 100)}%"
+          requestRender()
+        } else {
+          loadingLabel.visibility = AndroidView.GONE
+          Log.i("LumenSample", "Finished loading $sceneId")
+        }
+      } catch (error: Throwable) {
+        Log.e("LumenSample", "Could not finish loading visualization sample", error)
+        asset.destroy()
+        sample = null
+        loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+      }
+    }
     if (renderer.beginFrame(chain, frameTimeNanos)) {
       renderer.render(view)
       renderer.endFrame()
@@ -252,6 +298,8 @@ internal class VisualizationSampleView(private val context: Context, private val
     iblTexture?.let { engine.destroyTexture(it) }
     scene.skybox = null
     skybox?.let { engine.destroySkybox(it) }
+    view.colorGrading = null
+    engine.destroyColorGrading(colorGrading)
     engine.destroyView(view); engine.destroyScene(scene); engine.destroyRenderer(renderer)
     engine.destroyCameraComponent(cameraEntity); EntityManager.get().destroy(cameraEntity)
     engine.destroy()

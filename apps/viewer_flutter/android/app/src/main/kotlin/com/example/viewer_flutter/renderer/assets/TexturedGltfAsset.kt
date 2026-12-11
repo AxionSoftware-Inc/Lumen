@@ -16,13 +16,33 @@ internal class TexturedGltfAsset private constructor(
   private val materials: UbershaderProvider,
   private val assetLoader: AssetLoader,
   private val asset: FilamentAsset,
+  private var resources: ResourceLoader?,
+  private var source: ByteBuffer?,
 ) {
   val bounds get() = asset.boundingBox
+  val isLoading get() = resources != null
+  val progress get() = resources?.asyncGetLoadProgress() ?: 1f
   private var disposed = false
+
+  /** Advances uploads on the render thread; image decoding runs asynchronously. */
+  fun update() {
+    val loader = resources ?: return
+    loader.asyncUpdateLoad()
+    if (loader.asyncGetLoadProgress() >= 1f) {
+      loader.destroy()
+      resources = null
+      asset.releaseSourceData()
+      source = null
+      scene.addEntities(asset.entities)
+    }
+  }
 
   fun destroy() {
     if (disposed) return
     disposed = true
+    resources?.let { it.asyncCancelLoad(); it.destroy() }
+    resources = null
+    source = null
     scene.removeEntities(asset.entities)
     assetLoader.destroyAsset(asset)
     assetLoader.destroy()
@@ -38,20 +58,16 @@ internal class TexturedGltfAsset private constructor(
       val materials = UbershaderProvider(engine)
       val loader = AssetLoader(engine, materials, EntityManager.get())
       var asset: FilamentAsset? = null
+      var resources: ResourceLoader? = null
       try {
         asset = loader.createAsset(bytes)
           ?: throw IllegalArgumentException("Could not parse GLB asset")
         require(asset.resourceUris.isEmpty()) { "External glTF resources are not supported" }
-        val resources = ResourceLoader(engine)
-        try {
-          resources.loadResources(asset)
-        } finally {
-          resources.destroy()
-        }
-        asset.releaseSourceData()
-        scene.addEntities(asset.entities)
-        return TexturedGltfAsset(scene, materials, loader, asset)
+        resources = ResourceLoader(engine)
+        check(resources.asyncBeginLoad(asset)) { "Could not begin loading GLB resources" }
+        return TexturedGltfAsset(scene, materials, loader, asset, resources, bytes)
       } catch (error: Throwable) {
+        resources?.destroy()
         asset?.let { loader.destroyAsset(it) }
         loader.destroy()
         materials.destroyMaterials()
