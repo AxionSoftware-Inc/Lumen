@@ -126,6 +126,7 @@ class MainActivity : FlutterActivity() {
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     val registry: PlatformViewRegistry = flutterEngine.platformViewsController.registry
+    registry.registerViewFactory("lumen/visualization_sample", VisualizationSampleFactory())
 
     // IMPORTANT — viewport stability ownership.
     //

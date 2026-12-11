@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/services.dart';
 
 import '../../../app/composition/viewer_start_dependencies.dart';
@@ -108,7 +109,10 @@ class _ViewerAppState extends State<ViewerApp> {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: widget.initialVisualizationSample && widget.source == null
+      home: widget.initialVisualizationSample && widget.source == null &&
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+          ? const _VisualizationSamplePage()
+          : widget.initialVisualizationSample && widget.source == null
           ? ViewerHomePage(
               source: const AssetRenderSceneSource(),
               initialVisualizationSample: true,
@@ -160,6 +164,26 @@ class _ViewerAppState extends State<ViewerApp> {
                 ),
     );
   }
+}
+
+class _VisualizationSamplePage extends StatelessWidget {
+  const _VisualizationSamplePage();
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+        body: Stack(
+          children: <Widget>[
+            Positioned.fill(child: AndroidView(viewType: 'lumen/visualization_sample')),
+            Positioned(
+              left: 20,
+              top: 20,
+              child: SafeArea(
+                child: Text('LUMEN', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 3)),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _StartScreenGate extends StatefulWidget {

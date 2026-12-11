@@ -17,6 +17,7 @@ internal class TexturedGltfAsset private constructor(
   private val assetLoader: AssetLoader,
   private val asset: FilamentAsset,
 ) {
+  val bounds get() = asset.boundingBox
   private var disposed = false
 
   fun destroy() {

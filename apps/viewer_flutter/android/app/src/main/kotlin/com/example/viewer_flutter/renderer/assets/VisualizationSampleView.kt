@@ -1,0 +1,189 @@
+package com.example.viewer_flutter
+
+import android.content.Context
+import android.util.Log
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.Surface
+import android.view.SurfaceView
+import android.view.View as AndroidView
+import com.google.android.filament.Camera
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.Filament
+import com.google.android.filament.LightManager
+import com.google.android.filament.SwapChain
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import com.google.android.filament.android.UiHelper
+import com.google.android.filament.utils.KTX1Loader
+import com.google.android.filament.utils.Utils
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+  override fun create(context: Context, viewId: Int, args: Any?): PlatformView = VisualizationSampleView(context)
+}
+
+/** A self-contained PBR preview. All Filament calls run on the UI/render thread. */
+internal class VisualizationSampleView(private val context: Context) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
+  private val surface = SurfaceView(context)
+  private val ui = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
+  private val engine: Engine
+  private val renderer: com.google.android.filament.Renderer
+  private val scene: com.google.android.filament.Scene
+  private val view: View
+  private val camera: Camera
+  private val cameraEntity: Int
+  private val sun: Int
+  private var swapChain: SwapChain? = null
+  private var sample: TexturedGltfAsset? = null
+  private var ibl: com.google.android.filament.IndirectLight? = null
+  private var iblTexture: com.google.android.filament.Texture? = null
+  private var skybox: com.google.android.filament.Skybox? = null
+  private var disposed = false
+  private var frameScheduled = false
+  private var yaw = 0.85
+  private var pitch = 0.48
+  private var distance = 4.0
+  private var center = floatArrayOf(0f, 0f, 0f)
+  private var lastX = 0f
+  private var lastY = 0f
+  private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+    override fun onScale(detector: ScaleGestureDetector): Boolean {
+      distance = (distance / detector.scaleFactor).coerceIn(1.0, 15.0)
+      updateCamera()
+      return true
+    }
+  })
+
+  init {
+    Filament.init()
+    Utils.init()
+    engine = Engine.create(Engine.Backend.OPENGL)
+    renderer = engine.createRenderer()
+    scene = engine.createScene()
+    view = engine.createView()
+    cameraEntity = EntityManager.get().create()
+    camera = engine.createCamera(cameraEntity)
+    camera.setExposure(16f, 1f / 125f, 100f)
+    view.scene = scene
+    view.camera = camera
+    view.antiAliasing = View.AntiAliasing.FXAA
+    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
+    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.7f }
+    view.ambientOcclusion = View.AmbientOcclusion.SSAO
+    view.setShadowingEnabled(true)
+    skybox = com.google.android.filament.Skybox.Builder().color(0.91f, 0.92f, 0.93f, 1f).build(engine)
+    scene.skybox = skybox
+    sun = EntityManager.get().create()
+    LightManager.Builder(LightManager.Type.SUN)
+      .color(1.0f, 0.96f, 0.89f).intensity(60000f)
+      .direction(-0.45f, -0.8f, -0.35f).castShadows(true).build(engine, sun)
+    scene.addEntity(sun)
+    try {
+      val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/default/default_env_ibl.ktx"))
+      ibl = environment.indirectLight
+      iblTexture = environment.cubemap
+      ibl?.intensity = 30000f
+      scene.indirectLight = ibl
+      sample = TexturedGltfAsset.load(engine, scene, readAsset("flutter_assets/assets/visualization/bedroom_interior.glb"))
+      sample?.bounds?.let { bounds ->
+        center = bounds.center
+        val half = bounds.halfExtent
+        distance = (max(half[0], max(half[1], half[2])) * 4.4).coerceAtLeast(2.0)
+      }
+      updateCamera()
+    } catch (error: Throwable) {
+      Log.e("LumenSample", "Could not load visualization sample", error)
+    }
+    surface.setOnTouchListener { _, event ->
+      scale.onTouchEvent(event)
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y }
+        MotionEvent.ACTION_MOVE -> {
+          if (!scale.isInProgress && event.pointerCount == 1) {
+            yaw -= (event.x - lastX) * 0.006
+            pitch = (pitch + (event.y - lastY) * 0.006).coerceIn(-0.15, 1.4)
+            updateCamera()
+          }
+          lastX = event.x; lastY = event.y
+        }
+      }
+      true
+    }
+    ui.renderCallback = this
+    ui.attachTo(surface)
+    requestRender()
+  }
+
+  private fun readAsset(path: String): ByteBuffer {
+    val bytes = context.assets.open(path).use { it.readBytes() }
+    return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { flip() }
+  }
+
+  private fun updateCamera() {
+    val cp = cos(pitch)
+    camera.lookAt(center[0] + distance * cp * cos(yaw), center[1] + distance * sin(pitch),
+      center[2] + distance * cp * sin(yaw), center[0].toDouble(), center[1].toDouble(), center[2].toDouble(), 0.0, 1.0, 0.0)
+    requestRender()
+  }
+
+  private fun requestRender() {
+    if (disposed || frameScheduled) return
+    frameScheduled = true
+    Choreographer.getInstance().postFrameCallback(this)
+  }
+
+  override fun getView(): AndroidView = surface
+  override fun onNativeWindowChanged(surface: Surface) {
+    swapChain?.let { engine.destroySwapChain(it) }
+    swapChain = engine.createSwapChain(surface)
+    requestRender()
+  }
+  override fun onDetachedFromSurface() {
+    swapChain?.let { engine.destroySwapChain(it); engine.flushAndWait() }
+    swapChain = null
+  }
+  override fun onResized(width: Int, height: Int) {
+    val w = width.coerceAtLeast(1); val h = height.coerceAtLeast(1)
+    view.viewport = Viewport(0, 0, w, h)
+    camera.setProjection(45.0, w.toDouble() / h.toDouble(), 0.05, 100.0, Camera.Fov.VERTICAL)
+    requestRender()
+  }
+  override fun doFrame(frameTimeNanos: Long) {
+    frameScheduled = false
+    if (disposed) return
+    val chain = swapChain ?: return
+    if (renderer.beginFrame(chain, frameTimeNanos)) {
+      renderer.render(view)
+      renderer.endFrame()
+    } else {
+      requestRender()
+    }
+  }
+  override fun dispose() {
+    if (disposed) return
+    disposed = true
+    Choreographer.getInstance().removeFrameCallback(this)
+    ui.detach()
+    sample?.destroy()
+    scene.removeEntity(sun)
+    engine.destroyEntity(sun); EntityManager.get().destroy(sun)
+    scene.indirectLight = null
+    ibl?.let { engine.destroyIndirectLight(it) }
+    iblTexture?.let { engine.destroyTexture(it) }
+    scene.skybox = null
+    skybox?.let { engine.destroySkybox(it) }
+    engine.destroyView(view); engine.destroyScene(scene); engine.destroyRenderer(renderer)
+    engine.destroyCameraComponent(cameraEntity); EntityManager.get().destroy(cameraEntity)
+    engine.destroy()
+  }
+}

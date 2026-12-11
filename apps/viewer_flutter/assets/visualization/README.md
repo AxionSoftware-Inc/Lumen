@@ -5,7 +5,7 @@
 Source: https://mint.gg/free-3d-models/bedroom-interior
 
 This is an AI-generated cutaway scene, supplied as a single mesh with embedded
-textures. Its supplied dimensions are not a real-world room scale. The current
-engine import path reads its geometry but does not yet preserve its embedded
-textures or PBR material; it is a geometry and loading baseline until a native
-textured glTF rendering path is implemented.
+textures. Its supplied dimensions are not a real-world room scale. On Android
+the default preview loads this GLB directly with Filament gltfio, retaining its
+embedded textures and PBR material. The separate BIM import path still reads
+geometry only and does not preserve the original glTF textures.
