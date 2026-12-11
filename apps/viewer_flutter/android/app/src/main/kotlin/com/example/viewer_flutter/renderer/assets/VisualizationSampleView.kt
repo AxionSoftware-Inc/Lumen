@@ -50,6 +50,7 @@ internal class VisualizationSampleView(private val context: Context, private val
   private val camera: Camera
   private val cameraEntity: Int
   private val sun: Int
+  private val interiorLights = mutableListOf<Int>()
   private var swapChain: SwapChain? = null
   private var sample: TexturedGltfAsset? = null
   private var ibl: com.google.android.filament.IndirectLight? = null
@@ -89,16 +90,22 @@ internal class VisualizationSampleView(private val context: Context, private val
     view.camera = camera
     // MSAA handles geometry edges; FXAA also blurs fine texture detail.
     view.antiAliasing = View.AntiAliasing.NONE
-    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
+    // Two samples avoid full-screen FXAA blur while reducing bandwidth on tablets.
+    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 2 }
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.7f }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.setShadowingEnabled(true)
     skybox = com.google.android.filament.Skybox.Builder().color(0.91f, 0.92f, 0.93f, 1f).build(engine)
     scene.skybox = skybox
     sun = EntityManager.get().create()
+    val shadowOptions = LightManager.ShadowOptions().apply {
+      mapSize = 1024
+      shadowCascades = 1
+    }
     LightManager.Builder(LightManager.Type.SUN)
       .color(1.0f, 0.96f, 0.89f).intensity(60000f)
-      .direction(-0.45f, -0.8f, -0.35f).castShadows(true).build(engine, sun)
+      .direction(-0.45f, -0.8f, -0.35f).castShadows(true)
+      .shadowOptions(shadowOptions).build(engine, sun)
     scene.addEntity(sun)
     try {
       val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/default/default_env_ibl.ktx"))
@@ -117,6 +124,14 @@ internal class VisualizationSampleView(private val context: Context, private val
       sample?.bounds?.let { bounds ->
         center = bounds.center
         val half = bounds.halfExtent
+        // The two assets use very different unit scales; keep contact shading
+        // proportional to the room height instead of assuming meters.
+        view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+          enabled = true
+          radius = (half[1] * 0.16f).coerceAtLeast(0.01f)
+          intensity = 0.7f
+        }
+        if (sceneId == "apartment4k") addInteriorLights(half)
         distance = (half[1] * 0.5).coerceAtLeast(0.2)
         maxDistance = max(100.0, distance * 4.0)
         Log.i("LumenSample", "Loaded $sceneId center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
@@ -149,6 +164,22 @@ internal class VisualizationSampleView(private val context: Context, private val
     ui.renderCallback = this
     ui.attachTo(surface)
     requestRender()
+  }
+
+  private fun addInteriorLights(half: FloatArray) {
+    // Low-cost, shadowless practical lights complement the daylight and IBL.
+    for (offset in floatArrayOf(-0.35f, 0.35f)) {
+      val entity = EntityManager.get().create()
+      LightManager.Builder(LightManager.Type.POINT)
+        .color(1.0f, 0.83f, 0.66f)
+        .intensity(900.0f)
+        .position(center[0] + half[0] * offset, center[1] + half[1] * 0.72f, center[2])
+        .falloff(half[1] * 3.0f)
+        .castShadows(false)
+        .build(engine, entity)
+      scene.addEntity(entity)
+      interiorLights.add(entity)
+    }
   }
 
   private fun readAsset(path: String): ByteBuffer {
@@ -209,6 +240,11 @@ internal class VisualizationSampleView(private val context: Context, private val
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
     sample?.destroy()
+    interiorLights.forEach { entity ->
+      scene.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+    }
     scene.removeEntity(sun)
     engine.destroyEntity(sun); EntityManager.get().destroy(sun)
     scene.indirectLight = null
