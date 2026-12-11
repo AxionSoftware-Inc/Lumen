@@ -165,17 +165,50 @@ class FallbackRenderScenePainter extends CustomPainter
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..color = isSheetViewport
-            ? Colors.white
-            : switch (viewportTheme) {
-                RenderSceneViewportTheme.light => const Color(0xFFF5F8F6),
-                RenderSceneViewportTheme.standardDark => const Color(0xFF202427),
-                RenderSceneViewportTheme.amoledBlack => Colors.black,
-              },
-    );
+    final backgroundRect = Offset.zero & size;
+    if (!isSheetViewport &&
+        projectionMode == RenderSceneProjectionMode.isometric) {
+      final gradientColors = switch (viewportTheme) {
+        RenderSceneViewportTheme.light => const <Color>[
+            Color(0xFFD5E3F0),
+            Color(0xFFF1F5F9),
+            Color(0xFFE3E7EC),
+          ],
+        RenderSceneViewportTheme.standardDark => const <Color>[
+            Color(0xFF171D26),
+            Color(0xFF232B36),
+            Color(0xFF191F27),
+          ],
+        RenderSceneViewportTheme.amoledBlack => const <Color>[
+            Color(0xFF000000),
+            Color(0xFF0D131C),
+            Color(0xFF020408),
+          ],
+      };
+      canvas.drawRect(
+        backgroundRect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const <double>[0.0, 0.56, 1.0],
+            colors: gradientColors,
+          ).createShader(backgroundRect),
+      );
+    } else {
+      canvas.drawRect(
+        backgroundRect,
+        Paint()
+          ..color = isSheetViewport
+              ? Colors.white
+              : switch (viewportTheme) {
+                  RenderSceneViewportTheme.light => const Color(0xFFF5F8F6),
+                  RenderSceneViewportTheme.standardDark =>
+                    const Color(0xFF202427),
+                  RenderSceneViewportTheme.amoledBlack => Colors.black,
+                },
+      );
+    }
 
     if (size.width <= 1 || size.height <= 1) {
       return;
@@ -212,6 +245,11 @@ class FallbackRenderScenePainter extends CustomPainter
         projectionMode: projectionMode,
         displayStyle: displayStyle,
         activeDiscipline: activeDiscipline,
+        viewportTheme: viewportTheme,
+        shadowsEnabled: shadowsEnabled,
+        sunAzimuthDegrees: settings.sunAzimuthDegrees,
+        sunAltitudeDegrees: settings.sunAltitudeDegrees,
+        shadowIntensity: settings.shadowIntensity,
         showObjectLabels: showObjectLabels,
         draftObjectMove: draftObjectMove,
         effectiveStyleRegistry: effectiveStyleRegistry,

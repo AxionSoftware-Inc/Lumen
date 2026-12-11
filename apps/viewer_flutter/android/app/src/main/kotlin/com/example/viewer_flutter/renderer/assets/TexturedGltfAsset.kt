@@ -2,7 +2,9 @@ package com.example.viewer_flutter
 
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.Material
 import com.google.android.filament.Scene
+import android.util.Log
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.Gltfio
@@ -12,6 +14,7 @@ import java.nio.ByteBuffer
 
 /** Owns a self-contained GLB and its Filament resources on the render thread. */
 internal class TexturedGltfAsset private constructor(
+  private val engine: Engine,
   private val scene: Scene,
   private val materials: UbershaderProvider,
   private val assetLoader: AssetLoader,
@@ -33,6 +36,30 @@ internal class TexturedGltfAsset private constructor(
       resources = null
       asset.releaseSourceData()
       source = null
+      // Transparent glazing should transmit daylight instead of behaving like
+      // an opaque wall in the sun's shadow map. Keep masked foliage casting.
+      val manager = engine.renderableManager
+      var transparentCasters = 0
+      var screenSpaceMaterials = 0
+      asset.renderableEntities.forEach { entity ->
+        val instance = manager.getInstance(entity)
+        if (instance != 0 && manager.getPrimitiveCount(instance) > 0) {
+          var transparentOnly = true
+          for (index in 0 until manager.getPrimitiveCount(instance)) {
+            val material = manager.getMaterialInstanceAt(instance, index).material
+            if (material.reflectionMode == Material.ReflectionMode.SCREEN_SPACE) screenSpaceMaterials++
+            if (material.blendingMode != Material.BlendingMode.TRANSPARENT &&
+              material.blendingMode != Material.BlendingMode.FADE) {
+              transparentOnly = false
+            }
+          }
+          if (transparentOnly && manager.isShadowCaster(instance)) {
+            manager.setCastShadows(instance, false)
+            transparentCasters++
+          }
+        }
+      }
+      Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
     }
   }
@@ -65,7 +92,7 @@ internal class TexturedGltfAsset private constructor(
         require(asset.resourceUris.isEmpty()) { "External glTF resources are not supported" }
         resources = ResourceLoader(engine)
         check(resources.asyncBeginLoad(asset)) { "Could not begin loading GLB resources" }
-        return TexturedGltfAsset(scene, materials, loader, asset, resources, bytes)
+        return TexturedGltfAsset(engine, scene, materials, loader, asset, resources, bytes)
       } catch (error: Throwable) {
         resources?.destroy()
         asset?.let { loader.destroyAsset(it) }

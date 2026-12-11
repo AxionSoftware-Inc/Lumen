@@ -192,7 +192,22 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
               left: 20,
               top: 20,
               child: SafeArea(
-                child: Text('LUMEN', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 3)),
+                child: Text(
+                  'LUMEN',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 3,
+                    color: Colors.white,
+                    shadows: <Shadow>[
+                      Shadow(
+                        color: Color(0x99000000),
+                        blurRadius: 6,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
             Positioned(

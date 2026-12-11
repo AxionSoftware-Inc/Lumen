@@ -72,6 +72,7 @@ internal class VisualizationSampleView(private val context: Context, private val
   private var lastX = 0f
   private var lastY = 0f
   private var interactionResolution = false
+  private var settleFrames = 0
   private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
     override fun onScale(detector: ScaleGestureDetector): Boolean {
       distance = (distance / detector.scaleFactor).coerceIn(0.2, maxDistance)
@@ -97,34 +98,54 @@ internal class VisualizationSampleView(private val context: Context, private val
     view = engine.createView()
     cameraEntity = EntityManager.get().create()
     camera = engine.createCamera(cameraEntity)
-    // Recover interior midtones while the ACES curve keeps highlights controlled.
-    camera.setExposure(16f, 1f / 125f, 100f)
+    // Balanced indoor architectural exposure (~EV 12.6) so dark cabinetry
+    // retains detail while ACES + bloom preserve bright highlights.
+    camera.setExposure(8f, 1f / 100f, 125f)
     view.scene = scene
     view.camera = camera
-    colorGrading = ColorGrading.Builder().toneMapping(ColorGrading.ToneMapping.ACES).build(engine)
+    colorGrading = ColorGrading.Builder()
+      .toneMapping(ColorGrading.ToneMapping.ACES)
+      .contrast(1.08f)
+      .saturation(1.06f)
+      .build(engine)
     view.colorGrading = colorGrading
+    view.dithering = View.Dithering.TEMPORAL
+    view.bloomOptions = View.BloomOptions().apply {
+      enabled = true
+      strength = 0.12f
+      resolution = 360
+    }
     // MSAA handles geometry edges; FXAA also blurs fine texture detail.
     view.antiAliasing = View.AntiAliasing.NONE
     // Two samples avoid full-screen FXAA blur while reducing bandwidth on tablets.
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 2 }
-    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.7f }
+    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.85f }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.setShadowingEnabled(true)
+    setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = 1024
       shadowCascades = 1
     }
-    LightManager.Builder(LightManager.Type.SUN)
-      .color(1.0f, 0.96f, 0.89f).intensity(60000f)
-      .direction(-0.45f, -0.8f, -0.35f).castShadows(true)
-      .shadowOptions(shadowOptions).build(engine, sun)
+    val sunBuilder = LightManager.Builder(LightManager.Type.SUN)
+      .color(1.0f, 0.95f, 0.86f)
+      .castShadows(true)
+      .shadowOptions(shadowOptions)
+    if (sceneId == "apartment4k") {
+      sunBuilder.intensity(90000f).direction(0.9f, -0.4f, 0.1f)
+    } else {
+      sunBuilder.intensity(65000f).direction(-0.45f, -0.8f, -0.35f)
+    }
+    sunBuilder.build(engine, sun)
     scene.addEntity(sun)
     try {
       val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
       ibl = environment.indirectLight
       iblTexture = environment.cubemap
-      ibl?.intensity = 100000f
+      // Keep IBL moderate so directional sun and warm interior lights create
+      // natural shadow contrast instead of flat grey ambient fill.
+      ibl?.intensity = if (sceneId == "apartment4k") 45000f else 48000f
       scene.indirectLight = ibl
       skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
       skybox = com.google.android.filament.Skybox.Builder()
@@ -146,10 +167,10 @@ internal class VisualizationSampleView(private val context: Context, private val
         view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
           enabled = true
           radius = (half[1] * 0.16f).coerceAtLeast(0.01f)
-          intensity = 0.7f
+          intensity = if (sceneId == "apartment4k") 1.0f else 0.85f
           resolution = 0.5f
         }
-        if (sceneId == "apartment4k") addInteriorLights(half)
+        addInteriorLights(half)
         distance = (half[1] * 0.5).coerceAtLeast(0.2)
         maxDistance = max(100.0, distance * 4.0)
         Log.i("LumenSample", "Loaded $sceneId center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
@@ -186,6 +207,8 @@ internal class VisualizationSampleView(private val context: Context, private val
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
+    setScreenSpaceReflections(!active)
+    if (!active) settleFrames = 3
     if (active && surface.width > 1 && surface.height > 1) {
       surface.holder.setFixedSize(
         (surface.width * 0.7f).toInt().coerceAtLeast(1),
@@ -197,15 +220,29 @@ internal class VisualizationSampleView(private val context: Context, private val
     requestRender()
   }
 
+  private fun setScreenSpaceReflections(enabled: Boolean) {
+    view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
+      this.enabled = enabled
+      maxDistance = 3.0f
+      stride = 2.0f
+      thickness = 0.1f
+    }
+  }
+
   private fun addInteriorLights(half: FloatArray) {
-    // Low-cost, shadowless practical lights complement the daylight and IBL.
+    // Scale luminous power with room dimensions so both meter-scale and
+    // centimeter-scale GLB assets receive natural warm interior fill.
+    val roomScale = (half[1] / 1.5f).coerceIn(1.0f, 200.0f)
+    val baseIntensity = if (sceneId == "apartment4k") 450.0f else 1100.0f
+    val lumenIntensity = baseIntensity * roomScale * roomScale
+    val yOffset = if (sceneId == "apartment4k") 0.04f else 0.35f
     for (offset in floatArrayOf(-0.35f, 0.35f)) {
       val entity = EntityManager.get().create()
       LightManager.Builder(LightManager.Type.POINT)
-        .color(1.0f, 0.83f, 0.66f)
-        .intensity(400.0f)
-        .position(center[0] + half[0] * offset, center[1] + half[1] * 0.72f, center[2])
-        .falloff(half[1] * 3.0f)
+        .color(1.0f, 0.85f, 0.68f)
+        .intensity(lumenIntensity)
+        .position(center[0] + half[0] * offset, center[1] + half[1] * yOffset, center[2])
+        .falloff(half[1] * 3.2f)
         .castShadows(false)
         .build(engine, entity)
       scene.addEntity(entity)
@@ -267,6 +304,7 @@ internal class VisualizationSampleView(private val context: Context, private val
           requestRender()
         } else {
           loadingLabel.visibility = AndroidView.GONE
+          if (sceneId == "apartment4k") settleFrames = 3
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {
@@ -279,6 +317,10 @@ internal class VisualizationSampleView(private val context: Context, private val
     if (renderer.beginFrame(chain, frameTimeNanos)) {
       renderer.render(view)
       renderer.endFrame()
+      if (settleFrames > 0 && !interactionResolution) {
+        settleFrames--
+        requestRender()
+      }
     } else {
       requestRender()
     }

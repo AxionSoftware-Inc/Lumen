@@ -78,6 +78,8 @@ class RenderSceneProjection {
     distance: camera.distance,
   );
 
+  RenderSceneCameraBasis get cameraBasis => _cameraBasis;
+
   Offset get viewportCenter =>
       Offset(canvasSize.width * 0.5, canvasSize.height * 0.5);
 
