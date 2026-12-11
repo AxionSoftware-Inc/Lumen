@@ -958,6 +958,7 @@ namespace ArvelaRevitExporter
                 case BuiltInCategory.OST_PipeInsulations:
                 case BuiltInCategory.OST_Sprinklers:
                 case BuiltInCategory.OST_PlumbingFixtures:
+                case BuiltInCategory.OST_PlumbingEquipment:
                     return "mep";
 
                 default:
@@ -1041,6 +1042,7 @@ namespace ArvelaRevitExporter
                 BuiltInCategory.OST_FlexPipeCurves,
                 BuiltInCategory.OST_PipeInsulations,
                 BuiltInCategory.OST_Sprinklers,
+                BuiltInCategory.OST_PlumbingEquipment,
                 BuiltInCategory.OST_ModelText
             };
 
@@ -1641,6 +1643,15 @@ namespace ArvelaRevitExporter
                     continue;
                 }
 
+                if (elem is Autodesk.Revit.DB.Electrical.Wire wireElem &&
+                    TryCollectBinaryWire(
+                        sourceDoc, wireElem, rootTransform,
+                        levelElevMap, levelList, fallbackLevelId,
+                        usedIds, ref maxId, project, summary))
+                {
+                    continue;
+                }
+
                 if (!TryExtractCachedSymbolGeometryByMaterial(
                         sourceDoc, elem, rootTransform, elemGeomOpts,
                         partsByMat, glassCache, symbolMeshCache, isLargeProject))
@@ -1662,6 +1673,18 @@ namespace ArvelaRevitExporter
                     if (kv.Value.Positions.Count > 0 && kv.Value.Indices.Count > 0)
                     {
                         validParts.Add(kv.Value);
+                    }
+                }
+
+                if (validParts.Count == 0 &&
+                    elem is MEPCurve fallbackMep &&
+                    fallbackMep.Location is LocationCurve fallbackLoc &&
+                    fallbackLoc.Curve != null)
+                {
+                    var fallbackPart = BuildMepCurveFallbackPart(fallbackMep, fallbackLoc.Curve, rootTransform);
+                    if (fallbackPart != null)
+                    {
+                        validParts.Add(fallbackPart);
                     }
                 }
 
@@ -2072,6 +2095,253 @@ namespace ArvelaRevitExporter
             summary.TotalTriangles += part.Indices.Count / 3;
         }
 
+        private static bool TryCollectBinaryWire(
+            Document sourceDoc,
+            Autodesk.Revit.DB.Electrical.Wire wire,
+            Transform rootTransform,
+            Dictionary<long, double> levelElevMap,
+            List<(long Id, string Name, double Elevation)> levelList,
+            long fallbackLevelId,
+            HashSet<long> usedIds,
+            ref long maxId,
+            BinaryProjectDocument project,
+            ConversionSummary summary)
+        {
+            try
+            {
+                int count = wire.NumberOfVertices;
+                if (count < 2) return false;
+
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                long assignedLevelId = fallbackLevelId;
+                if (wire.OwnerViewId != ElementId.InvalidElementId &&
+                    sourceDoc.GetElement(wire.OwnerViewId) is ViewPlan vp &&
+                    vp.GenLevel != null &&
+                    levelElevMap.ContainsKey(vp.GenLevel.Id.GetId()))
+                {
+                    assignedLevelId = vp.GenLevel.Id.GetId();
+                }
+                double levelElevation = levelElevMap[assignedLevelId];
+
+                var rawPts = new List<XYZ>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    XYZ p = rootTransform.OfPoint(wire.GetVertex(i));
+                    rawPts.Add(new XYZ(p.X * FeetToMeters, p.Y * FeetToMeters, p.Z * FeetToMeters));
+                }
+
+                // Interpolate 3-point Arc wires into smooth polyline segments
+                var pts = new List<XYZ>();
+                if (wire.WiringType == Autodesk.Revit.DB.Electrical.WiringType.Arc && rawPts.Count == 3)
+                {
+                    XYZ p0 = rawPts[0], p1 = rawPts[1], p2 = rawPts[2];
+                    const int steps = 8;
+                    for (int s = 0; s <= steps; s++)
+                    {
+                        double t = s / (double)steps;
+                        double u = 1.0 - t;
+                        // Quadratic Bezier passing near control p1 (or exact through p1 at t=0.5)
+                        XYZ ctrl = new XYZ(
+                            2.0 * p1.X - 0.5 * (p0.X + p2.X),
+                            2.0 * p1.Y - 0.5 * (p0.Y + p2.Y),
+                            2.0 * p1.Z - 0.5 * (p0.Z + p2.Z));
+                        pts.Add(new XYZ(
+                            u * u * p0.X + 2 * u * t * ctrl.X + t * t * p2.X,
+                            u * u * p0.Y + 2 * u * t * ctrl.Y + t * t * p2.Y,
+                            u * u * p0.Z + 2 * u * t * ctrl.Z + t * t * p2.Z));
+                    }
+                }
+                else
+                {
+                    pts.AddRange(rawPts);
+                }
+
+                // If Z is 0 from 2D view, place wire at ceiling/plan height (+2.6m above level) or level+0.05m
+                double zOffset = Math.Abs(pts[0].Z - levelElevation) < 0.01 ? levelElevation + 0.05 : pts[0].Z;
+
+                var positions = new List<float>();
+                var indices = new List<int>();
+                const double halfW = 0.015;
+                double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+                double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+                var wirePtStrings = new List<string>(pts.Count);
+
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    double x = pts[i].X;
+                    double y = pts[i].Y;
+                    double z = Math.Abs(pts[i].Z - levelElevation) < 0.01 ? zOffset : pts[i].Z;
+                    wirePtStrings.Add($"{Math.Round(x, 4).ToString(inv)},{Math.Round(y, 4).ToString(inv)},{Math.Round(z, 4).ToString(inv)}");
+                    if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+                    if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+
+                    if (i + 1 < pts.Count)
+                    {
+                        double nx = pts[i + 1].X, ny = pts[i + 1].Y;
+                        double nz = Math.Abs(pts[i + 1].Z - levelElevation) < 0.01 ? zOffset : pts[i + 1].Z;
+                        double dx = nx - x, dy = ny - y;
+                        double len = Math.Sqrt(dx * dx + dy * dy);
+                        double px = len > 1e-6 ? (-dy / len) * halfW : halfW;
+                        double py = len > 1e-6 ? (dx / len) * halfW : 0.0;
+
+                        int baseIdx = positions.Count / 3;
+                        float lz0 = (float)(z - levelElevation);
+                        float lz1 = (float)(nz - levelElevation);
+                        positions.Add((float)(x - px)); positions.Add((float)(y - py)); positions.Add(lz0);
+                        positions.Add((float)(x + px)); positions.Add((float)(y + py)); positions.Add(lz0);
+                        positions.Add((float)(nx + px)); positions.Add((float)(ny + py)); positions.Add(lz1);
+                        positions.Add((float)(nx - px)); positions.Add((float)(ny - py)); positions.Add(lz1);
+
+                        indices.Add(baseIdx); indices.Add(baseIdx + 1); indices.Add(baseIdx + 2);
+                        indices.Add(baseIdx); indices.Add(baseIdx + 2); indices.Add(baseIdx + 3);
+                    }
+                }
+
+                if (positions.Count == 0 || indices.Count == 0) return false;
+
+                long rawId = wire.Id.GetId();
+                long id = !usedIds.Contains(rawId) ? rawId : ++maxId;
+                if (id > maxId) maxId = id;
+                usedIds.Add(id);
+
+                double width = Math.Max(0.02, Math.Round(maxX - minX, 4));
+                double depth = Math.Max(0.02, Math.Round(maxY - minY, 4));
+                double height = Math.Max(0.02, Math.Round(maxZ - minZ, 4));
+
+                var meta = new Dictionary<string, string>
+                {
+                    { "category", "Wires" },
+                    { "revit_category", "Wires" },
+                    { "discipline", "electrical" },
+                    { "material_name", "Electrical Wire" },
+                    { "material_color", "#DC2626" },
+                    { "material_category", "electrical" },
+                    { "element_name", wire.Name ?? "Wire" },
+                    { "revit_id", rawId.ToString() },
+                    { "revit_unique_id", wire.UniqueId },
+                    { "wire_type", wire.WiringType.ToString() },
+                    { "wire_points", string.Join(";", wirePtStrings) }
+                };
+                CopyParametersToMetadata(wire, meta);
+
+                project.Elements.Add(new BinaryElementRecord
+                {
+                    Id = id,
+                    Kind = ArvelaBinaryConstants.KindProxy,
+                    Name = wire.Name ?? "Wire",
+                    LevelId = assignedLevelId,
+                    PosX = Math.Round((minX + maxX) * 0.5, 4),
+                    PosY = Math.Round((minY + maxY) * 0.5, 4),
+                    PosZ = 0.0,
+                    Width = width,
+                    Depth = depth,
+                    Height = height,
+                    Vertices = positions.ToArray(),
+                    Indices = indices.ToArray(),
+                    Metadata = meta
+                });
+
+                summary.ObjectCount++;
+                summary.TotalVertices += positions.Count / 3;
+                summary.TotalTriangles += indices.Count / 3;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static ExtractedMeshPart? BuildMepCurveFallbackPart(
+            MEPCurve mepCurve,
+            Curve curve,
+            Transform rootTransform)
+        {
+            try
+            {
+                var tess = curve.Tessellate();
+                if (tess == null || tess.Count < 2) return null;
+
+                double radius = 0.02;
+                try
+                {
+                    if (mepCurve.Diameter > 1e-5) radius = Math.Max(0.012, (mepCurve.Diameter * FeetToMeters) * 0.5);
+                    else if (mepCurve.Width > 1e-5) radius = Math.Max(0.015, (mepCurve.Width * FeetToMeters) * 0.5);
+                }
+                catch { }
+
+                var part = new ExtractedMeshPart();
+                void AddV(double vx0, double vy0, double vz0)
+                {
+                    part.Positions.Add(vx0);
+                    part.Positions.Add(vy0);
+                    part.Positions.Add(vz0);
+                    if (vx0 < part.MinX) part.MinX = vx0;
+                    if (vy0 < part.MinY) part.MinY = vy0;
+                    if (vz0 < part.MinZ) part.MinZ = vz0;
+                    if (vx0 > part.MaxX) part.MaxX = vx0;
+                    if (vy0 > part.MaxY) part.MaxY = vy0;
+                    if (vz0 > part.MaxZ) part.MaxZ = vz0;
+                }
+                const int sides = 6;
+                for (int s = 0; s + 1 < tess.Count; s++)
+                {
+                    XYZ p0 = rootTransform.OfPoint(tess[s]);
+                    XYZ p1 = rootTransform.OfPoint(tess[s + 1]);
+                    double x0 = p0.X * FeetToMeters, y0 = p0.Y * FeetToMeters, z0 = p0.Z * FeetToMeters;
+                    double x1 = p1.X * FeetToMeters, y1 = p1.Y * FeetToMeters, z1 = p1.Z * FeetToMeters;
+                    double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+                    double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                    if (len < 1e-5) continue;
+                    double nx = dx / len, ny = dy / len, nz = dz / len;
+                    // Orthonormal basis around axis
+                    double ux = Math.Abs(nz) < 0.9 ? -ny : 1.0;
+                    double uy = Math.Abs(nz) < 0.9 ? nx : 0.0;
+                    double uz = 0.0;
+                    double uLen = Math.Sqrt(ux * ux + uy * uy + uz * uz);
+                    if (uLen < 1e-6) { ux = 1; uy = 0; uz = 0; uLen = 1; }
+                    ux /= uLen; uy /= uLen; uz /= uLen;
+                    double vx = ny * uz - nz * uy;
+                    double vy = nz * ux - nx * uz;
+                    double vz = nx * uy - ny * ux;
+
+                    int ring0 = part.Positions.Count / 3;
+                    for (int k = 0; k < sides; k++)
+                    {
+                        double ang = (2.0 * Math.PI * k) / sides;
+                        double ca = Math.Cos(ang) * radius;
+                        double sa = Math.Sin(ang) * radius;
+                        double ox = ux * ca + vx * sa;
+                        double oy = uy * ca + vy * sa;
+                        double oz = uz * ca + vz * sa;
+                        AddV(x0 + ox, y0 + oy, z0 + oz);
+                    }
+                    int ring1 = part.Positions.Count / 3;
+                    for (int k = 0; k < sides; k++)
+                    {
+                        double ang = (2.0 * Math.PI * k) / sides;
+                        double ca = Math.Cos(ang) * radius;
+                        double sa = Math.Sin(ang) * radius;
+                        double ox = ux * ca + vx * sa;
+                        double oy = uy * ca + vy * sa;
+                        double oz = uz * ca + vz * sa;
+                        AddV(x1 + ox, y1 + oy, z1 + oz);
+                    }
+                    for (int k = 0; k < sides; k++)
+                    {
+                        int nk = (k + 1) % sides;
+                        part.Indices.Add(ring0 + k); part.Indices.Add(ring1 + k); part.Indices.Add(ring1 + nk);
+                        part.Indices.Add(ring0 + k); part.Indices.Add(ring1 + nk); part.Indices.Add(ring0 + nk);
+                    }
+                }
+                return part.Positions.Count > 0 && part.Indices.Count > 0 ? part : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private sealed class CachedMaterialSubMesh
         {
             public float[] Positions = Array.Empty<float>();
@@ -2171,13 +2441,7 @@ namespace ArvelaRevitExporter
                     }
                     catch { }
 
-                    if (localParts.Count == 0 &&
-                        bic != BuiltInCategory.OST_DuctFitting &&
-                        bic != BuiltInCategory.OST_PipeFitting &&
-                        bic != BuiltInCategory.OST_ConduitFitting &&
-                        bic != BuiltInCategory.OST_CableTrayFitting &&
-                        bic != BuiltInCategory.OST_DuctAccessory &&
-                        bic != BuiltInCategory.OST_PipeAccessory)
+                    if (localParts.Count == 0)
                     {
                         try
                         {

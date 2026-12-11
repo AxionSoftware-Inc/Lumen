@@ -368,6 +368,34 @@ mixin PlanSymbolsMixin on PlanSceneMixin {
       ..color = color.withValues(alpha: isSelected ? 0.25 : 0.14);
 
     if (isWire) {
+      final rawWirePts = object.metadata['wire_points']?.toString() ?? '';
+      if (rawWirePts.isNotEmpty) {
+        final screenPts = <Offset>[];
+        for (final token in rawWirePts.split(';')) {
+          final coords = token.split(',');
+          if (coords.length >= 2) {
+            final wx = double.tryParse(coords[0]);
+            final wy = double.tryParse(coords[1]);
+            final wz = coords.length >= 3 ? (double.tryParse(coords[2]) ?? 0.0) : 0.0;
+            if (wx != null && wy != null) {
+              screenPts.add(projection
+                  .project(RenderScenePoint(x: wx, y: wy, z: wz))
+                  .screen);
+            }
+          }
+        }
+        if (screenPts.length >= 2) {
+          final path = Path()..moveTo(screenPts.first.dx, screenPts.first.dy);
+          for (var i = 1; i < screenPts.length; i++) {
+            path.lineTo(screenPts[i].dx, screenPts[i].dy);
+          }
+          canvas.drawPath(
+            path,
+            stroke..strokeWidth = isSelected ? 2.2 : 1.25,
+          );
+          return true;
+        }
+      }
       final pts = object.mesh.positions;
       if (pts.length >= 2) {
         final start = projection.project(pts.first).screen;
