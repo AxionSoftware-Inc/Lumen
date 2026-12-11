@@ -628,7 +628,14 @@ class ProjectLifecycleCoordinator {
           // the user's opened tabs and camera mode intact.
           viewWorkspace.resetForScene(
             scene,
-            preferredView: sessionState.restoredInitialView,
+            preferredView: getWidget().initialVisualizationSample
+                ? OpenedViewTab(
+                    id: ViewWorkspaceStore.threeDViewId,
+                    label: '3D View',
+                    kind: OpenedViewKind.threeD,
+                    projectionMode: RenderSceneProjectionMode.isometric,
+                  )
+                : sessionState.restoredInitialView,
           );
           sessionState.restoredInitialView = null;
           viewWorkspace.setActiveTab(viewWorkspace.activeTabId);
