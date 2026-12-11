@@ -16,6 +16,7 @@ class ViewerHomePage extends StatefulWidget {
     this.dependencies,
     this.syncCoordinator,
     this.preferEngineBackedBundledSample = false,
+    this.initialVisualizationSample = false,
     this.initialTemplate,
     this.initialIfcPath,
     this.initialProjectJson,
@@ -45,6 +46,7 @@ class ViewerHomePage extends StatefulWidget {
   final ViewerAppDependencies? dependencies;
   final SyncCoordinatorService? syncCoordinator;
   final bool preferEngineBackedBundledSample;
+  final bool initialVisualizationSample;
   final WorkspaceTemplate? initialTemplate;
   final String? initialIfcPath;
   final String? initialProjectJson;

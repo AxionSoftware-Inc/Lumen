@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/composition/project_model_import_session_loader.dart';
 import '../../../core/application/engine/viewer_engine_contracts.dart';
@@ -87,6 +88,28 @@ class ProjectModelImportCoordinator {
       );
   void Function(VoidCallback fn) get notifyState => bridge.notifyState;
 
+  Future<void> loadBundledVisualizationSample() async {
+    try {
+      final asset =
+          await rootBundle.load('assets/visualization/bedroom_interior.glb');
+      final file = File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}lumen_bedroom_interior.glb');
+      await file.writeAsBytes(
+          asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+          flush: true);
+      if (!isMounted()) return;
+      await loadModelPath(file.path,
+          projectName: 'Bedroom visualization sample.glb');
+    } catch (error) {
+      if (!isMounted()) return;
+      notifyState(() {
+        uiController.isBusy = false;
+        uiController.loadError = error.toString();
+        uiController.statusMessage = 'Default scene could not be loaded.';
+      });
+    }
+  }
+
   Future<void> importModelFile() async {
     if (uiController.isBusy) return;
     final importService = ModelImportService<ViewerEngineSession>.standard(
@@ -145,7 +168,8 @@ class ProjectModelImportCoordinator {
       if (releaseActiveWorkspace) {
         await writeRecoveryAutosave(ignoreBusy: true);
         notifyState(() {
-          uiController.statusMessage = 'Freeing tablet memory for $projectName...';
+          uiController.statusMessage =
+              'Freeing tablet memory for $projectName...';
           sessionState.scene = null;
         });
         await viewportController.clearScene();
@@ -260,8 +284,7 @@ class ProjectModelImportCoordinator {
           return;
         }
         notifyState(() {
-          uiController.statusMessage =
-              '$sourceLabel · optimizing native 3D...';
+          uiController.statusMessage = '$sourceLabel · optimizing native 3D...';
         });
         final payload = await viewportController.prepareNativeBimCache(
           sourceIfcPath: 'session:${session.hashCode}',
@@ -281,10 +304,12 @@ class ProjectModelImportCoordinator {
             resetView: false,
             preserveNativeGeometry: true,
             syncCompatibilitySceneWithNativeGeometry:
-                sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+                sessionState.projectionMode ==
+                    RenderSceneProjectionMode.topDown,
             visibleKinds: sessionState.visibleKinds,
           );
-          await viewportController.setProjectionMode(sessionState.projectionMode);
+          await viewportController
+              .setProjectionMode(sessionState.projectionMode);
           await viewportController.setOrbitProjectionStyle(
             sessionState.orbitProjectionStyle,
           );
@@ -324,8 +349,7 @@ class ProjectModelImportCoordinator {
         final bridgeReady = await viewportController.waitForNativeBridge();
         if (!bridgeReady || !isMounted()) return;
         notifyState(() {
-          uiController.statusMessage =
-              '$sourceLabel · optimizing native 3D...';
+          uiController.statusMessage = '$sourceLabel · optimizing native 3D...';
         });
         final payload = await viewportController.prepareNativeBimCache(
           sourceIfcPath: sourcePath,
@@ -346,10 +370,12 @@ class ProjectModelImportCoordinator {
             resetView: false,
             preserveNativeGeometry: true,
             syncCompatibilitySceneWithNativeGeometry:
-                sessionState.projectionMode == RenderSceneProjectionMode.topDown,
+                sessionState.projectionMode ==
+                    RenderSceneProjectionMode.topDown,
             visibleKinds: sessionState.visibleKinds,
           );
-          await viewportController.setProjectionMode(sessionState.projectionMode);
+          await viewportController
+              .setProjectionMode(sessionState.projectionMode);
           await viewportController.setOrbitProjectionStyle(
             sessionState.orbitProjectionStyle,
           );

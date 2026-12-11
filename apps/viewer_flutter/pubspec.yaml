@@ -38,6 +38,7 @@ flutter:
         - asset: assets/fonts/ShipporiMincho-Bold.ttf
           weight: 700
   assets:
+    - assets/visualization/bedroom_interior.glb
     - assets/sample_project.json
     - assets/render_scene.json
     - assets/projects/

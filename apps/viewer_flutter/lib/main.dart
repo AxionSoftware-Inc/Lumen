@@ -13,7 +13,10 @@ Future<void> main() async {
   await AppTelemetry.initialize(
     appRunner: () {
       AppTelemetry.track('app_started');
-      runApp(const ViewerApp(preferEngineBackedBundledSample: true));
+      runApp(const ViewerApp(
+        preferEngineBackedBundledSample: true,
+        initialVisualizationSample: true,
+      ));
     },
   );
 }

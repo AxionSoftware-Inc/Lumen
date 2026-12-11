@@ -150,7 +150,9 @@ class ProjectLifecycleCoordinator {
     final initialTemplate = getWidget().initialTemplate;
     final initialIfcPath = getWidget().initialIfcPath;
     final initialProjectJson = getWidget().initialProjectJson;
-    if (getWidget().initialBlankProject) {
+    if (getWidget().initialVisualizationSample) {
+      unawaited(hub.modelImport.loadBundledVisualizationSample());
+    } else if (getWidget().initialBlankProject) {
       unawaited(createBlankProject());
     } else if (initialTemplate != null) {
       unawaited(
@@ -182,7 +184,8 @@ class ProjectLifecycleCoordinator {
     if (repository == null || projectKey == null || projectKey.isEmpty) return;
     try {
       final previews = await repository.load();
-      sessionState.restoredInitialView = viewFromStartScreenPreview(previews[projectKey]);
+      sessionState.restoredInitialView =
+          viewFromStartScreenPreview(previews[projectKey]);
     } catch (_) {
       // A missing/corrupt UX cache must never delay or prevent project entry.
       sessionState.restoredInitialView = null;
@@ -287,8 +290,8 @@ class ProjectLifecycleCoordinator {
       projectSession.activate(launch.session);
       uiController.engineLoadDiagnostic = null;
 
-      final isImperial =
-          sessionState.settings.lengthUnit == 'foot' || sessionState.settings.lengthUnit == 'inch';
+      final isImperial = sessionState.settings.lengthUnit == 'foot' ||
+          sessionState.settings.lengthUnit == 'inch';
       await projectPersistence.setUnitSettings(
         system: isImperial ? 'imperial' : 'metric',
         length: sessionState.settings.lengthUnit,
@@ -364,7 +367,8 @@ class ProjectLifecycleCoordinator {
       }
       return;
     }
-    if (uiController.showSidePanel && uiController.sidePanelTab == WorkspaceSidePanelTab.inspector) {
+    if (uiController.showSidePanel &&
+        uiController.sidePanelTab == WorkspaceSidePanelTab.inspector) {
       return;
     }
 
@@ -385,7 +389,8 @@ class ProjectLifecycleCoordinator {
     // Placement moves/pans/resizes are painted and laid out by the sheet canvas
     // itself. Rebuilding root HomePage on every gesture frame causes jank;
     // only trigger app-level rebuilds on semantic sheet changes (open/close, add/remove, rename).
-    final signature = '$activeId:$count:${active?.number}:${active?.title}:${active?.placements.length}';
+    final signature =
+        '$activeId:$count:${active?.number}:${active?.title}:${active?.placements.length}';
     if (sessionState.lastObservedSheetWorkspaceSignature != signature) {
       sessionState.lastObservedSheetWorkspaceSignature = signature;
       if (isMounted()) notifyState(() {});
@@ -423,7 +428,6 @@ class ProjectLifecycleCoordinator {
     }
   }
 
-
   Future<void> loadProjectJson(
     String json, {
     required String projectName,
@@ -444,7 +448,8 @@ class ProjectLifecycleCoordinator {
     );
     sessionState.interiorDetailsLoaded = false;
     sessionState.currentProjectName = projectName;
-    sessionState.hasUserNamedProject = sourcePath != null && sourcePath.trim().isNotEmpty;
+    sessionState.hasUserNamedProject =
+        sourcePath != null && sourcePath.trim().isNotEmpty;
     notifyState(() {
       uiController.isBusy = true;
       uiController.loadError = null;
@@ -470,13 +475,15 @@ class ProjectLifecycleCoordinator {
       }
       projectSession.activate(launch.session);
       uiController.engineLoadDiagnostic = null;
-      final cacheCompileFuture = compileNativeBimCacheIfSupported(launch.session);
+      final cacheCompileFuture =
+          compileNativeBimCacheIfSupported(launch.session);
       final primarySceneFuture = sceneViews.refreshPrimary();
       final fastCachePath = await cacheCompileFuture;
       final result = await primarySceneFuture;
-      sessionState.stagedProjectLoading = fastCachePath == null && LargeProjectLoadPolicy.shouldStage(
-        scene: result.scene,
-      );
+      sessionState.stagedProjectLoading = fastCachePath == null &&
+          LargeProjectLoadPolicy.shouldStage(
+            scene: result.scene,
+          );
       await applyLoadResult(
         result,
         sourceLabel: projectName,
@@ -519,7 +526,6 @@ class ProjectLifecycleCoordinator {
       });
     }
   }
-
 
   Future<void> reloadCurrentScene() async {
     if (isEngineBacked() && getEngineRepository() != null) {
@@ -607,7 +613,8 @@ class ProjectLifecycleCoordinator {
         uiController.loadError = null;
         uiController.statusMessage = '$sourceLabel · core scene ready';
       } else {
-        uiController.loadError = result.errors.isNotEmpty ? result.errors.join('\n') : null;
+        uiController.loadError =
+            result.errors.isNotEmpty ? result.errors.join('\n') : null;
         uiController.statusMessage = scene == null
             ? 'RenderScene load failed.'
             : '$sourceLabel · ${scene.objectCount} objects';
@@ -625,7 +632,9 @@ class ProjectLifecycleCoordinator {
           );
           sessionState.restoredInitialView = null;
           viewWorkspace.setActiveTab(viewWorkspace.activeTabId);
-          sessionState.projectionMode = openedViewTabById(viewWorkspace.activeTabId ?? '')?.projectionMode ??
+          sessionState.projectionMode =
+              openedViewTabById(viewWorkspace.activeTabId ?? '')
+                      ?.projectionMode ??
                   RenderSceneProjectionMode.topDown;
           sessionState.usesProjectionDefaultVisibility = true;
           sessionState.usesProjectionDefaultDisplayStyle = true;
@@ -641,12 +650,14 @@ class ProjectLifecycleCoordinator {
         } else if (!resetProjectChanges && preserveViewport) {
           // Deferred secondary hydration delivers metadata-only Revit proxy
           // records (`view_3d`, `sheet`) when omitted from the fast primary stage.
-          if (viewWorkspace.cameraViews.isEmpty && scene.importedCameras.isNotEmpty) {
+          if (viewWorkspace.cameraViews.isEmpty &&
+              scene.importedCameras.isNotEmpty) {
             for (final cam in RevitViewsHydration.hydrateCameras(scene)) {
               viewWorkspace.registerCameraView(cam);
             }
           }
-          if (sheetWorkspace.sheets.isEmpty && scene.importedSheets.isNotEmpty) {
+          if (sheetWorkspace.sheets.isEmpty &&
+              scene.importedSheets.isNotEmpty) {
             sheetWorkspace.replaceSheets(
               RevitViewsHydration.hydrateSheets(
                 scene,
@@ -694,7 +705,8 @@ class ProjectLifecycleCoordinator {
         surfaceTool.floorTopMeters = activeLevel?.elevationMeters ?? 0.0;
         surfaceTool.heightMeters = activeLevel?.defaultWallHeightMeters ??
             RenderSceneEditor.defaultWallHeightMeters;
-        if (sessionState.usesProjectionDefaultVisibility || sessionState.visibleKinds.isEmpty) {
+        if (sessionState.usesProjectionDefaultVisibility ||
+            sessionState.visibleKinds.isEmpty) {
           sessionState.visibleKinds = defaultVisibleKindsForProjection(scene);
           sessionState.usesProjectionDefaultVisibility = true;
         } else {
@@ -703,7 +715,8 @@ class ProjectLifecycleCoordinator {
             scene: sceneForViewport(scene),
           );
         }
-        sessionState.visibleKinds = ensurePlanCoreVisibility(sessionState.visibleKinds, scene);
+        sessionState.visibleKinds =
+            ensurePlanCoreVisibility(sessionState.visibleKinds, scene);
       }
     });
 
@@ -721,7 +734,8 @@ class ProjectLifecycleCoordinator {
     if (preserveViewport || nativeGeometryAlreadyLoaded) {
       await viewportController.setProjectionMode(sessionState.projectionMode);
     }
-    await viewportController.setOrbitProjectionStyle(sessionState.orbitProjectionStyle);
+    await viewportController
+        .setOrbitProjectionStyle(sessionState.orbitProjectionStyle);
     await viewportController.setDisplayStyle(sessionState.displayStyle);
     if (!preserveViewport) {
       draftSession.interactionMode = RenderSceneInteractionMode.select;
@@ -782,8 +796,8 @@ class ProjectLifecycleCoordinator {
   }
 
   Future<void> refreshProjectUnitSettings() async {
-    final isImperial =
-        sessionState.settings.lengthUnit == 'foot' || sessionState.settings.lengthUnit == 'inch';
+    final isImperial = sessionState.settings.lengthUnit == 'foot' ||
+        sessionState.settings.lengthUnit == 'inch';
     final userPreferredSettings = ProjectUnitSettings(
       system: isImperial ? 'imperial' : 'metric',
       length: sessionState.settings.lengthUnit,
@@ -803,8 +817,10 @@ class ProjectLifecycleCoordinator {
       final raw = await projectPersistence.getUnitSettings();
       var settings = ProjectUnitSettings.fromMap(raw);
       final rawLength = raw['length']?.toString();
-      final hasCustomLength = rawLength != null && rawLength.isNotEmpty && rawLength != 'meter';
-      if ((raw.isEmpty || !hasCustomLength) && sessionState.settings.lengthUnit != 'meter') {
+      final hasCustomLength =
+          rawLength != null && rawLength.isNotEmpty && rawLength != 'meter';
+      if ((raw.isEmpty || !hasCustomLength) &&
+          sessionState.settings.lengthUnit != 'meter') {
         settings = userPreferredSettings;
         await projectPersistence.setUnitSettings(
           system: settings.system,
@@ -823,5 +839,4 @@ class ProjectLifecycleCoordinator {
       // if an optional read fails; authoring remains in metres internally.
     }
   }
-
 }

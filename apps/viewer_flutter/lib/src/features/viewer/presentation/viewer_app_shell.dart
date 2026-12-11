@@ -38,11 +38,13 @@ class ViewerApp extends StatefulWidget {
     this.source,
     this.startDependencies,
     this.preferEngineBackedBundledSample = false,
+    this.initialVisualizationSample = false,
   });
 
   final RenderSceneSource? source;
   final ViewerStartDependencies? startDependencies;
   final bool preferEngineBackedBundledSample;
+  final bool initialVisualizationSample;
 
   @override
   State<ViewerApp> createState() => _ViewerAppState();
@@ -106,48 +108,56 @@ class _ViewerAppState extends State<ViewerApp> {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: widget.source == null
-          ? _settings.onboardingComplete
-              ? _StartScreenGate(
-                  dependencies: _startDependencies,
-                  preferEngineBackedBundledSample:
-                      widget.preferEngineBackedBundledSample,
-                  appTheme: _settings.appTheme,
-                  viewportTheme: _settings.viewportTheme,
-                  largeTouchTargets: _settings.largeTouchTargets,
-                  highContrast: _settings.highContrast,
-                  textScale: _settings.textScale,
-                  onAppThemeChanged: (theme) => _updateSettings(
-                    _settings.copyWith(appTheme: theme),
-                  ),
-                  onViewportThemeChanged: (theme) => _updateSettings(
-                    _settings.copyWith(viewportTheme: theme),
-                  ),
-                  onLargeTouchTargetsChanged: (value) => _updateSettings(
-                    _settings.copyWith(largeTouchTargets: value),
-                  ),
-                  onHighContrastChanged: (value) => _updateSettings(
-                    _settings.copyWith(highContrast: value),
-                  ),
-                  onTextScaleChanged: (value) => _updateSettings(
-                    _settings.copyWith(textScale: value),
-                  ),
-                  settings: _settings,
-                  onSettingsChanged: _updateSettings,
-                )
-              : OnboardingPage(
-                  onComplete: () => _updateSettings(
-                    _settings.copyWith(onboardingComplete: true),
-                  ),
-                )
-          : ViewerHomePage(
-              source: widget.source!,
-              preferEngineBackedBundledSample:
-                  widget.preferEngineBackedBundledSample,
+      home: widget.initialVisualizationSample && widget.source == null
+          ? ViewerHomePage(
+              source: const AssetRenderSceneSource(),
+              initialVisualizationSample: true,
               viewportTheme: _settings.viewportTheme.renderSceneTheme,
               settings: _settings,
               onSettingsChanged: _updateSettings,
-            ),
+            )
+          : widget.source == null
+              ? _settings.onboardingComplete
+                  ? _StartScreenGate(
+                      dependencies: _startDependencies,
+                      preferEngineBackedBundledSample:
+                          widget.preferEngineBackedBundledSample,
+                      appTheme: _settings.appTheme,
+                      viewportTheme: _settings.viewportTheme,
+                      largeTouchTargets: _settings.largeTouchTargets,
+                      highContrast: _settings.highContrast,
+                      textScale: _settings.textScale,
+                      onAppThemeChanged: (theme) => _updateSettings(
+                        _settings.copyWith(appTheme: theme),
+                      ),
+                      onViewportThemeChanged: (theme) => _updateSettings(
+                        _settings.copyWith(viewportTheme: theme),
+                      ),
+                      onLargeTouchTargetsChanged: (value) => _updateSettings(
+                        _settings.copyWith(largeTouchTargets: value),
+                      ),
+                      onHighContrastChanged: (value) => _updateSettings(
+                        _settings.copyWith(highContrast: value),
+                      ),
+                      onTextScaleChanged: (value) => _updateSettings(
+                        _settings.copyWith(textScale: value),
+                      ),
+                      settings: _settings,
+                      onSettingsChanged: _updateSettings,
+                    )
+                  : OnboardingPage(
+                      onComplete: () => _updateSettings(
+                        _settings.copyWith(onboardingComplete: true),
+                      ),
+                    )
+              : ViewerHomePage(
+                  source: widget.source!,
+                  preferEngineBackedBundledSample:
+                      widget.preferEngineBackedBundledSample,
+                  viewportTheme: _settings.viewportTheme.renderSceneTheme,
+                  settings: _settings,
+                  onSettingsChanged: _updateSettings,
+                ),
     );
   }
 }
@@ -235,7 +245,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
           }
         }
       });
-      final args = await channel.invokeMapMethod<String, dynamic>('getLaunchArgs');
+      final args =
+          await channel.invokeMapMethod<String, dynamic>('getLaunchArgs');
       if (args != null && mounted) {
         _applyLaunchArgs(args);
       }
@@ -372,7 +383,6 @@ class _StartScreenGateState extends State<_StartScreenGate> {
   }
 
   Future<void> _createProject() async {
-
     if (_launch.state.busy) return;
     AppTelemetry.track('blank_project_started');
     _launch.createBlankProject();
@@ -400,7 +410,8 @@ class _StartScreenGateState extends State<_StartScreenGate> {
     ProjectTemplate template,
   ) {
     final sessionFactory = widget.dependencies.sessionFactory;
-    if (sessionFactory == null) return Future<StartScreenProjectPreview?>.value();
+    if (sessionFactory == null)
+      return Future<StartScreenProjectPreview?>.value();
     return _previewRenderQueue.run<StartScreenProjectPreview?>(() async {
       if (!mounted || _launch.state.hasLaunchTarget) return null;
       await Future<void>.delayed(Duration.zero);
@@ -681,9 +692,17 @@ class _StartScreenGateState extends State<_StartScreenGate> {
         syncCoordinator: widget.dependencies.syncCoordinator,
         preferEngineBackedBundledSample: true,
         initialTemplate: template,
-        initialIfcPath: template == null && !launch.createBlank && launch.projectPath == _initialIfcPath ? _initialIfcPath : null,
+        initialIfcPath: template == null &&
+                !launch.createBlank &&
+                launch.projectPath == _initialIfcPath
+            ? _initialIfcPath
+            : null,
         initialBlankProject: launch.createBlank,
-        initialProjectJson: (template != null || launch.createBlank || launch.projectPath == _initialIfcPath) ? null : json,
+        initialProjectJson: (template != null ||
+                launch.createBlank ||
+                launch.projectPath == _initialIfcPath)
+            ? null
+            : json,
         initialProjectName: launch.projectName,
         initialProjectPath: launch.projectPath,
         initialSelectKind: _initialSelectKind,
