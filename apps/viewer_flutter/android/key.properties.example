@@ -2,5 +2,5 @@
 # Never commit android/key.properties or the keystore itself.
 storeFile=release-key.jks
 storePassword=replace-me
-keyAlias=tablet-bim
+keyAlias=lumen
 keyPassword=replace-me

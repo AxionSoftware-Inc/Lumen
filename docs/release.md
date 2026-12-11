@@ -1,4 +1,4 @@
-# Arvela production release
+# Lumen production release
 
 The app version is controlled by `apps/viewer_flutter/pubspec.yaml`. The current
 release line is `0.2.16+18` (`versionName` `0.2.16`, Android `versionCode` `18`).
@@ -9,9 +9,9 @@ Create a private Android upload/release keystore and set these environment
 variables in the release machine or CI secret store:
 
 ```powershell
-$env:ANDROID_KEYSTORE_PATH = 'C:\secure\tablet-bim-upload.jks'
+$env:ANDROID_KEYSTORE_PATH = 'C:\secure\lumen-release.jks'
 $env:ANDROID_KEYSTORE_PASSWORD = '...'
-$env:ANDROID_KEY_ALIAS = 'tablet-bim'
+$env:ANDROID_KEY_ALIAS = 'lumen'
 $env:ANDROID_KEY_PASSWORD = '...'
 $env:SENTRY_DSN = 'https://public-key@o0.ingest.sentry.io/project-id'
 ```
