@@ -272,6 +272,20 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   double _sunAzimuth = 215.0;
   double _sunAltitude = 46.0;
   double _exposureBias = 0.0;
+  String _ground = 'site';
+
+  void _openProject(_VisualizationProjectItem project) {
+    setState(() {
+      _activeProject = project;
+      _lightingOpen = false;
+      _lightPreset = 'daylight';
+      _season = 'summer';
+      _sunAzimuth = 215.0;
+      _sunAltitude = 46.0;
+      _exposureBias = 0.0;
+      _ground = 'site';
+    });
+  }
 
   Future<void> _applyLighting({bool reBakeShadows = false}) async {
     try {
@@ -288,6 +302,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       );
     } catch (_) {
       // View may still be initializing.
+    }
+  }
+
+  Future<void> _applyGround(String surface) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setGround', surface);
+    } on MissingPluginException {
+      // The platform view can be disposed while the dropdown closes.
     }
   }
 
@@ -417,6 +439,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
             Positioned(
               right: 16,
               top: 16,
+              bottom: 16,
               child: SafeArea(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -442,7 +465,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     ),
                     if (_lightingOpen) ...<Widget>[
                       const SizedBox(height: 10),
-                      Container(
+                      Flexible(child: Container(
                         width: 280,
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -452,9 +475,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                             color: Colors.white.withValues(alpha: 0.14),
                           ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
                           children: <Widget>[
                             const Text(
                               'Fasl',
@@ -534,7 +557,17 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                   backgroundColor: const Color(0xFF1E293B),
                                   side: BorderSide.none,
                                   onSelected: (_) {
-                                    setState(() => _lightPreset = entry.$1);
+                                    setState(() {
+                                      _lightPreset = entry.$1;
+                                      if (active.isExterior) {
+                                        _sunAltitude = switch (entry.$1) {
+                                          'golden' => 7.0,
+                                          'evening' => -6.0,
+                                          'studio' => 56.0,
+                                          _ => 46.0,
+                                        };
+                                      }
+                                    });
                                     unawaited(_applyLighting(reBakeShadows: true));
                                   },
                                 );
@@ -568,7 +601,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                             ),
                             Slider(
                               value: _sunAltitude,
-                              min: 12,
+                              min: active.isExterior ? -12 : 12,
                               max: 78,
                               onChanged: (v) {
                                 setState(() => _sunAltitude = v);
@@ -593,9 +626,35 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 unawaited(_applyLighting());
                               },
                             ),
+                            if (active.isExterior)
+                              DropdownButton<String>(
+                                isExpanded: true,
+                                dropdownColor: const Color(0xFF1E293B),
+                                style: const TextStyle(color: Colors.white),
+                                value: _ground,
+                                items: const <DropdownMenuItem<String>>[
+                                  DropdownMenuItem(
+                                    value: 'site',
+                                    child: Text('Ko‘cha, trotuar va maysazor'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'grass',
+                                    child: Text('Maysazor'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'sand',
+                                    child: Text('Qum'),
+                                  ),
+                                ],
+                                onChanged: (surface) {
+                                  if (surface == null) return;
+                                  setState(() => _ground = surface);
+                                  unawaited(_applyGround(surface));
+                                },
+                              ),
                           ],
                         ),
-                      ),
+                      )),
                     ],
                   ],
                 ),
@@ -698,7 +757,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     borderRadius: BorderRadius.circular(18),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: () => setState(() => _activeProject = project),
+                      onTap: () => _openProject(project),
                       child: Container(
                         decoration: BoxDecoration(
                           border: Border.all(

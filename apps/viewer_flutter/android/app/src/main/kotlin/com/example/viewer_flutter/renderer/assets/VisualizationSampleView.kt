@@ -44,6 +44,7 @@ import java.io.RandomAccessFile
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal class VisualizationSampleFactory(
   private val messenger: BinaryMessenger? = null,
@@ -84,6 +85,7 @@ internal class VisualizationSampleView(
   private val view: View
   private val camera: Camera
   private var colorGrading: ColorGrading
+  private var gradingSeason: String? = null
   private val cameraEntity: Int
   private val sun: Int
   private var aoRadius = 0.25f
@@ -96,6 +98,7 @@ internal class VisualizationSampleView(
   private var iblTexture: com.google.android.filament.Texture? = null
   private var skybox: com.google.android.filament.Skybox? = null
   private var skyboxTexture: com.google.android.filament.Texture? = null
+  private var exteriorEnvironment: VisualizationEnvironment? = null
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
   private var bakedShadowIndexBuffer: IndexBuffer? = null
@@ -216,9 +219,9 @@ internal class VisualizationSampleView(
     sunBuilder.build(engine, sun)
     scene.addEntity(sun)
     try {
-      val environment = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
-      ibl = environment.indirectLight
-      iblTexture = environment.cubemap
+      val daylight = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
+      ibl = daylight.indirectLight
+      iblTexture = daylight.cubemap
       // Keep IBL moderate so directional sun and warm interior lights create
       // natural shadow contrast instead of flat grey ambient fill.
       ibl?.intensity = when {
@@ -227,10 +230,6 @@ internal class VisualizationSampleView(
         else -> 48000f
       }
       scene.indirectLight = ibl
-      skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
-      skybox = com.google.android.filament.Skybox.Builder()
-        .environment(skyboxTexture!!).build(engine)
-      scene.skybox = skybox
       val bytes = when {
         !filePath.isNullOrBlank() -> {
           val file = File(filePath)
@@ -271,9 +270,25 @@ internal class VisualizationSampleView(
           pitch = 0.28
           distance = maxExtent * 2.2
           maxDistance = max(250.0, maxExtent * 8.0)
+          val environment = VisualizationEnvironment(engine, scene, bounds)
+          try {
+            environment.load()
+            exteriorEnvironment = environment
+          } catch (error: Exception) {
+            environment.destroy()
+            Log.e("LumenSample", "Could not initialize the exterior environment", error)
+          }
         }
         baseSceneDistance = distance
         Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
+      }
+      if (exteriorEnvironment == null) {
+        skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
+        skybox = com.google.android.filament.Skybox.Builder()
+          .environment(skyboxTexture!!).build(engine)
+        scene.skybox = skybox
+      } else {
+        applyLighting("daylight", "summer", 215.0, 46.0, 0.0, false)
       }
       updateCamera()
     } catch (error: Throwable) {
@@ -290,7 +305,8 @@ internal class VisualizationSampleView(
         MotionEvent.ACTION_MOVE -> {
           if (!scale.isInProgress && event.pointerCount == 1) {
             yaw += (event.x - lastX) * 0.006
-            pitch = (pitch + (event.y - lastY) * 0.006).coerceIn(-0.15, 1.4)
+            val minPitch = if (exteriorEnvironment != null) 0.0 else -0.15
+            pitch = (pitch + (event.y - lastY) * 0.006).coerceIn(minPitch, 1.4)
             updateCamera()
           }
           lastX = event.x; lastY = event.y
@@ -323,6 +339,11 @@ internal class VisualizationSampleView(
           )
           result.success(null)
         }
+        "setGround" -> {
+          exteriorEnvironment?.setSurface(call.arguments as? String ?: "site")
+          requestRender()
+          result.success(null)
+        }
         else -> result.notImplemented()
       }
     }
@@ -338,6 +359,7 @@ internal class VisualizationSampleView(
     // use lightweight dynamic scaling + medium HDR buffer for 60-120 FPS motion,
     // and restore 100% native resolution + full post-processing on finger release.
     view.setShadowingEnabled(!active)
+    updateBakedShadowVisibility()
     setScreenSpaceReflections(!active)
     view.dithering = if (active) View.Dithering.NONE else View.Dithering.TEMPORAL
     view.renderQuality = View.RenderQuality().apply {
@@ -421,8 +443,10 @@ internal class VisualizationSampleView(
   }
 
   private fun updateProjection() {
-    camera.setProjection(45.0, viewportWidth.toDouble() / viewportHeight.toDouble(),
+    val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
+    camera.setProjection(45.0, aspect,
       max(0.01, distance / 10000.0), max(500.0, distance * 14.0), Camera.Fov.VERTICAL)
+    exteriorEnvironment?.updateCamera(yaw, pitch, aspect)
   }
 
   private fun requestRender() {
@@ -490,10 +514,12 @@ internal class VisualizationSampleView(
   }
   private fun bakeStaticShadowBatch(asset: TexturedGltfAsset) {
     destroyBakedShadowBatch()
+    if (exteriorEnvironment != null && sunDirection[1] >= -0.012f) return
     val bounds = asset.bounds
     val half = bounds.halfExtent
     val maxXZ = max(half[0], half[2]).coerceAtLeast(0.5f)
-    val groundY = bounds.center[1] - half[1] + (half[1] * 0.004f).coerceIn(0.002f, 0.03f)
+    val groundY = (exteriorEnvironment?.groundY ?: (bounds.center[1] - half[1])) +
+      (half[1] * 0.004f).coerceIn(0.002f, 0.03f)
 
     // Extend the shadow catcher quad slightly beyond the model footprint so
     // directional sun shadows never clip at the boundary.
@@ -562,10 +588,10 @@ internal class VisualizationSampleView(
 
       val dzTop = (wMaxY - groundY).coerceAtLeast(0f)
       val dzBot = (wMinY - groundY).coerceAtLeast(0f)
-      val sMinX = minOf(wMinX - dzBot * slopeX, wMinX - dzTop * slopeX)
-      val sMaxX = maxOf(wMaxX - dzBot * slopeX, wMaxX - dzTop * slopeX)
-      val sMinZ = minOf(wMinZ - dzBot * slopeZ, wMinZ - dzTop * slopeZ)
-      val sMaxZ = maxOf(wMaxZ - dzBot * slopeZ, wMaxZ - dzTop * slopeZ)
+      val sMinX = minOf(wMinX + dzBot * slopeX, wMinX + dzTop * slopeX)
+      val sMaxX = maxOf(wMaxX + dzBot * slopeX, wMaxX + dzTop * slopeX)
+      val sMinZ = minOf(wMinZ + dzBot * slopeZ, wMinZ + dzTop * slopeZ)
+      val sMaxZ = maxOf(wMaxZ + dzBot * slopeZ, wMaxZ + dzTop * slopeZ)
 
       val ix0 = (((sMinX - minX) / spanX) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
       val ix1 = (((sMaxX - minX) / spanX) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
@@ -736,6 +762,14 @@ internal class VisualizationSampleView(
       .build(engine, entity)
     scene.addEntity(entity)
     bakedShadowEntity = entity
+    updateBakedShadowVisibility()
+  }
+
+  private fun updateBakedShadowVisibility() {
+    if (bakedShadowEntity == 0 || exteriorEnvironment == null) return
+    val manager = engine.renderableManager
+    val visible = interactionResolution && sunDirection[1] < -0.012f
+    manager.setLayerMask(manager.getInstance(bakedShadowEntity), 0xff, if (visible) 1 else 0)
   }
 
   private fun destroyBakedShadowBatch() {
@@ -766,7 +800,8 @@ internal class VisualizationSampleView(
     reBakeShadows: Boolean,
   ) {
     val azRad = Math.toRadians(azimuthDegrees)
-    val altRad = Math.toRadians(altitudeDegrees.coerceIn(10.0, 82.0))
+    val altitude = altitudeDegrees.coerceIn(if (exteriorEnvironment != null) -12.0 else 10.0, 82.0)
+    val altRad = Math.toRadians(altitude)
     val cosAlt = cos(altRad)
     val dx = -(cosAlt * cos(azRad)).toFloat()
     val dy = -sin(altRad).toFloat()
@@ -790,8 +825,11 @@ internal class VisualizationSampleView(
     val sunR = (presetVals[0] * seasonVals[0]).coerceIn(0f, 1f)
     val sunG = (presetVals[1] * seasonVals[1]).coerceIn(0f, 1f)
     val sunB = (presetVals[2] * seasonVals[2]).coerceIn(0f, 1f)
-    val sunIntensity = presetVals[3]
-    val iblIntensity = presetVals[4] * seasonVals[3]
+    val outdoorLight = if (exteriorEnvironment != null) {
+      ((altitude + 2.0) / 25.0).coerceIn(0.0, 1.0).toFloat()
+    } else 1f
+    val sunIntensity = presetVals[3] * sqrt(outdoorLight)
+    val iblIntensity = presetVals[4] * seasonVals[3] * (0.11f + 0.89f * outdoorLight)
     val baseSensitivity = presetVals[5]
 
     val lm = engine.lightManager
@@ -803,45 +841,54 @@ internal class VisualizationSampleView(
     }
     ibl?.intensity = iblIntensity
 
-    val oldGrading = colorGrading
-    colorGrading = ColorGrading.Builder()
-      .toneMapping(ColorGrading.ToneMapping.ACES)
-      .whiteBalance(seasonVals[4], seasonVals[5])
-      .contrast(seasonVals[6])
-      .saturation(seasonVals[7])
-      .build(engine)
-    view.colorGrading = colorGrading
-    engine.destroyColorGrading(oldGrading)
+    if (gradingSeason != season) {
+      val oldGrading = colorGrading
+      colorGrading = ColorGrading.Builder()
+        .toneMapping(ColorGrading.ToneMapping.ACES)
+        .whiteBalance(seasonVals[4], seasonVals[5])
+        .contrast(seasonVals[6])
+        .saturation(seasonVals[7])
+        .build(engine)
+      view.colorGrading = colorGrading
+      engine.destroyColorGrading(oldGrading)
+      gradingSeason = season
+    }
 
+    val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
     if (isExterior) {
+      val sensitivity = baseSensitivity * evMult
+      camera.setExposure(16f, 1f / 125f, sensitivity)
+      val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season)
       view.fogOptions = View.FogOptions().apply {
         enabled = true
-        distance = (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
-        maximumOpacity = when (season) {
+        distance = if (horizon != null) (baseSceneDistance * 1.45).toFloat().coerceAtLeast(36f)
+          else (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
+        maximumOpacity = if (horizon != null) 1f else when (season) {
           "winter" -> 0.55f
           "autumn" -> 0.42f
           else -> 0.28f
         }
-        density = when (season) {
+        density = if (horizon != null) (3.2 / baseSceneDistance.coerceAtLeast(85.0)).toFloat() else when (season) {
           "winter" -> 0.14f
           "autumn" -> 0.10f
           else -> 0.06f
         }
-        color = when (season) {
+        color = if (horizon != null) {
+          heightFalloff = 0f
+          // Filament multiplies fog color by the pre-exposed IBL luminance.
+          val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
+          FloatArray(3) { horizon[it] / luminance }
+        } else when (season) {
           "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
           "autumn" -> floatArrayOf(0.94f, 0.82f, 0.68f)
           "spring" -> floatArrayOf(0.84f, 0.92f, 0.96f)
           else -> floatArrayOf(0.86f, 0.91f, 0.98f)
         }
       }
-    }
-
-    val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
-    if (isExterior) {
-      camera.setExposure(16f, 1f / 125f, baseSensitivity * evMult)
     } else {
       camera.setExposure(8f, 1f / 100f, (baseSensitivity * 1.25f) * evMult)
     }
+    updateBakedShadowVisibility()
 
     if (reBakeShadows) {
       sample?.let { loaded ->
@@ -865,6 +912,7 @@ internal class VisualizationSampleView(
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
     destroyBakedShadowBatch()
+    exteriorEnvironment?.destroy()
     sample?.destroy()
     interiorLights.forEach { entity ->
       scene.removeEntity(entity)
