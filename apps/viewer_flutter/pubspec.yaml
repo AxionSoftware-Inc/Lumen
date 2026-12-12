@@ -42,6 +42,7 @@ flutter:
     - assets/visualization/modern_apartment_interior.glb
     - assets/visualization/modern_house.glb
     - assets/visualization/mossgate_lightweight.glb
+    - assets/visualization/materials/
     - assets/sample_project.json
     - assets/render_scene.json
     - assets/projects/

@@ -1,0 +1,48 @@
+{
+  "license": "CC0-1.0",
+  "license_url": "https://polyhaven.com/license",
+  "materials": {
+    "oak": {
+      "url": "https://polyhaven.com/a/oak_wood_planks",
+      "dimensions_mm": [
+        1200.0000476837158,
+        1200.0000476837158
+      ]
+    },
+    "concrete": {
+      "url": "https://polyhaven.com/a/concrete_wall_009",
+      "dimensions_mm": [
+        1804.9999475479126,
+        1804.9999475479126
+      ]
+    },
+    "limestone": {
+      "url": "https://polyhaven.com/a/stone_tiles",
+      "dimensions_mm": [
+        3170.0000762939453,
+        3169.999837875366
+      ]
+    },
+    "ceramic": {
+      "url": "https://polyhaven.com/a/square_tiles_03",
+      "dimensions_mm": [
+        2000,
+        2000
+      ]
+    },
+    "asphalt": {
+      "url": "https://polyhaven.com/a/asphalt_03",
+      "dimensions_mm": [
+        2049.999713897705,
+        2049.999713897705
+      ]
+    },
+    "brick": {
+      "url": "https://polyhaven.com/a/brick_wall_006",
+      "dimensions_mm": [
+        3000,
+        3000
+      ]
+    }
+  }
+}

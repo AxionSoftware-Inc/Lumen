@@ -1,12 +1,14 @@
 package com.example.viewer_flutter
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.SurfaceView
+import android.view.ViewConfiguration
 import android.view.View as AndroidView
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -42,9 +44,11 @@ import java.nio.channels.FileChannel
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 internal class VisualizationSampleFactory(
   private val messenger: BinaryMessenger? = null,
@@ -58,6 +62,7 @@ internal class VisualizationSampleFactory(
     return VisualizationSampleView(
       context = context,
       messenger = messenger,
+      platformViewId = viewId,
       sceneId = sceneId,
       assetPath = assetPath,
       filePath = filePath,
@@ -70,6 +75,7 @@ internal class VisualizationSampleFactory(
 internal class VisualizationSampleView(
   private val context: Context,
   private val messenger: BinaryMessenger? = null,
+  platformViewId: Int = 0,
   private val sceneId: String,
   private val assetPath: String? = null,
   private val filePath: String? = null,
@@ -109,29 +115,38 @@ internal class VisualizationSampleView(
   private val lightingChannel: MethodChannel? = messenger?.let {
     MethodChannel(it, "lumen/visualization_lighting")
   }
+  private val materialChannel = messenger?.let { MethodChannel(it, "lumen/visualization_materials/$platformViewId") }
+  private val pickHandler = Handler(Looper.getMainLooper())
+  private var pickGeneration = 0L
+  private var materialMode = false
+  private var tapX = 0f
+  private var tapY = 0f
+  private var touchMoved = false
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
   private var disposed = false
   private var frameScheduled = false
+  private var animationFrameScheduled = false
   private var cameraDirty = true
   private var yaw = 0.0
   private var pitch = 0.0
   private var distance = 4.0
   private var maxDistance = 100.0
   private var center = floatArrayOf(0f, 0f, 0f)
+  private var panX = 0.0
+  private var panY = 0.0
+  private var panZ = 0.0
+  private var panMode = false
   private var viewportWidth = 1
   private var viewportHeight = 1
   private var projectionAspect = 0.0
   private var projectionDistance = 0.0
   private var lastX = 0f
   private var lastY = 0f
+  private var lastSpan = 0f
+  private var lastPointerCount = 0
+  private val minimumPinchSpan = 24f * context.resources.displayMetrics.density
   private var interactionResolution = false
   private var settleFrames = 0
-  private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-    override fun onScale(detector: ScaleGestureDetector): Boolean {
-      distance = (distance / detector.scaleFactor).coerceIn(0.2, maxDistance)
-      updateCamera()
-      return true
-    }
-  })
 
   init {
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
@@ -247,7 +262,10 @@ internal class VisualizationSampleView(
         }
         else -> readAsset("flutter_assets/assets/visualization/modern_apartment_interior.glb")
       }
-      sample = TexturedGltfAsset.load(engine, scene, bytes)
+      sample = TexturedGltfAsset.load(
+        engine, scene, bytes, context.getSharedPreferences("visualization_materials", Context.MODE_PRIVATE),
+        filePath ?: assetPath ?: sceneId,
+      ) { path -> context.assets.open("flutter_assets/$path") }
       sample?.bounds?.let { bounds ->
         center = bounds.center
         val half = bounds.halfExtent
@@ -299,27 +317,36 @@ internal class VisualizationSampleView(
       loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
     }
     surface.setOnTouchListener { _, event ->
-      scale.onTouchEvent(event)
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
-          lastX = event.x; lastY = event.y
+          tapX = event.x
+          tapY = event.y
+          touchMoved = false
+          updateGesture(event, applyMovement = false)
           setInteractionResolution(true)
         }
+        MotionEvent.ACTION_POINTER_DOWN -> {
+          touchMoved = true
+          updateGesture(event, applyMovement = false)
+        }
+        MotionEvent.ACTION_POINTER_UP -> updateGesture(event, applyMovement = false, skip = event.actionIndex)
         MotionEvent.ACTION_MOVE -> {
-          if (!scale.isInProgress && event.pointerCount == 1) {
-            yaw += (event.x - lastX) * 0.006
-            val minPitch = if (exteriorEnvironment != null) 0.0 else -0.15
-            pitch = (pitch + (event.y - lastY) * 0.006).coerceIn(minPitch, 1.4)
-            updateCamera()
+          if (!materialMode || touchMoved) {
+            updateGesture(event, applyMovement = true)
+          } else if (hypot(event.x - tapX, event.y - tapY) > touchSlop) {
+            touchMoved = true
+            updateGesture(event, applyMovement = false)
           }
-          lastX = event.x; lastY = event.y
         }
-        MotionEvent.ACTION_POINTER_UP -> {
-          val remaining = if (event.actionIndex == 0) 1 else 0
-          lastX = event.getX(remaining)
-          lastY = event.getY(remaining)
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          lastPointerCount = 0
+          setInteractionResolution(false)
+          if (materialMode && event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
+            pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
+              if (!disposed && materialMode) materialChannel?.invokeMethod("selection", selection)
+            }
+          }
         }
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> setInteractionResolution(false)
       }
       true
     }
@@ -352,12 +379,154 @@ internal class VisualizationSampleView(
           requestRender()
           result.success(null)
         }
+        "setPanMode" -> {
+          panMode = call.arguments == true
+          lastPointerCount = 0
+          result.success(null)
+        }
+        else -> result.notImplemented()
+      }
+    }
+    materialChannel?.setMethodCallHandler { call, result ->
+      if (disposed) {
+        result.success(null)
+        return@setMethodCallHandler
+      }
+      when (call.method) {
+        "catalog" -> result.success(ViewportMaterial.catalog())
+        "setMode" -> {
+          materialMode = call.arguments == true
+          view.isTransparentPickingEnabled = materialMode
+          pickGeneration++
+          result.success(null)
+        }
+        "apply" -> {
+          val id = call.argument<Int>("material")
+          result.success(id?.let { applyMaterialChange(it, call.argument<String>("preset")) })
+        }
+        "drop" -> {
+          val preset = call.argument<String>("preset")
+          val x = call.argument<Double>("x")
+          val y = call.argument<Double>("y")
+          if (preset == null || x == null || y == null || !materialMode ||
+            x < 0 || x >= 1 || y < 0 || y >= 1 || !x.isFinite() || !y.isFinite()
+          ) {
+            result.success(null)
+          } else {
+            pickMaterial(
+              (x * viewportWidth).toInt(),
+              (y * viewportHeight).toInt(),
+              cancelled = { result.success(null) },
+            ) { selection ->
+              val id = selection?.get("id") as? Int
+              result.success(id?.let { applyMaterialChange(it, preset) })
+            }
+          }
+        }
         else -> result.notImplemented()
       }
     }
     ui.renderCallback = this
     ui.attachTo(surface)
     requestRender()
+  }
+
+  private fun applyMaterialChange(id: Int, preset: String?): Map<String, Any>? {
+    val asset = sample ?: return null
+    val applied = asset.applyMaterial(id, preset) ?: return null
+    if (exteriorEnvironment == null && bakedShadowEntity != 0) {
+      runCatching { bakeStaticShadowBatch(asset) }.onFailure {
+        Log.w("LumenSample", "Could not refresh baked shadows after a material change", it)
+      }
+    }
+    settleFrames = 2
+    requestRender()
+    return applied
+  }
+
+  private fun pickMaterial(
+    x: Int,
+    y: Int,
+    cancelled: () -> Unit = {},
+    selected: (Map<String, Any>?) -> Unit,
+  ) {
+    val asset = sample?.takeUnless { it.isLoading }
+    if (asset == null || swapChain == null || x !in 0 until viewportWidth || y !in 0 until viewportHeight) {
+      selected(null)
+      return
+    }
+    applyCamera()
+    val model = camera.getModelMatrix(FloatArray(16))
+    val origin = floatArrayOf(model[12], model[13], model[14], 1f)
+    val fov = tan(Math.PI / 8.0).toFloat()
+    val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
+    val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
+    val ray = FloatArray(4)
+    for (axis in 0..2) ray[axis] = model[axis] * horizontal + model[4 + axis] * vertical - model[8 + axis]
+    val near = camera.near
+    val generation = ++pickGeneration
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (disposed || !materialMode || generation != pickGeneration || sample !== asset) {
+        cancelled()
+        return@pick
+      }
+      val depth = if (hit.depth > 0f) near / hit.depth else Float.POSITIVE_INFINITY
+      selected(asset.selectMaterial(hit.renderable, origin, ray, depth))
+    }
+    settleFrames = maxOf(settleFrames, 3)
+    requestRender()
+  }
+
+  private fun updateGesture(event: MotionEvent, applyMovement: Boolean, skip: Int = -1) {
+    val count = event.pointerCount - if (skip >= 0) 1 else 0
+    if (count !in 1..2) {
+      lastPointerCount = 0
+      return
+    }
+    val first = if (skip == 0) 1 else 0
+    var x = event.getX(first)
+    var y = event.getY(first)
+    var span = 0f
+    if (count == 2) {
+      val second = if (skip == 0 || skip == 1) 2 else 1
+      val otherX = event.getX(second)
+      val otherY = event.getY(second)
+      span = hypot(x - otherX, y - otherY).coerceAtLeast(minimumPinchSpan)
+      x = (x + otherX) * 0.5f
+      y = (y + otherY) * 0.5f
+    }
+    if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
+      if (count == 2 || panMode) {
+        val nextDistance = if (count == 2) {
+          (distance * (lastSpan / span).coerceIn(0.67f, 1.5f)).coerceIn(0.2, maxDistance)
+        } else distance
+        panBetween(lastX, lastY, x, y, nextDistance)
+        distance = nextDistance
+      } else {
+        yaw += (x - lastX) * 0.006
+        val minPitch = if (exteriorEnvironment != null) 0.0 else -0.15
+        pitch = (pitch + (y - lastY) * 0.006).coerceIn(minPitch, 1.4)
+      }
+      updateCamera()
+    }
+    lastX = x
+    lastY = y
+    lastSpan = span
+    lastPointerCount = count
+  }
+
+  private fun panBetween(fromX: Float, fromY: Float, toX: Float, toY: Float, nextDistance: Double) {
+    // Keep the point on the orbit target plane under the same fingers through a pinch.
+    val units = 2.0 * tan(Math.PI / 8.0) / viewportHeight
+    val midX = viewportWidth * 0.5
+    val midY = viewportHeight * 0.5
+    val right = ((fromX - midX) * distance - (toX - midX) * nextDistance) * units
+    val up = ((toY - midY) * nextDistance - (fromY - midY) * distance) * units
+    val horizontalUp = up * sin(pitch)
+    panX += right * sin(yaw) - horizontalUp * cos(yaw)
+    panY += up * cos(pitch)
+    panZ -= right * cos(yaw) + horizontalUp * sin(yaw)
+    exteriorEnvironment?.let { panY = panY.coerceAtLeast(it.groundY - center[1] + 0.10) }
   }
 
   private fun setInteractionResolution(active: Boolean) {
@@ -446,6 +615,7 @@ internal class VisualizationSampleView(
 
   private fun updateCamera() {
     cameraDirty = true
+    pickGeneration++
     requestRender()
   }
 
@@ -460,12 +630,20 @@ internal class VisualizationSampleView(
       projectionDistance = distance
     }
     val cp = cos(pitch)
-    camera.lookAt(center[0] + distance * cp * cos(yaw), center[1] + distance * sin(pitch),
-      center[2] + distance * cp * sin(yaw), center[0].toDouble(), center[1].toDouble(), center[2].toDouble(), 0.0, 1.0, 0.0)
+    val targetX = center[0] + panX
+    val targetY = center[1] + panY
+    val targetZ = center[2] + panZ
+    camera.lookAt(targetX + distance * cp * cos(yaw), targetY + distance * sin(pitch),
+      targetZ + distance * cp * sin(yaw), targetX, targetY, targetZ, 0.0, 1.0, 0.0)
     exteriorEnvironment?.updateCamera(yaw, pitch, aspect)
   }
 
   private fun requestRender() {
+    if (animationFrameScheduled) {
+      Choreographer.getInstance().removeFrameCallback(this)
+      animationFrameScheduled = false
+      frameScheduled = false
+    }
     if (disposed || frameScheduled) return
     frameScheduled = true
     Choreographer.getInstance().postFrameCallback(this)
@@ -489,6 +667,7 @@ internal class VisualizationSampleView(
   }
   override fun doFrame(frameTimeNanos: Long) {
     frameScheduled = false
+    animationFrameScheduled = false
     if (disposed) return
     val chain = swapChain ?: return
     val asset = sample
@@ -525,6 +704,11 @@ internal class VisualizationSampleView(
       if (settleFrames > 0 && !interactionResolution) {
         settleFrames--
         requestRender()
+      }
+      if (sample?.hasAnimatedWater == true && !frameScheduled) {
+        animationFrameScheduled = true
+        frameScheduled = true
+        Choreographer.getInstance().postFrameCallbackDelayed(this, 25L)
       }
     } else {
       requestRender()
@@ -915,6 +1099,7 @@ internal class VisualizationSampleView(
     if (disposed) return
     disposed = true
     lightingChannel?.setMethodCallHandler(null)
+    materialChannel?.setMethodCallHandler(null)
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
     destroyBakedShadowBatch()

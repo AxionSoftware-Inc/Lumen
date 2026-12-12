@@ -1,0 +1,273 @@
+package com.example.viewer_flutter
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
+import com.google.android.filament.Engine
+import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
+import com.google.android.filament.android.TextureHelper
+import com.google.android.filament.filamat.MaterialBuilder
+import java.io.InputStream
+import kotlin.math.pow
+
+internal enum class ViewportMaterial(
+  val id: String,
+  val title: String,
+  val swatch: Int,
+  val pattern: Float,
+  val roughness: Float,
+  val metallic: Float = 0f,
+  val optical: OpticalSurface? = null,
+  val textureMeters: Float? = null,
+) {
+  OAK("oak", "Eman", 0xa8794c, 1f, 0.43f, textureMeters = 1.2f),
+  CONCRETE("concrete", "Beton", 0xacadab, 0f, 0.82f, textureMeters = 1.805f),
+  LIMESTONE("limestone", "Tosh plitka", 0xc5b497, 2f, 0.64f, textureMeters = 3.17f),
+  CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 2f),
+  ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 2.05f),
+  BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 3f),
+  STEEL("steel", "Po‘lat", 0x9da5ab, 4f, 0.31f, 1f),
+  BRONZE("bronze", "Bronza", 0xba8958, 4f, 0.28f, 1f),
+  GLASS("glass", "Shaffof shisha", 0xafceda, 0f, 0f, optical = OpticalSurface.GLASS),
+  FROSTED("frosted", "Xira shisha", 0xc2d7d9, 0f, 0f, optical = OpticalSurface.FROSTED_GLASS),
+  WATER("water", "Suv", 0x468da2, 0f, 0f, optical = OpticalSurface.WATER);
+
+  fun texturePath(map: String) = "assets/visualization/materials/${id}_$map.jpg"
+
+  companion object {
+    fun catalog(): List<Map<String, Any>> = entries.map {
+      buildMap {
+        put("id", it.id)
+        put("title", it.title)
+        put("swatch", it.swatch)
+        if (it.textureMeters != null) put("preview", it.texturePath("color"))
+      }
+    }
+
+    fun find(id: String) = entries.firstOrNull { it.id == id }
+  }
+}
+
+internal class VisualizationMaterialLibrary(
+  private val engine: Engine,
+  private val optics: VisualizationOptics,
+  private val openAsset: ((String) -> InputStream)?,
+) {
+  private var material: Material? = null
+  private var scannedMaterial: Material? = null
+  private val instances = mutableMapOf<ViewportMaterial, MaterialInstance>()
+  private val textures = mutableListOf<Texture>()
+
+  fun instance(preset: ViewportMaterial): MaterialInstance? {
+    preset.optical?.let { return optics.instance(it) }
+    instances[preset]?.let { return it }
+    if (preset.textureMeters != null && openAsset != null) {
+      return scannedInstance(preset)?.also { instances[preset] = it }
+    }
+    val surface = material ?: compile(scanned = false)?.also { material = it } ?: return null
+    fun linear(shift: Int): Float {
+      val value = ((preset.swatch shr shift) and 0xff) / 255f
+      return if (value <= 0.04045f) value / 12.92f else ((value + 0.055f) / 1.055f).pow(2.4f)
+    }
+    return surface.createInstance(preset.id).apply {
+      setParameter("albedo", linear(16), linear(8), linear(0))
+      setParameter("roughness", preset.roughness)
+      setParameter("metallic", preset.metallic)
+      setParameter("pattern", preset.pattern)
+      instances[preset] = this
+    }
+  }
+
+  fun destroy() {
+    instances.values.forEach(engine::destroyMaterialInstance)
+    material?.let(engine::destroyMaterial)
+    scannedMaterial?.let(engine::destroyMaterial)
+    textures.forEach(engine::destroyTexture)
+  }
+
+  private fun scannedInstance(preset: ViewportMaterial): MaterialInstance? {
+    val surface = scannedMaterial ?: compile(scanned = true)?.also { scannedMaterial = it } ?: return null
+    val loaded = mutableListOf<Texture>()
+    try {
+      for (map in listOf("color", "normal", "arm")) {
+        loaded.add(loadTexture(preset.texturePath(map), srgb = map == "color"))
+      }
+    } catch (error: Exception) {
+      loaded.forEach(engine::destroyTexture)
+      Log.w("LumenSample", "Could not load bundled material ${preset.id}", error)
+      return null
+    }
+    val sampler = TextureSampler(
+      TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
+      TextureSampler.MagFilter.LINEAR,
+      TextureSampler.WrapMode.REPEAT,
+    ).apply { anisotropy = 4f }
+    val instance = surface.createInstance(preset.id)
+    instance.setParameter("colorMap", loaded[0], sampler)
+    instance.setParameter("normalMap", loaded[1], sampler)
+    instance.setParameter("armMap", loaded[2], sampler)
+    instance.setParameter("meters", checkNotNull(preset.textureMeters))
+    textures.addAll(loaded)
+    Log.i("LumenSample", "Loaded bundled PBR material: ${preset.id}")
+    return instance
+  }
+
+  private fun loadTexture(path: String, srgb: Boolean): Texture {
+    val options = BitmapFactory.Options().apply {
+      inScaled = false
+      inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val bitmap = checkNotNull(openAsset).invoke(path).use {
+      requireNotNull(BitmapFactory.decodeStream(it, null, options)) { "Invalid material texture: $path" }
+    }
+    val texture = Texture.Builder()
+      .width(bitmap.width).height(bitmap.height)
+      .levels(32 - Integer.numberOfLeadingZeros(maxOf(bitmap.width, bitmap.height)))
+      .sampler(Texture.Sampler.SAMPLER_2D)
+      .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
+      .format(if (srgb) Texture.InternalFormat.SRGB8_A8 else Texture.InternalFormat.RGBA8)
+      .build(engine)
+    try {
+      TextureHelper.setBitmap(engine, texture, 0, bitmap)
+      texture.generateMipmaps(engine)
+      return texture
+    } catch (error: Exception) {
+      engine.destroyTexture(texture)
+      throw error
+    }
+  }
+
+  private fun compile(scanned: Boolean): Material? {
+    MaterialBuilder.init()
+    val builder = MaterialBuilder().name(if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr")
+      .shading(MaterialBuilder.Shading.LIT)
+      .doubleSided(true)
+      .reflectionMode(MaterialBuilder.ReflectionMode.SCREEN_SPACE)
+      .specularAntiAliasing(true)
+      .platform(MaterialBuilder.Platform.MOBILE)
+      .targetApi(MaterialBuilder.TargetApi.OPENGL)
+      .optimization(MaterialBuilder.Optimization.NONE)
+    if (scanned) {
+      for (map in listOf("colorMap", "normalMap", "armMap")) {
+        builder.samplerParameter(
+          MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
+          MaterialBuilder.ParameterPrecision.DEFAULT, map,
+        )
+      }
+      builder.uniformParameter(MaterialBuilder.UniformType.FLOAT, "meters")
+    } else {
+      builder
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "albedo")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallic")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "pattern")
+    }
+    val pkg = builder.material(if (scanned) SCANNED_SHADER else PBR_SHADER).build(engine)
+    if (!pkg.isValid) {
+      Log.w("LumenSample", "Could not compile ${if (scanned) "bundled texture" else "procedural"} materials")
+      return null
+    }
+    val buffer = pkg.buffer
+    return Material.Builder().payload(buffer, buffer.remaining()).build(engine)
+  }
+}
+
+private const val SCANNED_SHADER = """
+  float2 normalSlope(float3 normalSample) {
+    float3 n = normalSample * 2.0 - 1.0;
+    return n.xy / max(n.z, 0.35);
+  }
+  void material(inout MaterialInputs material) {
+    highp float3 p = getUserWorldPosition() / materialParams.meters;
+    float3 w = pow(abs(getWorldGeometricNormalVector()), float3(6.0));
+    w /= max(w.x + w.y + w.z, 0.0001);
+    float2 nx = normalSlope(texture(materialParams_normalMap, p.zy).rgb) * w.x;
+    float2 ny = normalSlope(texture(materialParams_normalMap, p.xz).rgb) * w.y;
+    float2 nz = normalSlope(texture(materialParams_normalMap, p.xy).rgb) * w.z;
+    float3 slope = float3(ny.x + nz.x, nx.y + nz.y, nx.x + ny.y);
+    float3x3 frame = getWorldTangentFrame();
+    material.normal = normalize(float3(dot(slope, frame[0]), dot(slope, frame[1]), 1.0));
+    prepareMaterial(material);
+    material.baseColor = float4(
+      texture(materialParams_colorMap, p.zy).rgb * w.x +
+      texture(materialParams_colorMap, p.xz).rgb * w.y +
+      texture(materialParams_colorMap, p.xy).rgb * w.z, 1.0);
+    float3 arm = texture(materialParams_armMap, p.zy).rgb * w.x +
+                 texture(materialParams_armMap, p.xz).rgb * w.y +
+                 texture(materialParams_armMap, p.xy).rgb * w.z;
+    material.ambientOcclusion = arm.r;
+    material.roughness = clamp(arm.g, 0.045, 1.0);
+    material.metallic = arm.b;
+  }
+"""
+
+private const val PBR_SHADER = """
+  highp float hashCell(highp float2 p) {
+    highp float3 q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float grain(highp float2 p) {
+    highp float2 i = floor(p);
+    highp float2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float value = mix(mix(hashCell(i), hashCell(i + float2(1, 0)), f.x),
+                      mix(hashCell(i + float2(0, 1)), hashCell(i + float2(1, 1)), f.x), f.y);
+    return mix(value, 0.5, smoothstep(0.25, 0.85, length(fwidth(p))));
+  }
+  float2 surfacePattern(highp float2 p) {
+    float kind = materialParams.pattern;
+    float fine = grain(p * 105.0);
+    if (kind < 0.5) {
+      float mottling = grain(p * 4.0) * 0.13 + fine * 0.18;
+      return float2(0.84 + mottling, (fine - 0.5) * 0.0016);
+    }
+    if (kind < 1.5) {
+      highp float rings = p.x * 73.0 + grain(p * float2(8.0, 1.7)) * 7.5;
+      float ring = cos(rings) * (1.0 - smoothstep(0.7, 2.5, fwidth(rings)));
+      float fibers = grain(p * float2(320.0, 5.0));
+      return float2(0.92 + 0.14 * ring + 0.13 * (fibers - 0.5), ring * 0.00048);
+    }
+    if (kind < 2.5) {
+      float clasts = grain(p * 22.0);
+      return float2(0.8 + 0.23 * grain(p * 2.3) + 0.14 * clasts, (clasts - 0.5) * 0.004);
+    }
+    if (kind < 3.5) {
+      highp float2 tile = p * 2.0;
+      highp float2 edge = 0.5 - abs(fract(tile) - 0.5);
+      float aa = max(0.004, min(0.25, length(fwidth(tile))));
+      float grout = 1.0 - smoothstep(0.004, 0.009 + aa, min(edge.x, edge.y));
+      grout *= 1.0 - smoothstep(0.09, 0.45, aa);
+      float tileTone = mix(hashCell(floor(tile)), 0.5, smoothstep(0.08, 0.38, aa));
+      return float2(0.96 + (tileTone - 0.5) * 0.08 - grout * 0.48, -grout * 0.002);
+    }
+    float brush = grain(p * float2(320.0, 3.0));
+    return float2(0.92 + brush * 0.13, (brush - 0.5) * 0.00024);
+  }
+  void material(inout MaterialInputs material) {
+    highp float3 p = getUserWorldPosition();
+    highp float3 n = getWorldGeometricNormalVector();
+    float3 w = pow(abs(n), float3(6.0));
+    w /= max(w.x + w.y + w.z, 0.0001);
+    float2 pattern = surfacePattern(p.zy) * w.x
+                   + surfacePattern(p.xz) * w.y
+                   + surfacePattern(p.xy) * w.z;
+    highp float3 dx = dFdx(p);
+    highp float3 dy = dFdy(p);
+    highp float3 tx = cross(dy, n);
+    highp float3 ty = cross(n, dx);
+    highp float det = dot(dx, tx);
+    highp float3 gradient = (tx * dFdx(pattern.y) + ty * dFdy(pattern.y))
+      * (sign(det) / max(abs(det), 0.00000001));
+    gradient /= max(1.0, length(gradient) * 2.5);
+    float3x3 frame = getWorldTangentFrame();
+    material.normal = normalize(float3(-dot(gradient, frame[0]), -dot(gradient, frame[1]), 1.0));
+    prepareMaterial(material);
+    material.baseColor = float4(materialParams.albedo * pattern.x, 1.0);
+    material.roughness = clamp(materialParams.roughness + (1.0 - pattern.x) * 0.13, 0.05, 1.0);
+    material.metallic = materialParams.metallic;
+  }
+"""

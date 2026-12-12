@@ -31,6 +31,7 @@ import '../infrastructure/render_scene_source.dart';
 import 'viewport/render_scene_viewport_painter.dart';
 import 'viewport/render_scene_viewport_projection.dart';
 import 'viewport/render_scene_viewport_types.dart';
+import 'viewport/visualization_material_panel.dart';
 import 'workspace/workspace_chrome.dart';
 
 class ViewerApp extends StatefulWidget {
@@ -267,6 +268,16 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   _VisualizationProjectItem? _activeProject;
   bool _loadingExternal = false;
   bool _lightingOpen = false;
+  bool _panMode = false;
+  MethodChannel? _materialChannel;
+  bool _materialsOpen = false;
+  bool _applyingMaterial = false;
+  bool _draggingMaterial = false;
+  final _materialDropKey = GlobalKey();
+  final _materialShelfKey = GlobalKey();
+  String? _materialError;
+  List<VisualizationMaterialPreset> _materialPresets = const [];
+  VisualizationMaterialSelection? _materialSelection;
   String _lightPreset = 'daylight';
   String _season = 'summer';
   double _sunAzimuth = 215.0;
@@ -278,6 +289,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     setState(() {
       _activeProject = project;
       _lightingOpen = false;
+      _panMode = false;
+      _materialsOpen = false;
+      _materialSelection = null;
+      _materialError = null;
+      _applyingMaterial = false;
+      _draggingMaterial = false;
       _lightPreset = 'daylight';
       _season = 'summer';
       _sunAzimuth = 215.0;
@@ -285,6 +302,134 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _exposureBias = 0.0;
       _ground = 'site';
     });
+  }
+
+  void _attachMaterialControls(_VisualizationProjectItem project, int viewId) {
+    if (!mounted || _activeProject != project) return;
+    _materialChannel?.setMethodCallHandler(null);
+    final channel = MethodChannel('lumen/visualization_materials/$viewId');
+    _materialChannel = channel;
+    channel.setMethodCallHandler((call) async {
+      if (!mounted || _materialChannel != channel || !_materialsOpen) return;
+      if (call.method == 'selection') {
+        final payload = call.arguments as Map<Object?, Object?>?;
+        setState(() {
+          _materialSelection = payload == null
+              ? null
+              : VisualizationMaterialSelection.fromMessage(payload);
+          _materialError = null;
+        });
+      }
+    });
+  }
+
+  Future<void> _toggleMaterials() async {
+    final channel = _materialChannel;
+    if (channel == null || _applyingMaterial || _draggingMaterial) return;
+    final opening = !_materialsOpen;
+    try {
+      final messages = opening
+          ? await channel.invokeListMethod<Map<Object?, Object?>>('catalog')
+          : null;
+      await channel.invokeMethod<void>('setMode', opening);
+      if (!mounted || channel != _materialChannel) return;
+      setState(() {
+        _materialsOpen = opening;
+        _materialSelection = null;
+        _materialError = null;
+        if (messages != null) {
+          _materialPresets = messages
+              .map(VisualizationMaterialPreset.fromMessage)
+              .toList(growable: false);
+        }
+      });
+    } on PlatformException {
+      // The viewer will remain available if the material panel cannot open.
+    } on MissingPluginException {
+      // The platform view can close while the action is in flight.
+    }
+  }
+
+  Future<void> _applyMaterial(String? preset) async {
+    final selected = _materialSelection;
+    if (selected == null) return;
+    await _submitMaterial(
+      'apply',
+      <String, Object?>{'material': selected.id, 'preset': preset},
+      expectedSelection: selected.id,
+    );
+  }
+
+  void _setMaterialDrag(bool active) {
+    if (mounted && _draggingMaterial != active) {
+      setState(() => _draggingMaterial = active);
+    }
+  }
+
+  void _dropMaterial(DragTargetDetails<VisualizationMaterialPreset> details) {
+    final viewport = _materialDropKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+    final shelf = _materialShelfKey.currentContext?.findRenderObject();
+    if (shelf is RenderBox &&
+        (Offset.zero & shelf.size).contains(shelf.globalToLocal(details.offset))) {
+      return;
+    }
+    final position = viewport.globalToLocal(details.offset);
+    if (!(Offset.zero & viewport.size).contains(position)) return;
+    unawaited(_submitMaterial('drop', <String, Object?>{
+      'preset': details.data.id,
+      'x': position.dx / viewport.size.width,
+      'y': position.dy / viewport.size.height,
+    }));
+  }
+
+  Future<void> _submitMaterial(
+    String method,
+    Map<String, Object?> arguments, {
+    int? expectedSelection,
+  }) async {
+    final channel = _materialChannel;
+    if (channel == null || _applyingMaterial) return;
+    setState(() {
+      _applyingMaterial = true;
+      _materialError = null;
+    });
+    Map<Object?, Object?>? result;
+    try {
+      result = await channel.invokeMapMethod<Object?, Object?>(
+        method,
+        arguments,
+      );
+    } on PlatformException {
+      // A failed material build leaves the original surface assigned.
+    } on MissingPluginException {
+      // The platform view may have closed before the reply.
+    }
+    if (!mounted || channel != _materialChannel) return;
+    setState(() {
+      _applyingMaterial = false;
+      if (expectedSelection == null || _materialSelection?.id == expectedSelection) {
+        if (result != null) {
+          _materialSelection = VisualizationMaterialSelection.fromMessage(result);
+        } else {
+          _materialError = method == 'drop'
+              ? 'Bu nuqtada material qo‘llanadigan model yuzasi topilmadi.'
+              : 'Bu yuzaga materialni qo‘llab bo‘lmadi.';
+        }
+      }
+    });
+  }
+
+  void _closeVisualizationProject() {
+    _materialChannel?.setMethodCallHandler(null);
+    _materialChannel = null;
+    setState(() => _activeProject = null);
+  }
+
+  @override
+  void dispose() {
+    _materialChannel?.setMethodCallHandler(null);
+    super.dispose();
   }
 
   Future<void> _applyLighting({bool reBakeShadows = false}) async {
@@ -310,6 +455,19 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       await _lightingChannel.invokeMethod<void>('setGround', surface);
     } on MissingPluginException {
       // The platform view can be disposed while the dropdown closes.
+    }
+  }
+
+  Future<void> _togglePanMode() async {
+    final active = _activeProject;
+    final next = !_panMode;
+    try {
+      await _lightingChannel.invokeMethod<void>('setPanMode', next);
+      if (mounted && _activeProject == active) {
+        setState(() => _panMode = next);
+      }
+    } on MissingPluginException {
+      // The platform view is still opening or has closed.
     }
   }
 
@@ -379,7 +537,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && mounted) {
-            setState(() => _activeProject = null);
+            _closeVisualizationProject();
           }
         },
         child: Scaffold(
@@ -391,8 +549,18 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 viewType: 'lumen/visualization_sample',
                 creationParams: active.toCreationParams(),
                 creationParamsCodec: const StandardMessageCodec(),
+                onPlatformViewCreated: (id) => _attachMaterialControls(active, id),
               ),
             ),
+            if (_materialsOpen && _draggingMaterial)
+              Positioned.fill(
+                child: DragTarget<VisualizationMaterialPreset>(
+                  key: _materialDropKey,
+                  onWillAcceptWithDetails: (_) => true,
+                  onAcceptWithDetails: _dropMaterial,
+                  builder: (_, __, ___) => const SizedBox.expand(),
+                ),
+              ),
             Positioned(
               left: 16,
               top: 16,
@@ -401,7 +569,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     FilledButton.tonalIcon(
-                      onPressed: () => setState(() => _activeProject = null),
+                      onPressed: _closeVisualizationProject,
                       icon: const Icon(Icons.arrow_back_rounded, size: 18),
                       label: const Text('Loyihalar'),
                       style: FilledButton.styleFrom(
@@ -433,6 +601,63 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              bottom: 16,
+              child: SafeArea(
+                child: Column(
+                  key: _materialShelfKey,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_materialsOpen) ...[
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.64,
+                          maxWidth: MediaQuery.sizeOf(context).width - 32,
+                        ),
+                        child: VisualizationMaterialPanel(
+                          presets: _materialPresets,
+                          selection: _materialSelection,
+                          applying: _applyingMaterial,
+                          onApply: _applyMaterial,
+                          onDragActivity: _setMaterialDrag,
+                          error: _materialError,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                    ],
+                    FilledButton.tonalIcon(
+                      onPressed: _toggleMaterials,
+                      icon: Icon(_materialsOpen ? Icons.close_rounded : Icons.palette_outlined),
+                      label: const Text('Materiallar'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _materialsOpen ? const Color(0xFF176E62) : const Color(0xCC0F172A),
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 16,
+              bottom: 16,
+              child: SafeArea(
+                child: Tooltip(
+                  message: _panMode ? 'Orbit rejimiga qaytish' : 'Pan rejimini yoqish',
+                  child: FilledButton.tonalIcon(
+                    onPressed: _togglePanMode,
+                    icon: Icon(_panMode ? Icons.threesixty : Icons.pan_tool_outlined),
+                    label: Text(_panMode ? 'Orbit' : 'Pan'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xCC0F172A),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
                 ),
               ),
             ),
