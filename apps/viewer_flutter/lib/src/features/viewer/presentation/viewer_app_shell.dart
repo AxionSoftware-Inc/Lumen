@@ -166,78 +166,450 @@ class _ViewerAppState extends State<ViewerApp> {
   }
 }
 
+class _VisualizationProjectItem {
+  const _VisualizationProjectItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.category,
+    required this.sizeLabel,
+    required this.isExterior,
+    required this.accentColor,
+    required this.icon,
+    this.assetPath,
+    this.filePath,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final String category;
+  final String sizeLabel;
+  final bool isExterior;
+  final Color accentColor;
+  final IconData icon;
+  final String? assetPath;
+  final String? filePath;
+
+  Map<String, Object> toCreationParams() => <String, Object>{
+        'scene': id,
+        'isExterior': isExterior,
+        if (assetPath != null) 'assetPath': assetPath!,
+        if (filePath != null) 'filePath': filePath!,
+      };
+}
+
 class _VisualizationSamplePage extends StatefulWidget {
   const _VisualizationSamplePage();
 
   @override
-  State<_VisualizationSamplePage> createState() => _VisualizationSamplePageState();
+  State<_VisualizationSamplePage> createState() =>
+      _VisualizationSamplePageState();
 }
 
 class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
-  String _scene = 'interior';
+  static const MethodChannel _modelsChannel =
+      MethodChannel('lumen/visualization_models');
+
+  static const List<_VisualizationProjectItem> _bundledProjects =
+      <_VisualizationProjectItem>[
+    _VisualizationProjectItem(
+      id: 'interior',
+      title: 'Kvartira (Interyer)',
+      subtitle: 'Zamonaviy mehmonxona, TV zona va javonlar',
+      category: 'Interyer',
+      sizeLabel: '9.6 MB',
+      isExterior: false,
+      accentColor: Color(0xFF2563EB),
+      icon: Icons.living_outlined,
+      assetPath: 'assets/visualization/modern_apartment_interior.glb',
+    ),
+    _VisualizationProjectItem(
+      id: 'bedroom',
+      title: 'Yotoqxona (Interyer)',
+      subtitle: 'Yorug‘ yotoqxona va mebel kompozitsiyasi',
+      category: 'Interyer',
+      sizeLabel: '1.4 MB',
+      isExterior: false,
+      accentColor: Color(0xFF7C3AED),
+      icon: Icons.bed_outlined,
+      assetPath: 'assets/visualization/bedroom_interior.glb',
+    ),
+    _VisualizationProjectItem(
+      id: 'modern_house',
+      title: 'Zamonaviy Uy',
+      subtitle: 'Kunduzgi yorug‘likdagi zamonaviy villa eksteryeri',
+      category: 'Eksteryer',
+      sizeLabel: '1.4 MB',
+      isExterior: true,
+      accentColor: Color(0xFF059669),
+      icon: Icons.home_work_outlined,
+      assetPath: 'assets/visualization/modern_house.glb',
+    ),
+    _VisualizationProjectItem(
+      id: 'mossgate',
+      title: 'Mossgate Bino',
+      subtitle: 'Ko‘p qavatli arxitektura va fasad eksteryeri',
+      category: 'Eksteryer',
+      sizeLabel: '25.0 MB',
+      isExterior: true,
+      accentColor: Color(0xFFD97706),
+      icon: Icons.apartment_outlined,
+      assetPath: 'assets/visualization/mossgate_lightweight.glb',
+    ),
+  ];
+
+  List<_VisualizationProjectItem> _externalProjects =
+      const <_VisualizationProjectItem>[];
+  _VisualizationProjectItem? _activeProject;
+  bool _loadingExternal = false;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Stack(
+  void initState() {
+    super.initState();
+    unawaited(_loadExternalModels());
+  }
+
+  Future<void> _loadExternalModels() async {
+    if (_loadingExternal) return;
+    setState(() => _loadingExternal = true);
+    try {
+      final raw = await _modelsChannel
+          .invokeMethod<List<Object?>>('listExternalModels');
+      if (!mounted || raw == null) return;
+      final items = <_VisualizationProjectItem>[];
+      for (final entry in raw) {
+        if (entry is! Map) continue;
+        final name = entry['name']?.toString() ?? '';
+        final path = entry['path']?.toString() ?? '';
+        final bytes = (entry['sizeBytes'] as num?)?.toDouble() ?? 0.0;
+        if (name.isEmpty || path.isEmpty) continue;
+        final lower = name.toLowerCase();
+        final isExterior = !lower.contains('interior') &&
+            !lower.contains('apartment') &&
+            !lower.contains('bedroom') &&
+            !lower.contains('room');
+        final mb = (bytes / (1024 * 1024)).toStringAsFixed(1);
+        final displayName = name
+            .replaceAll(RegExp(r'\.glb$', caseSensitive: false), '')
+            .replaceAll('-', ' ')
+            .replaceAll('_', ' ')
+            .trim();
+        items.add(
+          _VisualizationProjectItem(
+            id: lower == 'modern-apartment-4k.glb' ? 'apartment4k' : path,
+            title: displayName.isEmpty ? name : displayName,
+            subtitle: 'Qurilma xotirasidagi 3D GLB sahna',
+            category: isExterior ? 'Eksteryer' : 'Interyer 4K',
+            sizeLabel: '$mb MB',
+            isExterior: isExterior,
+            accentColor:
+                isExterior ? const Color(0xFF0F766E) : const Color(0xFF4F46E5),
+            icon: isExterior
+                ? Icons.location_city_outlined
+                : Icons.hd_outlined,
+            filePath: path,
+          ),
+        );
+      }
+      setState(() => _externalProjects = items);
+    } catch (_) {
+      // External models directory may be empty or unavailable.
+    } finally {
+      if (mounted) {
+        setState(() => _loadingExternal = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _activeProject;
+    if (active != null) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && mounted) {
+            setState(() => _activeProject = null);
+          }
+        },
+        child: Scaffold(
+          body: Stack(
           children: <Widget>[
             Positioned.fill(
               child: AndroidView(
-                key: ValueKey<String>(_scene),
+                key: ValueKey<String>(active.id),
                 viewType: 'lumen/visualization_sample',
-                creationParams: <String, Object>{'scene': _scene},
+                creationParams: active.toCreationParams(),
                 creationParamsCodec: const StandardMessageCodec(),
               ),
             ),
-            const Positioned(
-              left: 20,
-              top: 20,
-              child: SafeArea(
-                child: Text(
-                  'LUMEN',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 3,
-                    color: Colors.white,
-                    shadows: <Shadow>[
-                      Shadow(
-                        color: Color(0x99000000),
-                        blurRadius: 6,
-                        offset: Offset(0, 1),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
             Positioned(
-              top: 20,
-              right: 20,
+              left: 16,
+              top: 16,
               child: SafeArea(
-                child: Material(
-                  elevation: 2,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _scene,
-                        items: const <DropdownMenuItem<String>>[
-                          DropdownMenuItem(value: 'interior', child: Text('Kvartira')),
-                          DropdownMenuItem(value: 'apartment4k', child: Text('Kvartira 4K')),
-                        ],
-                        onChanged: (value) {
-                          if (value != null && value != _scene) setState(() => _scene = value);
-                        },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    FilledButton.tonalIcon(
+                      onPressed: () => setState(() => _activeProject = null),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text('Loyihalar'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xCC0F172A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x990F172A),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        active.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
+
+    final allProjects = <_VisualizationProjectItem>[
+      ..._bundledProjects,
+      ..._externalProjects,
+    ];
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 22, 28, 12),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: <Color>[Color(0xFF38BDF8), Color(0xFF2563EB)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.view_in_ar_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'LUMEN',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 3,
+                        ),
+                      ),
+                      Text(
+                        'Barcha 3D interyer va eksteryer loyihalar',
+                        style: TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Tashqi modellarni yangilash',
+                    onPressed: _loadingExternal ? null : _loadExternalModels,
+                    icon: _loadingExternal
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white70,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.refresh_rounded,
+                            color: Colors.white70,
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 340,
+                  mainAxisSpacing: 18,
+                  crossAxisSpacing: 18,
+                  childAspectRatio: 1.25,
+                ),
+                itemCount: allProjects.length,
+                itemBuilder: (context, index) {
+                  final project = allProjects[index];
+                  return Material(
+                    color: const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(18),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => setState(() => _activeProject = project),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Expanded(
+                              flex: 5,
+                              child: Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: <Color>[
+                                      project.accentColor.withValues(alpha: 0.85),
+                                      const Color(0xFF0F172A),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                child: Stack(
+                                  children: <Widget>[
+                                    Center(
+                                      child: Icon(
+                                        project.icon,
+                                        size: 52,
+                                        color: Colors.white.withValues(alpha: 0.9),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 12,
+                                      left: 12,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.45),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          project.category,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 12,
+                                      right: 12,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(alpha: 0.16),
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          project.sizeLabel,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 4,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      project.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      project.subtitle,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFF94A3B8),
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _StartScreenGate extends StatefulWidget {

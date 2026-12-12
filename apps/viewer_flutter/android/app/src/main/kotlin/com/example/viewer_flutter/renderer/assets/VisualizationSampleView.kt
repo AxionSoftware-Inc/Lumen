@@ -35,12 +35,30 @@ import kotlin.math.max
 import kotlin.math.sin
 
 internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-  override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-    VisualizationSampleView(context, (args as? Map<*, *>)?.get("scene") as? String ?: "interior")
+  override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+    val map = args as? Map<*, *>
+    val sceneId = map?.get("scene") as? String ?: "interior"
+    val assetPath = map?.get("assetPath") as? String
+    val filePath = map?.get("filePath") as? String
+    val isExterior = map?.get("isExterior") as? Boolean ?: false
+    return VisualizationSampleView(
+      context = context,
+      sceneId = sceneId,
+      assetPath = assetPath,
+      filePath = filePath,
+      isExterior = isExterior,
+    )
+  }
 }
 
 /** A self-contained PBR preview. All Filament calls run on the UI/render thread. */
-internal class VisualizationSampleView(private val context: Context, private val sceneId: String) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
+internal class VisualizationSampleView(
+  private val context: Context,
+  private val sceneId: String,
+  private val assetPath: String? = null,
+  private val filePath: String? = null,
+  private val isExterior: Boolean = false,
+) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
   private val container = FrameLayout(context)
   private val surface = SurfaceView(context)
   private val loadingLabel = TextView(context)
@@ -98,41 +116,62 @@ internal class VisualizationSampleView(private val context: Context, private val
     view = engine.createView()
     cameraEntity = EntityManager.get().create()
     camera = engine.createCamera(cameraEntity)
-    // Balanced indoor architectural exposure (~EV 12.6) so dark cabinetry
-    // retains detail while ACES + bloom preserve bright highlights.
-    camera.setExposure(8f, 1f / 100f, 125f)
+    // Use outdoor daylight exposure (~EV 15) for multi-story exteriors and
+    // indoor architectural exposure (~EV 12.6) for enclosed interiors.
+    if (isExterior) {
+      camera.setExposure(16f, 1f / 125f, 100f)
+    } else {
+      camera.setExposure(8f, 1f / 100f, 125f)
+    }
     view.scene = scene
     view.camera = camera
     colorGrading = ColorGrading.Builder()
       .toneMapping(ColorGrading.ToneMapping.ACES)
-      .contrast(1.08f)
-      .saturation(1.06f)
+      .contrast(1.12f)
+      .saturation(1.10f)
       .build(engine)
     view.colorGrading = colorGrading
     view.dithering = View.Dithering.TEMPORAL
+    view.renderQuality = View.RenderQuality().apply {
+      hdrColorBuffer = View.QualityLevel.HIGH
+    }
     view.bloomOptions = View.BloomOptions().apply {
       enabled = true
-      strength = 0.12f
+      threshold = true
+      strength = if (isExterior) 0.06f else 0.09f
       resolution = 360
     }
-    // MSAA handles geometry edges; FXAA also blurs fine texture detail.
+    view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+      enabled = false
+    }
+    // Native 4x MSAA keeps textures and architectural edges razor-sharp.
     view.antiAliasing = View.AntiAliasing.NONE
-    // Two samples avoid full-screen FXAA blur while reducing bandwidth on tablets.
-    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 2 }
-    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = 0.25f; intensity = 0.85f }
+    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
+      enabled = true
+      sampleCount = 4
+    }
+    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+      enabled = true
+      radius = 0.25f
+      intensity = 0.95f
+      quality = View.QualityLevel.HIGH
+      upsampling = View.QualityLevel.HIGH
+    }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 1024
-      shadowCascades = 1
+      mapSize = if (isExterior) 2048 else 1024
+      shadowCascades = if (isExterior) 3 else 1
     }
     val sunBuilder = LightManager.Builder(LightManager.Type.SUN)
       .color(1.0f, 0.95f, 0.86f)
       .castShadows(true)
       .shadowOptions(shadowOptions)
-    if (sceneId == "apartment4k") {
+    if (isExterior) {
+      sunBuilder.intensity(110000f).direction(-0.42f, -0.78f, -0.46f)
+    } else if (sceneId == "apartment4k") {
       sunBuilder.intensity(90000f).direction(0.9f, -0.4f, 0.1f)
     } else {
       sunBuilder.intensity(65000f).direction(-0.45f, -0.8f, -0.35f)
@@ -145,18 +184,29 @@ internal class VisualizationSampleView(private val context: Context, private val
       iblTexture = environment.cubemap
       // Keep IBL moderate so directional sun and warm interior lights create
       // natural shadow contrast instead of flat grey ambient fill.
-      ibl?.intensity = if (sceneId == "apartment4k") 45000f else 48000f
+      ibl?.intensity = when {
+        isExterior -> 55000f
+        sceneId == "apartment4k" -> 45000f
+        else -> 48000f
+      }
       scene.indirectLight = ibl
       skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
       skybox = com.google.android.filament.Skybox.Builder()
         .environment(skyboxTexture!!).build(engine)
       scene.skybox = skybox
-      val bytes = if (sceneId == "apartment4k") {
-        val file = File(context.getExternalFilesDir("models"), "modern-apartment-4k.glb")
-        require(file.isFile) { "4K model qurilmada topilmadi" }
-        RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
-      } else {
-        readAsset("flutter_assets/assets/visualization/modern_apartment_interior.glb")
+      val bytes = when {
+        !filePath.isNullOrBlank() -> {
+          val file = File(filePath)
+          require(file.isFile) { "Model qurilmada topilmadi: $filePath" }
+          RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
+        }
+        !assetPath.isNullOrBlank() -> readAsset("flutter_assets/$assetPath")
+        sceneId == "apartment4k" -> {
+          val file = File(context.getExternalFilesDir("models"), "modern-apartment-4k.glb")
+          require(file.isFile) { "4K model qurilmada topilmadi" }
+          RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
+        }
+        else -> readAsset("flutter_assets/assets/visualization/modern_apartment_interior.glb")
       }
       sample = TexturedGltfAsset.load(engine, scene, bytes)
       sample?.bounds?.let { bounds ->
@@ -166,14 +216,24 @@ internal class VisualizationSampleView(private val context: Context, private val
         // proportional to the room height instead of assuming meters.
         view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
           enabled = true
-          radius = (half[1] * 0.16f).coerceAtLeast(0.01f)
-          intensity = if (sceneId == "apartment4k") 1.0f else 0.85f
-          resolution = 0.5f
+          radius = (half[1] * (if (isExterior) 0.08f else 0.16f)).coerceIn(0.01f, 2.0f)
+          intensity = if (sceneId == "apartment4k") 1.05f else 0.95f
+          quality = View.QualityLevel.HIGH
+          upsampling = View.QualityLevel.HIGH
+          resolution = 1.0f
         }
-        addInteriorLights(half)
-        distance = (half[1] * 0.5).coerceAtLeast(0.2)
-        maxDistance = max(100.0, distance * 4.0)
-        Log.i("LumenSample", "Loaded $sceneId center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
+        if (!isExterior) {
+          addInteriorLights(half)
+          distance = (half[1] * 0.5).coerceAtLeast(0.2)
+          maxDistance = max(100.0, distance * 4.0)
+        } else {
+          val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
+          yaw = 0.72
+          pitch = 0.28
+          distance = maxExtent * 2.2
+          maxDistance = max(250.0, maxExtent * 8.0)
+        }
+        Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
       }
       updateCamera()
     } catch (error: Throwable) {
@@ -209,14 +269,6 @@ internal class VisualizationSampleView(private val context: Context, private val
     interactionResolution = active
     setScreenSpaceReflections(!active)
     if (!active) settleFrames = 3
-    if (active && surface.width > 1 && surface.height > 1) {
-      surface.holder.setFixedSize(
-        (surface.width * 0.7f).toInt().coerceAtLeast(1),
-        (surface.height * 0.7f).toInt().coerceAtLeast(1),
-      )
-    } else {
-      surface.holder.setSizeFromLayout()
-    }
     requestRender()
   }
 
@@ -265,7 +317,7 @@ internal class VisualizationSampleView(private val context: Context, private val
 
   private fun updateProjection() {
     camera.setProjection(45.0, viewportWidth.toDouble() / viewportHeight.toDouble(),
-      max(0.01, distance / 10000.0), max(100.0, distance * 12.0), Camera.Fov.VERTICAL)
+      max(0.01, distance / 10000.0), max(500.0, distance * 14.0), Camera.Fov.VERTICAL)
   }
 
   private fun requestRender() {

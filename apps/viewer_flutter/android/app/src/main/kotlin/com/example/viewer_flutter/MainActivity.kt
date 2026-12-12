@@ -223,6 +223,25 @@ class MainActivity : FlutterActivity() {
           else -> result.notImplemented()
         }
       }
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lumen/visualization_models")
+      .setMethodCallHandler { call, result ->
+        when (call.method) {
+          "listExternalModels" -> {
+            val dir = getExternalFilesDir("models")
+            val files = dir?.listFiles { file ->
+              file.isFile && file.name.endsWith(".glb", ignoreCase = true)
+            }?.sortedBy { it.name.lowercase() }?.map { file ->
+              mapOf(
+                "name" to file.name,
+                "path" to file.absolutePath,
+                "sizeBytes" to file.length(),
+              )
+            } ?: emptyList()
+            result.success(files)
+          }
+          else -> result.notImplemented()
+        }
+      }
   }
 
   private fun beginTextFileExport(arguments: Any?, result: MethodChannel.Result) {
