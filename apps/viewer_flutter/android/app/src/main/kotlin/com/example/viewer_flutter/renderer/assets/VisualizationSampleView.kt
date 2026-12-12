@@ -111,6 +111,7 @@ internal class VisualizationSampleView(
   }
   private var disposed = false
   private var frameScheduled = false
+  private var cameraDirty = true
   private var yaw = 0.0
   private var pitch = 0.0
   private var distance = 4.0
@@ -118,6 +119,8 @@ internal class VisualizationSampleView(
   private var center = floatArrayOf(0f, 0f, 0f)
   private var viewportWidth = 1
   private var viewportHeight = 1
+  private var projectionAspect = 0.0
+  private var projectionDistance = 0.0
   private var lastX = 0f
   private var lastY = 0f
   private var interactionResolution = false
@@ -311,6 +314,11 @@ internal class VisualizationSampleView(
           }
           lastX = event.x; lastY = event.y
         }
+        MotionEvent.ACTION_POINTER_UP -> {
+          val remaining = if (event.actionIndex == 0) 1 else 0
+          lastX = event.getX(remaining)
+          lastY = event.getY(remaining)
+        }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> setInteractionResolution(false)
       }
       true
@@ -353,13 +361,15 @@ internal class VisualizationSampleView(
   }
 
   private fun setInteractionResolution(active: Boolean) {
+    // The site depends on continuous sun shadows and fine ground detail. Switching
+    // to a low-resolution pass here makes both visibly change during orbit.
+    if (exteriorEnvironment != null) return
     if (interactionResolution == active) return
     interactionResolution = active
     // During active orbit/walk, keep the pre-baked static shadow batch visible,
     // use lightweight dynamic scaling + medium HDR buffer for 60-120 FPS motion,
     // and restore 100% native resolution + full post-processing on finger release.
     view.setShadowingEnabled(!active)
-    updateBakedShadowVisibility()
     setScreenSpaceReflections(!active)
     view.dithering = if (active) View.Dithering.NONE else View.Dithering.TEMPORAL
     view.renderQuality = View.RenderQuality().apply {
@@ -435,17 +445,23 @@ internal class VisualizationSampleView(
   }
 
   private fun updateCamera() {
-    updateProjection()
-    val cp = cos(pitch)
-    camera.lookAt(center[0] + distance * cp * cos(yaw), center[1] + distance * sin(pitch),
-      center[2] + distance * cp * sin(yaw), center[0].toDouble(), center[1].toDouble(), center[2].toDouble(), 0.0, 1.0, 0.0)
+    cameraDirty = true
     requestRender()
   }
 
-  private fun updateProjection() {
+  private fun applyCamera() {
+    if (!cameraDirty) return
+    cameraDirty = false
     val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
-    camera.setProjection(45.0, aspect,
-      max(0.01, distance / 10000.0), max(500.0, distance * 14.0), Camera.Fov.VERTICAL)
+    if (projectionAspect != aspect || projectionDistance != distance) {
+      camera.setProjection(45.0, aspect,
+        max(0.01, distance / 10000.0), max(500.0, distance * 14.0), Camera.Fov.VERTICAL)
+      projectionAspect = aspect
+      projectionDistance = distance
+    }
+    val cp = cos(pitch)
+    camera.lookAt(center[0] + distance * cp * cos(yaw), center[1] + distance * sin(pitch),
+      center[2] + distance * cp * sin(yaw), center[0].toDouble(), center[1].toDouble(), center[2].toDouble(), 0.0, 1.0, 0.0)
     exteriorEnvironment?.updateCamera(yaw, pitch, aspect)
   }
 
@@ -469,8 +485,7 @@ internal class VisualizationSampleView(
     val w = width.coerceAtLeast(1); val h = height.coerceAtLeast(1)
     viewportWidth = w; viewportHeight = h
     view.viewport = Viewport(0, 0, w, h)
-    updateProjection()
-    requestRender()
+    updateCamera()
   }
   override fun doFrame(frameTimeNanos: Long) {
     frameScheduled = false
@@ -485,11 +500,13 @@ internal class VisualizationSampleView(
           requestRender()
         } else {
           loadingLabel.visibility = AndroidView.GONE
-          try {
-            bakeStaticShadowBatch(asset)
-            Log.i("LumenSample", "Baked static shadow batch for $sceneId")
-          } catch (shadowError: Throwable) {
-            Log.w("LumenSample", "Could not bake static shadow batch", shadowError)
+          if (exteriorEnvironment == null) {
+            try {
+              bakeStaticShadowBatch(asset)
+              Log.i("LumenSample", "Baked static shadow batch for $sceneId")
+            } catch (shadowError: Throwable) {
+              Log.w("LumenSample", "Could not bake static shadow batch", shadowError)
+            }
           }
           settleFrames = 2
           Log.i("LumenSample", "Finished loading $sceneId")
@@ -502,6 +519,7 @@ internal class VisualizationSampleView(
       }
     }
     if (renderer.beginFrame(chain, frameTimeNanos)) {
+      applyCamera()
       renderer.render(view)
       renderer.endFrame()
       if (settleFrames > 0 && !interactionResolution) {
@@ -514,12 +532,10 @@ internal class VisualizationSampleView(
   }
   private fun bakeStaticShadowBatch(asset: TexturedGltfAsset) {
     destroyBakedShadowBatch()
-    if (exteriorEnvironment != null && sunDirection[1] >= -0.012f) return
     val bounds = asset.bounds
     val half = bounds.halfExtent
     val maxXZ = max(half[0], half[2]).coerceAtLeast(0.5f)
-    val groundY = (exteriorEnvironment?.groundY ?: (bounds.center[1] - half[1])) +
-      (half[1] * 0.004f).coerceIn(0.002f, 0.03f)
+    val groundY = bounds.center[1] - half[1] + (half[1] * 0.004f).coerceIn(0.002f, 0.03f)
 
     // Extend the shadow catcher quad slightly beyond the model footprint so
     // directional sun shadows never clip at the boundary.
@@ -762,14 +778,6 @@ internal class VisualizationSampleView(
       .build(engine, entity)
     scene.addEntity(entity)
     bakedShadowEntity = entity
-    updateBakedShadowVisibility()
-  }
-
-  private fun updateBakedShadowVisibility() {
-    if (bakedShadowEntity == 0 || exteriorEnvironment == null) return
-    val manager = engine.renderableManager
-    val visible = interactionResolution && sunDirection[1] < -0.012f
-    manager.setLayerMask(manager.getInstance(bakedShadowEntity), 0xff, if (visible) 1 else 0)
   }
 
   private fun destroyBakedShadowBatch() {
@@ -888,9 +896,7 @@ internal class VisualizationSampleView(
     } else {
       camera.setExposure(8f, 1f / 100f, (baseSensitivity * 1.25f) * evMult)
     }
-    updateBakedShadowVisibility()
-
-    if (reBakeShadows) {
+    if (reBakeShadows && exteriorEnvironment == null) {
       sample?.let { loaded ->
         if (!loaded.isLoading) {
           try {

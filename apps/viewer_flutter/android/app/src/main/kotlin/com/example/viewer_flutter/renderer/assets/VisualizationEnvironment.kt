@@ -25,7 +25,7 @@ internal class VisualizationEnvironment(
   private val center = bounds.center
   private val half = bounds.halfExtent
   private val siteSize = maxOf(half[0], half[2], 1f)
-  val groundY = center[1] - half[1] - 0.003f
+  private val groundY = center[1] - half[1] - 0.003f
   private val extent = maxOf(siteSize * 140f, 3000f)
   private val roadEdge = half[2] + 3.6f
   private val renderables = mutableListOf<Int>()
