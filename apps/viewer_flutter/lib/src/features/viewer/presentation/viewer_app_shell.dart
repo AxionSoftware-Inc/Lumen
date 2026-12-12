@@ -259,10 +259,37 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     ),
   ];
 
+  static const MethodChannel _lightingChannel =
+      MethodChannel('lumen/visualization_lighting');
+
   List<_VisualizationProjectItem> _externalProjects =
       const <_VisualizationProjectItem>[];
   _VisualizationProjectItem? _activeProject;
   bool _loadingExternal = false;
+  bool _lightingOpen = false;
+  String _lightPreset = 'daylight';
+  String _season = 'summer';
+  double _sunAzimuth = 215.0;
+  double _sunAltitude = 46.0;
+  double _exposureBias = 0.0;
+
+  Future<void> _applyLighting({bool reBakeShadows = false}) async {
+    try {
+      await _lightingChannel.invokeMethod<void>(
+        'setLighting',
+        <String, Object>{
+          'preset': _lightPreset,
+          'season': _season,
+          'azimuthDegrees': _sunAzimuth,
+          'altitudeDegrees': _sunAltitude,
+          'exposureBias': _exposureBias,
+          'reBakeShadows': reBakeShadows,
+        },
+      );
+    } catch (_) {
+      // View may still be initializing.
+    }
+  }
 
   @override
   void initState() {
@@ -383,6 +410,193 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 16,
+              top: 16,
+              child: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          setState(() => _lightingOpen = !_lightingOpen),
+                      icon: Icon(
+                        _lightingOpen
+                            ? Icons.close_rounded
+                            : Icons.wb_sunny_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('Yorug‘liklar'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xCC0F172A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
+                    if (_lightingOpen) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 280,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xE60F172A),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const Text(
+                              'Fasl',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: <(String, String, double)>[
+                                ('spring', 'Bahor', 42.0),
+                                ('summer', 'Yoz', 56.0),
+                                ('autumn', 'Kuz', 28.0),
+                                ('winter', 'Qish', 20.0),
+                              ].map(((String, String, double) entry) {
+                                final selected = _season == entry.$1;
+                                return ChoiceChip(
+                                  label: Text(
+                                    entry.$2,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: selected
+                                          ? Colors.white
+                                          : const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  selected: selected,
+                                  selectedColor: const Color(0xFF059669),
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  side: BorderSide.none,
+                                  onSelected: (_) {
+                                    setState(() {
+                                      _season = entry.$1;
+                                      _sunAltitude = entry.$3;
+                                    });
+                                    unawaited(_applyLighting(reBakeShadows: true));
+                                  },
+                                );
+                              }).toList(growable: false),
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Yorug‘lik rejimi',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: <(String, String)>[
+                                ('daylight', 'Kunduz'),
+                                ('golden', 'Oltin soat'),
+                                ('studio', 'Studiya'),
+                                ('evening', 'Kechki'),
+                              ].map(((String, String) entry) {
+                                final selected = _lightPreset == entry.$1;
+                                return ChoiceChip(
+                                  label: Text(
+                                    entry.$2,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: selected
+                                          ? Colors.white
+                                          : const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  selected: selected,
+                                  selectedColor: const Color(0xFF2563EB),
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  side: BorderSide.none,
+                                  onSelected: (_) {
+                                    setState(() => _lightPreset = entry.$1);
+                                    unawaited(_applyLighting(reBakeShadows: true));
+                                  },
+                                );
+                              }).toList(growable: false),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Quyosh burchagi: ${_sunAzimuth.round()}°',
+                              style: const TextStyle(
+                                color: Color(0xFFCBD5E1),
+                                fontSize: 11,
+                              ),
+                            ),
+                            Slider(
+                              value: _sunAzimuth,
+                              min: 0,
+                              max: 360,
+                              onChanged: (v) {
+                                setState(() => _sunAzimuth = v);
+                                unawaited(_applyLighting());
+                              },
+                              onChangeEnd: (_) =>
+                                  unawaited(_applyLighting(reBakeShadows: true)),
+                            ),
+                            Text(
+                              'Quyosh balandligi: ${_sunAltitude.round()}°',
+                              style: const TextStyle(
+                                color: Color(0xFFCBD5E1),
+                                fontSize: 11,
+                              ),
+                            ),
+                            Slider(
+                              value: _sunAltitude,
+                              min: 12,
+                              max: 78,
+                              onChanged: (v) {
+                                setState(() => _sunAltitude = v);
+                                unawaited(_applyLighting());
+                              },
+                              onChangeEnd: (_) =>
+                                  unawaited(_applyLighting(reBakeShadows: true)),
+                            ),
+                            Text(
+                              'Yorug‘lik kuchi (EV): ${_exposureBias >= 0 ? '+' : ''}${_exposureBias.toStringAsFixed(1)}',
+                              style: const TextStyle(
+                                color: Color(0xFFCBD5E1),
+                                fontSize: 11,
+                              ),
+                            ),
+                            Slider(
+                              value: _exposureBias,
+                              min: -1.5,
+                              max: 1.5,
+                              onChanged: (v) {
+                                setState(() => _exposureBias = v);
+                                unawaited(_applyLighting());
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

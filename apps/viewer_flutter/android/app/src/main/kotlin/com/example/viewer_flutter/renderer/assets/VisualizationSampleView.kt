@@ -10,18 +10,29 @@ import android.view.SurfaceView
 import android.view.View as AndroidView
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
+import com.google.android.filament.IndexBuffer
 import com.google.android.filament.LightManager
+import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.RenderableManager
 import com.google.android.filament.SwapChain
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
+import com.google.android.filament.VertexBuffer
 import com.google.android.filament.View
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
+import com.google.android.filament.filamat.MaterialBuilder
 import com.google.android.filament.utils.KTX1Loader
 import com.google.android.filament.utils.Utils
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
@@ -34,7 +45,9 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+internal class VisualizationSampleFactory(
+  private val messenger: BinaryMessenger? = null,
+) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
   override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
     val map = args as? Map<*, *>
     val sceneId = map?.get("scene") as? String ?: "interior"
@@ -43,6 +56,7 @@ internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageC
     val isExterior = map?.get("isExterior") as? Boolean ?: false
     return VisualizationSampleView(
       context = context,
+      messenger = messenger,
       sceneId = sceneId,
       assetPath = assetPath,
       filePath = filePath,
@@ -54,6 +68,7 @@ internal class VisualizationSampleFactory : PlatformViewFactory(StandardMessageC
 /** A self-contained PBR preview. All Filament calls run on the UI/render thread. */
 internal class VisualizationSampleView(
   private val context: Context,
+  private val messenger: BinaryMessenger? = null,
   private val sceneId: String,
   private val assetPath: String? = null,
   private val filePath: String? = null,
@@ -68,9 +83,12 @@ internal class VisualizationSampleView(
   private val scene: com.google.android.filament.Scene
   private val view: View
   private val camera: Camera
-  private val colorGrading: ColorGrading
+  private var colorGrading: ColorGrading
   private val cameraEntity: Int
   private val sun: Int
+  private var aoRadius = 0.25f
+  private var aoIntensity = 0.95f
+  private var baseSceneDistance = 10.0
   private val interiorLights = mutableListOf<Int>()
   private var swapChain: SwapChain? = null
   private var sample: TexturedGltfAsset? = null
@@ -78,6 +96,16 @@ internal class VisualizationSampleView(
   private var iblTexture: com.google.android.filament.Texture? = null
   private var skybox: com.google.android.filament.Skybox? = null
   private var skyboxTexture: com.google.android.filament.Texture? = null
+  private var bakedShadowEntity: Int = 0
+  private var bakedShadowVertexBuffer: VertexBuffer? = null
+  private var bakedShadowIndexBuffer: IndexBuffer? = null
+  private var bakedShadowMaterial: Material? = null
+  private var bakedShadowMaterialInstance: MaterialInstance? = null
+  private var bakedShadowTexture: Texture? = null
+  private var sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
+  private val lightingChannel: MethodChannel? = messenger?.let {
+    MethodChannel(it, "lumen/visualization_lighting")
+  }
   private var disposed = false
   private var frameScheduled = false
   private var yaw = 0.0
@@ -144,37 +172,46 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = false
     }
-    // Native 4x MSAA keeps textures and architectural edges razor-sharp.
+    // 2x MSAA on 2560x1600 tablet displays stays razor-sharp at 2x the FPS of 4x MSAA.
     view.antiAliasing = View.AntiAliasing.NONE
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = true
-      sampleCount = 4
+      sampleCount = 2
     }
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
       enabled = true
-      radius = 0.25f
-      intensity = 0.95f
+      radius = aoRadius
+      intensity = aoIntensity
       quality = View.QualityLevel.HIGH
       upsampling = View.QualityLevel.HIGH
+      resolution = 0.5f
     }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
+    view.setShadowType(View.ShadowType.DPCF)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = if (isExterior) 2048 else 1024
       shadowCascades = if (isExterior) 3 else 1
+      shadowBulbRadius = if (isExterior) 0.045f else 0.025f
+      constantBias = if (isExterior) 0.008f else 0.002f
+      normalBias = if (isExterior) 2.2f else 1.0f
+      stable = true
     }
     val sunBuilder = LightManager.Builder(LightManager.Type.SUN)
       .color(1.0f, 0.95f, 0.86f)
       .castShadows(true)
       .shadowOptions(shadowOptions)
     if (isExterior) {
-      sunBuilder.intensity(110000f).direction(-0.42f, -0.78f, -0.46f)
+      sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
+      sunBuilder.intensity(110000f).direction(sunDirection[0], sunDirection[1], sunDirection[2])
     } else if (sceneId == "apartment4k") {
-      sunBuilder.intensity(90000f).direction(0.9f, -0.4f, 0.1f)
+      sunDirection = floatArrayOf(0.9f, -0.4f, 0.1f)
+      sunBuilder.intensity(90000f).direction(sunDirection[0], sunDirection[1], sunDirection[2])
     } else {
-      sunBuilder.intensity(65000f).direction(-0.45f, -0.8f, -0.35f)
+      sunDirection = floatArrayOf(-0.45f, -0.8f, -0.35f)
+      sunBuilder.intensity(65000f).direction(sunDirection[0], sunDirection[1], sunDirection[2])
     }
     sunBuilder.build(engine, sun)
     scene.addEntity(sun)
@@ -214,13 +251,15 @@ internal class VisualizationSampleView(
         val half = bounds.halfExtent
         // The two assets use very different unit scales; keep contact shading
         // proportional to the room height instead of assuming meters.
+        aoRadius = (half[1] * (if (isExterior) 0.08f else 0.16f)).coerceIn(0.01f, 2.0f)
+        aoIntensity = if (sceneId == "apartment4k") 1.05f else 0.95f
         view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
           enabled = true
-          radius = (half[1] * (if (isExterior) 0.08f else 0.16f)).coerceIn(0.01f, 2.0f)
-          intensity = if (sceneId == "apartment4k") 1.05f else 0.95f
+          radius = aoRadius
+          intensity = aoIntensity
           quality = View.QualityLevel.HIGH
           upsampling = View.QualityLevel.HIGH
-          resolution = 1.0f
+          resolution = 0.5f
         }
         if (!isExterior) {
           addInteriorLights(half)
@@ -233,6 +272,7 @@ internal class VisualizationSampleView(
           distance = maxExtent * 2.2
           maxDistance = max(250.0, maxExtent * 8.0)
         }
+        baseSceneDistance = distance
         Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
       }
       updateCamera()
@@ -250,7 +290,7 @@ internal class VisualizationSampleView(
         MotionEvent.ACTION_MOVE -> {
           if (!scale.isInProgress && event.pointerCount == 1) {
             yaw += (event.x - lastX) * 0.006
-            pitch = (pitch - (event.y - lastY) * 0.006).coerceIn(-0.15, 1.4)
+            pitch = (pitch + (event.y - lastY) * 0.006).coerceIn(-0.15, 1.4)
             updateCamera()
           }
           lastX = event.x; lastY = event.y
@@ -258,6 +298,33 @@ internal class VisualizationSampleView(
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> setInteractionResolution(false)
       }
       true
+    }
+    lightingChannel?.setMethodCallHandler { call, result ->
+      if (disposed) {
+        result.success(null)
+        return@setMethodCallHandler
+      }
+      when (call.method) {
+        "setLighting" -> {
+          val args = call.arguments as? Map<*, *>
+          val preset = args?.get("preset") as? String ?: "daylight"
+          val season = args?.get("season") as? String ?: "summer"
+          val azimuth = (args?.get("azimuthDegrees") as? Number)?.toDouble() ?: 215.0
+          val altitude = (args?.get("altitudeDegrees") as? Number)?.toDouble() ?: 46.0
+          val exposureBias = (args?.get("exposureBias") as? Number)?.toDouble() ?: 0.0
+          val reBakeShadows = args?.get("reBakeShadows") as? Boolean ?: false
+          applyLighting(
+            preset = preset,
+            season = season,
+            azimuthDegrees = azimuth,
+            altitudeDegrees = altitude,
+            exposureBias = exposureBias,
+            reBakeShadows = reBakeShadows,
+          )
+          result.success(null)
+        }
+        else -> result.notImplemented()
+      }
     }
     ui.renderCallback = this
     ui.attachTo(surface)
@@ -267,8 +334,46 @@ internal class VisualizationSampleView(
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
+    // During active orbit/walk, keep the pre-baked static shadow batch visible,
+    // use lightweight dynamic scaling + medium HDR buffer for 60-120 FPS motion,
+    // and restore 100% native resolution + full post-processing on finger release.
+    view.setShadowingEnabled(!active)
     setScreenSpaceReflections(!active)
-    if (!active) settleFrames = 3
+    view.dithering = if (active) View.Dithering.NONE else View.Dithering.TEMPORAL
+    view.renderQuality = View.RenderQuality().apply {
+      hdrColorBuffer = if (active) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+    }
+    view.dynamicResolutionOptions = if (active) {
+      View.DynamicResolutionOptions().apply {
+        enabled = true
+        minScale = 0.55f
+        maxScale = 0.85f
+        quality = View.QualityLevel.LOW
+      }
+    } else {
+      View.DynamicResolutionOptions().apply {
+        enabled = false
+      }
+    }
+    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
+      enabled = !active
+      sampleCount = 2
+    }
+    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+      enabled = !active
+      radius = aoRadius
+      intensity = aoIntensity
+      quality = View.QualityLevel.HIGH
+      upsampling = View.QualityLevel.HIGH
+      resolution = 0.5f
+    }
+    view.bloomOptions = View.BloomOptions().apply {
+      enabled = !active
+      threshold = true
+      strength = if (isExterior) 0.06f else 0.09f
+      resolution = 360
+    }
+    if (!active) settleFrames = 2
     requestRender()
   }
 
@@ -356,7 +461,13 @@ internal class VisualizationSampleView(
           requestRender()
         } else {
           loadingLabel.visibility = AndroidView.GONE
-          if (sceneId == "apartment4k") settleFrames = 3
+          try {
+            bakeStaticShadowBatch(asset)
+            Log.i("LumenSample", "Baked static shadow batch for $sceneId")
+          } catch (shadowError: Throwable) {
+            Log.w("LumenSample", "Could not bake static shadow batch", shadowError)
+          }
+          settleFrames = 2
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {
@@ -377,11 +488,383 @@ internal class VisualizationSampleView(
       requestRender()
     }
   }
+  private fun bakeStaticShadowBatch(asset: TexturedGltfAsset) {
+    destroyBakedShadowBatch()
+    val bounds = asset.bounds
+    val half = bounds.halfExtent
+    val maxXZ = max(half[0], half[2]).coerceAtLeast(0.5f)
+    val groundY = bounds.center[1] - half[1] + (half[1] * 0.004f).coerceIn(0.002f, 0.03f)
+
+    // Extend the shadow catcher quad slightly beyond the model footprint so
+    // directional sun shadows never clip at the boundary.
+    val pad = maxXZ * 0.65f
+    val minX = bounds.center[0] - half[0] - pad
+    val maxX = bounds.center[0] + half[0] + pad
+    val minZ = bounds.center[2] - half[2] - pad
+    val maxZ = bounds.center[2] + half[2] + pad
+    val spanX = (maxX - minX).coerceAtLeast(0.01f)
+    val spanZ = (maxZ - minZ).coerceAtLeast(0.01f)
+
+    val sunY = (-sunDirection[1]).coerceAtLeast(0.20f)
+    val slopeX = sunDirection[0] / sunY
+    val slopeZ = sunDirection[2] / sunY
+
+    val texSize = 256
+    val grid = FloatArray(texSize * texSize)
+    val manager = engine.renderableManager
+    val tm = engine.transformManager
+    val localBox = Box()
+    val xform = FloatArray(16)
+
+    for (entity in asset.renderableEntities) {
+      val rInstance = manager.getInstance(entity)
+      if (rInstance == 0 || !manager.isShadowCaster(rInstance)) continue
+      manager.getAxisAlignedBoundingBox(rInstance, localBox)
+      val lc = localBox.center
+      val lh = localBox.halfExtent
+
+      val tInstance = tm.getInstance(entity)
+      if (tInstance != 0) {
+        tm.getWorldTransform(tInstance, xform)
+      } else {
+        xform.fill(0f)
+        xform[0] = 1f; xform[5] = 1f; xform[10] = 1f; xform[15] = 1f
+      }
+
+      var wMinX = Float.POSITIVE_INFINITY
+      var wMinY = Float.POSITIVE_INFINITY
+      var wMinZ = Float.POSITIVE_INFINITY
+      var wMaxX = Float.NEGATIVE_INFINITY
+      var wMaxY = Float.NEGATIVE_INFINITY
+      var wMaxZ = Float.NEGATIVE_INFINITY
+      for (sx in -1..1 step 2) {
+        for (sy in -1..1 step 2) {
+          for (sz in -1..1 step 2) {
+            val lx = lc[0] + lh[0] * sx
+            val ly = lc[1] + lh[1] * sy
+            val lz = lc[2] + lh[2] * sz
+            val wx = xform[0] * lx + xform[4] * ly + xform[8] * lz + xform[12]
+            val wy = xform[1] * lx + xform[5] * ly + xform[9] * lz + xform[13]
+            val wz = xform[2] * lx + xform[6] * ly + xform[10] * lz + xform[14]
+            if (wx < wMinX) wMinX = wx
+            if (wy < wMinY) wMinY = wy
+            if (wz < wMinZ) wMinZ = wz
+            if (wx > wMaxX) wMaxX = wx
+            if (wy > wMaxY) wMaxY = wy
+            if (wz > wMaxZ) wMaxZ = wz
+          }
+        }
+      }
+
+      if (wMaxY <= groundY + 0.02f) continue
+      // Skip thin ground-level floor slabs so they don't shadow themselves.
+      if (wMinY <= groundY + 0.05f && (wMaxY - wMinY) < half[1] * 0.08f) continue
+
+      val dzTop = (wMaxY - groundY).coerceAtLeast(0f)
+      val dzBot = (wMinY - groundY).coerceAtLeast(0f)
+      val sMinX = minOf(wMinX - dzBot * slopeX, wMinX - dzTop * slopeX)
+      val sMaxX = maxOf(wMaxX - dzBot * slopeX, wMaxX - dzTop * slopeX)
+      val sMinZ = minOf(wMinZ - dzBot * slopeZ, wMinZ - dzTop * slopeZ)
+      val sMaxZ = maxOf(wMaxZ - dzBot * slopeZ, wMaxZ - dzTop * slopeZ)
+
+      val ix0 = (((sMinX - minX) / spanX) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
+      val ix1 = (((sMaxX - minX) / spanX) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
+      val iz0 = (((sMinZ - minZ) / spanZ) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
+      val iz1 = (((sMaxZ - minZ) / spanZ) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
+
+      val opacity = if (isExterior) 0.42f else 0.28f
+      for (pz in iz0..iz1) {
+        val row = pz * texSize
+        for (px in ix0..ix1) {
+          if (opacity > grid[row + px]) grid[row + px] = opacity
+        }
+      }
+    }
+
+    // Two-pass separable box blur produces a soft architectural penumbra.
+    val tmp = FloatArray(texSize * texSize)
+    val radius = 3
+    val invWindow = 1f / (radius * 2 + 1)
+    for (pass in 0 until 2) {
+      for (z in 0 until texSize) {
+        val row = z * texSize
+        for (x in 0 until texSize) {
+          var sum = 0f
+          for (dx in -radius..radius) {
+            val sx = (x + dx).coerceIn(0, texSize - 1)
+            sum += grid[row + sx]
+          }
+          tmp[row + x] = sum * invWindow
+        }
+      }
+      for (z in 0 until texSize) {
+        val row = z * texSize
+        for (x in 0 until texSize) {
+          var sum = 0f
+          for (dz in -radius..radius) {
+            val sz = (z + dz).coerceIn(0, texSize - 1)
+            sum += tmp[sz * texSize + x]
+          }
+          grid[row + x] = sum * invWindow
+        }
+      }
+    }
+
+    val pixelBytes = ByteBuffer.allocateDirect(texSize * texSize * 4).order(ByteOrder.nativeOrder())
+    val edgeMargin = (texSize * 0.08f).coerceAtLeast(1f)
+    for (z in 0 until texSize) {
+      val vz = minOf(z.toFloat(), (texSize - 1 - z).toFloat())
+      val fz = (vz / edgeMargin).coerceIn(0f, 1f)
+      for (x in 0 until texSize) {
+        val vx = minOf(x.toFloat(), (texSize - 1 - x).toFloat())
+        val fx = (vx / edgeMargin).coerceIn(0f, 1f)
+        val aNorm = (grid[z * texSize + x] * fz * fx).coerceIn(0f, 0.55f)
+        val alpha = (aNorm * 255f).toInt().coerceIn(0, 140)
+        // Filament TRANSPARENT blending expects premultiplied alpha:
+        // zero alpha must have zero RGB so unshadowed quad areas are invisible.
+        val r = (10f * aNorm).toInt().coerceIn(0, 255)
+        val g = (14f * aNorm).toInt().coerceIn(0, 255)
+        val b = (22f * aNorm).toInt().coerceIn(0, 255)
+        pixelBytes.put(r.toByte())
+        pixelBytes.put(g.toByte())
+        pixelBytes.put(b.toByte())
+        pixelBytes.put(alpha.toByte())
+      }
+    }
+    pixelBytes.flip()
+
+    val tex = Texture.Builder()
+      .width(texSize)
+      .height(texSize)
+      .levels(1)
+      .sampler(Texture.Sampler.SAMPLER_2D)
+      .format(Texture.InternalFormat.RGBA8)
+      .build(engine)
+    tex.setImage(
+      engine,
+      0,
+      Texture.PixelBufferDescriptor(pixelBytes, Texture.Format.RGBA, Texture.Type.UBYTE),
+    )
+    bakedShadowTexture = tex
+
+    MaterialBuilder.init()
+    val pkg = MaterialBuilder()
+      .name("LumenBakedShadowQuad")
+      .shading(MaterialBuilder.Shading.UNLIT)
+      .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
+      .culling(MaterialBuilder.CullingMode.NONE)
+      .doubleSided(true)
+      .depthWrite(false)
+      .targetApi(MaterialBuilder.TargetApi.OPENGL)
+      .platform(MaterialBuilder.Platform.MOBILE)
+      .optimization(MaterialBuilder.Optimization.NONE)
+      .require(MaterialBuilder.VertexAttribute.UV0)
+      .samplerParameter(
+        MaterialBuilder.SamplerType.SAMPLER_2D,
+        MaterialBuilder.SamplerFormat.FLOAT,
+        MaterialBuilder.ParameterPrecision.DEFAULT,
+        "shadowMap",
+      )
+      .material(
+        """
+        void material(inout MaterialInputs material) {
+            prepareMaterial(material);
+            material.baseColor = texture(materialParams_shadowMap, getUV0());
+        }
+        """.trimIndent(),
+      )
+      .build(engine.activeFeatureLevel)
+
+    pkg.buffer.rewind()
+    val mat = Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+    val matInst = mat.createInstance().apply {
+      setParameter(
+        "shadowMap",
+        tex,
+        TextureSampler(
+          TextureSampler.MinFilter.LINEAR,
+          TextureSampler.MagFilter.LINEAR,
+          TextureSampler.WrapMode.CLAMP_TO_EDGE,
+        ),
+      )
+    }
+    bakedShadowMaterial = mat
+    bakedShadowMaterialInstance = matInst
+
+    // Single batched quad: 4 vertices (x, y, z, u, v), 2 triangles (6 indices).
+    val vbData = ByteBuffer.allocateDirect(4 * 20).order(ByteOrder.nativeOrder())
+    fun putVert(x: Float, y: Float, z: Float, u: Float, v: Float) {
+      vbData.putFloat(x); vbData.putFloat(y); vbData.putFloat(z)
+      vbData.putFloat(u); vbData.putFloat(v)
+    }
+    putVert(minX, groundY, minZ, 0f, 0f)
+    putVert(maxX, groundY, minZ, 1f, 0f)
+    putVert(maxX, groundY, maxZ, 1f, 1f)
+    putVert(minX, groundY, maxZ, 0f, 1f)
+    vbData.flip()
+
+    val vb = VertexBuffer.Builder()
+      .bufferCount(1)
+      .vertexCount(4)
+      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 20)
+      .attribute(VertexBuffer.VertexAttribute.UV0, 0, VertexBuffer.AttributeType.FLOAT2, 12, 20)
+      .build(engine)
+      .also { it.setBufferAt(engine, 0, vbData) }
+    bakedShadowVertexBuffer = vb
+
+    val ibData = ByteBuffer.allocateDirect(6 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+    ibData.put(0); ibData.put(2); ibData.put(1)
+    ibData.put(0); ibData.put(3); ibData.put(2)
+    ibData.flip()
+
+    val ib = IndexBuffer.Builder()
+      .indexCount(6)
+      .bufferType(IndexBuffer.Builder.IndexType.USHORT)
+      .build(engine)
+      .also { it.setBuffer(engine, ibData) }
+    bakedShadowIndexBuffer = ib
+
+    val entity = EntityManager.get().create()
+    RenderableManager.Builder(1)
+      .boundingBox(Box(bounds.center[0], groundY, bounds.center[2], spanX * 0.5f, 0.05f, spanZ * 0.5f))
+      .culling(true)
+      .castShadows(false)
+      .receiveShadows(false)
+      .priority(1)
+      .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib, 0, 6)
+      .material(0, matInst)
+      .build(engine, entity)
+    scene.addEntity(entity)
+    bakedShadowEntity = entity
+  }
+
+  private fun destroyBakedShadowBatch() {
+    if (bakedShadowEntity != 0) {
+      scene.removeEntity(bakedShadowEntity)
+      engine.destroyEntity(bakedShadowEntity)
+      EntityManager.get().destroy(bakedShadowEntity)
+      bakedShadowEntity = 0
+    }
+    bakedShadowVertexBuffer?.let { engine.destroyVertexBuffer(it) }
+    bakedShadowVertexBuffer = null
+    bakedShadowIndexBuffer?.let { engine.destroyIndexBuffer(it) }
+    bakedShadowIndexBuffer = null
+    bakedShadowMaterialInstance?.let { engine.destroyMaterialInstance(it) }
+    bakedShadowMaterialInstance = null
+    bakedShadowMaterial?.let { engine.destroyMaterial(it) }
+    bakedShadowMaterial = null
+    bakedShadowTexture?.let { engine.destroyTexture(it) }
+    bakedShadowTexture = null
+  }
+
+  private fun applyLighting(
+    preset: String,
+    season: String,
+    azimuthDegrees: Double,
+    altitudeDegrees: Double,
+    exposureBias: Double,
+    reBakeShadows: Boolean,
+  ) {
+    val azRad = Math.toRadians(azimuthDegrees)
+    val altRad = Math.toRadians(altitudeDegrees.coerceIn(10.0, 82.0))
+    val cosAlt = cos(altRad)
+    val dx = -(cosAlt * cos(azRad)).toFloat()
+    val dy = -sin(altRad).toFloat()
+    val dz = -(cosAlt * sin(azRad)).toFloat()
+    sunDirection = floatArrayOf(dx, dy, dz)
+
+    val presetVals = when (preset) {
+      "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 95000f, 38000f, 115f)
+      "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 75000f, 78000f, 120f)
+      "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 32000f, 24000f, 165f)
+      else -> floatArrayOf(1.0f, 0.95f, 0.86f, if (isExterior) 110000f else 68000f, if (isExterior) 55000f else 48000f, 100f)
+    }
+    // Season multipliers: [sunR, sunG, sunB, iblScale, wbTemp, wbTint, contrast, saturation]
+    val seasonVals = when (season) {
+      "spring" -> floatArrayOf(0.98f, 1.00f, 0.97f, 1.05f, -0.04f, -0.04f, 1.10f, 1.14f)
+      "autumn" -> floatArrayOf(1.00f, 0.86f, 0.68f, 0.88f, 0.16f, 0.02f, 1.14f, 1.14f)
+      "winter" -> floatArrayOf(0.84f, 0.92f, 1.00f, 0.82f, -0.18f, 0.02f, 1.08f, 0.86f)
+      else -> floatArrayOf(1.00f, 0.98f, 0.92f, 1.00f, 0.04f, 0.00f, 1.12f, 1.10f)
+    }
+
+    val sunR = (presetVals[0] * seasonVals[0]).coerceIn(0f, 1f)
+    val sunG = (presetVals[1] * seasonVals[1]).coerceIn(0f, 1f)
+    val sunB = (presetVals[2] * seasonVals[2]).coerceIn(0f, 1f)
+    val sunIntensity = presetVals[3]
+    val iblIntensity = presetVals[4] * seasonVals[3]
+    val baseSensitivity = presetVals[5]
+
+    val lm = engine.lightManager
+    val sunInstance = lm.getInstance(sun)
+    if (sunInstance != 0) {
+      lm.setDirection(sunInstance, dx, dy, dz)
+      lm.setColor(sunInstance, sunR, sunG, sunB)
+      lm.setIntensity(sunInstance, sunIntensity)
+    }
+    ibl?.intensity = iblIntensity
+
+    val oldGrading = colorGrading
+    colorGrading = ColorGrading.Builder()
+      .toneMapping(ColorGrading.ToneMapping.ACES)
+      .whiteBalance(seasonVals[4], seasonVals[5])
+      .contrast(seasonVals[6])
+      .saturation(seasonVals[7])
+      .build(engine)
+    view.colorGrading = colorGrading
+    engine.destroyColorGrading(oldGrading)
+
+    if (isExterior) {
+      view.fogOptions = View.FogOptions().apply {
+        enabled = true
+        distance = (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
+        maximumOpacity = when (season) {
+          "winter" -> 0.55f
+          "autumn" -> 0.42f
+          else -> 0.28f
+        }
+        density = when (season) {
+          "winter" -> 0.14f
+          "autumn" -> 0.10f
+          else -> 0.06f
+        }
+        color = when (season) {
+          "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
+          "autumn" -> floatArrayOf(0.94f, 0.82f, 0.68f)
+          "spring" -> floatArrayOf(0.84f, 0.92f, 0.96f)
+          else -> floatArrayOf(0.86f, 0.91f, 0.98f)
+        }
+      }
+    }
+
+    val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
+    if (isExterior) {
+      camera.setExposure(16f, 1f / 125f, baseSensitivity * evMult)
+    } else {
+      camera.setExposure(8f, 1f / 100f, (baseSensitivity * 1.25f) * evMult)
+    }
+
+    if (reBakeShadows) {
+      sample?.let { loaded ->
+        if (!loaded.isLoading) {
+          try {
+            bakeStaticShadowBatch(loaded)
+          } catch (t: Throwable) {
+            Log.w("LumenSample", "Re-bake shadow failed", t)
+          }
+        }
+      }
+    }
+    settleFrames = 2
+    requestRender()
+  }
+
   override fun dispose() {
     if (disposed) return
     disposed = true
+    lightingChannel?.setMethodCallHandler(null)
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
+    destroyBakedShadowBatch()
     sample?.destroy()
     interiorLights.forEach { entity ->
       scene.removeEntity(entity)

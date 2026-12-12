@@ -23,6 +23,7 @@ internal class TexturedGltfAsset private constructor(
   private var source: ByteBuffer?,
 ) {
   val bounds get() = asset.boundingBox
+  val renderableEntities get() = asset.renderableEntities
   val isLoading get() = resources != null
   val progress get() = resources?.asyncGetLoadProgress() ?: 1f
   private var disposed = false

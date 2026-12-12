@@ -17,6 +17,9 @@ import 'fallback_3d_render_models.dart';
 final Expando<List<SubdividedTriangleGroup>> _subdividedObjectTrianglesCache =
     Expando<List<SubdividedTriangleGroup>>('subdividedObjectTrianglesCache');
 
+final Expando<_CachedGroundShadowBatch> _groundShadowBatchCache =
+    Expando<_CachedGroundShadowBatch>('groundShadowBatchCache');
+
 /// Renders 3D orbit/isometric and elevation/section fallback meshes onto a
 /// Flutter [Canvas] using painter's algorithm depth sorting.
 class Fallback3dSceneRenderer {
@@ -686,18 +689,60 @@ class Fallback3dSceneRenderer {
     if (sunZ <= 0.12) {
       return;
     }
-    final invSunZ = 1.0 / sunZ;
-    final slopeX = lighting.sunDirection.x * invSunZ;
-    final slopeY = lighting.sunDirection.y * invSunZ;
-    final groundZ = lighting.groundZ;
 
-    final shadowPositions = <double>[];
-    final shadowColors = <int>[];
+    final kindsKey = (visibleKinds.toList()..sort()).join(',');
+    var batch = _groundShadowBatchCache[scene];
+    if (batch == null ||
+        batch.sunAzimuthDegrees != sunAzimuthDegrees ||
+        batch.sunAltitudeDegrees != sunAltitudeDegrees ||
+        batch.objectCount != objects.length ||
+        batch.visibleKindsKey != kindsKey) {
+      batch = _buildGroundShadowBatch(
+        objects: objects,
+        lighting: lighting,
+        visibleKindsKey: kindsKey,
+      );
+      _groundShadowBatchCache[scene] = batch;
+    }
+
+    if (batch.worldTriangleVertices.isEmpty) {
+      return;
+    }
+
     final baseAlpha = (shadowIntensity.clamp(0.05, 0.75) *
             (viewportTheme == RenderSceneViewportTheme.light ? 0.42 : 0.58))
         .clamp(0.0, 0.65);
     final shadowColorArgb =
         const Color(0xFF0F172A).withValues(alpha: baseAlpha).toARGB32();
+
+    final vertexCount = batch.worldTriangleVertices.length;
+    final shadowPositions = Float32List(vertexCount * 2);
+    final shadowColors = Int32List(vertexCount);
+    for (var i = 0; i < vertexCount; i++) {
+      final screen = projection.project(batch.worldTriangleVertices[i]).screen;
+      shadowPositions[i * 2] = screen.dx;
+      shadowPositions[i * 2 + 1] = screen.dy;
+      shadowColors[i] = shadowColorArgb;
+    }
+
+    final vertices = ui.Vertices.raw(
+      VertexMode.triangles,
+      shadowPositions,
+      colors: shadowColors,
+    );
+    canvas.drawVertices(vertices, BlendMode.srcOver, Paint());
+  }
+
+  _CachedGroundShadowBatch _buildGroundShadowBatch({
+    required List<RenderSceneObject> objects,
+    required _Fallback3dLightingContext lighting,
+    required String visibleKindsKey,
+  }) {
+    final invSunZ = 1.0 / lighting.sunDirection.z;
+    final slopeX = lighting.sunDirection.x * invSunZ;
+    final slopeY = lighting.sunDirection.y * invSunZ;
+    final groundZ = lighting.groundZ;
+    final worldTriangleVertices = <RenderScenePoint>[];
 
     for (final object in objects) {
       if (object.kindKey == 'room') {
@@ -713,7 +758,6 @@ class Fallback3dSceneRenderer {
           b.max.z <= groundZ + 0.05) {
         continue;
       }
-      // Skip thin ground-level slabs that sit flush on the ground plane.
       if ((object.kindKey == 'floor' || object.kindKey == 'slab') &&
           b.max.z <= groundZ + 0.35) {
         continue;
@@ -728,71 +772,43 @@ class Fallback3dSceneRenderer {
       final shiftTopY = dzTop * slopeY;
 
       final pts = <Offset>[
-        projection
-            .project(RenderScenePoint(
-                x: b.min.x - shiftBaseX, y: b.min.y - shiftBaseY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.max.x - shiftBaseX, y: b.min.y - shiftBaseY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.max.x - shiftBaseX, y: b.max.y - shiftBaseY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.min.x - shiftBaseX, y: b.max.y - shiftBaseY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.min.x - shiftTopX, y: b.min.y - shiftTopY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.max.x - shiftTopX, y: b.min.y - shiftTopY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.max.x - shiftTopX, y: b.max.y - shiftTopY, z: groundZ))
-            .screen,
-        projection
-            .project(RenderScenePoint(
-                x: b.min.x - shiftTopX, y: b.max.y - shiftTopY, z: groundZ))
-            .screen,
+        Offset(b.min.x - shiftBaseX, b.min.y - shiftBaseY),
+        Offset(b.max.x - shiftBaseX, b.min.y - shiftBaseY),
+        Offset(b.max.x - shiftBaseX, b.max.y - shiftBaseY),
+        Offset(b.min.x - shiftBaseX, b.max.y - shiftBaseY),
+        Offset(b.min.x - shiftTopX, b.min.y - shiftTopY),
+        Offset(b.max.x - shiftTopX, b.min.y - shiftTopY),
+        Offset(b.max.x - shiftTopX, b.max.y - shiftTopY),
+        Offset(b.min.x - shiftTopX, b.max.y - shiftTopY),
       ];
 
       final hull = _convexHull2D(pts);
       if (hull.length < 3) {
         continue;
       }
-      final anchor = hull[0];
+      final anchor = RenderScenePoint(
+        x: hull[0].dx,
+        y: hull[0].dy,
+        z: groundZ,
+      );
       for (var i = 1; i + 1 < hull.length; i++) {
-        final p1 = hull[i];
-        final p2 = hull[i + 1];
-        shadowPositions.addAll(<double>[
-          anchor.dx,
-          anchor.dy,
-          p1.dx,
-          p1.dy,
-          p2.dx,
-          p2.dy,
-        ]);
-        shadowColors.add(shadowColorArgb);
-        shadowColors.add(shadowColorArgb);
-        shadowColors.add(shadowColorArgb);
+        worldTriangleVertices.add(anchor);
+        worldTriangleVertices.add(
+          RenderScenePoint(x: hull[i].dx, y: hull[i].dy, z: groundZ),
+        );
+        worldTriangleVertices.add(
+          RenderScenePoint(x: hull[i + 1].dx, y: hull[i + 1].dy, z: groundZ),
+        );
       }
     }
 
-    if (shadowPositions.isEmpty) {
-      return;
-    }
-    final vertices = ui.Vertices.raw(
-      VertexMode.triangles,
-      Float32List.fromList(shadowPositions),
-      colors: Int32List.fromList(shadowColors),
+    return _CachedGroundShadowBatch(
+      sunAzimuthDegrees: sunAzimuthDegrees,
+      sunAltitudeDegrees: sunAltitudeDegrees,
+      objectCount: objects.length,
+      visibleKindsKey: visibleKindsKey,
+      worldTriangleVertices: worldTriangleVertices,
     );
-    canvas.drawVertices(vertices, BlendMode.srcOver, Paint());
   }
 
   List<Offset> _convexHull2D(List<Offset> points) {
@@ -1166,4 +1182,20 @@ class _Fallback3dSurfaceProfile {
   final double shininess;
   final double specularStrength;
   final double fresnelStrength;
+}
+
+class _CachedGroundShadowBatch {
+  const _CachedGroundShadowBatch({
+    required this.sunAzimuthDegrees,
+    required this.sunAltitudeDegrees,
+    required this.objectCount,
+    required this.visibleKindsKey,
+    required this.worldTriangleVertices,
+  });
+
+  final double sunAzimuthDegrees;
+  final double sunAltitudeDegrees;
+  final int objectCount;
+  final String visibleKindsKey;
+  final List<RenderScenePoint> worldTriangleVertices;
 }
