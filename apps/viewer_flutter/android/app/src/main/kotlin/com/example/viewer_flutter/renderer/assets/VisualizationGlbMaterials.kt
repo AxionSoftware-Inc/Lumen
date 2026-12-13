@@ -9,15 +9,34 @@ import kotlin.math.abs
 /** The original GLB material slots and CPU geometry needed for picking multi-material meshes. */
 internal class VisualizationGlbMaterials private constructor(
   private val names: List<String>,
-  private val untexturedNames: Set<String>,
-  private val hasAnyUntextured: Boolean,
   private val descriptions: List<Description>,
   private val byNodeName: Map<String, List<List<Primitive>>>,
   private val byMaterialNames: Map<List<String>, List<List<Primitive>>>,
   private val binary: ByteBuffer?,
   val fingerprint: String,
 ) {
-  data class Description(val transparent: Boolean, val transmission: Boolean, val mirrorLike: Boolean)
+  data class Description(
+    val transparent: Boolean,
+    val transmission: Boolean,
+    val mirrorLike: Boolean,
+    val masked: Boolean,
+    val unlit: Boolean,
+    val hasColorMap: Boolean,
+    val hasSurfaceMaps: Boolean,
+    val authoredFinish: Boolean,
+    val explicitMetallic: Boolean,
+  ) {
+    val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
+    val canReplaceSurface get() = canTuneFinish && !hasColorMap
+
+    companion object {
+      val DEFAULT = Description(false, false, false, false, false, false, false, false, false)
+    }
+  }
+
+  private val descriptionsByName = names.indices.groupBy { names[it] }.mapValues { (_, indices) ->
+    indices.map { descriptions[it] }.distinct().singleOrNull()
+  }
   data class Accessor(val offset: Int, val stride: Int, val count: Int, val type: Int)
   data class Primitive(
     val material: Int,
@@ -29,15 +48,9 @@ internal class VisualizationGlbMaterials private constructor(
 
   fun name(id: Int): String = names.getOrNull(id)?.takeIf { it.isNotBlank() } ?: "Material ${id + 1}"
 
-  fun isUntexturedMaterial(name: String): Boolean {
-    if (name.isBlank()) return hasAnyUntextured
-    return name in untexturedNames
-  }
+  fun description(id: Int): Description? = if (id == -1) Description.DEFAULT else descriptions.getOrNull(id)
 
-  fun description(id: Int): Description? = descriptions.getOrNull(id)
-
-  fun description(name: String): Description? =
-    names.indices.filter { names[it] == name }.map { descriptions[it] }.distinct().singleOrNull()
+  fun description(name: String): Description? = descriptionsByName[name]
 
   fun primitives(nodeName: String, materialNames: List<String>): List<Primitive>? {
     val named = byNodeName[nodeName].orEmpty().filter { primitives ->
@@ -115,31 +128,34 @@ internal class VisualizationGlbMaterials private constructor(
       val meshes = root.optJSONArray("meshes") ?: return null
       val materialList = root.optJSONArray("materials")
       val names = List(materialList?.length() ?: 0) { materialList?.optJSONObject(it)?.optString("name").orEmpty() }
-      val untexturedNames = mutableSetOf<String>()
-      var hasAnyUntextured = materialList == null || materialList.length() == 0
-      for (i in 0 until (materialList?.length() ?: 0)) {
-        val matObj = materialList?.optJSONObject(i) ?: continue
-        val pbr = matObj.optJSONObject("pbrMetallicRoughness")
-        val hasTexture = pbr?.has("baseColorTexture") == true ||
-          pbr?.has("metallicRoughnessTexture") == true ||
-          matObj.has("normalTexture") ||
-          matObj.has("emissiveTexture")
-        if (!hasTexture) {
-          hasAnyUntextured = true
-          val mName = names[i]
-          if (mName.isNotBlank()) untexturedNames.add(mName)
-        }
-      }
       val descriptions = names.indices.map { index ->
         val material = materialList?.optJSONObject(index)
-        val transmission = material?.optJSONObject("extensions")?.optJSONObject("KHR_materials_transmission")
-          ?.optDouble("transmissionFactor", 0.0)?.let { it > 0.001 } ?: false
+        val extensions = material?.optJSONObject("extensions")
+        val trans = extensions?.optJSONObject("KHR_materials_transmission")
+        val transmission = (trans?.optDouble("transmissionFactor", 0.0) ?: 0.0) > 0.001
         val pbr = material?.optJSONObject("pbrMetallicRoughness")
+        val roughness = pbr?.optDouble("roughnessFactor", 1.0) ?: 1.0
+        val packed = pbr?.has("metallicRoughnessTexture") == true
+        val specular = extensions?.optJSONObject("KHR_materials_specular")
+        val explicitMetallic = pbr?.has("metallicFactor") == true &&
+          pbr.optDouble("metallicFactor", 0.0) > .5
+        val emissive = material?.optJSONArray("emissiveFactor")
         Description(
-          material?.optString("alphaMode") == "BLEND" || transmission,
-          transmission,
-          pbr?.optDouble("roughnessFactor", 1.0)?.let { it < 0.08 } == true &&
-            !checkNotNull(pbr).has("metallicRoughnessTexture"),
+          transparent = material?.optString("alphaMode") == "BLEND" || transmission,
+          transmission = transmission,
+          mirrorLike = roughness < .08 && !packed,
+          masked = material?.optString("alphaMode") == "MASK",
+          unlit = extensions?.has("KHR_materials_unlit") == true,
+          hasColorMap = pbr?.has("baseColorTexture") == true,
+          hasSurfaceMaps = packed || material?.has("normalTexture") == true ||
+            material?.has("occlusionTexture") == true || material?.has("emissiveTexture") == true,
+          authoredFinish = roughness >= .08 && roughness < .97 ||
+            listOf("KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_iridescence",
+              "KHR_materials_anisotropy", "KHR_materials_pbrSpecularGlossiness", "KHR_materials_volume")
+              .any { extensions?.has(it) == true } ||
+            specular?.has("specularTexture") == true || specular?.has("specularColorTexture") == true ||
+            emissive?.let { (0 until it.length()).any { i -> it.optDouble(i, 0.0) > .001 } } == true,
+          explicitMetallic = explicitMetallic,
         )
       }
       val views = root.optJSONArray("bufferViews")
@@ -196,7 +212,7 @@ internal class VisualizationGlbMaterials private constructor(
         primitives.map { names.getOrNull(it.material).orEmpty() }
       }
       val fingerprint = overrideFingerprint ?: CRC32().apply { update(jsonBytes) }.value.toString(16)
-      return VisualizationGlbMaterials(names, untexturedNames, hasAnyUntextured, descriptions, byName, signatures,
+      return VisualizationGlbMaterials(names, descriptions, byName, signatures,
         data.takeIf { meshSlots.any { slots -> slots.any { it.positions != null } } }, fingerprint)
     }
   }

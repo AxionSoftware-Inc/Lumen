@@ -392,6 +392,20 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     );
   }
 
+  void _adjustMaterialFinish(Map<String, double> finish) {
+    final selected = _materialSelection;
+    if (selected == null || selected.preset == null) return;
+    unawaited(_submitMaterial(
+      'apply',
+      <String, Object?>{
+        'material': selected.id,
+        'preset': selected.preset,
+        'finish': finish,
+      },
+      expectedSelection: selected.id,
+    ));
+  }
+
   void _setMaterialDrag(bool active) {
     if (mounted && _draggingMaterial != active) {
       setState(() => _draggingMaterial = active);
@@ -766,6 +780,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                           selection: _materialSelection,
                           applying: _applyingMaterial,
                           onApply: _applyMaterial,
+                          onFinish: _adjustMaterialFinish,
                           onDragActivity: _setMaterialDrag,
                           error: _materialError,
                         ),

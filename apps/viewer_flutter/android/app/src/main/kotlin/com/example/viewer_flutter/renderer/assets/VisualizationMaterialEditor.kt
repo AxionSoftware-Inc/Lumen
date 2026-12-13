@@ -20,6 +20,7 @@ internal class VisualizationMaterialEditor(
   modelKey: String,
   private val shadowCasters: Set<Int>,
   importedNames: Map<Int, List<String>>,
+  private val enhanced: Set<Long>,
   openMaterialAsset: ((String) -> InputStream)?,
 ) {
   private data class Slot(
@@ -28,12 +29,13 @@ internal class VisualizationMaterialEditor(
     val primitive: VisualizationGlbMaterials.Primitive,
     val original: MaterialInstance,
   )
+  private data class Applied(val preset: ViewportMaterial, val finish: MaterialFinish, val instance: MaterialInstance)
 
   private val renderables = engine.renderableManager
   private val library = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val entities = mutableMapOf<Int, List<Slot>>()
   private val groups = mutableMapOf<Int, MutableList<Slot>>()
-  private val overrides = mutableMapOf<Int, ViewportMaterial>()
+  private val overrides = mutableMapOf<Int, Applied>()
   private val key = "materials:${layout.fingerprint}:$modelKey"
 
   init {
@@ -57,8 +59,11 @@ internal class VisualizationMaterialEditor(
       runCatching { JSONObject(saved) }.getOrNull()?.let { json ->
         for (name in json.keys()) {
           val id = name.toIntOrNull() ?: continue
-          val preset = ViewportMaterial.find(json.optString(name)) ?: continue
-          replace(id, preset)
+          val stored = json.optJSONObject(name)
+          val preset = ViewportMaterial.find(stored?.optString("preset") ?: json.optString(name)) ?: continue
+          val finish = MaterialFinish.from(stored?.optDouble("scale"), stored?.optDouble("relief"),
+            stored?.optDouble("roughness"))
+          replace(id, preset, finish)
         }
       }
     }
@@ -94,11 +99,17 @@ internal class VisualizationMaterialEditor(
     return selection(id)
   }
 
-  fun apply(id: Int, presetId: String?): Map<String, Any>? {
+  fun apply(id: Int, presetId: String?, finish: MaterialFinish?): Map<String, Any>? {
     val preset = if (presetId == null) null else ViewportMaterial.find(presetId) ?: return null
-    if (!replace(id, preset)) return null
+    val settings = finish ?: overrides[id]?.takeIf { it.preset == preset }?.finish ?: MaterialFinish()
+    if (!replace(id, preset, settings)) return null
     val json = JSONObject()
-    for ((slot, value) in overrides) json.put(slot.toString(), value.id)
+    for ((slot, value) in overrides) {
+      val entry = JSONObject().put("preset", value.preset.id)
+        .put("scale", value.finish.scale.toDouble()).put("relief", value.finish.relief.toDouble())
+        .put("roughness", value.finish.roughness.toDouble())
+      json.put(slot.toString(), entry)
+    }
     preferences?.edit()?.putString(key, json.toString())?.apply()
     return selection(id)
   }
@@ -109,17 +120,28 @@ internal class VisualizationMaterialEditor(
       put("id", id)
       put("name", if (id < 0) "Standart material" else layout.name(id))
       put("count", slots.size)
-      overrides[id]?.let { put("preset", it.id) }
+      put("enhanced", slots.any { it.original.nativeObject in enhanced ||
+        it.original.material.name in automaticallyReplaced })
+      overrides[id]?.let {
+        put("preset", it.preset.id)
+        if (it.preset.optical == null) put("finish", mapOf(
+          "scale" to it.finish.scale.toDouble(), "relief" to it.finish.relief.toDouble(),
+          "roughness" to it.finish.roughness.toDouble(),
+        ))
+      }
     }
   }
 
-  private fun replace(id: Int, preset: ViewportMaterial?): Boolean {
+  private fun replace(id: Int, preset: ViewportMaterial?, settings: MaterialFinish): Boolean {
     val slots = groups[id] ?: return false
-    val material = if (preset == null) null else library.instance(preset) ?: return false
-    if (material != null && slots.any { slot ->
+    val finish = if (preset?.optical == null) settings else MaterialFinish()
+    val previous = overrides[id]
+    if (previous?.preset == preset && (preset == null || previous?.finish == finish)) return true
+    if (preset != null && slots.any { slot ->
       val instance = renderables.getInstance(slot.entity)
       VertexBuffer.VertexAttribute.TANGENTS !in renderables.getEnabledAttributesAt(instance, slot.index)
     }) return false
+    val material = if (preset == null) null else library.instance(preset, finish) ?: return false
     val affected = mutableSetOf<Int>()
     for (slot in slots) {
       val instance = renderables.getInstance(slot.entity)
@@ -127,11 +149,12 @@ internal class VisualizationMaterialEditor(
       renderables.setMaterialInstanceAt(instance, slot.index, replacement)
       affected.add(slot.entity)
     }
-    if (preset == null) overrides.remove(id) else overrides[id] = preset
+    if (preset == null) overrides.remove(id) else overrides[id] = Applied(preset, finish, checkNotNull(material))
+    previous?.let { library.release(it.instance, it.preset, it.finish) }
     for (entity in affected) {
       val instance = renderables.getInstance(entity)
       val castsShadow = entity in shadowCasters && entities[entity].orEmpty().any { slot ->
-        val active = overrides[slot.primitive.material]
+        val active = overrides[slot.primitive.material]?.preset
         if (active != null) active.optical == null else {
           val original = slot.original.material
           original.name != "LumenWater" && original.name != "LumenGlazing" &&
@@ -145,5 +168,12 @@ internal class VisualizationMaterialEditor(
     return true
   }
 
-  fun destroy() = library.destroy()
+  fun destroy() {
+    overrides.values.forEach { library.release(it.instance, it.preset, it.finish) }
+    library.destroy()
+  }
+
+  private companion object {
+    val automaticallyReplaced = setOf("LumenWater", "LumenGlazing", "LumenAutoFacade", "LumenAutoPlaza")
+  }
 }

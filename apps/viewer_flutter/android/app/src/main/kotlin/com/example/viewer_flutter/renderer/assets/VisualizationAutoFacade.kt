@@ -89,6 +89,10 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
         dy < max(dx, dz) * 0.16f
       val isBuilding = !isPlatform && dy > sceneHalfY * 0.04f
       if (!isPlatform && !isBuilding) continue
+      val names = List(manager.getPrimitiveCount(rInst)) {
+        manager.getMaterialInstanceAt(rInst, it).name.orEmpty()
+      }
+      val slots = layout.primitives(asset.getName(entity).orEmpty(), names)
 
       for (pIndex in 0 until manager.getPrimitiveCount(rInst)) {
         val imported = manager.getMaterialInstanceAt(rInst, pIndex)
@@ -96,11 +100,12 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
         val existingMat = imported.material
         if (existingMat.name == "LumenWater" ||
           existingMat.name == "LumenGlazing" ||
-          existingMat.blendingMode != Material.BlendingMode.OPAQUE ||
-          existingMat.refractionMode != Material.RefractionMode.NONE
+          existingMat.blendingMode != Material.BlendingMode.OPAQUE
         ) {
           continue
         }
+        val source = slots?.getOrNull(pIndex)?.let { layout.description(it.material) } ?: layout.description(matName)
+        if (source?.canReplaceSurface != true || source.explicitMetallic) continue
         val lowerName = matName.lowercase()
         val isGenericClayName = lowerName.isBlank() ||
           lowerName.contains("grey") ||
@@ -110,7 +115,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
           lowerName.contains("building") ||
           lowerName.contains("default") ||
           lowerName.startsWith("material")
-        if (!layout.isUntexturedMaterial(matName) && !isGenericClayName) continue
+        if (!isGenericClayName) continue
 
         val replacement = if (isPlatform) {
           createPlazaInstance(plazaTile)

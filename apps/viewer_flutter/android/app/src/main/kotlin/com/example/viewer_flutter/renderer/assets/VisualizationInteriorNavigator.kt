@@ -1,0 +1,251 @@
+package com.example.viewer_flutter
+
+import com.google.android.filament.Box
+import com.google.android.filament.Engine
+import com.google.android.filament.gltfio.FilamentAsset
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Interior spatial navigator providing:
+ * 1. Sliding AABB wall/furniture collision during first-person walk mode.
+ * 2. Automatic room/zone waypoint discovery (named GLB rooms or architectural zones).
+ */
+internal class VisualizationInteriorNavigator(
+  engine: Engine,
+  asset: FilamentAsset,
+  private val sceneCenter: FloatArray,
+  private val sceneHalf: FloatArray,
+  private val anchorX: Double,
+  private val eyeY: Double,
+  private val anchorZ: Double,
+) {
+  data class ColliderBox(
+    val minX: Double,
+    val maxX: Double,
+    val minZ: Double,
+    val maxZ: Double,
+  )
+
+  data class RoomWaypoint(
+    val id: String,
+    val name: String,
+    val pose: VisualizationCameraPose,
+  )
+
+  private val colliders: List<ColliderBox>
+  private val walkRadius: Double
+  private val boundMinX: Double
+  private val boundMaxX: Double
+  private val boundMinZ: Double
+  private val boundMaxZ: Double
+  val rooms: List<RoomWaypoint>
+
+  init {
+    val span = max(sceneHalf[0], sceneHalf[2]).toDouble().coerceAtLeast(1.0)
+    // Scale collision radius proportionally so both meter-scale and cm-scale GLBs behave naturally.
+    walkRadius = (span * 0.045).coerceIn(0.22, 1.8)
+    val wallInset = (span * 0.06).coerceIn(0.3, 2.5)
+    boundMinX = sceneCenter[0] - sceneHalf[0] + wallInset
+    boundMaxX = sceneCenter[0] + sceneHalf[0] - wallInset
+    boundMinZ = sceneCenter[2] - sceneHalf[2] + wallInset
+    boundMaxZ = sceneCenter[2] + sceneHalf[2] - wallInset
+
+    val tm = engine.transformManager
+    val rm = engine.renderableManager
+    val localBox = Box()
+    val m = FloatArray(16)
+    val builtColliders = mutableListOf<ColliderBox>()
+
+    val heightScale = (sceneHalf[1] / 1.5).coerceIn(0.4, 200.0)
+    val bodyMinY = eyeY - 1.25 * heightScale
+    val bodyMaxY = eyeY + 0.35 * heightScale
+
+    for (entity in asset.renderableEntities) {
+      val ri = rm.getInstance(entity)
+      if (ri == 0) continue
+      rm.getAxisAlignedBoundingBox(ri, localBox)
+      val lc = localBox.center
+      val lh = localBox.halfExtent
+      val ti = tm.getInstance(entity)
+      val wx: Float
+      val wy: Float
+      val wz: Float
+      val hx: Float
+      val hy: Float
+      val hz: Float
+      if (ti != 0) {
+        tm.getWorldTransform(ti, m)
+        wx = m[0] * lc[0] + m[4] * lc[1] + m[8] * lc[2] + m[12]
+        wy = m[1] * lc[0] + m[5] * lc[1] + m[9] * lc[2] + m[13]
+        wz = m[2] * lc[0] + m[6] * lc[1] + m[10] * lc[2] + m[14]
+        hx = abs(m[0]) * lh[0] + abs(m[4]) * lh[1] + abs(m[8]) * lh[2]
+        hy = abs(m[1]) * lh[0] + abs(m[5]) * lh[1] + abs(m[9]) * lh[2]
+        hz = abs(m[2]) * lh[0] + abs(m[6]) * lh[1] + abs(m[10]) * lh[2]
+      } else {
+        wx = lc[0]; wy = lc[1]; wz = lc[2]
+        hx = lh[0]; hy = lh[1]; hz = lh[2]
+      }
+
+      // Skip thin floor/ceiling slabs and giant outer shell wrappers.
+      val isFlatSlab = hy < min(hx, hz) * 0.16f && max(hx, hz) > span * 0.25
+      val isOuterWrapper = hx > sceneHalf[0] * 0.65f && hz > sceneHalf[2] * 0.65f
+      if (isFlatSlab || isOuterWrapper) continue
+
+      // Keep obstacles that intersect human torso/leg height.
+      val boxMinY = (wy - hy).toDouble()
+      val boxMaxY = (wy + hy).toDouble()
+      if (boxMaxY < bodyMinY || boxMinY > bodyMaxY) continue
+
+      val isWallLike = min(hx, hz) < max(hx, hz) * 0.35f && max(hx, hz) > span * 0.12
+      val isFurniture = hx < sceneHalf[0] * 0.42f && hz < sceneHalf[2] * 0.42f &&
+        max(hx, hz) > walkRadius * 0.5
+      if (isWallLike || isFurniture) {
+        builtColliders.add(
+          ColliderBox(
+            minX = (wx - hx).toDouble(),
+            maxX = (wx + hx).toDouble(),
+            minZ = (wz - hz).toDouble(),
+            maxZ = (wz + hz).toDouble(),
+          ),
+        )
+      }
+    }
+    colliders = builtColliders
+    rooms = discoverRooms(engine, asset)
+  }
+
+  /** Resolves `(toX, toZ)` from `(fromX, fromZ)` with smooth wall sliding. */
+  fun resolveMove(fromX: Double, fromZ: Double, toX: Double, toZ: Double): Pair<Double, Double> {
+    var x = clampX(toX)
+    if (collides(x, fromZ)) {
+      x = clampX(fromX)
+    }
+    var z = clampZ(toZ)
+    if (collides(x, z)) {
+      z = clampZ(fromZ)
+    }
+    return x to z
+  }
+
+  private fun clampX(x: Double): Double =
+    if (boundMinX < boundMaxX) x.coerceIn(boundMinX, boundMaxX) else x
+
+  private fun clampZ(z: Double): Double =
+    if (boundMinZ < boundMaxZ) z.coerceIn(boundMinZ, boundMaxZ) else z
+
+  private fun collides(x: Double, z: Double): Boolean {
+    for (c in colliders) {
+      if (x + walkRadius > c.minX && x - walkRadius < c.maxX &&
+        z + walkRadius > c.minZ && z - walkRadius < c.maxZ
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private fun discoverRooms(engine: Engine, asset: FilamentAsset): List<RoomWaypoint> {
+    val tm = engine.transformManager
+    val rm = engine.renderableManager
+    val localBox = Box()
+    val m = FloatArray(16)
+    val keywords = listOf(
+      "living" to "Mehmonxona",
+      "mehmon" to "Mehmonxona",
+      "kitchen" to "Oshxona",
+      "oshxona" to "Oshxona",
+      "bed" to "Yotoqxona",
+      "yotoq" to "Yotoqxona",
+      "bath" to "Vanna",
+      "vanna" to "Vanna",
+      "balcon" to "Balkon",
+      "balkon" to "Balkon",
+      "hall" to "Koridor",
+      "koridor" to "Koridor",
+      "dining" to "Ovqatlanish",
+      "office" to "Kabinet",
+      "room" to "Xona",
+      "xona" to "Xona",
+    )
+    val found = mutableListOf<RoomWaypoint>()
+    val usedLabels = mutableSetOf<String>()
+
+    for (entity in asset.entities) {
+      val raw = asset.getName(entity).orEmpty().trim()
+      if (raw.isEmpty()) continue
+      val lower = raw.lowercase()
+      val matched = keywords.firstOrNull { (k, _) -> lower.contains(k) } ?: continue
+      val label = matched.second
+      if (!usedLabels.add(label)) continue
+
+      val ri = rm.getInstance(entity)
+      val ti = tm.getInstance(entity)
+      var wx = sceneCenter[0].toDouble()
+      var wz = sceneCenter[2].toDouble()
+      if (ri != 0) {
+        rm.getAxisAlignedBoundingBox(ri, localBox)
+        val lc = localBox.center
+        if (ti != 0) {
+          tm.getWorldTransform(ti, m)
+          wx = (m[0] * lc[0] + m[4] * lc[1] + m[8] * lc[2] + m[12]).toDouble()
+          wz = (m[2] * lc[0] + m[6] * lc[1] + m[10] * lc[2] + m[14]).toDouble()
+        } else {
+          wx = lc[0].toDouble()
+          wz = lc[2].toDouble()
+        }
+      } else if (ti != 0) {
+        tm.getWorldTransform(ti, m)
+        wx = m[12].toDouble()
+        wz = m[14].toDouble()
+      }
+      val (safeX, safeZ) = resolveMove(sceneCenter[0].toDouble(), sceneCenter[2].toDouble(), wx, wz)
+      found.add(
+        RoomWaypoint(
+          id = "room_${found.size}",
+          name = label,
+          pose = VisualizationCameraPose(
+            x = safeX,
+            y = eyeY,
+            z = safeZ,
+            yaw = Math.PI * 0.5,
+            pitch = 0.0,
+            focusDistance = 1.0,
+            walk = true,
+          ),
+        ),
+      )
+      if (found.size >= 5) break
+    }
+
+    if (found.size >= 2) return found
+
+    val cx = anchorX
+    val cz = anchorZ
+    val stepX = min(sceneHalf[1] * 0.45f, sceneHalf[0] * 0.18f).toDouble().coerceAtLeast(0.4)
+    val stepZ = min(sceneHalf[1] * 0.45f, sceneHalf[2] * 0.18f).toDouble().coerceAtLeast(0.4)
+    val presets = listOf(
+      Triple("room_entry", "Kirish", Pair(cx, cz) to Math.PI / 2.0),
+      Triple("room_center", "Markaz", Pair(cx, clampZ(cz - stepZ * 0.8)) to Math.PI / 2.0),
+      Triple("room_left", "Chap zona", Pair(clampX(cx - stepX), cz) to 0.55),
+      Triple("room_right", "O‘ng zona", Pair(clampX(cx + stepX), cz) to Math.PI - 0.55),
+    )
+    return presets.map { (id, label, posAndYaw) ->
+      val (px, pz) = resolveMove(cx, cz, posAndYaw.first.first, posAndYaw.first.second)
+      RoomWaypoint(
+        id = id,
+        name = label,
+        pose = VisualizationCameraPose(
+          x = px,
+          y = eyeY,
+          z = pz,
+          yaw = posAndYaw.second,
+          pitch = 0.0,
+          focusDistance = 1.0,
+          walk = true,
+        ),
+      )
+    }
+  }
+}

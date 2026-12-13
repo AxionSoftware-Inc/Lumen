@@ -135,6 +135,7 @@ internal class VisualizationSampleView(
   private var walking: VisualizationCameraPose? = null
   private var orbitBeforeWalk: VisualizationCameraPose? = null
   private var bookmarks: VisualizationCameraBookmarks? = null
+  private var interiorNavigator: VisualizationInteriorNavigator? = null
   private var entrance: VisualizationCameraPose? = null
   private var walkRight = 0.0
   private var walkForward = 0.0
@@ -219,9 +220,9 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = 0.72f
-      maxScale = 1.0f
-      sharpness = 0.45f
+      minScale = 0.68f
+      maxScale = 0.92f
+      sharpness = 0.50f
       quality = View.QualityLevel.MEDIUM
     }
     // Temporal Anti-Aliasing (TAA) eliminates sub-pixel edge and window-line
@@ -244,11 +245,13 @@ internal class VisualizationSampleView(
       resolution = 0.5f
     }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
-    view.setShadowType(View.ShadowType.VSM)
-    view.vsmShadowOptions = View.VsmShadowOptions().apply {
-      highPrecision = false
-      anisotropy = 0
-      lightBleedReduction = 0.25f
+    view.setShadowType(if (isExterior) View.ShadowType.VSM else View.ShadowType.PCF)
+    if (isExterior) {
+      view.vsmShadowOptions = View.VsmShadowOptions().apply {
+        highPrecision = false
+        anisotropy = 0
+        lightBleedReduction = 0.25f
+      }
     }
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
@@ -259,8 +262,8 @@ internal class VisualizationSampleView(
       // natural shadow contrast instead of flat grey ambient fill.
       ibl?.intensity = when {
         isExterior -> 55000f
-        sceneId == "apartment4k" -> 45000f
-        else -> 48000f
+        sceneId == "apartment4k" -> 16000f
+        else -> 18000f
       }
       scene.indirectLight = ibl
       val bytes = when {
@@ -286,14 +289,18 @@ internal class VisualizationSampleView(
         val half = bounds.halfExtent
         // The two assets use very different unit scales; keep contact shading
         // proportional to the room height instead of assuming meters.
-        aoRadius = (half[1] * (if (isExterior) 0.08f else 0.16f)).coerceIn(0.01f, 2.0f)
-        aoIntensity = if (sceneId == "apartment4k") 1.05f else 0.95f
+        aoRadius = (half[1] * (if (isExterior) 0.08f else 0.09f)).coerceIn(0.01f, 90.0f)
+        aoIntensity = when {
+          isExterior -> 0.95f
+          sceneId == "apartment4k" -> 1.45f
+          else -> 1.35f
+        }
         view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
           enabled = true
           radius = aoRadius
           intensity = aoIntensity
-          quality = View.QualityLevel.HIGH
-          upsampling = View.QualityLevel.HIGH
+          quality = View.QualityLevel.MEDIUM
+          upsampling = View.QualityLevel.LOW
           resolution = 0.5f
         }
         if (!isExterior) {
@@ -328,9 +335,16 @@ internal class VisualizationSampleView(
         baseSceneDistance = distance
         createSun()
         val floor = exteriorEnvironment?.groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
-        val entry = entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], isExterior)
-        entrance = entry
         val overview = orbitPose()
+        val entry = if (isExterior) {
+          entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], true)
+        } else {
+          overview.copy(focusDistance = 1.0, walk = true)
+        }
+        entrance = entry
+        if (!isExterior) {
+          interiorNavigator = sample?.createInteriorNavigator(overview.x, overview.y, overview.z)
+        }
         val side = if (isExterior) entry.copy(
           x = center[0] + half[0] + 3.0, z = entry.z + 2.0, yaw = 0.75,
         ) else entry.copy(yaw = -Math.PI / 2.0)
@@ -388,9 +402,13 @@ internal class VisualizationSampleView(
           lastPointerCount = 0
           container.removeCallbacks(settleRunnable)
           container.postDelayed(settleRunnable, 240L)
-          if (materialMode && event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
-            pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
-              if (!disposed && materialMode) materialChannel?.invokeMethod("selection", selection)
+          if (event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
+            if (materialMode) {
+              pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
+                if (!disposed && materialMode) materialChannel?.invokeMethod("selection", selection)
+              }
+            } else if (walking != null) {
+              teleportToTap(event.x.toInt(), event.y.toInt())
             }
           }
         }
@@ -477,7 +495,10 @@ internal class VisualizationSampleView(
         }
         "apply" -> {
           val id = call.argument<Int>("material")
-          result.success(id?.let { applyMaterialChange(it, call.argument<String>("preset")) })
+          val settings = call.argument<Map<String, Number>>("finish")?.let {
+            MaterialFinish.from(it["scale"], it["relief"], it["roughness"])
+          }
+          result.success(id?.let { applyMaterialChange(it, call.argument<String>("preset"), settings) })
         }
         "drop" -> {
           val preset = call.argument<String>("preset")
@@ -534,6 +555,20 @@ internal class VisualizationSampleView(
           if (walkRight == 0.0 && walkForward == 0.0) lastNavigationFrame = 0L
           if (walking != null) requestRender()
           result.success(null)
+        }
+        "getRooms" -> {
+          val list = interiorNavigator?.rooms?.map {
+            mapOf("id" to it.id, "name" to it.name)
+          } ?: emptyList()
+          result.success(list)
+        }
+        "goToRoom" -> {
+          val roomId = call.arguments as? String
+          val room = interiorNavigator?.rooms?.firstOrNull { it.id == roomId }
+          if (room != null) {
+            beginFlight(listOf(room.pose))
+          }
+          result.success(room != null)
         }
         "getFloors" -> {
           val explorer = sample?.buildingExplorer
@@ -614,9 +649,14 @@ internal class VisualizationSampleView(
     requestRender()
   }
 
-  private fun applyMaterialChange(id: Int, preset: String?): Map<String, Any>? {
+  private fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish? = null): Map<String, Any>? {
     val asset = sample ?: return null
-    val applied = asset.applyMaterial(id, preset) ?: return null
+    val applied = asset.applyMaterial(id, preset, finish) ?: return null
+    if (finish != null) {
+      settleFrames = 2
+      requestRender()
+      return applied
+    }
     updateWaterReflection(asset)
     setScreenSpaceReflections(true)
     if (exteriorEnvironment == null && bakedShadowEntity != 0) {
@@ -627,6 +667,52 @@ internal class VisualizationSampleView(
     settleFrames = 2
     requestRender()
     return applied
+  }
+
+  private fun teleportToTap(x: Int, y: Int) {
+    val asset = sample?.takeUnless { it.isLoading }
+    val walk = walking
+    if (asset == null || walk == null || swapChain == null ||
+      x !in 0 until viewportWidth || y !in 0 until viewportHeight
+    ) {
+      return
+    }
+    applyCamera()
+    val model = camera.getModelMatrix(FloatArray(16))
+    val fov = tan(Math.PI / 8.0).toFloat()
+    val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
+    val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
+    val ray = FloatArray(3)
+    for (axis in 0..2) {
+      ray[axis] = model[axis] * horizontal + model[4 + axis] * vertical - model[8 + axis]
+    }
+    val near = camera.near
+    val generation = ++pickGeneration
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (disposed || walking == null || materialMode || generation != pickGeneration || sample !== asset) {
+        return@pick
+      }
+      if (hit.renderable == 0 || hit.depth <= 0f) return@pick
+      val depth = (near / hit.depth).toDouble()
+      val maxReach = max(25.0, baseSceneDistance * 1.4)
+      if (!depth.isFinite() || depth < 0.35 || depth > maxReach) return@pick
+      val hx = model[12] + ray[0] * depth
+      val hy = model[13] + ray[1] * depth
+      val hz = model[14] + ray[2] * depth
+      // Only teleport onto floor/low surfaces below eye height so tapping high ceilings/sky is ignored.
+      if (hy > walk.y - 0.05) return@pick
+      val nav = interiorNavigator
+      val (tx, tz) = if (nav != null) {
+        nav.resolveMove(walk.x, walk.z, hx, hz)
+      } else {
+        val range = max(25.0, baseSceneDistance * 1.3)
+        hx.coerceIn(center[0] - range, center[0] + range) to
+          hz.coerceIn(center[2] - range, center[2] + range)
+      }
+      beginFlight(listOf(walk.copy(x = tx, z = tz, walk = true)))
+    }
+    settleFrames = maxOf(settleFrames, 3)
+    requestRender()
   }
 
   private fun pickMaterial(
@@ -685,8 +771,8 @@ internal class VisualizationSampleView(
       if (walk != null) {
         if (count == 1) {
           walking = walk.copy(
-            yaw = walk.yaw + (x - lastX) * 0.005,
-            pitch = (walk.pitch + (y - lastY) * 0.005).coerceIn(-1.28, 1.28),
+            yaw = walk.yaw - (x - lastX) * 0.0025,
+            pitch = (walk.pitch - (y - lastY) * 0.0025).coerceIn(-1.28, 1.28),
           )
         }
       } else if (count == 2 || panMode) {
@@ -696,9 +782,10 @@ internal class VisualizationSampleView(
         panBetween(lastX, lastY, x, y, nextDistance)
         distance = nextDistance
       } else {
-        yaw += (x - lastX) * 0.006
-        val minPitch = if (exteriorEnvironment != null) 0.0 else -0.15
-        pitch = (pitch + (y - lastY) * 0.006).coerceIn(minPitch, 1.4)
+        val sign = if (isExterior) 1.0 else -1.0
+        yaw += (x - lastX) * 0.003 * sign
+        val minPitch = if (exteriorEnvironment != null) 0.0 else -0.45
+        pitch = (pitch + (y - lastY) * 0.003 * sign).coerceIn(minPitch, 1.4)
       }
       updateCamera()
     }
@@ -725,27 +812,15 @@ internal class VisualizationSampleView(
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
-    // Keep main render targets (MSAA, HDR buffer, DynamicResolution, Dithering)
-    // constant so Filament never reallocates FBOs or flickers during gestures.
-    // Only pause expensive shadow-map, SSR, SSAO, and bloom passes while dragging.
-    view.setShadowingEnabled(!active)
-    setScreenSpaceReflections(!active)
-    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-      enabled = !active
-      radius = aoRadius
-      intensity = aoIntensity
-      quality = View.QualityLevel.MEDIUM
-      upsampling = View.QualityLevel.LOW
-      resolution = 0.5f
-    }
-    updateBloom()
-    if (!active) settleFrames = 4
+    // Keep shadows, SSAO, and bloom constant during orbit/pan/zoom so lighting
+    // never flashes or recalculates on every touch gesture.
+    if (!active) settleFrames = 2
     requestRender()
   }
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
-    val allowSsr = enabled && (isCity || !isExterior || baseSceneDistance <= 150.0 || water || walking != null)
+    val allowSsr = enabled && (isCity || water || (isExterior && baseSceneDistance <= 150.0))
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       maxDistance = when {
@@ -801,7 +876,7 @@ internal class VisualizationSampleView(
       .color(1.0f, 0.95f, 0.86f)
       .intensity(intensity)
       .direction(sunDirection[0], sunDirection[1], sunDirection[2])
-      .castShadows(true)
+      .castShadows(isExterior)
       .shadowOptions(shadowOptions)
       .build(engine, sun)
     scene.addEntity(sun)
@@ -833,24 +908,57 @@ internal class VisualizationSampleView(
   }
 
   private fun addInteriorLights(half: FloatArray) {
-    // Scale luminous power with room dimensions so both meter-scale and
-    // centimeter-scale GLB assets receive natural warm interior fill.
-    val roomScale = (half[1] / 1.5f).coerceIn(1.0f, 200.0f)
-    val baseIntensity = if (sceneId == "apartment4k") 450.0f else 1100.0f
-    val lumenIntensity = baseIntensity * roomScale * roomScale
-    val yOffset = if (sceneId == "apartment4k") 0.04f else 0.35f
-    for (offset in floatArrayOf(-0.35f, 0.35f)) {
-      val entity = EntityManager.get().create()
-      LightManager.Builder(LightManager.Type.POINT)
-        .color(1.0f, 0.85f, 0.68f)
-        .intensity(lumenIntensity)
-        .position(center[0] + half[0] * offset, center[1] + half[1] * yOffset, center[2])
-        .falloff(half[1] * 3.2f)
-        .castShadows(false)
-        .build(engine, entity)
-      scene.addEntity(entity)
-      interiorLights.add(entity)
+    // Compute luminous power directly from room height squared so inverse-square
+    // attenuation delivers consistent lux across both meter-scale and cm-scale GLBs.
+    val refDist = half[1].coerceAtLeast(0.5f)
+    val d2 = refDist * refDist
+    val yOffset = if (sceneId == "apartment4k") 0.18f else 0.44f
+
+    // Primary shadow-casting interior light placed below the ceiling near the window side
+    // so the ceiling slab never occludes it and furniture casts crisp diagonal shadows.
+    val spotShadow = LightManager.ShadowOptions().apply {
+      mapSize = 1024
+      shadowCascades = 1
+      stable = true
+      blurWidth = 1.4f
     }
+    val keyY = center[1] + half[1] * (if (sceneId == "apartment4k") 0.08f else 0.14f)
+    val keySpot = EntityManager.get().create()
+    LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
+      .color(1.0f, 0.94f, 0.85f)
+      .intensity(32000f * d2)
+      .position(center[0] + half[1] * 0.55f, keyY, center[2] + half[1] * 0.65f)
+      .direction(-0.52f, -0.58f, -0.62f)
+      .spotLightCone(0.65f, 1.45f)
+      .falloff(refDist * 6.0f)
+      .castShadows(true)
+      .shadowOptions(spotShadow)
+      .build(engine, keySpot)
+    scene.addEntity(keySpot)
+    interiorLights.add(keySpot)
+
+    // Single warm ceiling bounce + cool window fill keeps fragment lighting fast.
+    val ceilingBounce = EntityManager.get().create()
+    LightManager.Builder(LightManager.Type.POINT)
+      .color(1.0f, 0.87f, 0.72f)
+      .intensity(3200f * d2)
+      .position(center[0], center[1] + half[1] * yOffset, center[2])
+      .falloff(max(half[0], half[2]) * 2.4f)
+      .castShadows(false)
+      .build(engine, ceilingBounce)
+    scene.addEntity(ceilingBounce)
+    interiorLights.add(ceilingBounce)
+    // Soft cool daylight bounce from the window perimeter.
+    val windowFill = EntityManager.get().create()
+    LightManager.Builder(LightManager.Type.POINT)
+      .color(0.86f, 0.93f, 1.0f)
+      .intensity(4500f * d2)
+      .position(center[0], center[1] + half[1] * 0.20f, center[2] + half[2] * 0.78f)
+      .falloff(max(half[0], half[2]) * 2.8f)
+      .castShadows(false)
+      .build(engine, windowFill)
+    scene.addEntity(windowFill)
+    interiorLights.add(windowFill)
   }
 
   private fun readAsset(path: String): ByteBuffer {
@@ -957,11 +1065,17 @@ internal class VisualizationSampleView(
         2.0
       }
       val next = walk.moved(walkRight, walkForward, delta, walkSpeed)
-      val range = max(25.0, baseSceneDistance * 1.3)
-      walking = next.copy(
-        x = next.x.coerceIn(center[0] - range, center[0] + range),
-        z = next.z.coerceIn(center[2] - range, center[2] + range),
-      )
+      val nav = interiorNavigator
+      if (nav != null) {
+        val (safeX, safeZ) = nav.resolveMove(walk.x, walk.z, next.x, next.z)
+        walking = next.copy(x = safeX, z = safeZ)
+      } else {
+        val range = max(25.0, baseSceneDistance * 1.3)
+        walking = next.copy(
+          x = next.x.coerceIn(center[0] - range, center[0] + range),
+          z = next.z.coerceIn(center[2] - range, center[2] + range),
+        )
+      }
     }
     cameraDirty = true
     pickGeneration++

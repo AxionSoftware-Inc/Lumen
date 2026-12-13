@@ -25,7 +25,9 @@ class _VisualizationNavigationControlsState
   bool _walking = false;
   bool _flying = false;
   bool _showViews = false;
+  String? _activeRoomId;
   List<Map<Object?, Object?>> _bookmarks = const [];
+  List<Map<Object?, Object?>> _rooms = const [];
 
   @override
   void initState() {
@@ -37,7 +39,17 @@ class _VisualizationNavigationControlsState
         _walking = state['walk'] == true;
         _flying = state['flying'] == true;
       });
+      if (_rooms.isEmpty) unawaited(_loadRooms());
     });
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (mounted && _rooms.isEmpty) unawaited(_loadRooms());
+    });
+  }
+
+  Future<void> _loadRooms() async {
+    final values = await _send<List<Object?>>('getRooms');
+    if (!mounted || values == null || values.isEmpty) return;
+    setState(() => _rooms = values.cast<Map<Object?, Object?>>());
   }
 
   @override
@@ -162,6 +174,52 @@ class _VisualizationNavigationControlsState
         ],
         if (_walking && !_flying) ...[
           _WalkStick(onMove: _move),
+          const SizedBox(height: 8),
+        ],
+        if (_rooms.isNotEmpty) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final room in _rooms) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: ActionChip(
+                      avatar: Icon(
+                        Icons.meeting_room_outlined,
+                        size: 16,
+                        color: _activeRoomId == room['id']
+                            ? const Color(0xFF153238)
+                            : const Color(0xFF9DE9D4),
+                      ),
+                      label: Text(
+                        room['name'] as String? ?? 'Xona',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _activeRoomId == room['id']
+                              ? const Color(0xFF153238)
+                              : Colors.white,
+                        ),
+                      ),
+                      backgroundColor: _activeRoomId == room['id']
+                          ? const Color(0xFF9DE9D4)
+                          : const Color(0xCC0F172A),
+                      side: const BorderSide(color: Color(0x339DE9D4)),
+                      onPressed: _flying
+                          ? null
+                          : () {
+                              final id = room['id'] as String?;
+                              setState(() => _activeRoomId = id);
+                              if (id != null) unawaited(_send<bool>('goToRoom', id));
+                            },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
           const SizedBox(height: 8),
         ],
         Wrap(

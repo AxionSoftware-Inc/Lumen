@@ -46,6 +46,7 @@ internal class TexturedGltfAsset private constructor(
   private val waterEntities = mutableSetOf<Int>()
   private val optics = VisualizationOptics(engine)
   private val autoFacade = VisualizationAutoFacade(engine)
+  private val autoInterior = VisualizationAutoInterior(engine)
   private var materialEditor: VisualizationMaterialEditor? = null
   var buildingExplorer: VisualizationBuildingExplorer? = null
     private set
@@ -74,6 +75,7 @@ internal class TexturedGltfAsset private constructor(
       var waterPrimitives = 0
       val shadowCasters = mutableSetOf<Int>()
       val importedNames = mutableMapOf<Int, List<String>>()
+      val enhanced = mutableSetOf<Long>()
       asset.renderableEntities.forEach { entity ->
         val instance = manager.getInstance(entity)
         if (instance != 0 && manager.getPrimitiveCount(instance) > 0) {
@@ -93,12 +95,18 @@ internal class TexturedGltfAsset private constructor(
             val source = sourceSlots?.getOrNull(index)?.let { layout?.description(it.material) }
               ?: layout?.description(name)
             val surface = OpticalSurface.fromMaterialName(name)
-            if (surface == null && source?.mirrorLike == true && material.hasParameter("roughnessFactor")) {
+            if (surface == null && source?.mirrorLike == true && source.canTuneFinish &&
+              material.hasParameter("roughnessFactor")
+            ) {
               val label = name.trim().lowercase(Locale.ROOT)
-              finishRoughness[label]?.let { imported.setParameter("roughnessFactor", it) }
+              finishRoughness[label]?.let {
+                imported.setParameter("roughnessFactor", it)
+                enhanced.add(imported.nativeObject)
+              }
             }
             // Keep authored glTF transmission, including its texture maps and volume, for glazing.
-            if (surface != null && material.blendingMode != Material.BlendingMode.MASKED &&
+            if (surface != null && source?.masked != true && source?.unlit != true &&
+              material.blendingMode != Material.BlendingMode.MASKED &&
               (surface == OpticalSurface.WATER || !((source?.transmission) ?: (material.refractionMode != Material.RefractionMode.NONE))) &&
               VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(instance, index)
             ) {
@@ -123,9 +131,11 @@ internal class TexturedGltfAsset private constructor(
         }
       }
       autoFacade.applyIfExterior(asset, layout, isExterior)
+      enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
-          engine, asset, layout, optics, materialPreferences, modelKey, shadowCasters, importedNames, openMaterialAsset,
+          engine, asset, layout, optics, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
+          openMaterialAsset,
         )
       }
       refreshAnimatedWater()
@@ -140,6 +150,11 @@ internal class TexturedGltfAsset private constructor(
     }
   }
 
+  fun createInteriorNavigator(anchorX: Double, eyeY: Double, anchorZ: Double): VisualizationInteriorNavigator {
+    val b = asset.boundingBox
+    return VisualizationInteriorNavigator(engine, asset, b.center, b.halfExtent, anchorX, eyeY, anchorZ)
+  }
+
   fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =
     materialEditor?.select(entity, origin, direction, depth)
 
@@ -148,8 +163,8 @@ internal class TexturedGltfAsset private constructor(
     autoFacade.setBuildingLighting(params)
   }
 
-  fun applyMaterial(id: Int, preset: String?): Map<String, Any>? =
-    materialEditor?.apply(id, preset)?.also { refreshAnimatedWater() }
+  fun applyMaterial(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? =
+    materialEditor?.apply(id, preset, finish)?.also { if (finish == null) refreshAnimatedWater() }
 
   fun setPlanarReflection(texture: Texture?) = optics.setPlanarReflection(texture, waterPlane?.height ?: 0f)
 
@@ -218,6 +233,7 @@ internal class TexturedGltfAsset private constructor(
     assetLoader.destroyAsset(asset)
     materialEditor?.destroy()
     autoFacade.destroy()
+    autoInterior.destroy()
     optics.destroy()
     assetLoader.destroy()
     materials.destroyMaterials()

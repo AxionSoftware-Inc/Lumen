@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 class VisualizationMaterialPreset {
   const VisualizationMaterialPreset(
-      this.id, this.title, this.color, this.preview);
+      this.id, this.title, this.color, this.preview,
+      {this.group = 'Materiallar'});
 
   factory VisualizationMaterialPreset.fromMessage(Map<Object?, Object?> value) {
     return VisualizationMaterialPreset(
@@ -10,6 +11,7 @@ class VisualizationMaterialPreset {
       value['title'] as String,
       Color(0xff000000 | (value['swatch'] as int)),
       value['preview'] as String?,
+      group: value['group'] as String? ?? 'Materiallar',
     );
   }
 
@@ -17,11 +19,13 @@ class VisualizationMaterialPreset {
   final String title;
   final Color color;
   final String? preview;
+  final String group;
 }
 
 class VisualizationMaterialSelection {
   const VisualizationMaterialSelection(
-      this.id, this.name, this.count, this.preset);
+      this.id, this.name, this.count, this.preset,
+      {this.enhanced = false, this.finish});
 
   factory VisualizationMaterialSelection.fromMessage(
       Map<Object?, Object?> value) {
@@ -30,6 +34,10 @@ class VisualizationMaterialSelection {
       value['name'] as String,
       value['count'] as int,
       value['preset'] as String?,
+      enhanced: value['enhanced'] == true,
+      finish: (value['finish'] as Map<Object?, Object?>?)?.map(
+        (key, value) => MapEntry(key as String, (value as num).toDouble()),
+      ),
     );
   }
 
@@ -37,15 +45,18 @@ class VisualizationMaterialSelection {
   final String name;
   final int count;
   final String? preset;
+  final bool enhanced;
+  final Map<String, double>? finish;
 }
 
-class VisualizationMaterialPanel extends StatelessWidget {
+class VisualizationMaterialPanel extends StatefulWidget {
   const VisualizationMaterialPanel({
     super.key,
     required this.presets,
     required this.selection,
     required this.applying,
     required this.onApply,
+    required this.onFinish,
     required this.onDragActivity,
     this.error,
   });
@@ -54,12 +65,32 @@ class VisualizationMaterialPanel extends StatelessWidget {
   final VisualizationMaterialSelection? selection;
   final bool applying;
   final ValueChanged<String?> onApply;
+  final ValueChanged<Map<String, double>> onFinish;
   final ValueChanged<bool> onDragActivity;
   final String? error;
 
   @override
+  State<VisualizationMaterialPanel> createState() =>
+      _VisualizationMaterialPanelState();
+}
+
+class _VisualizationMaterialPanelState
+    extends State<VisualizationMaterialPanel> {
+  String _query = '';
+
+  @override
   Widget build(BuildContext context) {
-    final selected = selection;
+    final selected = widget.selection;
+    final finish = selected?.finish;
+    final groups = <String, List<VisualizationMaterialPreset>>{};
+    for (final preset in widget.presets) {
+      if (_query.isEmpty ||
+          '${preset.title} ${preset.group} ${preset.id}'
+              .toLowerCase()
+              .contains(_query)) {
+        groups.putIfAbsent(preset.group, () => []).add(preset);
+      }
+    }
     return Material(
       color: const Color(0xF0192433),
       shape: RoundedRectangleBorder(
@@ -89,6 +120,15 @@ class VisualizationMaterialPanel extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                Text(
+                  selected.preset != null
+                      ? 'Kutubxona materiali'
+                      : selected.enhanced
+                          ? 'Importda avtomatik yaxshilangan'
+                          : 'Import materiali',
+                  style:
+                      const TextStyle(color: Color(0xFF9CEFD9), fontSize: 12),
+                ),
                 if (selected.count > 1)
                   Text(
                     'Shu material ${selected.count} ta yuzada ishlatilgan',
@@ -97,56 +137,158 @@ class VisualizationMaterialPanel extends StatelessWidget {
                   ),
                 if (selected.preset != null)
                   TextButton.icon(
-                    onPressed: applying ? null : () => onApply(null),
+                    onPressed:
+                        widget.applying ? null : () => widget.onApply(null),
                     icon: const Icon(Icons.undo_rounded, size: 18),
-                    label: const Text('Asl materialni tiklash'),
+                    label: Text(selected.enhanced
+                        ? 'Avtomatik holatga qaytish'
+                        : 'Import materialini tiklash'),
                     style: TextButton.styleFrom(
                       foregroundColor: const Color(0xFF9CEFD9),
                     ),
                   ),
+                if (finish != null)
+                  _FinishControls(
+                    key: ValueKey((selected.id, selected.preset)),
+                    finish: finish,
+                    applying: widget.applying,
+                    onChange: widget.onFinish,
+                  ),
               ],
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                children: [
-                  for (final preset in presets)
-                    Draggable<VisualizationMaterialPreset>(
-                      key: ValueKey(preset.id),
-                      data: preset,
-                      maxSimultaneousDrags: applying ? 0 : 1,
-                      dragAnchorStrategy: pointerDragAnchorStrategy,
-                      onDragStarted: () => onDragActivity(true),
-                      onDragEnd: (_) => onDragActivity(false),
-                      feedback: Transform.translate(
-                        offset: const Offset(12, -45),
-                        child: _MaterialTile(preset: preset, selected: true),
-                      ),
-                      childWhenDragging: Opacity(
-                        opacity: .36,
-                        child: _MaterialTile(preset: preset),
-                      ),
-                      child: _MaterialTile(
-                        preset: preset,
-                        selected: selected?.preset == preset.id,
-                        onTap: applying || selected == null
-                            ? null
-                            : () => onApply(preset.id),
-                      ),
-                    ),
-                ],
+              TextField(
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Material qidirish',
+                  hintStyle: TextStyle(color: Color(0xFFBCCAD5)),
+                  prefixIcon: Icon(Icons.search, color: Color(0xFFBCCAD5)),
+                ),
               ),
-              if (applying) const LinearProgressIndicator(),
-              if (error != null)
+              if (groups.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text('Material topilmadi',
+                      style: TextStyle(color: Color(0xFFBCCAD5))),
+                ),
+              for (final group in groups.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Text(group.key,
+                      style: const TextStyle(
+                          color: Color(0xFFE1E8EE), fontSize: 12)),
+                ),
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 7,
+                  children: [
+                    for (final preset in group.value)
+                      _draggable(preset, selected),
+                  ],
+                ),
+              ],
+              if (widget.applying) const LinearProgressIndicator(),
+              if (widget.error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Text(error!,
+                  child: Text(widget.error!,
                       style: const TextStyle(color: Color(0xFFFFCBAE))),
                 ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _draggable(VisualizationMaterialPreset preset,
+      VisualizationMaterialSelection? selected) {
+    return Draggable<VisualizationMaterialPreset>(
+      key: ValueKey(preset.id),
+      data: preset,
+      maxSimultaneousDrags: widget.applying ? 0 : 1,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      onDragStarted: () {
+        FocusScope.of(context).unfocus();
+        widget.onDragActivity(true);
+      },
+      onDragEnd: (_) => widget.onDragActivity(false),
+      feedback: Transform.translate(
+        offset: const Offset(12, -45),
+        child: _MaterialTile(preset: preset, selected: true),
+      ),
+      childWhenDragging:
+          Opacity(opacity: .36, child: _MaterialTile(preset: preset)),
+      child: _MaterialTile(
+        preset: preset,
+        selected: selected?.preset == preset.id,
+        onTap: widget.applying || selected == null
+            ? null
+            : () => widget.onApply(preset.id),
+      ),
+    );
+  }
+}
+
+class _FinishControls extends StatefulWidget {
+  const _FinishControls(
+      {super.key,
+      required this.finish,
+      required this.applying,
+      required this.onChange});
+
+  final Map<String, double> finish;
+  final bool applying;
+  final ValueChanged<Map<String, double>> onChange;
+
+  @override
+  State<_FinishControls> createState() => _FinishControlsState();
+}
+
+class _FinishControlsState extends State<_FinishControls> {
+  final Map<String, double> _draft = {};
+
+  @override
+  void didUpdateWidget(covariant _FinishControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.applying && !widget.applying) _draft.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _slider('scale', 'Naqsh masshtabi', .25, 4, 1),
+        _slider('relief', 'Relyef', 0, 2, 1),
+        _slider('roughness', 'G‘adir-budurlik', -.4, .4, 0),
+      ],
+    );
+  }
+
+  Widget _slider(
+      String key, String label, double min, double max, double fallback) {
+    final value = (_draft[key] ?? widget.finish[key] ?? fallback)
+        .clamp(min, max)
+        .toDouble();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label  ${value.toStringAsFixed(2)}',
+            style: const TextStyle(color: Color(0xFFE1E8EE), fontSize: 12)),
+        Semantics(
+          label: label,
+          child: Slider(
+            value: value,
+            min: min,
+            max: max,
+            onChanged:
+                widget.applying ? null : (v) => setState(() => _draft[key] = v),
+            onChangeEnd: (v) => widget.onChange({...widget.finish, key: v}),
+          ),
+        ),
+      ],
     );
   }
 }
