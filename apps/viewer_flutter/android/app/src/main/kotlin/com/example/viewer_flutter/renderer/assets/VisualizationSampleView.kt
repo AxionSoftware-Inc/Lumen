@@ -211,7 +211,7 @@ internal class VisualizationSampleView(
       .saturation(1.10f)
       .build(engine)
     view.colorGrading = colorGrading
-    view.dithering = View.Dithering.TEMPORAL
+    view.dithering = View.Dithering.NONE
     view.renderQuality = View.RenderQuality().apply {
       hdrColorBuffer = View.QualityLevel.MEDIUM
     }
@@ -988,7 +988,7 @@ internal class VisualizationSampleView(
             runCatching { bakeStaticShadowBatch(asset) }
               .onFailure { Log.w("LumenSample", "Could not bake static shadow batch", it) }
           }
-          settleFrames = 2
+          settleFrames = 4
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {
@@ -1029,11 +1029,8 @@ internal class VisualizationSampleView(
       if (flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
         requestRender()
       }
-      if (sample?.hasAnimatedWater == true && !interactionResolution && !frameScheduled) {
-        animationFrameScheduled = true
-        frameScheduled = true
-        Choreographer.getInstance().postFrameCallbackDelayed(this, 33L)
-      }
+      // On-demand rendering: once settleFrames and animations finish, stop scheduling
+      // frames so static scenes use 0% GPU/battery and have zero temporal shimmer.
     } else {
       requestRender()
     }
