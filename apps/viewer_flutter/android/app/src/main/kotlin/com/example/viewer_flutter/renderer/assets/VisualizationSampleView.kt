@@ -130,6 +130,7 @@ internal class VisualizationSampleView(
   private var yaw = 0.0
   private var pitch = 0.0
   private var distance = 4.0
+  private var minDistance = 0.2
   private var maxDistance = 100.0
   private var center = floatArrayOf(0f, 0f, 0f)
   private var panX = 0.0
@@ -208,7 +209,7 @@ internal class VisualizationSampleView(
       resolution = 0.5f
     }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
-    view.setShadowType(View.ShadowType.DPCF)
+    view.setShadowType(View.ShadowType.PCF)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
@@ -284,12 +285,14 @@ internal class VisualizationSampleView(
         if (!isExterior) {
           addInteriorLights(half)
           distance = (half[1] * 0.5).coerceAtLeast(0.2)
+          minDistance = 0.2
           maxDistance = max(100.0, distance * 4.0)
         } else {
           val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
           yaw = 0.72
           pitch = 0.28
           distance = maxExtent * 2.2
+          minDistance = (maxExtent * 0.05).coerceIn(0.8, 35.0)
           maxDistance = max(250.0, maxExtent * 8.0)
           val environment = VisualizationEnvironment(engine, scene, bounds)
           try {
@@ -498,7 +501,7 @@ internal class VisualizationSampleView(
     if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
       if (count == 2 || panMode) {
         val nextDistance = if (count == 2) {
-          (distance * (lastSpan / span).coerceIn(0.67f, 1.5f)).coerceIn(0.2, maxDistance)
+          (distance * (lastSpan / span).coerceIn(0.67f, 1.5f)).coerceIn(minDistance, maxDistance)
         } else distance
         panBetween(lastX, lastY, x, y, nextDistance)
         distance = nextDistance
@@ -530,36 +533,13 @@ internal class VisualizationSampleView(
   }
 
   private fun setInteractionResolution(active: Boolean) {
-    // The site depends on continuous sun shadows and fine ground detail. Switching
-    // to a low-resolution pass here makes both visibly change during orbit.
-    if (exteriorEnvironment != null) return
     if (interactionResolution == active) return
     interactionResolution = active
-    // During active orbit/walk, keep the pre-baked static shadow batch visible,
-    // use lightweight dynamic scaling + medium HDR buffer for 60-120 FPS motion,
-    // and restore 100% native resolution + full post-processing on finger release.
+    // Keep main render targets (MSAA, HDR buffer, DynamicResolution, Dithering)
+    // constant so Filament never reallocates FBOs or flickers during gestures.
+    // Only pause expensive shadow-map, SSR, SSAO, and bloom passes while dragging.
     view.setShadowingEnabled(!active)
     setScreenSpaceReflections(!active)
-    view.dithering = if (active) View.Dithering.NONE else View.Dithering.TEMPORAL
-    view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = if (active) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
-    }
-    view.dynamicResolutionOptions = if (active) {
-      View.DynamicResolutionOptions().apply {
-        enabled = true
-        minScale = 0.55f
-        maxScale = 0.85f
-        quality = View.QualityLevel.LOW
-      }
-    } else {
-      View.DynamicResolutionOptions().apply {
-        enabled = false
-      }
-    }
-    view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
-      enabled = !active
-      sampleCount = 2
-    }
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
       enabled = !active
       radius = aoRadius
@@ -624,8 +604,9 @@ internal class VisualizationSampleView(
     cameraDirty = false
     val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
     if (projectionAspect != aspect || projectionDistance != distance) {
-      camera.setProjection(45.0, aspect,
-        max(0.01, distance / 10000.0), max(500.0, distance * 14.0), Camera.Fov.VERTICAL)
+      val nearPlane = max(0.05, distance / 500.0)
+      val farPlane = max(max(500.0, distance * 12.0), baseSceneDistance * 4.0)
+      camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
       projectionAspect = aspect
       projectionDistance = distance
     }
@@ -633,7 +614,12 @@ internal class VisualizationSampleView(
     val targetX = center[0] + panX
     val targetY = center[1] + panY
     val targetZ = center[2] + panZ
-    camera.lookAt(targetX + distance * cp * cos(yaw), targetY + distance * sin(pitch),
+    var eyeY = targetY + distance * sin(pitch)
+    exteriorEnvironment?.let {
+      val minEyeY = it.groundY + max(1.0, baseSceneDistance * 0.008)
+      if (eyeY < minEyeY) eyeY = minEyeY
+    }
+    camera.lookAt(targetX + distance * cp * cos(yaw), eyeY,
       targetZ + distance * cp * sin(yaw), targetX, targetY, targetZ, 0.0, 1.0, 0.0)
     exteriorEnvironment?.updateCamera(yaw, pitch, aspect)
   }
@@ -679,13 +665,11 @@ internal class VisualizationSampleView(
           requestRender()
         } else {
           loadingLabel.visibility = AndroidView.GONE
-          if (exteriorEnvironment == null) {
-            try {
-              bakeStaticShadowBatch(asset)
-              Log.i("LumenSample", "Baked static shadow batch for $sceneId")
-            } catch (shadowError: Throwable) {
-              Log.w("LumenSample", "Could not bake static shadow batch", shadowError)
-            }
+          try {
+            bakeStaticShadowBatch(asset)
+            Log.i("LumenSample", "Baked static shadow batch for $sceneId")
+          } catch (shadowError: Throwable) {
+            Log.w("LumenSample", "Could not bake static shadow batch", shadowError)
           }
           settleFrames = 2
           Log.i("LumenSample", "Finished loading $sceneId")
@@ -705,10 +689,10 @@ internal class VisualizationSampleView(
         settleFrames--
         requestRender()
       }
-      if (sample?.hasAnimatedWater == true && !frameScheduled) {
+      if (sample?.hasAnimatedWater == true && !interactionResolution && !frameScheduled) {
         animationFrameScheduled = true
         frameScheduled = true
-        Choreographer.getInstance().postFrameCallbackDelayed(this, 25L)
+        Choreographer.getInstance().postFrameCallbackDelayed(this, 33L)
       }
     } else {
       requestRender()
@@ -719,7 +703,8 @@ internal class VisualizationSampleView(
     val bounds = asset.bounds
     val half = bounds.halfExtent
     val maxXZ = max(half[0], half[2]).coerceAtLeast(0.5f)
-    val groundY = bounds.center[1] - half[1] + (half[1] * 0.004f).coerceIn(0.002f, 0.03f)
+    val baseGroundY = exteriorEnvironment?.groundY ?: (bounds.center[1] - half[1])
+    val groundY = baseGroundY + (half[1] * 0.006f).coerceIn(0.01f, 0.35f)
 
     // Extend the shadow catcher quad slightly beyond the model footprint so
     // directional sun shadows never clip at the boundary.
