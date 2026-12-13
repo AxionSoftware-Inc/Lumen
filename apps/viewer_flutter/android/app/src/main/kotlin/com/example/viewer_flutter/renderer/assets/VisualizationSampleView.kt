@@ -173,6 +173,11 @@ internal class VisualizationSampleView(
   private var interactionResolution = false
   private var settleFrames = 0
   private var fixtureGlow = 0f
+  private var mediaExporter: VisualizationMediaExporter? = null
+  private var presentationMode = false
+  private var presentationLastNanos = 0L
+  private var presentationElapsed = 0.0
+  private var presentationStartYaw = 0.0
 
   init {
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
@@ -205,6 +210,7 @@ internal class VisualizationSampleView(
     }
     view.scene = scene
     view.camera = camera
+    mediaExporter = VisualizationMediaExporter(context, engine, renderer, view)
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     colorGrading = ColorGrading.Builder()
       .toneMapping(ColorGrading.ToneMapping.ACES)
@@ -378,6 +384,11 @@ internal class VisualizationSampleView(
       if (flight != null) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
+          if (presentationMode) {
+            presentationMode = false
+            presentationLastNanos = 0L
+            navigationChannel?.invokeMethod("presentation", false)
+          }
           container.removeCallbacks(settleRunnable)
           tapX = event.x
           tapY = event.y
@@ -641,6 +652,114 @@ internal class VisualizationSampleView(
           stopFlight()
           result.success(null)
         }
+        "capturePhoto" -> {
+          val exporter = mediaExporter
+          if (exporter == null) {
+            result.error("unavailable", "Exporter tayyor emas", null)
+          } else {
+            exporter.capturePhoto(surface, viewportWidth, viewportHeight) { outcome ->
+              outcome.onSuccess { result.success(it) }
+                .onFailure { result.error("capture_failed", it.message, null) }
+            }
+          }
+        }
+        "exportVideo" -> {
+          val exporter = mediaExporter
+          if (exporter == null || exporter.isExporting) {
+            result.error("busy", "Eksport band yoki tayyor emas", null)
+            return@setMethodCallHandler
+          }
+          val args = call.arguments as? Map<*, *>
+          val res = (args?.get("resolution") as? String) ?: "2k"
+          val duration = ((args?.get("duration") as? Number)?.toInt() ?: 8).coerceIn(3, 30)
+          val (reqW, reqH) = when (res) {
+            "4k" -> 3840 to 2160
+            "2k" -> 2560 to 1440
+            else -> 1920 to 1080
+          }
+          presentationMode = false
+          stopFlight()
+          val savedYaw = yaw
+          val savedPitch = pitch
+          val savedDistance = distance
+          val savedPanX = panX
+          val savedPanY = panY
+          val savedPanZ = panZ
+          val savedWalk = walking
+          val tour = bookmarks?.tour().orEmpty()
+
+          exporter.exportVideo(
+            targetWidth = reqW,
+            targetHeight = reqH,
+            durationSeconds = duration,
+            restoreWidth = viewportWidth,
+            restoreHeight = viewportHeight,
+            stepFrame = { frameIdx, totalFrames, encW, encH ->
+              val progress = frameIdx.toDouble() / (totalFrames - 1).coerceAtLeast(1)
+              val pose = if (tour.size >= 2) {
+                val segCount = tour.size - 1
+                val scaled = progress * segCount
+                val segIdx = scaled.toInt().coerceIn(0, segCount - 1)
+                val localT = scaled - segIdx
+                tour[segIdx].interpolate(tour[segIdx + 1], localT)
+              } else {
+                val targetYaw = savedYaw + progress * Math.PI * 2.0
+                yaw = targetYaw
+                orbitPose()
+              }
+              val aspect = encW.toDouble() / encH.toDouble()
+              val nearPlane = max(0.05, pose.focusDistance / 500.0)
+              val farPlane = max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
+              camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
+              val flat = pose.focusDistance * cos(pose.pitch)
+              camera.lookAt(
+                pose.x, pose.y, pose.z,
+                pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
+                pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0,
+              )
+              exteriorEnvironment?.updateCamera(pose.yaw, pose.pitch, aspect)
+              assetPoseRefresh()
+            },
+            onProgress = { p ->
+              if (!disposed) navigationChannel?.invokeMethod("exportProgress", p)
+            },
+            onComplete = { outcome ->
+              if (!disposed) {
+                yaw = savedYaw
+                pitch = savedPitch
+                distance = savedDistance
+                panX = savedPanX
+                panY = savedPanY
+                panZ = savedPanZ
+                walking = savedWalk
+                projectionAspect = 0.0
+                cameraDirty = true
+                requestRender()
+                outcome.onSuccess { result.success(it) }
+                  .onFailure { result.error("export_failed", it.message, null) }
+              }
+            },
+          )
+        }
+        "cancelExport" -> {
+          mediaExporter?.cancelExport()
+          result.success(null)
+        }
+        "setPresentation" -> {
+          val enabled = call.arguments == true
+          presentationMode = enabled
+          presentationLastNanos = 0L
+          presentationElapsed = 0.0
+          presentationStartYaw = yaw
+          if (enabled) {
+            stopFlight()
+            walking = null
+            publishNavigation(false)
+            requestRender()
+          }
+          navigationChannel?.invokeMethod("presentation", presentationMode)
+          result.success(presentationMode)
+        }
         else -> result.notImplemented()
       }
     }
@@ -713,6 +832,16 @@ internal class VisualizationSampleView(
     }
     settleFrames = maxOf(settleFrames, 3)
     requestRender()
+  }
+
+  private fun assetPoseRefresh() {
+    val asset = sample ?: return
+    asset.waterPlane?.let { plane ->
+      runCatching {
+        waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight,
+          System.nanoTime(), asset::setPlanarReflection)
+      }
+    }
   }
 
   private fun pickMaterial(
@@ -1132,6 +1261,7 @@ internal class VisualizationSampleView(
     requestRender()
   }
   override fun onDetachedFromSurface() {
+    mediaExporter?.cancelExport()
     swapChain?.let { engine.destroySwapChain(it); engine.flushAndWait() }
     swapChain = null
     resetWalkInput()
@@ -1148,6 +1278,26 @@ internal class VisualizationSampleView(
     if (disposed) return
     val chain = swapChain ?: return
     advanceNavigation(frameTimeNanos)
+    if (presentationMode && flight == null && walking == null) {
+      val dt = if (presentationLastNanos == 0L) 0.016 else {
+        ((frameTimeNanos - presentationLastNanos) * 1e-9).coerceIn(0.001, 0.05)
+      }
+      presentationLastNanos = frameTimeNanos
+      presentationElapsed += dt
+      yaw = presentationStartYaw + presentationElapsed * 0.22
+      if (isExterior) {
+        // Gentle afternoon -> golden hour -> twilight lighting cycle.
+        val wave = 0.5 + 0.5 * cos(presentationElapsed * 0.18)
+        val alt = -3.0 + wave * 42.0
+        val preset = when {
+          alt < 2.0 -> "night"
+          alt < 16.0 -> "sunset"
+          else -> "daylight"
+        }
+        applyLighting(preset, "summer", 215.0 + presentationElapsed * 4.0, alt, 0.0, false)
+      }
+      cameraDirty = true
+    }
     val asset = sample
     if (asset != null && asset.isLoading) {
       try {
@@ -1210,7 +1360,7 @@ internal class VisualizationSampleView(
       if (lightsAnimating || floorsAnimating) {
         requestRender()
       }
-      if (flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
+      if (presentationMode || flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
         requestRender()
       }
       // On-demand rendering: once settleFrames and animations finish, stop scheduling

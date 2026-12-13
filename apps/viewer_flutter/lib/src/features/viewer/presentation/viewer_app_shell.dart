@@ -10,6 +10,7 @@ import '../../../app/settings/app_settings_store.dart';
 import '../../../core/presentation/design_system/arvela_brand.dart';
 import 'viewport/visualization_material_panel.dart';
 import 'viewport/visualization_navigation_controls.dart';
+import 'viewport/visualization_presentation_panel.dart';
 
 class ViewerApp extends StatefulWidget {
   const ViewerApp({super.key});
@@ -164,6 +165,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   _VisualizationProjectItem? _activeProject;
   bool _loadingExternal = false;
   bool _lightingOpen = false;
+  bool _presentationOpen = false;
+  bool _presentationMode = false;
+  bool _exportingVideo = false;
+  double _exportProgress = 0.0;
+  String _exportResolution = '2k';
+  int _exportDuration = 10;
   bool _panMode = false;
   int? _visualizationViewId;
   MethodChannel? _materialChannel;
@@ -522,6 +529,86 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  void _showToast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _capturePhoto() async {
+    final channel = _navChannel;
+    if (channel == null) return;
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>('capturePhoto');
+      final path = res?['path']?.toString();
+      if (path != null) _showToast('Rasm saqlandi: $path');
+    } on PlatformException catch (e) {
+      _showToast('Rasm saqlanmadi: ${e.message ?? e.code}');
+    } catch (_) {}
+  }
+
+  Future<void> _exportVideo() async {
+    final channel = _navChannel;
+    if (channel == null || _exportingVideo) return;
+    setState(() {
+      _exportingVideo = true;
+      _exportProgress = 0.0;
+    });
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'exportVideo',
+        <String, dynamic>{
+          'resolution': _exportResolution,
+          'duration': _exportDuration,
+        },
+      );
+      if (!mounted) return;
+      final path = res?['path']?.toString();
+      final w = res?['width'];
+      final h = res?['height'];
+      if (path != null) {
+        _showToast('Video (${w}x$h) saqlandi: $path');
+      }
+    } on PlatformException catch (e) {
+      if (mounted && e.message != 'Bekor qilindi') {
+        _showToast('Video xatosi: ${e.message ?? e.code}');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _exportingVideo = false;
+          _exportProgress = 0.0;
+        });
+      }
+    }
+  }
+
+  Future<void> _cancelExport() async {
+    try {
+      await _navChannel?.invokeMethod<void>('cancelExport');
+    } catch (_) {}
+  }
+
+  Future<void> _togglePresentation() async {
+    final channel = _navChannel;
+    if (channel == null) return;
+    final next = !_presentationMode;
+    try {
+      final active = await channel.invokeMethod<bool>('setPresentation', next);
+      if (!mounted) return;
+      setState(() {
+        _presentationMode = active == true;
+        if (_presentationMode) {
+          _presentationOpen = false;
+          _lightingOpen = false;
+          _materialsOpen = false;
+          _floorsOpen = false;
+        }
+      });
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
@@ -795,6 +882,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 ),
               ),
             ),
+            if (!_presentationMode) ...<Widget>[
             Positioned(
               right: 16,
               bottom: 16,
@@ -805,6 +893,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                         key: ValueKey<int>(_visualizationViewId!),
                         viewId: _visualizationViewId!,
                         panControl: _panControl(),
+                        onExportProgress: (p) {
+                          if (mounted) setState(() => _exportProgress = p);
+                        },
+                        onPresentationChanged: (active) {
+                          if (mounted) setState(() => _presentationMode = active);
+                        },
                       ),
               ),
             ),
@@ -816,25 +910,77 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: <Widget>[
-                    FilledButton.tonalIcon(
-                      onPressed: () =>
-                          setState(() => _lightingOpen = !_lightingOpen),
-                      icon: Icon(
-                        _lightingOpen
-                            ? Icons.close_rounded
-                            : Icons.wb_sunny_outlined,
-                        size: 18,
-                      ),
-                      label: const Text('Yorug‘liklar'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xCC0F172A),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        FilledButton.tonalIcon(
+                          onPressed: () => setState(() {
+                            _presentationOpen = !_presentationOpen;
+                            if (_presentationOpen) _lightingOpen = false;
+                          }),
+                          icon: Icon(
+                            _presentationOpen
+                                ? Icons.close_rounded
+                                : Icons.movie_creation_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Taqdimot'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _presentationOpen
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xCC0F172A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: () => setState(() {
+                            _lightingOpen = !_lightingOpen;
+                            if (_lightingOpen) _presentationOpen = false;
+                          }),
+                          icon: Icon(
+                            _lightingOpen
+                                ? Icons.close_rounded
+                                : Icons.wb_sunny_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Yorug‘liklar'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _lightingOpen
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xCC0F172A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    if (_presentationOpen) ...<Widget>[
+                      const SizedBox(height: 10),
+                      VisualizationPresentationPanel(
+                        resolution: _exportResolution,
+                        durationSeconds: _exportDuration,
+                        exporting: _exportingVideo,
+                        exportProgress: _exportProgress,
+                        presentationMode: _presentationMode,
+                        onResolutionChanged: (r) =>
+                            setState(() => _exportResolution = r),
+                        onDurationChanged: (d) =>
+                            setState(() => _exportDuration = d),
+                        onCapturePhoto: () => unawaited(_capturePhoto()),
+                        onExportVideo: () => unawaited(_exportVideo()),
+                        onCancelExport: () => unawaited(_cancelExport()),
+                        onTogglePresentation: () =>
+                            unawaited(_togglePresentation()),
+                      ),
+                    ],
                     if (_lightingOpen) ...<Widget>[
                       const SizedBox(height: 10),
                       Flexible(child: Container(
@@ -1195,6 +1341,26 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 ),
               ),
             ),
+            ],
+            if (_presentationMode)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 20,
+                child: SafeArea(
+                  child: Center(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => unawaited(_togglePresentation()),
+                      icon: const Icon(Icons.stop_rounded, size: 18),
+                      label: const Text('Prezentatsiyani to‘xtatish'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xCC0F172A),
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

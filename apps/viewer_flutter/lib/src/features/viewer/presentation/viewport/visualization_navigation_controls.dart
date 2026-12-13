@@ -7,11 +7,15 @@ class VisualizationNavigationControls extends StatefulWidget {
   const VisualizationNavigationControls({
     required this.viewId,
     required this.panControl,
+    this.onExportProgress,
+    this.onPresentationChanged,
     super.key,
   });
 
   final int viewId;
   final Widget panControl;
+  final ValueChanged<double>? onExportProgress;
+  final ValueChanged<bool>? onPresentationChanged;
 
   @override
   State<VisualizationNavigationControls> createState() =>
@@ -33,7 +37,17 @@ class _VisualizationNavigationControlsState
   void initState() {
     super.initState();
     _channel.setMethodCallHandler((call) async {
-      if (!mounted || call.method != 'state') return;
+      if (!mounted) return;
+      if (call.method == 'exportProgress') {
+        final progress = (call.arguments as num?)?.toDouble();
+        if (progress != null) widget.onExportProgress?.call(progress);
+        return;
+      }
+      if (call.method == 'presentation') {
+        widget.onPresentationChanged?.call(call.arguments == true);
+        return;
+      }
+      if (call.method != 'state') return;
       final state = call.arguments as Map<Object?, Object?>;
       setState(() {
         _walking = state['walk'] == true;
