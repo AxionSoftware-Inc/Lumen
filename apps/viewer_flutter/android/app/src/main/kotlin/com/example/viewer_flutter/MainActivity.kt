@@ -12,8 +12,6 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformViewRegistry
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
   private data class PendingExport(
@@ -26,26 +24,14 @@ class MainActivity : FlutterActivity() {
     private const val FILE_EXPORT_REQUEST_CODE = 4801
   }
 
-  @Volatile
-  private var nativeEngineError: String? = null
-  private val nativeEngineReady = CountDownLatch(1)
   private var pendingExport: PendingExport? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Strictly lock orientation to landscape (horizontal) mode across all Android tablets and versions
     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    // A BIM session is an active authoring session. Keep the tablet awake
-    // while this activity is visible so long IFC loads and inspections do
-    // not get interrupted by the system's screen timeout.
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     enableHighRefreshRate()
     super.onCreate(savedInstanceState)
-    // The native library can be expensive to initialize on a tablet. Never
-    // block Flutter's first frame on System.loadLibrary: the start screen
-    // must remain usable while the engine is being prepared in the background.
-    startNativeEngineLoad()
-    RenderSceneFilamentHostView.prewarm()
-    NativeRendererBenchmarkHarness.handleIntent(this, intent)
   }
 
   override fun onResume() {
@@ -78,24 +64,9 @@ class MainActivity : FlutterActivity() {
     }
   }
 
-  private fun startNativeEngineLoad() {
-    Thread({
-      try {
-        // Android's classloader resolves the ABI-specific packaged library;
-        // relying on a bare dlopen name from Dart is device-dependent.
-        System.loadLibrary("tbe_capi")
-      } catch (error: UnsatisfiedLinkError) {
-        nativeEngineError = error.message ?: error.javaClass.simpleName
-      } finally {
-        nativeEngineReady.countDown()
-      }
-    }, "tbe-native-load").start()
-  }
-
   override fun onNewIntent(intent: android.content.Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    NativeRendererBenchmarkHarness.handleIntent(this, intent)
     val ifcPath = intent.getStringExtra("ifc_path")
     val template = intent.getStringExtra("initial_template")
     val createBlank = intent.getBooleanExtra("create_blank", false)
@@ -129,26 +100,6 @@ class MainActivity : FlutterActivity() {
     registry.registerViewFactory(
       "lumen/visualization_sample",
       VisualizationSampleFactory(flutterEngine.dartExecutor.binaryMessenger),
-    )
-
-    // IMPORTANT — viewport stability ownership.
-    //
-    // Keep the stability factory here until its two invariants have been moved
-    // into RenderSceneFilamentHostView itself:
-    //   1) every cullable renderable/batch AABB contains every uploaded vertex
-    //      in the SAME coordinate space and is transformed exactly once;
-    //   2) extreme orbit zoom adapts the near plane instead of putting the
-    //      orbit target on the fixed 0.12 m near plane.
-    //
-    // Do NOT replace this with RenderScenePlatformViewFactory merely because a
-    // camera-collision or SurfaceView experiment appears to help one model.
-    // The real shimmer reproduced in both 2D and 3D and even at distance, so
-    // camera-vs-wall contact was not the root cause. The SurfaceView/swapchain
-    // churn experiment was also reverted after it produced no improvement.
-    // See docs/viewport_stability_postmortem.md before changing this boundary.
-    registry.registerViewFactory(
-      RenderScenePlatformViewFactory.BRIDGE_VIEW_TYPE,
-      RenderSceneViewportStabilityGuardFactory(flutterEngine.dartExecutor.binaryMessenger)
     )
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tbe/app_launch")
       .setMethodCallHandler { call, result ->
@@ -199,30 +150,6 @@ class MainActivity : FlutterActivity() {
         when (call.method) {
           "saveTextFile" -> beginTextFileExport(call.arguments, result)
           "saveBinaryFile" -> beginBinaryFileExport(call.arguments, result)
-          else -> result.notImplemented()
-        }
-      }
-    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tbe/native_engine")
-      .setMethodCallHandler { call, result ->
-        when (call.method) {
-          "getLibraryInfo" -> Thread({
-              val completed = try {
-                nativeEngineReady.await(30, TimeUnit.SECONDS)
-              } catch (_: InterruptedException) {
-                false
-              }
-              val error = nativeEngineError
-                ?: if (!completed) "Native engine load timed out" else null
-              runOnUiThread {
-                result.success(
-                  mapOf(
-                    "path" to File(applicationInfo.nativeLibraryDir, "libtbe_capi.so").absolutePath,
-                    "loaded" to (completed && error == null),
-                    "error" to error,
-                  )
-                )
-              }
-          }, "tbe-native-info").start()
           else -> result.notImplemented()
         }
       }
