@@ -812,8 +812,21 @@ internal class VisualizationSampleView(
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
-    // Keep shadows, SSAO, and bloom constant during orbit/pan/zoom so lighting
-    // never flashes or recalculates on every touch gesture.
+    // Keep shadows always enabled (no shadow flashing) and keep interior steady.
+    // For heavy exterior/city scenes, pause expensive SSR, SSAO, and bloom while dragging
+    // so orbit/pan/zoom stays smooth at high FPS.
+    if (isExterior) {
+      setScreenSpaceReflections(!active)
+      view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+        enabled = !active
+        radius = aoRadius
+        intensity = aoIntensity
+        quality = View.QualityLevel.MEDIUM
+        upsampling = View.QualityLevel.LOW
+        resolution = 0.5f
+      }
+      updateBloom()
+    }
     if (!active) settleFrames = 2
     requestRender()
   }
@@ -895,7 +908,7 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
-      enabled = !interactionResolution && (!isExterior || fixtureGlow > .02f)
+      enabled = (!isExterior || !interactionResolution) && (!isExterior || fixtureGlow > .02f)
       threshold = true
       strength = when {
         fixtureGlow > .40f -> .24f
