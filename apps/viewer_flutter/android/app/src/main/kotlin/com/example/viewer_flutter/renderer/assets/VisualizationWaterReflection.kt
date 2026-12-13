@@ -7,6 +7,7 @@ import com.google.android.filament.RenderTarget
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
+import com.google.android.filament.View
 import com.google.android.filament.Viewport
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -38,6 +39,11 @@ internal class VisualizationWaterReflection(
     setFrontFaceWindingInverted(true)
     setPostProcessingEnabled(false)
     setShadowingEnabled(false)
+    renderQuality = View.RenderQuality().apply {
+      hdrColorBuffer = View.QualityLevel.MEDIUM
+    }
+    antiAliasing = View.AntiAliasing.NONE
+    dithering = View.Dithering.NONE
   }
   private val model = DoubleArray(16)
   private val projection = DoubleArray(16)
@@ -63,8 +69,8 @@ internal class VisualizationWaterReflection(
     frameTime: Long,
     bind: (Texture?) -> Unit,
   ) {
-    if (!dirty || frameTime - lastFrame < 16_000_000L) return
-    val scale = minOf(0.30, 448.0 / maxOf(viewportWidth, viewportHeight))
+    if (!dirty || frameTime - lastFrame < 4_000_000L) return
+    val scale = minOf(0.25, 384.0 / maxOf(viewportWidth, viewportHeight))
     val w = (viewportWidth * scale).roundToInt().coerceAtLeast(1)
     val h = (viewportHeight * scale).roundToInt().coerceAtLeast(1)
     mainCamera.getModelMatrix(model)

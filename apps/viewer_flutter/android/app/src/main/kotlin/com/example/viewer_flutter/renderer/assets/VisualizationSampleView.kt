@@ -113,6 +113,7 @@ internal class VisualizationSampleView(
     File(it).nameWithoutExtension.equals("city", ignoreCase = true)
   }
   private var waterReflection: VisualizationWaterReflection? = null
+  private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
   private var bakedShadowIndexBuffer: IndexBuffer? = null
@@ -231,15 +232,15 @@ internal class VisualizationSampleView(
       enabled = true
       radius = aoRadius
       intensity = aoIntensity
-      quality = View.QualityLevel.HIGH
-      upsampling = View.QualityLevel.HIGH
+      quality = View.QualityLevel.MEDIUM
+      upsampling = View.QualityLevel.LOW
       resolution = 0.5f
     }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.setShadowType(View.ShadowType.VSM)
     view.vsmShadowOptions = View.VsmShadowOptions().apply {
-      highPrecision = true
-      anisotropy = 2
+      highPrecision = false
+      anisotropy = 0
       lightBleedReduction = 0.25f
     }
     view.setShadowingEnabled(true)
@@ -348,6 +349,7 @@ internal class VisualizationSampleView(
       if (flight != null) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
+          container.removeCallbacks(settleRunnable)
           tapX = event.x
           tapY = event.y
           touchMoved = false
@@ -369,7 +371,8 @@ internal class VisualizationSampleView(
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           lastPointerCount = 0
-          setInteractionResolution(false)
+          container.removeCallbacks(settleRunnable)
+          container.postDelayed(settleRunnable, 240L)
           if (materialMode && event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
             pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
               if (!disposed && materialMode) materialChannel?.invokeMethod("selection", selection)
@@ -638,8 +641,8 @@ internal class VisualizationSampleView(
       enabled = !active
       radius = aoRadius
       intensity = aoIntensity
-      quality = View.QualityLevel.HIGH
-      upsampling = View.QualityLevel.HIGH
+      quality = View.QualityLevel.MEDIUM
+      upsampling = View.QualityLevel.LOW
       resolution = 0.5f
     }
     updateBloom()
@@ -1374,6 +1377,7 @@ internal class VisualizationSampleView(
   override fun dispose() {
     if (disposed) return
     disposed = true
+    container.removeCallbacks(settleRunnable)
     lightingChannel?.setMethodCallHandler(null)
     materialChannel?.setMethodCallHandler(null)
     navigationChannel?.setMethodCallHandler(null)
