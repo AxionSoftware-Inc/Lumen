@@ -10,7 +10,7 @@ import kotlin.math.abs
  * illuminate rooms with configurable density, intensity, and color warmth.
  */
 internal class VisualizationBuildingLighting {
-  var density: Float = 0.38f
+  var density: Float = 0.45f
     private set
   var intensity: Float = 1.0f
     private set
@@ -77,7 +77,8 @@ internal class VisualizationBuildingLighting {
   fun uniformValues(): FloatArray {
     val maxRef = targetGlow.coerceAtLeast(1.0f)
     uniformBuffer[0] = currentGlow * intensity
-    uniformBuffer[1] = density
+    // Map 0..1 UI slider to 0..30% effective room occupancy so max is clean and min is sparse.
+    uniformBuffer[1] = (density * 0.30f).coerceIn(0f, 0.30f)
     uniformBuffer[2] = warmth
     uniformBuffer[3] = (currentGlow / maxRef).coerceIn(0f, 1f)
     return uniformBuffer

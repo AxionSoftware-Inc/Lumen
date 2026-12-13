@@ -288,9 +288,13 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   double _cloudCover = 0.45;
   double _skyHaze = 0.40;
   double _skyWarmth = 0.50;
-  double _buildingLightDensity = 0.38;
+  double _buildingLightDensity = 0.45;
   double _buildingLightIntensity = 1.0;
   double _buildingLightWarmth = 0.72;
+  bool _lightingInFlight = false;
+  bool _lightingPending = false;
+  bool _lightingPendingRebake = false;
+  bool _lightingPendingInteractive = false;
   String _ground = 'site';
 
   void _openProject(_VisualizationProjectItem project) {
@@ -312,7 +316,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _cloudCover = 0.45;
       _skyHaze = 0.40;
       _skyWarmth = 0.50;
-      _buildingLightDensity = 0.38;
+      _buildingLightDensity = 0.45;
       _buildingLightIntensity = 1.0;
       _buildingLightWarmth = 0.72;
       _ground = 'site';
@@ -463,7 +467,17 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     super.dispose();
   }
 
-  Future<void> _applyLighting({bool reBakeShadows = false}) async {
+  Future<void> _applyLighting({
+    bool reBakeShadows = false,
+    bool interactive = false,
+  }) async {
+    if (_lightingInFlight) {
+      _lightingPending = true;
+      _lightingPendingRebake = _lightingPendingRebake || reBakeShadows;
+      _lightingPendingInteractive = interactive;
+      return;
+    }
+    _lightingInFlight = true;
     try {
       await _lightingChannel.invokeMethod<void>(
         'setLighting',
@@ -480,10 +494,24 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           'buildingLightIntensity': _buildingLightIntensity,
           'buildingLightWarmth': _buildingLightWarmth,
           'reBakeShadows': reBakeShadows,
+          'interactive': interactive,
         },
       );
     } catch (_) {
       // View may still be initializing.
+    } finally {
+      _lightingInFlight = false;
+      if (_lightingPending) {
+        final nextRebake = _lightingPendingRebake;
+        final nextInteractive = _lightingPendingInteractive;
+        _lightingPending = false;
+        _lightingPendingRebake = false;
+        _lightingPendingInteractive = false;
+        unawaited(_applyLighting(
+          reBakeShadows: nextRebake,
+          interactive: nextInteractive,
+        ));
+      }
     }
   }
 
@@ -846,7 +874,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                               max: 360,
                               onChanged: (v) {
                                 setState(() => _sunAzimuth = v);
-                                unawaited(_applyLighting());
+                                unawaited(_applyLighting(interactive: true));
                               },
                               onChangeEnd: (_) =>
                                   unawaited(_applyLighting(reBakeShadows: true)),
@@ -864,7 +892,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                               max: 78,
                               onChanged: (v) {
                                 setState(() => _sunAltitude = v);
-                                unawaited(_applyLighting());
+                                unawaited(_applyLighting(interactive: true));
                               },
                               onChangeEnd: (_) =>
                                   unawaited(_applyLighting(reBakeShadows: true)),
@@ -882,8 +910,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                               max: 1.5,
                               onChanged: (v) {
                                 setState(() => _exposureBias = v);
-                                unawaited(_applyLighting());
+                                unawaited(_applyLighting(interactive: true));
                               },
+                              onChangeEnd: (_) => unawaited(_applyLighting()),
                             ),
                             if (active.isExterior) ...<Widget>[
                               Text(
@@ -899,8 +928,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 max: 1.0,
                                 onChanged: (v) {
                                   setState(() => _cloudCover = v);
-                                  unawaited(_applyLighting());
+                                  unawaited(_applyLighting(interactive: true));
                                 },
+                                onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
                               Text(
                                 'Ufq tumani (Haze): ${(_skyHaze * 100).round()}%',
@@ -915,8 +945,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 max: 1.0,
                                 onChanged: (v) {
                                   setState(() => _skyHaze = v);
-                                  unawaited(_applyLighting());
+                                  unawaited(_applyLighting(interactive: true));
                                 },
+                                onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
                               Text(
                                 'Osmon iliqligi: ${(_skyWarmth * 100).round()}%',
@@ -931,8 +962,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 max: 1.0,
                                 onChanged: (v) {
                                   setState(() => _skyWarmth = v);
-                                  unawaited(_applyLighting());
+                                  unawaited(_applyLighting(interactive: true));
                                 },
+                                onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
                               Text(
                                 'Bino chiroqlari soni: ${(_buildingLightDensity * 100).round()}%',
@@ -947,8 +979,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 max: 1.0,
                                 onChanged: (v) {
                                   setState(() => _buildingLightDensity = v);
-                                  unawaited(_applyLighting());
+                                  unawaited(_applyLighting(interactive: true));
                                 },
+                                onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
                               Text(
                                 'Chiroqlar kuchi: ${(_buildingLightIntensity * 100).round()}%',
@@ -963,8 +996,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 max: 2.0,
                                 onChanged: (v) {
                                   setState(() => _buildingLightIntensity = v);
-                                  unawaited(_applyLighting());
+                                  unawaited(_applyLighting(interactive: true));
                                 },
+                                onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
                               Text(
                                 'Chiroq iliqligi: ${(_buildingLightWarmth * 100).round()}%',
@@ -979,8 +1013,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 max: 1.0,
                                 onChanged: (v) {
                                   setState(() => _buildingLightWarmth = v);
-                                  unawaited(_applyLighting());
+                                  unawaited(_applyLighting(interactive: true));
                                 },
+                                onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
                               DropdownButton<String>(
                                 isExpanded: true,

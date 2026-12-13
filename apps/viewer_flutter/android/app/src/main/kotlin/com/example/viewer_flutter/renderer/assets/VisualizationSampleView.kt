@@ -410,6 +410,7 @@ internal class VisualizationSampleView(
             )
           }
           val reBakeShadows = args?.get("reBakeShadows") as? Boolean ?: false
+          val interactive = args?.get("interactive") as? Boolean ?: false
           applyLighting(
             preset = preset,
             season = season,
@@ -420,6 +421,7 @@ internal class VisualizationSampleView(
             cloudCover = cloudCover,
             skyHaze = skyHaze,
             skyWarmth = skyWarmth,
+            interactive = interactive,
           )
           result.success(null)
         }
@@ -1290,6 +1292,7 @@ internal class VisualizationSampleView(
     cloudCover: Float = 0.45f,
     skyHaze: Float = 0.40f,
     skyWarmth: Float = 0.50f,
+    interactive: Boolean = false,
   ) {
     val azRad = Math.toRadians(azimuthDegrees)
     val altitude = altitudeDegrees.coerceIn(if (exteriorEnvironment != null) -12.0 else 10.0, 82.0)
@@ -1406,7 +1409,17 @@ internal class VisualizationSampleView(
         }
       }
     }
-    settleFrames = 2
+    val ssaoEnabled = !interactive && !interactionResolution
+    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+      enabled = ssaoEnabled
+      radius = aoRadius
+      intensity = aoIntensity
+      quality = View.QualityLevel.MEDIUM
+      upsampling = View.QualityLevel.LOW
+      resolution = 0.5f
+    }
+    setScreenSpaceReflections(ssaoEnabled)
+    settleFrames = if (interactive) 0 else 1
     requestRender()
   }
 
