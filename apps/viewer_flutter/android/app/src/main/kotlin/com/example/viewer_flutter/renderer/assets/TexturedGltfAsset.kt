@@ -33,6 +33,7 @@ internal class TexturedGltfAsset private constructor(
   private val isExterior: Boolean,
   private val originalFingerprint: String?,
   private val openMaterialAsset: ((String) -> InputStream)?,
+  private val floorAnchors: Map<String, FloatArray>,
 ) {
   val bounds get() = asset.boundingBox
   val renderableEntities get() = asset.renderableEntities
@@ -46,6 +47,8 @@ internal class TexturedGltfAsset private constructor(
   private val optics = VisualizationOptics(engine)
   private val autoFacade = VisualizationAutoFacade(engine)
   private var materialEditor: VisualizationMaterialEditor? = null
+  var buildingExplorer: VisualizationBuildingExplorer? = null
+    private set
   private var disposed = false
 
   /** Advances uploads on the render thread; image decoding runs asynchronously. */
@@ -129,6 +132,11 @@ internal class TexturedGltfAsset private constructor(
       Log.i("LumenSample", "Mapped optical primitives: glass=$glazingPrimitives water=$waterPrimitives")
       Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
+      val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors)
+      if (explorer.floorCount >= 2) {
+        buildingExplorer = explorer
+        Log.i("LumenSample", "Building explorer ready: ${explorer.floorCount} floors")
+      }
     }
   }
 
@@ -240,11 +248,22 @@ internal class TexturedGltfAsset private constructor(
       var resources: ResourceLoader? = null
       try {
         val origFingerprint = runCatching { VisualizationGlbMaterials.readFingerprint(bytes) }.getOrNull()
+        val floorAnchors = mutableMapOf<String, FloatArray>()
+        val slicedBytes = if (isExterior && !modelKey.contains("city", ignoreCase = true)) {
+          runCatching {
+            VisualizationFloorSlicer.sliceIntoFloorsIfNeeded(bytes, targetFloors = 8, outFloorAnchors = floorAnchors)
+          }.getOrElse { error ->
+            Log.w("LumenSample", "Floor slicing skipped", error)
+            bytes
+          }
+        } else {
+          bytes
+        }
         val batchedBytes = runCatching {
-          VisualizationGlbBatcher.mergeByMaterialIfBeneficial(bytes)
+          VisualizationGlbBatcher.mergeByMaterialIfBeneficial(slicedBytes)
         }.getOrElse { error ->
           Log.w("LumenSample", "GLB static batching skipped", error)
-          bytes
+          slicedBytes
         }
         asset = loader.createAsset(batchedBytes)
           ?: throw IllegalArgumentException("Could not parse GLB asset")
@@ -253,7 +272,7 @@ internal class TexturedGltfAsset private constructor(
         check(resources.asyncBeginLoad(asset)) { "Could not begin loading GLB resources" }
         return TexturedGltfAsset(
           engine, scene, materials, loader, asset, resources, batchedBytes,
-          materialPreferences, modelKey, isExterior, origFingerprint, openMaterialAsset,
+          materialPreferences, modelKey, isExterior, origFingerprint, openMaterialAsset, floorAnchors,
         )
       } catch (error: Throwable) {
         resources?.destroy()

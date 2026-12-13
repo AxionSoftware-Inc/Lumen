@@ -521,6 +521,7 @@ internal class VisualizationSampleView(
           resetWalkInput()
           lastPointerCount = 0
           setScreenSpaceReflections(true)
+          publishNavigation(false)
           updateCamera()
           result.success(walking != null)
         }
@@ -533,6 +534,55 @@ internal class VisualizationSampleView(
           if (walkRight == 0.0 && walkForward == 0.0) lastNavigationFrame = 0L
           if (walking != null) requestRender()
           result.success(null)
+        }
+        "getFloors" -> {
+          val explorer = sample?.buildingExplorer
+          result.success(
+            mapOf(
+              "count" to (explorer?.floorCount ?: 0),
+              "labels" to (explorer?.floorLabels ?: emptyList<String>()),
+              "selected" to explorer?.selectedFloorIndex,
+              "explode" to (explorer?.targetExplode ?: 0f).toDouble(),
+            ),
+          )
+        }
+        "setExplode" -> {
+          val amount = (call.arguments as? Number)?.toFloat() ?: 0f
+          sample?.buildingExplorer?.setExplode(amount)
+          waterReflection?.invalidate()
+          settleFrames = 4
+          requestRender()
+          result.success(null)
+        }
+        "selectFloor" -> {
+          val index = (call.arguments as? Number)?.toInt()
+          val explorer = sample?.buildingExplorer
+          explorer?.selectFloor(index)
+          if (index != null) {
+            explorer?.focusPoseForFloor(index, yaw)?.let { beginFlight(listOf(it)) }
+          } else {
+            beginFlight(listOf(orbitPose()))
+          }
+          waterReflection?.invalidate()
+          settleFrames = 4
+          requestRender()
+          result.success(null)
+        }
+        "enterFloor" -> {
+          val index = (call.arguments as? Number)?.toInt()
+          val explorer = sample?.buildingExplorer
+          val targetIndex = index ?: explorer?.selectedFloorIndex ?: 0
+          explorer?.setExplode(0f)
+          explorer?.selectFloor(targetIndex)
+          val approachPose = explorer?.approachPoseForFloor(targetIndex, yaw)
+          val walkPose = explorer?.walkPoseForFloor(targetIndex, yaw)
+          if (walkPose != null) {
+            beginFlight(listOfNotNull(approachPose, walkPose))
+          }
+          waterReflection?.invalidate()
+          settleFrames = 4
+          requestRender()
+          result.success(walkPose != null)
         }
         "list", "save", "remove" -> {
           val library = bookmarks
@@ -901,7 +951,12 @@ internal class VisualizationSampleView(
       if (walkRight == 0.0 && walkForward == 0.0) return
       val delta = if (lastNavigationFrame == 0L) 0.0 else ((time - lastNavigationFrame) * 1e-9).coerceIn(0.0, 0.05)
       lastNavigationFrame = time
-      val next = walk.moved(walkRight, walkForward, delta)
+      val walkSpeed = if (baseSceneDistance > 25.0) {
+        (baseSceneDistance * 0.07).coerceIn(2.5, 8.5)
+      } else {
+        2.0
+      }
+      val next = walk.moved(walkRight, walkForward, delta, walkSpeed)
       val range = max(25.0, baseSceneDistance * 1.3)
       walking = next.copy(
         x = next.x.coerceIn(center[0] - range, center[0] + range),
@@ -1000,6 +1055,8 @@ internal class VisualizationSampleView(
     }
     applyCamera()
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
+    val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
+    if (floorsAnimating) waterReflection?.invalidate()
     if (lightsAnimating || (asset != null && !asset.isLoading)) {
       val lightVals = buildingLighting.uniformValues()
       asset?.setBuildingLighting(lightVals)
@@ -1023,7 +1080,7 @@ internal class VisualizationSampleView(
         settleFrames--
         requestRender()
       }
-      if (lightsAnimating) {
+      if (lightsAnimating || floorsAnimating) {
         requestRender()
       }
       if (flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {

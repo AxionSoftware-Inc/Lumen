@@ -54,6 +54,13 @@ internal object VisualizationGlbBatcher {
 
     val meshes = root.optJSONArray("meshes") ?: return source
     val nodes = root.optJSONArray("nodes") ?: return source
+    // Preserve explicit/sliced floor hierarchies for BuildingExplorer.
+    for (i in 0 until nodes.length()) {
+      val n = nodes.optJSONObject(i)?.optString("name").orEmpty().lowercase()
+      if (n.startsWith("floor_") || n.startsWith("level_") || n.startsWith("qavat_") || n.startsWith("etaj_")) {
+        return source
+      }
+    }
     val accessors = root.optJSONArray("accessors") ?: return source
     val bufferViews = root.optJSONArray("bufferViews") ?: return source
 

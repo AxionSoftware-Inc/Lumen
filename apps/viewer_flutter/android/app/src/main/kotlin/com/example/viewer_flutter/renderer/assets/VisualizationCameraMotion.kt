@@ -19,8 +19,8 @@ internal data class VisualizationCameraPose(
   val focusDistance: Double,
   val walk: Boolean = false,
 ) {
-  fun moved(right: Double, forward: Double, seconds: Double): VisualizationCameraPose {
-    val meters = 2.0 * seconds
+  fun moved(right: Double, forward: Double, seconds: Double, speed: Double = 2.0): VisualizationCameraPose {
+    val meters = speed * seconds
     return copy(
       x = x + (right * sin(yaw) - forward * cos(yaw)) * meters,
       z = z - (right * cos(yaw) + forward * sin(yaw)) * meters,

@@ -297,6 +297,10 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   bool _lightingPendingRebake = false;
   bool _lightingPendingInteractive = false;
   bool _backgroundCity = true;
+  bool _floorsOpen = false;
+  List<String> _floorLabels = const [];
+  int? _selectedFloor;
+  double _floorExplode = 0.0;
   String _ground = 'site';
 
   void _openProject(_VisualizationProjectItem project) {
@@ -323,6 +327,10 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _buildingLightIntensity = 1.0;
       _buildingLightWarmth = 0.72;
       _backgroundCity = true;
+      _floorsOpen = false;
+      _floorLabels = const [];
+      _selectedFloor = null;
+      _floorExplode = 0.0;
       _ground = 'site';
     });
   }
@@ -536,6 +544,62 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  MethodChannel? get _navChannel => _visualizationViewId == null
+      ? null
+      : MethodChannel('lumen/visualization_navigation/$_visualizationViewId');
+
+  Future<void> _toggleFloors() async {
+    if (_floorsOpen) {
+      setState(() => _floorsOpen = false);
+      return;
+    }
+    final channel = _navChannel;
+    if (channel == null) return;
+    try {
+      final info = await channel.invokeMapMethod<String, dynamic>('getFloors');
+      final labels = (info?['labels'] as List?)?.whereType<String>().toList() ?? const <String>[];
+      final sel = (info?['selected'] as num?)?.toInt();
+      final exp = (info?['explode'] as num?)?.toDouble() ?? 0.0;
+      if (!mounted) return;
+      setState(() {
+        _materialsOpen = false;
+        _floorsOpen = true;
+        _floorLabels = labels;
+        _selectedFloor = sel;
+        _floorExplode = exp;
+      });
+    } catch (_) {
+      // Ignore if still loading.
+    }
+  }
+
+  Future<void> _setFloorExplode(double amount) async {
+    setState(() => _floorExplode = amount);
+    try {
+      await _navChannel?.invokeMethod<void>('setExplode', amount);
+    } catch (_) {}
+  }
+
+  Future<void> _selectFloor(int? index) async {
+    setState(() => _selectedFloor = index);
+    try {
+      await _navChannel?.invokeMethod<void>('selectFloor', index);
+    } catch (_) {}
+  }
+
+  Future<void> _enterSelectedFloor() async {
+    final idx = _selectedFloor ?? 0;
+    try {
+      await _navChannel?.invokeMethod<void>('enterFloor', idx);
+      if (mounted) {
+        setState(() {
+          _floorsOpen = false;
+          _floorExplode = 0.0;
+        });
+      }
+    } catch (_) {}
+  }
+
   Future<void> _togglePanMode() async {
     final active = _activeProject;
     final next = !_panMode;
@@ -708,14 +772,114 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                       ),
                       const SizedBox(height: 9),
                     ],
-                    FilledButton.tonalIcon(
-                      onPressed: _toggleMaterials,
-                      icon: Icon(_materialsOpen ? Icons.close_rounded : Icons.palette_outlined),
-                      label: const Text('Materiallar'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _materialsOpen ? const Color(0xFF176E62) : const Color(0xCC0F172A),
-                        foregroundColor: Colors.white,
+                    if (_floorsOpen) ...<Widget>[
+                      Container(
+                        width: 280,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xE60F172A),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: _floorLabels.isEmpty
+                            ? const Text(
+                                'Bu modelda ajratilgan qavatlar yo‘q (alohida bino modelini oching).',
+                                style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12),
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    'Qavatlarni ajratish: ${(_floorExplode * 100).round()}%',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Slider(
+                                    value: _floorExplode,
+                                    min: 0.0,
+                                    max: 1.0,
+                                    onChanged: (v) => unawaited(_setFloorExplode(v)),
+                                  ),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: <Widget>[
+                                      ChoiceChip(
+                                        label: Text(
+                                          'Hammasi',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: _selectedFloor == null ? Colors.white : const Color(0xFFCBD5E1),
+                                          ),
+                                        ),
+                                        selected: _selectedFloor == null,
+                                        selectedColor: const Color(0xFF2563EB),
+                                        backgroundColor: const Color(0xFF1E293B),
+                                        side: BorderSide.none,
+                                        onSelected: (_) => unawaited(_selectFloor(null)),
+                                      ),
+                                      for (int i = 0; i < _floorLabels.length; i++)
+                                        ChoiceChip(
+                                          label: Text(
+                                            _floorLabels[i],
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: _selectedFloor == i ? Colors.white : const Color(0xFFCBD5E1),
+                                            ),
+                                          ),
+                                          selected: _selectedFloor == i,
+                                          selectedColor: const Color(0xFF2563EB),
+                                          backgroundColor: const Color(0xFF1E293B),
+                                          side: BorderSide.none,
+                                          onSelected: (_) => unawaited(_selectFloor(i)),
+                                        ),
+                                    ],
+                                  ),
+                                  if (_selectedFloor != null) ...<Widget>[
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: FilledButton.icon(
+                                        onPressed: () => unawaited(_enterSelectedFloor()),
+                                        icon: const Icon(Icons.meeting_room_outlined, size: 16),
+                                        label: Text('${_floorLabels[_selectedFloor!]} ichiga kirish'),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                       ),
+                      const SizedBox(height: 9),
+                    ],
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        FilledButton.tonalIcon(
+                          onPressed: _toggleMaterials,
+                          icon: Icon(_materialsOpen ? Icons.close_rounded : Icons.palette_outlined),
+                          label: const Text('Materiallar'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _materialsOpen ? const Color(0xFF176E62) : const Color(0xCC0F172A),
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                        if (active.isExterior) ...<Widget>[
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: () => unawaited(_toggleFloors()),
+                            icon: Icon(_floorsOpen ? Icons.close_rounded : Icons.layers_outlined),
+                            label: const Text('Qavatlar'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _floorsOpen ? const Color(0xFF2563EB) : const Color(0xCC0F172A),
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
