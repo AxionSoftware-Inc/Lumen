@@ -4,6 +4,7 @@ import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.IndexBuffer
+import com.google.android.filament.LightManager
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.RenderableManager
@@ -35,6 +36,12 @@ internal class VisualizationEnvironment(
   private val instances = mutableListOf<MaterialInstance>()
   private val vegetation = mutableListOf<Int>()
   private val cars = mutableListOf<Int>()
+  private val lampMeshes = mutableListOf<Int>()
+  private val lampLights = mutableListOf<Int>()
+  private var lampsMaterial: MaterialInstance? = null
+  private var streetVisible = true
+  private var lampsInScene = false
+  private var lightStrength = 0f
   private lateinit var sky: MaterialInstance
   private lateinit var ground: MaterialInstance
 
@@ -94,9 +101,24 @@ internal class VisualizationEnvironment(
     for (entity in vegetation) {
       manager.setLayerMask(manager.getInstance(entity), 0xff, if (surface == "sand") 0 else 1)
     }
-    for (entity in cars) {
-      manager.setLayerMask(manager.getInstance(entity), 0xff, if (surface == "site") 1 else 0)
+    streetVisible = surface == "site"
+    for (entity in cars + lampMeshes) {
+      manager.setLayerMask(manager.getInstance(entity), 0xff, if (streetVisible) 1 else 0)
     }
+    updateStreetLights(lightStrength)
+  }
+
+  fun updateStreetLights(strength: Float) {
+    lightStrength = strength
+    lampsMaterial?.setParameter("emission", strength * 3.4f)
+    val visible = streetVisible && strength > .01f
+    for (light in lampLights) {
+      if (visible != lampsInScene) {
+        if (visible) scene.addEntity(light) else scene.removeEntity(light)
+      }
+      if (visible) engine.lightManager.setIntensity(engine.lightManager.getInstance(light), strength * 1550f)
+    }
+    lampsInScene = visible
   }
 
   /** The shader reconstructs a world-space ray for each sky pixel. */
@@ -135,6 +157,11 @@ internal class VisualizationEnvironment(
   }
 
   fun destroy() {
+    for (light in lampLights) {
+      if (lampsInScene) scene.removeEntity(light)
+      engine.destroyEntity(light)
+      EntityManager.get().destroy(light)
+    }
     for (entity in renderables) {
       scene.removeEntity(entity)
       engine.destroyEntity(entity)
@@ -203,6 +230,7 @@ internal class VisualizationEnvironment(
     bounds: Box,
     isSky: Boolean = false,
     castsShadows: Boolean = false,
+    receivesShadows: Boolean = true,
   ): Int {
     val entity = EntityManager.get().create()
     renderables.add(entity)
@@ -212,7 +240,7 @@ internal class VisualizationEnvironment(
       .fog(!isSky)
       .priority(if (isSky) 7 else 4)
       .castShadows(castsShadows)
-      .receiveShadows(!isSky)
+      .receiveShadows(!isSky && receivesShadows)
       .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib)
       .material(0, material)
       .build(engine, entity)
@@ -221,20 +249,42 @@ internal class VisualizationEnvironment(
   }
 
   private fun addEntourage() {
-    for (batch in visualizationEntourage(half[0], half[2], roadEdge)) {
+    val batches = visualizationEntourage(half[0], half[2], roadEdge)
+    for (batch in batches) {
+      val grass = batch.name == "Grass"
+      val lamps = batch.name == "StreetLamp"
       val material = material("Lumen${batch.name}", MaterialBuilder.Shading.LIT) {
+        if (grass) doubleSided(true)
         require(MaterialBuilder.VertexAttribute.COLOR)
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT, "emission")
         material("""
           void material(inout MaterialInputs material) {
             prepareMaterial(material);
-            material.baseColor = getColor();
+            float4 color = getColor();
+            material.baseColor = float4(color.rgb, 1.0);
             material.roughness = materialParams.roughness;
             material.reflectance = 0.35;
+            material.emissive = float4(float3(1.0, 0.57, 0.22) * color.a * materialParams.emission, 0.0);
           }
         """.trimIndent())
       }
       material.setParameter("roughness", batch.roughness)
+      material.setParameter("emission", 0f)
+      if (lamps) {
+        lampsMaterial = material
+        for (placement in batch.placements.sortedBy { kotlin.math.abs(it.x) }.take(6)) {
+          val lamp = EntityManager.get().create()
+          LightManager.Builder(LightManager.Type.POINT)
+            .color(1f, .64f, .31f)
+            .intensity(1550f)
+            .position(center[0] + placement.x, groundY + 4.52f, center[2] + placement.z + .66f)
+            .falloff(10.5f)
+            .castShadows(false)
+            .build(engine, lamp)
+          lampLights.add(lamp)
+        }
+      }
       val stride = 44
       val data = batch.mesh.vertices
       val buffer = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
@@ -247,11 +297,15 @@ internal class VisualizationEnvironment(
         .build(engine).also { it.setBufferAt(engine, 0, buffer); vertices.add(it) }
       val ib = indexBuffer(batch.mesh.indices.toShortArray())
       val box = batch.mesh.bounds()
-      val entities = if (batch.name == "Car") cars else vegetation
+      val entities = when {
+        lamps -> lampMeshes
+        batch.name == "Car" -> cars
+        else -> vegetation
+      }
       val transforms = engine.transformManager
       // Filament instances renderables with the same geometry and material after culling.
       for (placement in batch.placements) {
-        val entity = addRenderable(vb, ib, material, box, castsShadows = true)
+        val entity = addRenderable(vb, ib, material, box, castsShadows = !grass, receivesShadows = !grass)
         entities.add(entity)
         val scale = placement.scale
         transforms.create(entity)
@@ -263,6 +317,7 @@ internal class VisualizationEnvironment(
         ))
       }
     }
+    android.util.Log.i("LumenSample", "Installed ${batches.sumOf { it.placements.size }} site detail instances")
   }
 }
 

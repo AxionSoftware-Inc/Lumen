@@ -44,6 +44,7 @@ import java.nio.channels.FileChannel
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.cos
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
@@ -116,6 +117,18 @@ internal class VisualizationSampleView(
     MethodChannel(it, "lumen/visualization_lighting")
   }
   private val materialChannel = messenger?.let { MethodChannel(it, "lumen/visualization_materials/$platformViewId") }
+  private val navigationChannel = messenger?.let { MethodChannel(it, "lumen/visualization_navigation/$platformViewId") }
+  private data class Flight(val from: VisualizationCameraPose, val to: VisualizationCameraPose, var start: Long = 0L)
+  private var flight: Flight? = null
+  private var flightPose: VisualizationCameraPose? = null
+  private val flightQueue = ArrayDeque<VisualizationCameraPose>()
+  private var walking: VisualizationCameraPose? = null
+  private var orbitBeforeWalk: VisualizationCameraPose? = null
+  private var bookmarks: VisualizationCameraBookmarks? = null
+  private var entrance: VisualizationCameraPose? = null
+  private var walkRight = 0.0
+  private var walkForward = 0.0
+  private var lastNavigationFrame = 0L
   private val pickHandler = Handler(Looper.getMainLooper())
   private var pickGeneration = 0L
   private var materialMode = false
@@ -148,6 +161,7 @@ internal class VisualizationSampleView(
   private val minimumPinchSpan = 24f * context.resources.displayMetrics.density
   private var interactionResolution = false
   private var settleFrames = 0
+  private var fixtureGlow = 0f
 
   init {
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
@@ -185,12 +199,7 @@ internal class VisualizationSampleView(
     view.renderQuality = View.RenderQuality().apply {
       hdrColorBuffer = View.QualityLevel.HIGH
     }
-    view.bloomOptions = View.BloomOptions().apply {
-      enabled = true
-      threshold = true
-      strength = if (isExterior) 0.06f else 0.09f
-      resolution = 360
-    }
+    updateBloom()
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = false
     }
@@ -209,16 +218,15 @@ internal class VisualizationSampleView(
       resolution = 0.5f
     }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
-    view.setShadowType(View.ShadowType.PCF)
+    view.setShadowType(View.ShadowType.VSM)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = if (isExterior) 2048 else 1024
       shadowCascades = if (isExterior) 3 else 1
-      shadowBulbRadius = if (isExterior) 0.045f else 0.025f
-      constantBias = if (isExterior) 0.008f else 0.002f
-      normalBias = if (isExterior) 2.2f else 1.0f
+      elvsm = true
+      blurWidth = if (isExterior) 2.0f else 1.2f
       stable = true
     }
     val sunBuilder = LightManager.Builder(LightManager.Type.SUN)
@@ -304,6 +312,24 @@ internal class VisualizationSampleView(
           }
         }
         baseSceneDistance = distance
+        val floor = exteriorEnvironment?.groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
+        val entry = entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], isExterior)
+        entrance = entry
+        val overview = orbitPose()
+        val side = if (isExterior) entry.copy(
+          x = center[0] + half[0] + 3.0, z = entry.z + 2.0, yaw = 0.75,
+        ) else entry.copy(yaw = -Math.PI / 2.0)
+        val key = filePath?.let { path -> File(path).let { "$path:${it.length()}:${it.lastModified()}" } }
+          ?: assetPath ?: sceneId
+        bookmarks = VisualizationCameraBookmarks(
+          context.getSharedPreferences("visualization_cameras", Context.MODE_PRIVATE), key,
+          listOf(
+            VisualizationCameraBookmark("overview", "Umumiy", overview),
+            VisualizationCameraBookmark("entry", if (isExterior) "Kirish" else "Interyer", entry),
+            VisualizationCameraBookmark("side", if (isExterior) "Hovli" else "Qarama-qarshi", side),
+          ),
+        )
+        setScreenSpaceReflections(true)
         Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
       }
       if (exteriorEnvironment == null) {
@@ -320,6 +346,7 @@ internal class VisualizationSampleView(
       loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
     }
     surface.setOnTouchListener { _, event ->
+      if (flight != null) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           tapX = event.x
@@ -429,6 +456,64 @@ internal class VisualizationSampleView(
         else -> result.notImplemented()
       }
     }
+    navigationChannel?.setMethodCallHandler { call, result ->
+      if (disposed) {
+        result.success(null)
+        return@setMethodCallHandler
+      }
+      when (call.method) {
+        "setWalk" -> {
+          stopFlight()
+          val spawn = entrance
+          if (call.arguments == true && spawn != null && walking == null) {
+            orbitBeforeWalk = orbitPose()
+            walking = spawn
+          } else if (call.arguments != true && walking != null) {
+            walking = null
+            orbitBeforeWalk?.let(::setPose)
+            orbitBeforeWalk = null
+          }
+          resetWalkInput()
+          lastPointerCount = 0
+          setScreenSpaceReflections(true)
+          updateCamera()
+          result.success(walking != null)
+        }
+        "joystick" -> {
+          val right = call.argument<Double>("right")?.takeIf { it.isFinite() } ?: 0.0
+          val forward = call.argument<Double>("forward")?.takeIf { it.isFinite() } ?: 0.0
+          val scale = max(1.0, hypot(right, forward))
+          walkRight = right / scale
+          walkForward = forward / scale
+          if (walkRight == 0.0 && walkForward == 0.0) lastNavigationFrame = 0L
+          if (walking != null) requestRender()
+          result.success(null)
+        }
+        "list", "save", "remove" -> {
+          val library = bookmarks
+          when (call.method) {
+            "save" -> library?.save(call.arguments as? String, currentPose())
+            "remove" -> (call.arguments as? String)?.let { library?.remove(it) }
+          }
+          result.success(library?.all()?.map { it.message() } ?: emptyList<Map<String, Any>>())
+        }
+        "travel" -> {
+          val to = bookmarks?.all()?.firstOrNull { it.id == call.arguments }?.pose
+          if (to != null) beginFlight(listOf(to))
+          result.success(to != null)
+        }
+        "play" -> {
+          val route = bookmarks?.tour().orEmpty()
+          if (route.isNotEmpty()) beginFlight(route)
+          result.success(route.isNotEmpty())
+        }
+        "stop" -> {
+          stopFlight()
+          result.success(null)
+        }
+        else -> result.notImplemented()
+      }
+    }
     ui.renderCallback = this
     ui.attachTo(surface)
     requestRender()
@@ -437,6 +522,7 @@ internal class VisualizationSampleView(
   private fun applyMaterialChange(id: Int, preset: String?): Map<String, Any>? {
     val asset = sample ?: return null
     val applied = asset.applyMaterial(id, preset) ?: return null
+    setScreenSpaceReflections(true)
     if (exteriorEnvironment == null && bakedShadowEntity != 0) {
       runCatching { bakeStaticShadowBatch(asset) }.onFailure {
         Log.w("LumenSample", "Could not refresh baked shadows after a material change", it)
@@ -499,7 +585,15 @@ internal class VisualizationSampleView(
       y = (y + otherY) * 0.5f
     }
     if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
-      if (count == 2 || panMode) {
+      val walk = walking
+      if (walk != null) {
+        if (count == 1) {
+          walking = walk.copy(
+            yaw = walk.yaw + (x - lastX) * 0.005,
+            pitch = (walk.pitch + (y - lastY) * 0.005).coerceIn(-1.28, 1.28),
+          )
+        }
+      } else if (count == 2 || panMode) {
         val nextDistance = if (count == 2) {
           (distance * (lastSpan / span).coerceIn(0.67f, 1.5f)).coerceIn(minDistance, maxDistance)
         } else distance
@@ -539,7 +633,7 @@ internal class VisualizationSampleView(
     // constant so Filament never reallocates FBOs or flickers during gestures.
     // Only pause expensive shadow-map, SSR, SSAO, and bloom passes while dragging.
     view.setShadowingEnabled(!active)
-    setScreenSpaceReflections(!active)
+    setScreenSpaceReflections(!active || walking != null)
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
       enabled = !active
       radius = aoRadius
@@ -548,22 +642,28 @@ internal class VisualizationSampleView(
       upsampling = View.QualityLevel.HIGH
       resolution = 0.5f
     }
-    view.bloomOptions = View.BloomOptions().apply {
-      enabled = !active
-      threshold = true
-      strength = if (isExterior) 0.06f else 0.09f
-      resolution = 360
-    }
+    updateBloom()
     if (!active) settleFrames = 2
     requestRender()
   }
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
+    val water = sample?.hasAnimatedWater == true
+    val allowSsr = enabled && (!isExterior || baseSceneDistance <= 150.0 || water || walking != null)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
-      this.enabled = enabled
-      maxDistance = 3.0f
-      stride = 2.0f
-      thickness = 0.1f
+      this.enabled = allowSsr
+      maxDistance = if (water) 12.0f else 4.0f
+      stride = 1.0f
+      thickness = 0.5f
+    }
+  }
+
+  private fun updateBloom() {
+    view.bloomOptions = View.BloomOptions().apply {
+      enabled = !interactionResolution || fixtureGlow > .02f
+      threshold = true
+      strength = if (fixtureGlow > .02f) .16f else if (isExterior) .06f else .09f
+      resolution = 360
     }
   }
 
@@ -599,29 +699,121 @@ internal class VisualizationSampleView(
     requestRender()
   }
 
+  private fun orbitPose(): VisualizationCameraPose {
+    val targetY = center[1] + panY
+    val flat = distance * cos(pitch)
+    var eyeY = targetY + distance * sin(pitch)
+    exteriorEnvironment?.let {
+      eyeY = max(eyeY, it.groundY + max(1.0, baseSceneDistance * 0.008))
+    }
+    return VisualizationCameraPose(
+      center[0] + panX + flat * cos(yaw), eyeY, center[2] + panZ + flat * sin(yaw),
+      yaw, atan2(eyeY - targetY, flat), hypot(flat, eyeY - targetY),
+    )
+  }
+
+  private fun currentPose() = flightPose ?: walking ?: orbitPose()
+
+  private fun setPose(pose: VisualizationCameraPose) {
+    if (pose.walk) {
+      if (walking == null && orbitBeforeWalk == null) orbitBeforeWalk = orbitPose()
+      walking = pose
+    } else {
+      walking = null
+      orbitBeforeWalk = null
+      yaw = pose.yaw
+      pitch = pose.pitch
+      distance = pose.focusDistance
+      val flat = distance * cos(pitch)
+      panX = pose.x - flat * cos(yaw) - center[0]
+      panY = pose.y - distance * sin(pitch) - center[1]
+      panZ = pose.z - flat * sin(yaw) - center[2]
+    }
+  }
+
+  private fun resetWalkInput() {
+    walkRight = 0.0
+    walkForward = 0.0
+    lastNavigationFrame = 0L
+  }
+
+  private fun publishNavigation(flying: Boolean) {
+    navigationChannel?.invokeMethod("state", mapOf("walk" to (walking != null), "flying" to flying))
+  }
+
+  private fun beginFlight(route: List<VisualizationCameraPose>) {
+    val from = currentPose()
+    flightQueue.clear()
+    flightQueue.addAll(route.drop(1))
+    flight = Flight(from, route.first())
+    flightPose = from
+    resetWalkInput()
+    lastPointerCount = 0
+    setInteractionResolution(false)
+    publishNavigation(true)
+    updateCamera()
+  }
+
+  private fun stopFlight() {
+    if (flight == null) return
+    val pose = currentPose()
+    flight = null
+    flightPose = null
+    flightQueue.clear()
+    setPose(pose.copy(walk = false))
+    publishNavigation(false)
+    updateCamera()
+  }
+
+  private fun advanceNavigation(time: Long) {
+    val motion = flight
+    if (motion != null) {
+      if (motion.start == 0L) motion.start = time
+      val t = (time - motion.start) / 1_850_000_000.0
+      flightPose = motion.from.interpolate(motion.to, t)
+      if (t >= 1.0) {
+        val next = flightQueue.removeFirstOrNull()
+        flight = next?.let { Flight(motion.to, it) }
+        if (next == null) {
+          setPose(motion.to)
+          flightPose = null
+          setScreenSpaceReflections(true)
+          publishNavigation(false)
+        }
+      }
+    } else {
+      val walk = walking ?: return
+      if (walkRight == 0.0 && walkForward == 0.0) return
+      val delta = if (lastNavigationFrame == 0L) 0.0 else ((time - lastNavigationFrame) * 1e-9).coerceIn(0.0, 0.05)
+      lastNavigationFrame = time
+      val next = walk.moved(walkRight, walkForward, delta)
+      val range = max(25.0, baseSceneDistance * 1.3)
+      walking = next.copy(
+        x = next.x.coerceIn(center[0] - range, center[0] + range),
+        z = next.z.coerceIn(center[2] - range, center[2] + range),
+      )
+    }
+    cameraDirty = true
+    pickGeneration++
+  }
+
   private fun applyCamera() {
     if (!cameraDirty) return
     cameraDirty = false
     val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
-    if (projectionAspect != aspect || projectionDistance != distance) {
-      val nearPlane = max(0.05, distance / 500.0)
-      val farPlane = max(max(500.0, distance * 12.0), baseSceneDistance * 4.0)
+    val pose = currentPose()
+    if (projectionAspect != aspect || projectionDistance != pose.focusDistance) {
+      val nearPlane = max(0.05, pose.focusDistance / 500.0)
+      val farPlane = max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
       camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
       projectionAspect = aspect
-      projectionDistance = distance
+      projectionDistance = pose.focusDistance
     }
-    val cp = cos(pitch)
-    val targetX = center[0] + panX
-    val targetY = center[1] + panY
-    val targetZ = center[2] + panZ
-    var eyeY = targetY + distance * sin(pitch)
-    exteriorEnvironment?.let {
-      val minEyeY = it.groundY + max(1.0, baseSceneDistance * 0.008)
-      if (eyeY < minEyeY) eyeY = minEyeY
-    }
-    camera.lookAt(targetX + distance * cp * cos(yaw), eyeY,
-      targetZ + distance * cp * sin(yaw), targetX, targetY, targetZ, 0.0, 1.0, 0.0)
-    exteriorEnvironment?.updateCamera(yaw, pitch, aspect)
+    val flat = pose.focusDistance * cos(pose.pitch)
+    camera.lookAt(pose.x, pose.y, pose.z,
+      pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
+      pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0)
+    exteriorEnvironment?.updateCamera(pose.yaw, pose.pitch, aspect)
   }
 
   private fun requestRender() {
@@ -644,6 +836,7 @@ internal class VisualizationSampleView(
   override fun onDetachedFromSurface() {
     swapChain?.let { engine.destroySwapChain(it); engine.flushAndWait() }
     swapChain = null
+    resetWalkInput()
   }
   override fun onResized(width: Int, height: Int) {
     val w = width.coerceAtLeast(1); val h = height.coerceAtLeast(1)
@@ -656,6 +849,7 @@ internal class VisualizationSampleView(
     animationFrameScheduled = false
     if (disposed) return
     val chain = swapChain ?: return
+    advanceNavigation(frameTimeNanos)
     val asset = sample
     if (asset != null && asset.isLoading) {
       try {
@@ -665,6 +859,7 @@ internal class VisualizationSampleView(
           requestRender()
         } else {
           loadingLabel.visibility = AndroidView.GONE
+          setScreenSpaceReflections(!interactionResolution)
           try {
             bakeStaticShadowBatch(asset)
             Log.i("LumenSample", "Baked static shadow batch for $sceneId")
@@ -687,6 +882,9 @@ internal class VisualizationSampleView(
       renderer.endFrame()
       if (settleFrames > 0 && !interactionResolution) {
         settleFrames--
+        requestRender()
+      }
+      if (flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
         requestRender()
       }
       if (sample?.hasAnimatedWater == true && !interactionResolution && !frameScheduled) {
@@ -1008,6 +1206,14 @@ internal class VisualizationSampleView(
     val sunIntensity = presetVals[3] * sqrt(outdoorLight)
     val iblIntensity = presetVals[4] * seasonVals[3] * (0.11f + 0.89f * outdoorLight)
     val baseSensitivity = presetVals[5]
+    fixtureGlow = when (preset) {
+      "golden" -> .58f
+      "evening" -> 1.20f
+      else -> ((9.0 - altitude) / 15.0).coerceIn(0.0, 1.0).toFloat()
+    }
+    sample?.setWindowGlow(fixtureGlow * 2.35f)
+    exteriorEnvironment?.updateStreetLights(fixtureGlow)
+    updateBloom()
 
     val lm = engine.lightManager
     val sunInstance = lm.getInstance(sun)
@@ -1085,6 +1291,7 @@ internal class VisualizationSampleView(
     disposed = true
     lightingChannel?.setMethodCallHandler(null)
     materialChannel?.setMethodCallHandler(null)
+    navigationChannel?.setMethodCallHandler(null)
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
     destroyBakedShadowBatch()

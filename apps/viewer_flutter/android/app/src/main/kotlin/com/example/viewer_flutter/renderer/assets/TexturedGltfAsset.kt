@@ -115,6 +115,8 @@ internal class TexturedGltfAsset private constructor(
   fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =
     materialEditor?.select(entity, origin, direction, depth)
 
+  fun setWindowGlow(strength: Float) = optics.setWindowGlow(strength)
+
   fun applyMaterial(id: Int, preset: String?): Map<String, Any>? =
     materialEditor?.apply(id, preset)?.also { refreshAnimatedWater() }
 

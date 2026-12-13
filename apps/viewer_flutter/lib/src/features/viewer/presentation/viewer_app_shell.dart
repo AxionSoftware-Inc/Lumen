@@ -32,6 +32,7 @@ import 'viewport/render_scene_viewport_painter.dart';
 import 'viewport/render_scene_viewport_projection.dart';
 import 'viewport/render_scene_viewport_types.dart';
 import 'viewport/visualization_material_panel.dart';
+import 'viewport/visualization_navigation_controls.dart';
 import 'workspace/workspace_chrome.dart';
 
 class ViewerApp extends StatefulWidget {
@@ -269,6 +270,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   bool _loadingExternal = false;
   bool _lightingOpen = false;
   bool _panMode = false;
+  int? _visualizationViewId;
   MethodChannel? _materialChannel;
   bool _materialsOpen = false;
   bool _applyingMaterial = false;
@@ -290,6 +292,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _activeProject = project;
       _lightingOpen = false;
       _panMode = false;
+      _visualizationViewId = null;
       _materialsOpen = false;
       _materialSelection = null;
       _materialError = null;
@@ -306,6 +309,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
 
   void _attachMaterialControls(_VisualizationProjectItem project, int viewId) {
     if (!mounted || _activeProject != project) return;
+    setState(() => _visualizationViewId = viewId);
     _materialChannel?.setMethodCallHandler(null);
     final channel = MethodChannel('lumen/visualization_materials/$viewId');
     _materialChannel = channel;
@@ -424,6 +428,21 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     _materialChannel?.setMethodCallHandler(null);
     _materialChannel = null;
     setState(() => _activeProject = null);
+  }
+
+  Widget _panControl() {
+    return Tooltip(
+      message: _panMode ? 'Orbit rejimiga qaytish' : 'Pan rejimini yoqish',
+      child: FilledButton.tonalIcon(
+        onPressed: _togglePanMode,
+        icon: Icon(_panMode ? Icons.threesixty : Icons.pan_tool_outlined),
+        label: Text(_panMode ? 'Orbit' : 'Pan'),
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xCC0F172A),
+          foregroundColor: Colors.white,
+        ),
+      ),
+    );
   }
 
   @override
@@ -647,18 +666,13 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
               right: 16,
               bottom: 16,
               child: SafeArea(
-                child: Tooltip(
-                  message: _panMode ? 'Orbit rejimiga qaytish' : 'Pan rejimini yoqish',
-                  child: FilledButton.tonalIcon(
-                    onPressed: _togglePanMode,
-                    icon: Icon(_panMode ? Icons.threesixty : Icons.pan_tool_outlined),
-                    label: Text(_panMode ? 'Orbit' : 'Pan'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xCC0F172A),
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ),
+                child: _visualizationViewId == null
+                    ? _panControl()
+                    : VisualizationNavigationControls(
+                        key: ValueKey<int>(_visualizationViewId!),
+                        viewId: _visualizationViewId!,
+                        panControl: _panControl(),
+                      ),
               ),
             ),
             Positioned(

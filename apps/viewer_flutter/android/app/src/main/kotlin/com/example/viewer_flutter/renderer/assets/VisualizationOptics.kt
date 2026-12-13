@@ -4,8 +4,14 @@ import android.util.Log
 import com.google.android.filament.Engine
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
 import com.google.android.filament.filamat.MaterialBuilder
+import java.nio.ByteBuffer
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sqrt
 
 internal enum class OpticalSurface {
   GLASS, TINTED_GLASS, FROSTED_GLASS, WATER;
@@ -34,6 +40,15 @@ internal enum class OpticalSurface {
 internal class VisualizationOptics(private val engine: Engine) {
   private val materials = mutableMapOf<Boolean, Material?>()
   private val instances = mutableMapOf<OpticalSurface, MaterialInstance>()
+  private var windowGlow = 0f
+  private var rippleTexture: Texture? = null
+
+  fun setWindowGlow(strength: Float) {
+    windowGlow = strength
+    for ((surface, instance) in instances) {
+      if (surface != OpticalSurface.WATER) instance.setParameter("windowGlow", windowGlow)
+    }
+  }
 
   fun instance(surface: OpticalSurface): MaterialInstance? {
     instances[surface]?.let { return it }
@@ -41,6 +56,7 @@ internal class VisualizationOptics(private val engine: Engine) {
     if (water !in materials) materials[water] = buildMaterial(water)
     val material = materials[water] ?: return null
     return material.createInstance().apply {
+      if (!water) setParameter("windowGlow", windowGlow)
       when (surface) {
         OpticalSurface.GLASS -> {
           setParameter("roughness", 0.065f)
@@ -57,7 +73,11 @@ internal class VisualizationOptics(private val engine: Engine) {
           setParameter("transmission", 0.94f)
           setParameter("absorption", 1.5f, 0.65f, 0.8f)
         }
-        OpticalSurface.WATER -> Unit
+        OpticalSurface.WATER -> setParameter(
+          "rippleMap", rippleTexture ?: buildRippleTexture().also { rippleTexture = it },
+          TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
+            TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT),
+        )
       }
       instances[surface] = this
     }
@@ -77,11 +97,17 @@ internal class VisualizationOptics(private val engine: Engine) {
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .optimization(MaterialBuilder.Optimization.NONE)
-    if (!water) {
+    if (water) {
+      builder.samplerParameter(
+        MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
+        MaterialBuilder.ParameterPrecision.DEFAULT, "rippleMap",
+      )
+    } else {
       builder
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "transmission")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "absorption")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "windowGlow")
     }
     val pkg = builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(engine)
     if (!pkg.isValid) {
@@ -92,9 +118,41 @@ internal class VisualizationOptics(private val engine: Engine) {
     return Material.Builder().payload(data, data.remaining()).build(engine)
   }
 
+  private fun buildRippleTexture(): Texture {
+    val size = 128
+    val pixels = ByteBuffer.allocateDirect(size * size * 4)
+    for (y in 0 until size) {
+      for (x in 0 until size) {
+        val u = 2.0 * PI * x / size
+        val v = 2.0 * PI * y / size
+        val a = cos(3 * u + 5 * v)
+        val b = cos(7 * u - 2 * v)
+        val c = cos(4 * u + 9 * v)
+        val dx = .19 * a + .14 * b + .08 * c
+        val dz = .28 * a - .04 * b + .16 * c
+        val length = sqrt(1 + dx * dx + dz * dz)
+        pixels.put(((1 + dx / length) * 127.5).toInt().toByte())
+        pixels.put(((1 + dz / length) * 127.5).toInt().toByte())
+        pixels.put(((1 + 1 / length) * 127.5).toInt().toByte())
+        pixels.put(255.toByte())
+      }
+    }
+    pixels.flip()
+    return Texture.Builder()
+      .width(size).height(size).levels(8)
+      .sampler(Texture.Sampler.SAMPLER_2D)
+      .format(Texture.InternalFormat.RGBA8)
+      .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
+      .build(engine).also { texture ->
+        texture.setImage(engine, 0, Texture.PixelBufferDescriptor(pixels, Texture.Format.RGBA, Texture.Type.UBYTE))
+        texture.generateMipmaps(engine)
+      }
+  }
+
   fun destroy() {
     instances.values.forEach(engine::destroyMaterialInstance)
     materials.values.filterNotNull().forEach(engine::destroyMaterial)
+    rippleTexture?.let(engine::destroyTexture)
   }
 }
 
@@ -107,6 +165,14 @@ private const val GLASS_SHADER = """
     material.transmission = materialParams.transmission;
     material.microThickness = 0.008;
     material.absorption = materialParams.absorption;
+    highp float3 p = getUserWorldPosition();
+    highp float3 n = abs(getWorldGeometricNormalVector());
+    highp float band = floor((n.x > n.z ? p.z : p.x) / 3.1);
+    highp float storey = floor(p.y / 2.9);
+    float occupancy = fract(sin(band * 13.4 + storey * 27.11) * 214.37);
+    float facade = 1.0 - smoothstep(0.5, 0.92, n.y);
+    float warmth = materialParams.windowGlow * facade * (0.20 + 0.80 * smoothstep(0.34, 0.66, occupancy));
+    material.emissive = float4(float3(1.0, 0.56, 0.24) * warmth, 0.0);
   }
 """
 
@@ -114,15 +180,19 @@ private const val WATER_SHADER = """
   highp float2 wave(highp float2 p, highp float2 direction, highp float frequency,
                    highp float phase, float strength) {
     highp float cycle = dot(p, direction) * frequency + phase;
-    float visible = 1.0 - smoothstep(0.45, 2.5, fwidth(cycle));
+    float visible = 1.0 - smoothstep(0.15, 0.85, fwidth(cycle));
     return direction * (cos(cycle) * strength * visible);
   }
   void material(inout MaterialInputs material) {
     highp float2 p = getUserWorldPosition().xz;
-    highp float t = getUserTimeMod(64.0) * 0.09817477;
-    highp float2 slope = wave(p, float2(0.94, 0.34), 2.1, -13.0 * t, 0.055)
-                       + wave(p, float2(-0.44, 0.90), 5.0, -24.0 * t, 0.035)
-                       + wave(p, float2(0.65, -0.76), 12.0, -39.0 * t, 0.023);
+    highp float cycle = getUserTimeMod(64.0) / 64.0;
+    highp float t = cycle * 6.2831853;
+    highp float2 slope = wave(p, float2(0.94, 0.34), 1.4, -10.0 * t, 0.032)
+                       + wave(p, float2(-0.44, 0.90), 3.1, -18.0 * t, 0.020)
+                       + wave(p, float2(0.65, -0.76), 6.2, -26.0 * t, 0.012);
+    float2 ripples = texture(materialParams_rippleMap, p * .65 + cycle * float2(3.0, -2.0)).xy - .5;
+    ripples += texture(materialParams_rippleMap, p.yx * 1.07 + cycle * float2(-4.0, 3.0)).yx - .5;
+    slope += ripples * .25;
     float3 slopeWorld = float3(slope.x, 0.0, slope.y);
     float3x3 basis = getWorldTangentFrame();
     material.normal = normalize(float3(dot(slopeWorld, basis[0]), dot(slopeWorld, basis[1]), 1.0));
