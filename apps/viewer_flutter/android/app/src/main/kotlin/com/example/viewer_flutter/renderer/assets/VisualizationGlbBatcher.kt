@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -133,7 +134,7 @@ internal object VisualizationGlbBatcher {
     }
     val spanX = (gMaxX - gMinX).coerceAtLeast(1e-3f)
     val spanZ = (gMaxZ - gMinZ).coerceAtLeast(1e-3f)
-    val gridN = 4
+    val gridN = 6
     val byMaterial = linkedMapOf<Long, MutableList<PrimRef>>()
     for (ref in rawRefs) {
       val matIdx = ref.prim.optInt("material", -1)
@@ -228,6 +229,10 @@ internal object VisualizationGlbBatcher {
     val newMeshes = JSONArray()
     val newNodes = JSONArray()
     val newSceneNodes = JSONArray()
+    var totalRawVerts = 0
+    var totalWeldedVerts = 0
+    var totalRawTris = 0
+    var totalValidTris = 0
 
     for ((key, refs) in byMaterial) {
       val matIdx = (key shr 8).toInt()
@@ -251,23 +256,13 @@ internal object VisualizationGlbBatcher {
         }
       }
 
-      val posBytes = ByteArray(totalVerts * 12)
-      val posBuf = ByteBuffer.wrap(posBytes).order(ByteOrder.LITTLE_ENDIAN)
-      val normBytes = if (hasNormal) ByteArray(totalVerts * 12) else null
-      val normBuf = normBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
-      val uvBytes = if (hasUv0) ByteArray(totalVerts * 8) else null
-      val uvBuf = uvBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
-      val idxBytes = ByteArray(totalIndices * 4)
-      val idxBuf = ByteBuffer.wrap(idxBytes).order(ByteOrder.LITTLE_ENDIAN)
-
-      var minX = Float.POSITIVE_INFINITY
-      var minY = Float.POSITIVE_INFINITY
-      var minZ = Float.POSITIVE_INFINITY
-      var maxX = Float.NEGATIVE_INFINITY
-      var maxY = Float.NEGATIVE_INFINITY
-      var maxZ = Float.NEGATIVE_INFINITY
+      val tmpPos = FloatArray(totalVerts * 3)
+      val tmpNorm = if (hasNormal) FloatArray(totalVerts * 3) else null
+      val tmpUv = if (hasUv0) FloatArray(totalVerts * 2) else null
+      val tmpIdx = IntArray(totalIndices)
 
       var vertexBase = 0
+      var indexCursor = 0
       for (ref in refs) {
         val attrs = ref.prim.getJSONObject("attributes")
         val posAcc = accInfo(attrs.getInt("POSITION"))!!
@@ -277,24 +272,16 @@ internal object VisualizationGlbBatcher {
         val nm = normalMatrix3(m)
 
         for (v in 0 until posAcc.count) {
+          val vi = vertexBase + v
           val pOff = posAcc.offset + v * posAcc.stride
           val lx = data.getFloat(pOff)
           val ly = data.getFloat(pOff + 4)
           val lz = data.getFloat(pOff + 8)
-          val wx = m[0] * lx + m[4] * ly + m[8] * lz + m[12]
-          val wy = m[1] * lx + m[5] * ly + m[9] * lz + m[13]
-          val wz = m[2] * lx + m[6] * ly + m[10] * lz + m[14]
-          posBuf.putFloat(wx)
-          posBuf.putFloat(wy)
-          posBuf.putFloat(wz)
-          if (wx < minX) minX = wx
-          if (wy < minY) minY = wy
-          if (wz < minZ) minZ = wz
-          if (wx > maxX) maxX = wx
-          if (wy > maxY) maxY = wy
-          if (wz > maxZ) maxZ = wz
+          tmpPos[vi * 3] = m[0] * lx + m[4] * ly + m[8] * lz + m[12]
+          tmpPos[vi * 3 + 1] = m[1] * lx + m[5] * ly + m[9] * lz + m[13]
+          tmpPos[vi * 3 + 2] = m[2] * lx + m[6] * ly + m[10] * lz + m[14]
 
-          if (normBuf != null) {
+          if (tmpNorm != null) {
             if (normAcc != null) {
               val nOff = normAcc.offset + v * normAcc.stride
               val nx = data.getFloat(nOff)
@@ -309,36 +296,36 @@ internal object VisualizationGlbBatcher {
               } else {
                 wnx = 0f; wny = 1f; wnz = 0f
               }
-              normBuf.putFloat(wnx)
-              normBuf.putFloat(wny)
-              normBuf.putFloat(wnz)
+              tmpNorm[vi * 3] = wnx
+              tmpNorm[vi * 3 + 1] = wny
+              tmpNorm[vi * 3 + 2] = wnz
             } else {
-              normBuf.putFloat(0f); normBuf.putFloat(1f); normBuf.putFloat(0f)
+              tmpNorm[vi * 3] = 0f; tmpNorm[vi * 3 + 1] = 1f; tmpNorm[vi * 3 + 2] = 0f
             }
           }
 
-          if (uvBuf != null) {
+          if (tmpUv != null) {
             if (uvAcc != null) {
               val uOff = uvAcc.offset + v * uvAcc.stride
               when (uvAcc.compType) {
                 5126 -> {
-                  uvBuf.putFloat(data.getFloat(uOff))
-                  uvBuf.putFloat(data.getFloat(uOff + 4))
+                  tmpUv[vi * 2] = data.getFloat(uOff)
+                  tmpUv[vi * 2 + 1] = data.getFloat(uOff + 4)
                 }
                 5121 -> {
-                  uvBuf.putFloat((data.get(uOff).toInt() and 0xFF) / 255.0f)
-                  uvBuf.putFloat((data.get(uOff + 1).toInt() and 0xFF) / 255.0f)
+                  tmpUv[vi * 2] = (data.get(uOff).toInt() and 0xFF) / 255.0f
+                  tmpUv[vi * 2 + 1] = (data.get(uOff + 1).toInt() and 0xFF) / 255.0f
                 }
                 5123 -> {
-                  uvBuf.putFloat((data.getShort(uOff).toInt() and 0xFFFF) / 65535.0f)
-                  uvBuf.putFloat((data.getShort(uOff + 2).toInt() and 0xFFFF) / 65535.0f)
+                  tmpUv[vi * 2] = (data.getShort(uOff).toInt() and 0xFFFF) / 65535.0f
+                  tmpUv[vi * 2 + 1] = (data.getShort(uOff + 2).toInt() and 0xFFFF) / 65535.0f
                 }
                 else -> {
-                  uvBuf.putFloat(0f); uvBuf.putFloat(0f)
+                  tmpUv[vi * 2] = 0f; tmpUv[vi * 2 + 1] = 0f
                 }
               }
             } else {
-              uvBuf.putFloat(0f); uvBuf.putFloat(0f)
+              tmpUv[vi * 2] = 0f; tmpUv[vi * 2 + 1] = 0f
             }
           }
         }
@@ -354,14 +341,148 @@ internal object VisualizationGlbBatcher {
               5125 -> data.getInt(off)
               else -> 0
             }
-            idxBuf.putInt(vertexBase + localIdx)
+            tmpIdx[indexCursor++] = vertexBase + localIdx
           }
         } else {
           for (i in 0 until posAcc.count) {
-            idxBuf.putInt(vertexBase + i)
+            tmpIdx[indexCursor++] = vertexBase + i
           }
         }
         vertexBase += posAcc.count
+      }
+
+      // Weld duplicate vertices (pos + norm + uv) via primitive open-addressing hash table.
+      var tableSize = 16
+      while (tableSize < totalVerts * 2) tableSize = tableSize shl 1
+      val tableMask = tableSize - 1
+      val buckets = IntArray(tableSize) { -1 }
+      val remap = IntArray(totalVerts)
+      val uniqueSrc = IntArray(totalVerts)
+      var uniqueVerts = 0
+
+      for (v in 0 until totalVerts) {
+        val px = (tmpPos[v * 3] * 2000f).roundToInt()
+        val py = (tmpPos[v * 3 + 1] * 2000f).roundToInt()
+        val pz = (tmpPos[v * 3 + 2] * 2000f).roundToInt()
+        val nx = if (tmpNorm != null) (tmpNorm[v * 3] * 1000f).roundToInt() else 0
+        val ny = if (tmpNorm != null) (tmpNorm[v * 3 + 1] * 1000f).roundToInt() else 0
+        val nz = if (tmpNorm != null) (tmpNorm[v * 3 + 2] * 1000f).roundToInt() else 0
+        val ux = if (tmpUv != null) (tmpUv[v * 2] * 4096f).roundToInt() else 0
+        val uy = if (tmpUv != null) (tmpUv[v * 2 + 1] * 4096f).roundToInt() else 0
+
+        var h = px * 73856093 xor py * 19349663 xor pz * 83492791
+        h = h xor (nx * 2654435761L.toInt() xor ny * 1597334677 xor nz * 3812015801L.toInt())
+        h = h xor (ux * 2246822519L.toInt() xor uy * 3266489917L.toInt())
+        var slot = h and tableMask
+        var found = -1
+        while (true) {
+          val cand = buckets[slot]
+          if (cand < 0) break
+          val sv = uniqueSrc[cand]
+          if ((tmpPos[sv * 3] * 2000f).roundToInt() == px &&
+            (tmpPos[sv * 3 + 1] * 2000f).roundToInt() == py &&
+            (tmpPos[sv * 3 + 2] * 2000f).roundToInt() == pz &&
+            (tmpNorm == null || (
+              (tmpNorm[sv * 3] * 1000f).roundToInt() == nx &&
+                (tmpNorm[sv * 3 + 1] * 1000f).roundToInt() == ny &&
+                (tmpNorm[sv * 3 + 2] * 1000f).roundToInt() == nz
+              )) &&
+            (tmpUv == null || (
+              (tmpUv[sv * 2] * 4096f).roundToInt() == ux &&
+                (tmpUv[sv * 2 + 1] * 4096f).roundToInt() == uy
+              ))
+          ) {
+            found = cand
+            break
+          }
+          slot = (slot + 1) and tableMask
+        }
+        if (found >= 0) {
+          remap[v] = found
+        } else {
+          val id = uniqueVerts++
+          uniqueSrc[id] = v
+          buckets[slot] = id
+          remap[v] = id
+        }
+      }
+
+      // Filter out degenerate and zero-area triangles.
+      val validIdx = IntArray(totalIndices)
+      var validIndexCount = 0
+      var t = 0
+      while (t + 2 < totalIndices) {
+        val i0 = remap[tmpIdx[t]]
+        val i1 = remap[tmpIdx[t + 1]]
+        val i2 = remap[tmpIdx[t + 2]]
+        t += 3
+        if (i0 == i1 || i1 == i2 || i0 == i2) continue
+        val s0 = uniqueSrc[i0] * 3
+        val s1 = uniqueSrc[i1] * 3
+        val s2 = uniqueSrc[i2] * 3
+        val ax = tmpPos[s1] - tmpPos[s0]
+        val ay = tmpPos[s1 + 1] - tmpPos[s0 + 1]
+        val az = tmpPos[s1 + 2] - tmpPos[s0 + 2]
+        val bx = tmpPos[s2] - tmpPos[s0]
+        val by = tmpPos[s2 + 1] - tmpPos[s0 + 1]
+        val bz = tmpPos[s2 + 2] - tmpPos[s0 + 2]
+        val cx = ay * bz - az * by
+        val cy = az * bx - ax * bz
+        val cz = ax * by - ay * bx
+        if (cx * cx + cy * cy + cz * cz < 1e-12f) continue
+        validIdx[validIndexCount++] = i0
+        validIdx[validIndexCount++] = i1
+        validIdx[validIndexCount++] = i2
+      }
+      if (validIndexCount == 0) continue
+
+      totalRawVerts += totalVerts
+      totalWeldedVerts += uniqueVerts
+      totalRawTris += totalIndices / 3
+      totalValidTris += validIndexCount / 3
+
+      val posBytes = ByteArray(uniqueVerts * 12)
+      val posBuf = ByteBuffer.wrap(posBytes).order(ByteOrder.LITTLE_ENDIAN)
+      val normBytes = if (tmpNorm != null) ByteArray(uniqueVerts * 12) else null
+      val normBuf = normBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
+      val uvBytes = if (tmpUv != null) ByteArray(uniqueVerts * 8) else null
+      val uvBuf = uvBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
+      val use16Bit = uniqueVerts <= 65535
+      val idxBytes = ByteArray(validIndexCount * (if (use16Bit) 2 else 4))
+      val idxBuf = ByteBuffer.wrap(idxBytes).order(ByteOrder.LITTLE_ENDIAN)
+
+      var minX = Float.POSITIVE_INFINITY
+      var minY = Float.POSITIVE_INFINITY
+      var minZ = Float.POSITIVE_INFINITY
+      var maxX = Float.NEGATIVE_INFINITY
+      var maxY = Float.NEGATIVE_INFINITY
+      var maxZ = Float.NEGATIVE_INFINITY
+
+      for (u in 0 until uniqueVerts) {
+        val sv = uniqueSrc[u]
+        val wx = tmpPos[sv * 3]
+        val wy = tmpPos[sv * 3 + 1]
+        val wz = tmpPos[sv * 3 + 2]
+        posBuf.putFloat(wx); posBuf.putFloat(wy); posBuf.putFloat(wz)
+        if (wx < minX) minX = wx
+        if (wy < minY) minY = wy
+        if (wz < minZ) minZ = wz
+        if (wx > maxX) maxX = wx
+        if (wy > maxY) maxY = wy
+        if (wz > maxZ) maxZ = wz
+        if (normBuf != null && tmpNorm != null) {
+          normBuf.putFloat(tmpNorm[sv * 3])
+          normBuf.putFloat(tmpNorm[sv * 3 + 1])
+          normBuf.putFloat(tmpNorm[sv * 3 + 2])
+        }
+        if (uvBuf != null && tmpUv != null) {
+          uvBuf.putFloat(tmpUv[sv * 2])
+          uvBuf.putFloat(tmpUv[sv * 2 + 1])
+        }
+      }
+      for (i in 0 until validIndexCount) {
+        val outIdx = validIdx[i]
+        if (use16Bit) idxBuf.putShort(outIdx.toShort()) else idxBuf.putInt(outIdx)
       }
 
       val primAttrs = JSONObject()
@@ -371,7 +492,7 @@ internal object VisualizationGlbBatcher {
         JSONObject()
           .put("bufferView", posBv)
           .put("componentType", 5126)
-          .put("count", totalVerts)
+          .put("count", uniqueVerts)
           .put("type", "VEC3")
           .put("min", JSONArray().put(minX).put(minY).put(minZ))
           .put("max", JSONArray().put(maxX).put(maxY).put(maxZ)),
@@ -385,7 +506,7 @@ internal object VisualizationGlbBatcher {
           JSONObject()
             .put("bufferView", normBv)
             .put("componentType", 5126)
-            .put("count", totalVerts)
+            .put("count", uniqueVerts)
             .put("type", "VEC3"),
         )
         primAttrs.put("NORMAL", normAccIdx)
@@ -398,7 +519,7 @@ internal object VisualizationGlbBatcher {
           JSONObject()
             .put("bufferView", uvBv)
             .put("componentType", 5126)
-            .put("count", totalVerts)
+            .put("count", uniqueVerts)
             .put("type", "VEC2"),
         )
         primAttrs.put("TEXCOORD_0", uvAccIdx)
@@ -409,8 +530,8 @@ internal object VisualizationGlbBatcher {
       newAccessors.put(
         JSONObject()
           .put("bufferView", idxBv)
-          .put("componentType", 5125)
-          .put("count", totalIndices)
+          .put("componentType", if (use16Bit) 5123 else 5125)
+          .put("count", validIndexCount)
           .put("type", "SCALAR"),
       )
 
@@ -464,7 +585,10 @@ internal object VisualizationGlbBatcher {
     out.flip()
 
     val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
-    Log.i("LumenSample", "Batched GLB draw calls: $totalPrims -> ${byMaterial.size} in ${elapsedMs}ms")
+    Log.i(
+      "LumenSample",
+      "Batched GLB: $totalPrims -> ${newMeshes.length()} draw calls, verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris in ${elapsedMs}ms",
+    )
     return out
   }
 

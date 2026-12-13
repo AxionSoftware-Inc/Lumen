@@ -223,9 +223,9 @@ internal class VisualizationSampleView(
       sharpness = 0.45f
       quality = View.QualityLevel.MEDIUM
     }
-    // Enable FXAA + Temporal Anti-Aliasing (TAA) to eliminate sub-pixel edge
-    // and window-line shimmering like D5/Lumion without heavy 2x MSAA tile cost.
-    view.antiAliasing = View.AntiAliasing.FXAA
+    // Temporal Anti-Aliasing (TAA) eliminates sub-pixel edge and window-line
+    // shimmering without paying for a redundant FXAA or 2x MSAA pass.
+    view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
       feedback = 0.12f
@@ -684,7 +684,7 @@ internal class VisualizationSampleView(
         water -> 12f
         else -> 4f
       }
-      stride = 1.0f
+      stride = 2.0f
       thickness = if (isCity) 1.5f else 0.5f
     }
   }
@@ -751,7 +751,7 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
-      enabled = !interactionResolution
+      enabled = !interactionResolution && (!isExterior || fixtureGlow > .02f)
       threshold = true
       strength = when {
         fixtureGlow > .40f -> .24f
@@ -759,7 +759,7 @@ internal class VisualizationSampleView(
         isExterior -> .06f
         else -> .09f
       }
-      resolution = 360
+      resolution = 256
     }
   }
 

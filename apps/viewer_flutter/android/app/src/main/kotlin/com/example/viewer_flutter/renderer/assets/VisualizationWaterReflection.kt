@@ -46,6 +46,7 @@ internal class VisualizationWaterReflection(
     dithering = View.Dithering.NONE
   }
   private val model = DoubleArray(16)
+  private val viewMatrix = DoubleArray(16)
   private val projection = DoubleArray(16)
   private val cullingProjection = DoubleArray(16)
   private var color: Texture? = null
@@ -76,6 +77,10 @@ internal class VisualizationWaterReflection(
     mainCamera.getModelMatrix(model)
     if (model[13] <= plane.height + 0.15) {
       bind(null)
+      return
+    }
+    if (!isPlaneVisible(mainCamera, plane)) {
+      dirty = false
       return
     }
     model[1] = -model[1]
@@ -131,6 +136,37 @@ internal class VisualizationWaterReflection(
     matrix[10] = c * scale - matrix[11]
     matrix[14] = d * scale - matrix[15]
     return true
+  }
+
+  private fun isPlaneVisible(mainCamera: Camera, plane: VisualizationWaterPlane): Boolean {
+    mainCamera.getViewMatrix(viewMatrix)
+    mainCamera.getCullingProjectionMatrix(cullingProjection)
+    // Test the 4 corners of the horizontal water plane against the 6 clip planes.
+    var outLeft = 0; var outRight = 0
+    var outBottom = 0; var outTop = 0
+    var outNear = 0; var outFar = 0
+    val wy = plane.height.toDouble()
+    for (ix in 0..1) {
+      val wx = if (ix == 0) plane.minX.toDouble() else plane.maxX.toDouble()
+      for (iz in 0..1) {
+        val wz = if (iz == 0) plane.minZ.toDouble() else plane.maxZ.toDouble()
+        val vx = viewMatrix[0] * wx + viewMatrix[4] * wy + viewMatrix[8] * wz + viewMatrix[12]
+        val vy = viewMatrix[1] * wx + viewMatrix[5] * wy + viewMatrix[9] * wz + viewMatrix[13]
+        val vz = viewMatrix[2] * wx + viewMatrix[6] * wy + viewMatrix[10] * wz + viewMatrix[14]
+        val vw = viewMatrix[3] * wx + viewMatrix[7] * wy + viewMatrix[11] * wz + viewMatrix[15]
+        val cx = cullingProjection[0] * vx + cullingProjection[4] * vy + cullingProjection[8] * vz + cullingProjection[12] * vw
+        val cy = cullingProjection[1] * vx + cullingProjection[5] * vy + cullingProjection[9] * vz + cullingProjection[13] * vw
+        val cz = cullingProjection[2] * vx + cullingProjection[6] * vy + cullingProjection[10] * vz + cullingProjection[14] * vw
+        val cw = cullingProjection[3] * vx + cullingProjection[7] * vy + cullingProjection[11] * vz + cullingProjection[15] * vw
+        if (cx < -cw) outLeft++
+        if (cx > cw) outRight++
+        if (cy < -cw) outBottom++
+        if (cy > cw) outTop++
+        if (cz < -cw) outNear++
+        if (cz > cw) outFar++
+      }
+    }
+    return !(outLeft == 4 || outRight == 4 || outBottom == 4 || outTop == 4 || outNear == 4 || outFar == 4)
   }
 
   private fun releaseTarget() {
