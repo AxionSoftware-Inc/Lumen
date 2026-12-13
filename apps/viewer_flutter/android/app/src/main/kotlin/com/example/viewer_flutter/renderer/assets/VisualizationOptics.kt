@@ -83,10 +83,15 @@ internal class VisualizationOptics(private val engine: Engine) {
     instance.setParameter("shoreEnabled", 1f)
   }
 
-  fun setWindowGlow(strength: Float) {
-    windowGlow = strength
+  private var buildingLight = floatArrayOf(0f, 0.38f, 0.72f, 0f)
+
+  fun setBuildingLighting(params: FloatArray) {
+    if (params.size < 4) return
+    System.arraycopy(params, 0, buildingLight, 0, 4)
     for ((surface, instance) in instances) {
-      if (surface != OpticalSurface.WATER) instance.setParameter("windowGlow", windowGlow)
+      if (surface != OpticalSurface.WATER) {
+        instance.setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
+      }
     }
   }
 
@@ -96,7 +101,9 @@ internal class VisualizationOptics(private val engine: Engine) {
     if (water !in materials) materials[water] = buildMaterial(water)
     val material = materials[water] ?: return null
     return material.createInstance().apply {
-      if (!water) setParameter("windowGlow", windowGlow)
+      if (!water) {
+        setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
+      }
       when (surface) {
         OpticalSurface.GLASS -> {
           setParameter("roughness", 0.065f)
@@ -160,7 +167,7 @@ internal class VisualizationOptics(private val engine: Engine) {
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "transmission")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "absorption")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "windowGlow")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
     }
     val pkg = builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(engine)
     if (!pkg.isValid) {
@@ -221,12 +228,24 @@ private const val GLASS_SHADER = """
     material.absorption = materialParams.absorption;
     highp float3 p = getUserWorldPosition();
     highp float3 n = abs(getWorldGeometricNormalVector());
-    highp float band = floor((n.x > n.z ? p.z : p.x) / 3.1);
-    highp float storey = floor(p.y / 2.9);
+    highp float u = (n.x > n.z ? p.z : p.x) / 3.4;
+    highp float v = p.y / 3.2;
+    highp float band = floor(u);
+    highp float storey = floor(v);
+    float frame = smoothstep(0.12, 0.22, fract(u)) * (1.0 - smoothstep(0.78, 0.88, fract(u)))
+                * smoothstep(0.16, 0.26, fract(v)) * (1.0 - smoothstep(0.74, 0.84, fract(v)));
     float occupancy = fract(sin(band * 13.4 + storey * 27.11) * 214.37);
+    float density = clamp(materialParams.buildingLight.y, 0.0, 0.96);
+    float threshold = 1.0 - density;
+    float litWindow = density > 0.01 ? smoothstep(threshold - 0.08, threshold + 0.08, occupancy) * frame : 0.0;
+    float turnOrder = fract(occupancy * 17.31);
+    float turnOn = smoothstep(turnOrder - 0.12, turnOrder + 0.04, materialParams.buildingLight.w * 1.10);
     float facade = 1.0 - smoothstep(0.5, 0.92, n.y);
-    float warmth = materialParams.windowGlow * facade * (0.20 + 0.80 * smoothstep(0.34, 0.66, occupancy));
-    material.emissive = float4(float3(1.0, 0.56, 0.24) * warmth, 0.0);
+    float strength = materialParams.buildingLight.x * facade * (0.02 + 0.98 * litWindow * turnOn);
+    float3 coolTint = float3(0.78, 0.90, 1.0);
+    float3 warmTint = mix(float3(1.0, 0.55, 0.20), float3(1.0, 0.84, 0.58), fract(occupancy * 5.3));
+    float3 lightColor = mix(coolTint, warmTint, materialParams.buildingLight.z);
+    material.emissive = float4(lightColor * strength * 1.15, 0.0);
   }
 """
 

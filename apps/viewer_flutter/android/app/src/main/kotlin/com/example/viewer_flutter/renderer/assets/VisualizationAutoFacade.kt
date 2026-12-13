@@ -19,7 +19,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
   private var facadeMaterial: Material? = null
   private var plazaMaterial: Material? = null
   private val instances = mutableListOf<MaterialInstance>()
-  private var currentWindowGlow = 0f
+  private var buildingLight = floatArrayOf(0f, 0.38f, 0.72f, 0f)
 
   fun applyIfExterior(
     asset: FilamentAsset,
@@ -134,11 +134,12 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     return upgraded
   }
 
-  fun setWindowGlow(strength: Float) {
-    currentWindowGlow = strength.coerceIn(0f, 3.0f)
+  fun setBuildingLighting(params: FloatArray) {
+    if (params.size < 4) return
+    System.arraycopy(params, 0, buildingLight, 0, 4)
     for (instance in instances) {
       if (instance.material.name == "LumenAutoFacade") {
-        instance.setParameter("windowGlow", currentWindowGlow)
+        instance.setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
       }
     }
   }
@@ -152,7 +153,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     val mat = facadeMaterial ?: buildFacadeMaterial().also { facadeMaterial = it } ?: return null
     return mat.createInstance().apply {
       setParameter("facadeParams", floorHeight, bayWidth, seed, glassRatio)
-      setParameter("windowGlow", currentWindowGlow)
+      setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
       instances.add(this)
     }
   }
@@ -175,7 +176,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .optimization(MaterialBuilder.Optimization.NONE)
       .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "facadeParams")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "windowGlow")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
       .material(AUTO_FACADE_SHADER)
       .build(engine.activeFeatureLevel)
     if (!pkg.isValid) return null
@@ -272,8 +273,15 @@ private const val AUTO_FACADE_SHADER = """
     material.metallic = mix(0.0, 0.22, winMask);
     material.reflectance = mix(0.32, 0.88, winMask);
 
-    float litRoom = step(0.68, roomRand) * winMask;
-    material.emissive = float4(float3(1.0, 0.78, 0.46) * (litRoom * materialParams.windowGlow * 1.6), 0.0);
+    float density = clamp(materialParams.buildingLight.y, 0.0, 0.96);
+    float threshold = 1.0 - density;
+    float litRoom = density > 0.01 ? smoothstep(threshold - 0.06, threshold + 0.06, roomRand) * winMask : 0.0;
+    float turnOrder = fract(roomRand * 13.7);
+    float turnOn = smoothstep(turnOrder - 0.12, turnOrder + 0.04, materialParams.buildingLight.w * 1.10);
+    float3 coolColor = float3(0.80, 0.91, 1.0);
+    float3 warmColor = float3(1.0, 0.72, 0.36);
+    float3 lightColor = mix(coolColor, warmColor, materialParams.buildingLight.z);
+    material.emissive = float4(lightColor * (litRoom * turnOn * materialParams.buildingLight.x * 1.5), 0.0);
   }
 """
 

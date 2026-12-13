@@ -113,6 +113,7 @@ internal class VisualizationSampleView(
     File(it).nameWithoutExtension.equals("city", ignoreCase = true)
   }
   private var waterReflection: VisualizationWaterReflection? = null
+  private val buildingLighting = VisualizationBuildingLighting()
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
@@ -395,6 +396,19 @@ internal class VisualizationSampleView(
           val azimuth = (args?.get("azimuthDegrees") as? Number)?.toDouble() ?: 215.0
           val altitude = (args?.get("altitudeDegrees") as? Number)?.toDouble() ?: 46.0
           val exposureBias = (args?.get("exposureBias") as? Number)?.toDouble() ?: 0.0
+          val cloudCover = (args?.get("cloudCover") as? Number)?.toFloat() ?: 0.45f
+          val skyHaze = (args?.get("skyHaze") as? Number)?.toFloat() ?: 0.40f
+          val skyWarmth = (args?.get("skyWarmth") as? Number)?.toFloat() ?: 0.50f
+          val lightDensity = (args?.get("buildingLightDensity") as? Number)?.toFloat()
+          val lightIntensity = (args?.get("buildingLightIntensity") as? Number)?.toFloat()
+          val lightWarmth = (args?.get("buildingLightWarmth") as? Number)?.toFloat()
+          if (lightDensity != null || lightIntensity != null || lightWarmth != null) {
+            buildingLighting.configure(
+              density = lightDensity ?: buildingLighting.density,
+              intensity = lightIntensity ?: buildingLighting.intensity,
+              warmth = lightWarmth ?: buildingLighting.warmth,
+            )
+          }
           val reBakeShadows = args?.get("reBakeShadows") as? Boolean ?: false
           applyLighting(
             preset = preset,
@@ -403,6 +417,9 @@ internal class VisualizationSampleView(
             altitudeDegrees = altitude,
             exposureBias = exposureBias,
             reBakeShadows = reBakeShadows,
+            cloudCover = cloudCover,
+            skyHaze = skyHaze,
+            skyWarmth = skyWarmth,
           )
           result.success(null)
         }
@@ -729,7 +746,12 @@ internal class VisualizationSampleView(
     view.bloomOptions = View.BloomOptions().apply {
       enabled = !interactionResolution
       threshold = true
-      strength = if (fixtureGlow > .02f) .16f else if (isExterior) .06f else .09f
+      strength = when {
+        fixtureGlow > .40f -> .24f
+        fixtureGlow > .02f -> .16f
+        isExterior -> .06f
+        else -> .09f
+      }
       resolution = 360
     }
   }
@@ -951,6 +973,10 @@ internal class VisualizationSampleView(
       }
     }
     applyCamera()
+    val lightsAnimating = buildingLighting.update(frameTimeNanos)
+    if (lightsAnimating || (asset != null && !asset.isLoading)) {
+      asset?.setBuildingLighting(buildingLighting.uniformValues())
+    }
     asset?.waterPlane?.let { plane ->
       try {
         waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight,
@@ -967,6 +993,9 @@ internal class VisualizationSampleView(
       renderer.endFrame()
       if (settleFrames > 0 && !interactionResolution) {
         settleFrames--
+        requestRender()
+      }
+      if (lightsAnimating) {
         requestRender()
       }
       if (flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
@@ -1258,6 +1287,9 @@ internal class VisualizationSampleView(
     altitudeDegrees: Double,
     exposureBias: Double,
     reBakeShadows: Boolean,
+    cloudCover: Float = 0.45f,
+    skyHaze: Float = 0.40f,
+    skyWarmth: Float = 0.50f,
   ) {
     val azRad = Math.toRadians(azimuthDegrees)
     val altitude = altitudeDegrees.coerceIn(if (exteriorEnvironment != null) -12.0 else 10.0, 82.0)
@@ -1272,6 +1304,7 @@ internal class VisualizationSampleView(
       "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 95000f, 38000f, 115f)
       "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 75000f, 78000f, 120f)
       "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 32000f, 24000f, 165f)
+      "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 12000f, 220f)
       else -> floatArrayOf(1.0f, 0.95f, 0.86f, if (isExterior) 110000f else 68000f, if (isExterior) 55000f else 48000f, 100f)
     }
     // Season multipliers: [sunR, sunG, sunB, iblScale, wbTemp, wbTint, contrast, saturation]
@@ -1296,11 +1329,14 @@ internal class VisualizationSampleView(
     fixtureGlow = when (preset) {
       "golden" -> .58f
       "evening" -> 1.20f
+      "night" -> 1.45f
       else -> ((9.0 - altitude) / 15.0).coerceIn(0.0, 1.0).toFloat()
     }
-    sample?.setWindowGlow(fixtureGlow * 2.35f)
+    buildingLighting.setTargetGlow(fixtureGlow * 2.35f)
+    sample?.setBuildingLighting(buildingLighting.uniformValues())
     exteriorEnvironment?.updateStreetLights(fixtureGlow)
     updateBloom()
+    if (buildingLighting.isAnimating) requestRender()
 
     val lm = engine.lightManager
     val sunInstance = lm.getInstance(sun)
@@ -1329,7 +1365,7 @@ internal class VisualizationSampleView(
     if (isExterior) {
       val sensitivity = baseSensitivity * evMult
       camera.setExposure(16f, 1f / 125f, sensitivity)
-      val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season)
+      val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth)
       view.fogOptions = View.FogOptions().apply {
         enabled = true
         distance = if (horizon != null) (baseSceneDistance * 1.45).toFloat().coerceAtLeast(36f)

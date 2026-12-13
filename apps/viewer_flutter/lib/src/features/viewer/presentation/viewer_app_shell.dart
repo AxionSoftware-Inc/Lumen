@@ -285,6 +285,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   double _sunAzimuth = 215.0;
   double _sunAltitude = 46.0;
   double _exposureBias = 0.0;
+  double _cloudCover = 0.45;
+  double _skyHaze = 0.40;
+  double _skyWarmth = 0.50;
+  double _buildingLightDensity = 0.38;
+  double _buildingLightIntensity = 1.0;
+  double _buildingLightWarmth = 0.72;
   String _ground = 'site';
 
   void _openProject(_VisualizationProjectItem project) {
@@ -303,6 +309,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _sunAzimuth = 215.0;
       _sunAltitude = 46.0;
       _exposureBias = 0.0;
+      _cloudCover = 0.45;
+      _skyHaze = 0.40;
+      _skyWarmth = 0.50;
+      _buildingLightDensity = 0.38;
+      _buildingLightIntensity = 1.0;
+      _buildingLightWarmth = 0.72;
       _ground = 'site';
     });
   }
@@ -461,6 +473,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           'azimuthDegrees': _sunAzimuth,
           'altitudeDegrees': _sunAltitude,
           'exposureBias': _exposureBias,
+          'cloudCover': _cloudCover,
+          'skyHaze': _skyHaze,
+          'skyWarmth': _skyWarmth,
+          'buildingLightDensity': _buildingLightDensity,
+          'buildingLightIntensity': _buildingLightIntensity,
+          'buildingLightWarmth': _buildingLightWarmth,
           'reBakeShadows': reBakeShadows,
         },
       );
@@ -779,6 +797,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 ('golden', 'Oltin soat'),
                                 ('studio', 'Studiya'),
                                 ('evening', 'Kechki'),
+                                ('night', 'Tun'),
                               ].map(((String, String) entry) {
                                 final selected = _lightPreset == entry.$1;
                                 return ChoiceChip(
@@ -801,7 +820,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                       if (active.isExterior) {
                                         _sunAltitude = switch (entry.$1) {
                                           'golden' => 7.0,
-                                          'evening' => -6.0,
+                                          'evening' => -3.5,
+                                          'night' => -10.5,
                                           'studio' => 56.0,
                                           _ => 46.0,
                                         };
@@ -865,7 +885,103 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 unawaited(_applyLighting());
                               },
                             ),
-                            if (active.isExterior)
+                            if (active.isExterior) ...<Widget>[
+                              Text(
+                                'Bulutlar: ${(_cloudCover * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Slider(
+                                value: _cloudCover,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) {
+                                  setState(() => _cloudCover = v);
+                                  unawaited(_applyLighting());
+                                },
+                              ),
+                              Text(
+                                'Ufq tumani (Haze): ${(_skyHaze * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Slider(
+                                value: _skyHaze,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) {
+                                  setState(() => _skyHaze = v);
+                                  unawaited(_applyLighting());
+                                },
+                              ),
+                              Text(
+                                'Osmon iliqligi: ${(_skyWarmth * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Slider(
+                                value: _skyWarmth,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) {
+                                  setState(() => _skyWarmth = v);
+                                  unawaited(_applyLighting());
+                                },
+                              ),
+                              Text(
+                                'Bino chiroqlari soni: ${(_buildingLightDensity * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Slider(
+                                value: _buildingLightDensity,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) {
+                                  setState(() => _buildingLightDensity = v);
+                                  unawaited(_applyLighting());
+                                },
+                              ),
+                              Text(
+                                'Chiroqlar kuchi: ${(_buildingLightIntensity * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Slider(
+                                value: _buildingLightIntensity,
+                                min: 0.0,
+                                max: 2.0,
+                                onChanged: (v) {
+                                  setState(() => _buildingLightIntensity = v);
+                                  unawaited(_applyLighting());
+                                },
+                              ),
+                              Text(
+                                'Chiroq iliqligi: ${(_buildingLightWarmth * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Slider(
+                                value: _buildingLightWarmth,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) {
+                                  setState(() => _buildingLightWarmth = v);
+                                  unawaited(_applyLighting());
+                                },
+                              ),
                               DropdownButton<String>(
                                 isExpanded: true,
                                 dropdownColor: const Color(0xFF1E293B),
@@ -891,6 +1007,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                   unawaited(_applyGround(surface));
                                 },
                               ),
+                            ],
                           ],
                         ),
                       )),

@@ -13,9 +13,6 @@ import com.google.android.filament.VertexBuffer
 import com.google.android.filament.filamat.MaterialBuilder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.tan
 
 /** Site context for exterior GLB previews. Coordinates follow the imported GLB's Y-up world. */
 internal class VisualizationEnvironment(
@@ -23,9 +20,11 @@ internal class VisualizationEnvironment(
   private val scene: Scene,
   bounds: Box,
 ) {
+  private val skyModule = VisualizationSky(engine, scene)
   private val center = bounds.center
   private val half = bounds.halfExtent
   private val siteSize = maxOf(half[0], half[2], 1f)
+  private val lightScale = (siteSize / 16f).coerceIn(1f, 18f)
   val groundY = center[1] - half[1] - 0.003f
   private val extent = maxOf(siteSize * 140f, 3000f)
   private val roadEdge = half[2] + 3.6f
@@ -42,33 +41,12 @@ internal class VisualizationEnvironment(
   private var streetVisible = true
   private var lampsInScene = false
   private var lightStrength = 0f
-  private lateinit var sky: MaterialInstance
   private lateinit var ground: MaterialInstance
 
   fun load() {
     MaterialBuilder.init()
     engine.setAutomaticInstancingEnabled(true)
-    sky = material("LumenProceduralSky", MaterialBuilder.Shading.UNLIT) {
-      vertexDomain(MaterialBuilder.VertexDomain.DEVICE)
-      culling(MaterialBuilder.CullingMode.NONE)
-      depthWrite(false)
-      require(MaterialBuilder.VertexAttribute.UV0)
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "forward")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "right")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "up")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sun")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "horizon")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "zenith")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sunset")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT, "glow")
-      material(SKY_SHADER)
-    }
-    quad(floatArrayOf(
-      -1f, -1f, 1f, -1f, -1f,
-       1f, -1f, 1f,  1f, -1f,
-       1f,  1f, 1f,  1f,  1f,
-      -1f,  1f, 1f, -1f,  1f,
-    ), Box(0f, 0f, 0f, 1f, 1f, 1f), sky, groundPlane = false)
+    skyModule.load()
 
     ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT) {
       require(MaterialBuilder.VertexAttribute.UV0)
@@ -110,43 +88,31 @@ internal class VisualizationEnvironment(
 
   fun updateStreetLights(strength: Float) {
     lightStrength = strength
-    lampsMaterial?.setParameter("emission", strength * 3.4f)
+    lampsMaterial?.setParameter("emission", strength * 14.0f)
     val visible = streetVisible && strength > .01f
+    val scaledIntensity = strength * 1550f * lightScale * lightScale
     for (light in lampLights) {
       if (visible != lampsInScene) {
         if (visible) scene.addEntity(light) else scene.removeEntity(light)
       }
-      if (visible) engine.lightManager.setIntensity(engine.lightManager.getInstance(light), strength * 1550f)
+      if (visible) engine.lightManager.setIntensity(engine.lightManager.getInstance(light), scaledIntensity)
     }
     lampsInScene = visible
   }
 
-  /** The shader reconstructs a world-space ray for each sky pixel. */
   fun updateCamera(yaw: Double, pitch: Double, aspect: Double) {
-    val x = cos(yaw).toFloat()
-    val z = sin(yaw).toFloat()
-    val c = cos(pitch).toFloat()
-    val s = sin(pitch).toFloat()
-    val vertical = tan(Math.toRadians(22.5)).toFloat()
-    val horizontal = vertical * aspect.toFloat()
-    sky.setParameter("forward", -c * x, -s, -c * z)
-    sky.setParameter("right", z * horizontal, 0f, -x * horizontal)
-    sky.setParameter("up", -s * x * vertical, c * vertical, -s * z * vertical)
+    skyModule.updateCamera(yaw, pitch, aspect)
   }
 
-  fun updateLighting(direction: FloatArray, altitude: Double, season: String): FloatArray {
-    val daylight = smoothstep(-5.0, 24.0, altitude)
-    val twilight = smoothstep(-12.0, 2.0, altitude) * (1f - daylight)
-    val horizon = floatArrayOf(
-      0.034f + 0.47f * daylight + 0.29f * twilight,
-      0.044f + 0.55f * daylight + 0.11f * twilight,
-      0.091f + 0.63f * daylight + 0.055f * twilight,
-    )
-    sky.setParameter("sun", -direction[0], -direction[1], -direction[2])
-    sky.setParameter("horizon", horizon[0], horizon[1], horizon[2])
-    sky.setParameter("zenith", 0.005f + 0.055f * daylight, 0.013f + 0.20f * daylight, 0.038f + 0.40f * daylight)
-    sky.setParameter("sunset", 1.10f, 0.29f + 0.29f * daylight, 0.065f + 0.29f * daylight)
-    sky.setParameter("glow", twilight * 0.86f + daylight * 0.14f)
+  fun updateLighting(
+    direction: FloatArray,
+    altitude: Double,
+    season: String,
+    cloudCover: Float = 0.45f,
+    haze: Float = 0.40f,
+    skyWarmth: Float = 0.50f,
+  ): FloatArray {
+    val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth)
     when (season) {
       "spring" -> ground.setParameter("grassTint", 0.96f, 1.06f, 0.98f)
       "autumn" -> ground.setParameter("grassTint", 1.23f, 0.90f, 0.82f)
@@ -157,6 +123,7 @@ internal class VisualizationEnvironment(
   }
 
   fun destroy() {
+    skyModule.destroy()
     for (light in lampLights) {
       if (lampsInScene) scene.removeEntity(light)
       engine.destroyEntity(light)
@@ -274,16 +241,36 @@ internal class VisualizationEnvironment(
       material.setParameter("emission", 0f)
       if (lamps) {
         lampsMaterial = material
+        val lampFalloff = 10.5f * lightScale
+        val lampIntensity = 1550f * lightScale * lightScale
         for (placement in batch.placements.sortedBy { kotlin.math.abs(it.x) }.take(6)) {
           val lamp = EntityManager.get().create()
           LightManager.Builder(LightManager.Type.POINT)
             .color(1f, .64f, .31f)
-            .intensity(1550f)
-            .position(center[0] + placement.x, groundY + 4.52f, center[2] + placement.z + .66f)
-            .falloff(10.5f)
+            .intensity(lampIntensity)
+            .position(center[0] + placement.x, groundY + 4.52f * lightScale.coerceAtMost(4f), center[2] + placement.z + .66f)
+            .falloff(lampFalloff)
             .castShadows(false)
             .build(engine, lamp)
           lampLights.add(lamp)
+        }
+        // Warm architectural facade uplights around the building/city core.
+        val uplightOffsets = arrayOf(
+          floatArrayOf(-half[0] * 0.45f, -half[2] * 0.45f),
+          floatArrayOf(half[0] * 0.45f, -half[2] * 0.45f),
+          floatArrayOf(-half[0] * 0.45f, half[2] * 0.45f),
+          floatArrayOf(half[0] * 0.45f, half[2] * 0.45f),
+        )
+        for (offset in uplightOffsets) {
+          val uplight = EntityManager.get().create()
+          LightManager.Builder(LightManager.Type.POINT)
+            .color(1f, .74f, .42f)
+            .intensity(lampIntensity * 1.4f)
+            .position(center[0] + offset[0], groundY + half[1] * 0.28f, center[2] + offset[1])
+            .falloff(lampFalloff * 1.6f)
+            .castShadows(false)
+            .build(engine, uplight)
+          lampLights.add(uplight)
         }
       }
       val stride = 44
@@ -321,27 +308,6 @@ internal class VisualizationEnvironment(
     android.util.Log.i("LumenSample", "Installed ${batches.sumOf { it.placements.size }} site detail instances")
   }
 }
-
-private fun smoothstep(a: Double, b: Double, value: Double): Float {
-  val t = ((value - a) / (b - a)).coerceIn(0.0, 1.0)
-  return (t * t * (3.0 - 2.0 * t)).toFloat()
-}
-
-private const val SKY_SHADER = """
-  void material(inout MaterialInputs material) {
-    prepareMaterial(material);
-    highp float2 uv = getUV0();
-    highp float3 ray = normalize(materialParams.forward + uv.x * materialParams.right + uv.y * materialParams.up);
-    highp float alignment = dot(ray, materialParams.sun);
-    float elevation = max(0.0, ray.y);
-    float3 sky = mix(materialParams.horizon, materialParams.zenith, pow(elevation, 0.46));
-    float scattering = pow(max(0.0, alignment), 6.0) * exp(-elevation * 3.5);
-    sky += materialParams.sunset * materialParams.glow * scattering * smoothstep(-0.04, 0.02, ray.y);
-    float disk = smoothstep(0.99987, 0.99996, alignment) * smoothstep(0.0, 0.025, ray.y);
-    sky += 3.0 * disk * materialParams.sunset;
-    material.baseColor = float4(sky, 1.0);
-  }
-"""
 
 private const val GROUND_SHADER = """
   highp float grain(highp float2 p) {

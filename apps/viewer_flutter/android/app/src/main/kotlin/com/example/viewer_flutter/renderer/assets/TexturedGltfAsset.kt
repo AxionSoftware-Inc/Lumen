@@ -135,9 +135,9 @@ internal class TexturedGltfAsset private constructor(
   fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =
     materialEditor?.select(entity, origin, direction, depth)
 
-  fun setWindowGlow(strength: Float) {
-    optics.setWindowGlow(strength)
-    autoFacade.setWindowGlow(strength)
+  fun setBuildingLighting(params: FloatArray) {
+    optics.setBuildingLighting(params)
+    autoFacade.setBuildingLighting(params)
   }
 
   fun applyMaterial(id: Int, preset: String?): Map<String, Any>? =
