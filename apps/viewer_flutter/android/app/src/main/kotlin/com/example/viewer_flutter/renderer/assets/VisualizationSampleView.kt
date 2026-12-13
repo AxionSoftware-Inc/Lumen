@@ -218,14 +218,19 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = 0.6f
+      minScale = 0.72f
       maxScale = 1.0f
-      sharpness = 0.95f
+      sharpness = 0.45f
       quality = View.QualityLevel.MEDIUM
     }
-    // At 2560x1600 Retina tablet density, disabling 2x MSAA cuts tile bandwidth
-    // in half while keeping textures razor-sharp without FXAA blur.
-    view.antiAliasing = View.AntiAliasing.NONE
+    // Enable FXAA + Temporal Anti-Aliasing (TAA) to eliminate sub-pixel edge
+    // and window-line shimmering like D5/Lumion without heavy 2x MSAA tile cost.
+    view.antiAliasing = View.AntiAliasing.FXAA
+    view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
+      enabled = true
+      feedback = 0.12f
+      filterWidth = 1.0f
+    }
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
     }
@@ -665,7 +670,7 @@ internal class VisualizationSampleView(
       resolution = 0.5f
     }
     updateBloom()
-    if (!active) settleFrames = 2
+    if (!active) settleFrames = 4
     requestRender()
   }
 

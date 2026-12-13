@@ -230,10 +230,14 @@ private const val GLASS_SHADER = """
     highp float3 n = abs(getWorldGeometricNormalVector());
     highp float u = (n.x > n.z ? p.z : p.x) / 3.4;
     highp float v = p.y / 3.2;
+    highp float2 uv = float2(u, v);
+    highp float2 fw = fwidth(uv);
+    float gridFade = 1.0 - smoothstep(0.22, 0.65, max(fw.x, fw.y));
     highp float band = floor(u);
     highp float storey = floor(v);
-    float frame = smoothstep(0.12, 0.22, fract(u)) * (1.0 - smoothstep(0.78, 0.88, fract(u)))
-                * smoothstep(0.16, 0.26, fract(v)) * (1.0 - smoothstep(0.74, 0.84, fract(v)));
+    float frameX = smoothstep(0.12 - fw.x, 0.22 + fw.x, fract(u)) * (1.0 - smoothstep(0.78 - fw.x, 0.88 + fw.x, fract(u)));
+    float frameY = smoothstep(0.16 - fw.y, 0.26 + fw.y, fract(v)) * (1.0 - smoothstep(0.74 - fw.y, 0.84 + fw.y, fract(v)));
+    float frame = mix(0.55, frameX * frameY, gridFade);
     float occupancy = fract(sin(band * 13.4 + storey * 27.11) * 214.37);
     float density = clamp(materialParams.buildingLight.y, 0.0, 0.96);
     float threshold = 1.0 - density;
