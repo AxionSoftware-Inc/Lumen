@@ -89,7 +89,19 @@ internal class VisualizationGlbMaterials private constructor(
   }
 
   companion object {
-    fun read(source: ByteBuffer): VisualizationGlbMaterials? {
+    fun readFingerprint(source: ByteBuffer): String? {
+      val data = source.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
+      data.rewind()
+      if (data.remaining() < 20 || data.getInt(0) != 0x46546c67 || data.getInt(4) != 2) return null
+      val jsonLength = data.getInt(12)
+      if (jsonLength !in 1..data.limit() - 20 || data.getInt(16) != 0x4e4f534a) return null
+      val jsonBytes = ByteArray(jsonLength)
+      data.position(20)
+      data.get(jsonBytes)
+      return CRC32().apply { update(jsonBytes) }.value.toString(16)
+    }
+
+    fun read(source: ByteBuffer, overrideFingerprint: String? = null): VisualizationGlbMaterials? {
       val data = source.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
       data.rewind()
       if (data.remaining() < 20 || data.getInt(0) != 0x46546c67 || data.getInt(4) != 2) return null
@@ -183,7 +195,7 @@ internal class VisualizationGlbMaterials private constructor(
       val signatures = meshSlots.distinct().groupBy { primitives ->
         primitives.map { names.getOrNull(it.material).orEmpty() }
       }
-      val fingerprint = CRC32().apply { update(jsonBytes) }.value.toString(16)
+      val fingerprint = overrideFingerprint ?: CRC32().apply { update(jsonBytes) }.value.toString(16)
       return VisualizationGlbMaterials(names, untexturedNames, hasAnyUntextured, descriptions, byName, signatures,
         data.takeIf { meshSlots.any { slots -> slots.any { it.positions != null } } }, fingerprint)
     }

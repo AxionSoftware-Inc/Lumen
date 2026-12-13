@@ -182,6 +182,7 @@ internal class VisualizationSampleView(
     Filament.init()
     Utils.init()
     engine = Engine.create(Engine.Backend.OPENGL)
+    engine.setAutomaticInstancingEnabled(true)
     renderer = engine.createRenderer()
     renderer.clearOptions = Renderer.ClearOptions().apply {
       clear = true
@@ -209,17 +210,22 @@ internal class VisualizationSampleView(
     view.colorGrading = colorGrading
     view.dithering = View.Dithering.TEMPORAL
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = View.QualityLevel.HIGH
+      hdrColorBuffer = View.QualityLevel.MEDIUM
     }
     updateBloom()
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
-      enabled = false
+      enabled = true
+      homogeneousScaling = true
+      minScale = 0.6f
+      maxScale = 1.0f
+      sharpness = 0.95f
+      quality = View.QualityLevel.MEDIUM
     }
-    // 2x MSAA on 2560x1600 tablet displays stays razor-sharp at 2x the FPS of 4x MSAA.
+    // At 2560x1600 Retina tablet density, disabling 2x MSAA cuts tile bandwidth
+    // in half while keeping textures razor-sharp without FXAA blur.
     view.antiAliasing = View.AntiAliasing.NONE
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
-      enabled = true
-      sampleCount = 2
+      enabled = false
     }
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
       enabled = true
@@ -627,7 +633,7 @@ internal class VisualizationSampleView(
     // constant so Filament never reallocates FBOs or flickers during gestures.
     // Only pause expensive shadow-map, SSR, SSAO, and bloom passes while dragging.
     view.setShadowingEnabled(!active)
-    setScreenSpaceReflections(!active || walking != null)
+    setScreenSpaceReflections(!active)
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
       enabled = !active
       radius = aoRadius
@@ -718,7 +724,7 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
-      enabled = !interactionResolution || fixtureGlow > .02f
+      enabled = !interactionResolution
       threshold = true
       strength = if (fixtureGlow > .02f) .16f else if (isExterior) .06f else .09f
       resolution = 360

@@ -31,6 +31,7 @@ internal class TexturedGltfAsset private constructor(
   private val materialPreferences: SharedPreferences?,
   private val modelKey: String,
   private val isExterior: Boolean,
+  private val originalFingerprint: String?,
   private val openMaterialAsset: ((String) -> InputStream)?,
 ) {
   val bounds get() = asset.boundingBox
@@ -55,7 +56,7 @@ internal class TexturedGltfAsset private constructor(
       loader.destroy()
       resources = null
       val layout = source?.let { bytes ->
-        runCatching { VisualizationGlbMaterials.read(bytes) }.onFailure {
+        runCatching { VisualizationGlbMaterials.read(bytes, originalFingerprint) }.onFailure {
           Log.w("LumenSample", "Could not read GLB material slots", it)
         }.getOrNull()
       }
@@ -238,12 +239,22 @@ internal class TexturedGltfAsset private constructor(
       var asset: FilamentAsset? = null
       var resources: ResourceLoader? = null
       try {
-        asset = loader.createAsset(bytes)
+        val origFingerprint = runCatching { VisualizationGlbMaterials.readFingerprint(bytes) }.getOrNull()
+        val batchedBytes = runCatching {
+          VisualizationGlbBatcher.mergeByMaterialIfBeneficial(bytes)
+        }.getOrElse { error ->
+          Log.w("LumenSample", "GLB static batching skipped", error)
+          bytes
+        }
+        asset = loader.createAsset(batchedBytes)
           ?: throw IllegalArgumentException("Could not parse GLB asset")
         require(asset.resourceUris.isEmpty()) { "External glTF resources are not supported" }
         resources = ResourceLoader(engine)
         check(resources.asyncBeginLoad(asset)) { "Could not begin loading GLB resources" }
-        return TexturedGltfAsset(engine, scene, materials, loader, asset, resources, bytes, materialPreferences, modelKey, isExterior, openMaterialAsset)
+        return TexturedGltfAsset(
+          engine, scene, materials, loader, asset, resources, batchedBytes,
+          materialPreferences, modelKey, isExterior, origFingerprint, openMaterialAsset,
+        )
       } catch (error: Throwable) {
         resources?.destroy()
         asset?.let { loader.destroyAsset(it) }
