@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/presentation/design_system/design_system.dart';
-import '../../features/viewer/presentation/viewport/render_scene_viewport_types.dart';
 import 'app_settings_model.dart';
 
 /// Material-specific labels/icons for the persisted theme enum.
@@ -45,12 +44,6 @@ extension AppViewportThemePresentationX on AppViewportTheme {
         AppViewportTheme.light => Icons.wb_sunny_outlined,
         AppViewportTheme.standardDark => Icons.view_in_ar_outlined,
         AppViewportTheme.amoledBlack => Icons.brightness_2_outlined,
-      };
-
-  RenderSceneViewportTheme get renderSceneTheme => switch (this) {
-        AppViewportTheme.light => RenderSceneViewportTheme.light,
-        AppViewportTheme.standardDark => RenderSceneViewportTheme.standardDark,
-        AppViewportTheme.amoledBlack => RenderSceneViewportTheme.amoledBlack,
       };
 }
 
