@@ -1,6 +1,7 @@
 package com.example.viewer_flutter
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -23,6 +24,7 @@ import com.google.android.filament.LightManager
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.RenderableManager
+import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
 import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
@@ -103,9 +105,14 @@ internal class VisualizationSampleView(
   private var sample: TexturedGltfAsset? = null
   private var ibl: com.google.android.filament.IndirectLight? = null
   private var iblTexture: com.google.android.filament.Texture? = null
+  private var usesUrbanLight = false
   private var skybox: com.google.android.filament.Skybox? = null
   private var skyboxTexture: com.google.android.filament.Texture? = null
   private var exteriorEnvironment: VisualizationEnvironment? = null
+  private val isCity = isExterior && listOfNotNull(filePath, assetPath, sceneId).any {
+    File(it).nameWithoutExtension.equals("city", ignoreCase = true)
+  }
+  private var waterReflection: VisualizationWaterReflection? = null
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
   private var bakedShadowIndexBuffer: IndexBuffer? = null
@@ -176,6 +183,10 @@ internal class VisualizationSampleView(
     Utils.init()
     engine = Engine.create(Engine.Backend.OPENGL)
     renderer = engine.createRenderer()
+    renderer.clearOptions = Renderer.ClearOptions().apply {
+      clear = true
+      clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+    }
     scene = engine.createScene()
     view = engine.createView()
     cameraEntity = EntityManager.get().create()
@@ -189,6 +200,7 @@ internal class VisualizationSampleView(
     }
     view.scene = scene
     view.camera = camera
+    view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     colorGrading = ColorGrading.Builder()
       .toneMapping(ColorGrading.ToneMapping.ACES)
       .contrast(1.12f)
@@ -219,36 +231,16 @@ internal class VisualizationSampleView(
     }
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.setShadowType(View.ShadowType.VSM)
+    view.vsmShadowOptions = View.VsmShadowOptions().apply {
+      highPrecision = true
+      anisotropy = 2
+      lightBleedReduction = 0.25f
+    }
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
-    val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = if (isExterior) 2048 else 1024
-      shadowCascades = if (isExterior) 3 else 1
-      elvsm = true
-      blurWidth = if (isExterior) 2.0f else 1.2f
-      stable = true
-    }
-    val sunBuilder = LightManager.Builder(LightManager.Type.SUN)
-      .color(1.0f, 0.95f, 0.86f)
-      .castShadows(true)
-      .shadowOptions(shadowOptions)
-    if (isExterior) {
-      sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
-      sunBuilder.intensity(110000f).direction(sunDirection[0], sunDirection[1], sunDirection[2])
-    } else if (sceneId == "apartment4k") {
-      sunDirection = floatArrayOf(0.9f, -0.4f, 0.1f)
-      sunBuilder.intensity(90000f).direction(sunDirection[0], sunDirection[1], sunDirection[2])
-    } else {
-      sunDirection = floatArrayOf(-0.45f, -0.8f, -0.35f)
-      sunBuilder.intensity(65000f).direction(sunDirection[0], sunDirection[1], sunDirection[2])
-    }
-    sunBuilder.build(engine, sun)
-    scene.addEntity(sun)
     try {
-      val daylight = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
-      ibl = daylight.indirectLight
-      iblTexture = daylight.cubemap
+      loadEnvironmentLight()
       // Keep IBL moderate so directional sun and warm interior lights create
       // natural shadow contrast instead of flat grey ambient fill.
       ibl?.intensity = when {
@@ -273,7 +265,7 @@ internal class VisualizationSampleView(
       }
       sample = TexturedGltfAsset.load(
         engine, scene, bytes, context.getSharedPreferences("visualization_materials", Context.MODE_PRIVATE),
-        filePath ?: assetPath ?: sceneId,
+        filePath ?: assetPath ?: sceneId, isExterior,
       ) { path -> context.assets.open("flutter_assets/$path") }
       sample?.bounds?.let { bounds ->
         center = bounds.center
@@ -312,6 +304,7 @@ internal class VisualizationSampleView(
           }
         }
         baseSceneDistance = distance
+        createSun()
         val floor = exteriorEnvironment?.groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
         val entry = entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], isExterior)
         entrance = entry
@@ -522,6 +515,7 @@ internal class VisualizationSampleView(
   private fun applyMaterialChange(id: Int, preset: String?): Map<String, Any>? {
     val asset = sample ?: return null
     val applied = asset.applyMaterial(id, preset) ?: return null
+    updateWaterReflection(asset)
     setScreenSpaceReflections(true)
     if (exteriorEnvironment == null && bakedShadowEntity != 0) {
       runCatching { bakeStaticShadowBatch(asset) }.onFailure {
@@ -649,13 +643,77 @@ internal class VisualizationSampleView(
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
-    val allowSsr = enabled && (!isExterior || baseSceneDistance <= 150.0 || water || walking != null)
+    val allowSsr = enabled && (isCity || !isExterior || baseSceneDistance <= 150.0 || water || walking != null)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
-      maxDistance = if (water) 12.0f else 4.0f
+      maxDistance = when {
+        isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
+        water -> 12f
+        else -> 4f
+      }
       stride = 1.0f
-      thickness = 0.5f
+      thickness = if (isCity) 1.5f else 0.5f
     }
+  }
+
+  private fun loadEnvironmentLight() {
+    if (isCity) {
+      try {
+        val (light, texture) = loadUrbanLight(engine, readAsset("envs/city/schadowplatz_1k.hdr"))
+        ibl = light
+        iblTexture = texture
+        usesUrbanLight = true
+        return
+      } catch (error: Exception) {
+        Log.w("LumenSample", "Unable to load bundled urban reflections", error)
+      }
+    }
+    val daylight = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
+    ibl = daylight.indirectLight
+    iblTexture = daylight.cubemap
+  }
+
+  private fun createSun() {
+    val shadowOptions = LightManager.ShadowOptions().apply {
+      mapSize = if (isExterior) 2048 else 1024
+      shadowCascades = if (isExterior) 3 else 1
+      stable = true
+      if (isExterior) {
+        shadowFar = (baseSceneDistance * 1.75).coerceIn(80.0, 4500.0).toFloat()
+        cascadeSplitPositions = floatArrayOf(.08f, .32f, 1f)
+      }
+      elvsm = true
+      blurWidth = if (isExterior) 2f else 1.2f
+    }
+    val intensity = when {
+      isExterior -> 110000f
+      sceneId == "apartment4k" -> 90000f
+      else -> 65000f
+    }
+    sunDirection = when {
+      isExterior -> floatArrayOf(-0.42f, -0.78f, -0.46f)
+      sceneId == "apartment4k" -> floatArrayOf(0.9f, -0.4f, 0.1f)
+      else -> floatArrayOf(-0.45f, -0.8f, -0.35f)
+    }
+    LightManager.Builder(LightManager.Type.SUN)
+      .color(1.0f, 0.95f, 0.86f)
+      .intensity(intensity)
+      .direction(sunDirection[0], sunDirection[1], sunDirection[2])
+      .castShadows(true)
+      .shadowOptions(shadowOptions)
+      .build(engine, sun)
+    scene.addEntity(sun)
+  }
+
+  private fun updateWaterReflection(asset: TexturedGltfAsset) {
+    if (asset.waterPlane == null) {
+      asset.setPlanarReflection(null)
+      waterReflection?.destroy()
+      waterReflection = null
+      return
+    }
+    val reflection = waterReflection ?: VisualizationWaterReflection(engine, scene).also { waterReflection = it }
+    reflection.invalidate()
   }
 
   private fun updateBloom() {
@@ -814,6 +872,7 @@ internal class VisualizationSampleView(
       pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
       pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0)
     exteriorEnvironment?.updateCamera(pose.yaw, pose.pitch, aspect)
+    waterReflection?.invalidate()
   }
 
   private fun requestRender() {
@@ -859,12 +918,18 @@ internal class VisualizationSampleView(
           requestRender()
         } else {
           loadingLabel.visibility = AndroidView.GONE
+          if (isCity && asset.waterPlane != null) {
+            runCatching {
+              context.assets.open("envs/city/shore_distance.png").use { input ->
+                BitmapFactory.decodeStream(input)?.let(asset::setCityShoreline)
+              }
+            }.onFailure { Log.w("LumenSample", "Unable to load the city shoreline", it) }
+          }
+          updateWaterReflection(asset)
           setScreenSpaceReflections(!interactionResolution)
-          try {
-            bakeStaticShadowBatch(asset)
-            Log.i("LumenSample", "Baked static shadow batch for $sceneId")
-          } catch (shadowError: Throwable) {
-            Log.w("LumenSample", "Could not bake static shadow batch", shadowError)
+          if (exteriorEnvironment == null) {
+            runCatching { bakeStaticShadowBatch(asset) }
+              .onFailure { Log.w("LumenSample", "Could not bake static shadow batch", it) }
           }
           settleFrames = 2
           Log.i("LumenSample", "Finished loading $sceneId")
@@ -876,8 +941,19 @@ internal class VisualizationSampleView(
         loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
       }
     }
+    applyCamera()
+    asset?.waterPlane?.let { plane ->
+      try {
+        waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight,
+          frameTimeNanos, asset::setPlanarReflection)
+      } catch (error: Exception) {
+        Log.w("LumenSample", "Unable to render planar water reflections", error)
+        asset.setPlanarReflection(null)
+        waterReflection?.destroy()
+        waterReflection = null
+      }
+    }
     if (renderer.beginFrame(chain, frameTimeNanos)) {
-      applyCamera()
       renderer.render(view)
       renderer.endFrame()
       if (settleFrames > 0 && !interactionResolution) {
@@ -1204,7 +1280,9 @@ internal class VisualizationSampleView(
       ((altitude + 2.0) / 25.0).coerceIn(0.0, 1.0).toFloat()
     } else 1f
     val sunIntensity = presetVals[3] * sqrt(outdoorLight)
-    val iblIntensity = presetVals[4] * seasonVals[3] * (0.11f + 0.89f * outdoorLight)
+    // The urban HDRI contains a brighter sky than the daylight cubemap.
+    val environmentScale = if (usesUrbanLight) .62f else 1f
+    val iblIntensity = presetVals[4] * seasonVals[3] * (0.11f + 0.89f * outdoorLight) * environmentScale
     val baseSensitivity = presetVals[5]
     fixtureGlow = when (preset) {
       "golden" -> .58f
@@ -1223,6 +1301,7 @@ internal class VisualizationSampleView(
       lm.setIntensity(sunInstance, sunIntensity)
     }
     ibl?.intensity = iblIntensity
+    waterReflection?.invalidate()
 
     if (gradingSeason != season) {
       val oldGrading = colorGrading
@@ -1295,6 +1374,8 @@ internal class VisualizationSampleView(
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
     destroyBakedShadowBatch()
+    sample?.setPlanarReflection(null)
+    waterReflection?.destroy()
     exteriorEnvironment?.destroy()
     sample?.destroy()
     interiorLights.forEach { entity ->

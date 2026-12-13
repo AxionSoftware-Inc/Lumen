@@ -1,0 +1,311 @@
+package com.example.viewer_flutter
+
+import android.util.Log
+import com.google.android.filament.Box
+import com.google.android.filament.Engine
+import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.filamat.MaterialBuilder
+import com.google.android.filament.gltfio.FilamentAsset
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * Automatically upgrades untextured clay/white exterior buildings and flat
+ * site platforms with world-space procedural PBR architectural facades,
+ * roofs, and paved plazas — without requiring a neural network or UVs.
+ */
+internal class VisualizationAutoFacade(private val engine: Engine) {
+  private var facadeMaterial: Material? = null
+  private var plazaMaterial: Material? = null
+  private val instances = mutableListOf<MaterialInstance>()
+  private var currentWindowGlow = 0f
+
+  fun applyIfExterior(
+    asset: FilamentAsset,
+    layout: VisualizationGlbMaterials?,
+    isExterior: Boolean,
+  ): Int {
+    if (!isExterior || layout == null) return 0
+    val bounds = asset.boundingBox
+    val half = bounds.halfExtent
+    val sceneHalfX = half[0].coerceAtLeast(1f)
+    val sceneHalfY = half[1].coerceAtLeast(1f)
+    val sceneHalfZ = half[2].coerceAtLeast(1f)
+    val floorHeight = (sceneHalfY * 0.055f).coerceIn(2.8f, 12.0f)
+    val bayWidth = (floorHeight * 1.15f).coerceIn(3.2f, 14.0f)
+    val plazaTile = (max(sceneHalfX, sceneHalfZ) * 0.015f).coerceIn(1.5f, 18.0f)
+
+    val manager = engine.renderableManager
+    val tm = engine.transformManager
+    val localBox = Box()
+    val xform = FloatArray(16)
+    var upgraded = 0
+
+    for ((idx, entity) in asset.renderableEntities.withIndex()) {
+      val rInst = manager.getInstance(entity)
+      if (rInst == 0 || manager.getPrimitiveCount(rInst) <= 0) continue
+
+      manager.getAxisAlignedBoundingBox(rInst, localBox)
+      val lc = localBox.center
+      val lh = localBox.halfExtent
+      val tInst = tm.getInstance(entity)
+      if (tInst != 0) {
+        tm.getWorldTransform(tInst, xform)
+      } else {
+        xform.fill(0f)
+        xform[0] = 1f; xform[5] = 1f; xform[10] = 1f; xform[15] = 1f
+      }
+
+      var wMinX = Float.POSITIVE_INFINITY
+      var wMinY = Float.POSITIVE_INFINITY
+      var wMinZ = Float.POSITIVE_INFINITY
+      var wMaxX = Float.NEGATIVE_INFINITY
+      var wMaxY = Float.NEGATIVE_INFINITY
+      var wMaxZ = Float.NEGATIVE_INFINITY
+      for (sx in -1..1 step 2) {
+        for (sy in -1..1 step 2) {
+          for (sz in -1..1 step 2) {
+            val lx = lc[0] + lh[0] * sx
+            val ly = lc[1] + lh[1] * sy
+            val lz = lc[2] + lh[2] * sz
+            val wx = xform[0] * lx + xform[4] * ly + xform[8] * lz + xform[12]
+            val wy = xform[1] * lx + xform[5] * ly + xform[9] * lz + xform[13]
+            val wz = xform[2] * lx + xform[6] * ly + xform[10] * lz + xform[14]
+            if (wx < wMinX) wMinX = wx
+            if (wy < wMinY) wMinY = wy
+            if (wz < wMinZ) wMinZ = wz
+            if (wx > wMaxX) wMaxX = wx
+            if (wy > wMaxY) wMaxY = wy
+            if (wz > wMaxZ) wMaxZ = wz
+          }
+        }
+      }
+
+      val dx = (wMaxX - wMinX).coerceAtLeast(0.01f)
+      val dy = (wMaxY - wMinY).coerceAtLeast(0.01f)
+      val dz = (wMaxZ - wMinZ).coerceAtLeast(0.01f)
+      val isPlatform = (dx > sceneHalfX * 0.55f || dz > sceneHalfZ * 0.55f) &&
+        dy < max(dx, dz) * 0.16f
+      val isBuilding = !isPlatform && dy > sceneHalfY * 0.04f
+      if (!isPlatform && !isBuilding) continue
+
+      for (pIndex in 0 until manager.getPrimitiveCount(rInst)) {
+        val imported = manager.getMaterialInstanceAt(rInst, pIndex)
+        val matName = imported.name.orEmpty()
+        val existingMat = imported.material
+        if (existingMat.name == "LumenWater" ||
+          existingMat.name == "LumenGlazing" ||
+          existingMat.blendingMode != Material.BlendingMode.OPAQUE ||
+          existingMat.refractionMode != Material.RefractionMode.NONE
+        ) {
+          continue
+        }
+        val lowerName = matName.lowercase()
+        val isGenericClayName = lowerName.isBlank() ||
+          lowerName.contains("grey") ||
+          lowerName.contains("gray") ||
+          lowerName.contains("white") ||
+          lowerName.contains("bldg") ||
+          lowerName.contains("building") ||
+          lowerName.contains("default") ||
+          lowerName.startsWith("material")
+        if (!layout.isUntexturedMaterial(matName) && !isGenericClayName) continue
+
+        val replacement = if (isPlatform) {
+          createPlazaInstance(plazaTile)
+        } else {
+          val seed = (((idx * 2654435761L) ushr 16) and 0xFF).toFloat() / 255.0f
+          val isTallTower = dy > max(dx, dz) * 1.8f && dy > sceneHalfY * 0.35f
+          createFacadeInstance(
+            floorHeight = floorHeight,
+            bayWidth = bayWidth,
+            seed = seed,
+            glassRatio = if (isTallTower) 0.78f else 0.54f,
+          )
+        } ?: continue
+        manager.setMaterialInstanceAt(rInst, pIndex, replacement)
+        upgraded++
+      }
+    }
+    if (upgraded > 0) {
+      Log.i("LumenSample", "AutoFacade upgraded $upgraded untextured exterior primitives")
+    }
+    return upgraded
+  }
+
+  fun setWindowGlow(strength: Float) {
+    currentWindowGlow = strength.coerceIn(0f, 3.0f)
+    for (instance in instances) {
+      if (instance.material.name == "LumenAutoFacade") {
+        instance.setParameter("windowGlow", currentWindowGlow)
+      }
+    }
+  }
+
+  private fun createFacadeInstance(
+    floorHeight: Float,
+    bayWidth: Float,
+    seed: Float,
+    glassRatio: Float,
+  ): MaterialInstance? {
+    val mat = facadeMaterial ?: buildFacadeMaterial().also { facadeMaterial = it } ?: return null
+    return mat.createInstance().apply {
+      setParameter("facadeParams", floorHeight, bayWidth, seed, glassRatio)
+      setParameter("windowGlow", currentWindowGlow)
+      instances.add(this)
+    }
+  }
+
+  private fun createPlazaInstance(tileSize: Float): MaterialInstance? {
+    val mat = plazaMaterial ?: buildPlazaMaterial().also { plazaMaterial = it } ?: return null
+    return mat.createInstance().apply {
+      setParameter("tileSize", tileSize)
+      instances.add(this)
+    }
+  }
+
+  private fun buildFacadeMaterial(): Material? {
+    MaterialBuilder.init()
+    val pkg = MaterialBuilder()
+      .name("LumenAutoFacade")
+      .shading(MaterialBuilder.Shading.LIT)
+      .specularAntiAliasing(true)
+      .platform(MaterialBuilder.Platform.MOBILE)
+      .targetApi(MaterialBuilder.TargetApi.OPENGL)
+      .optimization(MaterialBuilder.Optimization.NONE)
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "facadeParams")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "windowGlow")
+      .material(AUTO_FACADE_SHADER)
+      .build(engine.activeFeatureLevel)
+    if (!pkg.isValid) return null
+    pkg.buffer.rewind()
+    return Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+  }
+
+  private fun buildPlazaMaterial(): Material? {
+    MaterialBuilder.init()
+    val pkg = MaterialBuilder()
+      .name("LumenAutoPlaza")
+      .shading(MaterialBuilder.Shading.LIT)
+      .specularAntiAliasing(true)
+      .platform(MaterialBuilder.Platform.MOBILE)
+      .targetApi(MaterialBuilder.TargetApi.OPENGL)
+      .optimization(MaterialBuilder.Optimization.NONE)
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "tileSize")
+      .material(AUTO_PLAZA_SHADER)
+      .build(engine.activeFeatureLevel)
+    if (!pkg.isValid) return null
+    pkg.buffer.rewind()
+    return Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+  }
+
+  fun destroy() {
+    instances.forEach(engine::destroyMaterialInstance)
+    instances.clear()
+    facadeMaterial?.let(engine::destroyMaterial)
+    facadeMaterial = null
+    plazaMaterial?.let(engine::destroyMaterial)
+    plazaMaterial = null
+  }
+}
+
+private const val AUTO_FACADE_SHADER = """
+  float hash21(highp float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    highp float3 wp = getUserWorldPosition();
+    float3 n = normalize(getWorldGeometricNormalVector());
+    float floorH = max(materialParams.facadeParams.x, 1.0);
+    float bayW = max(materialParams.facadeParams.y, 1.0);
+    float seed = materialParams.facadeParams.z;
+    float glassRatio = materialParams.facadeParams.w;
+
+    // Architectural palette per building: limestone, warm concrete, slate, travertine
+    float3 palA = float3(0.56, 0.54, 0.50);
+    float3 palB = float3(0.42, 0.45, 0.49);
+    float3 palC = float3(0.64, 0.58, 0.51);
+    float3 wallBase = seed < 0.33
+      ? mix(palA, palB, seed * 3.0)
+      : (seed < 0.66 ? mix(palB, palC, (seed - 0.33) * 3.0) : mix(palC, palA, (seed - 0.66) * 3.0));
+
+    // Roof / top-facing surfaces
+    if (n.y > 0.55) {
+      highp float2 rp = wp.xz / max(bayW * 1.5, 2.0);
+      float rNoise = hash21(floor(rp * 3.0));
+      material.baseColor = float4(wallBase * (0.58 + 0.08 * rNoise), 1.0);
+      material.roughness = 0.88;
+      material.metallic = 0.0;
+      material.reflectance = 0.25;
+      return;
+    }
+
+    // World-space facade UV for vertical walls
+    highp float horiz = abs(n.x) > abs(n.z) ? wp.z : wp.x;
+    highp float2 cell = float2(horiz / bayW, wp.y / floorH);
+    highp float2 f = fract(cell);
+    highp float2 id = floor(cell);
+
+    // Anti-aliased grid fade so distant buildings never produce moire stripes
+    highp float2 fw = fwidth(cell);
+    float gridFade = 1.0 - smoothstep(0.20, 0.65, max(fw.x, fw.y));
+
+    float halfW = mix(0.26, 0.40, glassRatio);
+    float halfH = mix(0.28, 0.40, glassRatio);
+    float dx = abs(f.x - 0.5);
+    float dy = abs(f.y - 0.52);
+    float winMaskX = 1.0 - smoothstep(halfW - fw.x * 1.2, halfW + fw.x * 1.2, dx);
+    float winMaskY = 1.0 - smoothstep(halfH - fw.y * 1.2, halfH + fw.y * 1.2, dy);
+    float winMask = winMaskX * winMaskY * gridFade;
+
+    float roomRand = hash21(id + float2(seed * 19.0, 7.0));
+    float3 glassColor = mix(float3(0.045, 0.085, 0.125), float3(0.08, 0.14, 0.19), roomRand);
+    float3 wallColor = wallBase * (0.92 + 0.14 * hash21(id * 0.5));
+
+    material.baseColor = float4(mix(wallColor, glassColor, winMask), 1.0);
+    material.roughness = mix(0.76, 0.09, winMask);
+    material.metallic = mix(0.0, 0.22, winMask);
+    material.reflectance = mix(0.32, 0.88, winMask);
+
+    float litRoom = step(0.68, roomRand) * winMask;
+    material.emissive = float4(float3(1.0, 0.78, 0.46) * (litRoom * materialParams.windowGlow * 1.6), 0.0);
+  }
+"""
+
+private const val AUTO_PLAZA_SHADER = """
+  float plazaHash(highp float2 p) {
+    p = fract(p * float2(234.34, 567.21));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+
+  void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    highp float3 wp = getUserWorldPosition();
+    float3 n = normalize(getWorldGeometricNormalVector());
+    float tile = max(materialParams.tileSize, 1.0);
+
+    highp float2 uv = wp.xz / tile;
+    highp float2 fw = fwidth(uv);
+    float fade = 1.0 - smoothstep(0.18, 0.58, max(fw.x, fw.y));
+
+    highp float2 cell = fract(uv);
+    float edgeDist = min(min(cell.x, 1.0 - cell.x), min(cell.y, 1.0 - cell.y));
+    float seam = (1.0 - smoothstep(0.015, 0.045 + max(fw.x, fw.y), edgeDist)) * fade;
+
+    float tone = plazaHash(floor(uv));
+    float3 stone = mix(float3(0.34, 0.34, 0.33), float3(0.42, 0.41, 0.39), tone);
+    float3 curb = float3(0.28, 0.28, 0.29);
+    float3 topColor = stone * (1.0 - 0.16 * seam);
+
+    material.baseColor = float4(n.y > 0.6 ? topColor : curb, 1.0);
+    material.roughness = mix(0.78, 0.88, seam);
+    material.metallic = 0.0;
+    material.reflectance = 0.30;
+  }
+"""

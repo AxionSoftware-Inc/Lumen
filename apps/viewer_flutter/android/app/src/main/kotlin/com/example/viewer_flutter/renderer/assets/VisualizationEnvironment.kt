@@ -148,9 +148,9 @@ internal class VisualizationEnvironment(
     sky.setParameter("sunset", 1.10f, 0.29f + 0.29f * daylight, 0.065f + 0.29f * daylight)
     sky.setParameter("glow", twilight * 0.86f + daylight * 0.14f)
     when (season) {
-      "spring" -> ground.setParameter("grassTint", 0.92f, 1.15f, 1.06f)
-      "autumn" -> ground.setParameter("grassTint", 1.47f, 0.83f, 0.63f)
-      "winter" -> ground.setParameter("grassTint", 1.17f, 0.94f, 0.88f)
+      "spring" -> ground.setParameter("grassTint", 0.96f, 1.06f, 0.98f)
+      "autumn" -> ground.setParameter("grassTint", 1.23f, 0.90f, 0.82f)
+      "winter" -> ground.setParameter("grassTint", 1.08f, 0.93f, 0.91f)
       else -> ground.setParameter("grassTint", 1f, 1f, 1f)
     }
     return horizon
@@ -239,6 +239,7 @@ internal class VisualizationEnvironment(
       .culling(!isSky)
       .fog(!isSky)
       .priority(if (isSky) 7 else 4)
+      .layerMask(0xff, if (isSky) PROCEDURAL_SKY_LAYER else 1)
       .castShadows(castsShadows)
       .receiveShadows(!isSky && receivesShadows)
       .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib)
@@ -361,8 +362,10 @@ private const val GROUND_SHADER = """
     highp float pixel = max(length(dFdx(p)), length(dFdy(p)));
     float broad = noiseAt(p * 0.16);
     float micro = mix(noiseAt(p * 15.0), 0.5, smoothstep(0.015, 0.10, pixel));
-    float3 grass = mix(float3(0.049, 0.095, 0.025), float3(0.13, 0.20, 0.054), broad);
-    float3 color = grass * materialParams.grassTint * (0.78 + 0.44 * micro);
+    float3 grass = mix(float3(0.035, 0.048, 0.019), float3(0.063, 0.075, 0.035), broad);
+    float dry = smoothstep(0.43, 0.78, noiseAt(p * 0.43));
+    grass = mix(grass, float3(0.071, 0.059, 0.039), dry * 0.56);
+    float3 color = grass * materialParams.grassTint * (0.84 + 0.31 * micro);
     float roughness = 0.92;
     highp float road = p.y - materialParams.roadEdge;
     if (materialParams.surface > 1.5) {

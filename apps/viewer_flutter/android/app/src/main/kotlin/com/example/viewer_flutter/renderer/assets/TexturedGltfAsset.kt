@@ -1,11 +1,14 @@
 package com.example.viewer_flutter
 
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.util.Log
+import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Material
 import com.google.android.filament.Scene
+import com.google.android.filament.Texture
 import com.google.android.filament.VertexBuffer
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.FilamentAsset
@@ -14,6 +17,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.util.Locale
 
 /** Owns a self-contained GLB and its Filament resources on the render thread. */
 internal class TexturedGltfAsset private constructor(
@@ -26,6 +30,7 @@ internal class TexturedGltfAsset private constructor(
   private var source: ByteBuffer?,
   private val materialPreferences: SharedPreferences?,
   private val modelKey: String,
+  private val isExterior: Boolean,
   private val openMaterialAsset: ((String) -> InputStream)?,
 ) {
   val bounds get() = asset.boundingBox
@@ -34,7 +39,11 @@ internal class TexturedGltfAsset private constructor(
   val progress get() = resources?.asyncGetLoadProgress() ?: 1f
   var hasAnimatedWater = false
     private set
+  var waterPlane: VisualizationWaterPlane? = null
+    private set
+  private val waterEntities = mutableSetOf<Int>()
   private val optics = VisualizationOptics(engine)
+  private val autoFacade = VisualizationAutoFacade(engine)
   private var materialEditor: VisualizationMaterialEditor? = null
   private var disposed = false
 
@@ -65,19 +74,28 @@ internal class TexturedGltfAsset private constructor(
         val instance = manager.getInstance(entity)
         if (instance != 0 && manager.getPrimitiveCount(instance) > 0) {
           if (manager.isShadowCaster(instance)) shadowCasters.add(entity)
+          val names = List(manager.getPrimitiveCount(instance)) {
+            manager.getMaterialInstanceAt(instance, it).name.orEmpty()
+          }
+          val sourceSlots = layout?.primitives(asset.getName(entity).orEmpty(), names)
           if (layout != null) {
-            importedNames[entity] = List(manager.getPrimitiveCount(instance)) {
-              manager.getMaterialInstanceAt(instance, it).name.orEmpty()
-            }
+            importedNames[entity] = names
           }
           var transparentOnly = true
           for (index in 0 until manager.getPrimitiveCount(instance)) {
             val imported = manager.getMaterialInstanceAt(instance, index)
             var material = imported.material
-            val surface = OpticalSurface.fromMaterialName(imported.name.orEmpty())
+            val name = names[index]
+            val source = sourceSlots?.getOrNull(index)?.let { layout?.description(it.material) }
+              ?: layout?.description(name)
+            val surface = OpticalSurface.fromMaterialName(name)
+            if (surface == null && source?.mirrorLike == true && material.hasParameter("roughnessFactor")) {
+              val label = name.trim().lowercase(Locale.ROOT)
+              finishRoughness[label]?.let { imported.setParameter("roughnessFactor", it) }
+            }
             // Keep authored glTF transmission, including its texture maps and volume, for glazing.
             if (surface != null && material.blendingMode != Material.BlendingMode.MASKED &&
-              (surface == OpticalSurface.WATER || material.refractionMode == Material.RefractionMode.NONE) &&
+              (surface == OpticalSurface.WATER || !((source?.transmission) ?: (material.refractionMode != Material.RefractionMode.NONE))) &&
               VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(instance, index)
             ) {
               optics.instance(surface)?.let { replacement ->
@@ -87,9 +105,10 @@ internal class TexturedGltfAsset private constructor(
               }
             }
             if (material.reflectionMode == Material.ReflectionMode.SCREEN_SPACE) screenSpaceMaterials++
-            if (material.blendingMode != Material.BlendingMode.TRANSPARENT &&
-              material.blendingMode != Material.BlendingMode.FADE &&
-              material.refractionMode == Material.RefractionMode.NONE) {
+            val alphaBlend = material.blendingMode == Material.BlendingMode.TRANSPARENT ||
+              material.blendingMode == Material.BlendingMode.FADE
+            // Uber-shader capabilities are broader than the glTF material using the program.
+            if (surface == null && !(source?.transparent ?: alphaBlend)) {
               transparentOnly = false
             }
           }
@@ -99,13 +118,13 @@ internal class TexturedGltfAsset private constructor(
           }
         }
       }
-      hasAnimatedWater = waterPrimitives > 0
+      autoFacade.applyIfExterior(asset, layout, isExterior)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
           engine, asset, layout, optics, materialPreferences, modelKey, shadowCasters, importedNames, openMaterialAsset,
         )
-        refreshAnimatedWater()
       }
+      refreshAnimatedWater()
       Log.i("LumenSample", "Mapped optical primitives: glass=$glazingPrimitives water=$waterPrimitives")
       Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
@@ -115,19 +134,69 @@ internal class TexturedGltfAsset private constructor(
   fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =
     materialEditor?.select(entity, origin, direction, depth)
 
-  fun setWindowGlow(strength: Float) = optics.setWindowGlow(strength)
+  fun setWindowGlow(strength: Float) {
+    optics.setWindowGlow(strength)
+    autoFacade.setWindowGlow(strength)
+  }
 
   fun applyMaterial(id: Int, preset: String?): Map<String, Any>? =
     materialEditor?.apply(id, preset)?.also { refreshAnimatedWater() }
 
+  fun setPlanarReflection(texture: Texture?) = optics.setPlanarReflection(texture, waterPlane?.height ?: 0f)
+
+  fun setCityShoreline(bitmap: Bitmap) {
+    val plane = waterPlane ?: return
+    // The shipped mask is baked against the original city.glb terrain.
+    if (kotlin.math.abs(plane.minX - 43.537f) < .05f &&
+      kotlin.math.abs(plane.maxX - 562.657f) < .05f &&
+      kotlin.math.abs(plane.minZ + 566.229f) < .05f &&
+      kotlin.math.abs(plane.maxZ - 318.577f) < .05f &&
+      kotlin.math.abs(plane.height + 7.288f) < .05f
+    ) optics.setShoreline(bitmap, plane)
+  }
+
   private fun refreshAnimatedWater() {
     val manager = engine.renderableManager
-    hasAnimatedWater = asset.renderableEntities.any { entity ->
+    for (entity in waterEntities) {
+      manager.setLayerMask(manager.getInstance(entity), 1 or WATER_LAYER, 1)
+    }
+    waterEntities.clear()
+    hasAnimatedWater = false
+    waterPlane = null
+    for (entity in asset.renderableEntities) {
       val instance = manager.getInstance(entity)
-      instance != 0 && (0 until manager.getPrimitiveCount(instance)).any {
-        manager.getMaterialInstanceAt(instance, it).material.name == "LumenWater"
+      if (instance == 0) continue
+      val primitives = 0 until manager.getPrimitiveCount(instance)
+      val water = primitives.count { manager.getMaterialInstanceAt(instance, it).material.name == "LumenWater" }
+      if (water == 0) continue
+      hasAnimatedWater = true
+      if (isExterior && water == primitives.count()) {
+        waterEntities.add(entity)
+        manager.setLayerMask(instance, 1 or WATER_LAYER, WATER_LAYER)
+        val plane = horizontalWaterPlane(entity, manager.getAxisAlignedBoundingBox(instance, Box()))
+        if (plane != null && plane.area > (waterPlane?.area ?: 0f)) waterPlane = plane
       }
     }
+  }
+
+  private fun horizontalWaterPlane(entity: Int, box: Box): VisualizationWaterPlane? {
+    val transforms = engine.transformManager
+    val instance = transforms.getInstance(entity)
+    if (instance == 0) return null
+    val matrix = transforms.getWorldTransform(instance, FloatArray(16))
+    val center = box.center
+    val extents = box.halfExtent
+    val world = FloatArray(3) { i ->
+      matrix[i] * center[0] + matrix[i + 4] * center[1] + matrix[i + 8] * center[2] + matrix[i + 12]
+    }
+    val half = FloatArray(3) { i ->
+      kotlin.math.abs(matrix[i]) * extents[0] + kotlin.math.abs(matrix[i + 4]) * extents[1] +
+        kotlin.math.abs(matrix[i + 8]) * extents[2]
+    }
+    if (half[1] > minOf(half[0], half[2]) * .03f || minOf(half[0], half[2]) < .1f) return null
+    return VisualizationWaterPlane(
+      world[1] + half[1], world[0] - half[0], world[0] + half[0], world[2] - half[2], world[2] + half[2],
+    )
   }
 
   fun destroy() {
@@ -139,6 +208,7 @@ internal class TexturedGltfAsset private constructor(
     scene.removeEntities(asset.entities)
     assetLoader.destroyAsset(asset)
     materialEditor?.destroy()
+    autoFacade.destroy()
     optics.destroy()
     assetLoader.destroy()
     materials.destroyMaterials()
@@ -146,6 +216,11 @@ internal class TexturedGltfAsset private constructor(
   }
 
   companion object {
+    private val finishRoughness = mapOf(
+      "concrete" to .77f, "paving" to .70f, "black pave" to .76f, "street" to .84f,
+      "sand" to .88f, "grass" to .87f, "grasss" to .87f, "light grey" to .62f,
+      "bldgs" to .62f, "stainless steel" to .25f,
+    )
     /** The input must be a direct buffer containing a complete, embedded GLB. */
     fun load(
       engine: Engine,
@@ -153,6 +228,7 @@ internal class TexturedGltfAsset private constructor(
       bytes: ByteBuffer,
       materialPreferences: SharedPreferences? = null,
       modelKey: String = "",
+      isExterior: Boolean = false,
       openMaterialAsset: ((String) -> InputStream)? = null,
     ): TexturedGltfAsset {
       require(bytes.isDirect) { "GLB input must be a direct ByteBuffer" }
@@ -167,7 +243,7 @@ internal class TexturedGltfAsset private constructor(
         require(asset.resourceUris.isEmpty()) { "External glTF resources are not supported" }
         resources = ResourceLoader(engine)
         check(resources.asyncBeginLoad(asset)) { "Could not begin loading GLB resources" }
-        return TexturedGltfAsset(engine, scene, materials, loader, asset, resources, bytes, materialPreferences, modelKey, openMaterialAsset)
+        return TexturedGltfAsset(engine, scene, materials, loader, asset, resources, bytes, materialPreferences, modelKey, isExterior, openMaterialAsset)
       } catch (error: Throwable) {
         resources?.destroy()
         asset?.let { loader.destroyAsset(it) }

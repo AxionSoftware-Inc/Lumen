@@ -9,11 +9,15 @@ import kotlin.math.abs
 /** The original GLB material slots and CPU geometry needed for picking multi-material meshes. */
 internal class VisualizationGlbMaterials private constructor(
   private val names: List<String>,
+  private val untexturedNames: Set<String>,
+  private val hasAnyUntextured: Boolean,
+  private val descriptions: List<Description>,
   private val byNodeName: Map<String, List<List<Primitive>>>,
   private val byMaterialNames: Map<List<String>, List<List<Primitive>>>,
   private val binary: ByteBuffer?,
   val fingerprint: String,
 ) {
+  data class Description(val transparent: Boolean, val transmission: Boolean, val mirrorLike: Boolean)
   data class Accessor(val offset: Int, val stride: Int, val count: Int, val type: Int)
   data class Primitive(
     val material: Int,
@@ -24,6 +28,16 @@ internal class VisualizationGlbMaterials private constructor(
   )
 
   fun name(id: Int): String = names.getOrNull(id)?.takeIf { it.isNotBlank() } ?: "Material ${id + 1}"
+
+  fun isUntexturedMaterial(name: String): Boolean {
+    if (name.isBlank()) return hasAnyUntextured
+    return name in untexturedNames
+  }
+
+  fun description(id: Int): Description? = descriptions.getOrNull(id)
+
+  fun description(name: String): Description? =
+    names.indices.filter { names[it] == name }.map { descriptions[it] }.distinct().singleOrNull()
 
   fun primitives(nodeName: String, materialNames: List<String>): List<Primitive>? {
     val named = byNodeName[nodeName].orEmpty().filter { primitives ->
@@ -89,6 +103,33 @@ internal class VisualizationGlbMaterials private constructor(
       val meshes = root.optJSONArray("meshes") ?: return null
       val materialList = root.optJSONArray("materials")
       val names = List(materialList?.length() ?: 0) { materialList?.optJSONObject(it)?.optString("name").orEmpty() }
+      val untexturedNames = mutableSetOf<String>()
+      var hasAnyUntextured = materialList == null || materialList.length() == 0
+      for (i in 0 until (materialList?.length() ?: 0)) {
+        val matObj = materialList?.optJSONObject(i) ?: continue
+        val pbr = matObj.optJSONObject("pbrMetallicRoughness")
+        val hasTexture = pbr?.has("baseColorTexture") == true ||
+          pbr?.has("metallicRoughnessTexture") == true ||
+          matObj.has("normalTexture") ||
+          matObj.has("emissiveTexture")
+        if (!hasTexture) {
+          hasAnyUntextured = true
+          val mName = names[i]
+          if (mName.isNotBlank()) untexturedNames.add(mName)
+        }
+      }
+      val descriptions = names.indices.map { index ->
+        val material = materialList?.optJSONObject(index)
+        val transmission = material?.optJSONObject("extensions")?.optJSONObject("KHR_materials_transmission")
+          ?.optDouble("transmissionFactor", 0.0)?.let { it > 0.001 } ?: false
+        val pbr = material?.optJSONObject("pbrMetallicRoughness")
+        Description(
+          material?.optString("alphaMode") == "BLEND" || transmission,
+          transmission,
+          pbr?.optDouble("roughnessFactor", 1.0)?.let { it < 0.08 } == true &&
+            !checkNotNull(pbr).has("metallicRoughnessTexture"),
+        )
+      }
       val views = root.optJSONArray("bufferViews")
       val accessors = root.optJSONArray("accessors")
       val binaryStart = data.position() + 8L
@@ -143,7 +184,7 @@ internal class VisualizationGlbMaterials private constructor(
         primitives.map { names.getOrNull(it.material).orEmpty() }
       }
       val fingerprint = CRC32().apply { update(jsonBytes) }.value.toString(16)
-      return VisualizationGlbMaterials(names, byName, signatures,
+      return VisualizationGlbMaterials(names, untexturedNames, hasAnyUntextured, descriptions, byName, signatures,
         data.takeIf { meshSlots.any { slots -> slots.any { it.positions != null } } }, fingerprint)
     }
   }

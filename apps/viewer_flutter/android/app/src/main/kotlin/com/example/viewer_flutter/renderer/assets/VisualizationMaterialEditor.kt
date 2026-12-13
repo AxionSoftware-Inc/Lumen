@@ -127,17 +127,21 @@ internal class VisualizationMaterialEditor(
       renderables.setMaterialInstanceAt(instance, slot.index, replacement)
       affected.add(slot.entity)
     }
+    if (preset == null) overrides.remove(id) else overrides[id] = preset
     for (entity in affected) {
       val instance = renderables.getInstance(entity)
-      val castsShadow = entity in shadowCasters && (0 until renderables.getPrimitiveCount(instance)).any {
-        val current = renderables.getMaterialInstanceAt(instance, it).material
-        current.refractionMode == Material.RefractionMode.NONE &&
-          current.blendingMode != Material.BlendingMode.TRANSPARENT &&
-          current.blendingMode != Material.BlendingMode.FADE
+      val castsShadow = entity in shadowCasters && entities[entity].orEmpty().any { slot ->
+        val active = overrides[slot.primitive.material]
+        if (active != null) active.optical == null else {
+          val original = slot.original.material
+          original.name != "LumenWater" && original.name != "LumenGlazing" &&
+            !(layout.description(slot.primitive.material)?.transparent ?:
+              (original.blendingMode == Material.BlendingMode.TRANSPARENT ||
+                original.blendingMode == Material.BlendingMode.FADE))
+        }
       }
       renderables.setCastShadows(instance, castsShadow)
     }
-    if (preset == null) overrides.remove(id) else overrides[id] = preset
     return true
   }
 

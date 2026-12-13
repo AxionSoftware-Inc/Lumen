@@ -99,7 +99,8 @@ private fun grassMesh(): SiteMesh = MeshBuilder().apply {
     val height = .11f + random.nextFloat() * .28f
     val dx = width * cos(a)
     val dz = width * sin(a)
-    val color = Point(.055f, .102f + random.nextFloat() * .092f, .024f)
+    val tone = random.nextFloat()
+    val color = Point(.057f + tone * .032f, .074f + tone * .036f, .029f + tone * .019f)
     val tip = Point(x + .10f * sin(a), height, z + .10f * cos(a))
     quad(Point(x - dx, 0f, z - dz), Point(x + dx, 0f, z + dz), tip, tip, color)
   }

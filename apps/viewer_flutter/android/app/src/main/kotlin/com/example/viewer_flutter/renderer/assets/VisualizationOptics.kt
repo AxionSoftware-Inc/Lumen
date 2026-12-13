@@ -1,11 +1,13 @@
 package com.example.viewer_flutter
 
+import android.graphics.Bitmap
 import android.util.Log
 import com.google.android.filament.Engine
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
+import com.google.android.filament.android.TextureHelper
 import com.google.android.filament.filamat.MaterialBuilder
 import java.nio.ByteBuffer
 import java.util.Locale
@@ -42,6 +44,44 @@ internal class VisualizationOptics(private val engine: Engine) {
   private val instances = mutableMapOf<OpticalSurface, MaterialInstance>()
   private var windowGlow = 0f
   private var rippleTexture: Texture? = null
+  private var shoreTexture: Texture? = null
+  private var planarTexture: Texture? = null
+  private var reflectionHeight = 0f
+  private val clampSampler = TextureSampler(
+    TextureSampler.MinFilter.LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.CLAMP_TO_EDGE,
+  )
+
+  fun setPlanarReflection(texture: Texture?, height: Float) {
+    if (texture === planarTexture && height == reflectionHeight) return
+    planarTexture = texture
+    reflectionHeight = height
+    instances[OpticalSurface.WATER]?.let(::bindPlanarReflection)
+  }
+
+  private fun bindPlanarReflection(instance: MaterialInstance) {
+    instance.setParameter("planarMap", planarTexture ?: checkNotNull(rippleTexture), clampSampler)
+    instance.setParameter("planarEnabled", if (planarTexture != null) 1f else 0f)
+    instance.setParameter("reflectionHeight", reflectionHeight)
+  }
+
+  fun setShoreline(bitmap: Bitmap, plane: VisualizationWaterPlane) {
+    val instance = instances[OpticalSurface.WATER] ?: return
+    if (shoreTexture != null) return
+    val texture = Texture.Builder().width(bitmap.width).height(bitmap.height).levels(1)
+      .format(Texture.InternalFormat.RGBA8).build(engine)
+    try {
+      TextureHelper.setBitmap(engine, texture, 0, bitmap)
+    } catch (error: Exception) {
+      engine.destroyTexture(texture)
+      throw error
+    }
+    shoreTexture = texture
+    instance.setParameter("shoreMap", texture, clampSampler)
+    instance.setParameter("shoreOriginScale", plane.minX, plane.minZ,
+      1f / (plane.maxX - plane.minX), 1f / (plane.maxZ - plane.minZ))
+    instance.setParameter("shoreHeight", plane.height)
+    instance.setParameter("shoreEnabled", 1f)
+  }
 
   fun setWindowGlow(strength: Float) {
     windowGlow = strength
@@ -64,7 +104,7 @@ internal class VisualizationOptics(private val engine: Engine) {
           setParameter("absorption", 1.5f, 0.32f, 0.48f)
         }
         OpticalSurface.TINTED_GLASS -> {
-          setParameter("roughness", 0.085f)
+          setParameter("roughness", 0.14f)
           setParameter("transmission", 0.89f)
           setParameter("absorption", 40f, 19f, 8f)
         }
@@ -73,11 +113,16 @@ internal class VisualizationOptics(private val engine: Engine) {
           setParameter("transmission", 0.94f)
           setParameter("absorption", 1.5f, 0.65f, 0.8f)
         }
-        OpticalSurface.WATER -> setParameter(
-          "rippleMap", rippleTexture ?: buildRippleTexture().also { rippleTexture = it },
-          TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
-            TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT),
-        )
+        OpticalSurface.WATER -> {
+          val ripples = rippleTexture ?: buildRippleTexture().also { rippleTexture = it }
+          setParameter("rippleMap", ripples, TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
+            TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT))
+          setParameter("shoreMap", ripples, clampSampler)
+          setParameter("shoreOriginScale", 0f, 0f, 0f, 0f)
+          setParameter("shoreHeight", 0f)
+          setParameter("shoreEnabled", 0f)
+          bindPlanarReflection(this)
+        }
       }
       instances[surface] = this
     }
@@ -98,10 +143,18 @@ internal class VisualizationOptics(private val engine: Engine) {
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .optimization(MaterialBuilder.Optimization.NONE)
     if (water) {
-      builder.samplerParameter(
-        MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
-        MaterialBuilder.ParameterPrecision.DEFAULT, "rippleMap",
-      )
+      for (name in listOf("rippleMap", "planarMap", "shoreMap")) {
+        builder.samplerParameter(
+          MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
+          MaterialBuilder.ParameterPrecision.DEFAULT, name,
+        )
+      }
+      builder
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "planarEnabled")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "reflectionHeight")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreEnabled")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreHeight")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "shoreOriginScale")
     } else {
       builder
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
@@ -153,6 +206,7 @@ internal class VisualizationOptics(private val engine: Engine) {
     instances.values.forEach(engine::destroyMaterialInstance)
     materials.values.filterNotNull().forEach(engine::destroyMaterial)
     rippleTexture?.let(engine::destroyTexture)
+    shoreTexture?.let(engine::destroyTexture)
   }
 }
 
@@ -184,24 +238,49 @@ private const val WATER_SHADER = """
     return direction * (cos(cycle) * strength * visible);
   }
   void material(inout MaterialInputs material) {
-    highp float2 p = getUserWorldPosition().xz;
+    highp float3 world = getUserWorldPosition();
+    highp float2 p = world.xz;
     highp float cycle = getUserTimeMod(64.0) / 64.0;
     highp float t = cycle * 6.2831853;
-    highp float2 slope = wave(p, float2(0.94, 0.34), 1.4, -10.0 * t, 0.032)
-                       + wave(p, float2(-0.44, 0.90), 3.1, -18.0 * t, 0.020)
-                       + wave(p, float2(0.65, -0.76), 6.2, -26.0 * t, 0.012);
-    float2 ripples = texture(materialParams_rippleMap, p * .65 + cycle * float2(3.0, -2.0)).xy - .5;
-    ripples += texture(materialParams_rippleMap, p.yx * 1.07 + cycle * float2(-4.0, 3.0)).yx - .5;
-    slope += ripples * .25;
+    highp float2 warped = p + .68 * sin(p.yx * float2(.39, .33) + float2(t * 2.0, -t * 3.0));
+    highp float2 slope = wave(warped, float2(0.94, 0.34), 1.4, -10.0 * t, 0.023)
+                       + wave(warped, float2(-0.44, 0.90), 3.1, -18.0 * t, 0.018)
+                       + wave(warped, float2(0.65, -0.76), 6.2, -26.0 * t, 0.012);
+    float2 ripples = texture(materialParams_rippleMap, warped * .65 + cycle * float2(3.0, -2.0)).xy - .5;
+    ripples += texture(materialParams_rippleMap, warped.yx * 1.07 + cycle * float2(-4.0, 3.0)).yx - .5;
+    slope += ripples * .19;
     float3 slopeWorld = float3(slope.x, 0.0, slope.y);
     float3x3 basis = getWorldTangentFrame();
     material.normal = normalize(float3(dot(slopeWorld, basis[0]), dot(slopeWorld, basis[1]), 1.0));
     prepareMaterial(material);
-    material.baseColor = float4(0.021, 0.16, 0.20, 1.0);
-    material.roughness = 0.12;
+    float shore = 1.0;
+    float foam = 0.0;
+    if (materialParams.shoreEnabled > 0.5 && abs(world.y - materialParams.shoreHeight) < 0.75) {
+      highp float4 transform = materialParams.shoreOriginScale;
+      highp float2 uv = (p - transform.xy) * transform.zw;
+      if (all(greaterThanEqual(uv, float2(0.0))) && all(lessThanEqual(uv, float2(1.0)))) {
+        shore = texture(materialParams_shoreMap, uv).r;
+        float band = smoothstep(0.012, 0.06, shore) * (1.0 - smoothstep(0.08, 0.28, shore));
+        float breakup = 0.5 + 0.30 * sin(p.x * 0.7 + p.y * 0.55 - 13.0 * t)
+                            + 0.20 * sin(p.y * 1.52 - p.x * 0.39 + 8.0 * t);
+        foam = band * smoothstep(0.36, 0.82, breakup) * 0.60;
+      }
+    }
+    float contact = mix(0.54, 1.0, smoothstep(0.015, 0.43, shore));
+    float3 water = mix(float3(0.035, 0.12, 0.11), float3(0.021, 0.068, 0.084), smoothstep(0.0, 0.92, shore));
+    material.baseColor = float4(mix(water * contact, float3(0.48, 0.54, 0.52), foam), 1.0);
+    material.roughness = mix(0.085, 0.62, foam);
     material.ior = 1.333;
-    material.transmission = 0.93;
+    material.transmission = mix(0.86 * contact, 0.22, foam);
     material.thickness = 0.45;
     material.absorption = float3(1.35, 0.30, 0.15);
+    if (materialParams.planarEnabled > 0.5 && abs(world.y - materialParams.reflectionHeight) < 0.65) {
+      highp float2 uv = getNormalizedViewportCoord().xy;
+      highp float2 distorted = clamp(uv + slope * 0.021, float2(0.0), float2(1.0));
+      float3 reflected = texture(materialParams_planarMap, uvToRenderTargetUV(distorted)).rgb;
+      float fresnel = 0.0204 + 0.9796 * pow(1.0 - getNdotV(), 5.0);
+      float weight = (0.20 + 0.76 * fresnel) * (1.0 - foam) * contact;
+      material.emissive = float4(reflected * weight, 0.0);
+    }
   }
 """
