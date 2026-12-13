@@ -288,6 +288,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   double _cloudCover = 0.45;
   double _skyHaze = 0.40;
   double _skyWarmth = 0.50;
+  String _skyTint = 'natural';
   double _buildingLightDensity = 0.45;
   double _buildingLightIntensity = 1.0;
   double _buildingLightWarmth = 0.72;
@@ -295,6 +296,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   bool _lightingPending = false;
   bool _lightingPendingRebake = false;
   bool _lightingPendingInteractive = false;
+  bool _backgroundCity = true;
   String _ground = 'site';
 
   void _openProject(_VisualizationProjectItem project) {
@@ -316,9 +318,11 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _cloudCover = 0.45;
       _skyHaze = 0.40;
       _skyWarmth = 0.50;
+      _skyTint = 'natural';
       _buildingLightDensity = 0.45;
       _buildingLightIntensity = 1.0;
       _buildingLightWarmth = 0.72;
+      _backgroundCity = true;
       _ground = 'site';
     });
   }
@@ -490,6 +494,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           'cloudCover': _cloudCover,
           'skyHaze': _skyHaze,
           'skyWarmth': _skyWarmth,
+          'skyTint': _skyTint,
           'buildingLightDensity': _buildingLightDensity,
           'buildingLightIntensity': _buildingLightIntensity,
           'buildingLightWarmth': _buildingLightWarmth,
@@ -520,6 +525,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       await _lightingChannel.invokeMethod<void>('setGround', surface);
     } on MissingPluginException {
       // The platform view can be disposed while the dropdown closes.
+    }
+  }
+
+  Future<void> _applyBackgroundCity(bool enabled) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setBackgroundCity', enabled);
+    } on MissingPluginException {
+      // The platform view can be disposed while toggling.
     }
   }
 
@@ -966,6 +979,47 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                 },
                                 onChangeEnd: (_) => unawaited(_applyLighting()),
                               ),
+                              const Text(
+                                'Osmon tusi (Archviz)',
+                                style: TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 11,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: <(String, String)>[
+                                  ('natural', 'Tabiiy'),
+                                  ('rose', 'Pushti'),
+                                  ('peach', 'Shaftoli'),
+                                  ('lavender', 'Binafsha'),
+                                  ('cyan', 'Moviy'),
+                                ].map(((String, String) entry) {
+                                  final selected = _skyTint == entry.$1;
+                                  return ChoiceChip(
+                                    label: Text(
+                                      entry.$2,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: selected
+                                            ? Colors.white
+                                            : const Color(0xFFCBD5E1),
+                                      ),
+                                    ),
+                                    selected: selected,
+                                    selectedColor: const Color(0xFF7C3AED),
+                                    backgroundColor: const Color(0xFF1E293B),
+                                    side: BorderSide.none,
+                                    onSelected: (_) {
+                                      setState(() => _skyTint = entry.$1);
+                                      unawaited(_applyLighting());
+                                    },
+                                  );
+                                }).toList(growable: false),
+                              ),
+                              const SizedBox(height: 8),
                               Text(
                                 'Bino chiroqlari soni: ${(_buildingLightDensity * 100).round()}%',
                                 style: const TextStyle(
@@ -1040,6 +1094,22 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                                   if (surface == null) return;
                                   setState(() => _ground = surface);
                                   unawaited(_applyGround(surface));
+                                },
+                              ),
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: const Text(
+                                  'Orqa fon shahri',
+                                  style: TextStyle(
+                                    color: Color(0xFFCBD5E1),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                value: _backgroundCity,
+                                onChanged: (enabled) {
+                                  setState(() => _backgroundCity = enabled);
+                                  unawaited(_applyBackgroundCity(enabled));
                                 },
                               ),
                             ],

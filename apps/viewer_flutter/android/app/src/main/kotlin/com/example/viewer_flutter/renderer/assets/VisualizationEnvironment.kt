@@ -111,8 +111,9 @@ internal class VisualizationEnvironment(
     cloudCover: Float = 0.45f,
     haze: Float = 0.40f,
     skyWarmth: Float = 0.50f,
+    skyTintId: String = "natural",
   ): FloatArray {
-    val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth)
+    val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth, skyTintId)
     when (season) {
       "spring" -> ground.setParameter("grassTint", 0.96f, 1.06f, 0.98f)
       "autumn" -> ground.setParameter("grassTint", 1.23f, 0.90f, 0.82f)

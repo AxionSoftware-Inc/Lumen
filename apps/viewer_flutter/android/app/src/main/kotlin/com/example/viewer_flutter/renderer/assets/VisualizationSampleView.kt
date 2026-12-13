@@ -109,6 +109,7 @@ internal class VisualizationSampleView(
   private var skybox: com.google.android.filament.Skybox? = null
   private var skyboxTexture: com.google.android.filament.Texture? = null
   private var exteriorEnvironment: VisualizationEnvironment? = null
+  private var backgroundCity: VisualizationBackgroundCity? = null
   private val isCity = isExterior && listOfNotNull(filePath, assetPath, sceneId).any {
     File(it).nameWithoutExtension.equals("city", ignoreCase = true)
   }
@@ -311,6 +312,14 @@ internal class VisualizationSampleView(
           try {
             environment.load()
             exteriorEnvironment = environment
+            val bgCity = VisualizationBackgroundCity(engine, scene, bounds)
+            try {
+              bgCity.load()
+              backgroundCity = bgCity
+            } catch (error: Exception) {
+              bgCity.destroy()
+              Log.w("LumenSample", "Could not initialize background city", error)
+            }
           } catch (error: Exception) {
             environment.destroy()
             Log.e("LumenSample", "Could not initialize the exterior environment", error)
@@ -404,6 +413,7 @@ internal class VisualizationSampleView(
           val cloudCover = (args?.get("cloudCover") as? Number)?.toFloat() ?: 0.45f
           val skyHaze = (args?.get("skyHaze") as? Number)?.toFloat() ?: 0.40f
           val skyWarmth = (args?.get("skyWarmth") as? Number)?.toFloat() ?: 0.50f
+          val skyTint = args?.get("skyTint") as? String ?: "natural"
           val lightDensity = (args?.get("buildingLightDensity") as? Number)?.toFloat()
           val lightIntensity = (args?.get("buildingLightIntensity") as? Number)?.toFloat()
           val lightWarmth = (args?.get("buildingLightWarmth") as? Number)?.toFloat()
@@ -426,12 +436,21 @@ internal class VisualizationSampleView(
             cloudCover = cloudCover,
             skyHaze = skyHaze,
             skyWarmth = skyWarmth,
+            skyTint = skyTint,
             interactive = interactive,
           )
           result.success(null)
         }
         "setGround" -> {
           exteriorEnvironment?.setSurface(call.arguments as? String ?: "site")
+          requestRender()
+          result.success(null)
+        }
+        "setBackgroundCity" -> {
+          val enabled = call.arguments as? Boolean ?: true
+          backgroundCity?.setVisible(enabled)
+          waterReflection?.invalidate()
+          settleFrames = 2
           requestRender()
           result.success(null)
         }
@@ -982,7 +1001,9 @@ internal class VisualizationSampleView(
     applyCamera()
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
     if (lightsAnimating || (asset != null && !asset.isLoading)) {
-      asset?.setBuildingLighting(buildingLighting.uniformValues())
+      val lightVals = buildingLighting.uniformValues()
+      asset?.setBuildingLighting(lightVals)
+      backgroundCity?.setBuildingLighting(lightVals)
     }
     asset?.waterPlane?.let { plane ->
       try {
@@ -1297,6 +1318,7 @@ internal class VisualizationSampleView(
     cloudCover: Float = 0.45f,
     skyHaze: Float = 0.40f,
     skyWarmth: Float = 0.50f,
+    skyTint: String = "natural",
     interactive: Boolean = false,
   ) {
     val azRad = Math.toRadians(azimuthDegrees)
@@ -1341,7 +1363,9 @@ internal class VisualizationSampleView(
       else -> ((9.0 - altitude) / 15.0).coerceIn(0.0, 1.0).toFloat()
     }
     buildingLighting.setTargetGlow(fixtureGlow * 2.35f)
-    sample?.setBuildingLighting(buildingLighting.uniformValues())
+    val lightVals = buildingLighting.uniformValues()
+    sample?.setBuildingLighting(lightVals)
+    backgroundCity?.setBuildingLighting(lightVals)
     exteriorEnvironment?.updateStreetLights(fixtureGlow)
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
@@ -1373,7 +1397,7 @@ internal class VisualizationSampleView(
     if (isExterior) {
       val sensitivity = baseSensitivity * evMult
       camera.setExposure(16f, 1f / 125f, sensitivity)
-      val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth)
+      val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
       view.fogOptions = View.FogOptions().apply {
         enabled = true
         distance = if (horizon != null) (baseSceneDistance * 1.45).toFloat().coerceAtLeast(36f)
@@ -1440,6 +1464,7 @@ internal class VisualizationSampleView(
     destroyBakedShadowBatch()
     sample?.setPlanarReflection(null)
     waterReflection?.destroy()
+    backgroundCity?.destroy()
     exteriorEnvironment?.destroy()
     sample?.destroy()
     interiorLights.forEach { entity ->

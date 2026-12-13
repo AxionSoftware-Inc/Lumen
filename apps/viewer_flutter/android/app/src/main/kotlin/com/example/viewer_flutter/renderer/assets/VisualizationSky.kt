@@ -33,6 +33,8 @@ internal class VisualizationSky(
     private set
   var skyWarmth: Float = 0.50f
     private set
+  var skyTintId: String = "natural"
+    private set
 
   private var entity: Int = 0
   private var vb: VertexBuffer? = null
@@ -60,6 +62,7 @@ internal class VisualizationSky(
       .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "zenith")
       .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sunset")
       .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyParams")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyTint")
       .material(PROCEDURAL_SKY_SHADER)
       .build(engine)
     check(pkg.isValid) { "Could not compile LumenProceduralSky" }
@@ -68,6 +71,7 @@ internal class VisualizationSky(
     material = mat
     val inst = mat.createInstance().apply {
       setParameter("skyParams", 0f, cloudCover, haze, skyWarmth)
+      setParameter("skyTint", 1f, 1f, 1f, 0f)
     }
     instance = inst
 
@@ -110,10 +114,12 @@ internal class VisualizationSky(
     cloudCover: Float = this.cloudCover,
     haze: Float = this.haze,
     skyWarmth: Float = this.skyWarmth,
+    skyTintId: String = this.skyTintId,
   ) {
     this.cloudCover = cloudCover.coerceIn(0f, 1f)
     this.haze = haze.coerceIn(0f, 1f)
     this.skyWarmth = skyWarmth.coerceIn(0f, 1f)
+    this.skyTintId = skyTintId
   }
 
   fun updateCamera(yaw: Double, pitch: Double, aspect: Double) {
@@ -140,8 +146,9 @@ internal class VisualizationSky(
     cloudCover: Float = this.cloudCover,
     haze: Float = this.haze,
     skyWarmth: Float = this.skyWarmth,
+    skyTintId: String = this.skyTintId,
   ): FloatArray {
-    configure(cloudCover, haze, skyWarmth)
+    configure(cloudCover, haze, skyWarmth, skyTintId)
     val inst = instance
     val daylight = smoothstep(-5.0, 24.0, altitude)
     val twilight = smoothstep(-12.0, 2.0, altitude) * (1f - daylight)
@@ -153,14 +160,24 @@ internal class VisualizationSky(
       else -> 0f
     }
     val w = (warmShift * 0.25f + seasonWarm).coerceIn(-0.35f, 0.45f)
-    val horizon = floatArrayOf(
+    val tintVals = when (this.skyTintId) {
+      "rose" -> floatArrayOf(1.18f, 0.78f, 0.96f, 0.42f)
+      "peach" -> floatArrayOf(1.20f, 0.90f, 0.72f, 0.40f)
+      "lavender" -> floatArrayOf(0.88f, 0.80f, 1.22f, 0.40f)
+      "cyan" -> floatArrayOf(0.76f, 1.06f, 1.18f, 0.36f)
+      else -> floatArrayOf(1.0f, 1.0f, 1.0f, 0.0f)
+    }
+    val rawHorizon = floatArrayOf(
       (0.034f + 0.47f * daylight + 0.29f * twilight + w * 0.18f).coerceIn(0.01f, 1.2f),
       (0.044f + 0.55f * daylight + 0.11f * twilight + w * 0.04f).coerceIn(0.01f, 1.2f),
       (0.091f + 0.63f * daylight + 0.055f * twilight - w * 0.16f).coerceIn(0.01f, 1.2f),
     )
+    val horizon = FloatArray(3) { i ->
+      rawHorizon[i] * (1f - tintVals[3] + tintVals[3] * tintVals[i])
+    }
     if (inst != null) {
       inst.setParameter("sun", -direction[0], -direction[1], -direction[2])
-      inst.setParameter("horizon", horizon[0], horizon[1], horizon[2])
+      inst.setParameter("horizon", rawHorizon[0], rawHorizon[1], rawHorizon[2])
       inst.setParameter(
         "zenith",
         (0.005f + 0.055f * daylight + w * 0.02f).coerceIn(0.002f, 0.8f),
@@ -174,8 +191,8 @@ internal class VisualizationSky(
         (0.065f + 0.29f * daylight - w * 0.12f).coerceIn(0.02f, 0.8f),
       )
       val glow = twilight * (0.72f + 0.45f * this.skyWarmth) + daylight * 0.14f
-      // skyParams: x=glow, y=cloudCover, z=haze, w=night
       inst.setParameter("skyParams", glow, this.cloudCover, this.haze, night)
+      inst.setParameter("skyTint", tintVals[0], tintVals[1], tintVals[2], tintVals[3])
     }
     return horizon
   }
@@ -218,6 +235,19 @@ private const val PROCEDURAL_SKY_SHADER = """
     v += 0.15 * skyNoise(p * 4.41 + float2(5.1, 23.7));
     return v;
   }
+  float starLayer(highp float3 ray, float scale, float densityCut) {
+    highp float2 gridUv = (ray.xz / (ray.y + 0.42)) * scale;
+    highp float2 cell = floor(gridUv);
+    highp float2 local = fract(gridUv);
+    float rnd = skyHash(cell);
+    if (rnd < densityCut) return 0.0;
+    highp float2 center = float2(0.25 + 0.5 * skyHash(cell + float2(7.1, 13.7)),
+                                 0.25 + 0.5 * skyHash(cell + float2(19.3, 3.9)));
+    float d = length(local - center);
+    float pinpoint = exp(-d * d * 55.0);
+    float mag = pow((rnd - densityCut) / (1.0 - densityCut), 2.2);
+    return pinpoint * mag;
+  }
   void material(inout MaterialInputs material) {
     prepareMaterial(material);
     highp float2 uv = getUV0();
@@ -230,46 +260,68 @@ private const val PROCEDURAL_SKY_SHADER = """
     float haze = materialParams.skyParams.z;
     float night = materialParams.skyParams.w;
 
-    float horizonPow = mix(0.62, 0.28, haze);
-    float3 sky = mix(materialParams.horizon, materialParams.zenith, pow(elevation, horizonPow));
-    float scattering = pow(max(0.0, alignment), 6.0) * exp(-elevation * mix(4.2, 2.2, haze));
+    // Multi-stop Rayleigh sky gradient + Mie horizon glow.
+    float horizonPow = mix(0.58, 0.26, haze);
+    float3 midSky = mix(materialParams.horizon, materialParams.zenith, 0.42);
+    float t1 = smoothstep(0.0, 0.26, elevation);
+    float t2 = pow(elevation, horizonPow);
+    float3 sky = mix(materialParams.horizon, midSky, t1);
+    sky = mix(sky, materialParams.zenith, t2);
+
+    float scattering = pow(max(0.0, alignment), 5.0) * exp(-elevation * mix(4.0, 2.0, haze));
     sky += materialParams.sunset * glow * scattering * smoothstep(-0.04, 0.02, ray.y);
-    float disk = smoothstep(0.99987, 0.99996, alignment) * smoothstep(0.0, 0.025, ray.y);
-    sky += 3.0 * disk * materialParams.sunset;
 
-    // Horizon atmospheric haze band.
-    float hazeBand = exp(-elevation * mix(14.0, 4.5, haze)) * haze * 0.38;
-    sky = mix(sky, materialParams.horizon * 1.08, hazeBand);
+    // Realistic solar aureole + crisp sun disc.
+    float above = smoothstep(0.0, 0.025, ray.y);
+    float aureole = (pow(max(0.0, alignment), 96.0) * 0.45 + pow(max(0.0, alignment), 14.0) * 0.12) * above;
+    float disk = smoothstep(0.99991, 0.99997, alignment) * above;
+    sky += (3.2 * disk + aureole) * materialParams.sunset;
 
-    // Moon and crisp procedural starfield at evening/night.
-    if (night > 0.01 && ray.y > 0.0) {
-      highp float3 moonDir = normalize(float3(-materialParams.sun.x, max(0.28, -materialParams.sun.y + 0.38), -materialParams.sun.z));
-      float moonAlign = dot(ray, moonDir);
-      float moonDisk = smoothstep(0.99965, 0.99982, moonAlign);
-      float moonHalo = pow(max(0.0, moonAlign), 48.0) * 0.25;
-      sky += (float3(0.85, 0.91, 1.0) * (moonDisk * 2.2 + moonHalo)) * night;
+    // Atmospheric horizon haze band blending smoothly into scene fog.
+    float hazeBand = exp(-elevation * mix(13.0, 4.2, haze)) * haze * 0.42;
+    sky = mix(sky, materialParams.horizon * 1.06, hazeBand);
 
-      highp float2 starCell = floor((ray.xz / (ray.y + 0.35)) * 220.0);
-      float starRand = skyHash(starCell);
-      if (starRand > 0.9945) {
-        float twinkle = (starRand - 0.9945) / 0.0055;
-        sky += float3(0.78, 0.86, 1.0) * twinkle * 1.4 * smoothstep(0.06, 0.32, ray.y) * night;
-      }
+    // Apply archviz artistic sky tint (rose, peach, lavender, cyan) before clouds/stars.
+    float tintStrength = materialParams.skyTint.a;
+    if (tintStrength > 0.005) {
+      sky = mix(sky, sky * materialParams.skyTint.rgb, tintStrength);
     }
 
-    // Dynamic procedural clouds lit by sun/horizon/sunset colors.
-    if (cloudCover > 0.02 && ray.y > 0.015) {
-      highp float2 cloudUv = ray.xz / (ray.y + 0.16);
+    // Dynamic procedural clouds with sunlit rim & horizon perspective fade.
+    float cloudDensity = 0.0;
+    if (cloudCover > 0.02 && ray.y > 0.01) {
+      highp float2 cloudUv = ray.xz / (ray.y + 0.14);
       float f = skyFbm(cloudUv * 1.45 + float2(3.2, -1.8));
       float threshold = mix(0.76, 0.34, cloudCover);
-      float density = smoothstep(threshold, threshold + 0.24, f) * smoothstep(0.015, 0.16, ray.y);
-      float sunLit = 0.35 + 0.65 * pow(max(0.0, alignment * 0.5 + 0.5), 2.0);
-      float3 dayCloud = mix(materialParams.horizon * 1.15, float3(1.05, 1.05, 1.08), sunLit);
-      float3 duskCloud = mix(materialParams.zenith * 1.6, materialParams.sunset * 0.95, sunLit);
+      cloudDensity = smoothstep(threshold, threshold + 0.24, f) * smoothstep(0.01, 0.20, ray.y);
+      float sunLit = 0.30 + 0.70 * pow(max(0.0, alignment * 0.5 + 0.5), 2.0);
+      float silverLining = pow(max(0.0, alignment), 10.0) * (1.0 - cloudDensity * 0.5) * 0.45;
+      float3 dayCloud = mix(materialParams.horizon * 1.10, float3(1.06, 1.06, 1.10), sunLit);
+      float3 duskCloud = mix(materialParams.zenith * 1.5, materialParams.sunset * 0.95, sunLit);
       float3 nightCloud = materialParams.zenith * (0.65 + 0.6 * sunLit);
       float3 cloudColor = mix(dayCloud, duskCloud, clamp(glow * 1.4, 0.0, 1.0));
       cloudColor = mix(cloudColor, nightCloud, night * 0.85);
-      sky = mix(sky, cloudColor, density * 0.88);
+      cloudColor += materialParams.sunset * silverLining * (1.0 - night * 0.8);
+      if (tintStrength > 0.005) {
+        cloudColor = mix(cloudColor, cloudColor * materialParams.skyTint.rgb, tintStrength * 0.65);
+      }
+      sky = mix(sky, cloudColor, cloudDensity * 0.88);
+    }
+
+    // Realistic pinpoint stars (dual-scale Gaussian points + subtle color temp) & moon.
+    if (night > 0.01 && ray.y > 0.02) {
+      highp float3 moonDir = normalize(float3(-materialParams.sun.x, max(0.28, -materialParams.sun.y + 0.38), -materialParams.sun.z));
+      float moonAlign = dot(ray, moonDir);
+      float moonDisk = smoothstep(0.99972, 0.99986, moonAlign);
+      float moonHalo = pow(max(0.0, moonAlign), 56.0) * 0.22;
+      float cloudOcclude = 1.0 - cloudDensity * 0.88;
+      sky += (float3(0.86, 0.92, 1.0) * (moonDisk * 2.4 + moonHalo)) * night * cloudOcclude;
+
+      float s1 = starLayer(ray, 95.0, 0.965);
+      float s2 = starLayer(ray, 195.0, 0.972);
+      float starVis = smoothstep(0.03, 0.36, ray.y) * night * (1.0 - cloudDensity * 0.92);
+      float3 starColor = mix(float3(1.0, 0.88, 0.76), float3(0.78, 0.88, 1.0), skyHash(floor(ray.xz * 80.0)));
+      sky += starColor * (s1 * 2.2 + s2 * 1.2) * starVis;
     }
     material.baseColor = float4(sky, 1.0);
   }
