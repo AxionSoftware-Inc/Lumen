@@ -5,7 +5,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 internal data class SitePlacement(val x: Float, val z: Float, val scale: Float)
 
@@ -35,76 +34,19 @@ internal data class SiteBatch(
 )
 
 internal fun visualizationEntourage(halfX: Float, halfZ: Float, roadEdge: Float): List<SiteBatch> {
-  val random = Random(1967)
   val spread = (halfX * 0.7f).coerceIn(7f, 38f)
-  val trees = List(16) { i ->
-    val side = if (i % 2 == 0) -1f else 1f
-    val row = i / 2
-    val x = side * (halfX + 3.4f + row % 2 * 3.7f + random.nextFloat() * 1.5f)
-    val z = -halfZ - 8f + row * ((halfZ * 2f + 8f) / 8f)
-    SitePlacement(x, z, 0.78f + random.nextFloat() * 0.47f)
-  } + List(8) { i ->
-    SitePlacement((i - 3.5f) * spread / 2.6f, -halfZ - 4.2f - random.nextFloat() * 5f,
-      0.78f + random.nextFloat() * 0.42f)
-  } + List(44) { i ->
-    val row = i / 22
-    val x = (i % 22 / 21f * 2f - 1f) * (halfX + 42f) + random.nextFloat() * 2.4f
-    val z = if (row == 0) -halfZ - 14f - random.nextFloat() * 5f else roadEdge + 12f + random.nextFloat() * 7f
-    SitePlacement(x, z, 0.70f + random.nextFloat() * 0.58f)
-  }
-  val shrubs = List(18) { i ->
-    val side = if (i % 2 == 0) -1f else 1f
-    SitePlacement(
-      side * (halfX + 1.75f + random.nextFloat()),
-      -halfZ + i / 2 * ((halfZ * 2f + 1f) / 8f),
-      0.65f + random.nextFloat() * 0.46f,
-    )
-  } + List(8) { i ->
-    val x = (i + 1f) * spread / 7f + 1.1f
-    SitePlacement(if (i % 2 == 0) x else -x, halfZ + 1.35f, 0.68f)
-  } + List(52) { i ->
-    val side = if (i % 2 == 0) -1 else 1
-    val z = -halfZ - 5f + random.nextFloat() * (halfZ * 2f + 7f)
-    SitePlacement(side * (halfX + 4f + random.nextFloat() * 7f), z, 0.48f + random.nextFloat() * 0.40f)
-  }
   val cars = List(4) { i ->
     SitePlacement((i - 1.5f) * (spread / 2f + 4.1f), roadEdge + 1.45f, 1f)
-  }
-  val grass = List(170) { i ->
-    val side = if (i % 2 == 0) -1 else 1
-    val x = side * (halfX + 1.25f + random.nextFloat() * 5.8f)
-    val z = -halfZ - 3.0f + random.nextFloat() * (halfZ * 2f + 5f)
-    SitePlacement(x, z, 0.64f + random.nextFloat() * 0.95f)
   }
   val streetLights = List(18) { i ->
     val x = (i - 8.5f) * ((halfX + 30f) / 8.5f).coerceIn(6f, 22f)
     SitePlacement(x, roadEdge - 1.25f, 1f)
   }
   return listOf(
-    SiteBatch("Tree", treeMesh(), trees, 0.88f),
-    SiteBatch("Shrub", shrubMesh(), shrubs, 0.92f),
-    SiteBatch("Grass", grassMesh(), grass, 0.88f),
     SiteBatch("StreetLamp", lampMesh(), streetLights, 0.33f),
     SiteBatch("Car", carMesh(), cars, 0.38f),
   )
 }
-
-private fun grassMesh(): SiteMesh = MeshBuilder().apply {
-  val random = Random(577)
-  for (index in 0 until 12) {
-    val a = random.nextFloat() * 2f * PI.toFloat()
-    val x = (random.nextFloat() - .5f) * .44f
-    val z = (random.nextFloat() - .5f) * .44f
-    val width = .014f + random.nextFloat() * .024f
-    val height = .11f + random.nextFloat() * .28f
-    val dx = width * cos(a)
-    val dz = width * sin(a)
-    val tone = random.nextFloat()
-    val color = Point(.057f + tone * .032f, .074f + tone * .036f, .029f + tone * .019f)
-    val tip = Point(x + .10f * sin(a), height, z + .10f * cos(a))
-    quad(Point(x - dx, 0f, z - dz), Point(x + dx, 0f, z + dz), tip, tip, color)
-  }
-}.mesh()
 
 private fun lampMesh(): SiteMesh = MeshBuilder().apply {
   val steel = Point(.064f, .075f, .085f)
@@ -115,34 +57,6 @@ private fun lampMesh(): SiteMesh = MeshBuilder().apply {
   ellipsoid(head, Point(.22f, .088f, .32f), steel)
   ellipsoid(head + Point(0f, -.060f, .039f), Point(.165f, .033f, .25f),
     Point(.75f, .49f, .23f), emission = 1f)
-}.mesh()
-
-private fun treeMesh(): SiteMesh = MeshBuilder().apply {
-  val bark = Point(0.16f, 0.088f, 0.043f)
-  stem(Point(0f, 0f, 0f), Point(0.12f, 4.5f, -0.04f), 0.23f, 0.055f, bark)
-  val branches = listOf(
-    Point(-1.48f, 3.92f, 0.18f), Point(1.43f, 4.40f, 0.13f),
-    Point(0.42f, 4.1f, -1.26f), Point(-0.48f, 4.56f, 1.12f),
-    Point(-0.36f, 5.19f, -0.52f), Point(0.56f, 5.42f, 0.42f),
-  )
-  branches.forEachIndexed { index, point ->
-    stem(Point(0.05f, 2.35f + index * 0.17f, 0f), point, 0.10f - index * 0.008f, 0.028f, bark)
-    val color = Point(0.079f + index * 0.007f, 0.178f + index * 0.011f, 0.037f + index * 0.003f)
-    ellipsoid(point, Point(1.20f, 1.00f + index * 0.075f, 1.10f), color, irregularity = 0.20f)
-    ellipsoid(point + Point(0.25f, 0.45f, -0.25f), Point(0.79f, 0.72f, 0.76f), color * 1.17f, irregularity = 0.22f)
-  }
-}.mesh()
-
-private fun shrubMesh(): SiteMesh = MeshBuilder().apply {
-  val random = Random(78)
-  repeat(9) {
-    val x = (random.nextFloat() - 0.5f) * 1.5f
-    val z = (random.nextFloat() - 0.5f) * 0.9f
-    val height = 0.44f + random.nextFloat() * 0.31f
-    val tint = 0.8f + random.nextFloat() * 0.4f
-    ellipsoid(Point(x, height * 0.70f, z), Point(0.50f, height, 0.48f),
-      Point(0.092f, 0.17f, 0.039f) * tint, irregularity = 0.22f)
-  }
 }.mesh()
 
 private fun carMesh(): SiteMesh = MeshBuilder().apply {

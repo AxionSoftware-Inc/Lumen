@@ -767,7 +767,7 @@ internal class VisualizationSampleView(
                 pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
                 pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0,
               )
-              exteriorEnvironment?.updateCamera(pose.yaw, pose.pitch, aspect)
+              exteriorEnvironment?.updateCamera(pose, aspect)
               refreshExportReflection(encW, encH)
             },
             onProgress = { p ->
@@ -1313,7 +1313,7 @@ internal class VisualizationSampleView(
     camera.lookAt(pose.x, pose.y, pose.z,
       pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
       pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0)
-    exteriorEnvironment?.updateCamera(pose.yaw, pose.pitch, aspect)
+    exteriorEnvironment?.updateCamera(pose, aspect)
     waterReflection?.invalidate()
   }
 

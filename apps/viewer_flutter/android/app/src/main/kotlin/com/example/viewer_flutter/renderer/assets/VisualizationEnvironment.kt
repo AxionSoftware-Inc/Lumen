@@ -28,12 +28,12 @@ internal class VisualizationEnvironment(
   val groundY = center[1] - half[1] - 0.003f
   private val extent = maxOf(siteSize * 140f, 3000f)
   private val roadEdge = half[2] + 3.6f
+  private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge)
   private val renderables = mutableListOf<Int>()
   private val vertices = mutableListOf<VertexBuffer>()
   private val indices = mutableListOf<IndexBuffer>()
   private val materials = mutableListOf<Material>()
   private val instances = mutableListOf<MaterialInstance>()
-  private val vegetation = mutableListOf<Int>()
   private val cars = mutableListOf<Int>()
   private val lampMeshes = mutableListOf<Int>()
   private val lampLights = mutableListOf<Int>()
@@ -68,6 +68,7 @@ internal class VisualizationEnvironment(
       center[0] - extent, groundY, center[2] + extent, -extent,  extent,
     ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground, groundPlane = true)
     addEntourage()
+    foliageModule.load()
     addAtmosphere()
     setSurface("site")
   }
@@ -79,9 +80,7 @@ internal class VisualizationEnvironment(
       else -> 0f
     })
     val manager = engine.renderableManager
-    for (entity in vegetation) {
-      manager.setLayerMask(manager.getInstance(entity), 0xff, if (surface == "sand") 0 else 1)
-    }
+    foliageModule.setVisible(surface != "sand")
     streetVisible = surface == "site"
     for (entity in cars + lampMeshes) {
       manager.setLayerMask(manager.getInstance(entity), 0xff, if (streetVisible) 1 else 0)
@@ -151,8 +150,9 @@ internal class VisualizationEnvironment(
     skyModule.setVisible(visible)
   }
 
-  fun updateCamera(yaw: Double, pitch: Double, aspect: Double) {
-    skyModule.updateCamera(yaw, pitch, aspect)
+  fun updateCamera(pose: VisualizationCameraPose, aspect: Double) {
+    foliageModule.updateCamera(pose)
+    skyModule.updateCamera(pose.yaw, pose.pitch, aspect)
   }
 
   fun updateLighting(
@@ -171,10 +171,12 @@ internal class VisualizationEnvironment(
       "winter" -> ground.setParameter("grassTint", 1.08f, 0.93f, 0.91f)
       else -> ground.setParameter("grassTint", 1f, 1f, 1f)
     }
+    foliageModule.updateLighting(season, altitude, cloudCover)
     return horizon
   }
 
   fun destroy() {
+    foliageModule.destroy()
     skyModule.destroy()
     for (light in lampLights) {
       if (lampsInScene) scene.removeEntity(light)
@@ -271,10 +273,8 @@ internal class VisualizationEnvironment(
   private fun addEntourage() {
     val batches = visualizationEntourage(half[0], half[2], roadEdge)
     for (batch in batches) {
-      val grass = batch.name == "Grass"
       val lamps = batch.name == "StreetLamp"
       val material = material("Lumen${batch.name}", MaterialBuilder.Shading.LIT) {
-        if (grass) doubleSided(true)
         require(MaterialBuilder.VertexAttribute.COLOR)
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "emission")
@@ -337,15 +337,11 @@ internal class VisualizationEnvironment(
         .build(engine).also { it.setBufferAt(engine, 0, buffer); vertices.add(it) }
       val ib = indexBuffer(batch.mesh.indices.toShortArray())
       val box = batch.mesh.bounds()
-      val entities = when {
-        lamps -> lampMeshes
-        batch.name == "Car" -> cars
-        else -> vegetation
-      }
+      val entities = if (lamps) lampMeshes else cars
       val transforms = engine.transformManager
       // Filament instances renderables with the same geometry and material after culling.
       for (placement in batch.placements) {
-        val entity = addRenderable(vb, ib, material, box, castsShadows = !grass, receivesShadows = !grass)
+        val entity = addRenderable(vb, ib, material, box, castsShadows = true)
         entities.add(entity)
         val scale = placement.scale
         transforms.create(entity)
