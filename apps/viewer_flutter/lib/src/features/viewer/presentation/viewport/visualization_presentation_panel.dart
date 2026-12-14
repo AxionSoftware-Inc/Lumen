@@ -58,18 +58,18 @@ class VisualizationPresentationPanel extends StatelessWidget {
                       onPressed: exporting ? null : onTogglePresentation),
                 ],
               ),
-              const Divider(),
-              const Text('Video sifati', style: ViewportStyle.label),
-              const SizedBox(height: 4),
-              ViewportOptions(
+              const Divider(height: 18),
+              const Text('Video sifati', style: ViewportStyle.sectionLabel),
+              const SizedBox(height: 6),
+              ViewportSegmentedControl(
                 items: const [('1080p', '1080p'), ('2k', '2K'), ('4k', '4K')],
                 selected: resolution,
                 onSelected: exporting ? null : onResolutionChanged,
               ),
-              const SizedBox(height: 8),
-              const Text('Davomiyligi', style: ViewportStyle.label),
-              const SizedBox(height: 4),
-              ViewportOptions(
+              const SizedBox(height: 10),
+              const Text('Davomiyligi', style: ViewportStyle.sectionLabel),
+              const SizedBox(height: 6),
+              ViewportSegmentedControl(
                 items: const [('6', '6 s'), ('10', '10 s'), ('15', '15 s')],
                 selected: durationSeconds.toString(),
                 onSelected: exporting

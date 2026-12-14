@@ -72,6 +72,7 @@ class VisualizationLightingPanel extends StatefulWidget {
 
 class _LightingPanelState extends State<VisualizationLightingPanel> {
   String _section = 'sun';
+  bool _showAngles = false;
   ViewportLighting get _value => widget.values;
   double get _minAltitude => widget.exterior ? -12 : 12;
 
@@ -103,8 +104,8 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Yoritish', style: ViewportStyle.title),
-                      const SizedBox(height: 7),
-                      ViewportOptions(
+                      const SizedBox(height: 8),
+                      ViewportSegmentedControl(
                         items: [
                           ('sun', 'Quyosh'),
                           if (widget.exterior) ...[
@@ -210,21 +211,54 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               min: -1.5,
               max: 1.5,
               display: '${_value.exposure.toStringAsFixed(1)} EV'),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Aniq burchaklar', style: ViewportStyle.label),
-            visualDensity: VisualDensity.compact,
-            children: [
-              _slider('Yo‘nalish', _value.azimuth, (v) => _value.azimuth = v,
-                  max: 360,
-                  display: '${_value.azimuth.round()}°',
-                  shadows: true),
-              _slider('Balandlik', _value.altitude, (v) => _value.altitude = v,
-                  min: _minAltitude,
-                  max: 78,
-                  display: '${_value.altitude.round()}°',
-                  shadows: true),
-            ],
+          InkWell(
+            onTap: () => setState(() => _showAngles = !_showAngles),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text('Aniq burchaklar', style: ViewportStyle.detail),
+                  ),
+                  AnimatedRotation(
+                    turns: _showAngles ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: ViewportStyle.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 200),
+            sizeCurve: Curves.easeOutCubic,
+            crossFadeState: _showAngles
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            firstChild: const SizedBox.shrink(),
+            secondChild: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Column(
+                children: [
+                  _slider('Yo‘nalish', _value.azimuth, (v) => _value.azimuth = v,
+                      max: 360,
+                      display: '${_value.azimuth.round()}°',
+                      shadows: true),
+                  _slider(
+                      'Balandlik', _value.altitude, (v) => _value.altitude = v,
+                      min: _minAltitude,
+                      max: 78,
+                      display: '${_value.altitude.round()}°',
+                      shadows: true),
+                ],
+              ),
+            ),
           ),
         ],
       );
@@ -266,9 +300,9 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
   Widget _site() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Fasl', style: ViewportStyle.label),
+          const Text('Fasl', style: ViewportStyle.sectionLabel),
           const SizedBox(height: 6),
-          ViewportOptions(
+          ViewportSegmentedControl(
             items: const [
               ('spring', 'Bahor'),
               ('summer', 'Yoz'),
@@ -283,9 +317,9 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
           ),
           if (widget.exterior) ...[
             const SizedBox(height: 12),
-            const Text('Yer qoplami', style: ViewportStyle.label),
+            const Text('Yer qoplami', style: ViewportStyle.sectionLabel),
             const SizedBox(height: 6),
-            ViewportOptions(
+            ViewportSegmentedControl(
               items: const [
                 ('site', 'Ko‘cha'),
                 ('grass', 'Maysazor'),
