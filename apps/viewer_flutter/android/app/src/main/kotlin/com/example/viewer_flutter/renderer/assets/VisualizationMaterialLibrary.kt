@@ -208,7 +208,6 @@ internal class VisualizationMaterialLibrary(
     val builder = MaterialBuilder().name(if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr")
       .shading(MaterialBuilder.Shading.LIT)
       .doubleSided(true)
-      .reflectionMode(MaterialBuilder.ReflectionMode.SCREEN_SPACE)
       .specularAntiAliasing(true)
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
@@ -288,14 +287,26 @@ private const val SCANNED_SHADER = """
       slope += float3(s.x * flip.x, s.y, 0.0) * w.z;
     }
     float3x3 frame = getWorldTangentFrame();
-    // Subtle large-scale weathering variation breaks up texture tiling on huge city plazas.
+    // Multi-scale architectural weathering + subtle plaza stone joints so large surfaces
+    // never look like smooth uniform plastic from either close-up or aerial views.
     highp float3 wp = getUserWorldPosition();
-    float macro = 0.90 + 0.10 * sin(wp.x * 0.043 + sin(wp.z * 0.031)) * cos(wp.z * 0.037 - cos(wp.x * 0.029));
-    material.normal = normalize(float3(dot(slope * 1.35, frame[0]), dot(slope * 1.35, frame[1]), 1.0));
+    float macroA = sin(wp.x * 0.037 + sin(wp.z * 0.029)) * cos(wp.z * 0.033 - cos(wp.x * 0.023));
+    float macroB = sin(wp.x * 0.14 - wp.z * 0.11) * cos(wp.z * 0.13 + wp.x * 0.09);
+    float macro = 0.88 + 0.09 * macroA + 0.05 * macroB;
+    highp float2 slabUv = fract(wp.xz / 14.0);
+    highp float2 slabEdge = min(slabUv, 1.0 - slabUv);
+    highp float2 slabFw = fwidth(wp.xz / 14.0);
+    float slabFade = (1.0 - smoothstep(0.12, 0.45, max(slabFw.x, slabFw.y))) * smoothstep(0.65, 0.90, abs(n.y));
+    float slabSeam = (1.0 - smoothstep(0.008, 0.024 + max(slabFw.x, slabFw.y), min(slabEdge.x, slabEdge.y))) * slabFade;
+
+    material.normal = normalize(float3(dot(slope * 1.45, frame[0]), dot(slope * 1.45, frame[1]), 1.0));
     prepareMaterial(material);
-    material.baseColor = float4(color * macro, 1.0);
-    material.ambientOcclusion = arm.r;
-    material.roughness = clamp(arm.g * (1.12 - 0.12 * macro) + 0.12 + materialParams.finish.z, 0.22, 1.0);
+    material.baseColor = float4(color * macro * (1.0 - 0.14 * slabSeam), 1.0);
+    material.ambientOcclusion = arm.r * (1.0 - 0.25 * slabSeam);
+    // Matte architectural stone/concrete/asphalt finish (no glossy plastic sheen).
+    float baseRough = max(arm.g, 0.68);
+    material.roughness = clamp(baseRough * (1.08 - 0.12 * macro) + 0.10 * slabSeam + materialParams.finish.z, 0.45, 1.0);
+    material.reflectance = mix(0.24, 0.12, slabSeam);
     material.metallic = arm.b;
   }
 """

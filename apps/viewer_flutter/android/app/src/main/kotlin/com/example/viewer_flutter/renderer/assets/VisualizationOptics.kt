@@ -302,14 +302,14 @@ private const val WATER_SHADER = """
     float2 rA = (rippleA.xy - 0.5) * fadeA;
     float2 rB = (rippleB.yx - 0.5) * fadeB;
 
-    // Macro wind-gust waves across large water bodies (breaks uniform polycarbonate look).
+    // Macro wind-gust waves + dual-layer ripple normal maps (two speeds & directions).
     float windPatch = 0.5 + 0.5 * sin(p.x * 0.021 + p.y * 0.013 + t * 2.0)
                                 * cos(p.y * 0.019 - p.x * 0.011 - t * 2.0);
     float swellA = cos(dot(p, float2(0.86, 0.51)) * 0.18 + sin(p.y * 0.05) - 12.0 * t);
     float swellB = cos(dot(p, float2(-0.42, 0.91)) * 0.095 + cos(p.x * 0.04) - 8.0 * t);
-    float2 macroSlope = (float2(0.86, 0.51) * swellA * 0.016 + float2(-0.42, 0.91) * swellB * 0.013)
+    float2 macroSlope = (float2(0.86, 0.51) * swellA * 0.032 + float2(-0.42, 0.91) * swellB * 0.024)
                       * (0.45 + 0.55 * windPatch);
-    float2 slope = (rA * 0.14 + rB * 0.11) * (0.65 + 0.35 * windPatch) + macroSlope;
+    float2 slope = (rA * 0.24 + rB * 0.19) * (0.65 + 0.35 * windPatch) + macroSlope;
 
     float3 slopeWorld = float3(slope.x, 0.0, slope.y);
     float3x3 basis = getWorldTangentFrame();
@@ -323,32 +323,40 @@ private const val WATER_SHADER = """
       highp float2 uv = (p - transform.xy) * transform.zw;
       if (all(greaterThanEqual(uv, float2(0.0))) && all(lessThanEqual(uv, float2(1.0)))) {
         shore = texture(materialParams_shoreMap, uv).r;
-        float band = smoothstep(0.012, 0.055, shore) * (1.0 - smoothstep(0.07, 0.24, shore));
-        float breakup = 0.5 + 0.30 * sin(p.x * 0.7 + p.y * 0.55 - 10.0 * t)
-                            + 0.20 * sin(p.y * 1.52 - p.x * 0.39 + 6.0 * t);
-        foam = band * smoothstep(0.38, 0.80, breakup) * 0.52;
+        // Animated lapping shoreline & bridge-pier foam with organic breakup.
+        float primaryBand = (1.0 - smoothstep(0.0, 0.13, shore));
+        float waveRing = smoothstep(0.02, 0.06, shore) * (1.0 - smoothstep(0.09, 0.28, shore))
+                       * (0.5 + 0.5 * sin(shore * 34.0 - 10.0 * t));
+        float breakup = 0.5 + 0.30 * sin(p.x * 0.65 + p.y * 0.52 - 9.0 * t)
+                            + 0.20 * sin(p.y * 1.48 - p.x * 0.41 + 7.0 * t);
+        foam = clamp((primaryBand * 0.90 + waveRing * 0.55) * smoothstep(0.30, 0.76, breakup), 0.0, 0.90);
       }
     }
 
-    float fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(getNdotV(), 0.0, 1.0), 5.0);
-    float contact = mix(0.58, 1.0, smoothstep(0.015, 0.43, shore));
-    float3 shallowTint = float3(0.018, 0.085, 0.092);
-    float3 deepTint = float3(0.007, 0.026, 0.042);
-    float3 water = mix(shallowTint, deepTint, smoothstep(0.0, 0.88, shore)) * contact;
-    water *= (1.0 - fresnel * 0.78);
+    // Schlick Fresnel: top-down views reveal shallow/deep absorption; grazing angles reflect sky.
+    float ndv = clamp(getNdotV(), 0.0, 1.0);
+    float fresnel = 0.0204 + 0.9796 * pow(1.0 - ndv, 5.0);
+    float depthFactor = smoothstep(0.0, 0.78, shore);
+    float3 shallowTint = float3(0.068, 0.245, 0.235);
+    float3 deepTint = float3(0.008, 0.032, 0.058);
+    // Subtle sunlit seabed shimmer visible in shallow water when looking downward.
+    float caustic = (1.0 - depthFactor) * ndv * (0.5 + 0.5 * sin(p.x * 0.55 + t * 6.0) * cos(p.y * 0.52 - t * 5.0));
+    float3 water = mix(shallowTint, deepTint, depthFactor) + float3(0.04, 0.08, 0.07) * caustic;
+    water *= (1.0 - fresnel * 0.82);
 
-    material.baseColor = float4(mix(water, float3(0.45, 0.50, 0.48), foam), 1.0);
-    float rippleRoughness = 0.022 + 0.052 * windPatch +
-      0.10 * mix(rippleA.a, rippleB.a, 0.43) * (0.38 + 0.62 * windPatch);
-    material.roughness = mix(rippleRoughness, 0.58, foam);
-    material.reflectance = materialParams.planarEnabled > 0.5 ? 0.12 : 0.45;
+    float3 foamColor = float3(0.86, 0.90, 0.92);
+    material.baseColor = float4(mix(water, foamColor, foam), 1.0);
+    float rippleRoughness = 0.020 + 0.055 * windPatch +
+      0.11 * mix(rippleA.a, rippleB.a, 0.45) * (0.38 + 0.62 * windPatch);
+    material.roughness = mix(rippleRoughness, 0.68, foam);
+    material.reflectance = materialParams.planarEnabled > 0.5 ? 0.22 : 0.58;
     material.metallic = 0.0;
 
     if (materialParams.planarEnabled > 0.5 && abs(world.y - materialParams.reflectionHeight) < 0.65) {
       highp float2 uv = getNormalizedViewportCoord().xy;
-      highp float2 distorted = clamp(uv + slope * (0.030 + 0.12 * rippleRoughness), float2(0.0), float2(1.0));
+      highp float2 distorted = clamp(uv + slope * (0.075 + 0.18 * rippleRoughness), float2(0.0), float2(1.0));
       float3 reflected = texture(materialParams_planarMap, uvToRenderTargetUV(distorted)).rgb;
-      float weight = (0.08 + 0.68 * fresnel) * (1.0 - foam) * contact;
+      float weight = (0.04 + 0.84 * fresnel) * (1.0 - foam * 0.85) * mix(0.68, 1.0, depthFactor);
       material.emissive = float4(reflected * weight, 0.0);
     }
   }
