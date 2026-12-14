@@ -91,7 +91,7 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 1.25f else 1.30f
+      power = if (isExterior) 1.25f else 1.45f
       bias = 0.0005f
       resolution = 0.5f
       quality = View.QualityLevel.MEDIUM
@@ -102,13 +102,21 @@ internal class VisualizationGlobalIllumination(
       gtaoSampleSliceCount = 4
       gtaoSampleStepsPerSlice = 4
       gtaoThicknessHeuristic = 0.004f
-      // Enable Screen-Space Cone Tracing for grounded contact shadows under piers/corners.
-      ssctEnabled = enabled && isExterior
+      // Enable Screen-Space Cone Tracing for grounded contact shadows (books, legs, piers, corners).
+      ssctEnabled = enabled
       ssctLightDirection = floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
-      ssctLightConeRad = 0.42f
-      ssctIntensity = 0.65f
-      ssctShadowDistance = (sceneDistance * 0.05).coerceIn(0.3, 4.0).toFloat()
-      ssctContactDistanceMax = (sceneDistance * 0.015).coerceIn(0.1, 1.5).toFloat()
+      ssctLightConeRad = if (isExterior) 0.42f else 0.52f
+      ssctIntensity = if (isExterior) 0.65f else 0.72f
+      ssctShadowDistance = if (isExterior) {
+        (sceneDistance * 0.05).coerceIn(0.3, 4.0).toFloat()
+      } else {
+        (sceneDistance * 0.08).coerceIn(0.18, 0.65).toFloat()
+      }
+      ssctContactDistanceMax = if (isExterior) {
+        (sceneDistance * 0.015).coerceIn(0.1, 1.5).toFloat()
+      } else {
+        (sceneDistance * 0.03).coerceIn(0.06, 0.25).toFloat()
+      }
       ssctSampleCount = 4
       ssctRayCount = 1
     }
@@ -186,9 +194,29 @@ internal class VisualizationGlobalIllumination(
     }
 
     if (!isExterior) {
-      // Interior warm floor/wall bounce + neutral ceiling fill.
-      skyR = 0.62f; skyG = 0.60f; skyB = 0.58f
-      groundR = 0.42f; groundG = 0.35f; groundB = 0.28f
+      // Dynamic interior room GI: cool window/ceiling scatter + warm floor/wood bounce per mood.
+      when (preset) {
+        "golden" -> {
+          skyR = 0.72f; skyG = 0.56f; skyB = 0.42f
+          groundR = 0.58f; groundG = 0.38f; groundB = 0.22f
+        }
+        "evening" -> {
+          skyR = 0.34f; skyG = 0.32f; skyB = 0.42f
+          groundR = 0.44f; groundG = 0.28f; groundB = 0.16f
+        }
+        "night" -> {
+          skyR = 0.14f; skyG = 0.15f; skyB = 0.22f
+          groundR = 0.26f; groundG = 0.17f; groundB = 0.09f
+        }
+        "studio" -> {
+          skyR = 0.76f; skyG = 0.78f; skyB = 0.80f
+          groundR = 0.50f; groundG = 0.48f; groundB = 0.46f
+        }
+        else -> {
+          skyR = 0.66f; skyG = 0.71f; skyB = 0.78f
+          groundR = 0.44f; groundG = 0.36f; groundB = 0.27f
+        }
+      }
     }
 
     // Build 3-band SH (9 vec3 = 27 floats) from sky hemisphere (+Y), ground bounce (-Y),

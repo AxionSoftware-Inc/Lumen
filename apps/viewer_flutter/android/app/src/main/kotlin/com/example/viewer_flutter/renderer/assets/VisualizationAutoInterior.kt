@@ -27,7 +27,7 @@ import kotlin.math.sqrt
  * original `BaseColor` textures while eliminating plastic-like glare.
  */
 internal class VisualizationAutoInterior(private val engine: Engine) {
-  enum class SurfaceClass { FABRIC, WOOD, WALL, STONE, METAL, GLASS }
+  enum class SurfaceClass { FABRIC, WOOD, WALL, STONE, METAL, GLASS, LAMP }
 
   private data class Candidate(
     val instance: MaterialInstance,
@@ -107,11 +107,15 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
         if (mat.blendingMode != Material.BlendingMode.OPAQUE) continue
 
         val name = names[pIndex]
+        val lowerMat = name.lowercase(Locale.ROOT)
         val source = slots?.getOrNull(pIndex)?.let { layout.description(it.material) } ?: layout.description(name)
-        if (source?.canTuneFinish != true) continue
-        val surface = classify(name.lowercase(Locale.ROOT), false, false, false)
+        val isGenericAuto = lowerMat.startsWith("auto") || lowerMat.startsWith("material")
+        val eligible = source != null && !source.transparent && !source.masked && !source.unlit &&
+          !source.hasSurfaceMaps && (source.canTuneFinish || isGenericAuto)
+        if (!eligible) continue
+        val surface = classify(lowerMat, false, false, false)
           ?: classify(nodeName, false, false, false)
-          ?: (if (!source.hasColorMap) classify("", isFloorGeom, isCeilingGeom, isWallGeom) else null)
+          ?: (if (!source.hasColorMap || isGenericAuto) classify("", isFloorGeom, isCeilingGeom, isWallGeom) else null)
           ?: continue
         if (source.explicitMetallic && surface != SurfaceClass.METAL) continue
         val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(rInst, pIndex)
@@ -146,6 +150,8 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
     val tokens = surfaceWords.findAll(label).map { it.value }.toSet()
     fun hasAny(vararg keys: String) = keys.any { it in tokens }
     return when {
+      hasAny("bulb", "led", "sconce", "chandelier", "spotlight", "lampshade", "emissive", "glow", "chiroq") ->
+        SurfaceClass.LAMP
       hasAny("glass", "glazing", "mirror", "shisha", "oyna") &&
         !hasAny("frame", "trim", "rubber") -> SurfaceClass.GLASS
       hasAny(
@@ -242,6 +248,13 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
         setFloat("metallicFactor", 0.0f)
         setFloat("roughnessFactor", 0.04f)
         setFloat("reflectance", 0.85f)
+      }
+      SurfaceClass.LAMP -> {
+        setFloat("metallicFactor", 0.0f)
+        setFloat("roughnessFactor", 0.25f)
+        if (mat.hasParameter("emissiveFactor")) {
+          inst.setParameter("emissiveFactor", 3.6f, 2.5f, 1.35f)
+        }
       }
     }
   }

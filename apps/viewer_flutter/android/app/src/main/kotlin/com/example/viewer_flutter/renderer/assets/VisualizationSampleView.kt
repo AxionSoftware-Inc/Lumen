@@ -104,6 +104,10 @@ internal class VisualizationSampleView(
   private var aoIntensity = 0.95f
   private var baseSceneDistance = 10.0
   private val interiorLights = mutableListOf<Int>()
+  private var interiorKeySpot: Int = 0
+  private var interiorCeilingLight: Int = 0
+  private var interiorWindowFill: Int = 0
+  private var interiorRefD2: Float = 1f
   private var swapChain: SwapChain? = null
   private var sample: TexturedGltfAsset? = null
   private var ibl: com.google.android.filament.IndirectLight? = null
@@ -112,6 +116,7 @@ internal class VisualizationSampleView(
   private var skybox: com.google.android.filament.Skybox? = null
   private var skyboxTexture: com.google.android.filament.Texture? = null
   private var exteriorEnvironment: VisualizationEnvironment? = null
+  private var interiorAtmosphere: VisualizationInteriorAtmosphere? = null
   private var backgroundCity: VisualizationBackgroundCity? = null
   private val isCity = isExterior && listOfNotNull(filePath, assetPath, sceneId).any {
     File(it).nameWithoutExtension.equals("city", ignoreCase = true)
@@ -336,6 +341,11 @@ internal class VisualizationSampleView(
         )
         if (!isExterior) {
           addInteriorLights(half)
+          interiorAtmosphere = VisualizationInteriorAtmosphere(engine, scene, center, half).also {
+            runCatching { it.load() }.onFailure { err ->
+              Log.w("LumenSample", "Could not initialize interior god rays", err)
+            }
+          }
           distance = (half[1] * 0.5).coerceAtLeast(0.2)
           minDistance = 0.2
           maxDistance = max(100.0, distance * 4.0)
@@ -1044,16 +1054,21 @@ internal class VisualizationSampleView(
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
-    val allowSsr = enabled && !lightingPreview && (isCity || water || (isExterior && baseSceneDistance <= 150.0))
+    val allowSsr = enabled && !lightingPreview && (!isExterior || isCity || water || baseSceneDistance <= 150.0)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         water -> 12f
+        !isExterior -> 6f
         else -> 4f
       }
-      stride = 2.0f
-      thickness = if (isCity) 1.5f else 0.5f
+      stride = if (!isExterior) 1.5f else 2.0f
+      thickness = when {
+        isCity -> 1.5f
+        !isExterior -> 0.25f
+        else -> 0.5f
+      }
     }
   }
 
@@ -1143,53 +1158,156 @@ internal class VisualizationSampleView(
     // attenuation delivers consistent lux across both meter-scale and cm-scale GLBs.
     val refDist = half[1].coerceAtLeast(0.5f)
     val d2 = refDist * refDist
+    interiorRefD2 = d2
     val yOffset = if (sceneId == "apartment4k") 0.18f else 0.44f
 
-    // Primary shadow-casting interior light placed below the ceiling near the window side
-    // so the ceiling slab never occludes it and furniture casts crisp diagonal shadows.
+    // Primary shadow-casting interior light (2048px + contact shadows) simulating window sun / room key.
     val spotShadow = LightManager.ShadowOptions().apply {
-      mapSize = 1024
+      mapSize = 2048
       shadowCascades = 1
       stable = true
-      blurWidth = 1.4f
+      normalBias = 0.8f
+      constantBias = 0.0005f
+      screenSpaceContactShadows = true
+      stepCount = 8
+      maxShadowDistance = 0.25f
+      blurWidth = 1.8f
     }
-    val keyY = center[1] + half[1] * (if (sceneId == "apartment4k") 0.08f else 0.14f)
+    val keyY = center[1] + half[1] * (if (sceneId == "apartment4k") 0.08f else 0.18f)
     val keySpot = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(1.0f, 0.94f, 0.85f)
-      .intensity(32000f * d2)
+      .intensity(38000f * d2)
       .position(center[0] + half[1] * 0.55f, keyY, center[2] + half[1] * 0.65f)
       .direction(-0.52f, -0.58f, -0.62f)
-      .spotLightCone(0.65f, 1.45f)
-      .falloff(refDist * 6.0f)
+      .spotLightCone(0.60f, 1.48f)
+      .falloff(refDist * 6.5f)
       .castShadows(true)
       .shadowOptions(spotShadow)
       .build(engine, keySpot)
     scene.addEntity(keySpot)
     interiorLights.add(keySpot)
+    interiorKeySpot = keySpot
 
-    // Single warm ceiling bounce + cool window fill keeps fragment lighting fast.
+    // Warm 2700K recessed ceiling lamp light (dynamically brightens in evening/night moods).
     val ceilingBounce = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.POINT)
-      .color(1.0f, 0.87f, 0.72f)
-      .intensity(3200f * d2)
+      .color(1.0f, 0.78f, 0.52f)
+      .intensity(4200f * d2)
       .position(center[0], center[1] + half[1] * yOffset, center[2])
-      .falloff(max(half[0], half[2]) * 2.4f)
+      .falloff(max(half[0], half[2]) * 2.6f)
       .castShadows(false)
       .build(engine, ceilingBounce)
     scene.addEntity(ceilingBounce)
     interiorLights.add(ceilingBounce)
-    // Soft cool daylight bounce from the window perimeter.
+    interiorCeilingLight = ceilingBounce
+
+    // Cool 5800K sky-portal fill from the window perimeter.
     val windowFill = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.POINT)
-      .color(0.86f, 0.93f, 1.0f)
-      .intensity(4500f * d2)
+      .color(0.84f, 0.92f, 1.0f)
+      .intensity(5200f * d2)
       .position(center[0], center[1] + half[1] * 0.20f, center[2] + half[2] * 0.78f)
       .falloff(max(half[0], half[2]) * 2.8f)
       .castShadows(false)
       .build(engine, windowFill)
     scene.addEntity(windowFill)
     interiorLights.add(windowFill)
+    interiorWindowFill = windowFill
+  }
+
+  private fun updateInteriorMoodLights(preset: String, dx: Float, dy: Float, dz: Float) {
+    if (isExterior || interiorLights.isEmpty()) return
+    val lm = engine.lightManager
+    val d2 = interiorRefD2
+    val lampScale = buildingLighting.intensity.coerceIn(0.2f, 2.5f)
+    val warmth = buildingLighting.warmth.coerceIn(0f, 1f)
+    // Interpolate ceiling lamp tint between 5000K cool white (warmth=0) and 2700K warm amber (warmth=1).
+    val lampR = 0.90f + 0.10f * warmth
+    val lampG = 0.94f - 0.22f * warmth
+    val lampB = 1.00f - 0.58f * warmth
+
+    val keyInst = if (interiorKeySpot != 0) lm.getInstance(interiorKeySpot) else 0
+    val ceilInst = if (interiorCeilingLight != 0) lm.getInstance(interiorCeilingLight) else 0
+    val winInst = if (interiorWindowFill != 0) lm.getInstance(interiorWindowFill) else 0
+
+    when (preset) {
+      "golden" -> {
+        if (keyInst != 0) {
+          lm.setDirection(keyInst, dx, dy.coerceAtMost(-0.22f), dz)
+          lm.setColor(keyInst, 1.0f, 0.76f, 0.46f)
+          lm.setIntensity(keyInst, 46000f * d2)
+        }
+        if (ceilInst != 0) {
+          lm.setColor(ceilInst, lampR, lampG, lampB)
+          lm.setIntensity(ceilInst, 6500f * d2 * lampScale)
+        }
+        if (winInst != 0) {
+          lm.setColor(winInst, 1.0f, 0.80f, 0.58f)
+          lm.setIntensity(winInst, 4800f * d2)
+        }
+      }
+      "evening" -> {
+        if (keyInst != 0) {
+          lm.setDirection(keyInst, dx * 0.4f, -0.82f, dz * 0.4f)
+          lm.setColor(keyInst, lampR, lampG, lampB)
+          lm.setIntensity(keyInst, 28000f * d2 * lampScale)
+        }
+        if (ceilInst != 0) {
+          lm.setColor(ceilInst, lampR, lampG, lampB)
+          lm.setIntensity(ceilInst, 14500f * d2 * lampScale)
+        }
+        if (winInst != 0) {
+          lm.setColor(winInst, 0.48f, 0.62f, 0.98f)
+          lm.setIntensity(winInst, 2400f * d2)
+        }
+      }
+      "night" -> {
+        if (keyInst != 0) {
+          lm.setDirection(keyInst, 0.12f, -0.94f, -0.18f)
+          lm.setColor(keyInst, lampR, lampG, lampB)
+          lm.setIntensity(keyInst, 32000f * d2 * lampScale)
+        }
+        if (ceilInst != 0) {
+          lm.setColor(ceilInst, lampR, lampG, lampB)
+          lm.setIntensity(ceilInst, 19500f * d2 * lampScale)
+        }
+        if (winInst != 0) {
+          lm.setColor(winInst, 0.28f, 0.42f, 0.85f)
+          lm.setIntensity(winInst, 1200f * d2)
+        }
+      }
+      "studio" -> {
+        if (keyInst != 0) {
+          lm.setDirection(keyInst, dx, dy.coerceAtMost(-0.35f), dz)
+          lm.setColor(keyInst, 0.98f, 0.98f, 1.0f)
+          lm.setIntensity(keyInst, 36000f * d2)
+        }
+        if (ceilInst != 0) {
+          lm.setColor(ceilInst, 0.98f, 0.97f, 0.95f)
+          lm.setIntensity(ceilInst, 9000f * d2 * lampScale)
+        }
+        if (winInst != 0) {
+          lm.setColor(winInst, 0.94f, 0.96f, 1.0f)
+          lm.setIntensity(winInst, 6200f * d2)
+        }
+      }
+      else -> {
+        if (keyInst != 0) {
+          lm.setDirection(keyInst, dx, dy.coerceAtMost(-0.28f), dz)
+          lm.setColor(keyInst, 1.0f, 0.95f, 0.86f)
+          lm.setIntensity(keyInst, 42000f * d2)
+        }
+        if (ceilInst != 0) {
+          lm.setColor(ceilInst, lampR, lampG, lampB)
+          lm.setIntensity(ceilInst, 4500f * d2 * lampScale)
+        }
+        if (winInst != 0) {
+          lm.setColor(winInst, 0.82f, 0.91f, 1.0f)
+          lm.setIntensity(winInst, 5800f * d2)
+        }
+      }
+    }
   }
 
   private fun readAsset(path: String): ByteBuffer {
@@ -1451,7 +1569,9 @@ internal class VisualizationSampleView(
       if (lightsAnimating || floorsAnimating || lightingAnimator.isAnimating) {
         requestRender()
       }
-      if (presentationMode || flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
+      if (presentationMode || flight != null || interiorAtmosphere?.isActive == true ||
+        walking != null && (walkRight != 0.0 || walkForward != 0.0)
+      ) {
         requestRender()
       }
       // On-demand rendering: once settleFrames and animations finish, stop scheduling
@@ -1831,6 +1951,8 @@ internal class VisualizationSampleView(
       val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
       lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
     }
+    updateInteriorMoodLights(preset, dx, dy, dz)
+    interiorAtmosphere?.updateLighting(preset, sunDirection, altitude)
     if (exteriorEnvironment != null) {
       exteriorEnvironment?.setProceduralSkyVisible(true)
     }
@@ -1974,6 +2096,7 @@ internal class VisualizationSampleView(
     waterReflection?.destroy()
     backgroundCity?.destroy()
     exteriorEnvironment?.destroy()
+    interiorAtmosphere?.destroy()
     sample?.destroy()
     interiorLights.forEach { entity ->
       scene.removeEntity(entity)
