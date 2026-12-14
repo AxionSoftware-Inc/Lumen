@@ -118,6 +118,7 @@ internal class VisualizationSampleView(
   }
   private var waterReflection: VisualizationWaterReflection? = null
   private val buildingLighting = VisualizationBuildingLighting()
+  private val lightingAnimator = VisualizationLightingAnimator()
   private val globalIllumination by lazy { VisualizationGlobalIllumination(engine, scene) }
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var bakedShadowEntity: Int = 0
@@ -487,6 +488,7 @@ internal class VisualizationSampleView(
           }
           val reBakeShadows = args?.get("reBakeShadows") as? Boolean ?: false
           val interactive = args?.get("interactive") as? Boolean ?: false
+          val animate = args?.get("animate") as? Boolean ?: !interactive
           applyLighting(
             preset = preset,
             season = season,
@@ -499,6 +501,7 @@ internal class VisualizationSampleView(
             skyWarmth = skyWarmth,
             skyTint = skyTint,
             interactive = interactive,
+            animate = animate,
           )
           result.success(null)
         }
@@ -1403,6 +1406,10 @@ internal class VisualizationSampleView(
       }
     }
     applyCamera()
+    val lightingStep = lightingAnimator.update(frameTimeNanos)
+    if (lightingStep != null) {
+      renderLightingState(lightingStep.state, interactive = !lightingStep.isFinalFrame)
+    }
     val lightsWereAnimating = buildingLighting.isAnimating
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
@@ -1430,7 +1437,7 @@ internal class VisualizationSampleView(
         settleFrames--
         requestRender()
       }
-      if (lightsAnimating || floorsAnimating) {
+      if (lightsAnimating || floorsAnimating || lightingAnimator.isAnimating) {
         requestRender()
       }
       if (presentationMode || flight != null || walking != null && (walkRight != 0.0 || walkForward != 0.0)) {
@@ -1724,11 +1731,51 @@ internal class VisualizationSampleView(
     skyWarmth: Float = 0.50f,
     skyTint: String = "natural",
     interactive: Boolean = false,
+    animate: Boolean = false,
   ) {
+    val nextState = VisualizationLightingAnimator.resolveState(
+      preset = preset,
+      season = season,
+      azimuthDegrees = azimuthDegrees,
+      altitudeDegrees = altitudeDegrees,
+      exposureBias = exposureBias,
+      reBakeShadows = reBakeShadows,
+      cloudCover = cloudCover,
+      skyHaze = skyHaze,
+      skyWarmth = skyWarmth,
+      skyTint = skyTint,
+      isExterior = isExterior,
+      hasExteriorEnv = exteriorEnvironment != null,
+    )
+    if (animate && !interactive) {
+      if (lightingAnimator.animateTo(nextState)) {
+        requestRender()
+        return
+      }
+    } else {
+      lightingAnimator.snapTo(nextState)
+    }
+    renderLightingState(nextState, interactive = interactive)
+  }
+
+  private fun renderLightingState(
+    state: VisualizationLightingAnimator.LightingState,
+    interactive: Boolean,
+  ) {
+    val preset = state.preset
+    val season = state.season
+    val azimuthDegrees = state.azimuthDegrees
+    val altitude = state.altitudeDegrees
+    val exposureBias = state.exposureBias
+    val reBakeShadows = state.reBakeShadows
+    val cloudCover = state.cloudCover
+    val skyHaze = state.skyHaze
+    val skyWarmth = state.skyWarmth
+    val skyTint = state.skyTint
+
     val previewChanged = lightingPreview != interactive
     lightingPreview = interactive
     val azRad = Math.toRadians(azimuthDegrees)
-    val altitude = altitudeDegrees.coerceIn(if (exteriorEnvironment != null) -12.0 else 10.0, 82.0)
     val altRad = Math.toRadians(altitude)
     val cosAlt = cos(altRad)
     val dx = -(cosAlt * cos(azRad)).toFloat()
@@ -1736,14 +1783,7 @@ internal class VisualizationSampleView(
     val dz = -(cosAlt * sin(azRad)).toFloat()
     sunDirection = floatArrayOf(dx, dy, dz)
 
-    val presetVals = when (preset) {
-      "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 130000f, 26000f, 115f)
-      "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 85000f, 58000f, 120f)
-      "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 38000f, 18000f, 165f)
-      "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 10000f, 220f)
-      else -> floatArrayOf(1.0f, 0.96f, 0.88f, if (isExterior) 165000f else 68000f, if (isExterior) 34000f else 48000f, 100f)
-    }
-    // Season multipliers: [sunR, sunG, sunB, iblScale, wbTemp, wbTint, contrast, saturation]
+    // Season grading parameters: [wbTemp, wbTint, contrast, saturation]
     val seasonVals = when (season) {
       "spring" -> floatArrayOf(0.98f, 1.00f, 0.97f, 1.05f, -0.04f, -0.04f, 1.10f, 1.14f)
       "autumn" -> floatArrayOf(1.00f, 0.86f, 0.68f, 0.88f, 0.16f, 0.02f, 1.14f, 1.14f)
@@ -1751,23 +1791,16 @@ internal class VisualizationSampleView(
       else -> floatArrayOf(1.00f, 0.98f, 0.92f, 1.00f, 0.04f, 0.00f, 1.12f, 1.10f)
     }
 
-    val sunR = (presetVals[0] * seasonVals[0]).coerceIn(0f, 1f)
-    val sunG = (presetVals[1] * seasonVals[1]).coerceIn(0f, 1f)
-    val sunB = (presetVals[2] * seasonVals[2]).coerceIn(0f, 1f)
-    val outdoorLight = if (exteriorEnvironment != null) {
-      ((altitude + 2.0) / 25.0).coerceIn(0.0, 1.0).toFloat()
-    } else 1f
-    val sunIntensity = presetVals[3] * sqrt(outdoorLight)
+    val sunR = state.sunR
+    val sunG = state.sunG
+    val sunB = state.sunB
+    val outdoorLight = VisualizationLightingAnimator.outdoorLightFactor(altitude, exteriorEnvironment != null)
+    val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnvironment != null)
     // The urban HDRI contains a brighter sky than the daylight cubemap.
     val environmentScale = if (usesUrbanLight) .62f else 1f
-    val iblIntensity = presetVals[4] * seasonVals[3] * (0.11f + 0.89f * outdoorLight) * environmentScale
-    val baseSensitivity = presetVals[5]
-    fixtureGlow = when (preset) {
-      "golden" -> .58f
-      "evening" -> 1.20f
-      "night" -> 1.45f
-      else -> ((9.0 - altitude) / 15.0).coerceIn(0.0, 1.0).toFloat()
-    }
+    val iblIntensity = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight) * environmentScale
+    val baseSensitivity = state.baseSensitivity
+    fixtureGlow = state.fixtureGlowTarget
     lowSun = isExterior && altitude in 0.0..20.0 && preset != "night" && cloudCover < .85f
     buildingLighting.setTargetGlow(fixtureGlow * 2.35f)
     val lightVals = buildingLighting.uniformValues()
@@ -1783,13 +1816,7 @@ internal class VisualizationSampleView(
       lm.setDirection(sunInstance, dx, dy, dz)
       lm.setColor(sunInstance, sunR, sunG, sunB)
       lm.setIntensity(sunInstance, sunIntensity)
-      val baseAngularRadius = when (preset) {
-        "golden" -> 4.2f
-        "evening", "night" -> 5.0f
-        "studio" -> 3.6f
-        else -> 2.8f
-      }
-      val dynamicAngularRadius = (baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
+      val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
       lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
     }
     if (exteriorEnvironment != null) {

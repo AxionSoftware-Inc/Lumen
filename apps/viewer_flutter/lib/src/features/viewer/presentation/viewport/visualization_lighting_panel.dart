@@ -20,6 +20,7 @@ class ViewportLighting {
   double lightWarmth = .72;
   String ground = 'site';
   bool backgroundCity = true;
+  bool animate = false;
 
   Map<String, Object> message(
           {required bool interactive, required bool rebake}) =>
@@ -38,6 +39,7 @@ class ViewportLighting {
         'buildingLightWarmth': lightWarmth,
         'reBakeShadows': rebake,
         'interactive': interactive,
+        'animate': !interactive && animate,
       };
 }
 
@@ -69,8 +71,11 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
   double get _minAltitude => widget.exterior ? -12 : 12;
 
   void _change(VoidCallback update,
-      {bool preview = false, bool shadows = false}) {
-    setState(update);
+      {bool preview = false, bool shadows = false, bool animate = false}) {
+    setState(() {
+      _value.animate = animate;
+      update();
+    });
     if (preview) {
       widget.onPreview();
     } else {
@@ -167,7 +172,7 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                   _ => 46,
                 };
               }
-            }, shadows: true),
+            }, shadows: true, animate: true),
           ),
           const SizedBox(height: 8),
           Center(
@@ -179,7 +184,14 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                 _value.azimuth = azimuth;
                 _value.altitude = altitude;
               }, preview: true),
-              onChangeEnd: () => widget.onCommit(true),
+              onTapTarget: (azimuth, altitude) => _change(() {
+                _value.azimuth = azimuth;
+                _value.altitude = altitude;
+              }, shadows: true, animate: true),
+              onChangeEnd: () {
+                _value.animate = false;
+                widget.onCommit(true);
+              },
             ),
           ),
           Wrap(alignment: WrapAlignment.spaceBetween, spacing: 6, children: [
@@ -230,7 +242,8 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               ('cyan', 'Moviy')
             ],
             selected: _value.tint,
-            onSelected: (tint) => _change(() => _value.tint = tint),
+            onSelected: (tint) =>
+                _change(() => _value.tint = tint, animate: true),
           ),
         ],
       );
@@ -261,7 +274,7 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
             onSelected: (season) => _change(() {
               // A season grades the scene and foliage. The solar control owns the sun angle.
               _value.season = season;
-            }),
+            }, animate: true),
           ),
           if (widget.exterior) ...[
             const SizedBox(height: 12),
@@ -309,12 +322,15 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
         max: max,
         display: display ?? '${(value * 100).round()}%',
         onChanged: (v) => _change(() => update(v), preview: true),
-        onChangeEnd: (_) => widget.onCommit(shadows),
+        onChangeEnd: (_) {
+          _value.animate = false;
+          widget.onCommit(shadows);
+        },
       );
 }
 
 /// Top projection of the sky dome, with an outer band for the sun below the horizon.
-class SolarHemisphere extends StatelessWidget {
+class SolarHemisphere extends StatefulWidget {
   const SolarHemisphere({
     super.key,
     required this.azimuth,
@@ -322,6 +338,7 @@ class SolarHemisphere extends StatelessWidget {
     required this.minAltitude,
     required this.onChanged,
     required this.onChangeEnd,
+    this.onTapTarget,
   });
 
   static const diameter = 160.0;
@@ -332,21 +349,87 @@ class SolarHemisphere extends StatelessWidget {
   final double altitude;
   final double minAltitude;
   final void Function(double azimuth, double altitude) onChanged;
+  final void Function(double azimuth, double altitude)? onTapTarget;
   final VoidCallback onChangeEnd;
 
-  void _update(Offset localPosition) {
-    final vector = localPosition - _center;
+  @override
+  State<SolarHemisphere> createState() => _SolarHemisphereState();
+}
+
+class _SolarHemisphereState extends State<SolarHemisphere>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1050),
+  );
+  late final Animation<double> _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeInOutCubic,
+  );
+
+  late double _fromAz = widget.azimuth;
+  late double _toAz = widget.azimuth;
+  late double _fromAlt = widget.altitude;
+  late double _toAlt = widget.altitude;
+
+  bool _dragging = false;
+  Offset? _downPos;
+  bool _movedBeyondSlop = false;
+
+  double get _currentAz {
+    if (!_controller.isAnimating) return _toAz;
+    final delta = ((_toAz - _fromAz + 540) % 360 + 360) % 360 - 180;
+    return (_fromAz + delta * _curve.value + 360) % 360;
+  }
+
+  double get _currentAlt {
+    if (!_controller.isAnimating) return _toAlt;
+    return _fromAlt + (_toAlt - _fromAlt) * _curve.value;
+  }
+
+  @override
+  void didUpdateWidget(covariant SolarHemisphere oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_dragging) {
+      _fromAz = widget.azimuth;
+      _toAz = widget.azimuth;
+      _fromAlt = widget.altitude;
+      _toAlt = widget.altitude;
+      return;
+    }
+    final azDelta = (((widget.azimuth - _toAz + 540) % 360 + 360) % 360 - 180).abs();
+    final altDelta = (widget.altitude - _toAlt).abs();
+    if (azDelta > 0.4 || altDelta > 0.3) {
+      _fromAz = _currentAz;
+      _fromAlt = _currentAlt;
+      _toAz = widget.azimuth;
+      _toAlt = widget.altitude;
+      final bigJump = altDelta >= 12 || azDelta >= 30;
+      _controller.duration = Duration(milliseconds: bigJump ? 1100 : 520);
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  (double, double) _coordsFor(Offset localPosition) {
+    final vector = localPosition - SolarHemisphere._center;
     final direction = vector.distance < 1
-        ? azimuth
+        ? _currentAz
         : (math.atan2(vector.dx, -vector.dy) * 180 / math.pi + 360) % 360;
-    final elevation = 90 - vector.distance / _radius * 102;
-    onChanged(direction, elevation.clamp(minAltitude, 78).toDouble());
+    final elevation = 90 - vector.distance / SolarHemisphere._radius * 102;
+    return (direction, elevation.clamp(widget.minAltitude, 78).toDouble());
   }
 
   @override
   Widget build(BuildContext context) => Semantics(
         label: 'Quyosh yarimshari',
-        value: '${azimuth.round()}° yo‘nalish, ${altitude.round()}° balandlik',
+        value:
+            '${widget.azimuth.round()}° yo‘nalish, ${widget.altitude.round()}° balandlik',
         hint: 'Aniq sozlash uchun burchak slayderlari mavjud',
         child: RawGestureDetector(
           gestures: {
@@ -358,14 +441,58 @@ class SolarHemisphere extends StatelessWidget {
           },
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) => _update(event.localPosition),
-            onPointerMove: (event) => _update(event.localPosition),
-            onPointerUp: (_) => onChangeEnd(),
-            onPointerCancel: (_) => onChangeEnd(),
+            onPointerDown: (event) {
+              _downPos = event.localPosition;
+              _movedBeyondSlop = false;
+              _dragging = false;
+            },
+            onPointerMove: (event) {
+              final down = _downPos;
+              if (!_movedBeyondSlop &&
+                  down != null &&
+                  (event.localPosition - down).distance > 6) {
+                _movedBeyondSlop = true;
+                _dragging = true;
+                _controller.stop();
+              }
+              if (_dragging) {
+                final (az, alt) = _coordsFor(event.localPosition);
+                _fromAz = az;
+                _toAz = az;
+                _fromAlt = alt;
+                _toAlt = alt;
+                widget.onChanged(az, alt);
+              }
+            },
+            onPointerUp: (event) {
+              if (_dragging) {
+                _dragging = false;
+                widget.onChangeEnd();
+              } else {
+                final (az, alt) = _coordsFor(event.localPosition);
+                if (widget.onTapTarget != null) {
+                  widget.onTapTarget!(az, alt);
+                } else {
+                  widget.onChanged(az, alt);
+                  widget.onChangeEnd();
+                }
+              }
+              _downPos = null;
+            },
+            onPointerCancel: (_) {
+              if (_dragging) {
+                _dragging = false;
+                widget.onChangeEnd();
+              }
+              _downPos = null;
+            },
             child: RepaintBoundary(
-              child: CustomPaint(
-                size: const Size.square(diameter),
-                painter: _SolarDome(azimuth, altitude),
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (_, __) => CustomPaint(
+                  size: const Size.square(SolarHemisphere.diameter),
+                  painter: _SolarDome(_currentAz, _currentAlt),
+                ),
               ),
             ),
           ),
@@ -384,10 +511,32 @@ class _SolarDome extends CustomPainter {
     const center = SolarHemisphere._center;
     const radius = SolarHemisphere._radius;
     const horizon = radius * 90 / 102;
-    const gradient = RadialGradient(
-      center: Alignment(-.24, -.35),
-      colors: [Color(0xFF425D76), Color(0xFF233646), Color(0xFF1B2631)],
-      stops: [0, .74, 1],
+
+    // Smoothly shift sky dome tint across Day -> Golden Hour -> Dusk -> Night.
+    final dayT = ((altitude - 4) / 28).clamp(0.0, 1.0);
+    final goldenT = (1.0 - ((altitude - 6).abs() / 16)).clamp(0.0, 1.0);
+    final nightT = ((-altitude + 2) / 14).clamp(0.0, 1.0);
+
+    Color topColor = Color.lerp(
+      const Color(0xFF1D2944),
+      const Color(0xFF466B92),
+      dayT,
+    )!;
+    topColor = Color.lerp(topColor, const Color(0xFFB36D3E), goldenT * 0.65)!;
+    topColor = Color.lerp(topColor, const Color(0xFF121A2C), nightT * 0.85)!;
+
+    Color midColor = Color.lerp(
+      const Color(0xFF151E31),
+      const Color(0xFF233646),
+      dayT,
+    )!;
+    midColor = Color.lerp(midColor, const Color(0xFF48313D), goldenT * 0.55)!;
+    midColor = Color.lerp(midColor, const Color(0xFF0E1422), nightT * 0.80)!;
+
+    final gradient = RadialGradient(
+      center: const Alignment(-.24, -.35),
+      colors: [topColor, midColor, const Color(0xFF151E28)],
+      stops: const [0, .74, 1],
     );
     canvas.drawCircle(center, radius, Paint()..color = ViewportStyle.surface);
     canvas.drawCircle(
@@ -412,11 +561,18 @@ class _SolarDome extends CustomPainter {
     final marker = center +
         Offset(math.sin(angle), -math.cos(angle)) *
             ((90 - altitude) / 102 * radius);
+    final markerColor = Color.lerp(
+      ViewportStyle.sun,
+      const Color(0xFF9AC4FF),
+      nightT,
+    )!;
     canvas.drawLine(center, marker,
-        Paint()..color = ViewportStyle.sun.withValues(alpha: .70));
+        Paint()..color = markerColor.withValues(alpha: .70));
     canvas.drawCircle(
-        marker, 11, Paint()..color = ViewportStyle.sun.withValues(alpha: .20));
-    canvas.drawCircle(marker, 6, Paint()..color = ViewportStyle.sun);
+        marker, 15, Paint()..color = markerColor.withValues(alpha: .12));
+    canvas.drawCircle(
+        marker, 10, Paint()..color = markerColor.withValues(alpha: .26));
+    canvas.drawCircle(marker, 5.5, Paint()..color = markerColor);
     _label(canvas, '0°', Offset(center.dx, 6));
     _label(canvas, '90°', Offset(150, center.dy));
     _label(canvas, '180°', Offset(center.dx, 154));
