@@ -310,7 +310,7 @@ internal class VisualizationEnvironment(
   }
 }
 
-private const val GROUND_SHADER = """
+private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
   highp float grain(highp float2 p) {
     highp float3 q = fract(float3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -324,11 +324,12 @@ private const val GROUND_SHADER = """
                mix(grain(i + float2(0, 1)), grain(i + float2(1, 1)), f.x), f.y);
   }
   void material(inout MaterialInputs material) {
-    prepareMaterial(material);
     highp float2 p = getUV0();
     highp float pixel = max(length(dFdx(p)), length(dFdy(p)));
     float broad = noiseAt(p * 0.16);
-    float micro = mix(noiseAt(p * 15.0), 0.5, smoothstep(0.015, 0.10, pixel));
+    float3 grit = surfaceGrain(p, 18.0, pixel);
+    float micro = grit.x;
+    float2 slope = grit.yz * 0.003;
     float3 grass = mix(float3(0.035, 0.048, 0.019), float3(0.063, 0.075, 0.035), broad);
     float dry = smoothstep(0.43, 0.78, noiseAt(p * 0.43));
     grass = mix(grass, float3(0.071, 0.059, 0.039), dry * 0.56);
@@ -348,15 +349,24 @@ private const val GROUND_SHADER = """
       highp float seamDistance = min(abs(fract(p.x * 1.25 + 0.5) - 0.5),
                                     abs(fract(p.y * 1.25 + 0.5) - 0.5));
       float seam = (1.0 - smoothstep(0.009, 0.033 + aa, seamDistance)) * (1.0 - smoothstep(0.03, 0.20, pixel));
-      float3 paving = float3(0.29, 0.275, 0.244) * (0.9 + 0.15 * micro - 0.31 * seam);
+      float3 stone = surfaceGrain(p, 9.0, pixel);
+      float tileTone = reliefHash(floor(p * 1.25 + 0.5));
+      tileTone = mix(tileTone, 0.5, smoothstep(0.08, 0.32, pixel));
+      float3 paving = float3(0.29, 0.275, 0.244) * (0.84 + 0.14 * tileTone + 0.15 * stone.x - 0.26 * seam);
       float3 tar = float3(0.056, 0.060, 0.064) * (0.72 + 0.58 * micro + 0.23 * broad);
       float lane = (1.0 - smoothstep(0.045, 0.045 + aa, abs(road - 3.10)))
         * (1.0 - smoothstep(0.28, 0.28 + aa, abs(fract(p.x / 6.0) - 0.5)));
       tar = mix(tar, float3(0.47, 0.43, 0.32), lane * (1.0 - smoothstep(0.11, 0.55, pixel)));
-      color = mix(color, paving, max(walkway, max(buildingApron, entry)));
+      float paved = max(walkway, max(buildingApron, entry));
+      color = mix(color, paving, paved);
       color = mix(color, tar, asphalt);
-      roughness = mix(roughness, 0.82, asphalt);
+      roughness = mix(roughness, 0.63 + 0.13 * tileTone + 0.14 * seam + 0.08 * stone.x, paved);
+      roughness = mix(roughness, 0.73 + 0.17 * micro + 0.08 * broad, asphalt);
+      slope = mix(slope, stone.yz * 0.011, paved);
+      slope = mix(slope, grit.yz * 0.012, asphalt);
     }
+    material.normal = horizontalBump(slope);
+    prepareMaterial(material);
     material.baseColor = float4(color, 1.0);
     material.roughness = roughness;
     material.reflectance = 0.32;

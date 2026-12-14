@@ -11,6 +11,7 @@ import com.google.android.filament.TextureSampler
 import com.google.android.filament.android.TextureHelper
 import com.google.android.filament.filamat.MaterialBuilder
 import java.io.InputStream
+import java.util.Locale
 import kotlin.math.pow
 
 internal enum class ViewportMaterial(
@@ -56,6 +57,23 @@ internal enum class ViewportMaterial(
     }
 
     fun find(id: String) = entries.firstOrNull { it.id == id }
+
+    private val materialWords = Regex("[\\p{L}]+")
+    private val concreteNames = setOf("concrete", "beton")
+    private val asphaltNames = setOf("asphalt", "asfalt", "tarmac", "street")
+    private val pavingNames = setOf("paving", "paver", "pavers", "pavement", "sidewalk", "trotuar", "pave")
+    private val detailNames = setOf("paint", "decal", "marking", "stripes", "sign", "stripe")
+
+    fun forUntexturedSurface(name: String): ViewportMaterial? {
+      val words = materialWords.findAll(name.lowercase(Locale.ROOT)).map { it.value }.toSet()
+      if (words.any { it in detailNames }) return null
+      return when {
+        words.any { it in asphaltNames } || ("black" in words && "pave" in words) -> ASPHALT
+        words.any { it in concreteNames } -> CONCRETE
+        words.any { it in pavingNames } -> LIMESTONE
+        else -> null
+      }
+    }
   }
 }
 

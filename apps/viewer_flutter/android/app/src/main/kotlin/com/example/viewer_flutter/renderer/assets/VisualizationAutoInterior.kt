@@ -101,7 +101,9 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
         val inst = manager.getMaterialInstanceAt(rInst, pIndex)
         val identity = inst.nativeObject
         val mat = inst.material
-        if (mat.name == "LumenWater" || mat.name == "LumenGlazing") continue
+        if (mat.name == "LumenWater" || mat.name == "LumenGlazing" ||
+          mat.name == "LumenScannedPbr" || mat.name == "LumenArchitecturalPbr"
+        ) continue
         if (mat.blendingMode != Material.BlendingMode.OPAQUE) continue
 
         val name = names[pIndex]

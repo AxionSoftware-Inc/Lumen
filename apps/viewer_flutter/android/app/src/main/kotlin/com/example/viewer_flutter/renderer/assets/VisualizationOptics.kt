@@ -42,7 +42,7 @@ internal enum class OpticalSurface {
 internal class VisualizationOptics(private val engine: Engine) {
   private val materials = mutableMapOf<Boolean, Material?>()
   private val instances = mutableMapOf<OpticalSurface, MaterialInstance>()
-  private var windowGlow = 0f
+  private val officeInstances = mutableMapOf<OpticalSurface, MaterialInstance>()
   private var rippleTexture: Texture? = null
   private var shoreTexture: Texture? = null
   private var planarTexture: Texture? = null
@@ -97,16 +97,22 @@ internal class VisualizationOptics(private val engine: Engine) {
         instance.setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
       }
     }
+    officeInstances.values.forEach {
+      it.setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
+    }
   }
 
-  fun instance(surface: OpticalSurface): MaterialInstance? {
-    instances[surface]?.let { return it }
+  fun instance(surface: OpticalSurface, officeInterior: Boolean = false): MaterialInstance? {
+    val office = officeInterior && (surface == OpticalSurface.GLASS || surface == OpticalSurface.TINTED_GLASS)
+    val cache = if (office) officeInstances else instances
+    cache[surface]?.let { return it }
     val water = surface == OpticalSurface.WATER
     if (water !in materials) materials[water] = buildMaterial(water)
     val material = materials[water] ?: return null
     return material.createInstance().apply {
       if (!water) {
         setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
+        setParameter("officeInterior", if (office) 1f else 0f)
       }
       when (surface) {
         OpticalSurface.GLASS -> {
@@ -136,7 +142,7 @@ internal class VisualizationOptics(private val engine: Engine) {
           bindPlanarReflection(this)
         }
       }
-      instances[surface] = this
+      cache[surface] = this
     }
   }
 
@@ -174,6 +180,7 @@ internal class VisualizationOptics(private val engine: Engine) {
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "transmission")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "absorption")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "officeInterior")
     }
     val pkg = builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(engine)
     if (!pkg.isValid) {
@@ -197,10 +204,12 @@ internal class VisualizationOptics(private val engine: Engine) {
         val dx = .19 * a + .14 * b + .08 * c
         val dz = .28 * a - .04 * b + .16 * c
         val length = sqrt(1 + dx * dx + dz * dz)
+        val capillary = cos(13 * u + 8 * v) * cos(5 * u - 11 * v)
+        val roughness = (.31 + .20 * capillary + .48 * (dx * dx + dz * dz)).coerceIn(0.0, 1.0)
         pixels.put(((1 + dx / length) * 127.5).toInt().toByte())
         pixels.put(((1 + dz / length) * 127.5).toInt().toByte())
         pixels.put(((1 + 1 / length) * 127.5).toInt().toByte())
-        pixels.put(255.toByte())
+        pixels.put((roughness * 255).toInt().toByte())
       }
     }
     pixels.flip()
@@ -217,13 +226,14 @@ internal class VisualizationOptics(private val engine: Engine) {
 
   fun destroy() {
     instances.values.forEach(engine::destroyMaterialInstance)
+    officeInstances.values.forEach(engine::destroyMaterialInstance)
     materials.values.filterNotNull().forEach(engine::destroyMaterial)
     rippleTexture?.let(engine::destroyTexture)
     shoreTexture?.let(engine::destroyTexture)
   }
 }
 
-private const val GLASS_SHADER = """
+private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
   void material(inout MaterialInputs material) {
     prepareMaterial(material);
     material.baseColor = float4(0.12, 0.15, 0.16, 1.0);
@@ -232,30 +242,41 @@ private const val GLASS_SHADER = """
     material.transmission = materialParams.transmission;
     material.microThickness = 0.008;
     material.absorption = materialParams.absorption;
+    bool mapped = materialParams.officeInterior > 0.5;
+    if (!mapped && materialParams.buildingLight.x <= 0.01) return;
+
     highp float3 p = getUserWorldPosition();
-    highp float3 n = abs(getWorldGeometricNormalVector());
-    highp float u = (n.x > n.z ? p.z : p.x) / 3.4;
-    highp float v = p.y / 3.2;
-    highp float2 uv = float2(u, v);
+    float3 n = getWorldGeometricNormalVector();
+    highp float2 uv = float2((abs(n.x) > abs(n.z) ? p.z : p.x) / 3.4, p.y / 3.2);
     highp float2 fw = fwidth(uv);
-    float gridFade = 1.0 - smoothstep(0.22, 0.65, max(fw.x, fw.y));
-    highp float band = floor(u);
-    highp float storey = floor(v);
-    float frameX = smoothstep(0.12 - fw.x, 0.22 + fw.x, fract(u)) * (1.0 - smoothstep(0.78 - fw.x, 0.88 + fw.x, fract(u)));
-    float frameY = smoothstep(0.16 - fw.y, 0.26 + fw.y, fract(v)) * (1.0 - smoothstep(0.74 - fw.y, 0.84 + fw.y, fract(v)));
-    float frame = mix(0.55, frameX * frameY, gridFade);
-    float occupancy = fract(sin(band * 13.4 + storey * 27.11) * 214.37);
-    float density = clamp(materialParams.buildingLight.y, 0.0, 0.96);
-    float threshold = 1.0 - density;
-    float litWindow = density > 0.003 ? smoothstep(threshold - 0.025, threshold + 0.025, occupancy) * frame : 0.0;
-    float turnOrder = fract(occupancy * 17.31);
-    float turnOn = smoothstep(turnOrder - 0.12, turnOrder + 0.04, materialParams.buildingLight.w * 1.10);
-    float facade = 1.0 - smoothstep(0.5, 0.92, n.y);
-    float strength = materialParams.buildingLight.x * facade * litWindow * turnOn;
-    float3 coolTint = float3(0.78, 0.90, 1.0);
-    float3 warmTint = mix(float3(1.0, 0.55, 0.20), float3(1.0, 0.84, 0.58), fract(occupancy * 5.3));
-    float3 lightColor = mix(coolTint, warmTint, materialParams.buildingLight.z);
-    material.emissive = float4(lightColor * strength * 1.15, 0.0);
+    float detail = 1.0 - smoothstep(0.035, 0.20, max(fw.x, fw.y));
+    float grid = 1.0 - smoothstep(0.16, 0.42, max(fw.x, fw.y));
+    float facade = 1.0 - smoothstep(0.35, 0.66, abs(n.y));
+    if (facade <= 0.0) return;
+
+    highp float2 cell = floor(uv);
+    float seed = fract(sin(dot(cell, float2(13.4, 27.11))) * 214.37);
+    float2 pane = fract(uv);
+    float2 edge = min(pane, 1.0 - pane);
+    float2 frame = smoothstep(float2(0.027) - fw, float2(0.047) + fw, edge);
+    float coverage = mix(0.85, frame.x * frame.y, grid);
+    float night = officeLightLevel(seed, materialParams.buildingLight);
+    float3 light = officeLightColor(seed, materialParams.buildingLight.z);
+    if (!mapped) {
+      material.emissive = float4(light * (night * coverage * grid * facade * 0.52), 0.0);
+      return;
+    }
+
+    float4 room = float4(0.12, 0.12, 0.11, 0.0);
+    if (detail > 0.0) {
+      room = mix(room, officeInterior((pane - 0.04) / 0.92, n, 3.13, 2.94, seed), detail);
+    }
+    float facing = smoothstep(0.10, 0.62, getNdotV()) * facade;
+    material.baseColor.rgb = mix(material.baseColor.rgb * 0.47,
+      room.rgb * float3(0.68, 0.85, 1.0), coverage * facing);
+    material.transmission *= mix(1.0, mix(0.065, 0.31, coverage), facade);
+    float3 litRoom = light * (room.rgb * (1.15 + 0.27 * seed) + 2.7 * room.a + 0.22 * (1.0 - detail));
+    material.emissive = float4(litRoom * (night * coverage * grid * facing), 0.0);
   }
 """
 
@@ -275,8 +296,10 @@ private const val WATER_SHADER = """
 
     float fadeA = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvA.x), fwidth(uvA.y)));
     float fadeB = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvB.x), fwidth(uvB.y)));
-    float2 rA = (texture(materialParams_rippleMap, uvA).xy - 0.5) * fadeA;
-    float2 rB = (texture(materialParams_rippleMap, uvB).yx - 0.5) * fadeB;
+    float4 rippleA = texture(materialParams_rippleMap, uvA);
+    float4 rippleB = texture(materialParams_rippleMap, uvB);
+    float2 rA = (rippleA.xy - 0.5) * fadeA;
+    float2 rB = (rippleB.yx - 0.5) * fadeB;
 
     // Macro wind-gust waves across large water bodies (breaks uniform polycarbonate look).
     float windPatch = 0.5 + 0.5 * sin(p.x * 0.021 + p.y * 0.013 + t * 2.0)
@@ -314,13 +337,15 @@ private const val WATER_SHADER = """
     water *= (1.0 - fresnel * 0.78);
 
     material.baseColor = float4(mix(water, float3(0.45, 0.50, 0.48), foam), 1.0);
-    material.roughness = mix(0.025 + 0.035 * windPatch, 0.58, foam);
+    float rippleRoughness = 0.022 + 0.052 * windPatch +
+      0.10 * mix(rippleA.a, rippleB.a, 0.43) * (0.38 + 0.62 * windPatch);
+    material.roughness = mix(rippleRoughness, 0.58, foam);
     material.reflectance = materialParams.planarEnabled > 0.5 ? 0.12 : 0.45;
     material.metallic = 0.0;
 
     if (materialParams.planarEnabled > 0.5 && abs(world.y - materialParams.reflectionHeight) < 0.65) {
       highp float2 uv = getNormalizedViewportCoord().xy;
-      highp float2 distorted = clamp(uv + slope * 0.034, float2(0.0), float2(1.0));
+      highp float2 distorted = clamp(uv + slope * (0.030 + 0.12 * rippleRoughness), float2(0.0), float2(1.0));
       float3 reflected = texture(materialParams_planarMap, uvToRenderTargetUV(distorted)).rgb;
       float weight = (0.08 + 0.68 * fresnel) * (1.0 - foam) * contact;
       material.emissive = float4(reflected * weight, 0.0);

@@ -45,6 +45,7 @@ internal class TexturedGltfAsset private constructor(
     private set
   private val waterEntities = mutableSetOf<Int>()
   private val optics = VisualizationOptics(engine)
+  private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val autoFacade = VisualizationAutoFacade(engine)
   private val autoInterior = VisualizationAutoInterior(engine)
   private var materialEditor: VisualizationMaterialEditor? = null
@@ -73,6 +74,8 @@ internal class TexturedGltfAsset private constructor(
       var screenSpaceMaterials = 0
       var glazingPrimitives = 0
       var waterPrimitives = 0
+      var scannedPrimitives = 0
+      val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 6f
       val shadowCasters = mutableSetOf<Int>()
       val importedNames = mutableMapOf<Int, List<String>>()
       val enhanced = mutableSetOf<Long>()
@@ -95,7 +98,19 @@ internal class TexturedGltfAsset private constructor(
             val source = sourceSlots?.getOrNull(index)?.let { layout?.description(it.material) }
               ?: layout?.description(name)
             val surface = OpticalSurface.fromMaterialName(name)
-            if (surface == null && source?.mirrorLike == true && source.canTuneFinish &&
+            val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(instance, index)
+            var scanned = false
+            if (surface == null && hasTangents && source?.canReplaceSurface == true && !source.explicitMetallic) {
+              ViewportMaterial.forUntexturedSurface(name)?.let { preset ->
+                materialLibrary.instance(preset, MaterialFinish())?.let { replacement ->
+                  manager.setMaterialInstanceAt(instance, index, replacement)
+                  material = replacement.material
+                  scanned = true
+                  scannedPrimitives++
+                }
+              }
+            }
+            if (!scanned && surface == null && source?.mirrorLike == true && source.canTuneFinish &&
               material.hasParameter("roughnessFactor")
             ) {
               val label = name.trim().lowercase(Locale.ROOT)
@@ -108,9 +123,9 @@ internal class TexturedGltfAsset private constructor(
             if (surface != null && source?.masked != true && source?.unlit != true &&
               material.blendingMode != Material.BlendingMode.MASKED &&
               (surface == OpticalSurface.WATER || !((source?.transmission) ?: (material.refractionMode != Material.RefractionMode.NONE))) &&
-              VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(instance, index)
+              hasTangents
             ) {
-              optics.instance(surface)?.let { replacement ->
+              optics.instance(surface, officeInterior = officeExterior)?.let { replacement ->
                 manager.setMaterialInstanceAt(instance, index, replacement)
                 material = replacement.material
                 if (surface == OpticalSurface.WATER) waterPrimitives++ else glazingPrimitives++
@@ -134,12 +149,12 @@ internal class TexturedGltfAsset private constructor(
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
-          engine, asset, layout, optics, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
-          openMaterialAsset,
+          engine, asset, layout, materialLibrary, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
         )
       }
       refreshAnimatedWater()
       Log.i("LumenSample", "Mapped optical primitives: glass=$glazingPrimitives water=$waterPrimitives")
+      Log.i("LumenSample", "Mapped untextured architectural surfaces: $scannedPrimitives")
       Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
       val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors)
@@ -236,6 +251,7 @@ internal class TexturedGltfAsset private constructor(
     materialEditor?.destroy()
     autoFacade.destroy()
     autoInterior.destroy()
+    materialLibrary.destroy()
     optics.destroy()
     assetLoader.destroy()
     materials.destroyMaterials()

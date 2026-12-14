@@ -100,6 +100,8 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
         val existingMat = imported.material
         if (existingMat.name == "LumenWater" ||
           existingMat.name == "LumenGlazing" ||
+          existingMat.name == "LumenScannedPbr" ||
+          existingMat.name == "LumenArchitecturalPbr" ||
           existingMat.blendingMode != Material.BlendingMode.OPAQUE
         ) {
           continue
@@ -216,7 +218,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
   }
 }
 
-private const val AUTO_FACADE_SHADER = """
+private const val AUTO_FACADE_SHADER = OFFICE_INTERIOR_SHADER + """
   float hash21(highp float2 p) {
     p = fract(p * float2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -272,25 +274,28 @@ private const val AUTO_FACADE_SHADER = """
     float roomRand = hash21(id + float2(seed * 19.0, 7.0));
     float3 glassColor = mix(float3(0.045, 0.085, 0.125), float3(0.08, 0.14, 0.19), roomRand);
     float3 wallColor = wallBase * (0.92 + 0.14 * hash21(id * 0.5));
+    float roomDetail = 1.0 - smoothstep(0.035, 0.20, max(fw.x, fw.y));
+    float facing = smoothstep(0.10, 0.62, getNdotV());
+    float4 room = float4(0.12, 0.12, 0.11, 0.0);
+    if (winMask > 0.0 && roomDetail > 0.0) {
+      float2 pane = (f - float2(0.50 - halfW, 0.52 - halfH)) / float2(2.0 * halfW, 2.0 * halfH);
+      room = mix(room, officeInterior(pane, n, bayW * 2.0 * halfW, floorH * 2.0 * halfH, roomRand), roomDetail);
+    }
+    glassColor = mix(glassColor, room.rgb * float3(0.75, 0.87, 1.0), 0.70 * facing);
 
     material.baseColor = float4(mix(wallColor, glassColor, winMask), 1.0);
     material.roughness = mix(0.76, 0.09, winMask);
     material.metallic = mix(0.0, 0.22, winMask);
     material.reflectance = mix(0.32, 0.88, winMask);
 
-    float density = clamp(materialParams.buildingLight.y, 0.0, 0.96);
-    float threshold = 1.0 - density;
-    float litRoom = density > 0.01 ? smoothstep(threshold - 0.06, threshold + 0.06, roomRand) * winMask : 0.0;
-    float turnOrder = fract(roomRand * 13.7);
-    float turnOn = smoothstep(turnOrder - 0.12, turnOrder + 0.04, materialParams.buildingLight.w * 1.10);
-    float3 coolColor = float3(0.80, 0.91, 1.0);
-    float3 warmColor = float3(1.0, 0.72, 0.36);
-    float3 lightColor = mix(coolColor, warmColor, materialParams.buildingLight.z);
-    material.emissive = float4(lightColor * (litRoom * turnOn * materialParams.buildingLight.x * 1.5), 0.0);
+    float night = officeLightLevel(roomRand, materialParams.buildingLight);
+    float3 light = officeLightColor(roomRand, materialParams.buildingLight.z);
+    float3 litRoom = light * (1.22 * room.rgb + 2.7 * room.a + 0.22 * (1.0 - roomDetail));
+    material.emissive = float4(litRoom * (night * winMask * facing), 0.0);
   }
 """
 
-private const val AUTO_PLAZA_SHADER = """
+private const val AUTO_PLAZA_SHADER = SURFACE_RELIEF_SHADER + """
   float plazaHash(highp float2 p) {
     p = fract(p * float2(234.34, 567.21));
     p += dot(p, p + 34.23);
@@ -298,26 +303,32 @@ private const val AUTO_PLAZA_SHADER = """
   }
 
   void material(inout MaterialInputs material) {
-    prepareMaterial(material);
     highp float3 wp = getUserWorldPosition();
     float3 n = normalize(getWorldGeometricNormalVector());
     float tile = max(materialParams.tileSize, 1.0);
 
     highp float2 uv = wp.xz / tile;
+    highp float pixel = max(length(dFdx(wp.xz)), length(dFdy(wp.xz)));
     highp float2 fw = fwidth(uv);
     float fade = 1.0 - smoothstep(0.18, 0.58, max(fw.x, fw.y));
 
     highp float2 cell = fract(uv);
-    float edgeDist = min(min(cell.x, 1.0 - cell.x), min(cell.y, 1.0 - cell.y));
-    float seam = (1.0 - smoothstep(0.015, 0.045 + max(fw.x, fw.y), edgeDist)) * fade;
+    float2 edge = min(cell, 1.0 - cell);
+    float2 seams = (1.0 - smoothstep(float2(0.015), 0.045 + fw, edge)) * fade;
+    float seam = max(seams.x, seams.y);
 
     float tone = plazaHash(floor(uv));
+    tone = mix(0.5, tone, fade);
+    float3 grit = surfaceGrain(wp.xz, 9.0, pixel);
+    float2 seamSlope = seams * (1.0 - 2.0 * step(float2(0.5), cell));
+    material.normal = horizontalBump((grit.yz * 0.012 + seamSlope * 0.055) * smoothstep(0.60, 0.85, n.y));
+    prepareMaterial(material);
     float3 stone = mix(float3(0.34, 0.34, 0.33), float3(0.42, 0.41, 0.39), tone);
     float3 curb = float3(0.28, 0.28, 0.29);
-    float3 topColor = stone * (1.0 - 0.16 * seam);
+    float3 topColor = stone * (0.92 + 0.16 * grit.x - 0.16 * seam);
 
     material.baseColor = float4(n.y > 0.6 ? topColor : curb, 1.0);
-    material.roughness = mix(0.78, 0.88, seam);
+    material.roughness = mix(0.66 + 0.13 * tone + 0.11 * grit.x, 0.93, seam);
     material.metallic = 0.0;
     material.reflectance = 0.30;
   }

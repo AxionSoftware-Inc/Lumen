@@ -8,20 +8,18 @@ import com.google.android.filament.MaterialInstance
 import com.google.android.filament.VertexBuffer
 import com.google.android.filament.gltfio.FilamentAsset
 import org.json.JSONObject
-import java.io.InputStream
 import kotlin.math.abs
 
 internal class VisualizationMaterialEditor(
   private val engine: Engine,
   asset: FilamentAsset,
   private val layout: VisualizationGlbMaterials,
-  optics: VisualizationOptics,
+  private val library: VisualizationMaterialLibrary,
   private val preferences: SharedPreferences?,
   modelKey: String,
   private val shadowCasters: Set<Int>,
   importedNames: Map<Int, List<String>>,
   private val enhanced: Set<Long>,
-  openMaterialAsset: ((String) -> InputStream)?,
 ) {
   private data class Slot(
     val entity: Int,
@@ -32,7 +30,6 @@ internal class VisualizationMaterialEditor(
   private data class Applied(val preset: ViewportMaterial, val finish: MaterialFinish, val instance: MaterialInstance)
 
   private val renderables = engine.renderableManager
-  private val library = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val entities = mutableMapOf<Int, List<Slot>>()
   private val groups = mutableMapOf<Int, MutableList<Slot>>()
   private val overrides = mutableMapOf<Int, Applied>()
@@ -170,10 +167,11 @@ internal class VisualizationMaterialEditor(
 
   fun destroy() {
     overrides.values.forEach { library.release(it.instance, it.preset, it.finish) }
-    library.destroy()
   }
 
   private companion object {
-    val automaticallyReplaced = setOf("LumenWater", "LumenGlazing", "LumenAutoFacade", "LumenAutoPlaza")
+    val automaticallyReplaced = setOf(
+      "LumenWater", "LumenGlazing", "LumenAutoFacade", "LumenAutoPlaza", "LumenScannedPbr", "LumenArchitecturalPbr",
+    )
   }
 }

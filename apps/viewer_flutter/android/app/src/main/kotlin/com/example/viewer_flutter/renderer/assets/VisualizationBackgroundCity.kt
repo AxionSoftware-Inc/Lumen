@@ -242,7 +242,7 @@ internal class VisualizationBackgroundCity(
   }
 }
 
-private const val BG_CITY_SHADER = """
+private const val BG_CITY_SHADER = OFFICE_LIGHT_SHADER + """
   void material(inout MaterialInputs material) {
     prepareMaterial(material);
     float4 col = getColor();
@@ -270,14 +270,10 @@ private const val BG_CITY_SHADER = """
 
     if (materialParams.buildingLight.x > 0.01 && n.y < 0.55) {
       float occ = fract(sin(id.x * 12.7 + id.y * 29.3 + col.a * 41.0) * 193.7);
-      float density = clamp(materialParams.buildingLight.y, 0.0, 0.35);
-      float lit = density > 0.003 ? smoothstep(1.0 - density - 0.03, 1.0 - density + 0.03, occ) : 0.0;
-      float turnOrder = fract(occ * 17.31);
-      float turnOn = smoothstep(turnOrder - 0.12, turnOrder + 0.04, materialParams.buildingLight.w * 1.10);
-      float3 coolTint = float3(0.78, 0.90, 1.0);
-      float3 warmTint = mix(float3(1.0, 0.55, 0.20), float3(1.0, 0.84, 0.58), fract(occ * 5.3));
-      float3 lightColor = mix(coolTint, warmTint, materialParams.buildingLight.z);
-      material.emissive = float4(lightColor * (materialParams.buildingLight.x * lit * turnOn * 0.95), 0.0);
+      float4 lighting = materialParams.buildingLight;
+      lighting.y = min(lighting.y, 0.35);
+      float3 lightColor = officeLightColor(occ, lighting.z);
+      material.emissive = float4(lightColor * (officeLightLevel(occ, lighting) * winMask * 0.95), 0.0);
     }
   }
 """
