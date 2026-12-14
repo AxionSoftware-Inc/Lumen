@@ -311,8 +311,6 @@ internal class VisualizationMediaExporter(
     private val viewport = view.viewport
     private val dynamic = view.dynamicResolutionOptions
     private val msaa = view.multiSampleAntiAliasingOptions
-    private val taa = view.temporalAntiAliasingOptions
-    private val antialiasing = view.antiAliasing
     private val ssr = view.screenSpaceReflectionsOptions
     private val ao = view.ambientOcclusionOptions
 
@@ -321,8 +319,6 @@ internal class VisualizationMediaExporter(
       view.clearFrameHistory(engine)
       view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = false }
       view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = false }
-      view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply { enabled = false }
-      view.antiAliasing = View.AntiAliasing.FXAA
       view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply { enabled = false }
       view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
         enabled = ao.enabled
@@ -338,8 +334,6 @@ internal class VisualizationMediaExporter(
       view.viewport = viewport
       view.dynamicResolutionOptions = dynamic
       view.multiSampleAntiAliasingOptions = msaa
-      view.temporalAntiAliasingOptions = taa
-      view.antiAliasing = antialiasing
       view.screenSpaceReflectionsOptions = ssr
       view.ambientOcclusionOptions = ao
       view.clearFrameHistory(engine)

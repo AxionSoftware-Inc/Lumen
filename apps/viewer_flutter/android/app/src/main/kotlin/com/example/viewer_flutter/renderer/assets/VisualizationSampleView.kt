@@ -96,7 +96,8 @@ internal class VisualizationSampleView(
   private val view: View
   private val camera: Camera
   private var colorGrading: ColorGrading
-  private var gradingSeason: String? = null
+  private var gradingKey: Pair<String, String>? = null
+  private var lowSun = false
   private val cameraEntity: Int
   private val sun: Int
   private var aoRadius = 0.25f
@@ -223,11 +224,17 @@ internal class VisualizationSampleView(
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     colorGrading = ColorGrading.Builder()
       .toneMapping(ColorGrading.ToneMapping.ACES)
-      .contrast(1.12f)
-      .saturation(1.10f)
+      .contrast(1.035f)
+      .saturation(1.02f)
       .build(engine)
     view.colorGrading = colorGrading
-    view.dithering = View.Dithering.NONE
+    view.dithering = View.Dithering.TEMPORAL
+    view.vignetteOptions = View.VignetteOptions().apply {
+      enabled = true
+      midPoint = 0.78f
+      roundness = 0.46f
+      feather = 0.90f
+    }
     view.renderQuality = View.RenderQuality().apply {
       hdrColorBuffer = View.QualityLevel.MEDIUM
     }
@@ -245,8 +252,8 @@ internal class VisualizationSampleView(
     view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
-      feedback = 0.12f
-      filterWidth = 1.0f
+      feedback = 0.15f
+      filterWidth = 1.08f
     }
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
@@ -1003,7 +1010,7 @@ internal class VisualizationSampleView(
       updateInteractiveEffects()
       updateBloom()
     }
-    if (!active) settleFrames = 2
+    if (!active) settleFrames = 6
     requestRender()
   }
 
@@ -1098,16 +1105,22 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
-      enabled = !lightingPreview && (!isExterior || !interactionResolution) && (!isExterior || fixtureGlow > .02f)
+      enabled = !lightingPreview && (!isExterior || !interactionResolution) &&
+        (!isExterior || lowSun || fixtureGlow > .02f)
       threshold = true
       blendMode = View.BloomOptions.BlendMode.ADD
-      strength = when {
-        fixtureGlow > .40f -> .34f
-        fixtureGlow > .02f -> .22f
-        isExterior -> .06f
-        else -> .09f
-      }
-      resolution = 384
+      strength = 0.08f + 0.10f * fixtureGlow.coerceIn(0f, 1.4f)
+      resolution = 320
+      levels = 5
+      highlight = 24f
+      lensFlare = enabled && lowSun
+      starburst = false
+      ghostCount = 2
+      ghostThreshold = 5f
+      haloThreshold = 4f
+      haloRadius = 0.28f
+      haloThickness = 0.07f
+      chromaticAberration = 0.001f
     }
   }
 
@@ -1379,7 +1392,7 @@ internal class VisualizationSampleView(
             runCatching { bakeStaticShadowBatch(asset) }
               .onFailure { Log.w("LumenSample", "Could not bake static shadow batch", it) }
           }
-          settleFrames = 4
+          settleFrames = 6
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {
@@ -1755,6 +1768,7 @@ internal class VisualizationSampleView(
       "night" -> 1.45f
       else -> ((9.0 - altitude) / 15.0).coerceIn(0.0, 1.0).toFloat()
     }
+    lowSun = isExterior && altitude in 0.0..20.0 && preset != "night" && cloudCover < .85f
     buildingLighting.setTargetGlow(fixtureGlow * 2.35f)
     val lightVals = buildingLighting.uniformValues()
     sample?.setBuildingLighting(lightVals)
@@ -1813,17 +1827,32 @@ internal class VisualizationSampleView(
     }
     waterReflection?.invalidate()
 
-    if (gradingSeason != season) {
+    val nextGrading = season to preset
+    if (gradingKey != nextGrading) {
+      val dusk = preset == "evening" || preset == "night"
+      val warmth = when {
+        preset == "golden" -> .035f
+        dusk -> -.025f
+        else -> 0f
+      }
       val oldGrading = colorGrading
+      val shadowGamma = when (preset) {
+        "night" -> .78f
+        "evening" -> .85f
+        "golden" -> .92f
+        else -> 1f
+      }
       colorGrading = ColorGrading.Builder()
         .toneMapping(ColorGrading.ToneMapping.ACES)
-        .whiteBalance(seasonVals[4], seasonVals[5])
-        .contrast(seasonVals[6])
-        .saturation(seasonVals[7])
+        .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { .18f }, FloatArray(3) { 1f })
+        .whiteBalance(seasonVals[4] * .65f + warmth, seasonVals[5] * .6f)
+        .contrast(1f + (seasonVals[6] - 1f) * .32f - if (dusk) .075f else 0f)
+        .saturation(1f + (seasonVals[7] - 1f) * .4f - if (dusk) .05f else .02f)
         .build(engine)
       view.colorGrading = colorGrading
       engine.destroyColorGrading(oldGrading)
-      gradingSeason = season
+      gradingKey = nextGrading
+      view.clearFrameHistory(engine)
     }
 
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
@@ -1887,7 +1916,7 @@ internal class VisualizationSampleView(
       }
     }
     if (previewChanged) updateInteractiveEffects()
-    settleFrames = if (interactive) 0 else 1
+    settleFrames = if (interactive) 0 else 6
     requestRender()
   }
 
