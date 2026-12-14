@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 
 import '../../../core/infrastructure/io/atomic_file_writer.dart';
 import '../../../core/infrastructure/storage/app_project_storage.dart';
+import 'lumen_model_importer.dart';
 
 class LumenProject {
   const LumenProject({
@@ -105,45 +106,92 @@ class LumenProjectStore {
 
   Future<String> _copyModel(Directory directory, XFile source) async {
     final name = source.name.split(RegExp(r'[/\\]')).last;
-    if (!name.toLowerCase().endsWith('.glb')) {
-      throw const FormatException('GLB formatidagi 3D modelni tanlang.');
+    if (!LumenModelImporter.isSupportedFilename(name)) {
+      throw const FormatException(
+        'Qo‘llab-quvvatlanadigan 3D modelni tanlang: GLB, glTF, OBJ, STL, PLY yoki ZIP.',
+      );
     }
-    final filename = name.replaceAll(RegExp(r'[^a-zA-Z0-9_.-]'), '_');
+    final isNativeGlb = name.toLowerCase().endsWith('.glb');
+    final baseName = LumenModelImporter.stripExtension(name)
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_.-]'), '_');
+    final filename = '${baseName.isEmpty ? 'model' : baseName}.glb';
     final target = File(_join(directory.path, filename));
     final staged = File(_join(directory.path, 'model.part'));
     try {
-      final output = staged.openWrite();
-      try {
-        await output.addStream(source.openRead());
-      } finally {
-        await output.close();
-      }
-      final input = await staged.open();
-      try {
-        final header = await input.read(20);
-        if (header.length != 20) {
-          throw const FormatException('GLB fayli to‘liq emas.');
+      if (isNativeGlb) {
+        final output = staged.openWrite();
+        try {
+          await output.addStream(source.openRead());
+        } finally {
+          await output.close();
         }
-        final data = ByteData.sublistView(header);
-        final length = await input.length();
-        final jsonLength = data.getUint32(12, Endian.little);
-        if (data.getUint32(0, Endian.little) != 0x46546c67 ||
-            data.getUint32(4, Endian.little) != 2 ||
-            data.getUint32(8, Endian.little) != length ||
-            data.getUint32(16, Endian.little) != 0x4e4f534a ||
-            jsonLength == 0 ||
-            jsonLength % 4 != 0 ||
-            jsonLength > length - 20) {
-          throw const FormatException('GLB fayli yaroqsiz yoki to‘liq emas.');
+        final input = await staged.open();
+        try {
+          final header = await input.read(20);
+          if (header.length != 20) {
+            throw const FormatException('GLB fayli to‘liq emas.');
+          }
+          final data = ByteData.sublistView(header);
+          final length = await input.length();
+          final jsonLength = data.getUint32(12, Endian.little);
+          if (data.getUint32(0, Endian.little) != 0x46546c67 ||
+              data.getUint32(4, Endian.little) != 2 ||
+              data.getUint32(8, Endian.little) != length ||
+              data.getUint32(16, Endian.little) != 0x4e4f534a ||
+              jsonLength == 0 ||
+              jsonLength % 4 != 0 ||
+              jsonLength > length - 20) {
+            throw const FormatException('GLB fayli yaroqsiz yoki to‘liq emas.');
+          }
+        } finally {
+          await input.close();
         }
-      } finally {
-        await input.close();
+      } else {
+        final rawBytes = await source.readAsBytes();
+        final companions = await _loadCompanionFiles(source.path);
+        final glbBytes = LumenModelImporter.convertToGlb(
+          filename: name,
+          bytes: rawBytes,
+          companionFiles: companions,
+        );
+        LumenModelImporter.validateGlb(glbBytes);
+        await staged.writeAsBytes(glbBytes, flush: true);
       }
       await staged.rename(target.path);
       return filename;
     } finally {
       if (await staged.exists()) await staged.delete();
     }
+  }
+
+  Future<Map<String, Uint8List>> _loadCompanionFiles(String path) async {
+    if (path.isEmpty) return const <String, Uint8List>{};
+    final result = <String, Uint8List>{};
+    try {
+      final parent = File(path).parent;
+      if (!await parent.exists()) return result;
+      await for (final entity in parent.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final lower = entity.path.toLowerCase();
+        if (lower.endsWith('.bin') ||
+            lower.endsWith('.mtl') ||
+            lower.endsWith('.png') ||
+            lower.endsWith('.jpg') ||
+            lower.endsWith('.jpeg') ||
+            lower.endsWith('.webp')) {
+          final len = await entity.length();
+          if (len > 0 && len <= 64 * 1024 * 1024) {
+            final bytes = await entity.readAsBytes();
+            final base = entity.path.split(RegExp(r'[/\\]')).last;
+            result[base] = bytes;
+            result[base.toLowerCase()] = bytes;
+          }
+        }
+      }
+    } catch (_) {
+      // Android content:// URIs may not expose sibling files; ZIP bundles handle those.
+    }
+    return result;
   }
 
   Future<void> _write(Directory directory, String name, bool exterior,

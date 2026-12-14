@@ -8,6 +8,7 @@ import '../../../app/settings/app_settings_model.dart';
 import '../../../app/settings/app_settings_presentation.dart';
 import '../../../app/settings/app_settings_store.dart';
 import '../../../core/presentation/design_system/lumen_brand.dart';
+import '../infrastructure/lumen_model_importer.dart';
 import '../infrastructure/lumen_project_store.dart';
 import 'lumen_start_screen.dart';
 import 'viewport/visualization_lighting_panel.dart';
@@ -992,15 +993,21 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   Future<void> _pickModel({LumenProject? into}) => _saveAndOpen(() async {
         final selected = await openFile(acceptedTypeGroups: const [
           XTypeGroup(
-              label: 'GLB',
-              extensions: ['glb'],
-              mimeTypes: ['model/gltf-binary', 'application/octet-stream']),
+            label: '3D Modellar (GLB, glTF, OBJ, STL, PLY, ZIP)',
+            extensions: LumenModelImporter.supportedExtensions,
+            mimeTypes: [
+              'model/gltf-binary',
+              'model/gltf+json',
+              'model/obj',
+              'model/stl',
+              'application/zip',
+              'application/octet-stream',
+            ],
+          ),
         ]);
         if (selected == null) return null;
         if (into != null) return _projectStore.addModel(into, selected);
-        final name = selected.name
-            .replaceFirst(RegExp(r'\.glb$', caseSensitive: false), '')
-            .trim();
+        final name = LumenModelImporter.stripExtension(selected.name);
         final lower = name.toLowerCase();
         final exterior =
             !['interior', 'apartment', 'bedroom', 'room'].any(lower.contains);
