@@ -1051,7 +1051,7 @@ internal class VisualizationSampleView(
         shadowFar = (baseSceneDistance * 1.75).coerceIn(80.0, 4500.0).toFloat()
         cascadeSplitPositions = floatArrayOf(.08f, .32f, 1f)
       }
-      elvsm = true
+      elvsm = false
       blurWidth = if (isExterior) 2f else 1.2f
     }
     val intensity = when {
