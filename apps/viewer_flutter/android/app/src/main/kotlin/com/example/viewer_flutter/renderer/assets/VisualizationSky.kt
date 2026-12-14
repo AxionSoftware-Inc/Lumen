@@ -123,6 +123,15 @@ internal class VisualizationSky(
     scene.addEntity(entity)
   }
 
+  fun setVisible(visible: Boolean) {
+    if (entity == 0) return
+    val rm = engine.renderableManager
+    val inst = rm.getInstance(entity)
+    if (inst != 0) {
+      rm.setLayerMask(inst, 0xff, if (visible) PROCEDURAL_SKY_LAYER else 0)
+    }
+  }
+
   fun configure(
     cloudCover: Float = this.cloudCover,
     haze: Float = this.haze,

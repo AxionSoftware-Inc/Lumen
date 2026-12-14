@@ -7,8 +7,14 @@ import com.google.android.filament.utils.HDRLoader
 import com.google.android.filament.utils.IBLPrefilterContext
 import java.nio.ByteBuffer
 
-/** Converts the bundled urban HDRI into a roughness-filtered reflection cubemap. */
-internal fun loadUrbanLight(engine: Engine, source: ByteBuffer): Pair<IndirectLight, Texture> {
+internal data class HdriEnvironment(
+  val indirectLight: IndirectLight,
+  val reflections: Texture,
+  val skyboxCubemap: Texture,
+)
+
+/** Converts the bundled 360° HDRI into a skybox cubemap and a roughness-filtered reflection cubemap. */
+internal fun loadUrbanLight(engine: Engine, source: ByteBuffer): HdriEnvironment {
   val panorama = checkNotNull(HDRLoader.createTexture(engine, source)) { "Urban HDRI could not be decoded" }
   val context = IBLPrefilterContext(engine)
   val convert = IBLPrefilterContext.EquirectangularToCubemap(context)
@@ -19,7 +25,10 @@ internal fun loadUrbanLight(engine: Engine, source: ByteBuffer): Pair<IndirectLi
     try {
       val reflections = filter.run(cube)
       try {
-        return IndirectLight.Builder().reflections(reflections).intensity(52000f).build(engine) to reflections
+        val indirectLight = IndirectLight.Builder().reflections(reflections).intensity(52000f).build(engine)
+        val skyboxCube = cube
+        cube = null // Ownership transferred to caller
+        return HdriEnvironment(indirectLight, reflections, skyboxCube)
       } catch (error: Exception) {
         engine.destroyTexture(reflections)
         throw error

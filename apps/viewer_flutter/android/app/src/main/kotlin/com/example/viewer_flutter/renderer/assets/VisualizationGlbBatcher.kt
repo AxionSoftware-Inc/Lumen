@@ -338,6 +338,8 @@ internal object VisualizationGlbBatcher {
         }
 
         val idxAccIdx = ref.prim.optInt("indices", -1)
+        val flipWinding = matrix3Det(m) < 0f
+        val startIdx = indexCursor
         if (idxAccIdx >= 0) {
           val iAcc = accInfo(idxAccIdx)!!
           for (i in 0 until iAcc.count) {
@@ -353,6 +355,15 @@ internal object VisualizationGlbBatcher {
         } else {
           for (i in 0 until posAcc.count) {
             tmpIdx[indexCursor++] = vertexBase + i
+          }
+        }
+        if (flipWinding) {
+          var t = startIdx
+          while (t + 2 < indexCursor) {
+            val swap = tmpIdx[t + 1]
+            tmpIdx[t + 1] = tmpIdx[t + 2]
+            tmpIdx[t + 2] = swap
+            t += 3
           }
         }
         vertexBase += posAcc.count
@@ -642,6 +653,15 @@ internal object VisualizationGlbBatcher {
       }
     }
     return out
+  }
+
+  private fun matrix3Det(m: FloatArray): Float {
+    val a00 = m[0]; val a01 = m[4]; val a02 = m[8]
+    val a10 = m[1]; val a11 = m[5]; val a12 = m[9]
+    val a20 = m[2]; val a21 = m[6]; val a22 = m[10]
+    return a00 * (a11 * a22 - a12 * a21) +
+      a01 * (a12 * a20 - a10 * a22) +
+      a02 * (a10 * a21 - a11 * a20)
   }
 
   private fun normalMatrix3(m: FloatArray): FloatArray {

@@ -305,11 +305,15 @@ internal class VisualizationSampleView(
       sample?.bounds?.let { bounds ->
         center = bounds.center
         val half = bounds.halfExtent
-        // The two assets use very different unit scales; keep contact shading
-        // proportional to the room height instead of assuming meters.
-        aoRadius = (half[1] * (if (isExterior) 0.08f else 0.09f)).coerceIn(0.01f, 90.0f)
+        // Keep contact shading tight and physically grounded at building corners,
+        // bridge piers, and ground joints instead of wide blurry halos.
+        aoRadius = if (isExterior) {
+          (half[1] * 0.055f).coerceIn(0.18f, 2.2f)
+        } else {
+          (half[1] * 0.09f).coerceIn(0.05f, 1.5f)
+        }
         aoIntensity = when {
-          isExterior -> 0.95f
+          isExterior -> 1.20f
           sceneId == "apartment4k" -> 1.45f
           else -> 1.35f
         }
@@ -382,12 +386,18 @@ internal class VisualizationSampleView(
         Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
       }
       if (exteriorEnvironment == null) {
-        skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
-        skybox = com.google.android.filament.Skybox.Builder()
-          .environment(skyboxTexture!!).build(engine)
-        scene.skybox = skybox
+        if (skybox == null) {
+          skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
+          skybox = com.google.android.filament.Skybox.Builder()
+            .environment(skyboxTexture!!).build(engine)
+          scene.skybox = skybox
+        }
       } else {
-        applyLighting("daylight", "summer", 215.0, 46.0, 0.0, false)
+        // Keep the procedural atmospheric sky (blue sky, sun disk, clouds) visible
+        // while using the 360° HDRI cubemap for crisp glass/metal reflections.
+        exteriorEnvironment?.setProceduralSkyVisible(true)
+        // 105° azimuth gives classic 3/4 architectural key lighting relative to the 41° overview camera.
+        applyLighting("daylight", "summer", 105.0, 34.0, 0.0, false)
       }
       updateCamera()
     } catch (error: Throwable) {
@@ -1026,33 +1036,27 @@ internal class VisualizationSampleView(
   }
 
   private fun loadEnvironmentLight() {
-    if (isCity) {
-      try {
-        val (light, texture) = loadUrbanLight(engine, readAsset("envs/city/schadowplatz_1k.hdr"))
-        ibl = light
-        iblTexture = texture
-        usesUrbanLight = true
-        return
-      } catch (error: Exception) {
-        Log.w("LumenSample", "Unable to load bundled urban reflections", error)
-      }
-    }
+    // Use the clean outdoor daylight sky/horizon IBL so water and glass skyscrapers
+    // reflect natural sky and clouds instead of a closed courtyard facade.
     val daylight = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
     ibl = daylight.indirectLight
     iblTexture = daylight.cubemap
+    usesUrbanLight = false
   }
 
   private fun createSun() {
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = if (isExterior) 2048 else 1024
-      shadowCascades = if (isExterior) 3 else 1
+      shadowCascades = if (isExterior) 4 else 1
       stable = true
       if (isExterior) {
         shadowFar = (baseSceneDistance * 1.75).coerceIn(80.0, 4500.0).toFloat()
-        cascadeSplitPositions = floatArrayOf(.08f, .32f, 1f)
+        cascadeSplitPositions = floatArrayOf(0.06f, 0.18f, 0.45f, 1.0f)
+        normalBias = if (isCity) 2.5f else 1.0f
+        constantBias = if (isCity) 0.0025f else 0.001f
       }
       elvsm = false
-      blurWidth = if (isExterior) 2f else 1.2f
+      blurWidth = if (isExterior) 1.6f else 1.2f
     }
     val intensity = when {
       isExterior -> 110000f
@@ -1068,7 +1072,7 @@ internal class VisualizationSampleView(
       .color(1.0f, 0.95f, 0.86f)
       .intensity(intensity)
       .direction(sunDirection[0], sunDirection[1], sunDirection[2])
-      .sunAngularRadius(2.2f)
+      .sunAngularRadius(3.2f)
       .sunHaloSize(10.0f)
       .sunHaloFalloff(80.0f)
       .castShadows(isExterior)
@@ -1092,13 +1096,14 @@ internal class VisualizationSampleView(
     view.bloomOptions = View.BloomOptions().apply {
       enabled = !lightingPreview && (!isExterior || !interactionResolution) && (!isExterior || fixtureGlow > .02f)
       threshold = true
+      blendMode = View.BloomOptions.BlendMode.ADD
       strength = when {
-        fixtureGlow > .40f -> .24f
-        fixtureGlow > .02f -> .16f
+        fixtureGlow > .40f -> .34f
+        fixtureGlow > .02f -> .22f
         isExterior -> .06f
         else -> .09f
       }
-      resolution = 256
+      resolution = 384
     }
   }
 
@@ -1719,7 +1724,7 @@ internal class VisualizationSampleView(
       "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 75000f, 78000f, 120f)
       "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 32000f, 24000f, 165f)
       "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 12000f, 220f)
-      else -> floatArrayOf(1.0f, 0.95f, 0.86f, if (isExterior) 110000f else 68000f, if (isExterior) 55000f else 48000f, 100f)
+      else -> floatArrayOf(1.0f, 0.96f, 0.88f, if (isExterior) 135000f else 68000f, if (isExterior) 62000f else 48000f, 100f)
     }
     // Season multipliers: [sunR, sunG, sunB, iblScale, wbTemp, wbTint, contrast, saturation]
     val seasonVals = when (season) {
@@ -1760,6 +1765,17 @@ internal class VisualizationSampleView(
       lm.setDirection(sunInstance, dx, dy, dz)
       lm.setColor(sunInstance, sunR, sunG, sunB)
       lm.setIntensity(sunInstance, sunIntensity)
+      val baseAngularRadius = when (preset) {
+        "golden" -> 4.2f
+        "evening", "night" -> 5.0f
+        "studio" -> 3.6f
+        else -> 2.8f
+      }
+      val dynamicAngularRadius = (baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
+      lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
+    }
+    if (exteriorEnvironment != null) {
+      exteriorEnvironment?.setProceduralSkyVisible(true)
     }
     if (interactive) {
       (scene.indirectLight ?: ibl)?.intensity = iblIntensity
@@ -1820,7 +1836,7 @@ internal class VisualizationSampleView(
           "autumn" -> 0.42f
           else -> 0.28f
         }
-        density = if (horizon != null) (3.2 / baseSceneDistance.coerceAtLeast(85.0)).toFloat() else when (season) {
+        density = if (horizon != null) (1.7 / baseSceneDistance.coerceAtLeast(85.0)).toFloat() else when (season) {
           "winter" -> 0.14f
           "autumn" -> 0.10f
           else -> 0.06f

@@ -267,15 +267,16 @@ private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
       return;
     }
 
-    float4 room = float4(0.12, 0.12, 0.11, 0.0);
+    float4 room = float4(0.14, 0.14, 0.13, 0.0);
     if (detail > 0.0) {
       room = mix(room, officeInterior((pane - 0.04) / 0.92, n, 3.13, 2.94, seed), detail);
     }
-    float facing = smoothstep(0.10, 0.62, getNdotV()) * facade;
-    material.baseColor.rgb = mix(material.baseColor.rgb * 0.47,
-      room.rgb * float3(0.68, 0.85, 1.0), coverage * facing);
+    float facing = smoothstep(0.06, 0.52, getNdotV()) * facade;
+    material.baseColor.rgb = mix(material.baseColor.rgb * 0.44,
+      room.rgb * float3(0.86, 0.94, 1.04), coverage * facing);
     material.transmission *= mix(1.0, mix(0.065, 0.31, coverage), facade);
-    float3 litRoom = light * (room.rgb * (1.15 + 0.27 * seed) + 2.7 * room.a + 0.22 * (1.0 - detail));
+    // Boost HDR emissive intensity so night 2700K/5000K rooms trigger soft optical Bloom.
+    float3 litRoom = light * (room.rgb * (1.65 + 0.45 * seed) + 4.2 * room.a + 0.28 * (1.0 - detail));
     material.emissive = float4(litRoom * (night * coverage * grid * facing), 0.0);
   }
 """

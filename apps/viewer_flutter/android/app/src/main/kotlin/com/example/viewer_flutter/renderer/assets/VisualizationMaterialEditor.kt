@@ -33,7 +33,7 @@ internal class VisualizationMaterialEditor(
   private val entities = mutableMapOf<Int, List<Slot>>()
   private val groups = mutableMapOf<Int, MutableList<Slot>>()
   private val overrides = mutableMapOf<Int, Applied>()
-  private val key = "materials:${layout.fingerprint}:$modelKey"
+  private val key = "materials_v2:${layout.fingerprint}:$modelKey"
 
   init {
     for (entity in asset.renderableEntities) {

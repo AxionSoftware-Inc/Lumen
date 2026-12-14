@@ -30,7 +30,7 @@ internal enum class ViewportMaterial(
   CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 2f),
   ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 2.05f),
   BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 3f),
-  STEEL("steel", "Po‘lat", 0x9da5ab, 4f, 0.31f, 1f),
+  STEEL("steel", "Po‘lat", 0xcfd6dc, 4f, 0.34f, 0.72f),
   BRONZE("bronze", "Bronza", 0xba8958, 4f, 0.28f, 1f),
   GLASS("glass", "Shaffof shisha", 0xafceda, 0f, 0f, optical = OpticalSurface.GLASS),
   FROSTED("frosted", "Xira shisha", 0xc2d7d9, 0f, 0f, optical = OpticalSurface.FROSTED_GLASS),
@@ -288,11 +288,14 @@ private const val SCANNED_SHADER = """
       slope += float3(s.x * flip.x, s.y, 0.0) * w.z;
     }
     float3x3 frame = getWorldTangentFrame();
-    material.normal = normalize(float3(dot(slope, frame[0]), dot(slope, frame[1]), 1.0));
+    // Subtle large-scale weathering variation breaks up texture tiling on huge city plazas.
+    highp float3 wp = getUserWorldPosition();
+    float macro = 0.90 + 0.10 * sin(wp.x * 0.043 + sin(wp.z * 0.031)) * cos(wp.z * 0.037 - cos(wp.x * 0.029));
+    material.normal = normalize(float3(dot(slope * 1.35, frame[0]), dot(slope * 1.35, frame[1]), 1.0));
     prepareMaterial(material);
-    material.baseColor = float4(color, 1.0);
+    material.baseColor = float4(color * macro, 1.0);
     material.ambientOcclusion = arm.r;
-    material.roughness = clamp(arm.g + materialParams.finish.z, 0.045, 1.0);
+    material.roughness = clamp(arm.g * (1.06 - 0.12 * macro) + materialParams.finish.z, 0.08, 1.0);
     material.metallic = arm.b;
   }
 """

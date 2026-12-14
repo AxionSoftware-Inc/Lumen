@@ -41,6 +41,8 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     val localBox = Box()
     val xform = FloatArray(16)
     var upgraded = 0
+    val upgradedNames = mutableMapOf<String, Int>()
+    val skippedNames = mutableMapOf<String, Int>()
 
     for ((idx, entity) in asset.renderableEntities.withIndex()) {
       val rInst = manager.getInstance(entity)
@@ -85,10 +87,6 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
       val dx = (wMaxX - wMinX).coerceAtLeast(0.01f)
       val dy = (wMaxY - wMinY).coerceAtLeast(0.01f)
       val dz = (wMaxZ - wMinZ).coerceAtLeast(0.01f)
-      val isPlatform = (dx > sceneHalfX * 0.55f || dz > sceneHalfZ * 0.55f) &&
-        dy < max(dx, dz) * 0.16f
-      val isBuilding = !isPlatform && dy > sceneHalfY * 0.04f
-      if (!isPlatform && !isBuilding) continue
       val names = List(manager.getPrimitiveCount(rInst)) {
         manager.getMaterialInstanceAt(rInst, it).name.orEmpty()
       }
@@ -107,17 +105,35 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
           continue
         }
         val source = slots?.getOrNull(pIndex)?.let { layout.description(it.material) } ?: layout.description(matName)
-        if (source?.canReplaceSurface != true || source.explicitMetallic) continue
+        val isUntexturedOpaque = source != null &&
+          !source.transparent && !source.masked && !source.unlit &&
+          !source.hasColorMap && !source.hasSurfaceMaps && !source.explicitMetallic
+        if (!isUntexturedOpaque) {
+          skippedNames["$matName(textured)"] = (skippedNames["$matName(textured)"] ?: 0) + 1
+          continue
+        }
         val lowerName = matName.lowercase()
+        val isExplicitBuildingName = lowerName.contains("bldg") ||
+          lowerName.contains("building") ||
+          lowerName.contains("stainless") ||
+          lowerName.contains("steel") ||
+          lowerName.startsWith("material")
         val isGenericClayName = lowerName.isBlank() ||
           lowerName.contains("grey") ||
           lowerName.contains("gray") ||
           lowerName.contains("white") ||
-          lowerName.contains("bldg") ||
-          lowerName.contains("building") ||
           lowerName.contains("default") ||
-          lowerName.startsWith("material")
-        if (!isGenericClayName) continue
+          isExplicitBuildingName
+        if (!isGenericClayName) {
+          skippedNames["$matName(name)"] = (skippedNames["$matName(name)"] ?: 0) + 1
+          continue
+        }
+
+        val isPlatform = !isExplicitBuildingName &&
+          (dx > sceneHalfX * 0.55f || dz > sceneHalfZ * 0.55f) &&
+          dy < sceneHalfY * 0.14f
+        val isBuilding = isExplicitBuildingName || (!isPlatform && dy > sceneHalfY * 0.04f)
+        if (!isPlatform && !isBuilding) continue
 
         val replacement = if (isPlatform) {
           createPlazaInstance(plazaTile)
@@ -128,15 +144,16 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
             floorHeight = floorHeight,
             bayWidth = bayWidth,
             seed = seed,
-            glassRatio = if (isTallTower) 0.78f else 0.54f,
+            glassRatio = if (isTallTower) 0.62f else 0.48f,
           )
         } ?: continue
         manager.setMaterialInstanceAt(rInst, pIndex, replacement)
         upgraded++
+        upgradedNames[matName] = (upgradedNames[matName] ?: 0) + 1
       }
     }
     if (upgraded > 0) {
-      Log.i("LumenSample", "AutoFacade upgraded $upgraded untextured exterior primitives")
+      Log.i("LumenSample", "AutoFacade upgraded $upgraded untextured exterior primitives ($upgradedNames)")
     }
     return upgraded
   }
@@ -178,6 +195,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     val pkg = MaterialBuilder()
       .name("LumenAutoFacade")
       .shading(MaterialBuilder.Shading.LIT)
+      .doubleSided(true)
       .specularAntiAliasing(true)
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
@@ -196,6 +214,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     val pkg = MaterialBuilder()
       .name("LumenAutoPlaza")
       .shading(MaterialBuilder.Shading.LIT)
+      .doubleSided(true)
       .specularAntiAliasing(true)
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
@@ -234,22 +253,23 @@ private const val AUTO_FACADE_SHADER = OFFICE_INTERIOR_SHADER + """
     float seed = materialParams.facadeParams.z;
     float glassRatio = materialParams.facadeParams.w;
 
-    // Architectural palette per building: limestone, warm concrete, slate, travertine
-    float3 palA = float3(0.56, 0.54, 0.50);
-    float3 palB = float3(0.42, 0.45, 0.49);
-    float3 palC = float3(0.64, 0.58, 0.51);
-    float3 wallBase = seed < 0.33
-      ? mix(palA, palB, seed * 3.0)
-      : (seed < 0.66 ? mix(palB, palC, (seed - 0.33) * 3.0) : mix(palC, palA, (seed - 0.66) * 3.0));
+    // Vary architectural palette per city block so batched skyscrapers each look distinct.
+    float blockSeed = fract(seed + hash21(floor(wp.xz / 52.0)) * 0.85);
+    float3 palA = float3(0.76, 0.73, 0.68); // Sunlit warm limestone
+    float3 palB = float3(0.62, 0.66, 0.72); // Bright architectural concrete
+    float3 palC = float3(0.82, 0.76, 0.67); // Light travertine
+    float3 wallBase = blockSeed < 0.33
+      ? mix(palA, palB, blockSeed * 3.0)
+      : (blockSeed < 0.66 ? mix(palB, palC, (blockSeed - 0.33) * 3.0) : mix(palC, palA, (blockSeed - 0.66) * 3.0));
 
     // Roof / top-facing surfaces
     if (n.y > 0.55) {
       highp float2 rp = wp.xz / max(bayW * 1.5, 2.0);
       float rNoise = hash21(floor(rp * 3.0));
-      material.baseColor = float4(wallBase * (0.58 + 0.08 * rNoise), 1.0);
-      material.roughness = 0.88;
+      material.baseColor = float4(wallBase * (0.72 + 0.12 * rNoise), 1.0);
+      material.roughness = 0.86;
       material.metallic = 0.0;
-      material.reflectance = 0.25;
+      material.reflectance = 0.28;
       return;
     }
 
@@ -263,8 +283,8 @@ private const val AUTO_FACADE_SHADER = OFFICE_INTERIOR_SHADER + """
     highp float2 fw = fwidth(cell);
     float gridFade = 1.0 - smoothstep(0.20, 0.65, max(fw.x, fw.y));
 
-    float halfW = mix(0.26, 0.40, glassRatio);
-    float halfH = mix(0.28, 0.40, glassRatio);
+    float halfW = mix(0.24, 0.38, glassRatio);
+    float halfH = mix(0.26, 0.38, glassRatio);
     float dx = abs(f.x - 0.5);
     float dy = abs(f.y - 0.52);
     float winMaskX = 1.0 - smoothstep(halfW - fw.x * 1.2, halfW + fw.x * 1.2, dx);
@@ -272,21 +292,21 @@ private const val AUTO_FACADE_SHADER = OFFICE_INTERIOR_SHADER + """
     float winMask = winMaskX * winMaskY * gridFade;
 
     float roomRand = hash21(id + float2(seed * 19.0, 7.0));
-    float3 glassColor = mix(float3(0.045, 0.085, 0.125), float3(0.08, 0.14, 0.19), roomRand);
+    float3 glassColor = mix(float3(0.18, 0.29, 0.40), float3(0.28, 0.42, 0.56), roomRand);
     float3 wallColor = wallBase * (0.92 + 0.14 * hash21(id * 0.5));
     float roomDetail = 1.0 - smoothstep(0.035, 0.20, max(fw.x, fw.y));
-    float facing = smoothstep(0.10, 0.62, getNdotV());
-    float4 room = float4(0.12, 0.12, 0.11, 0.0);
+    float facing = smoothstep(0.08, 0.55, getNdotV());
+    float4 room = float4(0.18, 0.19, 0.20, 0.0);
     if (winMask > 0.0 && roomDetail > 0.0) {
       float2 pane = (f - float2(0.50 - halfW, 0.52 - halfH)) / float2(2.0 * halfW, 2.0 * halfH);
       room = mix(room, officeInterior(pane, n, bayW * 2.0 * halfW, floorH * 2.0 * halfH, roomRand), roomDetail);
     }
-    glassColor = mix(glassColor, room.rgb * float3(0.75, 0.87, 1.0), 0.70 * facing);
+    glassColor = mix(glassColor, room.rgb * float3(0.85, 0.94, 1.05), 0.62 * facing);
 
     material.baseColor = float4(mix(wallColor, glassColor, winMask), 1.0);
-    material.roughness = mix(0.76, 0.09, winMask);
-    material.metallic = mix(0.0, 0.22, winMask);
-    material.reflectance = mix(0.32, 0.88, winMask);
+    material.roughness = mix(0.78, 0.10, winMask);
+    material.metallic = mix(0.0, 0.14, winMask);
+    material.reflectance = mix(0.32, 0.90, winMask);
 
     float night = officeLightLevel(roomRand, materialParams.buildingLight);
     float3 light = officeLightColor(roomRand, materialParams.buildingLight.z);
@@ -320,15 +340,16 @@ private const val AUTO_PLAZA_SHADER = SURFACE_RELIEF_SHADER + """
     float tone = plazaHash(floor(uv));
     tone = mix(0.5, tone, fade);
     float3 grit = surfaceGrain(wp.xz, 9.0, pixel);
+    float3 fineGrit = surfaceGrain(wp.xz, 24.0, pixel);
     float2 seamSlope = seams * (1.0 - 2.0 * step(float2(0.5), cell));
-    material.normal = horizontalBump((grit.yz * 0.012 + seamSlope * 0.055) * smoothstep(0.60, 0.85, n.y));
+    material.normal = horizontalBump((grit.yz * 0.038 + fineGrit.yz * 0.018 + seamSlope * 0.11) * smoothstep(0.60, 0.85, n.y));
     prepareMaterial(material);
     float3 stone = mix(float3(0.34, 0.34, 0.33), float3(0.42, 0.41, 0.39), tone);
     float3 curb = float3(0.28, 0.28, 0.29);
-    float3 topColor = stone * (0.92 + 0.16 * grit.x - 0.16 * seam);
+    float3 topColor = stone * (0.90 + 0.18 * grit.x - 0.18 * seam);
 
     material.baseColor = float4(n.y > 0.6 ? topColor : curb, 1.0);
-    material.roughness = mix(0.66 + 0.13 * tone + 0.11 * grit.x, 0.93, seam);
+    material.roughness = mix(0.48 + 0.20 * tone + 0.16 * grit.x + 0.08 * fineGrit.x, 0.94, seam);
     material.metallic = 0.0;
     material.reflectance = 0.30;
   }

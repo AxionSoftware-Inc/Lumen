@@ -100,6 +100,10 @@ internal class VisualizationEnvironment(
     lampsInScene = visible
   }
 
+  fun setProceduralSkyVisible(visible: Boolean) {
+    skyModule.setVisible(visible)
+  }
+
   fun updateCamera(yaw: Double, pitch: Double, aspect: Double) {
     skyModule.updateCamera(yaw, pitch, aspect)
   }
@@ -346,9 +350,12 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
       float buildingApron = 1.0 - smoothstep(0.88, 0.88 + aa, max(local.x, local.y));
       float entry = (1.0 - smoothstep(1.0, 1.0 + aa, abs(p.x)))
         * smoothstep(-aa, 0.0, p.y) * (1.0 - smoothstep(0.0, aa, road));
-      highp float seamDistance = min(abs(fract(p.x * 1.25 + 0.5) - 0.5),
-                                    abs(fract(p.y * 1.25 + 0.5) - 0.5));
-      float seam = (1.0 - smoothstep(0.009, 0.033 + aa, seamDistance)) * (1.0 - smoothstep(0.03, 0.20, pixel));
+      highp float2 tileUv = fract(p * 1.25 + 0.5);
+      highp float2 tileEdge = min(tileUv, 1.0 - tileUv);
+      float seamFade = 1.0 - smoothstep(0.03, 0.20, pixel);
+      float2 tileSeams = (1.0 - smoothstep(float2(0.009), float2(0.033 + aa), tileEdge)) * seamFade;
+      float seam = max(tileSeams.x, tileSeams.y);
+      float2 tileSeamSlope = tileSeams * (1.0 - 2.0 * step(float2(0.5), tileUv));
       float3 stone = surfaceGrain(p, 9.0, pixel);
       float tileTone = reliefHash(floor(p * 1.25 + 0.5));
       tileTone = mix(tileTone, 0.5, smoothstep(0.08, 0.32, pixel));
@@ -360,10 +367,10 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
       float paved = max(walkway, max(buildingApron, entry));
       color = mix(color, paving, paved);
       color = mix(color, tar, asphalt);
-      roughness = mix(roughness, 0.63 + 0.13 * tileTone + 0.14 * seam + 0.08 * stone.x, paved);
-      roughness = mix(roughness, 0.73 + 0.17 * micro + 0.08 * broad, asphalt);
-      slope = mix(slope, stone.yz * 0.011, paved);
-      slope = mix(slope, grit.yz * 0.012, asphalt);
+      roughness = mix(roughness, 0.46 + 0.22 * tileTone + 0.24 * seam + 0.12 * stone.x, paved);
+      roughness = mix(roughness, 0.56 + 0.24 * micro + 0.12 * broad, asphalt);
+      slope = mix(slope, stone.yz * 0.042 + grit.yz * 0.018 + tileSeamSlope * 0.095, paved);
+      slope = mix(slope, grit.yz * 0.055 + stone.yz * 0.015, asphalt);
     }
     material.normal = horizontalBump(slope);
     prepareMaterial(material);

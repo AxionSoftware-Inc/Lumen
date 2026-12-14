@@ -91,21 +91,22 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 1.15f else 1.25f
+      power = if (isExterior) 1.25f else 1.30f
       bias = 0.0005f
       resolution = 0.5f
       quality = View.QualityLevel.MEDIUM
       lowPassFilter = View.QualityLevel.MEDIUM
-      upsampling = View.QualityLevel.LOW
+      upsampling = View.QualityLevel.HIGH
+      bilateralThreshold = 0.06f
       bentNormals = true
       gtaoSampleSliceCount = 4
       gtaoSampleStepsPerSlice = 4
       gtaoThicknessHeuristic = 0.004f
-      // Enable Screen-Space Cone Tracing for subtle contact shadows under piers/corners.
+      // Enable Screen-Space Cone Tracing for grounded contact shadows under piers/corners.
       ssctEnabled = enabled && isExterior
       ssctLightDirection = floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
-      ssctLightConeRad = 0.35f
-      ssctIntensity = 0.45f
+      ssctLightConeRad = 0.42f
+      ssctIntensity = 0.65f
       ssctShadowDistance = (sceneDistance * 0.05).coerceIn(0.3, 4.0).toFloat()
       ssctContactDistanceMax = (sceneDistance * 0.015).coerceIn(0.1, 1.5).toFloat()
       ssctSampleCount = 4
@@ -113,15 +114,9 @@ internal class VisualizationGlobalIllumination(
     }
   }
 
-  /** Configures distance-dependent soft sun shadows (DPCF + SoftShadowOptions). */
+  /** Configures reliable hardware-accelerated PCF sun shadows across all cascades. */
   fun applySoftShadows(view: View, isExterior: Boolean) {
-    view.setShadowType(if (isExterior) View.ShadowType.DPCF else View.ShadowType.PCF)
-    if (isExterior) {
-      view.softShadowOptions = View.SoftShadowOptions().apply {
-        penumbraScale = 1.65f
-        penumbraRatioScale = 2.25f
-      }
-    }
+    view.setShadowType(View.ShadowType.PCF)
   }
 
   fun destroy() {
@@ -144,15 +139,15 @@ internal class VisualizationGlobalIllumination(
     val daylight = ((altitude + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
     val warmFactor = (skyWarmth - 0.5f) * 0.25f
 
-    // Sky zenith & horizon colors.
-    var skyR = (0.28f + 0.36f * daylight + warmFactor).coerceIn(0.05f, 1.0f)
-    var skyG = (0.38f + 0.44f * daylight).coerceIn(0.06f, 1.0f)
-    var skyB = (0.62f + 0.38f * daylight - warmFactor * 0.5f).coerceIn(0.10f, 1.1f)
+    // Sky zenith & horizon colors (brighter sky scatter so vertical facades never turn black).
+    var skyR = (0.42f + 0.44f * daylight + warmFactor).coerceIn(0.08f, 1.15f)
+    var skyG = (0.52f + 0.48f * daylight).coerceIn(0.10f, 1.15f)
+    var skyB = (0.76f + 0.42f * daylight - warmFactor * 0.5f).coerceIn(0.14f, 1.25f)
 
     // Ground bounce color (warm concrete/earth/grass bounce upward onto undersides).
-    var groundR = (0.14f + 0.36f * daylight).coerceIn(0.04f, 0.85f)
-    var groundG = (0.13f + 0.31f * daylight).coerceIn(0.04f, 0.80f)
-    var groundB = (0.11f + 0.22f * daylight).coerceIn(0.04f, 0.70f)
+    var groundR = (0.24f + 0.42f * daylight).coerceIn(0.06f, 0.92f)
+    var groundG = (0.22f + 0.38f * daylight).coerceIn(0.06f, 0.88f)
+    var groundB = (0.18f + 0.28f * daylight).coerceIn(0.06f, 0.78f)
 
     when (preset) {
       "golden" -> {
