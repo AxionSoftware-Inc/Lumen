@@ -1833,20 +1833,32 @@ internal class VisualizationSampleView(
       val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
       view.fogOptions = View.FogOptions().apply {
         enabled = true
-        distance = if (horizon != null) (baseSceneDistance * 1.45).toFloat().coerceAtLeast(36f)
+        distance = if (horizon != null) (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f)
           else (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
         maximumOpacity = if (horizon != null) 1f else when (season) {
           "winter" -> 0.55f
           "autumn" -> 0.42f
           else -> 0.28f
         }
-        density = if (horizon != null) (1.7 / baseSceneDistance.coerceAtLeast(85.0)).toFloat() else when (season) {
+        density = if (horizon != null) {
+          val seasonalHaze = when (season) {
+            "winter" -> 1.25
+            "autumn" -> 1.12
+            else -> 1.0
+          }
+          val haze = skyHaze.coerceIn(0f, 1f)
+          ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
+        } else when (season) {
           "winter" -> 0.14f
           "autumn" -> 0.10f
           else -> 0.06f
         }
         color = if (horizon != null) {
-          heightFalloff = 0f
+          height = exteriorEnvironment?.groundY ?: 0f
+          heightFalloff = (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
+          // The shadowed volume handles sunlight. Keep horizon fog on the sky-matched
+          // ambient term so the directional lobe cannot wash out the distant ground.
+          inScatteringSize = -1f
           // Filament multiplies fog color by the pre-exposed IBL luminance.
           val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
           FloatArray(3) { horizon[it] / luminance }
@@ -1857,6 +1869,9 @@ internal class VisualizationSampleView(
           else -> floatArrayOf(0.86f, 0.91f, 0.98f)
         }
       }
+      exteriorEnvironment?.updateAtmosphere(
+        altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
+      )
     } else {
       camera.setExposure(8f, 1f / 100f, (baseSensitivity * 1.25f) * evMult)
     }

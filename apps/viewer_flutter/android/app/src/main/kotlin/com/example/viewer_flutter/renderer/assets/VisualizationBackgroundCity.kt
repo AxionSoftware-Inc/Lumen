@@ -103,8 +103,8 @@ internal class VisualizationBackgroundCity(
 
     fun hash2(ix: Int, iz: Int): Float {
       var n = ix * 374761393 + iz * 668265263
-      n = (n xor (n shr 13)) * 1274126177
-      return ((n xor (n shr 16)) ushr 1).toFloat() / Int.MAX_VALUE.toFloat()
+      n = (n xor (n ushr 13)) * 1274126177
+      return ((n xor (n ushr 16)) ushr 1).toFloat() / Int.MAX_VALUE.toFloat()
     }
 
     val gridHalf = (outerRadius / blockStep).toInt()
@@ -126,14 +126,16 @@ internal class VisualizationBackgroundCity(
         val h2 = hash2(gx * 7 - 3, gz * 2 + 19)
         val h3 = hash2(gx * 13 + 5, gz * 11 + 3)
 
-        val jitterX = (h1 - 0.5f) * blockStep * 0.24f
-        val jitterZ = (h2 - 0.5f) * blockStep * 0.24f
+        val jitterX = (h1 - 0.5f) * blockStep * 0.42f
+        val jitterZ = (h2 - 0.5f) * blockStep * 0.42f
         val bx = c[0] + rx + jitterX
         val bz = c[2] + rz + jitterZ
         val bw = blockStep * (0.28f + 0.26f * h1) * 0.5f
         val bd = blockStep * (0.28f + 0.26f * h2) * 0.5f
 
-        val radialFade = (1f - (dist / outerRadius)).coerceIn(0.18f, 1f)
+        val district = hash2(Math.floorDiv(gx, 5), Math.floorDiv(gz, 5))
+        val radialFade = (1f - dist / outerRadius) * (0.65f + district * 0.55f)
+        if (radialFade < 0.045f) continue
         val clusterSpike = if (h3 > 0.88f) 1.55f else 1.0f
         val bh = (baseHeight * (0.35f + 0.95f * h3) * radialFade * clusterSpike).coerceAtMost(maxHeight)
 

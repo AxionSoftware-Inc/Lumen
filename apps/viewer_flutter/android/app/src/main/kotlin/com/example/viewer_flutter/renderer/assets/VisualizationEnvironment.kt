@@ -42,6 +42,8 @@ internal class VisualizationEnvironment(
   private var lampsInScene = false
   private var lightStrength = 0f
   private lateinit var ground: MaterialInstance
+  private var scattering: MaterialInstance? = null
+  private val scatteringEntities = mutableListOf<Int>()
 
   fun load() {
     MaterialBuilder.init()
@@ -66,6 +68,7 @@ internal class VisualizationEnvironment(
       center[0] - extent, groundY, center[2] + extent, -extent,  extent,
     ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground, groundPlane = true)
     addEntourage()
+    addAtmosphere()
     setSurface("site")
   }
 
@@ -98,6 +101,50 @@ internal class VisualizationEnvironment(
       if (visible) engine.lightManager.setIntensity(engine.lightManager.getInstance(light), scaledIntensity)
     }
     lampsInScene = visible
+  }
+
+  fun updateAtmosphere(altitude: Double, clouds: Double, haze: Double, golden: Boolean, interacting: Boolean) {
+    val elevation = ((altitude - 1.0) / 7.0).coerceIn(0.0, 1.0) *
+      ((42.0 - altitude) / 18.0).coerceIn(0.0, 1.0)
+    val strength = if (golden && !interacting) {
+      (elevation * (1.0 - clouds * 0.85) * (0.14 + 0.86 * haze)).toFloat()
+    } else 0f
+    scattering?.setParameter("strength", strength)
+    for (entity in scatteringEntities) {
+      engine.renderableManager.setLayerMask(engine.renderableManager.getInstance(entity), 0xff,
+        if (strength > 0.001f) 1 else 0)
+    }
+  }
+
+  private fun addAtmosphere() {
+    // Shadow-receiving slices approximate sun scattering through a shallow dust volume.
+    // They share one material and allocate no extra render targets or animated textures.
+    val volume = material("LumenAtmosphericScattering", MaterialBuilder.Shading.LIT) {
+      require(MaterialBuilder.VertexAttribute.UV0)
+      blending(MaterialBuilder.BlendingMode.FADE)
+      doubleSided(true)
+      depthWrite(false)
+      uniformParameter(MaterialBuilder.UniformType.FLOAT, "strength")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT2, "volume")
+      material(ATMOSPHERE_SHADER)
+    }.apply { setParameter("strength", 0f) }
+    scattering = volume
+    val radius = siteSize * 1.65f
+    val depth = (half[1] * 0.75f).coerceAtLeast(siteSize * 0.08f)
+    volume.setParameter("volume", groundY, 1f / depth)
+    for (layer in 0 until 12) {
+      val y = groundY + depth * (layer + 0.5f) / 12f
+      val before = renderables.size
+      quad(floatArrayOf(
+        center[0] - radius, y, center[2] - radius, -1f, -1f,
+        center[0] + radius, y, center[2] - radius, 1f, -1f,
+        center[0] + radius, y, center[2] + radius, 1f, 1f,
+        center[0] - radius, y, center[2] + radius, -1f, 1f,
+      ), Box(center[0], y, center[2], radius, 0.01f, radius), volume, groundPlane = true)
+      val entity = renderables[before]
+      scatteringEntities.add(entity)
+      engine.renderableManager.setLayerMask(engine.renderableManager.getInstance(entity), 0xff, 0)
+    }
   }
 
   fun setProceduralSkyVisible(visible: Boolean) {
@@ -209,7 +256,7 @@ internal class VisualizationEnvironment(
     RenderableManager.Builder(1)
       .boundingBox(bounds)
       .culling(!isSky)
-      .fog(!isSky)
+      .fog(!isSky && material !== scattering)
       .priority(if (isSky) 7 else 4)
       .layerMask(0xff, if (isSky) PROCEDURAL_SKY_LAYER else 1)
       .castShadows(castsShadows)
@@ -313,6 +360,23 @@ internal class VisualizationEnvironment(
     android.util.Log.i("LumenSample", "Installed ${batches.sumOf { it.placements.size }} site detail instances")
   }
 }
+
+private const val ATMOSPHERE_SHADER = """
+  void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    float2 p = getUV0();
+    float altitude = (getUserWorldPosition().y - materialParams.volume.x) * materialParams.volume.y;
+    float variation = sin(5.3 * p.x + 3.8 * p.y) * cos(6.7 * p.y - 2.4 * p.x);
+    float edge = 1.0 - smoothstep(0.18, 0.98, length(p) + 0.09 * variation);
+    float layer = (1.0 - smoothstep(0.22, 1.0, altitude)) * (0.85 + 0.15 * variation);
+    float angle = abs(getWorldViewVector().y);
+    float angularWeight = smoothstep(0.015, 0.19, angle) / max(angle, 0.30);
+    float opacity = materialParams.strength * edge * layer * 0.021 * angularWeight;
+    material.baseColor = float4(float3(0.92, 0.79, 0.56) * opacity, opacity);
+    material.roughness = 1.0;
+    material.reflectance = 0.0;
+  }
+"""
 
 private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
   highp float grain(highp float2 p) {
