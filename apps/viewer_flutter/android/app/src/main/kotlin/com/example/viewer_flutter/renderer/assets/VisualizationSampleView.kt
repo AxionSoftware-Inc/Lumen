@@ -117,6 +117,7 @@ internal class VisualizationSampleView(
   }
   private var waterReflection: VisualizationWaterReflection? = null
   private val buildingLighting = VisualizationBuildingLighting()
+  private val globalIllumination by lazy { VisualizationGlobalIllumination(engine, scene) }
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
@@ -250,23 +251,8 @@ internal class VisualizationSampleView(
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
     }
-    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-      enabled = true
-      radius = aoRadius
-      intensity = aoIntensity
-      quality = View.QualityLevel.MEDIUM
-      upsampling = View.QualityLevel.LOW
-      resolution = 0.5f
-    }
-    view.ambientOcclusion = View.AmbientOcclusion.SSAO
-    view.setShadowType(if (isExterior) View.ShadowType.VSM else View.ShadowType.PCF)
-    if (isExterior) {
-      view.vsmShadowOptions = View.VsmShadowOptions().apply {
-        highPrecision = false
-        anisotropy = 0
-        lightBleedReduction = 0.25f
-      }
-    }
+    globalIllumination.applySoftShadows(view, isExterior)
+    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, isExterior, baseSceneDistance)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
@@ -274,12 +260,30 @@ internal class VisualizationSampleView(
       loadEnvironmentLight()
       // Keep IBL moderate so directional sun and warm interior lights create
       // natural shadow contrast instead of flat grey ambient fill.
-      ibl?.intensity = when {
+      val initialIblIntensity = when {
         isExterior -> 55000f
         sceneId == "apartment4k" -> 16000f
         else -> 18000f
       }
-      scene.indirectLight = ibl
+      val giLight = globalIllumination.updateIndirectLight(
+        reflectionCubemap = iblTexture,
+        intensity = initialIblIntensity,
+        sunDirection = sunDirection,
+        altitudeDegrees = 38.0,
+        preset = "day",
+        season = "summer",
+        skyWarmth = 0.50f,
+        skyTint = "natural",
+        isExterior = isExterior,
+        forceRebuild = true,
+      )
+      if (giLight != null) {
+        ibl?.let { engine.destroyIndirectLight(it) }
+        ibl = null
+      } else {
+        ibl?.intensity = initialIblIntensity
+        scene.indirectLight = ibl
+      }
       val bytes = when {
         !filePath.isNullOrBlank() -> {
           val file = File(filePath)
@@ -309,14 +313,15 @@ internal class VisualizationSampleView(
           sceneId == "apartment4k" -> 1.45f
           else -> 1.35f
         }
-        view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-          enabled = true
-          radius = aoRadius
-          intensity = aoIntensity
-          quality = View.QualityLevel.MEDIUM
-          upsampling = View.QualityLevel.LOW
-          resolution = 0.5f
-        }
+        globalIllumination.applyGtao(
+          view = view,
+          enabled = true,
+          radius = aoRadius,
+          intensity = aoIntensity,
+          sunDirection = sunDirection,
+          isExterior = isExterior,
+          sceneDistance = baseSceneDistance,
+        )
         if (!isExterior) {
           addInteriorLights(half)
           distance = (half[1] * 0.5).coerceAtLeast(0.2)
@@ -994,14 +999,15 @@ internal class VisualizationSampleView(
   private fun updateInteractiveEffects() {
     val enabled = !lightingPreview && !(isExterior && interactionResolution)
     setScreenSpaceReflections(enabled)
-    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-      this.enabled = enabled
-      radius = aoRadius
-      intensity = aoIntensity
-      quality = View.QualityLevel.MEDIUM
-      upsampling = View.QualityLevel.LOW
-      resolution = 0.5f
-    }
+    globalIllumination.applyGtao(
+      view = view,
+      enabled = enabled,
+      radius = aoRadius,
+      intensity = aoIntensity,
+      sunDirection = sunDirection,
+      isExterior = isExterior,
+      sceneDistance = baseSceneDistance,
+    )
   }
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
@@ -1062,6 +1068,9 @@ internal class VisualizationSampleView(
       .color(1.0f, 0.95f, 0.86f)
       .intensity(intensity)
       .direction(sunDirection[0], sunDirection[1], sunDirection[2])
+      .sunAngularRadius(2.2f)
+      .sunHaloSize(10.0f)
+      .sunHaloFalloff(80.0f)
       .castShadows(isExterior)
       .shadowOptions(shadowOptions)
       .build(engine, sun)
@@ -1752,7 +1761,36 @@ internal class VisualizationSampleView(
       lm.setColor(sunInstance, sunR, sunG, sunB)
       lm.setIntensity(sunInstance, sunIntensity)
     }
-    ibl?.intensity = iblIntensity
+    if (interactive) {
+      (scene.indirectLight ?: ibl)?.intensity = iblIntensity
+    } else {
+      val giLight = globalIllumination.updateIndirectLight(
+        reflectionCubemap = iblTexture,
+        intensity = iblIntensity,
+        sunDirection = sunDirection,
+        altitudeDegrees = altitude,
+        preset = preset,
+        season = season,
+        skyWarmth = skyWarmth,
+        skyTint = skyTint,
+        isExterior = isExterior,
+      )
+      if (giLight != null) {
+        ibl?.let { engine.destroyIndirectLight(it) }
+        ibl = null
+      } else {
+        ibl?.intensity = iblIntensity
+      }
+      globalIllumination.applyGtao(
+        view = view,
+        enabled = true,
+        radius = aoRadius,
+        intensity = aoIntensity,
+        sunDirection = sunDirection,
+        isExterior = isExterior,
+        sceneDistance = baseSceneDistance,
+      )
+    }
     waterReflection?.invalidate()
 
     if (gradingSeason != season) {
@@ -1841,6 +1879,7 @@ internal class VisualizationSampleView(
     }
     scene.removeEntity(sun)
     engine.destroyEntity(sun); EntityManager.get().destroy(sun)
+    globalIllumination.destroy()
     scene.indirectLight = null
     ibl?.let { engine.destroyIndirectLight(it) }
     iblTexture?.let { engine.destroyTexture(it) }
