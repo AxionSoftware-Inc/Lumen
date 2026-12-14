@@ -496,6 +496,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  Future<void> _applyCityConfig(Map<String, Object> config) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setCityConfig', config);
+    } on MissingPluginException {
+      // The platform view can be disposed while adjusting city parameters.
+    }
+  }
+
   MethodChannel? get _navChannel => _visualizationViewId == null
       ? null
       : MethodChannel('lumen/visualization_navigation/$_visualizationViewId');
@@ -673,6 +681,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onGround: (ground) => unawaited(_applyGround(ground)),
           onBackgroundCity: (enabled) =>
               unawaited(_applyBackgroundCity(enabled)),
+          onCityConfig: (config) => unawaited(_applyCityConfig(config)),
         ),
       _ViewportInspector.materials => VisualizationMaterialPanel(
           key: _materialShelfKey,

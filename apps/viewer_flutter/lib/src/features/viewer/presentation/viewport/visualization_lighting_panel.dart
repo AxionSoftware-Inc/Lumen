@@ -20,6 +20,9 @@ class ViewportLighting {
   double lightWarmth = .72;
   String ground = 'site';
   bool backgroundCity = true;
+  double cityHeightScale = 1.0;
+  bool cityRoads = true;
+  double cityStreetLights = 1.0;
   bool animate = false;
 
   Map<String, Object> message(
@@ -52,6 +55,7 @@ class VisualizationLightingPanel extends StatefulWidget {
     required this.onCommit,
     required this.onGround,
     required this.onBackgroundCity,
+    this.onCityConfig,
   });
 
   final ViewportLighting values;
@@ -60,6 +64,7 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<bool> onCommit;
   final ValueChanged<String> onGround;
   final ValueChanged<bool> onBackgroundCity;
+  final ValueChanged<Map<String, Object>>? onCityConfig;
 
   @override
   State<VisualizationLightingPanel> createState() => _LightingPanelState();
@@ -302,9 +307,51 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                 widget.onBackgroundCity(enabled);
               },
             ),
+            if (_value.backgroundCity) ...[
+              ViewportSlider(
+                label: 'Bino balandligi',
+                value: _value.cityHeightScale,
+                min: 0.4,
+                max: 2.2,
+                display: '${(_value.cityHeightScale * 100).round()}%',
+                onChanged: (v) => setState(() => _value.cityHeightScale = v),
+                onChangeEnd: (_) => _emitCityConfig(),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Magistral yo‘llar', style: ViewportStyle.label),
+                value: _value.cityRoads,
+                onChanged: (enabled) {
+                  setState(() => _value.cityRoads = enabled);
+                  _emitCityConfig();
+                },
+              ),
+              if (_value.cityRoads)
+                ViewportSlider(
+                  label: 'Ko‘cha chiroqlari',
+                  value: _value.cityStreetLights,
+                  min: 0.0,
+                  max: 2.0,
+                  display: '${(_value.cityStreetLights * 100).round()}%',
+                  onChanged: (v) {
+                    setState(() => _value.cityStreetLights = v);
+                    _emitCityConfig();
+                  },
+                  onChangeEnd: (_) => _emitCityConfig(),
+                ),
+            ],
           ],
         ],
       );
+
+  void _emitCityConfig() {
+    widget.onCityConfig?.call({
+      'heightScale': _value.cityHeightScale,
+      'roadsEnabled': _value.cityRoads,
+      'streetLightIntensity': _value.cityStreetLights,
+    });
+  }
 
   Widget _slider(
     String label,

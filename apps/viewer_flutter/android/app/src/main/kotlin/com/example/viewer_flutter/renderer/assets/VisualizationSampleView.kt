@@ -518,6 +518,17 @@ internal class VisualizationSampleView(
           requestRender()
           result.success(null)
         }
+        "setCityConfig" -> {
+          val args = call.arguments as? Map<*, *>
+          val heightScale = (args?.get("heightScale") as? Number)?.toFloat() ?: 1.0f
+          val roadsEnabled = args?.get("roadsEnabled") as? Boolean ?: true
+          val streetLightIntensity = (args?.get("streetLightIntensity") as? Number)?.toFloat() ?: 1.0f
+          backgroundCity?.configure(heightScale, roadsEnabled, streetLightIntensity)
+          waterReflection?.invalidate()
+          settleFrames = 2
+          requestRender()
+          result.success(null)
+        }
         "setPanMode" -> {
           panMode = call.arguments == true
           lastPointerCount = 0
@@ -1806,6 +1817,7 @@ internal class VisualizationSampleView(
     val lightVals = buildingLighting.uniformValues()
     sample?.setBuildingLighting(lightVals)
     backgroundCity?.setBuildingLighting(lightVals)
+    backgroundCity?.setStreetLightGlow(fixtureGlow)
     exteriorEnvironment?.updateStreetLights(fixtureGlow)
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
