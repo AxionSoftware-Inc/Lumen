@@ -295,7 +295,7 @@ private const val SCANNED_SHADER = """
     prepareMaterial(material);
     material.baseColor = float4(color * macro, 1.0);
     material.ambientOcclusion = arm.r;
-    material.roughness = clamp(arm.g * (1.06 - 0.12 * macro) + materialParams.finish.z, 0.08, 1.0);
+    material.roughness = clamp(arm.g * (1.12 - 0.12 * macro) + 0.12 + materialParams.finish.z, 0.22, 1.0);
     material.metallic = arm.b;
   }
 """

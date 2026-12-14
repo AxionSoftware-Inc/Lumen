@@ -396,8 +396,9 @@ internal class VisualizationSampleView(
         // Keep the procedural atmospheric sky (blue sky, sun disk, clouds) visible
         // while using the 360° HDRI cubemap for crisp glass/metal reflections.
         exteriorEnvironment?.setProceduralSkyVisible(true)
-        // 105° azimuth gives classic 3/4 architectural key lighting relative to the 41° overview camera.
-        applyLighting("daylight", "summer", 105.0, 34.0, 0.0, false)
+        // 248° azimuth, 16° altitude places the glowing sun in the upper-right sky
+        // and casts long, unmistakable architectural shadows across the plaza.
+        applyLighting("daylight", "summer", 248.0, 16.0, 0.0, false)
       }
       updateCamera()
     } catch (error: Throwable) {
@@ -1047,16 +1048,19 @@ internal class VisualizationSampleView(
   private fun createSun() {
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = if (isExterior) 2048 else 1024
-      shadowCascades = if (isExterior) 4 else 1
+      shadowCascades = if (isExterior) 3 else 1
       stable = true
       if (isExterior) {
-        shadowFar = (baseSceneDistance * 1.75).coerceIn(80.0, 4500.0).toFloat()
-        cascadeSplitPositions = floatArrayOf(0.06f, 0.18f, 0.45f, 1.0f)
-        normalBias = if (isCity) 2.5f else 1.0f
-        constantBias = if (isCity) 0.0025f else 0.001f
+        shadowFar = (baseSceneDistance * 2.2).coerceIn(120.0, 5000.0).toFloat()
+        cascadeSplitPositions = floatArrayOf(0.28f, 0.62f)
+        normalBias = 1.0f
+        constantBias = 0.0008f
+        screenSpaceContactShadows = true
+        stepCount = 8
+        maxShadowDistance = 0.3f
       }
       elvsm = false
-      blurWidth = if (isExterior) 1.6f else 1.2f
+      blurWidth = if (isExterior) 1.5f else 1.2f
     }
     val intensity = when {
       isExterior -> 110000f
@@ -1720,11 +1724,11 @@ internal class VisualizationSampleView(
     sunDirection = floatArrayOf(dx, dy, dz)
 
     val presetVals = when (preset) {
-      "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 95000f, 38000f, 115f)
-      "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 75000f, 78000f, 120f)
-      "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 32000f, 24000f, 165f)
-      "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 12000f, 220f)
-      else -> floatArrayOf(1.0f, 0.96f, 0.88f, if (isExterior) 135000f else 68000f, if (isExterior) 62000f else 48000f, 100f)
+      "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 130000f, 26000f, 115f)
+      "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 85000f, 58000f, 120f)
+      "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 38000f, 18000f, 165f)
+      "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 10000f, 220f)
+      else -> floatArrayOf(1.0f, 0.96f, 0.88f, if (isExterior) 165000f else 68000f, if (isExterior) 34000f else 48000f, 100f)
     }
     // Season multipliers: [sunR, sunG, sunB, iblScale, wbTemp, wbTint, contrast, saturation]
     val seasonVals = when (season) {

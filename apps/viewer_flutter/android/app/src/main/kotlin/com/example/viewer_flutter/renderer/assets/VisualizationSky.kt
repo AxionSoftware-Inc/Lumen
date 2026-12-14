@@ -333,16 +333,20 @@ private const val PROCEDURAL_SKY_SHADER = """
     float duskBand = smoothstep(0.012, 0.075, elevation) * (1.0 - smoothstep(0.09, 0.29, elevation));
     sky += float3(0.20, 0.085, 0.135) * glow * duskBand * smoothstep(0.1, 0.85, -alignment);
 
-    // A compact forward-scattering lobe and an antialiased angular sun disc.
-    float aureole = 1.0 / (1.0 + sunGap * mix(225.0, 85.0, haze));
+    // Mie forward-scattering halo + realistic glowing solar disc and corona.
+    float aureole = 1.0 / (1.0 + sunGap * mix(160.0, 55.0, haze));
     float sunVis = smoothstep(-0.024, 0.025, materialParams.sun.y);
-    sky += materialParams.sunset * (0.13 + 0.24 * haze) * aureole * aureole * sunVis * above;
-    if (sunVis > 0.0 && alignment > 0.98) {
+    float3 sunColor = mix(float3(1.0, 0.96, 0.86), materialParams.sunset, lowSun);
+    sky += sunColor * (0.28 + 0.36 * haze) * aureole * aureole * sunVis * above;
+    float sunDiskGlow = 0.0;
+    if (sunVis > 0.0 && alignment > 0.92) {
       highp float radius = length(cross(ray, materialParams.sun));
-      highp float aa = max(fwidth(radius), 0.00018);
-      float disk = 1.0 - smoothstep(0.00465 - aa, 0.00465 + aa, radius);
-      float3 sunColor = mix(float3(1.0, 0.96, 0.88), materialParams.sunset, lowSun);
-      sky += sunColor * (5.8 * disk) * smoothstep(-0.003, 0.005, ray.y) * sunVis;
+      highp float aa = max(fwidth(radius), 0.00025);
+      float disk = 1.0 - smoothstep(0.0135 - aa, 0.0155 + aa, radius);
+      float limb = mix(0.75, 1.0, 1.0 - clamp(radius / 0.0155, 0.0, 1.0));
+      float corona = exp(-radius * 26.0) * 1.45 + exp(-radius * 9.0) * 0.28;
+      sunDiskGlow = (14.0 * disk * limb + corona) * smoothstep(-0.004, 0.012, ray.y) * sunVis;
+      sky += sunColor * sunDiskGlow;
     }
     float3 tint = mix(float3(1.0), materialParams.skyTint.rgb, materialParams.skyTint.a);
     sky *= tint;
@@ -381,6 +385,10 @@ private const val PROCEDURAL_SKY_SHADER = """
         sky = mix(sky, cloud * tint, opacity);
       }
       cloudOpacity = thin + opacity * (1.0 - thin);
+    }
+    // Let the bright sun core shine softly through thin cloud layers.
+    if (sunDiskGlow > 0.01 && cloudOpacity > 0.01) {
+      sky += sunColor * (sunDiskGlow * 0.32 * (1.0 - cloudOpacity * 0.72)) * tint;
     }
 
     // Realistic pinpoint stars (dual-scale Gaussian points + subtle color temp) & moon.
