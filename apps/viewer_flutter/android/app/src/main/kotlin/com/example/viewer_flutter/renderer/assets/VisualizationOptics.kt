@@ -58,6 +58,10 @@ internal class VisualizationOptics(private val engine: Engine) {
     instances[OpticalSurface.WATER]?.let(::bindPlanarReflection)
   }
 
+  fun setExportTime(seconds: Float?) {
+    instances[OpticalSurface.WATER]?.setParameter("exportTime", seconds ?: -1f)
+  }
+
   private fun bindPlanarReflection(instance: MaterialInstance) {
     instance.setParameter("planarMap", planarTexture ?: checkNotNull(rippleTexture), clampSampler)
     instance.setParameter("planarEnabled", if (planarTexture != null) 1f else 0f)
@@ -121,6 +125,7 @@ internal class VisualizationOptics(private val engine: Engine) {
           setParameter("absorption", 1.5f, 0.65f, 0.8f)
         }
         OpticalSurface.WATER -> {
+          setParameter("exportTime", -1f)
           val ripples = rippleTexture ?: buildRippleTexture().also { rippleTexture = it }
           setParameter("rippleMap", ripples, TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
             TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT))
@@ -158,6 +163,7 @@ internal class VisualizationOptics(private val engine: Engine) {
       }
       builder
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "planarEnabled")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "exportTime")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "reflectionHeight")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreEnabled")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreHeight")
@@ -257,7 +263,8 @@ private const val WATER_SHADER = """
   void material(inout MaterialInputs material) {
     highp float3 world = getUserWorldPosition();
     highp float2 p = world.xz;
-    highp float cycle = getUserTimeMod(64.0) / 64.0;
+    highp float cycle = (materialParams.exportTime >= 0.0
+      ? materialParams.exportTime : getUserTimeMod(64.0)) / 64.0;
     highp float t = cycle * 6.2831853;
 
     // Domain warp + rotated dual-scale ripples so high-altitude views never show a grid.

@@ -168,6 +168,8 @@ internal class TexturedGltfAsset private constructor(
 
   fun setPlanarReflection(texture: Texture?) = optics.setPlanarReflection(texture, waterPlane?.height ?: 0f)
 
+  fun setExportTime(seconds: Float?) = optics.setExportTime(seconds)
+
   fun setCityShoreline(bitmap: Bitmap) {
     val plane = waterPlane ?: return
     // The shipped mask is baked against the original city.glb terrain.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'visualization_style.dart';
 
 class VisualizationMaterialPreset {
   const VisualizationMaterialPreset(
@@ -91,113 +92,104 @@ class _VisualizationMaterialPanelState
         groups.putIfAbsent(preset.group, () => []).add(preset);
       }
     }
-    return Material(
-      color: const Color(0xF0192433),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0x3DFFFFFF)),
-      ),
-      child: SizedBox(
-        width: 314,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (selected == null)
-                const Text(
-                  'Materialni model yuzasiga sudrab tashlang.',
-                  style: TextStyle(color: Color(0xFFE1E8EE)),
-                )
-              else ...[
-                Text(
-                  selected.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  selected.preset != null
-                      ? 'Kutubxona materiali'
-                      : selected.enhanced
-                          ? 'Importda avtomatik yaxshilangan'
-                          : 'Import materiali',
-                  style:
-                      const TextStyle(color: Color(0xFF9CEFD9), fontSize: 12),
-                ),
-                if (selected.count > 1)
-                  Text(
-                    'Shu material ${selected.count} ta yuzada ishlatilgan',
-                    style:
-                        const TextStyle(color: Color(0xFFBCCAD5), fontSize: 12),
-                  ),
-                if (selected.preset != null)
-                  TextButton.icon(
-                    onPressed:
-                        widget.applying ? null : () => widget.onApply(null),
-                    icon: const Icon(Icons.undo_rounded, size: 18),
-                    label: Text(selected.enhanced
-                        ? 'Avtomatik holatga qaytish'
-                        : 'Import materialini tiklash'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF9CEFD9),
-                    ),
-                  ),
-                if (finish != null)
-                  _FinishControls(
-                    key: ValueKey((selected.id, selected.preset)),
-                    finish: finish,
-                    applying: widget.applying,
-                    onChange: widget.onFinish,
-                  ),
-              ],
-              const SizedBox(height: 10),
-              TextField(
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: 'Material qidirish',
-                  hintStyle: TextStyle(color: Color(0xFFBCCAD5)),
-                  prefixIcon: Icon(Icons.search, color: Color(0xFFBCCAD5)),
+    return ViewportPanel(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected == null)
+              const Text(
+                'Materialni model yuzasiga sudrab tashlang.',
+                style: TextStyle(color: ViewportStyle.text),
+              )
+            else ...[
+              Text(
+                selected.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              if (groups.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: Text('Material topilmadi',
-                      style: TextStyle(color: Color(0xFFBCCAD5))),
+              Text(
+                selected.preset != null
+                    ? 'Kutubxona materiali'
+                    : selected.enhanced
+                        ? 'Importda avtomatik yaxshilangan'
+                        : 'Import materiali',
+                style: const TextStyle(color: Color(0xFF9CEFD9), fontSize: 12),
+              ),
+              if (selected.count > 1)
+                Text(
+                  'Shu material ${selected.count} ta yuzada ishlatilgan',
+                  style:
+                      const TextStyle(color: ViewportStyle.muted, fontSize: 12),
                 ),
-              for (final group in groups.entries) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  child: Text(group.key,
-                      style: const TextStyle(
-                          color: Color(0xFFE1E8EE), fontSize: 12)),
+              if (selected.preset != null)
+                TextButton.icon(
+                  onPressed:
+                      widget.applying ? null : () => widget.onApply(null),
+                  icon: const Icon(Icons.undo_rounded, size: 18),
+                  label: Text(selected.enhanced
+                      ? 'Avtomatik holatga qaytish'
+                      : 'Import materialini tiklash'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: ViewportStyle.accent,
+                  ),
                 ),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: [
-                    for (final preset in group.value)
-                      _draggable(preset, selected),
-                  ],
-                ),
-              ],
-              if (widget.applying) const LinearProgressIndicator(),
-              if (widget.error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(widget.error!,
-                      style: const TextStyle(color: Color(0xFFFFCBAE))),
+              if (finish != null)
+                _FinishControls(
+                  key: ValueKey((selected.id, selected.preset)),
+                  finish: finish,
+                  applying: widget.applying,
+                  onChange: widget.onFinish,
                 ),
             ],
-          ),
+            const SizedBox(height: 10),
+            TextField(
+              onChanged: (value) =>
+                  setState(() => _query = value.trim().toLowerCase()),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Material qidirish',
+                hintStyle: TextStyle(color: ViewportStyle.muted),
+                prefixIcon: Icon(Icons.search, color: ViewportStyle.muted),
+              ),
+            ),
+            if (groups.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: Text('Material topilmadi',
+                    style: TextStyle(color: ViewportStyle.muted)),
+              ),
+            for (final group in groups.entries) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Text(group.key,
+                    style: const TextStyle(
+                        color: ViewportStyle.text, fontSize: 12)),
+              ),
+              Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final preset in group.value)
+                    _draggable(preset, selected),
+                ],
+              ),
+            ],
+            if (widget.applying) const LinearProgressIndicator(),
+            if (widget.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(widget.error!,
+                    style: const TextStyle(color: Color(0xFFFFCBAE))),
+              ),
+          ],
         ),
       ),
     );
@@ -276,7 +268,7 @@ class _FinishControlsState extends State<_FinishControls> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('$label  ${value.toStringAsFixed(2)}',
-            style: const TextStyle(color: Color(0xFFE1E8EE), fontSize: 12)),
+            style: const TextStyle(color: ViewportStyle.text, fontSize: 12)),
         Semantics(
           label: label,
           child: Slider(
@@ -307,12 +299,12 @@ class _MaterialTile extends StatelessWidget {
     return SizedBox(
       width: 88,
       child: Material(
-        color: selected ? const Color(0xFF176E62) : const Color(0xFF263648),
+        color: selected ? ViewportStyle.ink : ViewportStyle.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(9),
           side: BorderSide(
-            color: selected ? const Color(0xFF68DCC7) : const Color(0x336C879B),
+            color: selected ? ViewportStyle.accent : ViewportStyle.border,
           ),
         ),
         child: InkWell(

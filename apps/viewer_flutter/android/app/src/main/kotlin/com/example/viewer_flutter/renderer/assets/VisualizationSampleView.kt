@@ -69,6 +69,7 @@ internal class VisualizationSampleFactory(
       sceneId = sceneId,
       assetPath = assetPath,
       filePath = filePath,
+      projectKey = map?.get("projectKey") as? String,
       isExterior = isExterior,
     )
   }
@@ -82,6 +83,7 @@ internal class VisualizationSampleView(
   private val sceneId: String,
   private val assetPath: String? = null,
   private val filePath: String? = null,
+  private val projectKey: String? = null,
   private val isExterior: Boolean = false,
 ) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback {
   private val container = FrameLayout(context)
@@ -128,7 +130,12 @@ internal class VisualizationSampleView(
   }
   private val materialChannel = messenger?.let { MethodChannel(it, "lumen/visualization_materials/$platformViewId") }
   private val navigationChannel = messenger?.let { MethodChannel(it, "lumen/visualization_navigation/$platformViewId") }
-  private data class Flight(val from: VisualizationCameraPose, val to: VisualizationCameraPose, var start: Long = 0L)
+  private data class Flight(
+    val from: VisualizationCameraPose,
+    val to: VisualizationCameraPose,
+    var start: Long = 0L,
+    val durationNs: Double = 1_850_000_000.0,
+  )
   private var flight: Flight? = null
   private var flightPose: VisualizationCameraPose? = null
   private val flightQueue = ArrayDeque<VisualizationCameraPose>()
@@ -171,6 +178,7 @@ internal class VisualizationSampleView(
   private var lastPointerCount = 0
   private val minimumPinchSpan = 24f * context.resources.displayMetrics.density
   private var interactionResolution = false
+  private var lightingPreview = false
   private var settleFrames = 0
   private var fixtureGlow = 0f
   private var mediaExporter: VisualizationMediaExporter? = null
@@ -288,7 +296,7 @@ internal class VisualizationSampleView(
       }
       sample = TexturedGltfAsset.load(
         engine, scene, bytes, context.getSharedPreferences("visualization_materials", Context.MODE_PRIVATE),
-        filePath ?: assetPath ?: sceneId, isExterior,
+        projectKey?.let { "lumen-project:$it" } ?: filePath ?: assetPath ?: sceneId, isExterior,
       ) { path -> context.assets.open("flutter_assets/$path") }
       sample?.bounds?.let { bounds ->
         center = bounds.center
@@ -354,7 +362,8 @@ internal class VisualizationSampleView(
         val side = if (isExterior) entry.copy(
           x = center[0] + half[0] + 3.0, z = entry.z + 2.0, yaw = 0.75,
         ) else entry.copy(yaw = -Math.PI / 2.0)
-        val key = filePath?.let { path -> File(path).let { "$path:${it.length()}:${it.lastModified()}" } }
+        val key = projectKey?.let { "lumen-project:$it" }
+          ?: filePath?.let { path -> File(path).let { "$path:${it.length()}:${it.lastModified()}" } }
           ?: assetPath ?: sceneId
         bookmarks = VisualizationCameraBookmarks(
           context.getSharedPreferences("visualization_cameras", Context.MODE_PRIVATE), key,
@@ -381,7 +390,7 @@ internal class VisualizationSampleView(
       loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
     }
     surface.setOnTouchListener { _, event ->
-      if (flight != null) return@setOnTouchListener true
+      if (flight != null || mediaExporter?.isExporting == true) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           if (presentationMode) {
@@ -427,7 +436,7 @@ internal class VisualizationSampleView(
       true
     }
     lightingChannel?.setMethodCallHandler { call, result ->
-      if (disposed) {
+      if (disposed || mediaExporter?.isExporting == true) {
         result.success(null)
         return@setMethodCallHandler
       }
@@ -492,7 +501,7 @@ internal class VisualizationSampleView(
       }
     }
     materialChannel?.setMethodCallHandler { call, result ->
-      if (disposed) {
+      if (disposed || mediaExporter?.isExporting == true) {
         result.success(null)
         return@setMethodCallHandler
       }
@@ -538,6 +547,10 @@ internal class VisualizationSampleView(
         result.success(null)
         return@setMethodCallHandler
       }
+      if (mediaExporter?.isExporting == true && call.method != "cancelExport") {
+        result.error("busy", "Video eksport ketmoqda", null)
+        return@setMethodCallHandler
+      }
       when (call.method) {
         "setWalk" -> {
           stopFlight()
@@ -563,7 +576,15 @@ internal class VisualizationSampleView(
           val scale = max(1.0, hypot(right, forward))
           walkRight = right / scale
           walkForward = forward / scale
-          if (walkRight == 0.0 && walkForward == 0.0) lastNavigationFrame = 0L
+          val moving = walkRight != 0.0 || walkForward != 0.0
+          if (!moving) {
+            lastNavigationFrame = 0L
+            container.removeCallbacks(settleRunnable)
+            container.postDelayed(settleRunnable, 180L)
+          } else {
+            container.removeCallbacks(settleRunnable)
+            setInteractionResolution(true)
+          }
           if (walking != null) requestRender()
           result.success(null)
         }
@@ -670,7 +691,11 @@ internal class VisualizationSampleView(
             return@setMethodCallHandler
           }
           val args = call.arguments as? Map<*, *>
-          val res = (args?.get("resolution") as? String) ?: "2k"
+          if (swapChain == null || sample?.isLoading != false) {
+            result.error("unavailable", "Sahna hali tayyor emas", null)
+            return@setMethodCallHandler
+          }
+          val res = (args?.get("resolution") as? String) ?: "1080p"
           val duration = ((args?.get("duration") as? Number)?.toInt() ?: 8).coerceIn(3, 30)
           val (reqW, reqH) = when (res) {
             "4k" -> 3840 to 2160
@@ -692,9 +717,8 @@ internal class VisualizationSampleView(
             targetWidth = reqW,
             targetHeight = reqH,
             durationSeconds = duration,
-            restoreWidth = viewportWidth,
-            restoreHeight = viewportHeight,
             stepFrame = { frameIdx, totalFrames, encW, encH ->
+              sample?.setExportTime(VisualizationVideoExportPolicy.timestampNs(frameIdx) / 1e9f)
               val progress = frameIdx.toDouble() / (totalFrames - 1).coerceAtLeast(1)
               val pose = if (tour.size >= 2) {
                 val segCount = tour.size - 1
@@ -718,10 +742,13 @@ internal class VisualizationSampleView(
                 pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0,
               )
               exteriorEnvironment?.updateCamera(pose.yaw, pose.pitch, aspect)
-              assetPoseRefresh()
+              refreshExportReflection(encW, encH)
             },
             onProgress = { p ->
               if (!disposed) navigationChannel?.invokeMethod("exportProgress", p)
+            },
+            onCooling = { cooling ->
+              if (!disposed) navigationChannel?.invokeMethod("exportCooling", cooling)
             },
             onComplete = { outcome ->
               if (!disposed) {
@@ -732,12 +759,15 @@ internal class VisualizationSampleView(
                 panY = savedPanY
                 panZ = savedPanZ
                 walking = savedWalk
+                sample?.setExportTime(null)
                 projectionAspect = 0.0
                 cameraDirty = true
+                view.viewport = Viewport(0, 0, viewportWidth, viewportHeight)
+                waterReflection?.invalidate()
                 requestRender()
-                outcome.onSuccess { result.success(it) }
-                  .onFailure { result.error("export_failed", it.message, null) }
               }
+              outcome.onSuccess { result.success(it) }
+                .onFailure { result.error("export_failed", it.message, null) }
             },
           )
         }
@@ -818,8 +848,8 @@ internal class VisualizationSampleView(
       val hx = model[12] + ray[0] * depth
       val hy = model[13] + ray[1] * depth
       val hz = model[14] + ray[2] * depth
-      // Only teleport onto floor/low surfaces below eye height so tapping high ceilings/sky is ignored.
-      if (hy > walk.y - 0.05) return@pick
+      // Allow tapping floors, patios, and low steps (ignore high ceilings/sky).
+      if (hy > walk.y + 0.35) return@pick
       val nav = interiorNavigator
       val (tx, tz) = if (nav != null) {
         nav.resolveMove(walk.x, walk.z, hx, hz)
@@ -828,17 +858,26 @@ internal class VisualizationSampleView(
         hx.coerceIn(center[0] - range, center[0] + range) to
           hz.coerceIn(center[2] - range, center[2] + range)
       }
-      beginFlight(listOf(walk.copy(x = tx, z = tz, walk = true)))
+      val ty = if (isExterior && nav == null) {
+        max(walk.y - 1.2, hy + WALK_EYE_HEIGHT)
+      } else {
+        walk.y
+      }
+      val stepDist = hypot(tx - walk.x, tz - walk.z)
+      val glideNs = ((stepDist / max(4.5, baseSceneDistance * 0.16)) * 650_000_000.0)
+        .coerceIn(300_000_000.0, 920_000_000.0)
+      beginFlight(listOf(walk.copy(x = tx, y = ty, z = tz, walk = true)), glideNs)
     }
     settleFrames = maxOf(settleFrames, 3)
     requestRender()
   }
 
-  private fun assetPoseRefresh() {
+  private fun refreshExportReflection(width: Int, height: Int) {
     val asset = sample ?: return
     asset.waterPlane?.let { plane ->
       runCatching {
-        waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight,
+        waterReflection?.invalidate()
+        waterReflection?.render(renderer, camera, plane, width, height,
           System.nanoTime(), asset::setPlanarReflection)
       }
     }
@@ -945,24 +984,29 @@ internal class VisualizationSampleView(
     // For heavy exterior/city scenes, pause expensive SSR, SSAO, and bloom while dragging
     // so orbit/pan/zoom stays smooth at high FPS.
     if (isExterior) {
-      setScreenSpaceReflections(!active)
-      view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-        enabled = !active
-        radius = aoRadius
-        intensity = aoIntensity
-        quality = View.QualityLevel.MEDIUM
-        upsampling = View.QualityLevel.LOW
-        resolution = 0.5f
-      }
+      updateInteractiveEffects()
       updateBloom()
     }
     if (!active) settleFrames = 2
     requestRender()
   }
 
+  private fun updateInteractiveEffects() {
+    val enabled = !lightingPreview && !(isExterior && interactionResolution)
+    setScreenSpaceReflections(enabled)
+    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+      this.enabled = enabled
+      radius = aoRadius
+      intensity = aoIntensity
+      quality = View.QualityLevel.MEDIUM
+      upsampling = View.QualityLevel.LOW
+      resolution = 0.5f
+    }
+  }
+
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
-    val allowSsr = enabled && (isCity || water || (isExterior && baseSceneDistance <= 150.0))
+    val allowSsr = enabled && !lightingPreview && (isCity || water || (isExterior && baseSceneDistance <= 150.0))
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       maxDistance = when {
@@ -1037,7 +1081,7 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
-      enabled = (!isExterior || !interactionResolution) && (!isExterior || fixtureGlow > .02f)
+      enabled = !lightingPreview && (!isExterior || !interactionResolution) && (!isExterior || fixtureGlow > .02f)
       threshold = true
       strength = when {
         fixtureGlow > .40f -> .24f
@@ -1156,11 +1200,11 @@ internal class VisualizationSampleView(
     navigationChannel?.invokeMethod("state", mapOf("walk" to (walking != null), "flying" to flying))
   }
 
-  private fun beginFlight(route: List<VisualizationCameraPose>) {
+  private fun beginFlight(route: List<VisualizationCameraPose>, durationNs: Double = 1_850_000_000.0) {
     val from = currentPose()
     flightQueue.clear()
     flightQueue.addAll(route.drop(1))
-    flight = Flight(from, route.first())
+    flight = Flight(from, route.first(), durationNs = durationNs)
     flightPose = from
     resetWalkInput()
     lastPointerCount = 0
@@ -1184,11 +1228,11 @@ internal class VisualizationSampleView(
     val motion = flight
     if (motion != null) {
       if (motion.start == 0L) motion.start = time
-      val t = (time - motion.start) / 1_850_000_000.0
+      val t = (time - motion.start) / motion.durationNs
       flightPose = motion.from.interpolate(motion.to, t)
       if (t >= 1.0) {
         val next = flightQueue.removeFirstOrNull()
-        flight = next?.let { Flight(motion.to, it) }
+        flight = next?.let { Flight(motion.to, it, durationNs = motion.durationNs) }
         if (next == null) {
           setPose(motion.to)
           flightPose = null
@@ -1201,11 +1245,7 @@ internal class VisualizationSampleView(
       if (walkRight == 0.0 && walkForward == 0.0) return
       val delta = if (lastNavigationFrame == 0L) 0.0 else ((time - lastNavigationFrame) * 1e-9).coerceIn(0.0, 0.05)
       lastNavigationFrame = time
-      val walkSpeed = if (baseSceneDistance > 25.0) {
-        (baseSceneDistance * 0.07).coerceIn(2.5, 8.5)
-      } else {
-        2.0
-      }
+      val walkSpeed = (baseSceneDistance * 0.16).coerceIn(4.2, 16.0)
       val next = walk.moved(walkRight, walkForward, delta, walkSpeed)
       val nav = interiorNavigator
       if (nav != null) {
@@ -1269,13 +1309,13 @@ internal class VisualizationSampleView(
   override fun onResized(width: Int, height: Int) {
     val w = width.coerceAtLeast(1); val h = height.coerceAtLeast(1)
     viewportWidth = w; viewportHeight = h
-    view.viewport = Viewport(0, 0, w, h)
+    if (mediaExporter?.isExporting != true) view.viewport = Viewport(0, 0, w, h)
     updateCamera()
   }
   override fun doFrame(frameTimeNanos: Long) {
     frameScheduled = false
     animationFrameScheduled = false
-    if (disposed) return
+    if (disposed || mediaExporter?.isExporting == true) return
     val chain = swapChain ?: return
     advanceNavigation(frameTimeNanos)
     if (presentationMode && flight == null && walking == null) {
@@ -1315,6 +1355,7 @@ internal class VisualizationSampleView(
             }.onFailure { Log.w("LumenSample", "Unable to load the city shoreline", it) }
           }
           updateWaterReflection(asset)
+          asset.setBuildingLighting(buildingLighting.uniformValues())
           setScreenSpaceReflections(!interactionResolution)
           if (exteriorEnvironment == null) {
             runCatching { bakeStaticShadowBatch(asset) }
@@ -1331,15 +1372,16 @@ internal class VisualizationSampleView(
       }
     }
     applyCamera()
+    val lightsWereAnimating = buildingLighting.isAnimating
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
     if (floorsAnimating) waterReflection?.invalidate()
-    if (lightsAnimating || (asset != null && !asset.isLoading)) {
+    if (lightsWereAnimating) {
       val lightVals = buildingLighting.uniformValues()
       asset?.setBuildingLighting(lightVals)
       backgroundCity?.setBuildingLighting(lightVals)
     }
-    asset?.waterPlane?.let { plane ->
+    asset?.waterPlane?.takeUnless { lightingPreview }?.let { plane ->
       try {
         waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight,
           frameTimeNanos, asset::setPlanarReflection)
@@ -1652,6 +1694,8 @@ internal class VisualizationSampleView(
     skyTint: String = "natural",
     interactive: Boolean = false,
   ) {
+    val previewChanged = lightingPreview != interactive
+    lightingPreview = interactive
     val azRad = Math.toRadians(azimuthDegrees)
     val altitude = altitudeDegrees.coerceIn(if (exteriorEnvironment != null) -12.0 else 10.0, 82.0)
     val altRad = Math.toRadians(altitude)
@@ -1769,16 +1813,7 @@ internal class VisualizationSampleView(
         }
       }
     }
-    val ssaoEnabled = !interactive && !interactionResolution
-    view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-      enabled = ssaoEnabled
-      radius = aoRadius
-      intensity = aoIntensity
-      quality = View.QualityLevel.MEDIUM
-      upsampling = View.QualityLevel.LOW
-      resolution = 0.5f
-    }
-    setScreenSpaceReflections(ssaoEnabled)
+    if (previewChanged) updateInteractiveEffects()
     settleFrames = if (interactive) 0 else 1
     requestRender()
   }
@@ -1786,6 +1821,7 @@ internal class VisualizationSampleView(
   override fun dispose() {
     if (disposed) return
     disposed = true
+    mediaExporter?.cancelExport()
     container.removeCallbacks(settleRunnable)
     lightingChannel?.setMethodCallHandler(null)
     materialChannel?.setMethodCallHandler(null)

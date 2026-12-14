@@ -16,3 +16,9 @@ geometry only and does not preserve the original glTF textures.
 - `modern-apartment-4k.glb`: [Modern Apartment by Visthétique](https://sketchfab.com/3d-models/modern-apartment-1fbb649cd6624f2bb7b7d6e30c6533a5), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This 299 MB file is kept outside Git and placed in the Android app's external `files/models` directory for local testing.
 
 The Android daylight environment is derived from [Cloud Layers by Poly Haven](https://polyhaven.com/a/cloud_layers), CC0. Filament cmgen 1.71.6 generated the prefiltered IBL and skybox KTX files from the 2K HDR source. The IBL source is partially desaturated to reduce outdoor color cast in indoor previews; the visible skybox retains the original colors.
+
+## Lumen start screen
+
+`lumen_pavilion.jpg` is an editorial cover generated with built-in ImageGen and encoded as JPEG for the app.
+
+> Landscape 3:2 editorial architectural photograph for an architecture visualization software home screen, no text or logo. A striking contemporary one-story pavilion composed of ivory board-formed concrete rectangular volumes and a recessed warm illuminated glass living space, quiet reflecting basin in foreground, one mature olive tree on left and restrained landscaping, calm dusk muted slate blue sky, warm amber light reflected in water. Shot at eye level from outside, clean carefully framed lines, architecture fills center and right for a wide display crop. Photoreal natural materials, high-end architecture editorial photography, subtle contrast, no people or vehicles, no words, no watermark.

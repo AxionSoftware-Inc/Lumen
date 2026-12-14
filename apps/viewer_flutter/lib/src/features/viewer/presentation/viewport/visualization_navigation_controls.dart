@@ -2,19 +2,32 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'visualization_style.dart';
 
 class VisualizationNavigationControls extends StatefulWidget {
   const VisualizationNavigationControls({
     required this.viewId,
     required this.panControl,
+    this.tools = const [],
+    this.compact = false,
+    this.inspectorOpen = false,
+    this.enabled = true,
+    this.onViewsOpened,
     this.onExportProgress,
+    this.onExportCooling,
     this.onPresentationChanged,
     super.key,
   });
 
   final int viewId;
   final Widget panControl;
+  final List<Widget> tools;
+  final bool compact;
+  final bool inspectorOpen;
+  final bool enabled;
+  final VoidCallback? onViewsOpened;
   final ValueChanged<double>? onExportProgress;
+  final ValueChanged<bool>? onExportCooling;
   final ValueChanged<bool>? onPresentationChanged;
 
   @override
@@ -41,6 +54,10 @@ class _VisualizationNavigationControlsState
       if (call.method == 'exportProgress') {
         final progress = (call.arguments as num?)?.toDouble();
         if (progress != null) widget.onExportProgress?.call(progress);
+        return;
+      }
+      if (call.method == 'exportCooling') {
+        widget.onExportCooling?.call(call.arguments == true);
         return;
       }
       if (call.method == 'presentation') {
@@ -101,76 +118,105 @@ class _VisualizationNavigationControlsState
     required VoidCallback? onPressed,
     bool active = false,
   }) {
-    return FilledButton.tonalIcon(
+    return ViewportTool(
+      label: text,
+      icon: icon,
+      compact: widget.compact,
+      selected: active,
       onPressed: onPressed,
-      icon: Icon(icon, size: 19),
-      label: Text(text),
-      style: FilledButton.styleFrom(
-        backgroundColor:
-            active ? const Color(0xFF176E62) : const Color(0xCC0F172A),
-        foregroundColor: Colors.white,
-      ),
     );
   }
 
+  @override
+  void didUpdateWidget(covariant VisualizationNavigationControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.inspectorOpen && !oldWidget.inspectorOpen) _showViews = false;
+  }
+
   Widget _viewsPanel(BuildContext context) {
-    return Material(
-      color: const Color(0xEF182435),
-      borderRadius: BorderRadius.circular(16),
-      child: SizedBox(
-        width: 244,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .48),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(7),
-            children: [
-              for (final view in _bookmarks)
-                ListTile(
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: const Icon(Icons.videocam_outlined,
-                      color: Color(0xFF9DE9D4), size: 18),
-                  title: Text(view['name'] as String,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white)),
-                  onTap: () => unawaited(_send<bool>('travel', view['id'])),
-                  trailing: view['saved'] == true
-                      ? IconButton(
-                          tooltip: 'Rakursni o‘chirish',
-                          color: const Color(0xFFC4CDD6),
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () =>
-                              unawaited(_loadViews('remove', view['id'])),
-                        )
-                      : null,
+    return ViewportPanel(
+      width: 264,
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .40),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(7),
+          children: [
+            for (final view in _bookmarks)
+              ListTile(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                leading: const Icon(Icons.videocam_outlined,
+                    color: ViewportStyle.accent, size: 18),
+                title: Text(view['name'] as String,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white)),
+                onTap: () => unawaited(_send<bool>('travel', view['id'])),
+                trailing: view['saved'] == true
+                    ? IconButton(
+                        tooltip: 'Rakursni o‘chirish',
+                        color: ViewportStyle.muted,
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () =>
+                            unawaited(_loadViews('remove', view['id'])),
+                      )
+                    : null,
+              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                IconButton(
+                  tooltip: 'Joriy rakursni saqlash',
+                  onPressed:
+                      _flying ? null : () => unawaited(_loadViews('save')),
+                  icon: const Icon(Icons.bookmark_add_outlined,
+                      color: Colors.white),
                 ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                TextButton.icon(
+                  onPressed: () =>
+                      unawaited(_send<Object?>(_flying ? 'stop' : 'play')),
+                  icon: Icon(
+                      _flying ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                  label: Text(_flying ? 'To‘xtatish' : 'Parvoz'),
+                  style: TextButton.styleFrom(
+                      foregroundColor: ViewportStyle.accent),
+                ),
+              ],
+            ),
+            if (_rooms.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: Text('Xonalar', style: ViewportStyle.label),
+              ),
+              Wrap(
+                spacing: 6,
                 children: [
-                  IconButton(
-                    tooltip: 'Joriy rakursni saqlash',
-                    onPressed:
-                        _flying ? null : () => unawaited(_loadViews('save')),
-                    icon: const Icon(Icons.bookmark_add_outlined,
-                        color: Colors.white),
-                  ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        unawaited(_send<Object?>(_flying ? 'stop' : 'play')),
-                    icon: Icon(_flying
-                        ? Icons.stop_rounded
-                        : Icons.play_arrow_rounded),
-                    label: Text(_flying ? 'To‘xtatish' : 'Parvoz'),
-                    style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFF9DE9D4)),
-                  ),
+                  for (final room in _rooms)
+                    ActionChip(
+                      label: Text(room['name'] as String? ?? 'Xona'),
+                      backgroundColor: _activeRoomId == room['id']
+                          ? ViewportStyle.accent
+                          : null,
+                      labelStyle: _activeRoomId == room['id']
+                          ? const TextStyle(
+                              color: ViewportStyle.ink, fontSize: 12)
+                          : null,
+                      onPressed: _flying
+                          ? null
+                          : () {
+                              final id = room['id'] as String?;
+                              setState(() => _activeRoomId = id);
+                              if (id != null) {
+                                unawaited(_send<bool>('goToRoom', id));
+                              }
+                            },
+                    ),
                 ],
               ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -186,82 +232,40 @@ class _VisualizationNavigationControlsState
           _viewsPanel(context),
           const SizedBox(height: 8),
         ],
-        if (_walking && !_flying) ...[
+        if (_walking && !_flying && widget.enabled) ...[
           _WalkStick(onMove: _move),
           const SizedBox(height: 8),
         ],
-        if (_rooms.isNotEmpty) ...[
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final room in _rooms) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: ActionChip(
-                      avatar: Icon(
-                        Icons.meeting_room_outlined,
-                        size: 16,
-                        color: _activeRoomId == room['id']
-                            ? const Color(0xFF153238)
-                            : const Color(0xFF9DE9D4),
-                      ),
-                      label: Text(
-                        room['name'] as String? ?? 'Xona',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _activeRoomId == room['id']
-                              ? const Color(0xFF153238)
-                              : Colors.white,
-                        ),
-                      ),
-                      backgroundColor: _activeRoomId == room['id']
-                          ? const Color(0xFF9DE9D4)
-                          : const Color(0xCC0F172A),
-                      side: const BorderSide(color: Color(0x339DE9D4)),
-                      onPressed: _flying
-                          ? null
-                          : () {
-                              final id = room['id'] as String?;
-                              setState(() => _activeRoomId = id);
-                              if (id != null) unawaited(_send<bool>('goToRoom', id));
-                            },
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 6,
-          children: [
+        ViewportDock(
+          tools: [
+            ...widget.tools,
             if (!_walking && !_flying) widget.panControl,
             _toolbarButton(
               text: _walking ? 'Orbit' : 'Yurish',
               icon: _walking ? Icons.threesixty : Icons.directions_walk_rounded,
               active: _walking,
-              onPressed: _flying
+              onPressed: _flying || !widget.enabled
                   ? null
                   : () async {
                       final enabled = await _send<bool>('setWalk', !_walking);
-                        if (mounted && enabled != null) {
+                      if (mounted && enabled != null) {
                         setState(() => _walking = enabled);
-                        }
+                      }
                     },
             ),
             _toolbarButton(
               text: 'Rakurslar',
               icon: Icons.videocam_outlined,
               active: _showViews,
-              onPressed: () {
-                setState(() => _showViews = !_showViews);
-                if (_showViews) unawaited(_loadViews('list'));
-              },
+              onPressed: !widget.enabled
+                  ? null
+                  : () {
+                      setState(() => _showViews = !_showViews);
+                      if (_showViews) {
+                        widget.onViewsOpened?.call();
+                        unawaited(_loadViews('list'));
+                      }
+                    },
             ),
           ],
         ),
@@ -311,16 +315,16 @@ class _WalkStickState extends State<_WalkStick> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: const Color(0xC01B2A3A),
-              border: Border.all(color: const Color(0x739DE9D4)),
+              color: ViewportStyle.panel,
+              border: Border.all(color: ViewportStyle.border),
             ),
             child: Center(
               child: Transform.translate(
                 offset: _offset,
                 child: const CircleAvatar(
                   radius: 18,
-                  backgroundColor: Color(0xFF9DE9D4),
-                  foregroundColor: Color(0xFF153238),
+                  backgroundColor: ViewportStyle.accent,
+                  foregroundColor: ViewportStyle.ink,
                   child: Icon(Icons.open_with_rounded, size: 19),
                 ),
               ),

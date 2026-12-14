@@ -1,16 +1,20 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/settings/app_settings_model.dart';
 import '../../../app/settings/app_settings_presentation.dart';
 import '../../../app/settings/app_settings_store.dart';
-import '../../../core/presentation/design_system/arvela_brand.dart';
+import '../../../core/presentation/design_system/lumen_brand.dart';
+import '../infrastructure/lumen_project_store.dart';
+import 'lumen_start_screen.dart';
+import 'viewport/visualization_lighting_panel.dart';
 import 'viewport/visualization_material_panel.dart';
 import 'viewport/visualization_navigation_controls.dart';
 import 'viewport/visualization_presentation_panel.dart';
+import 'viewport/visualization_style.dart';
 
 class ViewerApp extends StatefulWidget {
   const ViewerApp({super.key});
@@ -42,7 +46,7 @@ class _ViewerAppState extends State<ViewerApp> {
   Widget build(BuildContext context) {
     final baseTheme = viewerThemeFor(_settings.appTheme);
     return MaterialApp(
-      title: ArvelaBrand.name,
+      title: LumenBrand.name,
       debugShowCheckedModeBanner: false,
       theme: viewerAccessibilityTheme(
         baseTheme,
@@ -59,7 +63,18 @@ class _ViewerAppState extends State<ViewerApp> {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const _VisualizationSamplePage(),
+      home: _VisualizationSamplePage(
+        onSettings: (context) => showDialog<void>(
+          context: context,
+          builder: (context) => LumenStartSettings(
+            settings: _settings,
+            onChanged: (settings) {
+              setState(() => _settings = settings);
+              unawaited(ViewerAppSettingsStore.save(settings));
+            },
+          ),
+        ),
+      ),
     );
   }
 }
@@ -72,10 +87,9 @@ class _VisualizationProjectItem {
     required this.category,
     required this.sizeLabel,
     required this.isExterior,
-    required this.accentColor,
-    required this.icon,
     this.assetPath,
     this.filePath,
+    this.project,
   });
 
   final String id;
@@ -84,21 +98,25 @@ class _VisualizationProjectItem {
   final String category;
   final String sizeLabel;
   final bool isExterior;
-  final Color accentColor;
-  final IconData icon;
   final String? assetPath;
   final String? filePath;
+  final LumenProject? project;
 
   Map<String, Object> toCreationParams() => <String, Object>{
         'scene': id,
         'isExterior': isExterior,
+        if (project != null) 'projectKey': project!.id,
         if (assetPath != null) 'assetPath': assetPath!,
         if (filePath != null) 'filePath': filePath!,
       };
 }
 
+enum _ViewportInspector { lighting, materials, floors, presentation }
+
 class _VisualizationSamplePage extends StatefulWidget {
-  const _VisualizationSamplePage();
+  const _VisualizationSamplePage({required this.onSettings});
+
+  final ValueChanged<BuildContext> onSettings;
 
   @override
   State<_VisualizationSamplePage> createState() =>
@@ -118,8 +136,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       category: 'Interyer',
       sizeLabel: '9.6 MB',
       isExterior: false,
-      accentColor: Color(0xFF2563EB),
-      icon: Icons.living_outlined,
       assetPath: 'assets/visualization/modern_apartment_interior.glb',
     ),
     _VisualizationProjectItem(
@@ -129,8 +145,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       category: 'Interyer',
       sizeLabel: '1.4 MB',
       isExterior: false,
-      accentColor: Color(0xFF7C3AED),
-      icon: Icons.bed_outlined,
       assetPath: 'assets/visualization/bedroom_interior.glb',
     ),
     _VisualizationProjectItem(
@@ -140,8 +154,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       category: 'Eksteryer',
       sizeLabel: '1.4 MB',
       isExterior: true,
-      accentColor: Color(0xFF059669),
-      icon: Icons.home_work_outlined,
       assetPath: 'assets/visualization/modern_house.glb',
     ),
     _VisualizationProjectItem(
@@ -151,8 +163,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       category: 'Eksteryer',
       sizeLabel: '25.0 MB',
       isExterior: true,
-      accentColor: Color(0xFFD97706),
-      icon: Icons.apartment_outlined,
       assetPath: 'assets/visualization/mossgate_lightweight.glb',
     ),
   ];
@@ -164,17 +174,20 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       const <_VisualizationProjectItem>[];
   _VisualizationProjectItem? _activeProject;
   bool _loadingExternal = false;
-  bool _lightingOpen = false;
-  bool _presentationOpen = false;
+  bool _projectBusy = false;
+  final _projectStore = const LumenProjectStore();
+  List<LumenProject> _savedProjects = const [];
+  _ViewportInspector? _inspector;
   bool _presentationMode = false;
   bool _exportingVideo = false;
+  bool _exportCooling = false;
   double _exportProgress = 0.0;
-  String _exportResolution = '2k';
+  String _exportResolution = '1080p';
   int _exportDuration = 10;
   bool _panMode = false;
   int? _visualizationViewId;
   MethodChannel? _materialChannel;
-  bool _materialsOpen = false;
+  bool get _materialsOpen => _inspector == _ViewportInspector.materials;
   bool _applyingMaterial = false;
   bool _draggingMaterial = false;
   final _materialDropKey = GlobalKey();
@@ -182,58 +195,35 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   String? _materialError;
   List<VisualizationMaterialPreset> _materialPresets = const [];
   VisualizationMaterialSelection? _materialSelection;
-  String _lightPreset = 'daylight';
-  String _season = 'summer';
-  double _sunAzimuth = 215.0;
-  double _sunAltitude = 46.0;
-  double _exposureBias = 0.0;
-  double _cloudCover = 0.45;
-  double _skyHaze = 0.40;
-  double _skyWarmth = 0.50;
-  String _skyTint = 'natural';
-  double _buildingLightDensity = 0.45;
-  double _buildingLightIntensity = 1.0;
-  double _buildingLightWarmth = 0.72;
+  ViewportLighting _lighting = ViewportLighting();
+  Timer? _lightingPreviewTimer;
+  bool _lightingPreviewActive = false;
   bool _lightingInFlight = false;
   bool _lightingPending = false;
   bool _lightingPendingRebake = false;
   bool _lightingPendingInteractive = false;
-  bool _backgroundCity = true;
-  bool _floorsOpen = false;
+  bool get _floorsOpen => _inspector == _ViewportInspector.floors;
   List<String> _floorLabels = const [];
   int? _selectedFloor;
-  double _floorExplode = 0.0;
-  String _ground = 'site';
+  double _floorExplode = 0;
 
   void _openProject(_VisualizationProjectItem project) {
     setState(() {
       _activeProject = project;
-      _lightingOpen = false;
+      _inspector = null;
+      _presentationMode = false;
+      _exportingVideo = false;
+      _exportCooling = false;
       _panMode = false;
       _visualizationViewId = null;
-      _materialsOpen = false;
       _materialSelection = null;
       _materialError = null;
       _applyingMaterial = false;
       _draggingMaterial = false;
-      _lightPreset = 'daylight';
-      _season = 'summer';
-      _sunAzimuth = 215.0;
-      _sunAltitude = 46.0;
-      _exposureBias = 0.0;
-      _cloudCover = 0.45;
-      _skyHaze = 0.40;
-      _skyWarmth = 0.50;
-      _skyTint = 'natural';
-      _buildingLightDensity = 0.45;
-      _buildingLightIntensity = 1.0;
-      _buildingLightWarmth = 0.72;
-      _backgroundCity = true;
-      _floorsOpen = false;
+      _lighting = ViewportLighting();
       _floorLabels = const [];
       _selectedFloor = null;
       _floorExplode = 0.0;
-      _ground = 'site';
     });
   }
 
@@ -261,14 +251,22 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     final channel = _materialChannel;
     if (channel == null || _applyingMaterial || _draggingMaterial) return;
     final opening = !_materialsOpen;
+    final previous = _inspector;
     try {
       final messages = opening
           ? await channel.invokeListMethod<Map<Object?, Object?>>('catalog')
           : null;
+      if (!mounted || channel != _materialChannel || previous != _inspector) {
+        return;
+      }
       await channel.invokeMethod<void>('setMode', opening);
       if (!mounted || channel != _materialChannel) return;
+      if (previous != _inspector) {
+        if (opening && !_materialsOpen) await _disablePicking(channel);
+        return;
+      }
       setState(() {
-        _materialsOpen = opening;
+        _inspector = opening ? _ViewportInspector.materials : null;
         _materialSelection = null;
         _materialError = null;
         if (messages != null) {
@@ -319,7 +317,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     if (viewport is! RenderBox || !viewport.hasSize) return;
     final shelf = _materialShelfKey.currentContext?.findRenderObject();
     if (shelf is RenderBox &&
-        (Offset.zero & shelf.size).contains(shelf.globalToLocal(details.offset))) {
+        (Offset.zero & shelf.size)
+            .contains(shelf.globalToLocal(details.offset))) {
       return;
     }
     final position = viewport.globalToLocal(details.offset);
@@ -356,9 +355,11 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     if (!mounted || channel != _materialChannel) return;
     setState(() {
       _applyingMaterial = false;
-      if (expectedSelection == null || _materialSelection?.id == expectedSelection) {
+      if (expectedSelection == null ||
+          _materialSelection?.id == expectedSelection) {
         if (result != null) {
-          _materialSelection = VisualizationMaterialSelection.fromMessage(result);
+          _materialSelection =
+              VisualizationMaterialSelection.fromMessage(result);
         } else {
           _materialError = method == 'drop'
               ? 'Bu nuqtada material qo‘llanadigan model yuzasi topilmadi.'
@@ -369,36 +370,86 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   }
 
   void _closeVisualizationProject() {
+    _lightingPreviewTimer?.cancel();
+    _lightingPreviewTimer = null;
+    _lightingPreviewActive = false;
+    _lightingPending = false;
+    _lightingPendingRebake = false;
     _materialChannel?.setMethodCallHandler(null);
     _materialChannel = null;
     setState(() => _activeProject = null);
   }
 
-  Widget _panControl() {
-    return Tooltip(
-      message: _panMode ? 'Orbit rejimiga qaytish' : 'Pan rejimini yoqish',
-      child: FilledButton.tonalIcon(
-        onPressed: _togglePanMode,
-        icon: Icon(_panMode ? Icons.threesixty : Icons.pan_tool_outlined),
-        label: Text(_panMode ? 'Orbit' : 'Pan'),
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xCC0F172A),
-          foregroundColor: Colors.white,
-        ),
-      ),
-    );
-  }
+  Widget _panControl(bool compact) => ViewportTool(
+        label: _panMode ? 'Orbit' : 'Pan',
+        icon: _panMode ? Icons.threesixty : Icons.open_with_rounded,
+        selected: _panMode,
+        compact: compact,
+        onPressed: _exportingVideo ? null : _togglePanMode,
+      );
 
   @override
   void dispose() {
+    _lightingPreviewTimer?.cancel();
     _materialChannel?.setMethodCallHandler(null);
     super.dispose();
+  }
+
+  void _previewLighting() {
+    _lightingPreviewActive = true;
+    _lightingPreviewTimer ??= Timer(const Duration(milliseconds: 80), () {
+      _lightingPreviewTimer = null;
+      unawaited(_applyLighting(interactive: true));
+    });
+  }
+
+  void _commitLighting(bool shadows) {
+    _lightingPreviewTimer?.cancel();
+    _lightingPreviewTimer = null;
+    _lightingPreviewActive = false;
+    unawaited(_applyLighting(reBakeShadows: shadows));
+  }
+
+  void _leaveLighting() {
+    if (_lightingPreviewActive) _commitLighting(true);
+  }
+
+  void _toggleInspector(_ViewportInspector inspector) {
+    if (_exportingVideo) return;
+    _leaveLighting();
+    if (inspector == _ViewportInspector.materials) {
+      unawaited(_toggleMaterials());
+      return;
+    }
+    final opening = _inspector != inspector;
+    if (_materialsOpen) {
+      final channel = _materialChannel;
+      if (channel != null) unawaited(_disablePicking(channel));
+    }
+    setState(() {
+      _inspector = opening ? inspector : null;
+      _draggingMaterial = false;
+    });
+    if (opening && inspector == _ViewportInspector.floors) {
+      unawaited(_refreshFloors());
+    }
+  }
+
+  Future<void> _disablePicking(MethodChannel channel) async {
+    try {
+      await channel.invokeMethod<void>('setMode', false);
+    } on PlatformException {
+      // Viewport may have closed.
+    } on MissingPluginException {
+      // Viewport may have closed.
+    }
   }
 
   Future<void> _applyLighting({
     bool reBakeShadows = false,
     bool interactive = false,
   }) async {
+    if (!mounted || _activeProject == null) return;
     if (_lightingInFlight) {
       _lightingPending = true;
       _lightingPendingRebake = _lightingPendingRebake || reBakeShadows;
@@ -409,22 +460,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     try {
       await _lightingChannel.invokeMethod<void>(
         'setLighting',
-        <String, Object>{
-          'preset': _lightPreset,
-          'season': _season,
-          'azimuthDegrees': _sunAzimuth,
-          'altitudeDegrees': _sunAltitude,
-          'exposureBias': _exposureBias,
-          'cloudCover': _cloudCover,
-          'skyHaze': _skyHaze,
-          'skyWarmth': _skyWarmth,
-          'skyTint': _skyTint,
-          'buildingLightDensity': _buildingLightDensity,
-          'buildingLightIntensity': _buildingLightIntensity,
-          'buildingLightWarmth': _buildingLightWarmth,
-          'reBakeShadows': reBakeShadows,
-          'interactive': interactive,
-        },
+        _lighting.message(interactive: interactive, rebake: reBakeShadows),
       );
     } catch (_) {
       // View may still be initializing.
@@ -464,22 +500,17 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       ? null
       : MethodChannel('lumen/visualization_navigation/$_visualizationViewId');
 
-  Future<void> _toggleFloors() async {
-    if (_floorsOpen) {
-      setState(() => _floorsOpen = false);
-      return;
-    }
+  Future<void> _refreshFloors() async {
     final channel = _navChannel;
     if (channel == null) return;
     try {
       final info = await channel.invokeMapMethod<String, dynamic>('getFloors');
-      final labels = (info?['labels'] as List?)?.whereType<String>().toList() ?? const <String>[];
+      final labels = (info?['labels'] as List?)?.whereType<String>().toList() ??
+          const <String>[];
       final sel = (info?['selected'] as num?)?.toInt();
       final exp = (info?['explode'] as num?)?.toDouble() ?? 0.0;
-      if (!mounted) return;
+      if (!mounted || channel.name != _navChannel?.name || !_floorsOpen) return;
       setState(() {
-        _materialsOpen = false;
-        _floorsOpen = true;
         _floorLabels = labels;
         _selectedFloor = sel;
         _floorExplode = exp;
@@ -509,7 +540,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       await _navChannel?.invokeMethod<void>('enterFloor', idx);
       if (mounted) {
         setState(() {
-          _floorsOpen = false;
+          _inspector = null;
           _floorExplode = 0.0;
         });
       }
@@ -540,7 +571,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     final channel = _navChannel;
     if (channel == null) return;
     try {
-      final res = await channel.invokeMapMethod<String, dynamic>('capturePhoto');
+      final res =
+          await channel.invokeMapMethod<String, dynamic>('capturePhoto');
       final path = res?['path']?.toString();
       if (path != null) _showToast('Rasm saqlandi: $path');
     } on PlatformException catch (e) {
@@ -553,6 +585,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     if (channel == null || _exportingVideo) return;
     setState(() {
       _exportingVideo = true;
+      _exportCooling = false;
       _exportProgress = 0.0;
     });
     try {
@@ -563,7 +596,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           'duration': _exportDuration,
         },
       );
-      if (!mounted) return;
+      if (!mounted || channel.name != _navChannel?.name) return;
       final path = res?['path']?.toString();
       final w = res?['width'];
       final h = res?['height'];
@@ -571,13 +604,16 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         _showToast('Video (${w}x$h) saqlandi: $path');
       }
     } on PlatformException catch (e) {
-      if (mounted && e.message != 'Bekor qilindi') {
+      if (mounted &&
+          channel.name == _navChannel?.name &&
+          e.message != 'Bekor qilindi') {
         _showToast('Video xatosi: ${e.message ?? e.code}');
       }
     } finally {
-      if (mounted) {
+      if (mounted && channel.name == _navChannel?.name) {
         setState(() {
           _exportingVideo = false;
+          _exportCooling = false;
           _exportProgress = 0.0;
         });
       }
@@ -600,14 +636,213 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       setState(() {
         _presentationMode = active == true;
         if (_presentationMode) {
-          _presentationOpen = false;
-          _lightingOpen = false;
-          _materialsOpen = false;
-          _floorsOpen = false;
+          _inspector = null;
         }
       });
     } catch (_) {}
   }
+
+  Widget _viewportControls(_VisualizationProjectItem active,
+      {required bool compact}) {
+    final tools = <Widget>[
+      for (final (inspector, label, icon) in [
+        (_ViewportInspector.lighting, 'Yoritish', Icons.wb_sunny_outlined),
+        (_ViewportInspector.materials, 'Materiallar', Icons.palette_outlined),
+        if (active.isExterior)
+          (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
+        (
+          _ViewportInspector.presentation,
+          'Taqdimot',
+          Icons.movie_creation_outlined
+        ),
+      ])
+        ViewportTool(
+          label: label,
+          icon: icon,
+          compact: compact,
+          selected: _inspector == inspector,
+          onPressed: _exportingVideo ? null : () => _toggleInspector(inspector),
+        ),
+    ];
+    final inspector = switch (_inspector) {
+      _ViewportInspector.lighting => VisualizationLightingPanel(
+          values: _lighting,
+          exterior: active.isExterior,
+          onPreview: _previewLighting,
+          onCommit: _commitLighting,
+          onGround: (ground) => unawaited(_applyGround(ground)),
+          onBackgroundCity: (enabled) =>
+              unawaited(_applyBackgroundCity(enabled)),
+        ),
+      _ViewportInspector.materials => VisualizationMaterialPanel(
+          key: _materialShelfKey,
+          presets: _materialPresets,
+          selection: _materialSelection,
+          applying: _applyingMaterial,
+          onApply: _applyMaterial,
+          onFinish: _adjustMaterialFinish,
+          onDragActivity: _setMaterialDrag,
+          error: _materialError,
+        ),
+      _ViewportInspector.floors => _floorsPanel(),
+      _ViewportInspector.presentation => VisualizationPresentationPanel(
+          resolution: _exportResolution,
+          durationSeconds: _exportDuration,
+          exporting: _exportingVideo,
+          cooling: _exportCooling,
+          exportProgress: _exportProgress,
+          presentationMode: _presentationMode,
+          onResolutionChanged: (value) =>
+              setState(() => _exportResolution = value),
+          onDurationChanged: (value) => setState(() => _exportDuration = value),
+          onCapturePhoto: () => unawaited(_capturePhoto()),
+          onExportVideo: () => unawaited(_exportVideo()),
+          onCancelExport: () => unawaited(_cancelExport()),
+          onTogglePresentation: () => unawaited(_togglePresentation()),
+        ),
+      null => null,
+    };
+    return Stack(
+      children: [
+        Align(
+          alignment: Alignment.topLeft,
+          child: ViewportDock(tools: [
+            ViewportTool(
+                label: 'Loyihalar',
+                icon: Icons.arrow_back_rounded,
+                compact: true,
+                onPressed: _closeVisualizationProject),
+          ]),
+        ),
+        if (!_presentationMode)
+          Align(
+            alignment: Alignment.topRight,
+            child: ViewportDock(tools: tools),
+          ),
+        if (!_presentationMode && inspector != null)
+          Positioned(
+            top: 52,
+            bottom: 64,
+            right: 0,
+            left: 0,
+            child: Align(
+              alignment: Alignment.topRight,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutExpo,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, -0.05),
+                      end: Offset.zero,
+                    ).animate(anim),
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.97, end: 1.0).animate(anim),
+                      alignment: Alignment.topRight,
+                      child: child,
+                    ),
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(_inspector),
+                  child: inspector is VisualizationLightingPanel ||
+                          inspector is VisualizationMaterialPanel
+                      ? inspector
+                      : SingleChildScrollView(child: inspector),
+                ),
+              ),
+            ),
+          ),
+        if (!_presentationMode)
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: _visualizationViewId == null
+                ? ViewportDock(tools: [_panControl(compact)])
+                : VisualizationNavigationControls(
+                    key: ValueKey<int>(_visualizationViewId!),
+                    viewId: _visualizationViewId!,
+                    panControl: _panControl(compact),
+                    tools: const [],
+                    compact: compact,
+                    inspectorOpen: inspector != null,
+                    enabled: !_exportingVideo,
+                    onViewsOpened: () {
+                      _leaveLighting();
+                      final channel = _materialChannel;
+                      if (_materialsOpen && channel != null) {
+                        unawaited(_disablePicking(channel));
+                      }
+                      setState(() => _inspector = null);
+                    },
+                    onExportProgress: (p) {
+                      if (mounted) setState(() => _exportProgress = p);
+                    },
+                    onExportCooling: (cooling) {
+                      if (mounted) setState(() => _exportCooling = cooling);
+                    },
+                    onPresentationChanged: (active) {
+                      if (mounted) setState(() => _presentationMode = active);
+                    },
+                  ),
+          )
+        else
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: ViewportDock(tools: [
+              ViewportTool(
+                label: 'Prezentatsiyani to‘xtatish',
+                icon: Icons.stop_rounded,
+                onPressed: () => unawaited(_togglePresentation()),
+              ),
+            ]),
+          ),
+      ],
+    );
+  }
+
+  Widget _floorsPanel() => ViewportPanel(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Qavatlar', style: ViewportStyle.title),
+              const SizedBox(height: 10),
+              if (_floorLabels.isEmpty)
+                const Text('Bu modelda ajratilgan qavatlar yo‘q.',
+                    style: ViewportStyle.detail)
+              else ...[
+                ViewportOptions(
+                  items: [
+                    ('all', 'Hammasi'),
+                    for (var i = 0; i < _floorLabels.length; i++)
+                      ('$i', _floorLabels[i])
+                  ],
+                  selected: _selectedFloor?.toString() ?? 'all',
+                  onSelected: (id) => unawaited(_selectFloor(int.tryParse(id))),
+                ),
+                const SizedBox(height: 10),
+                ViewportSlider(
+                  label: 'Qavatlarni ajratish',
+                  display: '${(_floorExplode * 100).round()}%',
+                  value: _floorExplode,
+                  onChanged: (value) => setState(() => _floorExplode = value),
+                  onChangeEnd: (value) => unawaited(_setFloorExplode(value)),
+                ),
+                if (_selectedFloor != null)
+                  FilledButton.icon(
+                    onPressed: () => unawaited(_enterSelectedFloor()),
+                    icon: const Icon(Icons.meeting_room_outlined, size: 16),
+                    label: const Text('Ichkariga kirish'),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      );
 
   @override
   void initState() {
@@ -615,9 +850,239 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     unawaited(_loadExternalModels());
   }
 
+  LumenStartEntry _entry(_VisualizationProjectItem item,
+          {bool sample = false}) =>
+      LumenStartEntry(
+        title: item.title,
+        subtitle: item.subtitle,
+        category: item.category,
+        metadata: item.sizeLabel.isEmpty ? null : item.sizeLabel,
+        sample: sample,
+        onOpen: () => _openProject(item),
+      );
+
+  _VisualizationProjectItem _savedItem(LumenProject project) {
+    final template = _bundledProjects
+        .where((item) => item.id == project.templateId)
+        .firstOrNull;
+    final size = project.sizeBytes > 0
+        ? '${(project.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+        : template?.sizeLabel ?? '';
+    return _VisualizationProjectItem(
+      id: 'lumen:${project.id}',
+      title: project.name,
+      subtitle: project.isEmpty
+          ? 'Bo‘sh sahna'
+          : template == null
+              ? 'Import qilingan GLB'
+              : 'Namuna asosidagi loyiha',
+      category: project.isExterior ? 'Eksteryer' : 'Interyer',
+      sizeLabel: size,
+      isExterior: project.isExterior,
+      assetPath: template?.assetPath,
+      filePath: project.modelPath,
+      project: project,
+    );
+  }
+
+  Future<void> _createProject() async {
+    if (_projectBusy) return;
+    final form = GlobalKey<FormState>();
+    var name = '';
+    var templateId = '';
+    var exterior = true;
+    final choice = await showDialog<(String, String, bool)>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: Text('Yangi loyiha',
+              style: LumenBrand.display.copyWith(fontSize: 25)),
+          content: SizedBox(
+            width: 400,
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    textCapitalization: TextCapitalization.sentences,
+                    maxLength: 64,
+                    decoration: const InputDecoration(labelText: 'Loyiha nomi'),
+                    onChanged: (value) => name = value,
+                    validator: (value) => (value ?? '').trim().isEmpty
+                        ? 'Loyiha nomini kiriting.'
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: templateId,
+                    isExpanded: true,
+                    decoration:
+                        const InputDecoration(labelText: 'Boshlang‘ich sahna'),
+                    items: [
+                      const DropdownMenuItem(
+                          value: '', child: Text('Bo‘sh sahna')),
+                      for (final item in _bundledProjects)
+                        DropdownMenuItem(
+                            value: item.id,
+                            child: Text(item.title,
+                                overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (value) =>
+                        update(() => templateId = value ?? ''),
+                  ),
+                  if (templateId.isEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<bool>(
+                      initialValue: exterior,
+                      decoration:
+                          const InputDecoration(labelText: 'Sahna turi'),
+                      items: const [
+                        DropdownMenuItem(value: true, child: Text('Eksteryer')),
+                        DropdownMenuItem(value: false, child: Text('Interyer')),
+                      ],
+                      onChanged: (value) => exterior = value ?? true,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Bekor qilish')),
+            FilledButton(
+              onPressed: () {
+                if (form.currentState?.validate() != true) return;
+                final template = _bundledProjects
+                    .where((item) => item.id == templateId)
+                    .firstOrNull;
+                Navigator.pop(context, (
+                  name.trim(),
+                  templateId,
+                  template?.isExterior ?? exterior
+                ));
+              },
+              child: const Text('Yaratish'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await _saveAndOpen(() => _projectStore.create(
+          name: choice.$1,
+          templateId: choice.$2.isEmpty ? null : choice.$2,
+          isExterior: choice.$3,
+        ));
+  }
+
+  Future<void> _pickModel({LumenProject? into}) => _saveAndOpen(() async {
+        final selected = await openFile(acceptedTypeGroups: const [
+          XTypeGroup(
+              label: 'GLB',
+              extensions: ['glb'],
+              mimeTypes: ['model/gltf-binary', 'application/octet-stream']),
+        ]);
+        if (selected == null) return null;
+        if (into != null) return _projectStore.addModel(into, selected);
+        final name = selected.name
+            .replaceFirst(RegExp(r'\.glb$', caseSensitive: false), '')
+            .trim();
+        final lower = name.toLowerCase();
+        final exterior =
+            !['interior', 'apartment', 'bedroom', 'room'].any(lower.contains);
+        return _projectStore.create(
+          name: name.isEmpty
+              ? 'Import qilingan loyiha'
+            : String.fromCharCodes(name.runes.take(64)),
+          isExterior: exterior,
+          model: selected,
+        );
+      });
+
+  Future<void> _saveAndOpen(Future<LumenProject?> Function() action) async {
+    if (_projectBusy) return;
+    setState(() => _projectBusy = true);
+    try {
+      final project = await action();
+      if (!mounted || project == null) return;
+      _savedProjects = [
+        project,
+        ..._savedProjects.where((item) => item.id != project.id)
+      ];
+      _openProject(_savedItem(project));
+    } on FormatException catch (error) {
+      _showToast(error.message);
+    } catch (_) {
+      _showToast('Loyihani saqlab bo‘lmadi.');
+    } finally {
+      if (mounted) setState(() => _projectBusy = false);
+    }
+  }
+
+  Widget _emptyProject(LumenProject project) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !_projectBusy) _closeVisualizationProject();
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+                tooltip: 'Loyihalar',
+                onPressed: _projectBusy ? null : _closeVisualizationProject,
+                icon: const Icon(Icons.arrow_back_rounded)),
+            title: Text(project.name),
+          ),
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('Bo‘sh sahna',
+                    style: LumenBrand.display.copyWith(fontSize: 35)),
+                const SizedBox(height: 8),
+                const Text(
+                    'Vizualizatsiyani boshlash uchun GLB modelini qo‘shing.',
+                    textAlign: TextAlign.center),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: _projectBusy
+                      ? null
+                      : () => unawaited(_pickModel(into: project)),
+                  child: const Text('GLB modelini qo‘shish'),
+                ),
+                if (_projectBusy)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child:
+                        SizedBox(width: 140, child: LinearProgressIndicator()),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      );
+
   Future<void> _loadExternalModels() async {
     if (_loadingExternal) return;
     setState(() => _loadingExternal = true);
+    try {
+      final saved = await _projectStore.list();
+      if (mounted) {
+        setState(() {
+          // A project created while refresh was running is already in the shelf.
+          _savedProjects = {
+            for (final p in _savedProjects) p.id: p,
+            for (final p in saved) p.id: p
+          }.values.toList();
+        });
+      }
+    } catch (_) {
+      if (mounted) _showToast('Lokal loyihalar ro‘yxatini o‘qib bo‘lmadi.');
+    }
     try {
       final raw = await _modelsChannel
           .invokeMethod<List<Object?>>('listExternalModels');
@@ -648,11 +1113,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
             category: isExterior ? 'Eksteryer' : 'Interyer 4K',
             sizeLabel: '$mb MB',
             isExterior: isExterior,
-            accentColor:
-                isExterior ? const Color(0xFF0F766E) : const Color(0xFF4F46E5),
-            icon: isExterior
-                ? Icons.location_city_outlined
-                : Icons.hd_outlined,
             filePath: path,
           ),
         );
@@ -671,6 +1131,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   Widget build(BuildContext context) {
     final active = _activeProject;
     if (active != null) {
+      if (active.project?.isEmpty == true) {
+        return _emptyProject(active.project!);
+      }
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -680,909 +1143,57 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         },
         child: Scaffold(
           body: Stack(
-          children: <Widget>[
-            Positioned.fill(
-              child: AndroidView(
-                key: ValueKey<String>(active.id),
-                viewType: 'lumen/visualization_sample',
-                creationParams: active.toCreationParams(),
-                creationParamsCodec: const StandardMessageCodec(),
-                onPlatformViewCreated: (id) => _attachMaterialControls(active, id),
-              ),
-            ),
-            if (_materialsOpen && _draggingMaterial)
+            children: <Widget>[
               Positioned.fill(
-                child: DragTarget<VisualizationMaterialPreset>(
-                  key: _materialDropKey,
-                  onWillAcceptWithDetails: (_) => true,
-                  onAcceptWithDetails: _dropMaterial,
-                  builder: (_, __, ___) => const SizedBox.expand(),
+                child: AndroidView(
+                  key: ValueKey<String>(active.id),
+                  viewType: 'lumen/visualization_sample',
+                  creationParams: active.toCreationParams(),
+                  creationParamsCodec: const StandardMessageCodec(),
+                  onPlatformViewCreated: (id) =>
+                      _attachMaterialControls(active, id),
                 ),
               ),
-            Positioned(
-              left: 16,
-              top: 16,
-              child: SafeArea(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    FilledButton.tonalIcon(
-                      onPressed: _closeVisualizationProject,
-                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                      label: const Text('Loyihalar'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xCC0F172A),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0x990F172A),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        active.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
+              if (_materialsOpen && _draggingMaterial)
+                Positioned.fill(
+                  child: DragTarget<VisualizationMaterialPreset>(
+                    key: _materialDropKey,
+                    onWillAcceptWithDetails: (_) => true,
+                    onAcceptWithDetails: _dropMaterial,
+                    builder: (_, __, ___) => const SizedBox.expand(),
+                  ),
                 ),
-              ),
-            ),
-            Positioned(
-              left: 16,
-              bottom: 16,
-              child: SafeArea(
-                child: Column(
-                  key: _materialShelfKey,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_materialsOpen) ...[
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(context).height * 0.64,
-                          maxWidth: MediaQuery.sizeOf(context).width - 32,
-                        ),
-                        child: VisualizationMaterialPanel(
-                          presets: _materialPresets,
-                          selection: _materialSelection,
-                          applying: _applyingMaterial,
-                          onApply: _applyMaterial,
-                          onFinish: _adjustMaterialFinish,
-                          onDragActivity: _setMaterialDrag,
-                          error: _materialError,
-                        ),
-                      ),
-                      const SizedBox(height: 9),
-                    ],
-                    if (_floorsOpen) ...<Widget>[
-                      Container(
-                        width: 280,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xE60F172A),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: _floorLabels.isEmpty
-                            ? const Text(
-                                'Bu modelda ajratilgan qavatlar yo‘q (alohida bino modelini oching).',
-                                style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    'Qavatlarni ajratish: ${(_floorExplode * 100).round()}%',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Slider(
-                                    value: _floorExplode,
-                                    min: 0.0,
-                                    max: 1.0,
-                                    onChanged: (v) => unawaited(_setFloorExplode(v)),
-                                  ),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: <Widget>[
-                                      ChoiceChip(
-                                        label: Text(
-                                          'Hammasi',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: _selectedFloor == null ? Colors.white : const Color(0xFFCBD5E1),
-                                          ),
-                                        ),
-                                        selected: _selectedFloor == null,
-                                        selectedColor: const Color(0xFF2563EB),
-                                        backgroundColor: const Color(0xFF1E293B),
-                                        side: BorderSide.none,
-                                        onSelected: (_) => unawaited(_selectFloor(null)),
-                                      ),
-                                      for (int i = 0; i < _floorLabels.length; i++)
-                                        ChoiceChip(
-                                          label: Text(
-                                            _floorLabels[i],
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: _selectedFloor == i ? Colors.white : const Color(0xFFCBD5E1),
-                                            ),
-                                          ),
-                                          selected: _selectedFloor == i,
-                                          selectedColor: const Color(0xFF2563EB),
-                                          backgroundColor: const Color(0xFF1E293B),
-                                          side: BorderSide.none,
-                                          onSelected: (_) => unawaited(_selectFloor(i)),
-                                        ),
-                                    ],
-                                  ),
-                                  if (_selectedFloor != null) ...<Widget>[
-                                    const SizedBox(height: 10),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: FilledButton.icon(
-                                        onPressed: () => unawaited(_enterSelectedFloor()),
-                                        icon: const Icon(Icons.meeting_room_outlined, size: 16),
-                                        label: Text('${_floorLabels[_selectedFloor!]} ichiga kirish'),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                      ),
-                      const SizedBox(height: 9),
-                    ],
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        FilledButton.tonalIcon(
-                          onPressed: _toggleMaterials,
-                          icon: Icon(_materialsOpen ? Icons.close_rounded : Icons.palette_outlined),
-                          label: const Text('Materiallar'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _materialsOpen ? const Color(0xFF176E62) : const Color(0xCC0F172A),
-                            foregroundColor: Colors.white,
-                          ),
-                        ),
-                        if (active.isExterior) ...<Widget>[
-                          const SizedBox(width: 8),
-                          FilledButton.tonalIcon(
-                            onPressed: () => unawaited(_toggleFloors()),
-                            icon: Icon(_floorsOpen ? Icons.close_rounded : Icons.layers_outlined),
-                            label: const Text('Qavatlar'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _floorsOpen ? const Color(0xFF2563EB) : const Color(0xCC0F172A),
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (!_presentationMode) ...<Widget>[
-            Positioned(
-              right: 16,
-              bottom: 16,
-              child: SafeArea(
-                child: _visualizationViewId == null
-                    ? _panControl()
-                    : VisualizationNavigationControls(
-                        key: ValueKey<int>(_visualizationViewId!),
-                        viewId: _visualizationViewId!,
-                        panControl: _panControl(),
-                        onExportProgress: (p) {
-                          if (mounted) setState(() => _exportProgress = p);
-                        },
-                        onPresentationChanged: (active) {
-                          if (mounted) setState(() => _presentationMode = active);
-                        },
-                      ),
-              ),
-            ),
-            Positioned(
-              right: 16,
-              top: 16,
-              bottom: 16,
-              child: SafeArea(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        FilledButton.tonalIcon(
-                          onPressed: () => setState(() {
-                            _presentationOpen = !_presentationOpen;
-                            if (_presentationOpen) _lightingOpen = false;
-                          }),
-                          icon: Icon(
-                            _presentationOpen
-                                ? Icons.close_rounded
-                                : Icons.movie_creation_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('Taqdimot'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _presentationOpen
-                                ? const Color(0xFF2563EB)
-                                : const Color(0xCC0F172A),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
-                          onPressed: () => setState(() {
-                            _lightingOpen = !_lightingOpen;
-                            if (_lightingOpen) _presentationOpen = false;
-                          }),
-                          icon: Icon(
-                            _lightingOpen
-                                ? Icons.close_rounded
-                                : Icons.wb_sunny_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('Yorug‘liklar'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _lightingOpen
-                                ? const Color(0xFF2563EB)
-                                : const Color(0xCC0F172A),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_presentationOpen) ...<Widget>[
-                      const SizedBox(height: 10),
-                      VisualizationPresentationPanel(
-                        resolution: _exportResolution,
-                        durationSeconds: _exportDuration,
-                        exporting: _exportingVideo,
-                        exportProgress: _exportProgress,
-                        presentationMode: _presentationMode,
-                        onResolutionChanged: (r) =>
-                            setState(() => _exportResolution = r),
-                        onDurationChanged: (d) =>
-                            setState(() => _exportDuration = d),
-                        onCapturePhoto: () => unawaited(_capturePhoto()),
-                        onExportVideo: () => unawaited(_exportVideo()),
-                        onCancelExport: () => unawaited(_cancelExport()),
-                        onTogglePresentation: () =>
-                            unawaited(_togglePresentation()),
-                      ),
-                    ],
-                    if (_lightingOpen) ...<Widget>[
-                      const SizedBox(height: 10),
-                      Flexible(child: Container(
-                        width: 280,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xE60F172A),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
-                          ),
-                        ),
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          children: <Widget>[
-                            const Text(
-                              'Fasl',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: <(String, String, double)>[
-                                ('spring', 'Bahor', 42.0),
-                                ('summer', 'Yoz', 56.0),
-                                ('autumn', 'Kuz', 28.0),
-                                ('winter', 'Qish', 20.0),
-                              ].map(((String, String, double) entry) {
-                                final selected = _season == entry.$1;
-                                return ChoiceChip(
-                                  label: Text(
-                                    entry.$2,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: selected
-                                          ? Colors.white
-                                          : const Color(0xFFCBD5E1),
-                                    ),
-                                  ),
-                                  selected: selected,
-                                  selectedColor: const Color(0xFF059669),
-                                  backgroundColor: const Color(0xFF1E293B),
-                                  side: BorderSide.none,
-                                  onSelected: (_) {
-                                    setState(() {
-                                      _season = entry.$1;
-                                      _sunAltitude = entry.$3;
-                                    });
-                                    unawaited(_applyLighting(reBakeShadows: true));
-                                  },
-                                );
-                              }).toList(growable: false),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Yorug‘lik rejimi',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: <(String, String)>[
-                                ('daylight', 'Kunduz'),
-                                ('golden', 'Oltin soat'),
-                                ('studio', 'Studiya'),
-                                ('evening', 'Kechki'),
-                                ('night', 'Tun'),
-                              ].map(((String, String) entry) {
-                                final selected = _lightPreset == entry.$1;
-                                return ChoiceChip(
-                                  label: Text(
-                                    entry.$2,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: selected
-                                          ? Colors.white
-                                          : const Color(0xFFCBD5E1),
-                                    ),
-                                  ),
-                                  selected: selected,
-                                  selectedColor: const Color(0xFF2563EB),
-                                  backgroundColor: const Color(0xFF1E293B),
-                                  side: BorderSide.none,
-                                  onSelected: (_) {
-                                    setState(() {
-                                      _lightPreset = entry.$1;
-                                      if (active.isExterior) {
-                                        _sunAltitude = switch (entry.$1) {
-                                          'golden' => 7.0,
-                                          'evening' => -3.5,
-                                          'night' => -10.5,
-                                          'studio' => 56.0,
-                                          _ => 46.0,
-                                        };
-                                      }
-                                    });
-                                    unawaited(_applyLighting(reBakeShadows: true));
-                                  },
-                                );
-                              }).toList(growable: false),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Quyosh burchagi: ${_sunAzimuth.round()}°',
-                              style: const TextStyle(
-                                color: Color(0xFFCBD5E1),
-                                fontSize: 11,
-                              ),
-                            ),
-                            Slider(
-                              value: _sunAzimuth,
-                              min: 0,
-                              max: 360,
-                              onChanged: (v) {
-                                setState(() => _sunAzimuth = v);
-                                unawaited(_applyLighting(interactive: true));
-                              },
-                              onChangeEnd: (_) =>
-                                  unawaited(_applyLighting(reBakeShadows: true)),
-                            ),
-                            Text(
-                              'Quyosh balandligi: ${_sunAltitude.round()}°',
-                              style: const TextStyle(
-                                color: Color(0xFFCBD5E1),
-                                fontSize: 11,
-                              ),
-                            ),
-                            Slider(
-                              value: _sunAltitude,
-                              min: active.isExterior ? -12 : 12,
-                              max: 78,
-                              onChanged: (v) {
-                                setState(() => _sunAltitude = v);
-                                unawaited(_applyLighting(interactive: true));
-                              },
-                              onChangeEnd: (_) =>
-                                  unawaited(_applyLighting(reBakeShadows: true)),
-                            ),
-                            Text(
-                              'Yorug‘lik kuchi (EV): ${_exposureBias >= 0 ? '+' : ''}${_exposureBias.toStringAsFixed(1)}',
-                              style: const TextStyle(
-                                color: Color(0xFFCBD5E1),
-                                fontSize: 11,
-                              ),
-                            ),
-                            Slider(
-                              value: _exposureBias,
-                              min: -1.5,
-                              max: 1.5,
-                              onChanged: (v) {
-                                setState(() => _exposureBias = v);
-                                unawaited(_applyLighting(interactive: true));
-                              },
-                              onChangeEnd: (_) => unawaited(_applyLighting()),
-                            ),
-                            if (active.isExterior) ...<Widget>[
-                              Text(
-                                'Bulutlar: ${(_cloudCover * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Slider(
-                                value: _cloudCover,
-                                min: 0.0,
-                                max: 1.0,
-                                onChanged: (v) {
-                                  setState(() => _cloudCover = v);
-                                  unawaited(_applyLighting(interactive: true));
-                                },
-                                onChangeEnd: (_) => unawaited(_applyLighting()),
-                              ),
-                              Text(
-                                'Ufq tumani (Haze): ${(_skyHaze * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Slider(
-                                value: _skyHaze,
-                                min: 0.0,
-                                max: 1.0,
-                                onChanged: (v) {
-                                  setState(() => _skyHaze = v);
-                                  unawaited(_applyLighting(interactive: true));
-                                },
-                                onChangeEnd: (_) => unawaited(_applyLighting()),
-                              ),
-                              Text(
-                                'Osmon iliqligi: ${(_skyWarmth * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Slider(
-                                value: _skyWarmth,
-                                min: 0.0,
-                                max: 1.0,
-                                onChanged: (v) {
-                                  setState(() => _skyWarmth = v);
-                                  unawaited(_applyLighting(interactive: true));
-                                },
-                                onChangeEnd: (_) => unawaited(_applyLighting()),
-                              ),
-                              const Text(
-                                'Osmon tusi (Archviz)',
-                                style: TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: <(String, String)>[
-                                  ('natural', 'Tabiiy'),
-                                  ('rose', 'Pushti'),
-                                  ('peach', 'Shaftoli'),
-                                  ('lavender', 'Binafsha'),
-                                  ('cyan', 'Moviy'),
-                                ].map(((String, String) entry) {
-                                  final selected = _skyTint == entry.$1;
-                                  return ChoiceChip(
-                                    label: Text(
-                                      entry.$2,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: selected
-                                            ? Colors.white
-                                            : const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    selected: selected,
-                                    selectedColor: const Color(0xFF7C3AED),
-                                    backgroundColor: const Color(0xFF1E293B),
-                                    side: BorderSide.none,
-                                    onSelected: (_) {
-                                      setState(() => _skyTint = entry.$1);
-                                      unawaited(_applyLighting());
-                                    },
-                                  );
-                                }).toList(growable: false),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Bino chiroqlari soni: ${(_buildingLightDensity * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Slider(
-                                value: _buildingLightDensity,
-                                min: 0.0,
-                                max: 1.0,
-                                onChanged: (v) {
-                                  setState(() => _buildingLightDensity = v);
-                                  unawaited(_applyLighting(interactive: true));
-                                },
-                                onChangeEnd: (_) => unawaited(_applyLighting()),
-                              ),
-                              Text(
-                                'Chiroqlar kuchi: ${(_buildingLightIntensity * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Slider(
-                                value: _buildingLightIntensity,
-                                min: 0.0,
-                                max: 2.0,
-                                onChanged: (v) {
-                                  setState(() => _buildingLightIntensity = v);
-                                  unawaited(_applyLighting(interactive: true));
-                                },
-                                onChangeEnd: (_) => unawaited(_applyLighting()),
-                              ),
-                              Text(
-                                'Chiroq iliqligi: ${(_buildingLightWarmth * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Slider(
-                                value: _buildingLightWarmth,
-                                min: 0.0,
-                                max: 1.0,
-                                onChanged: (v) {
-                                  setState(() => _buildingLightWarmth = v);
-                                  unawaited(_applyLighting(interactive: true));
-                                },
-                                onChangeEnd: (_) => unawaited(_applyLighting()),
-                              ),
-                              DropdownButton<String>(
-                                isExpanded: true,
-                                dropdownColor: const Color(0xFF1E293B),
-                                style: const TextStyle(color: Colors.white),
-                                value: _ground,
-                                items: const <DropdownMenuItem<String>>[
-                                  DropdownMenuItem(
-                                    value: 'site',
-                                    child: Text('Ko‘cha, trotuar va maysazor'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'grass',
-                                    child: Text('Maysazor'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'sand',
-                                    child: Text('Qum'),
-                                  ),
-                                ],
-                                onChanged: (surface) {
-                                  if (surface == null) return;
-                                  setState(() => _ground = surface);
-                                  unawaited(_applyGround(surface));
-                                },
-                              ),
-                              SwitchListTile.adaptive(
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                                title: const Text(
-                                  'Orqa fon shahri',
-                                  style: TextStyle(
-                                    color: Color(0xFFCBD5E1),
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                value: _backgroundCity,
-                                onChanged: (enabled) {
-                                  setState(() => _backgroundCity = enabled);
-                                  unawaited(_applyBackgroundCity(enabled));
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                      )),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            ],
-            if (_presentationMode)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 20,
+              Positioned.fill(
                 child: SafeArea(
-                  child: Center(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => unawaited(_togglePresentation()),
-                      icon: const Icon(Icons.stop_rounded, size: 18),
-                      label: const Text('Prezentatsiyani to‘xtatish'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xCC0F172A),
-                        foregroundColor: Colors.white,
-                      ),
+                  minimum: const EdgeInsets.all(12),
+                  child: Theme(
+                    data: ViewportStyle.overlayTheme(context),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => _viewportControls(
+                          active,
+                          compact: constraints.maxWidth < 820),
                     ),
                   ),
                 ),
               ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      );
+    }
 
-    final allProjects = <_VisualizationProjectItem>[
-      ..._bundledProjects,
-      ..._externalProjects,
-    ];
-
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 22, 28, 12),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: <Color>[Color(0xFF38BDF8), Color(0xFF2563EB)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.view_in_ar_rounded,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'LUMEN',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 3,
-                        ),
-                      ),
-                      Text(
-                        'Barcha 3D interyer va eksteryer loyihalar',
-                        style: TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Tashqi modellarni yangilash',
-                    onPressed: _loadingExternal ? null : _loadExternalModels,
-                    icon: _loadingExternal
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white70,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.refresh_rounded,
-                            color: Colors.white70,
-                          ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: GridView.builder(
-                padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 340,
-                  mainAxisSpacing: 18,
-                  crossAxisSpacing: 18,
-                  childAspectRatio: 1.25,
-                ),
-                itemCount: allProjects.length,
-                itemBuilder: (context, index) {
-                  final project = allProjects[index];
-                  return Material(
-                    color: const Color(0xFF1E293B),
-                    borderRadius: BorderRadius.circular(18),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => _openProject(project),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Expanded(
-                              flex: 5,
-                              child: Container(
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: <Color>[
-                                      project.accentColor.withValues(alpha: 0.85),
-                                      const Color(0xFF0F172A),
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                ),
-                                child: Stack(
-                                  children: <Widget>[
-                                    Center(
-                                      child: Icon(
-                                        project.icon,
-                                        size: 52,
-                                        color: Colors.white.withValues(alpha: 0.9),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      top: 12,
-                                      left: 12,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.45),
-                                          borderRadius: BorderRadius.circular(20),
-                                        ),
-                                        child: Text(
-                                          project.category,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      top: 12,
-                                      right: 12,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(alpha: 0.16),
-                                          borderRadius: BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          project.sizeLabel,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              flex: 4,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      project.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      project.subtitle,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Color(0xFF94A3B8),
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+    return LumenStartScreen(
+      entries: [
+        for (final saved in _savedProjects) _entry(_savedItem(saved)),
+        for (final project in _externalProjects) _entry(project),
+        for (final project in _bundledProjects) _entry(project, sample: true),
+      ],
+      loading: _loadingExternal,
+      busy: _projectBusy,
+      onCreate: () => unawaited(_createProject()),
+      onOpen: () => unawaited(_pickModel()),
+      onSettings: () => widget.onSettings(context),
+      onRefresh: () => unawaited(_loadExternalModels()),
     );
   }
 }
-
