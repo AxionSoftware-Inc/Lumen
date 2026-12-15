@@ -252,8 +252,8 @@ internal class VisualizationSampleView(
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
     }
-    globalIllumination.applySoftShadows(view, true)
-    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, true, baseSceneDistance)
+    globalIllumination.applySoftShadows(view)
+    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, baseSceneDistance)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
@@ -271,7 +271,6 @@ internal class VisualizationSampleView(
         season = "summer",
         skyWarmth = 0.50f,
         skyTint = "natural",
-        isExterior = true,
         forceRebuild = true,
       )
       if (giLight != null) {
@@ -312,7 +311,6 @@ internal class VisualizationSampleView(
           radius = aoRadius,
           intensity = aoIntensity,
           sunDirection = sunDirection,
-          isExterior = true,
           sceneDistance = baseSceneDistance,
         )
         // Always load the unified photorealistic sky, sun disc, ground, and background city
@@ -333,6 +331,9 @@ internal class VisualizationSampleView(
           environment.destroy()
           Log.e("LumenSample", "Could not initialize the unified environment", error)
         }
+        val rawHalf = rawBounds.halfExtent
+        val rawMaxExtent = max(rawHalf[0], max(rawHalf[1], rawHalf[2])).toDouble().coerceAtLeast(1.0)
+        val unifiedMaxDist = max(350.0, rawMaxExtent * 8.0)
         if (!isExterior) {
           addInteriorLights(half)
           val initialYaw = computeInteriorWindowYaw(sample!!, center)
@@ -343,10 +344,9 @@ internal class VisualizationSampleView(
             initialYaw = initialYaw,
             initialPitch = 0.16,
             initialDistance = initialDist,
-            minDist = (roomMinSpan * 0.18).coerceIn(0.25, 1.2),
-            maxDist = max(12.0, max(half[0], half[2]).toDouble() * 3.5),
-            isExterior = false,
-            floorY = center[1] - half[1] * 0.82f,
+            minDist = 0.15,
+            maxDist = unifiedMaxDist,
+            floorY = exteriorEnvironment?.groundY,
           )
         } else {
           val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
@@ -355,9 +355,8 @@ internal class VisualizationSampleView(
             initialYaw = 0.72,
             initialPitch = 0.28,
             initialDistance = maxExtent * 2.2,
-            minDist = (maxExtent * 0.05).coerceIn(0.8, 35.0),
-            maxDist = max(250.0, maxExtent * 8.0),
-            isExterior = true,
+            minDist = (maxExtent * 0.02).coerceIn(0.15, 25.0),
+            maxDist = unifiedMaxDist,
             floorY = exteriorEnvironment?.groundY,
           )
         }
@@ -1012,34 +1011,22 @@ internal class VisualizationSampleView(
       radius = aoRadius,
       intensity = aoIntensity,
       sunDirection = sunDirection,
-      isExterior = isExterior,
       sceneDistance = baseSceneDistance,
     )
   }
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
-    val allowSsr = enabled && !lightingPreview && (!isExterior || isCity || water || baseSceneDistance <= 150.0)
-    val heavyInterior = !isExterior && (sample?.renderableEntities?.size ?: 0) > 120
+    val allowSsr = enabled && !lightingPreview && (isCity || water || baseSceneDistance <= 150.0)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         water -> 12f
-        heavyInterior -> 4f
-        !isExterior -> 5.5f
-        else -> 4f
+        else -> 5.5f
       }
-      stride = when {
-        heavyInterior -> 3.0f
-        !isExterior -> 2.0f
-        else -> 2.0f
-      }
-      thickness = when {
-        isCity -> 1.5f
-        !isExterior -> 0.25f
-        else -> 0.5f
-      }
+      stride = 2.0f
+      thickness = if (isCity) 1.5f else 0.4f
     }
   }
 
@@ -1096,7 +1083,7 @@ internal class VisualizationSampleView(
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
       enabled = !lightingPreview && !interactionResolution &&
-        (!isExterior || lowSun || fixtureGlow > .02f)
+        (lowSun || fixtureGlow > .02f)
       threshold = true
       blendMode = View.BloomOptions.BlendMode.ADD
       strength = 0.08f + 0.10f * fixtureGlow.coerceIn(0f, 1.4f)
@@ -1551,17 +1538,15 @@ internal class VisualizationSampleView(
       presentationLastNanos = frameTimeNanos
       presentationElapsed += dt
       orbit.yaw = presentationStartYaw + presentationElapsed * 0.22
-      if (isExterior) {
-        // Gentle afternoon -> golden hour -> twilight lighting cycle.
-        val wave = 0.5 + 0.5 * cos(presentationElapsed * 0.18)
-        val alt = -3.0 + wave * 42.0
-        val preset = when {
-          alt < 2.0 -> "night"
-          alt < 16.0 -> "sunset"
-          else -> "daylight"
-        }
-        applyLighting(preset, "summer", 215.0 + presentationElapsed * 4.0, alt, 0.0, false)
+      // Gentle afternoon -> golden hour -> twilight lighting cycle for all scenes.
+      val wave = 0.5 + 0.5 * cos(presentationElapsed * 0.18)
+      val alt = -3.0 + wave * 42.0
+      val preset = when {
+        alt < 2.0 -> "night"
+        alt < 16.0 -> "sunset"
+        else -> "daylight"
       }
+      applyLighting(preset, "summer", 215.0 + presentationElapsed * 4.0, alt, 0.0, false)
       cameraDirty = true
     }
     val asset = sample
@@ -1934,7 +1919,6 @@ internal class VisualizationSampleView(
       skyHaze = skyHaze,
       skyWarmth = skyWarmth,
       skyTint = skyTint,
-      isExterior = true,
       hasExteriorEnv = exteriorEnvironment != null,
     )
     if (animate && !interactive) {
@@ -2028,7 +2012,6 @@ internal class VisualizationSampleView(
         season = season,
         skyWarmth = skyWarmth,
         skyTint = skyTint,
-        isExterior = true,
       )
       if (giLight != null) {
         ibl?.let { engine.destroyIndirectLight(it) }
@@ -2042,7 +2025,6 @@ internal class VisualizationSampleView(
         radius = aoRadius,
         intensity = aoIntensity,
         sunDirection = sunDirection,
-        isExterior = true,
         sceneDistance = baseSceneDistance,
       )
     }
