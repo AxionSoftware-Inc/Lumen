@@ -1,11 +1,13 @@
 package com.example.viewer_flutter
 
+import android.graphics.BitmapFactory
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** The original GLB material slots and CPU geometry needed for picking multi-material meshes. */
@@ -17,6 +19,15 @@ internal class VisualizationGlbMaterials private constructor(
   private val binary: ByteBuffer?,
   val fingerprint: String,
 ) {
+  enum class TextureClass {
+    NONE,
+    PRINTED_LABEL,
+    WARM_WOOD,
+    WOVEN_FABRIC,
+    MINERAL_STONE,
+    SMOOTH_PAINT,
+  }
+
   data class Description(
     val transparent: Boolean,
     val transmission: Boolean,
@@ -37,6 +48,8 @@ internal class VisualizationGlbMaterials private constructor(
     val roughnessFactor: Float = 1f,
     val hasMetallicRoughnessMap: Boolean = false,
     val hasNormalMap: Boolean = false,
+    val hasOcclusionMap: Boolean = false,
+    val textureClass: TextureClass = TextureClass.NONE,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
     val canReplaceSurface get() = canTuneFinish && !hasColorMap
@@ -144,6 +157,42 @@ internal class VisualizationGlbMaterials private constructor(
       val root = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
       val nodes = root.optJSONArray("nodes")
       val meshes = root.optJSONArray("meshes") ?: return null
+      val views = root.optJSONArray("bufferViews")
+      val accessors = root.optJSONArray("accessors")
+      val textures = root.optJSONArray("textures")
+      val images = root.optJSONArray("images")
+      val binaryStart = data.position() + 8L
+      val binarySize = if (data.remaining() >= 8 && data.getInt(data.position() + 4) == 0x004e4942) {
+        data.getInt(data.position()).takeIf { it >= 0 && binaryStart + it <= data.limit() } ?: 0
+      } else 0
+      val imageClassCache = mutableMapOf<Int, TextureClass>()
+
+      fun classifyColorTexture(texIndex: Int): TextureClass {
+        if (texIndex < 0 || textures == null || images == null || views == null || binarySize <= 0) {
+          return TextureClass.NONE
+        }
+        val sourceIdx = textures.optJSONObject(texIndex)?.optInt("source", -1) ?: -1
+        if (sourceIdx < 0) return TextureClass.NONE
+        imageClassCache[sourceIdx]?.let { return it }
+        val result = runCatching {
+          val bvIdx = images.optJSONObject(sourceIdx)?.optInt("bufferView", -1) ?: -1
+          val view = views.optJSONObject(bvIdx) ?: return@runCatching TextureClass.NONE
+          if (view.optInt("buffer") != 0) return@runCatching TextureClass.NONE
+          val bvOffset = view.optInt("byteOffset").toLong()
+          val bvLength = view.optInt("byteLength")
+          if (bvOffset < 0 || bvLength !in 256..(16 * 1024 * 1024) || bvOffset + bvLength > binarySize) {
+            return@runCatching TextureClass.NONE
+          }
+          val bytes = ByteArray(bvLength)
+          val copy = data.asReadOnlyBuffer()
+          copy.position((binaryStart + bvOffset).toInt())
+          copy.get(bytes)
+          analyzeTextureThumbnail(bytes)
+        }.getOrDefault(TextureClass.NONE)
+        imageClassCache[sourceIdx] = result
+        return result
+      }
+
       val materialList = root.optJSONArray("materials")
       val names = List(materialList?.length() ?: 0) { materialList?.optJSONObject(it)?.optString("name").orEmpty() }
       val descriptions = names.indices.map { index ->
@@ -159,14 +208,22 @@ internal class VisualizationGlbMaterials private constructor(
           pbr.optDouble("metallicFactor", 0.0) > .5
         val emissive = material?.optJSONArray("emissiveFactor")
         val baseColor = pbr?.optJSONArray("baseColorFactor")
+        val transparent = material?.optString("alphaMode") == "BLEND" || transmission
+        val masked = material?.optString("alphaMode") == "MASK"
+        val unlit = extensions?.has("KHR_materials_unlit") == true
+        val hasNormal = material?.has("normalTexture") == true
+        val baseColorTex = pbr?.optJSONObject("baseColorTexture")
+        val texClass = if (baseColorTex != null && !hasNormal && !transparent && !masked && !unlit) {
+          classifyColorTexture(baseColorTex.optInt("index", -1))
+        } else TextureClass.NONE
         Description(
-          transparent = material?.optString("alphaMode") == "BLEND" || transmission,
+          transparent = transparent,
           transmission = transmission,
           mirrorLike = roughness < .08 && !packed,
-          masked = material?.optString("alphaMode") == "MASK",
-          unlit = extensions?.has("KHR_materials_unlit") == true,
-          hasColorMap = pbr?.has("baseColorTexture") == true,
-          hasSurfaceMaps = packed || material?.has("normalTexture") == true ||
+          masked = masked,
+          unlit = unlit,
+          hasColorMap = baseColorTex != null,
+          hasSurfaceMaps = packed || hasNormal ||
             material?.has("occlusionTexture") == true || material?.has("emissiveTexture") == true,
           authoredFinish = roughness >= .08 && roughness < .97 ||
             listOf("KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_iridescence",
@@ -184,15 +241,11 @@ internal class VisualizationGlbMaterials private constructor(
           baseColorA = baseColor?.optDouble(3, 1.0)?.toFloat() ?: 1f,
           roughnessFactor = roughness.toFloat(),
           hasMetallicRoughnessMap = packed,
-          hasNormalMap = material?.has("normalTexture") == true,
+          hasNormalMap = hasNormal,
+          hasOcclusionMap = material?.has("occlusionTexture") == true,
+          textureClass = texClass,
         )
       }
-      val views = root.optJSONArray("bufferViews")
-      val accessors = root.optJSONArray("accessors")
-      val binaryStart = data.position() + 8L
-      val binarySize = if (data.remaining() >= 8 && data.getInt(data.position() + 4) == 0x004e4942) {
-        data.getInt(data.position()).takeIf { it >= 0 && binaryStart + it <= data.limit() } ?: 0
-      } else 0
       fun accessor(index: Int, kind: Int): Accessor? {
         val desc = accessors?.optJSONObject(index) ?: return null
         if (desc.has("sparse")) return null
@@ -263,6 +316,79 @@ internal class VisualizationGlbMaterials private constructor(
       return VisualizationGlbMaterials(names, descriptions, byName, signatures,
         data.takeIf { meshSlots.any { slots -> slots.any { it.positions != null } } }, fingerprint)
     }
+  }
+}
+
+private fun analyzeTextureThumbnail(bytes: ByteArray): VisualizationGlbMaterials.TextureClass {
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+  val maxDim = max(bounds.outWidth, bounds.outHeight)
+  if (maxDim <= 0) return VisualizationGlbMaterials.TextureClass.NONE
+  val opts = BitmapFactory.Options().apply {
+    inSampleSize = max(1, maxDim / 48)
+  }
+  val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    ?: return VisualizationGlbMaterials.TextureClass.NONE
+  try {
+    val w = bmp.width
+    val h = bmp.height
+    if (w < 4 || h < 4) return VisualizationGlbMaterials.TextureClass.NONE
+    val pixels = IntArray(w * h)
+    bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+    val luma = FloatArray(w * h)
+    var warmCount = 0
+    var vividCount = 0
+    var satSum = 0f
+    for (i in pixels.indices) {
+      val c = pixels[i]
+      val r = ((c shr 16) and 0xFF) / 255f
+      val g = ((c shr 8) and 0xFF) / 255f
+      val b = (c and 0xFF) / 255f
+      luma[i] = 0.2126f * r + 0.7152f * g + 0.0722f * b
+      val mx = max(r, max(g, b))
+      val mn = min(r, min(g, b))
+      val sat = if (mx > 0.02f) (mx - mn) / mx else 0f
+      satSum += sat
+      if (r > g && g >= b && (r - b) > 0.08f && luma[i] in 0.08f..0.78f && sat < 0.78f) warmCount++
+      if (sat > 0.62f && mx > 0.45f) vividCount++
+    }
+    var sumGx = 0f
+    var sumGy = 0f
+    var sharpEdges = 0
+    var gradSamples = 0
+    for (y in 0 until h - 1) {
+      for (x in 0 until w - 1) {
+        val idx = y * w + x
+        val gx = abs(luma[idx + 1] - luma[idx])
+        val gy = abs(luma[idx + w] - luma[idx])
+        sumGx += gx
+        sumGy += gy
+        if (max(gx, gy) > 0.22f) sharpEdges++
+        gradSamples++
+      }
+    }
+    if (gradSamples == 0) return VisualizationGlbMaterials.TextureClass.NONE
+    val n = pixels.size.toFloat()
+    val avgSat = satSum / n
+    val warmFrac = warmCount / n
+    val vividFrac = vividCount / n
+    val sharpFrac = sharpEdges.toFloat() / gradSamples
+    val avgGx = sumGx / gradSamples
+    val avgGy = sumGy / gradSamples
+    val gradTotal = avgGx + avgGy
+    val aniso = abs(avgGx - avgGy) / (gradTotal + 1e-4f)
+    return when {
+      sharpFrac > 0.14f || vividFrac > 0.30f -> VisualizationGlbMaterials.TextureClass.PRINTED_LABEL
+      warmFrac >= 0.44f && (aniso >= 0.16f || gradTotal in 0.012f..0.20f) ->
+        VisualizationGlbMaterials.TextureClass.WARM_WOOD
+      avgSat < 0.14f && gradTotal in 0.010f..0.14f && aniso < 0.25f ->
+        VisualizationGlbMaterials.TextureClass.MINERAL_STONE
+      gradTotal >= 0.032f && aniso < 0.30f && sharpFrac <= 0.12f ->
+        VisualizationGlbMaterials.TextureClass.WOVEN_FABRIC
+      else -> VisualizationGlbMaterials.TextureClass.SMOOTH_PAINT
+    }
+  } finally {
+    bmp.recycle()
   }
 }
 

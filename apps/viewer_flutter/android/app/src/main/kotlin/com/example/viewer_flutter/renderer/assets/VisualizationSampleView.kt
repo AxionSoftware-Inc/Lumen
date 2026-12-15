@@ -246,15 +246,15 @@ internal class VisualizationSampleView(
     mediaExporter = VisualizationMediaExporter(context, engine, renderer, view)
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     view.dithering = View.Dithering.TEMPORAL
-    postProcessing.installInitial()
+    postProcessing.installInitial(isExterior)
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = View.QualityLevel.LOW
+      hdrColorBuffer = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
     }
     updateBloom()
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = 0.78f
+      minScale = if (isExterior) 0.55f else 0.78f
       maxScale = 1.0f
       sharpness = 0.55f
       quality = View.QualityLevel.MEDIUM
@@ -272,16 +272,14 @@ internal class VisualizationSampleView(
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
     }
-    globalIllumination.applySoftShadows(view)
-    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, baseSceneDistance)
+    globalIllumination.applySoftShadows(view, contactHardening = !isExterior)
+    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, baseSceneDistance, isExterior = isExterior)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
     try {
       loadEnvironmentLight()
-      // Balanced interior IBL (~5200 lux) so ceilings, walls, and dark appliances hold soft GI detail
-      // while directional window & key-light shadows stay crisp and pronounced.
-      val initialIblIntensity = if (isExterior) 18000f else 10800f
+      val initialIblIntensity = if (isExterior) 55000f else 10800f
       val giLight = globalIllumination.updateIndirectLight(
         reflectionCubemap = iblTexture,
         intensity = initialIblIntensity,
@@ -291,6 +289,7 @@ internal class VisualizationSampleView(
         season = "summer",
         skyWarmth = 0.50f,
         skyTint = "natural",
+        isExterior = isExterior,
         forceRebuild = true,
       )
       if (giLight != null) {
@@ -336,6 +335,7 @@ internal class VisualizationSampleView(
           intensity = aoIntensity,
           sunDirection = sunDirection,
           sceneDistance = baseSceneDistance,
+          isExterior = isExterior,
         )
         // Always load the unified photorealistic sky, sun disc, ground, and background city
         // so interior windows look out onto the exact same world as exterior scenes.
@@ -381,6 +381,7 @@ internal class VisualizationSampleView(
               season = "summer",
               skyWarmth = 0.50f,
               skyTint = "natural",
+              isExterior = false,
               forceRebuild = true,
             )
           }.onFailure {
@@ -1089,13 +1090,13 @@ internal class VisualizationSampleView(
       enabled = true
       homogeneousScaling = true
       minScale = when {
-        drag -> 0.34f
-        motion -> 0.52f
-        else -> 0.78f
+        drag -> if (isExterior) 0.45f else 0.34f
+        motion -> if (isExterior) 0.60f else 0.52f
+        else -> if (isExterior) 0.55f else 0.78f
       }
       maxScale = when {
-        drag -> 0.42f
-        motion -> 0.68f
+        drag -> if (isExterior) 0.65f else 0.42f
+        motion -> if (isExterior) 0.80f else 0.68f
         else -> 1.0f
       }
       sharpness = if (motion) 0.35f else 0.55f
@@ -1118,7 +1119,7 @@ internal class VisualizationSampleView(
         if (drag) scene.removeEntity(interiorWindowSpot) else scene.addEntity(interiorWindowSpot)
       }
     }
-    globalIllumination.applySoftShadows(view, contactHardening = !motion)
+    globalIllumination.applySoftShadows(view, contactHardening = !motion && !isExterior)
     updateInteractiveEffects()
     updateBloom()
     if (!motion) settleFrames = 4
@@ -1141,6 +1142,7 @@ internal class VisualizationSampleView(
       intensity = aoIntensity,
       sunDirection = if (isExterior) sunDirection else interiorPrimaryShadowDir,
       sceneDistance = baseSceneDistance,
+      isExterior = isExterior,
       motionTier = presentationMode,
     )
   }
@@ -1154,6 +1156,7 @@ internal class VisualizationSampleView(
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         water -> 12f
+        isExterior -> 5.5f
         else -> 3.5f
       }
       stride = 2.0f
@@ -1173,15 +1176,15 @@ internal class VisualizationSampleView(
   private fun createSun() {
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = if (isExterior) 2048 else 768
-      shadowCascades = if (isExterior) 2 else 1
+      shadowCascades = if (isExterior) 3 else 1
       stable = true
       shadowFar = if (isExterior) {
         (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
       } else {
         (baseSceneDistance * 5.0).coerceIn(14.0, 45.0).toFloat()
       }
-      cascadeSplitPositions = if (isExterior) floatArrayOf(0.26f) else floatArrayOf(0.5f)
-      normalBias = if (isExterior) 0.95f else 1.90f
+      cascadeSplitPositions = if (isExterior) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
+      normalBias = if (isExterior) 0.90f else 1.90f
       constantBias = if (isExterior) 0.0008f else 0.0024f
       shadowBulbRadius = if (isExterior) 0.03f else 0.055f
       // Disable per-light SSCS depth raymarching (half-res GTAO+SSCT handles contact shadows far faster).
@@ -1221,6 +1224,7 @@ internal class VisualizationSampleView(
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sample?.interiorFixturePositions?.isNotEmpty() == true),
+      isExterior = isExterior,
     )
   }
 
@@ -2288,7 +2292,11 @@ internal class VisualizationSampleView(
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnvironment != null)
     // The urban HDRI contains a brighter sky than the daylight cubemap.
     // Keep interior IBL around ~5200 lux so walls & dark appliances stay softly readable while shadows keep ~4.5:1 contrast.
-    val environmentScale = (if (usesUrbanLight) .62f else 1f) * (if (isExterior) 0.52f else 0.33f)
+    val environmentScale = if (isExterior) {
+      if (usesUrbanLight) 0.62f else 1.0f
+    } else {
+      (if (usesUrbanLight) 0.62f else 1.0f) * 0.33f
+    }
     val iblIntensity = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight) * environmentScale
     val baseSensitivity = state.baseSensitivity
     fixtureGlow = state.fixtureGlowTarget
@@ -2330,6 +2338,7 @@ internal class VisualizationSampleView(
         season = season,
         skyWarmth = skyWarmth,
         skyTint = skyTint,
+        isExterior = isExterior,
       )
       if (giLight != null) {
         ibl?.let { engine.destroyIndirectLight(it) }
@@ -2344,6 +2353,7 @@ internal class VisualizationSampleView(
         intensity = aoIntensity,
         sunDirection = if (isExterior) sunDirection else interiorPrimaryShadowDir,
         sceneDistance = baseSceneDistance,
+        isExterior = isExterior,
       )
     }
     waterReflection?.invalidate()
@@ -2355,6 +2365,7 @@ internal class VisualizationSampleView(
       wbTint = seasonVals[5],
       seasonContrast = seasonVals[6],
       seasonSaturation = seasonVals[7],
+      isExterior = isExterior,
     )
 
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)

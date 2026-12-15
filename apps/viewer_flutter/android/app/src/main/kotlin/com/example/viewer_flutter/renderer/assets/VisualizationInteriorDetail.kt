@@ -11,7 +11,6 @@ import com.google.android.filament.gltfio.FilamentAsset
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -22,27 +21,32 @@ import kotlin.math.sqrt
  * Interior-only procedural material detail synthesizer.
  *
  * Activates exclusively when entering an interior scene (`!isExterior`) so exterior
- * overviews stay lightweight. Automatically classifies interior materials/nodes using
- * semantic tokens, PBR properties, base-color chroma, and geometry-measured UV density,
- * then binds shared 512x512 seamless C2-Perlin normal + micro-roughness textures at
- * true real-world millimeter scale (`normalUvMatrix` / `metallicRoughnessUvMatrix`).
+ * environments stay untouched and lightweight. Automatically classifies interior materials
+ * via semantic tokens, PBR factors, base-color chroma, embedded color-texture pixel
+ * frequency/anisotropy analysis, and mesh UV density, then binds shared 512x512 seamless
+ * C2-Perlin normal + micro-roughness + micro-cavity AO maps tiled in physical millimeters.
  */
 internal class VisualizationInteriorDetail(private val engine: Engine) {
   enum class Category(
     val tileMeters: Float,
     val normalScale: Float,
+    val aoStrength: Float,
   ) {
-    FABRIC(0.08f, 0.56f),
-    LEATHER(0.09f, 0.44f),
-    BRUSHED_METAL(0.14f, 0.22f),
-    POLISHED_METAL(0.16f, 0.08f),
-    POWDER_COAT(0.18f, 0.20f),
-    WOOD(0.28f, 0.26f),
-    PLASTER(0.36f, 0.26f),
-    STONE_TILE(0.26f, 0.24f),
+    FABRIC(0.075f, 0.66f, 0.72f),
+    LEATHER(0.085f, 0.50f, 0.62f),
+    BRUSHED_METAL(0.13f, 0.26f, 0.24f),
+    POLISHED_METAL(0.16f, 0.08f, 0.06f),
+    POWDER_COAT(0.18f, 0.22f, 0.30f),
+    WOOD(0.26f, 0.34f, 0.58f),
+    PLASTER(0.34f, 0.28f, 0.42f),
+    STONE_TILE(0.24f, 0.26f, 0.44f),
   }
 
-  private data class MapPair(val normal: Texture, val roughness: Texture)
+  private data class MapPair(
+    val normal: Texture,
+    val roughness: Texture,
+    val occlusion: Texture,
+  )
 
   private val cache = mutableMapOf<Category, MapPair>()
   private val wordRegex = Regex("[\\p{L}0-9]+")
@@ -137,13 +141,13 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in attrs
         if (!hasUv0) continue
 
-        // Skip degenerate zero-area UVs (constant UV coordinate across mesh).
         val uvDensity = primitive?.uvDensity
         if (uvDensity != null && (uvDensity.uvPerMeterU < 0.002f || uvDensity.uvPerMeterV < 0.002f)) continue
 
         val category = classify(entityName, names[pIndex], source) ?: continue
         val maps = mapsFor(category)
         val (scaleU, scaleV) = computeUvScale(category, uvDensity, worldScale)
+        val uvMat = floatArrayOf(scaleU, 0f, 0f, 0f, scaleV, 0f, 0f, 0f, 1f)
         var modified = false
 
         if (!source.hasNormalMap && hasTangents && mat.hasParameter("normalMap")) {
@@ -151,13 +155,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
           if (mat.hasParameter("normalIndex")) inst.setParameter("normalIndex", 0)
           if (mat.hasParameter("normalScale")) inst.setParameter("normalScale", category.normalScale)
           if (mat.hasParameter("normalUvMatrix")) {
-            inst.setParameter(
-              "normalUvMatrix",
-              MaterialInstance.FloatElement.MAT3,
-              floatArrayOf(scaleU, 0f, 0f, 0f, scaleV, 0f, 0f, 0f, 1f),
-              0,
-              1,
-            )
+            inst.setParameter("normalUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
           }
           modified = true
         }
@@ -166,19 +164,13 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
           inst.setParameter("metallicRoughnessMap", maps.roughness, sampler)
           if (mat.hasParameter("metallicRoughnessIndex")) inst.setParameter("metallicRoughnessIndex", 0)
           if (mat.hasParameter("metallicRoughnessUvMatrix")) {
-            inst.setParameter(
-              "metallicRoughnessUvMatrix",
-              MaterialInstance.FloatElement.MAT3,
-              floatArrayOf(scaleU, 0f, 0f, 0f, scaleV, 0f, 0f, 0f, 1f),
-              0,
-              1,
-            )
+            inst.setParameter("metallicRoughnessUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
           }
           if (mat.hasParameter("roughnessFactor")) {
             val rawR = source.roughnessFactor
             val targetR = when (category) {
               Category.POLISHED_METAL -> rawR.coerceIn(0.06f, 0.16f)
-              Category.BRUSHED_METAL -> rawR.coerceIn(0.18f, 0.38f)
+              Category.BRUSHED_METAL -> rawR.coerceIn(0.16f, 0.36f)
               Category.POWDER_COAT -> rawR.coerceIn(0.46f, 0.78f)
               Category.FABRIC -> rawR.coerceIn(0.76f, 0.94f)
               Category.LEATHER -> rawR.coerceIn(0.36f, 0.56f)
@@ -191,10 +183,23 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
           modified = true
         }
 
+        // Bind micro-cavity ambient occlusion when material lacks authored occlusionTexture
+        // so woven yarn valleys, leather pores, and wood grain gain tactile crevice depth.
+        if (!source.hasOcclusionMap &&
+          mat.hasParameter("occlusionMap") &&
+          mat.hasParameter("occlusionUvMatrix")
+        ) {
+          inst.setParameter("occlusionMap", maps.occlusion, sampler)
+          if (mat.hasParameter("occlusionIndex")) inst.setParameter("occlusionIndex", 0)
+          if (mat.hasParameter("occlusionStrength")) inst.setParameter("occlusionStrength", category.aoStrength)
+          inst.setParameter("occlusionUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
+          modified = true
+        }
+
         if (category == Category.FABRIC && mat.hasParameter("sheenColorFactor")) {
-          inst.setParameter("sheenColorFactor", 0.22f, 0.21f, 0.20f)
+          inst.setParameter("sheenColorFactor", 0.26f, 0.25f, 0.24f)
           if (mat.hasParameter("sheenRoughnessFactor")) {
-            inst.setParameter("sheenRoughnessFactor", 0.64f)
+            inst.setParameter("sheenRoughnessFactor", 0.58f)
           }
           modified = true
         }
@@ -249,7 +254,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
       .toSet()
     if (tokens.any { it in skipWords }) return null
 
-    // Preserve glossy porcelain, ceramics, glass-like lacquer, and painted automotive gloss without matte grain.
+    // Preserve glossy porcelain, ceramics, glass-like lacquer, and glossy printed packaging.
     val isDielectricGloss = !source.explicitMetallic && source.roughnessFactor <= 0.16f
     if (isDielectricGloss) return null
 
@@ -273,12 +278,30 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
 
     if (tokens.any { it in strictWoodWords }) return Category.WOOD
     if (tokens.any { it in furnitureWoodCandidateWords }) {
-      return if (source.hasColorMap || isWarmWoodHue) Category.WOOD else Category.POWDER_COAT
+      return if (source.textureClass == VisualizationGlbMaterials.TextureClass.WARM_WOOD || isWarmWoodHue) {
+        Category.WOOD
+      } else {
+        Category.POWDER_COAT
+      }
     }
     if (tokens.any { it in stoneWords }) return Category.STONE_TILE
     if (tokens.any { it in plasterWords }) return Category.PLASTER
 
-    // Smart PBR + chroma fallback for untextured unnamed GLB materials (`Material.0xx`).
+    // Image-content classification for compressed color textures missing normal maps.
+    if (source.hasColorMap && !source.hasNormalMap) {
+      return when (source.textureClass) {
+        VisualizationGlbMaterials.TextureClass.PRINTED_LABEL -> null
+        VisualizationGlbMaterials.TextureClass.WARM_WOOD -> Category.WOOD
+        VisualizationGlbMaterials.TextureClass.WOVEN_FABRIC -> Category.FABRIC
+        VisualizationGlbMaterials.TextureClass.MINERAL_STONE ->
+          if (source.roughnessFactor < 0.65f) Category.STONE_TILE else Category.PLASTER
+        VisualizationGlbMaterials.TextureClass.SMOOTH_PAINT ->
+          if (source.roughnessFactor >= 0.36f) Category.POWDER_COAT else null
+        VisualizationGlbMaterials.TextureClass.NONE -> null
+      }
+    }
+
+    // Untextured unnamed GLB materials (`Material.0xx`): classify via PBR & chroma cues.
     if (!source.hasColorMap && !source.hasNormalMap) {
       return when {
         source.roughnessFactor >= 0.72f && saturation >= 0.12f && !isWarmWoodHue -> Category.FABRIC
@@ -305,8 +328,8 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         val idx = y * size + x
         when (category) {
           Category.FABRIC -> {
-            // Fine 2/2 twill & linen weave (24 threads/tile) + C2 gradient fiber fuzz.
-            val threads = 24f
+            // Dual-scale 2/2 twill linen weave + twisted 2-ply yarn micro-ridges + fiber fuzz.
+            val threads = 28f
             val phU = u * threads * 2f * PI.toFloat()
             val phV = v * threads * 2f * PI.toFloat()
             val iu = floor(u * threads).toInt()
@@ -314,30 +337,30 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             val twill = ((iu + iv) and 3) < 2
             val warp = 0.5f + 0.5f * cos(phU)
             val weft = 0.5f + 0.5f * cos(phV)
-            val microThread = 0.5f + 0.5f * sin((u * 72f + v * 24f) * 2f * PI.toFloat()) * 0.15f
-            val fuzz = perlinPeriodic(u * 32f, v * 32f, 32)
-            val weave = if (twill) warp * 0.72f + weft * 0.28f else weft * 0.72f + warp * 0.28f
-            height[idx] = weave * 0.74f + fuzz * 0.18f + microThread * 0.08f
-            rough[idx] = (0.78f + 0.20f * (1f - weave) + 0.06f * (fuzz - 0.5f)).coerceIn(0.70f, 1.0f)
+            val plyRidge = 0.5f + 0.5f * sin((u * 84f + v * 28f) * 2f * PI.toFloat()) * 0.22f
+            val slub = perlinPeriodic(u * 24f, v * 24f, 24)
+            val weave = if (twill) warp * 0.74f + weft * 0.26f else weft * 0.74f + warp * 0.26f
+            height[idx] = weave * 0.72f + slub * 0.16f + plyRidge * 0.12f
+            rough[idx] = (0.76f + 0.22f * (1f - weave) + 0.06f * (slub - 0.5f)).coerceIn(0.68f, 1.0f)
           }
           Category.LEATHER -> {
-            // 20x20 periodic Voronoi pebble grain + subtle Perlin hide creases.
-            val cell = leatherCell(u * 20f, v * 20f, 20)
+            // 22x22 Voronoi pebble grain + secondary hide fold creases + pore texture.
+            val cell = leatherCell(u * 22f, v * 22f, 22)
             val crease = perlinPeriodic(u * 8f, v * 8f, 8)
-            val pores = perlinPeriodic(u * 40f, v * 40f, 40)
-            height[idx] = cell * 0.70f + crease * 0.18f + pores * 0.12f
-            rough[idx] = (0.64f + 0.34f * (1f - cell)).coerceIn(0.56f, 1.0f)
+            val pores = perlinPeriodic(u * 48f, v * 48f, 48)
+            height[idx] = cell * 0.72f + crease * 0.16f + pores * 0.12f
+            rough[idx] = (0.62f + 0.36f * (1f - cell)).coerceIn(0.54f, 1.0f)
           }
           Category.BRUSHED_METAL -> {
-            // Fine anisotropic hairline brushed grain (tight Y frequency, soft X continuity).
-            val h1 = perlinPeriodic(u * 3f, v * 96f, 3, 96)
-            val h2 = perlinPeriodic(u * 6f, v * 192f, 6, 192)
-            val streak = h1 * 0.58f + h2 * 0.42f
+            // Razor-fine anisotropic brushed stainless steel micro-grooves.
+            val h1 = perlinPeriodic(u * 3f, v * 112f, 3, 112)
+            val h2 = perlinPeriodic(u * 6f, v * 224f, 6, 224)
+            val sheen = perlinPeriodic(u * 12f, v * 12f, 12)
+            val streak = h1 * 0.56f + h2 * 0.36f + sheen * 0.08f
             height[idx] = streak
-            rough[idx] = (0.72f + 0.26f * streak).coerceIn(0.64f, 1.0f)
+            rough[idx] = (0.70f + 0.28f * streak).coerceIn(0.62f, 1.0f)
           }
           Category.POLISHED_METAL -> {
-            // Ultra-fine subtle polish variation (preserves mirror reflections).
             val h1 = perlinPeriodic(u * 6f, v * 6f, 6)
             val h2 = perlinPeriodic(u * 24f, v * 24f, 24)
             val micro = h1 * 0.6f + h2 * 0.4f
@@ -345,38 +368,35 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             rough[idx] = (0.86f + 0.14f * micro).coerceIn(0.78f, 1.0f)
           }
           Category.POWDER_COAT -> {
-            // Homogeneous fine powder-coated / matte laminate micro-stipple (zero banding).
             val n1 = perlinPeriodic(u * 16f, v * 16f, 16)
             val n2 = perlinPeriodic(u * 48f, v * 48f, 48)
             val n3 = perlinPeriodic(u * 96f, v * 96f, 96)
-            val p = n1 * 0.30f + n2 * 0.44f + n3 * 0.26f
+            val p = n1 * 0.28f + n2 * 0.46f + n3 * 0.26f
             height[idx] = p
             rough[idx] = (0.74f + 0.24f * p).coerceIn(0.66f, 1.0f)
           }
           Category.WOOD -> {
-            // Fine longitudinal wood pores & gentle cathedral fiber (zero exaggerated zebra rings).
-            val grainWarp = (perlinPeriodic(u * 3f, v * 6f, 3, 6) - 0.5f) * 0.35f
-            val subtleCathedral = 0.5f + 0.5f * sin((u * 6f + grainWarp * 2.2f) * 2f * PI.toFloat())
-            val fineFibers = perlinPeriodic(u * 10f, v * 84f, 10, 84)
-            val microPores = perlinPeriodic(u * 24f, v * 128f, 24, 128)
-            height[idx] = fineFibers * 0.56f + microPores * 0.28f + subtleCathedral * 0.16f
-            rough[idx] = (0.68f + 0.28f * (1f - height[idx])).coerceIn(0.60f, 1.0f)
+            // Elongated wood vessels, medullary rays, and fine cathedral grain (no artificial banding).
+            val grainWarp = (perlinPeriodic(u * 3f, v * 6f, 3, 6) - 0.5f) * 0.32f
+            val subtleCathedral = 0.5f + 0.5f * sin((u * 6f + grainWarp * 2.0f) * 2f * PI.toFloat())
+            val vessels = perlinPeriodic(u * 12f, v * 96f, 12, 96)
+            val pores = perlinPeriodic(u * 28f, v * 160f, 28, 160)
+            height[idx] = vessels * 0.54f + pores * 0.30f + subtleCathedral * 0.16f
+            rough[idx] = (0.64f + 0.32f * (1f - height[idx])).coerceIn(0.56f, 1.0f)
           }
           Category.PLASTER -> {
-            // Smooth multi-octave architectural lime/gypsum trowel plaster.
             val n1 = perlinPeriodic(u * 6f, v * 6f, 6)
-            val n2 = perlinPeriodic(u * 18f, v * 18f, 18)
-            val n3 = perlinPeriodic(u * 52f, v * 52f, 52)
-            val p = n1 * 0.42f + n2 * 0.36f + n3 * 0.22f
+            val n2 = perlinPeriodic(u * 20f, v * 20f, 20)
+            val n3 = perlinPeriodic(u * 56f, v * 56f, 56)
+            val p = n1 * 0.40f + n2 * 0.36f + n3 * 0.24f
             height[idx] = p
             rough[idx] = (0.76f + 0.24f * p).coerceIn(0.70f, 1.0f)
           }
           Category.STONE_TILE -> {
-            // Honed limestone / matte porcelain micro-mineral texture.
             val n1 = perlinPeriodic(u * 8f, v * 8f, 8)
-            val n2 = perlinPeriodic(u * 28f, v * 28f, 28)
-            val n3 = perlinPeriodic(u * 72f, v * 72f, 72)
-            val s = n1 * 0.44f + n2 * 0.36f + n3 * 0.20f
+            val n2 = perlinPeriodic(u * 32f, v * 32f, 32)
+            val n3 = perlinPeriodic(u * 80f, v * 80f, 80)
+            val s = n1 * 0.42f + n2 * 0.38f + n3 * 0.20f
             height[idx] = s
             rough[idx] = (0.64f + 0.32f * s).coerceIn(0.56f, 1.0f)
           }
@@ -386,15 +406,16 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
 
     val normBuf = ByteBuffer.allocateDirect(size * size * 4)
     val roughBuf = ByteBuffer.allocateDirect(size * size * 4)
+    val occBuf = ByteBuffer.allocateDirect(size * size * 4)
     val strength = when (category) {
-      Category.FABRIC -> 2.8f
-      Category.LEATHER -> 2.4f
-      Category.WOOD -> 1.8f
-      Category.BRUSHED_METAL -> 1.6f
+      Category.FABRIC -> 3.0f
+      Category.LEATHER -> 2.6f
+      Category.WOOD -> 2.1f
+      Category.BRUSHED_METAL -> 1.8f
       Category.POLISHED_METAL -> 0.8f
-      Category.POWDER_COAT -> 1.6f
-      Category.PLASTER -> 1.8f
-      Category.STONE_TILE -> 1.5f
+      Category.POWDER_COAT -> 1.7f
+      Category.PLASTER -> 1.9f
+      Category.STONE_TILE -> 1.6f
     }
 
     for (y in 0 until size) {
@@ -403,6 +424,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
       for (x in 0 until size) {
         val xm = (x - 1 + size) % size
         val xp = (x + 1) % size
+        val h = height[y * size + x]
         val dx = (height[y * size + xp] - height[y * size + xm]) * strength
         val dy = (height[yp * size + x] - height[ym * size + x]) * strength
         val nx = -dx
@@ -419,10 +441,18 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         roughBuf.put(rByte)
         roughBuf.put(255.toByte())
         roughBuf.put(255.toByte())
+
+        // Micro-cavity AO darkened subtly in valleys ([0.62..1.0]).
+        val occByte = ((0.62f + 0.38f * h) * 255f).toInt().coerceIn(155, 255).toByte()
+        occBuf.put(occByte)
+        occBuf.put(occByte)
+        occBuf.put(occByte)
+        occBuf.put(255.toByte())
       }
     }
     normBuf.flip()
     roughBuf.flip()
+    occBuf.flip()
 
     fun upload(buf: ByteBuffer): Texture {
       val tex = Texture.Builder()
@@ -438,7 +468,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
       return tex
     }
 
-    return MapPair(upload(normBuf), upload(roughBuf))
+    return MapPair(upload(normBuf), upload(roughBuf), upload(occBuf))
   }
 
   private fun leatherCell(x: Float, y: Float, period: Int): Float {
@@ -469,7 +499,6 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     return sqrt(edge)
   }
 
-  /** C2-continuous periodic 2D gradient noise (quintic fade) — eliminates lattice grid artifacts in normals. */
   private fun perlinPeriodic(x: Float, y: Float, periodX: Int, periodY: Int = periodX): Float {
     val x0 = floor(x).toInt()
     val y0 = floor(y).toInt()
@@ -504,17 +533,18 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     return (h and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat()
   }
 
-  companion object {
-    private const val D = 0.70710677f
-    private val GRAD_X = floatArrayOf(1f, D, 0f, -D, -1f, -D, 0f, D)
-    private val GRAD_Y = floatArrayOf(0f, D, 1f, D, 0f, -D, -1f, -D)
-  }
-
   fun destroy() {
     for (pair in cache.values) {
       engine.destroyTexture(pair.normal)
       engine.destroyTexture(pair.roughness)
+      engine.destroyTexture(pair.occlusion)
     }
     cache.clear()
+  }
+
+  companion object {
+    private const val D = 0.70710677f
+    private val GRAD_X = floatArrayOf(1f, D, 0f, -D, -1f, -D, 0f, D)
+    private val GRAD_Y = floatArrayOf(0f, D, 1f, D, 0f, -D, -1f, -D)
   }
 }

@@ -54,7 +54,7 @@ internal class VisualizationSky(
       .depthWrite(false)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .platform(MaterialBuilder.Platform.MOBILE)
-      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
+      .optimization(MaterialBuilder.Optimization.NONE)
       .flipUV(false)
       .require(MaterialBuilder.VertexAttribute.UV0)
       .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "forward")

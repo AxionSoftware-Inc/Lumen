@@ -38,10 +38,11 @@ internal class VisualizationGlobalIllumination(
     season: String,
     skyWarmth: Float,
     skyTint: String,
+    isExterior: Boolean = true,
     forceRebuild: Boolean = false,
   ): IndirectLight? {
     val cubemap = reflectionCubemap ?: return currentIbl
-    val key = "$preset|$season|$skyTint|${(altitudeDegrees / 3.0).toInt()}|${(skyWarmth * 10).toInt()}|" +
+    val key = "$isExterior|$preset|$season|$skyTint|${(altitudeDegrees / 3.0).toInt()}|${(skyWarmth * 10).toInt()}|" +
       "${(sunDirection[0] * 10).toInt()}_${(sunDirection[2] * 10).toInt()}"
     if (!forceRebuild && key == lastKey && currentIbl != null) {
       currentIbl?.intensity = intensity
@@ -56,6 +57,7 @@ internal class VisualizationGlobalIllumination(
       season = season,
       skyWarmth = skyWarmth,
       skyTint = skyTint,
+      isExterior = isExterior,
     )
     val nextIbl = IndirectLight.Builder()
       .reflections(cubemap)
@@ -78,9 +80,10 @@ internal class VisualizationGlobalIllumination(
     intensity: Float,
     sunDirection: FloatArray,
     sceneDistance: Double,
+    isExterior: Boolean = true,
     motionTier: Boolean = false,
   ) {
-    val aoKey = "$enabled|$motionTier|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
+    val aoKey = "$isExterior|$enabled|$motionTier|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
       "${(sunDirection[0] * 50).toInt()}_${(sunDirection[1] * 50).toInt()}_${(sunDirection[2] * 50).toInt()}|" +
       "${sceneDistance.toInt()}"
     if (aoKey == lastAoKey) return
@@ -91,27 +94,40 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = 1.75f
-      bias = 0.0004f
-      // Half-res GTAO with HIGH quality when settled, lighter 4x4 tier during continuous motion.
+      power = if (isExterior) 1.25f else 1.75f
+      bias = if (isExterior) 0.0005f else 0.0004f
       resolution = 0.5f
-      quality = if (motionTier) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      quality = when {
+        isExterior -> View.QualityLevel.MEDIUM
+        motionTier -> View.QualityLevel.MEDIUM
+        else -> View.QualityLevel.HIGH
+      }
       lowPassFilter = if (motionTier) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
       upsampling = if (motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
-      bilateralThreshold = 0.05f
-      bentNormals = !motionTier
-      gtaoSampleSliceCount = if (motionTier) 4 else 8
-      gtaoSampleStepsPerSlice = if (motionTier) 4 else 6
+      bilateralThreshold = if (isExterior) 0.06f else 0.05f
+      bentNormals = isExterior || !motionTier
+      gtaoSampleSliceCount = if (isExterior || motionTier) 4 else 8
+      gtaoSampleStepsPerSlice = if (isExterior || motionTier) 4 else 6
       gtaoThicknessHeuristic = 0.004f
-      // Enable Screen-Space Cone Tracing for grounded contact shadows under appliances, stands, and corners.
-      // Filament expects ssctLightDirection as the ray travel direction (dy < 0 pointing downward onto the floor).
       ssctEnabled = enabled
-      ssctLightDirection = floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
-      ssctLightConeRad = 0.36f
-      ssctIntensity = 1.45f
-      ssctShadowDistance = (sceneDistance * 0.16).coerceIn(0.45, 4.5).toFloat()
-      ssctContactDistanceMax = (sceneDistance * 0.05).coerceIn(0.18, 1.8).toFloat()
-      ssctSampleCount = if (motionTier) 4 else 8
+      ssctLightDirection = if (isExterior) {
+        floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
+      } else {
+        floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
+      }
+      ssctLightConeRad = if (isExterior) 0.42f else 0.36f
+      ssctIntensity = if (isExterior) 0.65f else 1.45f
+      ssctShadowDistance = if (isExterior) {
+        (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
+      } else {
+        (sceneDistance * 0.16).coerceIn(0.45, 4.5).toFloat()
+      }
+      ssctContactDistanceMax = if (isExterior) {
+        (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
+      } else {
+        (sceneDistance * 0.05).coerceIn(0.18, 1.8).toFloat()
+      }
+      ssctSampleCount = if (isExterior || motionTier) 4 else 8
       ssctRayCount = 1
     }
   }
@@ -144,6 +160,7 @@ internal class VisualizationGlobalIllumination(
     season: String,
     skyWarmth: Float,
     skyTint: String,
+    isExterior: Boolean,
   ): FloatArray {
     val daylight = ((altitude + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
     val warmFactor = (skyWarmth - 0.5f) * 0.25f
@@ -153,10 +170,10 @@ internal class VisualizationGlobalIllumination(
     var skyG = (0.52f + 0.48f * daylight).coerceIn(0.10f, 1.15f)
     var skyB = (0.76f + 0.42f * daylight - warmFactor * 0.5f).coerceIn(0.14f, 1.25f)
 
-    // Ground bounce color (rich warm plaster/wood/earth bounce upward onto undersides & ceilings).
-    var groundR = (0.28f + 0.46f * daylight).coerceIn(0.08f, 0.96f)
-    var groundG = (0.24f + 0.39f * daylight).coerceIn(0.07f, 0.88f)
-    var groundB = (0.18f + 0.27f * daylight).coerceIn(0.06f, 0.76f)
+    // Ground bounce color (warm concrete/earth/grass bounce upward onto undersides).
+    var groundR = if (isExterior) (0.24f + 0.42f * daylight).coerceIn(0.06f, 0.92f) else (0.28f + 0.46f * daylight).coerceIn(0.08f, 0.96f)
+    var groundG = if (isExterior) (0.22f + 0.38f * daylight).coerceIn(0.06f, 0.88f) else (0.24f + 0.39f * daylight).coerceIn(0.07f, 0.88f)
+    var groundB = if (isExterior) (0.18f + 0.28f * daylight).coerceIn(0.06f, 0.78f) else (0.18f + 0.27f * daylight).coerceIn(0.06f, 0.76f)
 
     when (preset) {
       "golden" -> {
@@ -196,17 +213,17 @@ internal class VisualizationGlobalIllumination(
 
     // Build 3-band SH (9 vec3 = 27 floats) calibrated so walls & ceilings have soft
     // Corona-style indirect bounce while shadowed areas keep ~4.5:1 architectural contrast.
-    val shScale = 0.66f
+    val shScale = if (isExterior) 1.0f else 0.66f
     val l0R = (skyR + groundR) * 0.50f * shScale
     val l0G = (skyG + groundG) * 0.50f * shScale
     val l0B = (skyB + groundB) * 0.50f * shScale
 
-    val dyR = (skyR - groundR) * 0.42f * shScale
-    val dyG = (skyG - groundG) * 0.42f * shScale
-    val dyB = (skyB - groundB) * 0.42f * shScale
+    val dyCoef = if (isExterior) 0.38f else 0.42f * shScale
+    val dyR = (skyR - groundR) * dyCoef
+    val dyG = (skyG - groundG) * dyCoef
+    val dyB = (skyB - groundB) * dyCoef
 
-    // Directional horizontal bounce toward the sunlit/window side (-dx, -dz).
-    val sunBounce = 0.26f * daylight
+    val sunBounce = (if (isExterior) 0.14f else 0.26f) * daylight
     val sx = -sunDirection[0] * sunBounce
     val sz = -sunDirection[2] * sunBounce
 

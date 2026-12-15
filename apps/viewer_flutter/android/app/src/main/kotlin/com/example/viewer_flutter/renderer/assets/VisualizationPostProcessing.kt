@@ -22,11 +22,11 @@ internal class VisualizationPostProcessing(
   private val view: View,
 ) {
   private var currentGrading: ColorGrading? = null
-  private var currentKey: Pair<String, String>? = null
+  private var currentKey: String? = null
 
-  /** Installs initial AgX color grading and subtle camera vignette. */
-  fun installInitial() {
-    applyVignette()
+  /** Installs initial color grading (original ACES for exterior, lifted AgX for interior) and camera vignette. */
+  fun installInitial(isExterior: Boolean) {
+    applyVignette(isExterior)
     applyColorGrading(
       preset = "daylight",
       season = "summer",
@@ -34,11 +34,12 @@ internal class VisualizationPostProcessing(
       wbTint = 0.0f,
       seasonContrast = 1.12f,
       seasonSaturation = 1.10f,
+      isExterior = isExterior,
       force = true,
     )
   }
 
-  /** Builds and applies Corona-style AgX ColorGrading with lifted blacks & highlight compression. */
+  /** Builds and applies exterior ACES or interior Corona-style AgX ColorGrading. */
   fun applyColorGrading(
     preset: String,
     season: String,
@@ -46,49 +47,68 @@ internal class VisualizationPostProcessing(
     wbTint: Float,
     seasonContrast: Float,
     seasonSaturation: Float,
+    isExterior: Boolean = true,
     force: Boolean = false,
   ) {
-    val nextKey = season to preset
+    val nextKey = "$isExterior|$season|$preset"
     if (!force && currentKey == nextKey && currentGrading != null) return
 
     val dusk = preset == "evening" || preset == "night"
-    val warmth = when {
-      preset == "golden" -> 0.04f
-      dusk -> -0.02f
-      else -> 0.01f
+    val nextGrading = if (isExterior) {
+      val warmth = when {
+        preset == "golden" -> 0.035f
+        dusk -> -0.025f
+        else -> 0.0f
+      }
+      val shadowGamma = when (preset) {
+        "night" -> 0.78f
+        "evening" -> 0.85f
+        "golden" -> 0.92f
+        else -> 1.0f
+      }
+      ColorGrading.Builder()
+        .toneMapping(ColorGrading.ToneMapping.ACES)
+        .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
+        .whiteBalance(wbTemp * 0.65f + warmth, wbTint * 0.60f)
+        .contrast(1.0f + (seasonContrast - 1.0f) * 0.32f - if (dusk) 0.075f else 0.0f)
+        .saturation(1.0f + (seasonSaturation - 1.0f) * 0.40f - if (dusk) 0.05f else 0.02f)
+        .build(engine)
+    } else {
+      val warmth = when {
+        preset == "golden" -> 0.04f
+        dusk -> -0.02f
+        else -> 0.01f
+      }
+      val shadowGamma = when (preset) {
+        "night" -> 0.82f
+        "evening" -> 0.86f
+        "golden" -> 0.90f
+        else -> 0.93f
+      }
+      val look = when (preset) {
+        "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
+        else -> ToneMapper.Agx.AgxLook.NONE
+      }
+      val liftR = if (dusk) 0.0055f else 0.0088f
+      val liftG = if (dusk) 0.0055f else 0.0085f
+      val liftB = if (dusk) 0.0068f else 0.0082f
+      ColorGrading.Builder()
+        .quality(ColorGrading.QualityLevel.HIGH)
+        .toneMapper(ToneMapper.Agx(look))
+        .luminanceScaling(true)
+        .gamutMapping(true)
+        .slopeOffsetPower(
+          floatArrayOf(1.0f, 1.0f, 1.0f),
+          floatArrayOf(liftR, liftG, liftB),
+          floatArrayOf(1.0f, 1.0f, 1.0f),
+        )
+        .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
+        .whiteBalance(wbTemp * 0.60f + warmth, wbTint * 0.55f)
+        .contrast(1.03f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
+        .vibrance(1.06f)
+        .saturation(1.0f + (seasonSaturation - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
+        .build(engine)
     }
-    val shadowGamma = when (preset) {
-      "night" -> 0.82f
-      "evening" -> 0.86f
-      "golden" -> 0.90f
-      else -> 0.93f
-    }
-    val look = when (preset) {
-      "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
-      else -> ToneMapper.Agx.AgxLook.NONE
-    }
-    // Gentle filmic black lift so dark appliances & ceiling corners hold soft shadow detail instead of crushing to #000.
-    val liftR = if (dusk) 0.0055f else 0.0088f
-    val liftG = if (dusk) 0.0055f else 0.0085f
-    val liftB = if (dusk) 0.0068f else 0.0082f
-
-    val toneMapper = ToneMapper.Agx(look)
-    val nextGrading = ColorGrading.Builder()
-      .quality(ColorGrading.QualityLevel.HIGH)
-      .toneMapper(toneMapper)
-      .luminanceScaling(true)
-      .gamutMapping(true)
-      .slopeOffsetPower(
-        floatArrayOf(1.0f, 1.0f, 1.0f),
-        floatArrayOf(liftR, liftG, liftB),
-        floatArrayOf(1.0f, 1.0f, 1.0f),
-      )
-      .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
-      .whiteBalance(wbTemp * 0.60f + warmth, wbTint * 0.55f)
-      .contrast(1.03f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
-      .vibrance(1.06f)
-      .saturation(1.0f + (seasonSaturation - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
-      .build(engine)
 
     val prev = currentGrading
     view.colorGrading = nextGrading
@@ -100,43 +120,62 @@ internal class VisualizationPostProcessing(
     }
   }
 
-  /** Applies soft optical Bloom & Glare around bright lamps, sconces, and sunlit highlights. */
+  /** Applies original subtle exterior bloom or interior optical Bloom & Glare. */
   fun applyBloom(
     enabled: Boolean,
     fixtureGlow: Float,
     lowSun: Boolean,
     hasFixtures: Boolean,
+    isExterior: Boolean = true,
   ) {
     view.bloomOptions = View.BloomOptions().apply {
-      this.enabled = enabled
-      threshold = true
-      blendMode = View.BloomOptions.BlendMode.ADD
-      val baseStrength = if (hasFixtures) 0.11f else 0.075f
-      strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.06f, 0.24f)
-      resolution = 360
-      levels = 6
-      highlight = 16f
-      quality = View.QualityLevel.MEDIUM
-      lensFlare = enabled && (lowSun || hasFixtures)
-      starburst = false
-      ghostCount = 2
-      ghostSpacing = 0.55f
-      ghostThreshold = 4.5f
-      haloThreshold = 3.2f
-      haloRadius = 0.24f
-      haloThickness = 0.06f
-      chromaticAberration = 0.0008f
+      if (isExterior) {
+        this.enabled = enabled && (lowSun || fixtureGlow > 0.02f)
+        threshold = true
+        blendMode = View.BloomOptions.BlendMode.ADD
+        strength = 0.08f + 0.10f * fixtureGlow.coerceIn(0f, 1.4f)
+        resolution = 320
+        levels = 5
+        highlight = 24f
+        haloThickness = 0.07f
+        chromaticAberration = 0.001f
+      } else {
+        this.enabled = enabled
+        threshold = true
+        blendMode = View.BloomOptions.BlendMode.ADD
+        val baseStrength = if (hasFixtures) 0.11f else 0.075f
+        strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.06f, 0.24f)
+        resolution = 360
+        levels = 6
+        highlight = 16f
+        quality = View.QualityLevel.MEDIUM
+        lensFlare = enabled && (lowSun || hasFixtures)
+        starburst = false
+        ghostCount = 2
+        ghostSpacing = 0.55f
+        ghostThreshold = 4.5f
+        haloThreshold = 3.2f
+        haloRadius = 0.24f
+        haloThickness = 0.06f
+        chromaticAberration = 0.0008f
+      }
     }
   }
 
-  /** Applies a very light, natural architectural lens vignette. */
-  fun applyVignette() {
+  /** Applies exterior original light vignette or interior architectural framing vignette. */
+  fun applyVignette(isExterior: Boolean = true) {
     view.vignetteOptions = View.VignetteOptions().apply {
       enabled = true
-      midPoint = 0.68f
-      roundness = 0.55f
-      feather = 0.85f
-      color = floatArrayOf(0.03f, 0.028f, 0.026f, 0.26f)
+      if (isExterior) {
+        midPoint = 0.78f
+        roundness = 0.46f
+        feather = 0.90f
+      } else {
+        midPoint = 0.68f
+        roundness = 0.55f
+        feather = 0.85f
+        color = floatArrayOf(0.03f, 0.028f, 0.026f, 0.26f)
+      }
     }
   }
 

@@ -181,7 +181,9 @@ internal class TexturedGltfAsset private constructor(
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
       val detailed = interiorDetail.applyIfInterior(asset, layout, isExterior)
       enhanced += detailed
-      enhanced += pbrCalibrator.calibrate(asset, layout, skipRoughnessMapFor = detailed)
+      if (!isExterior) {
+        enhanced += pbrCalibrator.calibrate(asset, layout, skipRoughnessMapFor = detailed)
+      }
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
           engine, asset, layout, materialLibrary, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
