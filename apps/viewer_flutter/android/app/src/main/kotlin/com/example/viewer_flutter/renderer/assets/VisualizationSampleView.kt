@@ -125,6 +125,7 @@ internal class VisualizationSampleView(
   private val buildingLighting = VisualizationBuildingLighting()
   private val lightingAnimator = VisualizationLightingAnimator()
   private val globalIllumination by lazy { VisualizationGlobalIllumination(engine, scene) }
+  private val bounceRig by lazy { VisualizationBounceRig(engine, scene) }
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
@@ -306,7 +307,7 @@ internal class VisualizationSampleView(
         val half = bounds.halfExtent
         // Unified contact shading proportional to model height across all scenes.
         aoRadius = (half[1] * 0.055f).coerceIn(0.08f, 2.2f)
-        aoIntensity = 1.20f
+        aoIntensity = 1.38f
         globalIllumination.applyGtao(
           view = view,
           enabled = true,
@@ -338,6 +339,7 @@ internal class VisualizationSampleView(
         val unifiedMaxDist = max(350.0, rawMaxExtent * 8.0)
         if (!isExterior) {
           addInteriorLights(half)
+          bounceRig.install(center, half)
           val initialYaw = computeInteriorWindowYaw(sample!!, center)
           val roomMinSpan = kotlin.math.min(half[0], half[2]).toDouble().coerceAtLeast(1.0)
           val initialDist = (roomMinSpan * 0.58).coerceIn(1.0, 2.6)
@@ -2006,6 +2008,7 @@ internal class VisualizationSampleView(
       lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
     }
     updateInteriorMoodLights(preset, dx, dy, dz)
+    bounceRig.updateMood(preset, altitude, buildingLighting.intensity, buildingLighting.warmth)
     interiorAtmosphere?.updateLighting(preset, sunDirection, altitude)
     if (exteriorEnvironment != null) {
       exteriorEnvironment?.setProceduralSkyVisible(true)
@@ -2155,6 +2158,7 @@ internal class VisualizationSampleView(
     scene.removeEntity(sun)
     engine.destroyEntity(sun); EntityManager.get().destroy(sun)
     globalIllumination.destroy()
+    bounceRig.destroy()
     scene.indirectLight = null
     ibl?.let { engine.destroyIndirectLight(it) }
     iblTexture?.let { engine.destroyTexture(it) }

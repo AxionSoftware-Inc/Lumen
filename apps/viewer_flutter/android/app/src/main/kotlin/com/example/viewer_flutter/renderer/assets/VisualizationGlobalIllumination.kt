@@ -84,25 +84,25 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = 1.25f
+      power = 1.42f
       bias = 0.0005f
       // Half-res GTAO with HIGH low-pass filter & HIGH bilateral upsampling gives smooth, noise-free contact AO.
       resolution = 0.5f
       quality = View.QualityLevel.MEDIUM
       lowPassFilter = View.QualityLevel.HIGH
       upsampling = View.QualityLevel.HIGH
-      bilateralThreshold = 0.06f
+      bilateralThreshold = 0.05f
       bentNormals = true
-      gtaoSampleSliceCount = 4
+      gtaoSampleSliceCount = 6
       gtaoSampleStepsPerSlice = 4
       gtaoThicknessHeuristic = 0.004f
-      // Enable Screen-Space Cone Tracing for subtle grounded contact shadows without wall grain.
+      // Enable Screen-Space Cone Tracing for velvety grounded contact shadows under chair legs, cups, and corners.
       ssctEnabled = enabled
       ssctLightDirection = floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
-      ssctLightConeRad = 0.42f
-      ssctIntensity = 0.65f
-      ssctShadowDistance = (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
-      ssctContactDistanceMax = (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
+      ssctLightConeRad = 0.36f
+      ssctIntensity = 0.78f
+      ssctShadowDistance = (sceneDistance * 0.05).coerceIn(0.22, 4.0).toFloat()
+      ssctContactDistanceMax = (sceneDistance * 0.015).coerceIn(0.06, 1.5).toFloat()
       ssctSampleCount = 4
       ssctRayCount = 1
     }
@@ -137,10 +137,10 @@ internal class VisualizationGlobalIllumination(
     var skyG = (0.52f + 0.48f * daylight).coerceIn(0.10f, 1.15f)
     var skyB = (0.76f + 0.42f * daylight - warmFactor * 0.5f).coerceIn(0.14f, 1.25f)
 
-    // Ground bounce color (warm concrete/earth/grass bounce upward onto undersides).
-    var groundR = (0.24f + 0.42f * daylight).coerceIn(0.06f, 0.92f)
-    var groundG = (0.22f + 0.38f * daylight).coerceIn(0.06f, 0.88f)
-    var groundB = (0.18f + 0.28f * daylight).coerceIn(0.06f, 0.78f)
+    // Ground bounce color (rich warm plaster/wood/earth bounce upward onto undersides & ceilings).
+    var groundR = (0.28f + 0.46f * daylight).coerceIn(0.08f, 0.96f)
+    var groundG = (0.24f + 0.39f * daylight).coerceIn(0.07f, 0.88f)
+    var groundB = (0.18f + 0.27f * daylight).coerceIn(0.06f, 0.76f)
 
     when (preset) {
       "golden" -> {
