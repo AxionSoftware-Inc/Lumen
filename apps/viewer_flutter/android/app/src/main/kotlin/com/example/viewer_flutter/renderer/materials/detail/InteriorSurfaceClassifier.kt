@@ -1,0 +1,147 @@
+package com.example.viewer_flutter.renderer.materials.detail
+
+import com.example.viewer_flutter.renderer.materials.detail.VisualizationInteriorDetail.Category
+import java.util.Locale
+import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
+
+/** Interpret imported material names before the broader mesh name or image statistics. */
+internal object InteriorSurfaceClassifier {
+  private val camelBoundary = Regex("([a-zа-я])([A-ZА-Я])")
+  private val apostrophes = Regex("['‘’ʻʼ`]")
+  private val numberSuffix = Regex("[0-9]+")
+  private val wordRegex = Regex("[\\p{L}0-9]+")
+  private val skipWords = setOf(
+    "стекло", "зеркало", "экран", "glass", "glazing", "mirror", "window", "shisha", "oyna", "water", "suv",
+    "bulb", "led", "sconce", "chandelier", "emissive", "glow", "chiroq", "pendant", "lamp", "bra",
+    "screen", "display", "monitor", "tv", "sign", "poster", "menu", "label", "logo",
+    "chips", "lays", "walkers", "starbucks", "nescafe", "bottle", "drink", "juice", "soju",
+    "milk", "bread", "food", "baguette", "croissant", "leaf", "ivy", "fern", "flower",
+    "plant", "grass", "driedflower", "adora",
+  )
+  private val carpetWords = setOf("rug", "carpet", "gilam", "ковер", "ковёр", "ковролин")
+  private val concreteWords = setOf("concrete", "cement", "beton", "бетон", "цемент", "microcement")
+  private val fabricWords = setOf(
+    "ткань", "диван", "шторы", "подушка", "бархат", "лён", "обивка", "yostiq", "baxmal",
+    "fabric", "cloth", "linen", "velvet", "cotton", "wool", "curtain", "drape",
+    "sofa", "couch", "cushion", "pillow", "textile", "upholstery",
+    "tulle", "sheer", "towel", "napkin", "tissue", "blanket", "boucle", "tweed",
+    "seat", "bench", "mattress", "headboard", "lounge", "ottoman", "pouf",
+    "mato", "parda", "divan", "kreslo", "voile",
+  )
+  private val leatherWords = setOf("teri", "кожа", "замша", "leather", "hide", "suede", "charm", "koja", "deri", "saddle")
+  private val metalWords = setOf(
+    "сталь", "металл", "хром", "metal", "steel", "stainless", "aluminum", "aluminium", "chrome", "brass",
+    "bronze", "copper", "iron", "nickel", "kettle", "teapot", "espresso",
+    "purifier", "sharp", "vending", "dispenser", "faucet", "tap", "handle",
+    "sink", "pipe", "duct", "po‘lat", "polat", "temir", "xrom", "metall",
+  )
+  private val strictWoodWords = setOf(
+    "дуб", "орех", "дерево", "паркет", "шпон", "ламинат", "ash", "teak", "wood", "wooden", "oak", "walnut", "pine", "timber", "plank", "parquet",
+    "laminate", "veneer", "slat", "slats", "barrel", "yog‘och", "yogoch",
+  )
+  private val furnitureWoodCandidateWords = setOf(
+    "counter", "table", "shelf", "cabinet", "desk", "stool", "chair",
+    "door", "frame", "basket", "mebel", "stul", "stol", "eshik", "tokcha",
+  )
+  private val stoneWords = setOf(
+    "камень", "плитка", "мрамор", "гранит", "floor", "tile", "ceramic", "marble", "stone", "granite", "porcelain",
+    "terrazzo", "slate", "travertine", "pol", "kafel", "marmar", "tosh", "keramika",
+  )
+  private val plasterWords = setOf(
+    "стена", "штукатурка", "потолок", "wall", "plaster", "stucco", "concrete", "cement", "gypsum", "ceiling",
+    "main", "room", "devor", "shift", "beton", "suvoq",
+  )
+
+  fun classify(
+    entityName: String,
+    materialName: String,
+    source: VisualizationGlbMaterials.Description,
+  ): Category? {
+    if (source.masked || source.transparent || source.transmission || source.unlit || source.isArchitecturalLampEmissive) return null
+    val cleanEntity = entityName
+      .removePrefix("batched_small_")
+      .removePrefix("batched_large_")
+    fun tokens(name: String) = wordRegex.findAll(
+      name.replace(camelBoundary, "$1 $2").lowercase(Locale.ROOT)
+        .replace(apostrophes, "").replace(numberSuffix, ""),
+    ).map { it.value }.toSet()
+    val material = tokens(materialName)
+    val tokens = material + tokens(cleanEntity)
+    if (tokens.any { it in skipWords }) return null
+    if (source.textureClass == VisualizationGlbMaterials.TextureClass.PRINTED_LABEL &&
+      material.none { it in strictWoodWords || it in fabricWords || it in carpetWords || it in stoneWords }) return null
+
+    // Preserve glossy porcelain, ceramics, glass-like lacquer, and glossy printed packaging.
+    val isDielectricGloss = !source.explicitMetallic && source.roughnessFactor <= 0.16f
+    if (isDielectricGloss) return null
+
+    val rgb = source.diffuseMean
+    val red = source.baseColorR * (rgb?.get(0) ?: 1f)
+    val green = source.baseColorG * (rgb?.get(1) ?: 1f)
+    val blue = source.baseColorB * (rgb?.get(2) ?: 1f)
+    val isWarmWoodHue = red > 0.06f && red > blue * 1.20f && green >= blue * 1.06f
+    val maxC = maxOf(red, green, blue)
+    val minC = minOf(red, green, blue)
+    val saturation = if (maxC > 1e-3f) (maxC - minC) / maxC else 0f
+
+    // A metal sofa frame and its fabric upholstery can share the same node.
+    if (!source.explicitMetallic && material.none { it in metalWords }) {
+      if (material.any { it in leatherWords }) return Category.LEATHER
+      if (material.any { it in carpetWords }) return Category.CARPET
+      if (material.any { it in fabricWords }) return Category.FABRIC
+      if (material.any { it in strictWoodWords }) return Category.WOOD
+      if (material.any { it in concreteWords }) return Category.CONCRETE
+      if (material.any { it in stoneWords }) return Category.STONE_TILE
+      if (tokens.any { it in carpetWords }) return Category.CARPET
+      if (tokens.any { it in leatherWords }) return Category.LEATHER
+      if (tokens.any { it in fabricWords }) return Category.FABRIC
+      if (tokens.any { it in concreteWords }) return Category.CONCRETE
+    }
+
+    if (source.explicitMetallic || tokens.any { it in metalWords }) {
+      return when {
+        source.roughnessFactor <= 0.16f -> Category.POLISHED_METAL
+        source.roughnessFactor <= 0.56f -> Category.BRUSHED_METAL
+        else -> Category.POWDER_COAT
+      }
+    }
+
+    if (tokens.any { it in strictWoodWords }) return Category.WOOD
+    if (source.textureClass == VisualizationGlbMaterials.TextureClass.WARM_WOOD &&
+      (source.verticalGrain || tokens.any { it in furnitureWoodCandidateWords })) return Category.WOOD
+    if (tokens.any { it in furnitureWoodCandidateWords }) {
+      return if (source.textureClass == VisualizationGlbMaterials.TextureClass.WARM_WOOD || isWarmWoodHue) {
+        Category.WOOD
+      } else {
+        Category.POWDER_COAT
+      }
+    }
+    if (tokens.any { it in stoneWords }) return Category.STONE_TILE
+    if (tokens.any { it in plasterWords }) return Category.PLASTER
+
+    // Image-content classification for compressed color textures missing normal maps.
+    if (source.hasColorMap && !source.hasNormalMap) {
+      return when (source.textureClass) {
+        VisualizationGlbMaterials.TextureClass.PRINTED_LABEL -> null
+        VisualizationGlbMaterials.TextureClass.WARM_WOOD -> Category.WOOD
+        VisualizationGlbMaterials.TextureClass.WOVEN_FABRIC -> Category.FABRIC
+        VisualizationGlbMaterials.TextureClass.MINERAL_STONE ->
+          if (source.roughnessFactor < 0.65f) Category.STONE_TILE else Category.PLASTER
+        VisualizationGlbMaterials.TextureClass.SMOOTH_PAINT ->
+          if (source.roughnessFactor >= 0.36f) Category.POWDER_COAT else null
+        VisualizationGlbMaterials.TextureClass.NONE -> null
+      }
+    }
+
+    // Untextured unnamed GLB materials (`Material.0xx`): classify via PBR & chroma cues.
+    if (!source.hasColorMap && !source.hasNormalMap) {
+      return when {
+        source.roughnessFactor >= 0.72f && saturation >= 0.12f && !isWarmWoodHue -> Category.FABRIC
+        source.roughnessFactor in 0.42f..0.72f -> Category.POWDER_COAT
+        source.roughnessFactor > 0.72f -> Category.PLASTER
+        else -> Category.STONE_TILE
+      }
+    }
+    return null
+  }
+}

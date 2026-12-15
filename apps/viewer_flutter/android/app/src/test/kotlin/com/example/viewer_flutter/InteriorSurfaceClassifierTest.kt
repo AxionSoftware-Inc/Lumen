@@ -1,11 +1,12 @@
 package com.example.viewer_flutter
 
-import com.example.viewer_flutter.VisualizationInteriorDetail.Category
-import com.example.viewer_flutter.VisualizationGlbMaterials.Description
-import com.example.viewer_flutter.VisualizationGlbMaterials.TextureClass
+import com.example.viewer_flutter.renderer.materials.detail.VisualizationInteriorDetail.Category
+import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials.Description
+import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials.TextureClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.example.viewer_flutter.renderer.materials.detail.InteriorSurfaceClassifier
 
 class InteriorSurfaceClassifierTest {
   private fun classify(material: String, node: String = "mesh", source: Description = Description.DEFAULT) =

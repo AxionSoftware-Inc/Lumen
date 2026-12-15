@@ -12,6 +12,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformViewRegistry
+import com.example.viewer_flutter.renderer.viewport.VisualizationSampleFactory
 
 class MainActivity : FlutterActivity() {
   private data class PendingExport(

@@ -2,6 +2,8 @@ package com.example.viewer_flutter
 
 import org.junit.Assert.*
 import org.junit.Test
+import com.example.viewer_flutter.renderer.lighting.InteriorLightTransfer
+import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
 
 class InteriorLightTransferTest {
   private val window = InteriorWindowPortalDetector.WindowPortal(
