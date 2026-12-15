@@ -28,6 +28,12 @@ internal class VisualizationGlbMaterials private constructor(
     val emissiveR: Float = 0f,
     val emissiveG: Float = 0f,
     val emissiveB: Float = 0f,
+    val baseColorR: Float = 1f,
+    val baseColorG: Float = 1f,
+    val baseColorB: Float = 1f,
+    val baseColorA: Float = 1f,
+    val roughnessFactor: Float = 1f,
+    val hasMetallicRoughnessMap: Boolean = false,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
     val canReplaceSurface get() = canTuneFinish && !hasColorMap
@@ -147,6 +153,7 @@ internal class VisualizationGlbMaterials private constructor(
         val explicitMetallic = pbr?.has("metallicFactor") == true &&
           pbr.optDouble("metallicFactor", 0.0) > .5
         val emissive = material?.optJSONArray("emissiveFactor")
+        val baseColor = pbr?.optJSONArray("baseColorFactor")
         Description(
           transparent = material?.optString("alphaMode") == "BLEND" || transmission,
           transmission = transmission,
@@ -166,6 +173,12 @@ internal class VisualizationGlbMaterials private constructor(
           emissiveR = emissive?.optDouble(0, 0.0)?.toFloat() ?: 0f,
           emissiveG = emissive?.optDouble(1, 0.0)?.toFloat() ?: 0f,
           emissiveB = emissive?.optDouble(2, 0.0)?.toFloat() ?: 0f,
+          baseColorR = baseColor?.optDouble(0, 1.0)?.toFloat() ?: 1f,
+          baseColorG = baseColor?.optDouble(1, 1.0)?.toFloat() ?: 1f,
+          baseColorB = baseColor?.optDouble(2, 1.0)?.toFloat() ?: 1f,
+          baseColorA = baseColor?.optDouble(3, 1.0)?.toFloat() ?: 1f,
+          roughnessFactor = roughness.toFloat(),
+          hasMetallicRoughnessMap = packed,
         )
       }
       val views = root.optJSONArray("bufferViews")

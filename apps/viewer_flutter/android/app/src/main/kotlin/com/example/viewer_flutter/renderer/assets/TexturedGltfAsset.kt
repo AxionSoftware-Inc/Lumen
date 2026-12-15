@@ -49,6 +49,7 @@ internal class TexturedGltfAsset private constructor(
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val autoFacade = VisualizationAutoFacade(engine)
   private val autoInterior = VisualizationAutoInterior(engine)
+  private val pbrCalibrator = VisualizationPbrCalibrator(engine)
   val interiorFixturePositions: List<FloatArray>
     get() = autoInterior.fixturePositions
   private var materialEditor: VisualizationMaterialEditor? = null
@@ -158,6 +159,7 @@ internal class TexturedGltfAsset private constructor(
       }
       autoFacade.applyIfExterior(asset, layout, isExterior)
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
+      enhanced += pbrCalibrator.calibrate(asset, layout)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
           engine, asset, layout, materialLibrary, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
@@ -262,6 +264,7 @@ internal class TexturedGltfAsset private constructor(
     materialEditor?.destroy()
     autoFacade.destroy()
     autoInterior.destroy()
+    pbrCalibrator.destroy()
     materialLibrary.destroy()
     optics.destroy()
     assetLoader.destroy()
