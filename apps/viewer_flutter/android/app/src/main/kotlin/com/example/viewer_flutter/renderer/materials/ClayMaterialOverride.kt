@@ -1,0 +1,163 @@
+package com.example.viewer_flutter.renderer.materials
+
+import android.util.Log
+import com.google.android.filament.Engine
+import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.VertexBuffer
+import com.google.android.filament.filamat.MaterialBuilder
+import com.google.android.filament.gltfio.FilamentAsset
+import java.util.Locale
+
+/**
+ * Swaps all solid/opaque architectural, prop, and exterior primitives to a
+ * uniform matte plaster white clay material (preserving transparent glass and
+ * water glazing) so geometry and lighting can be inspected distraction-free.
+ */
+internal class ClayMaterialOverride(
+  private val engine: Engine,
+) {
+  private var clayMode = false
+  private var clayMaterial: Material? = null
+  private var clayInstance: MaterialInstance? = null
+  private val savedClayMaterials = mutableMapOf<Pair<Int, Int>, MaterialInstance>()
+  private val createdClayInstances = mutableListOf<MaterialInstance>()
+
+  fun isClaySurface(entity: Int, index: Int): Boolean =
+    clayMode && savedClayMaterials.containsKey(entity to index)
+
+  fun setEnabled(
+    enabled: Boolean,
+    asset: FilamentAsset,
+    layout: VisualizationGlbMaterials?,
+  ) {
+    if (clayMode == enabled) return
+    clayMode = enabled
+    val manager = engine.renderableManager
+    if (enabled) {
+      if (clayInstance == null) {
+        MaterialBuilder.init()
+        val pkg = MaterialBuilder()
+          .name("LumenClayOverride")
+          // Interior shell meshes often have outward winding and two-sided glTF materials.
+          .culling(MaterialBuilder.CullingMode.NONE)
+          .doubleSided(true)
+          .shading(MaterialBuilder.Shading.LIT)
+          .targetApi(MaterialBuilder.TargetApi.OPENGL)
+          .platform(MaterialBuilder.Platform.MOBILE)
+          .optimization(MaterialBuilder.Optimization.NONE)
+          .material(
+            """
+            void material(inout MaterialInputs material) {
+                prepareMaterial(material);
+                material.baseColor = float4(0.76, 0.76, 0.75, 1.0);
+                material.roughness = 0.88;
+                material.metallic = 0.0;
+                material.reflectance = 0.32;
+            }
+            """.trimIndent(),
+          )
+          .build(engine.activeFeatureLevel)
+        pkg.buffer.rewind()
+        val mat = Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+        clayMaterial = mat
+        clayInstance = mat.createInstance()
+      }
+      val clay = clayInstance ?: return
+      savedClayMaterials.clear()
+      val perMaterialClay = mutableMapOf<Long, MaterialInstance>()
+      var uberCount = 0
+      var overrideCount = 0
+      var skippedGlass = 0
+
+      for (entity in asset.renderableEntities) {
+        val instance = manager.getInstance(entity)
+        if (instance == 0) continue
+        val primCount = manager.getPrimitiveCount(instance)
+        val names = List(primCount) { manager.getMaterialInstanceAt(instance, it).name.orEmpty() }
+        val slots = layout?.primitives(asset.getName(entity).orEmpty(), names)
+        for (pIndex in 0 until primCount) {
+          val cur = manager.getMaterialInstanceAt(instance, pIndex)
+          val matName = cur.name.orEmpty()
+          val lower = matName.lowercase(Locale.ROOT)
+          val source = slots?.getOrNull(pIndex)?.let { layout?.description(it.material) }
+            ?: layout?.description(matName)
+          val optical = OpticalSurface.fromMaterialName(matName)
+          val isWindowOrWater = optical == OpticalSurface.GLASS ||
+            optical == OpticalSurface.FROSTED_GLASS ||
+            optical == OpticalSurface.TINTED_GLASS ||
+            optical == OpticalSurface.WATER ||
+            lower.contains("glass") ||
+            lower.contains("glaz") ||
+            lower.contains("window") ||
+            lower.contains("oyna") ||
+            (cur.material.blendingMode == Material.BlendingMode.TRANSPARENT && source?.transparent == true)
+          if (isWindowOrWater) {
+            skippedGlass++
+            continue
+          }
+
+          val mat = cur.material
+          val attrs = manager.getEnabledAttributesAt(instance, pIndex)
+          val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in attrs
+          val hasVertexColor = VertexBuffer.VertexAttribute.COLOR in attrs
+          if (!mat.name.startsWith("Lumen") && mat.hasParameter("baseColorFactor") && !hasVertexColor) {
+            val matKey = mat.nativeObject
+            val inst = perMaterialClay.getOrPut(matKey) {
+              mat.createInstance().apply {
+                setParameter("baseColorFactor", 0.76f, 0.76f, 0.75f, 1.0f)
+                if (mat.hasParameter("baseColorIndex")) setParameter("baseColorIndex", -1)
+                if (mat.hasParameter("metallicFactor")) setParameter("metallicFactor", 0.0f)
+                if (mat.hasParameter("roughnessFactor")) setParameter("roughnessFactor", 0.88f)
+                if (mat.hasParameter("metallicRoughnessIndex")) setParameter("metallicRoughnessIndex", -1)
+                if (mat.hasParameter("normalIndex")) setParameter("normalIndex", -1)
+                if (mat.hasParameter("aoIndex")) setParameter("aoIndex", -1)
+                if (mat.hasParameter("occlusionIndex")) setParameter("occlusionIndex", -1)
+                if (mat.hasParameter("emissiveFactor")) setParameter("emissiveFactor", 0f, 0f, 0f)
+                if (mat.hasParameter("emissiveIndex")) setParameter("emissiveIndex", -1)
+                if (mat.hasParameter("clearcoatFactor")) setParameter("clearcoatFactor", 0f)
+                if (mat.hasParameter("clearCoatFactor")) setParameter("clearCoatFactor", 0f)
+                if (mat.hasParameter("sheenColorFactor")) setParameter("sheenColorFactor", 0f, 0f, 0f)
+                if (mat.hasParameter("reflectance")) setParameter("reflectance", 0.32f)
+              }.also(createdClayInstances::add)
+            }
+            savedClayMaterials[entity to pIndex] = cur
+            manager.setMaterialInstanceAt(instance, pIndex, inst)
+            uberCount++
+          } else if (hasTangents) {
+            savedClayMaterials[entity to pIndex] = cur
+            manager.setMaterialInstanceAt(instance, pIndex, clay)
+            overrideCount++
+          }
+        }
+      }
+      Log.i(
+        "LumenSample",
+        "ClayMode enabled=true replaced=${savedClayMaterials.size} (ubershader=$uberCount, override=$overrideCount, keptGlass=$skippedGlass)",
+      )
+    } else {
+      var restored = 0
+      for ((key, original) in savedClayMaterials) {
+        val instance = manager.getInstance(key.first)
+        if (instance != 0) {
+          manager.setMaterialInstanceAt(instance, key.second, original)
+          restored++
+        }
+      }
+      savedClayMaterials.clear()
+      createdClayInstances.forEach(engine::destroyMaterialInstance)
+      createdClayInstances.clear()
+      Log.i("LumenSample", "ClayMode enabled=false restored=$restored")
+    }
+  }
+
+  fun destroy() {
+    savedClayMaterials.clear()
+    createdClayInstances.forEach(engine::destroyMaterialInstance)
+    createdClayInstances.clear()
+    clayInstance?.let { engine.destroyMaterialInstance(it) }
+    clayInstance = null
+    clayMaterial?.let { engine.destroyMaterial(it) }
+    clayMaterial = null
+  }
+}
