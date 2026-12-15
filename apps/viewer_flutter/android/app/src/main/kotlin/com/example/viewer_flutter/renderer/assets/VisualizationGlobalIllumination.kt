@@ -21,6 +21,13 @@ internal class VisualizationGlobalIllumination(
   private val engine: Engine,
   private val scene: Scene,
 ) {
+  private var room: RoomReflectance? = null
+
+  fun useRoomReflectance(value: RoomReflectance?) {
+    room = value
+    lastKey = ""
+  }
+
   private var currentIbl: IndirectLight? = null
   private var lastKey: String = ""
   private var lastAoKey: String = ""
@@ -94,7 +101,7 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 1.25f else 1.75f
+      power = if (isExterior) 1.25f else 1.35f
       bias = if (isExterior) 0.0005f else 0.0004f
       resolution = 0.5f
       quality = when {
@@ -116,7 +123,7 @@ internal class VisualizationGlobalIllumination(
         floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
       }
       ssctLightConeRad = if (isExterior) 0.42f else 0.36f
-      ssctIntensity = if (isExterior) 0.65f else 1.45f
+      ssctIntensity = if (isExterior) 0.65f else 0.88f
       ssctShadowDistance = if (isExterior) {
         (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
       } else {
@@ -211,9 +218,15 @@ internal class VisualizationGlobalIllumination(
       "lavender" -> { skyR *= 1.06f; skyB *= 1.18f }
     }
 
+    if (!isExterior) room?.let { surfaces ->
+      groundR *= surfaces.gain(0, sunDirection)
+      groundG *= surfaces.gain(1, sunDirection)
+      groundB *= surfaces.gain(2, sunDirection)
+    }
+
     // Build 3-band SH (9 vec3 = 27 floats) calibrated so walls & ceilings have soft
     // Corona-style indirect bounce while shadowed areas keep ~4.5:1 architectural contrast.
-    val shScale = if (isExterior) 1.0f else 0.66f
+    val shScale = if (isExterior) 1.0f else 0.80f
     val l0R = (skyR + groundR) * 0.50f * shScale
     val l0G = (skyG + groundG) * 0.50f * shScale
     val l0B = (skyB + groundB) * 0.50f * shScale

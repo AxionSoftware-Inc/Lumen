@@ -35,6 +35,7 @@ internal class TexturedGltfAsset private constructor(
   private val openMaterialAsset: ((String) -> InputStream)?,
   private val floorAnchors: Map<String, FloatArray>,
 ) {
+  val roomReflectance = if (isExterior) null else RoomReflectance()
   val bounds get() = asset.boundingBox
   val renderableEntities get() = asset.renderableEntities
   val filamentAsset get() = asset
@@ -99,6 +100,11 @@ internal class TexturedGltfAsset private constructor(
           if (layout != null) {
             importedNames[entity] = names
           }
+          val transform = if (roomReflectance != null && sourceSlots != null) {
+            val tm = engine.transformManager
+            val handle = tm.getInstance(entity)
+            if (handle != 0) FloatArray(16).also { tm.getWorldTransform(handle, it) } else null
+          } else null
           var glazingOnly = true
           var hasAnyGlazing = false
           val entityLower = asset.getName(entity).orEmpty().lowercase(Locale.ROOT)
@@ -156,6 +162,11 @@ internal class TexturedGltfAsset private constructor(
               hasAnyGlazing = true
             } else {
               glazingOnly = false
+              if (transform != null && source != null && layout != null) {
+                sourceSlots?.getOrNull(index)?.let { primitive ->
+                  roomReflectance?.sample(layout, primitive, source, transform)
+                }
+              }
             }
           }
           // Transparent glazing (and multi-primitive interior windows containing glass) should let sunlight

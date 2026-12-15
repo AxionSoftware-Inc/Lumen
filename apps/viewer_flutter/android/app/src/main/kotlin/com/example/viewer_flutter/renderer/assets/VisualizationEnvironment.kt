@@ -20,7 +20,7 @@ internal class VisualizationEnvironment(
   private val scene: Scene,
   bounds: Box,
   private val castEntourageShadows: Boolean = true,
-  private val includeEntourageAndFoliage: Boolean = true,
+  private val includeEntourage: Boolean = true,
 ) {
   private val skyModule = VisualizationSky(engine, scene)
   private val center = bounds.center
@@ -69,12 +69,10 @@ internal class VisualizationEnvironment(
       center[0] + extent, groundY, center[2] + extent,  extent,  extent,
       center[0] - extent, groundY, center[2] + extent, -extent,  extent,
     ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground, groundPlane = true)
-    if (includeEntourageAndFoliage) {
-      addEntourage()
-      foliageModule.load()
-    }
+    if (includeEntourage) addEntourage()
+    foliageModule.load(distantGarden = !includeEntourage)
     addAtmosphere()
-    setSurface(if (includeEntourageAndFoliage) "site" else "plaza")
+    setSurface("site")
   }
 
   fun setSurface(surface: String) {

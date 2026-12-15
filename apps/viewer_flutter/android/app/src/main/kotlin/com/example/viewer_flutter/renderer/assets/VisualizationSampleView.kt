@@ -242,13 +242,13 @@ internal class VisualizationSampleView(
     view.dithering = View.Dithering.TEMPORAL
     postProcessing.installInitial(isExterior)
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
+      hdrColorBuffer = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
     }
     updateBloom()
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = if (isExterior) 0.55f else 0.88f
+      minScale = if (isExterior) 0.55f else 1.0f
       maxScale = 1.0f
       sharpness = if (isExterior) 0.55f else 0.65f
       quality = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
@@ -319,9 +319,9 @@ internal class VisualizationSampleView(
         aoRadius = if (isExterior) {
           (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
         } else {
-          (half[1] * 0.28f).coerceIn(0.32f, 0.78f)
+          (half[1] * 0.19f).coerceIn(0.20f, 0.48f)
         }
-        aoIntensity = if (isExterior) 1.65f else 1.95f
+        aoIntensity = if (isExterior) 1.65f else 1.56f
         globalIllumination.applyGtao(
           view = view,
           enabled = true,
@@ -336,7 +336,7 @@ internal class VisualizationSampleView(
         val environment = VisualizationEnvironment(
           engine, scene, rawBounds,
           castEntourageShadows = isExterior,
-          includeEntourageAndFoliage = isExterior,
+          includeEntourage = isExterior,
         )
         try {
           environment.load()
@@ -1083,7 +1083,7 @@ internal class VisualizationSampleView(
       minScale = when {
         drag -> if (isExterior) 0.42f else 0.36f
         motion -> if (isExterior) 0.56f else 0.52f
-        else -> if (isExterior) 0.55f else 0.85f
+        else -> if (isExterior) 0.55f else 1.0f
       }
       maxScale = when {
         drag -> if (isExterior) 0.58f else 0.46f
@@ -1102,7 +1102,7 @@ internal class VisualizationSampleView(
     globalIllumination.applySoftShadows(view, contactHardening = !motion && !isExterior)
     updateInteractiveEffects()
     updateBloom()
-    if (!motion) settleFrames = 4
+    if (!motion) settleFrames = if (isExterior) 4 else 12
     requestRender()
   }
 
@@ -1132,9 +1132,9 @@ internal class VisualizationSampleView(
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         water -> 12f
         isExterior -> 5.5f
-        else -> 3.5f
+        else -> 6.0f
       }
-      stride = 2.0f
+      stride = if (isExterior) 2.0f else 1.0f
       thickness = if (isCity) 1.2f else 0.12f
     }
   }
@@ -1756,7 +1756,7 @@ internal class VisualizationSampleView(
       val farPlane = if (isExterior) {
         max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
       } else {
-        max(max(180.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
+        max(max(420.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
       }
       camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
       projectionAspect = aspect
@@ -1849,9 +1849,12 @@ internal class VisualizationSampleView(
           }
           updateWaterReflection(asset)
           asset.setBuildingLighting(buildingLighting.uniformValues())
-          if (!isExterior) asset.setLampIntensity(buildingLighting.intensity)
+          if (!isExterior) {
+            globalIllumination.useRoomReflectance(asset.roomReflectance)
+            lightingAnimator.currentState()?.let { renderLightingState(it, lightingPreview) }
+          }
           setScreenSpaceReflections(!interactionResolution)
-          settleFrames = 4
+          settleFrames = if (isExterior) 4 else 12
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {
@@ -2123,7 +2126,7 @@ internal class VisualizationSampleView(
         if (isExterior) {
           ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
         } else {
-          ((0.18 + 0.55 * haze * haze) * seasonalHaze / 22.0).toFloat()
+          ((0.065 + 0.65 * haze * haze) * seasonalHaze / 36.0).toFloat()
         }
       } else when (season) {
         "winter" -> 0.14f
@@ -2138,7 +2141,7 @@ internal class VisualizationSampleView(
         inScatteringSize = -1f
         // Filament multiplies fog color by the pre-exposed IBL luminance.
         val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
-        val exteriorWash = if (isExterior) 1.0f else 1.38f
+        val exteriorWash = if (isExterior) 1.0f else 1.12f
         FloatArray(3) { (horizon[it] * exteriorWash) / luminance }
       } else when (season) {
         "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
@@ -2151,7 +2154,7 @@ internal class VisualizationSampleView(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
     )
     if (previewChanged) updateInteractiveEffects()
-    settleFrames = if (interactive) 0 else 6
+    settleFrames = if (interactive) 0 else if (isExterior) 6 else 12
     requestRender()
   }
 

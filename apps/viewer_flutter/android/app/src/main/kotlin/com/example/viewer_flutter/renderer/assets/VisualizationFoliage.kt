@@ -138,7 +138,7 @@ internal class VisualizationFoliage(
     }
   }
 
-  fun load() {
+  fun load(distantGarden: Boolean = false) {
     val startNs = System.nanoTime()
     MaterialBuilder.init()
 
@@ -201,21 +201,25 @@ internal class VisualizationFoliage(
     // Reserve the first row for street trees; a second broken row softens the skyline.
     val trees = mutableListOf<SitePlacement>()
     val spacing = 6.6f * treeUnit
-    for (row in 0..1) {
+    // Keep the near field clear when looking out through a window. The garden
+    // lives beyond the imported bounds and never enters interior shadow maps.
+    for (row in 0..(if (distantGarden) 0 else 1)) {
       for (edge in 0..3) {
         val alongX = edge < 2
         val length = if (alongX) half[0] else half[2]
-        val count = (2 * length / spacing).toInt().coerceIn(3, 28)
+        val count = (2 * length / spacing).toInt().coerceIn(3, if (distantGarden) 8 else 28)
         val sign = if (edge % 2 == 0) -1f else 1f
         for (i in 0 until count) {
           if (row == 1 && rng.nextFloat() < .28f) continue
           val axis = (i - (count - 1) * .5f + row * .45f + (rng.nextFloat() - .5f) * .18f) *
             max(spacing, 2 * length / count)
-          val offset = (4.1f + row * 6f + rng.nextFloat() * 1.4f) * treeUnit
+          val offset = if (distantGarden) 6.5f + rng.nextFloat() * 8f
+            else (4.1f + row * 6f + rng.nextFloat() * 1.4f) * treeUnit
           val x = if (alongX) axis else sign * (half[0] + offset)
           val z = if (!alongX) axis else if (sign > 0) roadEdge + 6.2f + offset else -half[2] - offset
           if (isInsideExcluded(x, z) || (z > roadEdge && abs(x) < 3.5f)) continue
-          val scale = treeUnit * (.79f + rng.nextFloat() * .39f)
+          val scale = if (distantGarden) .72f + rng.nextFloat() * .55f
+            else treeUnit * (.79f + rng.nextFloat() * .39f)
           if (trees.any {
               val dx = it.x - x
               val dz = it.z - z
@@ -241,7 +245,7 @@ internal class VisualizationFoliage(
     var placedGrass = 0
     for (tree in trees) {
       val phase = rng.nextFloat() * 6.283f
-      val shrubs = if (rng.nextFloat() < .65f) 3 else 0
+      val shrubs = if (distantGarden) 5 else if (rng.nextFloat() < .65f) 3 else 0
       for (i in 0 until shrubs + 4) {
         val angle = phase + i * 1.18f
         val radius = tree.scale * (if (i < shrubs) 1.55f else 2.5f)
@@ -261,8 +265,8 @@ internal class VisualizationFoliage(
     }
 
     // Distant groves use two crossed silhouettes each and never enter the shadow pass.
-    val horizonCount = (siteSize * 3).toInt().coerceIn(320, 1100)
-    val horizonMinR = siteSize + 16f * treeUnit
+    val horizonCount = if (distantGarden) 80 else (siteSize * 3).toInt().coerceIn(320, 1100)
+    val horizonMinR = if (distantGarden) siteSize * 1.42f + 48f else siteSize + 16f * treeUnit
     val horizonMaxR = horizonMinR + max(80f, siteSize * 1.5f)
     var placedHorizon = 0
     var attempts = 0

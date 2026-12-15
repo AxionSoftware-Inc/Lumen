@@ -104,8 +104,8 @@ internal class VisualizationPostProcessing(
         )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
         .whiteBalance(wbTemp * 0.60f + warmth, wbTint * 0.55f)
-        .contrast(1.03f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
-        .vibrance(1.06f)
+        .contrast(1.012f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
+        .vibrance(1.01f)
         .saturation(1.0f + (seasonSaturation - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
         .build(engine)
     }
@@ -149,7 +149,7 @@ internal class VisualizationPostProcessing(
         levels = 6
         highlight = 16f
         quality = View.QualityLevel.MEDIUM
-        lensFlare = enabled && (lowSun || hasFixtures)
+        lensFlare = enabled && lowSun
         starburst = false
         ghostCount = 2
         ghostSpacing = 0.55f
@@ -171,7 +171,7 @@ internal class VisualizationPostProcessing(
         roundness = 0.46f
         feather = 0.90f
       } else {
-        midPoint = 0.68f
+        midPoint = 0.76f
         roundness = 0.55f
         feather = 0.85f
         color = floatArrayOf(0.03f, 0.028f, 0.026f, 0.26f)

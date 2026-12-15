@@ -49,6 +49,7 @@ internal class VisualizationGlbMaterials private constructor(
     val hasMetallicRoughnessMap: Boolean = false,
     val hasNormalMap: Boolean = false,
     val hasOcclusionMap: Boolean = false,
+    val diffuseMean: List<Float>? = null,
     val textureClass: TextureClass = TextureClass.NONE,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
@@ -144,9 +145,9 @@ internal class VisualizationGlbMaterials private constructor(
     if (primitive.mode !in 4..6) return
     val count = indices?.count ?: positions.count
     val triStep = if (primitive.mode == 4) 3 else 1
-    val totalTris = (count - 2) / triStep
+    val totalTris = if (primitive.mode == 4) count / 3 else count - 2
     if (totalTris <= 0) return
-    val strideTris = max(1, totalTris / maxTriangles)
+    val strideTris = 1 + (totalTris - 1) / maxTriangles
 
     fun vertexIndex(i: Int): Int {
       val off = indices?.let { it.offset + i * it.stride }
@@ -209,6 +210,7 @@ internal class VisualizationGlbMaterials private constructor(
       val binarySize = if (data.remaining() >= 8 && data.getInt(data.position() + 4) == 0x004e4942) {
         data.getInt(data.position()).takeIf { it >= 0 && binaryStart + it <= data.limit() } ?: 0
       } else 0
+      val imageMeans = mutableMapOf<Int, List<Float>>()
       val imageClassCache = mutableMapOf<Int, TextureClass>()
 
       fun classifyColorTexture(texIndex: Int): TextureClass {
@@ -231,7 +233,7 @@ internal class VisualizationGlbMaterials private constructor(
           val copy = data.asReadOnlyBuffer()
           copy.position((binaryStart + bvOffset).toInt())
           copy.get(bytes)
-          analyzeTextureThumbnail(bytes)
+          analyzeTextureThumbnail(bytes) { imageMeans[sourceIdx] = it }
         }.getOrDefault(TextureClass.NONE)
         imageClassCache[sourceIdx] = result
         return result
@@ -287,6 +289,11 @@ internal class VisualizationGlbMaterials private constructor(
           hasMetallicRoughnessMap = packed,
           hasNormalMap = hasNormal,
           hasOcclusionMap = material?.has("occlusionTexture") == true,
+          diffuseMean = baseColorTex?.let { texture ->
+            val index = texture.optInt("index", -1)
+            val image = textures?.optJSONObject(index)?.optInt("source", -1)
+            image?.let { imageMeans[it] }
+          },
           textureClass = texClass,
         )
       }
@@ -362,7 +369,7 @@ internal class VisualizationGlbMaterials private constructor(
   }
 }
 
-private fun analyzeTextureThumbnail(bytes: ByteArray): VisualizationGlbMaterials.TextureClass {
+private fun analyzeTextureThumbnail(bytes: ByteArray, onMean: (List<Float>) -> Unit): VisualizationGlbMaterials.TextureClass {
   val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
   BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
   val maxDim = max(bounds.outWidth, bounds.outHeight)
@@ -382,8 +389,17 @@ private fun analyzeTextureThumbnail(bytes: ByteArray): VisualizationGlbMaterials
     var warmCount = 0
     var vividCount = 0
     var satSum = 0f
+    // Linear diffuse reflectance, sampled from the already decoded classifier image.
+    val linear = FloatArray(256) {
+      val x = it / 255.0
+      (if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)).toFloat()
+    }
+    val sum = FloatArray(3)
     for (i in pixels.indices) {
       val c = pixels[i]
+      sum[0] += linear[(c shr 16) and 255]
+      sum[1] += linear[(c shr 8) and 255]
+      sum[2] += linear[c and 255]
       val r = ((c shr 16) and 0xFF) / 255f
       val g = ((c shr 8) and 0xFF) / 255f
       val b = (c and 0xFF) / 255f
@@ -412,6 +428,7 @@ private fun analyzeTextureThumbnail(bytes: ByteArray): VisualizationGlbMaterials
     }
     if (gradSamples == 0) return VisualizationGlbMaterials.TextureClass.NONE
     val n = pixels.size.toFloat()
+    onMean(sum.map { it / n })
     val avgSat = satSum / n
     val warmFrac = warmCount / n
     val vividFrac = vividCount / n
