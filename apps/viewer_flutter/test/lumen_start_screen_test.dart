@@ -19,7 +19,7 @@ void main() {
     expect(blank.isEmpty, isTrue);
     expect(blank.id, isNot(template.id));
 
-    final scene = XFile('assets/visualization/bedroom_interior.glb');
+    final scene = XFile('assets/visualization/interior2.glb');
     final attached = await store.addModel(blank, scene);
     final reopened = await LumenProjectStore(root: root).list();
     expect(reopened.singleWhere((project) => project.id == blank.id).modelPath,

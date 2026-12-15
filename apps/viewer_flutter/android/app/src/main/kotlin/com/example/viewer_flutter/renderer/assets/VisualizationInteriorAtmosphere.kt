@@ -188,7 +188,7 @@ internal class VisualizationInteriorAtmosphere(
       verts.addAll(listOf(x, y, z, 0f, 0f, 0f, 1f, u + seed * 10f, v))
     }
 
-    val moteCount = 180
+    val moteCount = 48
     for (i in 0 until moteCount) {
       // Concentrate dust motes inside the sunlit interior volume.
       val mx = center[0] + (rng.nextFloat() - 0.55f) * hx * 1.35f

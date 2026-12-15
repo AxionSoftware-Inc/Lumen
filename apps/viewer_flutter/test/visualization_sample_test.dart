@@ -6,7 +6,7 @@ import 'package:viewer_flutter/src/features/projects/infrastructure/import/gltf/
 
 void main() {
   test('bundled bedroom GLB contains importable geometry', () async {
-    final bytes = await File('assets/visualization/bedroom_interior.glb').readAsBytes();
+    final bytes = await File('assets/visualization/interior2.glb').readAsBytes();
     final scene = GltfDocument.fromBytes(bytes, defaultName: 'Bedroom');
 
     expect(scene.elements, isNotEmpty);

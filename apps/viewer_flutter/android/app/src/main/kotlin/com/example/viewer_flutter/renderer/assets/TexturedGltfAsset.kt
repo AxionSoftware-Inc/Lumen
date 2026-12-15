@@ -37,6 +37,7 @@ internal class TexturedGltfAsset private constructor(
 ) {
   val bounds get() = asset.boundingBox
   val renderableEntities get() = asset.renderableEntities
+  fun nameOf(entity: Int): String = asset.getName(entity).orEmpty()
   val isLoading get() = resources != null
   val progress get() = resources?.asyncGetLoadProgress() ?: 1f
   var hasAnimatedWater = false
@@ -90,11 +91,12 @@ internal class TexturedGltfAsset private constructor(
           if (layout != null) {
             importedNames[entity] = names
           }
-          var transparentOnly = true
+          var glazingOnly = true
           for (index in 0 until manager.getPrimitiveCount(instance)) {
             val imported = manager.getMaterialInstanceAt(instance, index)
             var material = imported.material
             val name = names[index]
+            val lowerName = name.lowercase(Locale.ROOT)
             val source = sourceSlots?.getOrNull(index)?.let { layout?.description(it.material) }
               ?: layout?.description(name)
             val surface = OpticalSurface.fromMaterialName(name)
@@ -132,16 +134,23 @@ internal class TexturedGltfAsset private constructor(
               }
             }
             if (material.reflectionMode == Material.ReflectionMode.SCREEN_SPACE) screenSpaceMaterials++
-            val alphaBlend = material.blendingMode == Material.BlendingMode.TRANSPARENT ||
-              material.blendingMode == Material.BlendingMode.FADE
-            // Uber-shader capabilities are broader than the glTF material using the program.
-            if (surface == null && !(source?.transparent ?: alphaBlend)) {
-              transparentOnly = false
+            val isGlazing = surface == OpticalSurface.GLASS || surface == OpticalSurface.FROSTED_GLASS ||
+              lowerName.contains("glass") || lowerName.contains("glazing") ||
+              lowerName.contains("window") || lowerName.contains("oyna")
+            if (!isGlazing) {
+              glazingOnly = false
             }
           }
-          if (transparentOnly && manager.isShadowCaster(instance)) {
-            manager.setCastShadows(instance, false)
-            transparentCasters++
+          // Only transparent window glass should let sunlight pass through without casting shadows.
+          // All furniture, walls, curtains, and solid geometry MUST cast and receive shadows automatically.
+          if (glazingOnly) {
+            if (manager.isShadowCaster(instance)) {
+              manager.setCastShadows(instance, false)
+              transparentCasters++
+            }
+          } else {
+            manager.setCastShadows(instance, true)
+            manager.setReceiveShadows(instance, true)
           }
         }
       }
