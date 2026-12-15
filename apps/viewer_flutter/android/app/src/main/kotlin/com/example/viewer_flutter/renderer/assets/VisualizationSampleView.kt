@@ -95,8 +95,6 @@ internal class VisualizationSampleView(
   private val scene: com.google.android.filament.Scene
   private val view: View
   private val camera: Camera
-  private var colorGrading: ColorGrading
-  private var gradingKey: Pair<String, String>? = null
   private var lowSun = false
   private val cameraEntity: Int
   private val sun: Int
@@ -126,6 +124,7 @@ internal class VisualizationSampleView(
   private val lightingAnimator = VisualizationLightingAnimator()
   private val globalIllumination by lazy { VisualizationGlobalIllumination(engine, scene) }
   private val bounceRig by lazy { VisualizationBounceRig(engine, scene) }
+  private val postProcessing by lazy { VisualizationPostProcessing(engine, view) }
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var bakedShadowEntity: Int = 0
   private var bakedShadowVertexBuffer: VertexBuffer? = null
@@ -217,19 +216,8 @@ internal class VisualizationSampleView(
     view.camera = camera
     mediaExporter = VisualizationMediaExporter(context, engine, renderer, view)
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
-    colorGrading = ColorGrading.Builder()
-      .toneMapping(ColorGrading.ToneMapping.ACES)
-      .contrast(1.035f)
-      .saturation(1.02f)
-      .build(engine)
-    view.colorGrading = colorGrading
     view.dithering = View.Dithering.TEMPORAL
-    view.vignetteOptions = View.VignetteOptions().apply {
-      enabled = true
-      midPoint = 0.78f
-      roundness = 0.46f
-      feather = 0.90f
-    }
+    postProcessing.installInitial()
     view.renderQuality = View.RenderQuality().apply {
       hdrColorBuffer = View.QualityLevel.MEDIUM
     }
@@ -1100,24 +1088,12 @@ internal class VisualizationSampleView(
   }
 
   private fun updateBloom() {
-    view.bloomOptions = View.BloomOptions().apply {
-      enabled = !lightingPreview && !interactionResolution &&
-        (lowSun || fixtureGlow > .02f)
-      threshold = true
-      blendMode = View.BloomOptions.BlendMode.ADD
-      strength = 0.08f + 0.10f * fixtureGlow.coerceIn(0f, 1.4f)
-      resolution = 320
-      levels = 5
-      highlight = 24f
-      lensFlare = enabled && lowSun
-      starburst = false
-      ghostCount = 2
-      ghostThreshold = 5f
-      haloThreshold = 4f
-      haloRadius = 0.28f
-      haloThickness = 0.07f
-      chromaticAberration = 0.001f
-    }
+    postProcessing.applyBloom(
+      enabled = !lightingPreview && !interactionResolution,
+      fixtureGlow = fixtureGlow,
+      lowSun = lowSun,
+      hasFixtures = bounceRig.isInstalled || (sample?.interiorFixturePositions?.isNotEmpty() == true),
+    )
   }
 
   private fun addInteriorLights(half: FloatArray) {
@@ -2048,33 +2024,14 @@ internal class VisualizationSampleView(
     }
     waterReflection?.invalidate()
 
-    val nextGrading = season to preset
-    if (gradingKey != nextGrading) {
-      val dusk = preset == "evening" || preset == "night"
-      val warmth = when {
-        preset == "golden" -> .035f
-        dusk -> -.025f
-        else -> 0f
-      }
-      val oldGrading = colorGrading
-      val shadowGamma = when (preset) {
-        "night" -> .78f
-        "evening" -> .85f
-        "golden" -> .92f
-        else -> 1f
-      }
-      colorGrading = ColorGrading.Builder()
-        .toneMapping(ColorGrading.ToneMapping.ACES)
-        .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { .18f }, FloatArray(3) { 1f })
-        .whiteBalance(seasonVals[4] * .65f + warmth, seasonVals[5] * .6f)
-        .contrast(1f + (seasonVals[6] - 1f) * .32f - if (dusk) .075f else 0f)
-        .saturation(1f + (seasonVals[7] - 1f) * .4f - if (dusk) .05f else .02f)
-        .build(engine)
-      view.colorGrading = colorGrading
-      engine.destroyColorGrading(oldGrading)
-      gradingKey = nextGrading
-      view.clearFrameHistory(engine)
-    }
+    postProcessing.applyColorGrading(
+      preset = preset,
+      season = season,
+      wbTemp = seasonVals[4],
+      wbTint = seasonVals[5],
+      seasonContrast = seasonVals[6],
+      seasonSaturation = seasonVals[7],
+    )
 
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
     val sensitivity = baseSensitivity * evMult
@@ -2171,7 +2128,7 @@ internal class VisualizationSampleView(
     skybox?.let { engine.destroySkybox(it) }
     skyboxTexture?.let { engine.destroyTexture(it) }
     view.colorGrading = null
-    engine.destroyColorGrading(colorGrading)
+    postProcessing.destroy()
     engine.destroyView(view); engine.destroyScene(scene); engine.destroyRenderer(renderer)
     engine.destroyCameraComponent(cameraEntity); EntityManager.get().destroy(cameraEntity)
     engine.destroy()
