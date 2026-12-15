@@ -49,6 +49,8 @@ internal class TexturedGltfAsset private constructor(
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val autoFacade = VisualizationAutoFacade(engine)
   private val autoInterior = VisualizationAutoInterior(engine)
+  val interiorFixturePositions: List<FloatArray>
+    get() = autoInterior.fixturePositions
   private var materialEditor: VisualizationMaterialEditor? = null
   var buildingExplorer: VisualizationBuildingExplorer? = null
     private set

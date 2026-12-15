@@ -25,9 +25,16 @@ internal class VisualizationGlbMaterials private constructor(
     val hasSurfaceMaps: Boolean,
     val authoredFinish: Boolean,
     val explicitMetallic: Boolean,
+    val emissiveR: Float = 0f,
+    val emissiveG: Float = 0f,
+    val emissiveB: Float = 0f,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
     val canReplaceSurface get() = canTuneFinish && !hasColorMap
+    /** True for neutral-white or warm emissive architectural lamp bulbs/diffusers (excludes green/blue status LEDs and screens). */
+    val isArchitecturalLampEmissive: Boolean
+      get() = !hasColorMap && !hasSurfaceMaps &&
+        emissiveR >= 0.65f && emissiveG >= 0.35f && emissiveR >= emissiveB * 0.90f
 
     companion object {
       val DEFAULT = Description(false, false, false, false, false, false, false, false, false)
@@ -156,6 +163,9 @@ internal class VisualizationGlbMaterials private constructor(
             specular?.has("specularTexture") == true || specular?.has("specularColorTexture") == true ||
             emissive?.let { (0 until it.length()).any { i -> it.optDouble(i, 0.0) > .001 } } == true,
           explicitMetallic = explicitMetallic,
+          emissiveR = emissive?.optDouble(0, 0.0)?.toFloat() ?: 0f,
+          emissiveG = emissive?.optDouble(1, 0.0)?.toFloat() ?: 0f,
+          emissiveB = emissive?.optDouble(2, 0.0)?.toFloat() ?: 0f,
         )
       }
       val views = root.optJSONArray("bufferViews")

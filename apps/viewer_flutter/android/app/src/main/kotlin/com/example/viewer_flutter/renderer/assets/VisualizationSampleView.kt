@@ -339,8 +339,13 @@ internal class VisualizationSampleView(
         val unifiedMaxDist = max(350.0, rawMaxExtent * 8.0)
         if (!isExterior) {
           addInteriorLights(half)
-          bounceRig.install(center, half)
           val initialYaw = computeInteriorWindowYaw(sample!!, center)
+          bounceRig.install(
+            center = center,
+            half = half,
+            windowYaw = initialYaw,
+            fixturePositions = sample?.interiorFixturePositions ?: emptyList(),
+          )
           val roomMinSpan = kotlin.math.min(half[0], half[2]).toDouble().coerceAtLeast(1.0)
           val initialDist = (roomMinSpan * 0.58).coerceIn(1.0, 2.6)
           orbit.configure(
@@ -1136,12 +1141,12 @@ internal class VisualizationSampleView(
     }
     val keySpot = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(1.0f, 0.95f, 0.88f)
-      .intensity(160000f * d2)
+      .color(1.0f, 0.88f, 0.72f)
+      .intensity(95000f * d2)
       .position(center[0], ceilingY, center[2])
       .direction(0.0f, -1.0f, 0.0f)
-      .spotLightCone(0.78f, 1.22f)
-      .falloff(max(half[0], half[2]) * 5.5f)
+      .spotLightCone(1.18f, 1.54f)
+      .falloff(max(half[0], half[2]) * 6.0f)
       .castShadows(true)
       .shadowOptions(spotShadow)
       .build(engine, keySpot)
