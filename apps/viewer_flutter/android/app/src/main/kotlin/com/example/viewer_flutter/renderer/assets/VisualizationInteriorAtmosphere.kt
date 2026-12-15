@@ -176,8 +176,8 @@ internal class VisualizationInteriorAtmosphere(
     val hx = half[0].coerceAtLeast(1.2f)
     val hy = half[1].coerceAtLeast(1.0f)
     val hz = half[2].coerceAtLeast(1.2f)
-    // Scale proportionally to room height so both meter-scale and millimeter-scale GLBs look crisp.
-    val moteSize = (hy * 0.0085f).coerceAtLeast(0.006f)
+    // Scale proportionally to room height so both meter-scale and millimeter-scale GLBs look delicate.
+    val moteSize = (hy * 0.0042f).coerceAtLeast(0.003f)
     val rng = Random(918273)
 
     val verts = mutableListOf<Float>()

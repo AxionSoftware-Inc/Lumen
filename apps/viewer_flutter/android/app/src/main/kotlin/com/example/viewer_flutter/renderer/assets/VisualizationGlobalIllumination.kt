@@ -91,31 +91,32 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 1.25f else 1.45f
+      power = if (isExterior) 1.25f else 1.25f
       bias = 0.0005f
+      // Half-res GTAO with HIGH low-pass filter & HIGH bilateral upsampling gives smooth, noise-free contact AO.
       resolution = 0.5f
       quality = View.QualityLevel.MEDIUM
-      lowPassFilter = View.QualityLevel.MEDIUM
+      lowPassFilter = View.QualityLevel.HIGH
       upsampling = View.QualityLevel.HIGH
-      bilateralThreshold = 0.06f
+      bilateralThreshold = if (isExterior) 0.06f else 0.08f
       bentNormals = true
       gtaoSampleSliceCount = 4
       gtaoSampleStepsPerSlice = 4
       gtaoThicknessHeuristic = 0.004f
-      // Enable Screen-Space Cone Tracing for grounded contact shadows (books, legs, piers, corners).
+      // Enable Screen-Space Cone Tracing for subtle grounded contact shadows without wall grain.
       ssctEnabled = enabled
       ssctLightDirection = floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
-      ssctLightConeRad = if (isExterior) 0.42f else 0.52f
-      ssctIntensity = if (isExterior) 0.65f else 0.72f
+      ssctLightConeRad = if (isExterior) 0.42f else 0.48f
+      ssctIntensity = if (isExterior) 0.65f else 0.55f
       ssctShadowDistance = if (isExterior) {
         (sceneDistance * 0.05).coerceIn(0.3, 4.0).toFloat()
       } else {
-        (sceneDistance * 0.08).coerceIn(0.18, 0.65).toFloat()
+        (sceneDistance * 0.14).coerceIn(0.15, 140.0).toFloat()
       }
       ssctContactDistanceMax = if (isExterior) {
         (sceneDistance * 0.015).coerceIn(0.1, 1.5).toFloat()
       } else {
-        (sceneDistance * 0.03).coerceIn(0.06, 0.25).toFloat()
+        (sceneDistance * 0.045).coerceIn(0.05, 45.0).toFloat()
       }
       ssctSampleCount = 4
       ssctRayCount = 1

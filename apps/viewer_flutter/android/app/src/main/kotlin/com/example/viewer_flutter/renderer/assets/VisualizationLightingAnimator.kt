@@ -184,16 +184,16 @@ internal class VisualizationLightingAnimator {
     ): LightingState {
       val altitude = altitudeDegrees.coerceIn(if (hasExteriorEnv) -12.0 else 10.0, 82.0)
       val presetVals = when (preset) {
-        "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 130000f, 26000f, 115f)
-        "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 85000f, 58000f, 120f)
-        "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 38000f, 18000f, 165f)
-        "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 10000f, 220f)
+        "golden" -> floatArrayOf(1.0f, 0.78f, 0.54f, 130000f, if (isExterior) 26000f else 5800f, 115f)
+        "studio" -> floatArrayOf(1.0f, 0.98f, 0.96f, 85000f, if (isExterior) 58000f else 12000f, 120f)
+        "evening" -> floatArrayOf(0.72f, 0.80f, 1.0f, 38000f, if (isExterior) 18000f else 3600f, 165f)
+        "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, if (isExterior) 10000f else 1800f, 220f)
         else -> floatArrayOf(
           1.0f,
           0.96f,
           0.88f,
           if (isExterior) 165000f else 68000f,
-          if (isExterior) 34000f else 48000f,
+          if (isExterior) 34000f else 7500f,
           100f,
         )
       }
