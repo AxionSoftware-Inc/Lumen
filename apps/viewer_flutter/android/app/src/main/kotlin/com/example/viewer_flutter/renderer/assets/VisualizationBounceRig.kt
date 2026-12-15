@@ -48,7 +48,7 @@ internal class VisualizationBounceRig(
     refD2 = refDist * refDist
     val span = max(half[0], max(half[1], half[2])).coerceAtLeast(1.5f)
 
-    // 1. Floor-to-ceiling warm wood/plaster bounce (2900K)
+    // 1. Floor-to-ceiling warm wood/plaster bounce (2900K) — lifts dark ceilings/walls naturally
     floorBounce = createBouncePoint(
       x = center[0],
       y = center[1] - half[1] * 0.42f,
@@ -56,11 +56,11 @@ internal class VisualizationBounceRig(
       r = 1.0f,
       g = 0.87f,
       b = 0.70f,
-      intensity = 14000f * refD2,
-      falloff = span * 4.8f,
+      intensity = 2200f * refD2,
+      falloff = span * 5.0f,
     )
 
-    // 2. Left-wall soft warm plaster diffusion (eliminates harsh streaks & dark corners)
+    // 2. Left-wall soft warm plaster diffusion
     leftWallBounce = createBouncePoint(
       x = center[0] - half[0] * 0.56f,
       y = center[1] + half[1] * 0.10f,
@@ -68,8 +68,8 @@ internal class VisualizationBounceRig(
       r = 1.0f,
       g = 0.91f,
       b = 0.80f,
-      intensity = 12500f * refD2,
-      falloff = span * 4.6f,
+      intensity = 1800f * refD2,
+      falloff = span * 4.8f,
     )
 
     // 3. Right-wall soft neutral-warm fill
@@ -80,11 +80,11 @@ internal class VisualizationBounceRig(
       r = 0.98f,
       g = 0.94f,
       b = 0.88f,
-      intensity = 10500f * refD2,
-      falloff = span * 4.6f,
+      intensity = 1600f * refD2,
+      falloff = span * 4.8f,
     )
 
-    // 4. Center-room soft upper ambient wrap
+    // 4. Center-room soft upper ambient wrap (prevents pitch-black ceilings)
     centerBounce = createBouncePoint(
       x = center[0],
       y = center[1] + half[1] * 0.34f,
@@ -92,27 +92,27 @@ internal class VisualizationBounceRig(
       r = 1.0f,
       g = 0.94f,
       b = 0.86f,
-      intensity = 11500f * refD2,
-      falloff = span * 5.2f,
+      intensity = 2400f * refD2,
+      falloff = span * 5.5f,
     )
 
-    // 5. Cool 6800K Daylight Window Portal on the detected window side (Warm vs Cool Corona contrast)
-    val portalX = center[0] - (cos(windowYaw) * half[0] * 0.82).toFloat()
-    val portalZ = center[2] - (sin(windowYaw) * half[2] * 0.82).toFloat()
+    // 5. Soft cool sky-scatter near window (main directional window light is the shadow-casting FOCUSED_SPOT)
+    val portalX = center[0] + (cos(windowYaw) * half[0] * 0.78).toFloat()
+    val portalZ = center[2] + (sin(windowYaw) * half[2] * 0.78).toFloat()
     daylightPortal = createBouncePoint(
       x = portalX,
       y = center[1] + half[1] * 0.22f,
       z = portalZ,
-      r = 0.76f,
-      g = 0.89f,
+      r = 0.78f,
+      g = 0.90f,
       b = 1.0f,
-      intensity = 22000f * refD2,
+      intensity = 3800f * refD2,
       falloff = span * 4.2f,
     )
 
     // 6. Auto-clustered 2700K–2900K Area-Light pools at actual detected hanging lamps & sconces
     val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.34f, maxClusters = 4)
-    val perFixtureIntensity = if (clusters.isNotEmpty()) (24000f * refD2) / sqrt(clusters.size.toFloat()) else 0f
+    val perFixtureIntensity = if (clusters.isNotEmpty()) (16000f * refD2) / sqrt(clusters.size.toFloat()) else 0f
     for (pos in clusters) {
       val light = createBouncePoint(
         x = pos[0],
@@ -151,46 +151,46 @@ internal class VisualizationBounceRig(
 
     when (preset) {
       "golden" -> {
-        setLight(lm, floorBounce, 1.0f, 0.78f, 0.52f, 18000f * d2 * scale)
-        setLight(lm, leftWallBounce, 1.0f, 0.82f, 0.58f, 15500f * d2 * scale)
-        setLight(lm, rightWallBounce, 0.98f, 0.85f, 0.68f, 11500f * d2 * scale)
-        setLight(lm, centerBounce, 1.0f, 0.84f, 0.62f, 13500f * d2 * scale)
-        setLight(lm, daylightPortal, 1.0f, 0.80f, 0.56f, 24000f * d2)
-        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (30000f * d2 * scale) / fixDiv)
+        setLight(lm, floorBounce, 1.0f, 0.78f, 0.52f, 2600f * d2 * scale)
+        setLight(lm, leftWallBounce, 1.0f, 0.82f, 0.58f, 2100f * d2 * scale)
+        setLight(lm, rightWallBounce, 0.98f, 0.85f, 0.68f, 1800f * d2 * scale)
+        setLight(lm, centerBounce, 1.0f, 0.84f, 0.62f, 2600f * d2 * scale)
+        setLight(lm, daylightPortal, 1.0f, 0.80f, 0.56f, 4200f * d2)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (18000f * d2 * scale) / fixDiv)
       }
       "studio" -> {
-        setLight(lm, floorBounce, 0.98f, 0.96f, 0.93f, 16000f * d2 * scale)
-        setLight(lm, leftWallBounce, 0.98f, 0.98f, 0.99f, 14500f * d2 * scale)
-        setLight(lm, rightWallBounce, 0.96f, 0.98f, 1.0f, 14000f * d2 * scale)
-        setLight(lm, centerBounce, 1.0f, 0.99f, 0.98f, 15000f * d2 * scale)
-        setLight(lm, daylightPortal, 0.88f, 0.94f, 1.0f, 22000f * d2)
-        for (f in fixturePools) setLight(lm, f, 1.0f, 0.86f, 0.66f, (18000f * d2 * scale) / fixDiv)
+        setLight(lm, floorBounce, 0.98f, 0.96f, 0.93f, 2400f * d2 * scale)
+        setLight(lm, leftWallBounce, 0.98f, 0.98f, 0.99f, 2000f * d2 * scale)
+        setLight(lm, rightWallBounce, 0.96f, 0.98f, 1.0f, 1900f * d2 * scale)
+        setLight(lm, centerBounce, 1.0f, 0.99f, 0.98f, 2600f * d2 * scale)
+        setLight(lm, daylightPortal, 0.88f, 0.94f, 1.0f, 4000f * d2)
+        for (f in fixturePools) setLight(lm, f, 1.0f, 0.86f, 0.66f, (13000f * d2 * scale) / fixDiv)
       }
       "evening" -> {
-        setLight(lm, floorBounce, warmR, warmG, warmB, 15000f * d2 * scale)
-        setLight(lm, leftWallBounce, warmR, warmG * 0.98f, warmB, 13500f * d2 * scale)
-        setLight(lm, rightWallBounce, warmR, warmG * 0.96f, warmB, 11000f * d2 * scale)
-        setLight(lm, centerBounce, warmR, warmG, warmB, 13000f * d2 * scale)
-        setLight(lm, daylightPortal, 0.54f, 0.68f, 1.0f, 9500f * d2)
-        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (36000f * d2 * scale) / fixDiv)
+        setLight(lm, floorBounce, warmR, warmG, warmB, 2200f * d2 * scale)
+        setLight(lm, leftWallBounce, warmR, warmG * 0.98f, warmB, 1800f * d2 * scale)
+        setLight(lm, rightWallBounce, warmR, warmG * 0.96f, warmB, 1600f * d2 * scale)
+        setLight(lm, centerBounce, warmR, warmG, warmB, 2200f * d2 * scale)
+        setLight(lm, daylightPortal, 0.54f, 0.68f, 1.0f, 1800f * d2)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (24000f * d2 * scale) / fixDiv)
       }
       "night" -> {
-        setLight(lm, floorBounce, warmR, warmG * 0.92f, warmB * 0.82f, 12500f * d2 * scale)
-        setLight(lm, leftWallBounce, warmR, warmG * 0.92f, warmB * 0.82f, 11500f * d2 * scale)
-        setLight(lm, rightWallBounce, warmR, warmG * 0.92f, warmB * 0.82f, 9500f * d2 * scale)
-        setLight(lm, centerBounce, warmR, warmG * 0.95f, warmB * 0.86f, 11500f * d2 * scale)
-        setLight(lm, daylightPortal, 0.44f, 0.58f, 0.96f, 4500f * d2)
-        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (42000f * d2 * scale) / fixDiv)
+        setLight(lm, floorBounce, warmR, warmG * 0.92f, warmB * 0.82f, 1800f * d2 * scale)
+        setLight(lm, leftWallBounce, warmR, warmG * 0.92f, warmB * 0.82f, 1600f * d2 * scale)
+        setLight(lm, rightWallBounce, warmR, warmG * 0.92f, warmB * 0.82f, 1400f * d2 * scale)
+        setLight(lm, centerBounce, warmR, warmG * 0.95f, warmB * 0.86f, 1900f * d2 * scale)
+        setLight(lm, daylightPortal, 0.44f, 0.58f, 0.96f, 1000f * d2)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (28000f * d2 * scale) / fixDiv)
       }
       else -> {
-        // Daylight: Corona signature Warm 2800K fixtures vs Cool 6800K window daylight contrast.
+        // Daylight: balanced indirect bounce so ceilings & dark cabinets stay readable while cast shadows stay rich.
         val dayGain = 0.72f + 0.35f * daylight
-        setLight(lm, floorBounce, 1.0f, 0.87f, 0.70f, 14000f * d2 * dayGain * scale)
-        setLight(lm, leftWallBounce, 1.0f, 0.91f, 0.80f, 12500f * d2 * dayGain * scale)
-        setLight(lm, rightWallBounce, 0.98f, 0.94f, 0.88f, 10500f * d2 * dayGain * scale)
-        setLight(lm, centerBounce, 1.0f, 0.94f, 0.86f, 11500f * d2 * dayGain * scale)
-        setLight(lm, daylightPortal, 0.76f, 0.89f, 1.0f, 24000f * d2 * (0.25f + 0.75f * daylight))
-        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (26000f * d2 * scale) / fixDiv)
+        setLight(lm, floorBounce, 1.0f, 0.87f, 0.70f, 2200f * d2 * dayGain * scale)
+        setLight(lm, leftWallBounce, 1.0f, 0.91f, 0.80f, 1800f * d2 * dayGain * scale)
+        setLight(lm, rightWallBounce, 0.98f, 0.94f, 0.88f, 1600f * d2 * dayGain * scale)
+        setLight(lm, centerBounce, 1.0f, 0.94f, 0.86f, 2400f * d2 * dayGain * scale)
+        setLight(lm, daylightPortal, 0.78f, 0.90f, 1.0f, 3800f * d2 * (0.25f + 0.75f * daylight))
+        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (16000f * d2 * scale) / fixDiv)
       }
     }
   }

@@ -95,6 +95,8 @@ internal class TexturedGltfAsset private constructor(
             importedNames[entity] = names
           }
           var glazingOnly = true
+          var hasAnyGlazing = false
+          val entityLower = asset.getName(entity).orEmpty().lowercase(Locale.ROOT)
           for (index in 0 until manager.getPrimitiveCount(instance)) {
             val imported = manager.getMaterialInstanceAt(instance, index)
             var material = imported.material
@@ -137,16 +139,25 @@ internal class TexturedGltfAsset private constructor(
               }
             }
             if (material.reflectionMode == Material.ReflectionMode.SCREEN_SPACE) screenSpaceMaterials++
+            val isSheerCurtain = !isExterior &&
+              (source?.transparent == true || material.blendingMode != Material.BlendingMode.OPAQUE) &&
+              (lowerName.contains("curtain") || lowerName.contains("tulle") ||
+                lowerName.contains("sheer") || lowerName.contains("parda") || lowerName.contains("voile"))
             val isGlazing = surface == OpticalSurface.GLASS || surface == OpticalSurface.FROSTED_GLASS ||
+              surface == OpticalSurface.TINTED_GLASS || isSheerCurtain ||
               lowerName.contains("glass") || lowerName.contains("glazing") ||
               lowerName.contains("window") || lowerName.contains("oyna")
-            if (!isGlazing) {
+            if (isGlazing) {
+              hasAnyGlazing = true
+            } else {
               glazingOnly = false
             }
           }
-          // Only transparent window glass should let sunlight pass through without casting shadows.
-          // All furniture, walls, curtains, and solid geometry MUST cast and receive shadows automatically.
-          if (glazingOnly) {
+          // Transparent glazing (and multi-primitive interior windows containing glass) should let sunlight
+          // stream into the room instead of acting as a solid black shadow wall.
+          val passWindowLight = !isExterior && hasAnyGlazing &&
+            (entityLower.contains("window") || entityLower.contains("oyna") || entityLower.contains("glaz"))
+          if (glazingOnly || passWindowLight) {
             if (manager.isShadowCaster(instance)) {
               manager.setCastShadows(instance, false)
               transparentCasters++

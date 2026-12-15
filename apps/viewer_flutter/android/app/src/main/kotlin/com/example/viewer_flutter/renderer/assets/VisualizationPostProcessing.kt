@@ -58,19 +58,19 @@ internal class VisualizationPostProcessing(
       else -> 0.01f
     }
     val shadowGamma = when (preset) {
-      "night" -> 0.84f
-      "evening" -> 0.88f
-      "golden" -> 0.94f
-      else -> 0.98f
+      "night" -> 0.82f
+      "evening" -> 0.86f
+      "golden" -> 0.90f
+      else -> 0.93f
     }
     val look = when (preset) {
       "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
       else -> ToneMapper.Agx.AgxLook.NONE
     }
-    // Gentle warm filmic black lift (Corona-style soft charcoal shadows instead of crushed 0.0).
-    val liftR = if (dusk) 0.008f else 0.012f
-    val liftG = if (dusk) 0.008f else 0.011f
-    val liftB = if (dusk) 0.010f else 0.010f
+    // Gentle filmic black lift so dark appliances & ceiling corners hold soft shadow detail instead of crushing to #000.
+    val liftR = if (dusk) 0.0045f else 0.0065f
+    val liftG = if (dusk) 0.0045f else 0.0062f
+    val liftB = if (dusk) 0.0055f else 0.0060f
 
     val toneMapper = ToneMapper.Agx(look)
     val nextGrading = ColorGrading.Builder()
@@ -85,7 +85,7 @@ internal class VisualizationPostProcessing(
       )
       .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
       .whiteBalance(wbTemp * 0.60f + warmth, wbTint * 0.55f)
-      .contrast(1.0f + (seasonContrast - 1.0f) * 0.28f - if (dusk) 0.05f else 0.0f)
+      .contrast(1.03f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
       .vibrance(1.06f)
       .saturation(1.0f + (seasonSaturation - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
       .build(engine)

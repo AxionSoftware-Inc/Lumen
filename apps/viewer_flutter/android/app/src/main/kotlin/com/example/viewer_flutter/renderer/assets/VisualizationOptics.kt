@@ -21,8 +21,12 @@ internal enum class OpticalSurface {
   companion object {
     private val words = Regex("[\\p{L}]+")
     private val water = setOf("water", "seawater", "poolwater", "oceanwater", "riverwater", "lakewater", "wasser", "suv", "вода")
-    private val glass = setOf("glass", "glassreal", "glazing", "glazedglass", "windowglass", "verre", "shisha", "oyna", "стекло")
-    private val accessories = setOf("frame", "trim", "seal", "gasket", "decal", "handle", "fiberglass", "fiber", "fibre", "paint")
+    private val glass = setOf("glass", "glassreal", "glazing", "glazedglass", "windowglass", "window", "verre", "shisha", "oyna", "стекло")
+    private val accessories = setOf(
+      "frame", "trim", "seal", "gasket", "decal", "handle", "fiberglass", "fiber", "fibre", "paint",
+      "sill", "mullion", "casing", "shutter", "blind", "curtain", "curtains", "wood", "wooden",
+      "aluminum", "aluminium", "steel", "metal", "plastic", "pvc", "wall", "brick",
+    )
 
     fun fromMaterialName(name: String): OpticalSurface? {
       val tokens = words.findAll(name.lowercase(Locale.ROOT)).map { it.value }.toSet()

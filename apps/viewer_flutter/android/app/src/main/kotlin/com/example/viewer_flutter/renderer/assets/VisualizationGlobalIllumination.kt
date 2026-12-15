@@ -84,31 +84,32 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = 1.42f
-      bias = 0.0005f
-      // Half-res GTAO with HIGH low-pass filter & HIGH bilateral upsampling gives smooth, noise-free contact AO.
+      power = 1.75f
+      bias = 0.0004f
+      // Half-res GTAO with HIGH quality, low-pass filter & bilateral upsampling gives crisp, noise-free contact AO.
       resolution = 0.5f
-      quality = View.QualityLevel.MEDIUM
+      quality = View.QualityLevel.HIGH
       lowPassFilter = View.QualityLevel.HIGH
       upsampling = View.QualityLevel.HIGH
       bilateralThreshold = 0.05f
       bentNormals = true
-      gtaoSampleSliceCount = 6
-      gtaoSampleStepsPerSlice = 4
+      gtaoSampleSliceCount = 8
+      gtaoSampleStepsPerSlice = 6
       gtaoThicknessHeuristic = 0.004f
-      // Enable Screen-Space Cone Tracing for velvety grounded contact shadows under chair legs, cups, and corners.
+      // Enable Screen-Space Cone Tracing for grounded contact shadows under appliances, stands, and corners.
+      // Filament expects ssctLightDirection as the ray travel direction (dy < 0 pointing downward onto the floor).
       ssctEnabled = enabled
-      ssctLightDirection = floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
+      ssctLightDirection = floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
       ssctLightConeRad = 0.36f
-      ssctIntensity = 0.78f
-      ssctShadowDistance = (sceneDistance * 0.05).coerceIn(0.22, 4.0).toFloat()
-      ssctContactDistanceMax = (sceneDistance * 0.015).coerceIn(0.06, 1.5).toFloat()
-      ssctSampleCount = 4
+      ssctIntensity = 1.45f
+      ssctShadowDistance = (sceneDistance * 0.16).coerceIn(0.45, 4.5).toFloat()
+      ssctContactDistanceMax = (sceneDistance * 0.05).coerceIn(0.18, 1.8).toFloat()
+      ssctSampleCount = 8
       ssctRayCount = 1
     }
   }
 
-  /** Configures reliable hardware-accelerated PCF sun shadows across all cascades. */
+  /** Configures reliable hardware-accelerated PCF shadows with crisp object contact and smooth edges. */
   fun applySoftShadows(view: View) {
     view.setShadowType(View.ShadowType.PCF)
   }
@@ -178,18 +179,19 @@ internal class VisualizationGlobalIllumination(
       "lavender" -> { skyR *= 1.06f; skyB *= 1.18f }
     }
 
-    // Build 3-band SH (9 vec3 = 27 floats) from sky hemisphere (+Y), ground bounce (-Y),
-    // and subtle directional sun-bounce lobe (-sunDirection).
-    val l0R = (skyR + groundR) * 0.50f
-    val l0G = (skyG + groundG) * 0.50f
-    val l0B = (skyB + groundB) * 0.50f
+    // Build 3-band SH (9 vec3 = 27 floats) calibrated so walls & ceilings have soft
+    // Corona-style indirect bounce while shadowed areas keep ~4.5:1 architectural contrast.
+    val shScale = 0.66f
+    val l0R = (skyR + groundR) * 0.50f * shScale
+    val l0G = (skyG + groundG) * 0.50f * shScale
+    val l0B = (skyB + groundB) * 0.50f * shScale
 
-    val dyR = (skyR - groundR) * 0.38f
-    val dyG = (skyG - groundG) * 0.38f
-    val dyB = (skyB - groundB) * 0.38f
+    val dyR = (skyR - groundR) * 0.42f * shScale
+    val dyG = (skyG - groundG) * 0.42f * shScale
+    val dyB = (skyB - groundB) * 0.42f * shScale
 
-    // Subtle horizontal bounce toward the sunlit side (-dx, -dz).
-    val sunBounce = 0.14f * daylight
+    // Directional horizontal bounce toward the sunlit/window side (-dx, -dz).
+    val sunBounce = 0.26f * daylight
     val sx = -sunDirection[0] * sunBounce
     val sz = -sunDirection[2] * sunBounce
 

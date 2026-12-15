@@ -1017,8 +1017,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         if (into != null) return _projectStore.addModel(into, selected);
         final name = LumenModelImporter.stripExtension(selected.name);
         final lower = name.toLowerCase();
-        final exterior =
-            !['interior', 'apartment', 'bedroom', 'room'].any(lower.contains);
+        final exterior = ![
+          'interior', 'interyer', 'apartment', 'bedroom', 'room', 'xona',
+          'oshxona', 'mehmonxona', 'zal', 'office', 'ofis', 'kitchen',
+          'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
+          'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
+        ].any(lower.contains);
         return _projectStore.create(
           name: name.isEmpty
               ? 'Import qilingan loyiha'
@@ -1119,10 +1123,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         final bytes = (entry['sizeBytes'] as num?)?.toDouble() ?? 0.0;
         if (name.isEmpty || path.isEmpty) continue;
         final lower = name.toLowerCase();
-        final isExterior = !lower.contains('interior') &&
-            !lower.contains('apartment') &&
-            !lower.contains('bedroom') &&
-            !lower.contains('room');
+        final isExterior = ![
+          'interior', 'interyer', 'apartment', 'bedroom', 'room', 'xona',
+          'oshxona', 'mehmonxona', 'zal', 'office', 'ofis', 'kitchen',
+          'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
+          'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
+        ].any(lower.contains);
         final mb = (bytes / (1024 * 1024)).toStringAsFixed(1);
         final displayName = name
             .replaceAll(RegExp(r'\.glb$', caseSensitive: false), '')
