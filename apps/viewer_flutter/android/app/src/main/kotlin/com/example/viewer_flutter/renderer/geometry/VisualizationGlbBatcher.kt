@@ -524,221 +524,34 @@ internal object VisualizationGlbBatcher {
       val clusterDense = spanX < 25f && spanZ < 25f &&
         ((!isLarge && triTotal >= 1500) || (isLarge && triTotal >= 4000))
       if (clusterDense) {
-        var cSize = 16
-        while (cSize < totalVerts * 2) cSize = cSize shl 1
-        val cMask = cSize - 1
-        val cBuckets = IntArray(cSize) { -1 }
-        val cKeyX = IntArray(totalVerts)
-        val cKeyY = IntArray(totalVerts)
-        val cKeyZ = IntArray(totalVerts)
-        val cSumX = FloatArray(totalVerts)
-        val cSumY = FloatArray(totalVerts)
-        val cSumZ = FloatArray(totalVerts)
-        val cCnt = IntArray(totalVerts)
-        val vCellId = IntArray(totalVerts)
-        var cellCount = 0
-        val invStep = if (isLarge) 200f else 142f
-        for (v in 0 until totalVerts) {
-          val kx = (tmpPos[v * 3] * invStep).roundToInt()
-          val ky = (tmpPos[v * 3 + 1] * invStep).roundToInt()
-          val kz = (tmpPos[v * 3 + 2] * invStep).roundToInt()
-          var ch = kx * 73856093 xor ky * 19349663 xor kz * 83492791
-          var cs = ch and cMask
-          var foundC = -1
-          while (true) {
-            val cand = cBuckets[cs]
-            if (cand < 0) break
-            if (cKeyX[cand] == kx && cKeyY[cand] == ky && cKeyZ[cand] == kz) {
-              foundC = cand
-              break
-            }
-            cs = (cs + 1) and cMask
-          }
-          val cid = if (foundC >= 0) foundC else {
-            val id = cellCount++
-            cKeyX[id] = kx; cKeyY[id] = ky; cKeyZ[id] = kz
-            cBuckets[cs] = id
-            id
-          }
-          cSumX[cid] += tmpPos[v * 3]
-          cSumY[cid] += tmpPos[v * 3 + 1]
-          cSumZ[cid] += tmpPos[v * 3 + 2]
-          cCnt[cid]++
-          vCellId[v] = cid
-        }
-        for (v in 0 until totalVerts) {
-          val cid = vCellId[v]
-          val invC = 1f / cCnt[cid]
-          tmpPos[v * 3] = cSumX[cid] * invC
-          tmpPos[v * 3 + 1] = cSumY[cid] * invC
-          tmpPos[v * 3 + 2] = cSumZ[cid] * invC
-        }
+        MeshVertexOptimizer.clusterDensePositions(
+          positions = tmpPos,
+          vertexCount = totalVerts,
+          invStep = if (isLarge) 200f else 142f,
+        )
       }
 
       // Micro-bevel corner normal softening (interior-sized scenes only; zero added geometry)
       if (spanX < 25f && spanZ < 25f && tmpNorm != null && totalVerts > 0) {
-        var bSize = 16
-        while (bSize < totalVerts * 2) bSize = bSize shl 1
-        val bMask = bSize - 1
-        val bBuckets = IntArray(bSize) { -1 }
-        val bKeyX = IntArray(totalVerts)
-        val bKeyY = IntArray(totalVerts)
-        val bKeyZ = IntArray(totalVerts)
-        val bSumX = FloatArray(totalVerts)
-        val bSumY = FloatArray(totalVerts)
-        val bSumZ = FloatArray(totalVerts)
-        val bCnt = IntArray(totalVerts)
-        val bVertCid = IntArray(totalVerts)
-        var bCount = 0
-        for (v in 0 until totalVerts) {
-          val kx = (tmpPos[v * 3] * 1000f).roundToInt()
-          val ky = (tmpPos[v * 3 + 1] * 1000f).roundToInt()
-          val kz = (tmpPos[v * 3 + 2] * 1000f).roundToInt()
-          val bh = kx * 73856093 xor ky * 19349663 xor kz * 83492791
-          var bs = bh and bMask
-          var foundB = -1
-          while (true) {
-            val cand = bBuckets[bs]
-            if (cand < 0) break
-            if (bKeyX[cand] == kx && bKeyY[cand] == ky && bKeyZ[cand] == kz) {
-              foundB = cand
-              break
-            }
-            bs = (bs + 1) and bMask
-          }
-          val cid = if (foundB >= 0) foundB else {
-            val id = bCount++
-            bKeyX[id] = kx; bKeyY[id] = ky; bKeyZ[id] = kz
-            bBuckets[bs] = id
-            id
-          }
-          bSumX[cid] += tmpNorm[v * 3]
-          bSumY[cid] += tmpNorm[v * 3 + 1]
-          bSumZ[cid] += tmpNorm[v * 3 + 2]
-          bCnt[cid]++
-          bVertCid[v] = cid
-        }
-        for (v in 0 until totalVerts) {
-          val cid = bVertCid[v]
-          if (bCnt[cid] <= 1) continue
-          val axRaw = bSumX[cid]
-          val ayRaw = bSumY[cid]
-          val azRaw = bSumZ[cid]
-          val aLen = sqrt(axRaw * axRaw + ayRaw * ayRaw + azRaw * azRaw)
-          if (aLen <= 1e-4f) continue
-          val ax = axRaw / aLen
-          val ay = ayRaw / aLen
-          val az = azRaw / aLen
-          val oxRaw = tmpNorm[v * 3]
-          val oyRaw = tmpNorm[v * 3 + 1]
-          val ozRaw = tmpNorm[v * 3 + 2]
-          val oLen = sqrt(oxRaw * oxRaw + oyRaw * oyRaw + ozRaw * ozRaw)
-          if (oLen <= 1e-4f) continue
-          val ox = oxRaw / oLen
-          val oy = oyRaw / oLen
-          val oz = ozRaw / oLen
-          val dot = ox * ax + oy * ay + oz * az
-          if (dot in 0.25f..0.92f) {
-            val bx = ox * 0.82f + ax * 0.18f
-            val by = oy * 0.82f + ay * 0.18f
-            val bz = oz * 0.82f + az * 0.18f
-            val bLen = sqrt(bx * bx + by * by + bz * bz)
-            if (bLen > 1e-4f) {
-              tmpNorm[v * 3] = bx / bLen
-              tmpNorm[v * 3 + 1] = by / bLen
-              tmpNorm[v * 3 + 2] = bz / bLen
-              totalBeveledVerts++
-            }
-          }
-        }
+        totalBeveledVerts += MicroBevelNormalSmoother.softenHardEdges(tmpPos, tmpNorm, totalVerts)
       }
 
-      // Weld duplicate vertices (pos + norm + uv) via primitive open-addressing hash table.
-      val normScale = if (clusterDense) 16f else 1000f
-      val uvScale = if (clusterDense) 64f else 4096f
-      var tableSize = 16
-      while (tableSize < totalVerts * 2) tableSize = tableSize shl 1
-      val tableMask = tableSize - 1
-      val buckets = IntArray(tableSize) { -1 }
-      val remap = IntArray(totalVerts)
-      val uniqueSrc = IntArray(totalVerts)
-      var uniqueVerts = 0
-
-      for (v in 0 until totalVerts) {
-        val px = (tmpPos[v * 3] * 10000f).roundToInt()
-        val py = (tmpPos[v * 3 + 1] * 10000f).roundToInt()
-        val pz = (tmpPos[v * 3 + 2] * 10000f).roundToInt()
-        val nx = if (tmpNorm != null) (tmpNorm[v * 3] * normScale).roundToInt() else 0
-        val ny = if (tmpNorm != null) (tmpNorm[v * 3 + 1] * normScale).roundToInt() else 0
-        val nz = if (tmpNorm != null) (tmpNorm[v * 3 + 2] * normScale).roundToInt() else 0
-        val ux = if (tmpUv != null) (tmpUv[v * 2] * uvScale).roundToInt() else 0
-        val uy = if (tmpUv != null) (tmpUv[v * 2 + 1] * uvScale).roundToInt() else 0
-
-        var h = px * 73856093 xor py * 19349663 xor pz * 83492791
-        h = h xor (nx * 2654435761L.toInt() xor ny * 1597334677 xor nz * 3812015801L.toInt())
-        h = h xor (ux * 2246822519L.toInt() xor uy * 3266489917L.toInt())
-        var slot = h and tableMask
-        var found = -1
-        while (true) {
-          val cand = buckets[slot]
-          if (cand < 0) break
-          val sv = uniqueSrc[cand]
-          if ((tmpPos[sv * 3] * 10000f).roundToInt() == px &&
-            (tmpPos[sv * 3 + 1] * 10000f).roundToInt() == py &&
-            (tmpPos[sv * 3 + 2] * 10000f).roundToInt() == pz &&
-            (tmpNorm == null || (
-              (tmpNorm[sv * 3] * normScale).roundToInt() == nx &&
-                (tmpNorm[sv * 3 + 1] * normScale).roundToInt() == ny &&
-                (tmpNorm[sv * 3 + 2] * normScale).roundToInt() == nz
-              )) &&
-            (tmpUv == null || (
-              (tmpUv[sv * 2] * uvScale).roundToInt() == ux &&
-                (tmpUv[sv * 2 + 1] * uvScale).roundToInt() == uy
-              ))
-          ) {
-            found = cand
-            break
-          }
-          slot = (slot + 1) and tableMask
-        }
-        if (found >= 0) {
-          remap[v] = found
-        } else {
-          val id = uniqueVerts++
-          uniqueSrc[id] = v
-          buckets[slot] = id
-          remap[v] = id
-        }
-      }
-
-      // Filter out degenerate and zero-area triangles.
-      val validIdx = IntArray(totalIndices)
-      var validIndexCount = 0
-      var t = 0
-      while (t + 2 < totalIndices) {
-        val i0 = remap[tmpIdx[t]]
-        val i1 = remap[tmpIdx[t + 1]]
-        val i2 = remap[tmpIdx[t + 2]]
-        t += 3
-        if (i0 == i1 || i1 == i2 || i0 == i2) continue
-        val s0 = uniqueSrc[i0] * 3
-        val s1 = uniqueSrc[i1] * 3
-        val s2 = uniqueSrc[i2] * 3
-        val ax = tmpPos[s1] - tmpPos[s0]
-        val ay = tmpPos[s1 + 1] - tmpPos[s0 + 1]
-        val az = tmpPos[s1 + 2] - tmpPos[s0 + 2]
-        val bx = tmpPos[s2] - tmpPos[s0]
-        val by = tmpPos[s2 + 1] - tmpPos[s0 + 1]
-        val bz = tmpPos[s2 + 2] - tmpPos[s0 + 2]
-        val cx = ay * bz - az * by
-        val cy = az * bx - ax * bz
-        val cz = ax * by - ay * bx
-        if (cx * cx + cy * cy + cz * cz < 1e-16f) continue
-        validIdx[validIndexCount++] = i0
-        validIdx[validIndexCount++] = i1
-        validIdx[validIndexCount++] = i2
-      }
+      // Weld duplicate vertices (pos + norm + uv) and drop degenerate/zero-area triangles.
+      val welded = MeshVertexOptimizer.weldAndFilterTriangles(
+        positions = tmpPos,
+        normals = tmpNorm,
+        uvs = tmpUv,
+        indices = tmpIdx,
+        vertexCount = totalVerts,
+        indexCount = totalIndices,
+        clusterDense = clusterDense,
+      )
+      val validIndexCount = welded.validIndexCount
       if (validIndexCount == 0) continue
+      val uniqueVerts = welded.uniqueVerts
+      val uniqueSrc = welded.uniqueSrc
+      val validIdx = welded.validIndices
+      val tableSize = welded.tableSize
 
       totalRawVerts += totalVerts
       totalWeldedVerts += uniqueVerts
@@ -748,65 +561,15 @@ internal object VisualizationGlbBatcher {
       // Check watertight outward-facing solid per batch so closed props can drop doubleSided overdraw.
       if (matIdx >= 0 && matIdx !in openOrInwardMats) {
         checkedBatchMats.add(matIdx)
-        val posBuckets = IntArray(tableSize) { -1 }
-        val posIdOfVert = IntArray(uniqueVerts)
-        var uniquePosCount = 0
-        for (u in 0 until uniqueVerts) {
-          val sv = uniqueSrc[u]
-          val px = (tmpPos[sv * 3] * 10000f).roundToInt()
-          val py = (tmpPos[sv * 3 + 1] * 10000f).roundToInt()
-          val pz = (tmpPos[sv * 3 + 2] * 10000f).roundToInt()
-          var ph = px * 73856093 xor py * 19349663 xor pz * 83492791
-          var pslot = ph and tableMask
-          var foundPos = -1
-          while (true) {
-            val cand = posBuckets[pslot]
-            if (cand < 0) break
-            val csv = uniqueSrc[cand]
-            if ((tmpPos[csv * 3] * 10000f).roundToInt() == px &&
-              (tmpPos[csv * 3 + 1] * 10000f).roundToInt() == py &&
-              (tmpPos[csv * 3 + 2] * 10000f).roundToInt() == pz
-            ) {
-              foundPos = posIdOfVert[cand]
-              break
-            }
-            pslot = (pslot + 1) and tableMask
-          }
-          if (foundPos >= 0) {
-            posIdOfVert[u] = foundPos
-          } else {
-            val pid = uniquePosCount++
-            posIdOfVert[u] = pid
-            posBuckets[pslot] = u
-          }
-        }
-        val edgeKeys = LongArray(validIndexCount)
-        var signedVol = 0.0
-        var eCount = 0
-        var ti = 0
-        while (ti + 2 < validIndexCount) {
-          val u0 = validIdx[ti]; val u1 = validIdx[ti + 1]; val u2 = validIdx[ti + 2]
-          ti += 3
-          val sv0 = uniqueSrc[u0] * 3; val sv1 = uniqueSrc[u1] * 3; val sv2 = uniqueSrc[u2] * 3
-          val ax = tmpPos[sv0].toDouble(); val ay = tmpPos[sv0 + 1].toDouble(); val az = tmpPos[sv0 + 2].toDouble()
-          val bx = tmpPos[sv1].toDouble(); val by = tmpPos[sv1 + 1].toDouble(); val bz = tmpPos[sv1 + 2].toDouble()
-          val cx = tmpPos[sv2].toDouble(); val cy = tmpPos[sv2 + 1].toDouble(); val cz = tmpPos[sv2 + 2].toDouble()
-          signedVol += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6.0
-          val p0 = posIdOfVert[u0]; val p1 = posIdOfVert[u1]; val p2 = posIdOfVert[u2]
-          edgeKeys[eCount++] = (minOf(p0, p1).toLong() shl 32) or (maxOf(p0, p1).toLong() and 0xFFFFFFFFL)
-          edgeKeys[eCount++] = (minOf(p1, p2).toLong() shl 32) or (maxOf(p1, p2).toLong() and 0xFFFFFFFFL)
-          edgeKeys[eCount++] = (minOf(p2, p0).toLong() shl 32) or (maxOf(p2, p0).toLong() and 0xFFFFFFFFL)
-        }
-        java.util.Arrays.sort(edgeKeys, 0, eCount)
-        var hasBoundary = false
-        var ei = 0
-        while (ei < eCount) {
-          var run = 1
-          while (ei + run < eCount && edgeKeys[ei + run] == edgeKeys[ei]) run++
-          if (run == 1) { hasBoundary = true; break }
-          ei += run
-        }
-        if (hasBoundary || signedVol <= 0.0) {
+        if (!MeshVertexOptimizer.isWatertightOutwardSolid(
+            positions = tmpPos,
+            uniqueSrc = uniqueSrc,
+            uniqueVerts = uniqueVerts,
+            validIndices = validIdx,
+            validIndexCount = validIndexCount,
+            tableSize = tableSize,
+          )
+        ) {
           openOrInwardMats.add(matIdx)
         }
       }

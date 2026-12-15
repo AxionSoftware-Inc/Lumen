@@ -46,28 +46,26 @@ import java.nio.channels.FileChannel
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.cos
-import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
-import com.example.viewer_flutter.renderer.lighting.InteriorGiSolver
-import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
+import com.example.viewer_flutter.renderer.geometry.InteriorRoomBoundsAnalyzer
+import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.example.viewer_flutter.renderer.lighting.InteriorGiCoordinator
+import com.example.viewer_flutter.renderer.lighting.InteriorLightRig
 import com.example.viewer_flutter.renderer.materials.MaterialFinish
 import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
-import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.materials.ViewportMaterial
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.lighting.VisualizationBounceRig
 import com.example.viewer_flutter.renderer.lighting.VisualizationBuildingLighting
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.lighting.VisualizationGlobalIllumination
-import com.example.viewer_flutter.renderer.lighting.VisualizationInteriorIbl
 import com.example.viewer_flutter.renderer.lighting.VisualizationLightingAnimator
 import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.postprocess.VisualizationPostProcessing
-import com.example.viewer_flutter.renderer.shadows.VisualizationShadowCache
 import com.example.viewer_flutter.renderer.export.VisualizationVideoExportPolicy
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.environment.WATER_LAYER
@@ -120,17 +118,8 @@ internal class VisualizationSampleView(
   private var aoRadius = 0.25f
   private var aoIntensity = 0.95f
   private var baseSceneDistance = 10.0
-  private val interiorLights = mutableListOf<Int>()
-  private var interiorWindowSpot: Int = 0
-  private var interiorKeySpot: Int = 0
-  private var interiorCeilingLight: Int = 0
-  private var interiorRefD2: Float = 1f
   private var interiorFloorY: Float = 0f
   private var interiorCeilingY: Float = 3.0f
-  private var interiorWindowAngle: Double = 0.65
-  private var interiorWindowDirX: Float = 0.796f
-  private var interiorWindowDirZ: Float = 0.605f
-  private var interiorPrimaryShadowDir = floatArrayOf(-0.62f, -0.64f, -0.45f)
   private var swapChain: SwapChain? = null
   private var sample: TexturedGltfAsset? = null
   private var ibl: com.google.android.filament.IndirectLight? = null
@@ -148,17 +137,12 @@ internal class VisualizationSampleView(
   private val globalIllumination by lazy { VisualizationGlobalIllumination(engine, scene) }
   private val bounceRig by lazy { VisualizationBounceRig(engine, scene) }
   private val postProcessing by lazy { VisualizationPostProcessing(engine, view) }
-  private val shadowCache by lazy { VisualizationShadowCache(engine, scene) }
-  private val giSolver = InteriorGiSolver()
-  private var interiorPortals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList()
+  private val interiorLightRig by lazy { InteriorLightRig(engine, scene) }
+  private val interiorGi by lazy { InteriorGiCoordinator(engine, scene, globalIllumination, bounceRig) }
   private var lastLightingPreset: String = "daylight"
   private var lastSunRgb = floatArrayOf(1f, 0.96f, 0.90f)
   private var lastSunStrength: Float = 1.0f
   private var lastSkyStrength: Float = 1.0f
-  private var lastGiFloorRgb: FloatArray? = null
-  private var lastGiWallRgb: FloatArray? = null
-  private var interiorBackdrop: String = "garden"
-  private var syncedInteriorIblWithGi = false
   private var taaResetStage = 0
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
@@ -342,7 +326,7 @@ internal class VisualizationSampleView(
         projectKey?.let { "lumen-project:$it" } ?: filePath ?: assetPath ?: sceneId, isExterior,
       ) { path -> context.assets.open("flutter_assets/$path") }
       sample?.bounds?.let { rawBounds ->
-        val bounds = if (!isExterior) computeInteriorRoomBounds(sample!!, rawBounds) else rawBounds
+        val bounds = if (!isExterior) updateInteriorRoomBounds(sample!!, rawBounds) else rawBounds
         center = bounds.center
         val half = bounds.halfExtent
         // Strong contact AO proportional to room/model height so objects feel grounded on the floor.
@@ -388,9 +372,8 @@ internal class VisualizationSampleView(
         val rawMaxExtent = max(rawHalf[0], max(rawHalf[1], rawHalf[2])).toDouble().coerceAtLeast(1.0)
         val unifiedMaxDist = max(350.0, rawMaxExtent * 8.0)
         if (!isExterior) {
-          val windowAngle = computeInteriorWindowAngle(sample!!, center)
-          interiorWindowAngle = windowAngle
-          interiorPortals = InteriorWindowPortalDetector.detect(engine, sample!!, center, half, windowAngle)
+          val windowAngle = InteriorRoomBoundsAnalyzer.computeWindowAngle(engine, sample!!, center)
+          val portals = interiorGi.detectPortals(sample!!, center, half, windowAngle)
           // Use a room-oriented prefiltered interior cubemap so kettles, appliances, and floors
           // reflect warm room walls and daylight windows rather than an outdoor sky dome.
           rebuildInteriorIbl(
@@ -400,13 +383,13 @@ internal class VisualizationSampleView(
             altitude = 38.0,
             preset = "day",
           )
-          addInteriorLights(half, windowAngle)
+          interiorLightRig.install(center, half, interiorFloorY, interiorCeilingY, windowAngle)
           bounceRig.install(
             center = center,
             half = half,
             windowYaw = windowAngle,
             fixturePositions = sample?.interiorFixturePositions ?: emptyList(),
-            portals = interiorPortals,
+            portals = portals,
           )
           // Cross-lit camera angle (~62 deg from window normal) so directional window shadows
           // stretch visibly across the floor instead of hiding directly behind furniture.
@@ -477,7 +460,7 @@ internal class VisualizationSampleView(
         exteriorEnvironment?.setProceduralSkyVisible(true)
         // For interiors, align initial sun azimuth with the detected window (+14° diagonal slant)
         // at 26° altitude so sunlight streams directly through the window into the room.
-        val initAzimuth = if (isExterior) 248.0 else (Math.toDegrees(interiorWindowAngle) + 14.0)
+        val initAzimuth = if (isExterior) 248.0 else (Math.toDegrees(interiorGi.windowAngle) + 14.0)
         val initAltitude = if (isExterior) 16.0 else 26.0
         applyLighting("daylight", "summer", initAzimuth, initAltitude, 0.0, false)
       }
@@ -617,11 +600,16 @@ internal class VisualizationSampleView(
           sample?.takeUnless { it.isLoading }?.let { asset ->
             asset.setClayMode(clayEnabled)
             if (!isExterior) {
-              val bounds = computeInteriorRoomBounds(asset, asset.bounds)
+              val bounds = updateInteriorRoomBounds(asset, asset.bounds)
               globalIllumination.useRoomReflectance(if (clayEnabled) null else asset.roomReflectance)
-              giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
-              giSolver.invalidate()
-              syncedInteriorIblWithGi = false
+              interiorGi.sampleSurfelsAndInvalidate(
+                asset = asset,
+                roomCenter = bounds.center,
+                roomHalf = bounds.halfExtent,
+                floorY = interiorFloorY,
+                ceilingY = interiorCeilingY,
+                resetIblSync = true,
+              )
               syncInteriorGiAndShadows(asset)
             }
           }
@@ -633,7 +621,7 @@ internal class VisualizationSampleView(
         "setInteriorBackdrop" -> {
           val mode = (call.arguments as? String)?.trim().orEmpty().ifEmpty { "garden" }
           if (!isExterior) {
-            interiorBackdrop = mode
+            interiorGi.backdrop = mode
             exteriorEnvironment?.setInteriorBackdrop(mode)
             rebuildInteriorIbl()
             settleFrames = 6
@@ -955,11 +943,15 @@ internal class VisualizationSampleView(
     updateWaterReflection(asset)
     setScreenSpaceReflections(true)
     if (!isExterior) {
-      syncedInteriorIblWithGi = false
-      giSolver.invalidate()
-      shadowCache.invalidate()
-      val bounds = computeInteriorRoomBounds(asset, asset.bounds)
-      giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
+      val bounds = updateInteriorRoomBounds(asset, asset.bounds)
+      interiorGi.sampleSurfelsAndInvalidate(
+        asset = asset,
+        roomCenter = bounds.center,
+        roomHalf = bounds.halfExtent,
+        floorY = interiorFloorY,
+        ceilingY = interiorCeilingY,
+        resetIblSync = true,
+      )
       syncInteriorGiAndShadows(asset, forceRebake = true)
     }
     settleFrames = 2
@@ -1155,7 +1147,7 @@ internal class VisualizationSampleView(
       enabled = aoEnabled,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = if (isExterior) sunDirection else interiorPrimaryShadowDir,
+      sunDirection = if (isExterior) sunDirection else interiorLightRig.primaryShadowDir,
       sceneDistance = baseSceneDistance,
       isExterior = isExterior,
       motionTier = false,
@@ -1247,416 +1239,11 @@ internal class VisualizationSampleView(
     )
   }
 
-  private fun addInteriorLights(half: FloatArray, windowAngle: Double) {
-    // Use the actual structural floor-to-ceiling height so spotlights sit cleanly
-    // near the ceiling (not at furniture/eye height) and inverse-square lux scales properly.
-    val roomHeight = (interiorCeilingY - interiorFloorY).coerceAtLeast(half[1] * 2.0f).coerceAtLeast(2.2f)
-    val refDist = kotlin.math.min(roomHeight * 0.5f, 1.85f).coerceAtLeast(1.0f)
-    val d2 = refDist * refDist
-    interiorRefD2 = d2
-    val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
-    val minHoriz = kotlin.math.min(half[0], half[2]).coerceAtLeast(0.6f)
-    // Keep spotlights cleanly below ceiling soffits, AC ducts, and hanging lamp canopies (~2.8–3.05m).
-    val ceilingY = interiorFloorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
-    val windowLightY = interiorFloorY + kotlin.math.min(roomHeight * 0.62f, 2.85f)
-
-    val winDirX = cos(windowAngle).toFloat()
-    val winDirZ = sin(windowAngle).toFloat()
-    interiorWindowDirX = winDirX
-    interiorWindowDirZ = winDirZ
-    val sideX = -winDirZ
-    val sideZ = winDirX
-
-    fun normalize3(x: Float, y: Float, z: Float): FloatArray {
-      val len = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-4f)
-      return floatArrayOf(x / len, y / len, z / len)
-    }
-
-    // 1. Shadow-casting Window Daylight Portal (FOCUSED_SPOT with 1024x1024 shadow map for high FPS):
-    // Enters from high on the window side diagonally across the room floor with smooth feathered edges.
-    val windowShadow = LightManager.ShadowOptions().apply {
-      mapSize = 1024
-      shadowCascades = 1
-      stable = false
-      shadowNearHint = (minHoriz * 0.10f).coerceIn(0.12f, 0.45f)
-      shadowFarHint = max(maxHoriz, roomHeight) * 5.5f
-      normalBias = 0.95f
-      constantBias = 0.0007f
-      shadowBulbRadius = 0.16f
-      screenSpaceContactShadows = false
-    }
-    val winAim = normalize3(
-      -winDirX * 0.80f - sideX * 0.16f,
-      -0.58f,
-      -winDirZ * 0.80f - sideZ * 0.16f,
-    )
-    interiorPrimaryShadowDir = winAim
-    fun buildWindow(resolution: Int, castShadows: Boolean): Int {
-      windowShadow.mapSize = resolution
-      val windowSpot = EntityManager.get().create()
-      LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-        .color(0.95f, 0.97f, 1.0f)
-        .intensity(245000f * d2)
-        .position(
-          center[0] + winDirX * half[0] * 0.78f + sideX * half[0] * 0.10f,
-          windowLightY,
-          center[2] + winDirZ * half[2] * 0.78f + sideZ * half[2] * 0.10f,
-        )
-        .direction(winAim[0], winAim[1], winAim[2])
-        .spotLightCone(0.78f, 1.32f)
-        .falloff(maxHoriz * 7.5f)
-        .castShadows(castShadows)
-        .shadowOptions(windowShadow)
-        .build(engine, windowSpot)
-      return windowSpot
-    }
-    val windowSpot = buildWindow(1024, castShadows = false)
-    scene.addEntity(windowSpot)
-    interiorLights.add(windowSpot)
-    interiorWindowSpot = windowSpot
-
-    // Broad reflected fill stays weaker than the shadowed window during daytime.
-    val keyAim = normalize3(
-      -winDirX * 0.44f - sideX * 0.24f,
-      -0.84f,
-      -winDirZ * 0.44f - sideZ * 0.24f,
-    )
-    val keySpot = EntityManager.get().create()
-    LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(1.0f, 0.95f, 0.88f)
-      .intensity(18000f * d2)
-      .position(
-        center[0] + (winDirX * 0.34f + sideX * 0.22f) * half[0],
-        ceilingY,
-        center[2] + (winDirZ * 0.34f + sideZ * 0.22f) * half[2],
-      )
-      .direction(keyAim[0], keyAim[1], keyAim[2])
-      .spotLightCone(0.66f, 1.16f)
-      .falloff(maxHoriz * 6.5f)
-      .castShadows(false)
-      .build(engine, keySpot)
-    scene.addEntity(keySpot)
-    interiorLights.add(keySpot)
-    interiorKeySpot = keySpot
-
-    // 3. Soft airy sky-bounce point light (keeps upper walls & corners naturally lit).
-    val ceilingFill = EntityManager.get().create()
-    LightManager.Builder(LightManager.Type.POINT)
-      .color(0.95f, 0.96f, 1.0f)
-      .intensity(3400f * d2)
-      .position(
-        center[0] - winDirX * half[0] * 0.32f,
-        ceilingY,
-        center[2] - winDirZ * half[2] * 0.32f,
-      )
-      .falloff(maxHoriz * 5.0f)
-      .castShadows(false)
-      .build(engine, ceilingFill)
-    scene.addEntity(ceilingFill)
-    interiorLights.add(ceilingFill)
-    interiorCeilingLight = ceilingFill
-  }
-
-  private fun updateInteriorMoodLights(preset: String, dx: Float, dy: Float, dz: Float, skyGain: Float) {
-    if (isExterior || interiorLights.isEmpty()) return
-    val lm = engine.lightManager
-    val d2 = interiorRefD2
-    val lampScale = buildingLighting.intensity.coerceIn(0f, 2.5f)
-    val warmth = buildingLighting.warmth.coerceIn(0f, 1f)
-    val lampR = 0.90f + 0.10f * warmth
-    val lampG = 0.94f - 0.22f * warmth
-    val lampB = 1.00f - 0.58f * warmth
-
-    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray) {
-      if (interiorWindowSpot != 0) {
-        val instance = lm.getInstance(interiorWindowSpot)
-        lm.setDirection(instance, aim[0], aim[1], aim[2])
-        lm.setColor(instance, r, g, b)
-        lm.setIntensity(instance, intensity)
-      }
-    }
-    val keyInst = if (interiorKeySpot != 0) lm.getInstance(interiorKeySpot) else 0
-    val ceilInst = if (interiorCeilingLight != 0) lm.getInstance(interiorCeilingLight) else 0
-
-    val winDirX = interiorWindowDirX
-    val winDirZ = interiorWindowDirZ
-    val sideX = -winDirZ
-    val sideZ = winDirX
-
-    fun norm(x: Float, y: Float, z: Float): FloatArray {
-      val len = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-4f)
-      return floatArrayOf(x / len, y / len, z / len)
-    }
-
-    // Blend user sun azimuth nudge gently while ALWAYS aiming inward from the window across the room floor.
-    val lateralNudge = (dx * sideX + dz * sideZ).coerceIn(-0.45f, 0.45f)
-    val winAim = norm(
-      -winDirX * 0.80f + sideX * (0.28f * lateralNudge - 0.12f),
-      dy.coerceIn(-0.74f, -0.46f),
-      -winDirZ * 0.80f + sideZ * (0.28f * lateralNudge - 0.12f),
-    )
-    val keyAim = norm(
-      -winDirX * 0.40f + sideX * (0.24f * lateralNudge - 0.18f),
-      -0.87f,
-      -winDirZ * 0.40f + sideZ * (0.24f * lateralNudge - 0.18f),
-    )
-    interiorPrimaryShadowDir = winAim
-
-    when (preset) {
-      "golden" -> {
-        setWindow(1.0f, 0.76f, 0.46f, 140000f * d2 * skyGain, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, 1.0f, 0.82f, 0.56f)
-          lm.setIntensity(keyInst, 15000f * d2 * skyGain)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 2400f * d2 * lampScale)
-        }
-      }
-      "evening" -> {
-        setWindow(0.52f, 0.66f, 1.0f, 65000f * d2, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 270000f * d2 * lampScale)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3400f * d2 * lampScale)
-        }
-      }
-      "night" -> {
-        setWindow(0.34f, 0.48f, 0.92f, 22000f * d2, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 290000f * d2 * lampScale)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3800f * d2 * lampScale)
-        }
-      }
-      "studio" -> {
-        setWindow(0.96f, 0.98f, 1.0f, 220000f * d2, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, 0.99f, 0.98f, 0.96f)
-          lm.setIntensity(keyInst, 52000f * d2)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, 0.98f, 0.97f, 0.95f)
-          lm.setIntensity(ceilInst, 2600f * d2 * lampScale)
-        }
-      }
-      else -> {
-        setWindow(0.94f, 0.97f, 1.0f, 175000f * d2 * skyGain, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, 1.0f, 0.96f, 0.89f)
-          lm.setIntensity(keyInst, 18000f * d2 * skyGain)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 2200f * d2 * lampScale)
-        }
-      }
-    }
-  }
-
-  /**
-   * Computes a robust interior room bounding box using the 10th-90th percentile
-   * of renderable world centers so distant exterior backdrop buildings or stray
-   * floor/light outliers never pull the camera, spotlights, or god rays outside
-   * the actual furnished room.
-   */
-  private fun computeInteriorRoomBounds(asset: TexturedGltfAsset, fallback: Box): Box {
-    val entities = asset.renderableEntities
-    if (entities.size < 8) {
-      interiorFloorY = fallback.center[1] - fallback.halfExtent[1]
-      interiorCeilingY = fallback.center[1] + fallback.halfExtent[1]
-      return fallback
-    }
-    val rm = engine.renderableManager
-    val tm = engine.transformManager
-    val localBox = Box()
-    val xform = FloatArray(16)
-    val xs = ArrayList<Float>(entities.size)
-    val ys = ArrayList<Float>(entities.size)
-    val zs = ArrayList<Float>(entities.size)
-    val wCentersX = ArrayList<Float>(entities.size)
-    val wCentersZ = ArrayList<Float>(entities.size)
-    val wMinYs = ArrayList<Float>(entities.size)
-    val wMaxYs = ArrayList<Float>(entities.size)
-    var roomAnchorX: Float? = null
-    var roomAnchorZ: Float? = null
-    var roomAnchorArea = 4.0f
-    for (entity in entities) {
-      val rInst = rm.getInstance(entity)
-      if (rInst == 0) continue
-      rm.getAxisAlignedBoundingBox(rInst, localBox)
-      val lc = localBox.center
-      val lh = localBox.halfExtent
-      val tInst = tm.getInstance(entity)
-      val wx: Float
-      val wyCenter: Float
-      val wz: Float
-      var wMinY = Float.POSITIVE_INFINITY
-      var wMaxY = Float.NEGATIVE_INFINITY
-      if (tInst != 0) {
-        tm.getWorldTransform(tInst, xform)
-        wx = xform[0] * lc[0] + xform[4] * lc[1] + xform[8] * lc[2] + xform[12]
-        wyCenter = xform[1] * lc[0] + xform[5] * lc[1] + xform[9] * lc[2] + xform[13]
-        wz = xform[2] * lc[0] + xform[6] * lc[1] + xform[10] * lc[2] + xform[14]
-        for (sx in -1..1 step 2) {
-          for (sy in -1..1 step 2) {
-            for (sz in -1..1 step 2) {
-              val wy = xform[1] * (lc[0] + lh[0] * sx) +
-                xform[5] * (lc[1] + lh[1] * sy) +
-                xform[9] * (lc[2] + lh[2] * sz) + xform[13]
-              if (wy < wMinY) wMinY = wy
-              if (wy > wMaxY) wMaxY = wy
-            }
-          }
-        }
-      } else {
-        wx = lc[0]; wyCenter = lc[1]; wz = lc[2]
-        wMinY = lc[1] - lh[1]
-        wMaxY = lc[1] + lh[1]
-      }
-      val eName = asset.nameOf(entity).lowercase()
-      if (eName == "floor" || eName.contains("main room")) {
-        val area = lh[0] * lh[2] * 4f
-        if (area >= roomAnchorArea) {
-          roomAnchorArea = area
-          roomAnchorX = wx
-          roomAnchorZ = wz
-        }
-      }
-      xs.add(wx); ys.add(wyCenter); zs.add(wz)
-      wCentersX.add(wx); wCentersZ.add(wz)
-      wMinYs.add(wMinY); wMaxYs.add(wMaxY)
-    }
-    if (xs.size < 8) {
-      interiorFloorY = fallback.center[1] - fallback.halfExtent[1]
-      interiorCeilingY = fallback.center[1] + fallback.halfExtent[1]
-      return fallback
-    }
-    xs.sort(); ys.sort(); zs.sort()
-    fun pct(list: List<Float>, p: Float): Float {
-      val idx = (list.size * p).toInt().coerceIn(0, list.lastIndex)
-      return list[idx]
-    }
-    val x10 = pct(xs, 0.10f); val x90 = pct(xs, 0.90f)
-    val y10 = pct(ys, 0.10f); val y90 = pct(ys, 0.90f)
-    val z10 = pct(zs, 0.10f); val z90 = pct(zs, 0.90f)
-    val padX = ((x90 - x10) * 0.28f).coerceAtLeast(1.0f)
-    val padZ = ((z90 - z10) * 0.28f).coerceAtLeast(1.0f)
-    val roomMinYs = ArrayList<Float>(wMinYs.size)
-    val roomMaxYs = ArrayList<Float>(wMaxYs.size)
-    for (i in wCentersX.indices) {
-      if (wCentersX[i] in (x10 - padX)..(x90 + padX) &&
-        wCentersZ[i] in (z10 - padZ)..(z90 + padZ)
-      ) {
-        roomMinYs.add(wMinYs[i])
-        roomMaxYs.add(wMaxYs[i])
-      }
-    }
-    if (roomMinYs.isEmpty()) {
-      roomMinYs.addAll(wMinYs)
-      roomMaxYs.addAll(wMaxYs)
-    }
-    roomMinYs.sort(); roomMaxYs.sort()
-    val floorY = pct(roomMinYs, 0.05f)
-    val ceilingY = pct(roomMaxYs, 0.95f).coerceAtLeast(floorY + 2.2f)
-    interiorFloorY = floorY
-    interiorCeilingY = ceilingY
-    val cx = roomAnchorX ?: ((x10 + x90) * 0.5f)
-    // Keep camera orbit center at furniture/eye height rather than near high ceilings.
-    val cy = ((y10 + y90) * 0.5f).coerceIn(floorY + 0.9f, floorY + 2.0f)
-    val cz = roomAnchorZ ?: ((z10 + z90) * 0.5f)
-    val hx = ((x90 - x10) * 0.62f).coerceAtLeast(1.0f)
-    val hy = ((y90 - y10) * 0.62f).coerceAtLeast(1.1f)
-    val hz = ((z90 - z10) * 0.62f).coerceAtLeast(1.0f)
-    Log.i(
-      "LumenSample",
-      "Robust interior room bounds: center=[$cx, $cy, $cz] half=[$hx, $hy, $hz] floorY=$floorY ceilingY=$ceilingY",
-    )
-    return Box(cx, cy, cz, hx, hy, hz)
-  }
-
-  /**
-   * Detects the room's primary window wall direction (angle in radians from [roomCenter]
-   * toward the window) by checking BOTH node names and primitive material names
-   * (surviving static GLB batching where nodes are renamed to `batched_mat_*`).
-   */
-  private fun computeInteriorWindowAngle(asset: TexturedGltfAsset, roomCenter: FloatArray): Double {
-    val rm = engine.renderableManager
-    val tm = engine.transformManager
-    val localBox = Box()
-    val xform = FloatArray(16)
-    var sumDx = 0.0
-    var sumDz = 0.0
-    var totalWeight = 0.0
-    var strongestWeight = 0.0
-    var strongestAngle = 0.0
-    val winKeywords = arrayOf("window", "oyna", "glaz", "curtain", "parda", "tulle", "vitraj")
-    val glassKeywords = arrayOf("glass", "shisha")
-    for (entity in asset.renderableEntities) {
-      val rInst = rm.getInstance(entity)
-      if (rInst == 0) continue
-      val nodeName = asset.nameOf(entity).lowercase()
-      var score = 0.0
-      if (winKeywords.any { nodeName.contains(it) }) score = 2.0
-      else if (glassKeywords.any { nodeName.contains(it) }) score = 0.8
-      val primCount = rm.getPrimitiveCount(rInst)
-      for (p in 0 until primCount) {
-        val matName = rm.getMaterialInstanceAt(rInst, p).name.orEmpty().lowercase()
-        if (winKeywords.any { matName.contains(it) }) {
-          score = max(score, 2.5)
-        } else if (glassKeywords.any { matName.contains(it) }) {
-          score = max(score, 0.9)
-        }
-      }
-      if (score <= 0.0) continue
-      rm.getAxisAlignedBoundingBox(rInst, localBox)
-      val lc = localBox.center
-      val lh = localBox.halfExtent
-      val tInst = tm.getInstance(entity)
-      val wx: Float
-      val wz: Float
-      if (tInst != 0) {
-        tm.getWorldTransform(tInst, xform)
-        wx = xform[0] * lc[0] + xform[4] * lc[1] + xform[8] * lc[2] + xform[12]
-        wz = xform[2] * lc[0] + xform[6] * lc[1] + xform[10] * lc[2] + xform[14]
-      } else {
-        wx = lc[0]; wz = lc[2]
-      }
-      val dx = (wx - roomCenter[0]).toDouble()
-      val dz = (wz - roomCenter[2]).toDouble()
-      val dist = hypot(dx, dz)
-      if (dist < 0.25) continue
-      // Weight perimeter windows/curtains by facade surface area so spatial batch splitting doesn't skew direction.
-      val areaWeight = (lh[1] * max(lh[0], lh[2])).coerceIn(0.1f, 36.0f).toDouble()
-      val w = score * areaWeight
-      if (w > strongestWeight) {
-        strongestWeight = w
-        strongestAngle = atan2(dz, dx)
-      }
-      sumDx += (dx / dist) * w
-      sumDz += (dz / dist) * w
-      totalWeight += w
-    }
-    return if (totalWeight > 0.05) {
-      // Opposite facades can cancel. Prefer a real opening over a random residual.
-      val angle = if (hypot(sumDx, sumDz) < 0.25 * totalWeight) strongestAngle else atan2(sumDz, sumDx)
-      Log.i("LumenSample", "Detected interior window direction: ${Math.toDegrees(angle).toInt()}°")
-      angle
-    } else {
-      0.65
-    }
+  private fun updateInteriorRoomBounds(asset: TexturedGltfAsset, fallback: Box): Box {
+    val result = InteriorRoomBoundsAnalyzer.computeRoomBounds(engine, asset, fallback)
+    interiorFloorY = result.floorY
+    interiorCeilingY = result.ceilingY
+    return result.bounds
   }
 
   private fun readAsset(path: String): ByteBuffer {
@@ -1900,10 +1487,15 @@ internal class VisualizationSampleView(
           asset.setBuildingLighting(buildingLighting.uniformValues())
           if (!isExterior) {
             globalIllumination.useRoomReflectance(asset.roomReflectance)
-            val bounds = computeInteriorRoomBounds(asset, asset.bounds)
-            giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
-            giSolver.invalidate()
-            shadowCache.invalidate()
+            val bounds = updateInteriorRoomBounds(asset, asset.bounds)
+            interiorGi.sampleSurfelsAndInvalidate(
+              asset = asset,
+              roomCenter = bounds.center,
+              roomHalf = bounds.halfExtent,
+              floorY = interiorFloorY,
+              ceilingY = interiorCeilingY,
+              resetIblSync = false,
+            )
             val currentState = lightingAnimator.currentState()
             if (currentState != null) {
               renderLightingState(currentState, lightingPreview)
@@ -2122,7 +1714,7 @@ internal class VisualizationSampleView(
       lastSkyStrength = (0.25f + 0.75f * outdoorLight) * (1f - 0.18f * cloudCover)
       // Diffuse sky still reaches the window when clouds obscure direct sunlight.
       val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
-      updateInteriorMoodLights(preset, dx, dy, dz, skyGain)
+      interiorLightRig.updateMood(preset, dx, dy, dz, skyGain, buildingLighting.intensity, buildingLighting.warmth)
       sample?.setLampIntensity(buildingLighting.intensity)
     }
     bounceRig.updateMood(preset, altitude, buildingLighting.intensity, buildingLighting.warmth)
@@ -2154,7 +1746,7 @@ internal class VisualizationSampleView(
         enabled = true,
         radius = aoRadius,
         intensity = aoIntensity,
-        sunDirection = if (isExterior) sunDirection else interiorPrimaryShadowDir,
+        sunDirection = if (isExterior) sunDirection else interiorLightRig.primaryShadowDir,
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
       )
@@ -2236,85 +1828,47 @@ internal class VisualizationSampleView(
     requestRender()
   }
 
+  private fun replaceIblTexture(cubemap: Texture) {
+    iblTexture?.let(engine::destroyTexture)
+    iblTexture = cubemap
+  }
+
   private fun syncInteriorGiAndShadows(asset: TexturedGltfAsset, forceRebake: Boolean = false) {
     if (isExterior || asset.isLoading) return
-    val bounds = computeInteriorRoomBounds(asset, asset.bounds)
-    val roomCenter = bounds.center
-    val roomHalf = bounds.halfExtent
-    val lightKey = "$lastLightingPreset|" +
-      "${(sunDirection[0] * 100).toInt()}_${(sunDirection[1] * 100).toInt()}_${(sunDirection[2] * 100).toInt()}|" +
-      "${(buildingLighting.intensity * 10).toInt()}_${(buildingLighting.density * 10).toInt()}_${interiorLights.size}"
-    if (forceRebake) {
-      giSolver.invalidate()
-      shadowCache.invalidate()
-    }
-    val skyRgb = when (lastLightingPreset) {
-      "golden" -> floatArrayOf(1.0f, 0.80f, 0.58f)
-      "evening" -> floatArrayOf(0.54f, 0.68f, 1.0f)
-      "night" -> floatArrayOf(0.38f, 0.50f, 0.92f)
-      else -> floatArrayOf(0.88f, 0.94f, 1.0f)
-    }
-    val giSolution = giSolver.solveIfDirty(
-      lightKey = "$lightKey|$lastSunStrength|$lastSkyStrength|${lastSunRgb.contentHashCode()}",
+    val bounds = updateInteriorRoomBounds(asset, asset.bounds)
+    val cur = lightingAnimator.currentState()
+    interiorGi.sync(
+      asset = asset,
+      bounds = bounds,
+      floorY = interiorFloorY,
+      preset = lastLightingPreset,
       sunDirection = sunDirection,
       sunRgb = lastSunRgb,
       sunStrength = lastSunStrength,
-      portals = interiorPortals,
-      skyRgb = skyRgb,
       skyStrength = lastSkyStrength,
-      roomCenter = roomCenter,
-      roomHalf = roomHalf,
-      floorY = interiorFloorY,
+      buildingLightIntensity = buildingLighting.intensity,
+      buildingLightDensity = buildingLighting.density,
+      interiorLightCount = interiorLightRig.lightCount,
+      altitudeDegrees = cur?.altitudeDegrees ?: 26.0,
+      season = cur?.season ?: "summer",
+      skyWarmth = cur?.skyWarmth ?: 0.50f,
+      skyTint = cur?.skyTint ?: "natural",
+      currentIblIntensity = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
+      forceRebake = forceRebake,
+      onCubemapBuilt = ::replaceIblTexture,
     )
-    if (giSolution != null) {
-      val alt = lightingAnimator.currentState()?.altitudeDegrees ?: 26.0
-      bounceRig.applyGiSolution(giSolution, lastLightingPreset, alt)
-      lastGiFloorRgb = giSolution.avgFloorRgb
-      lastGiWallRgb = giSolution.avgWallRgb
-      if (!syncedInteriorIblWithGi) {
-        syncedInteriorIblWithGi = true
-        rebuildInteriorIbl(
-          floorRgb = giSolution.avgFloorRgb,
-          wallRgb = giSolution.avgWallRgb,
-          altitude = alt,
-        )
-      }
-    }
-    runCatching {
-      shadowCache.updateIfLightsChanged(
-        asset = asset,
-        bounds = bounds,
-        floorY = interiorFloorY,
-        sunDirection = sunDirection,
-        lightKey = lightKey,
-        isExterior = false,
-      )
-    }.onFailure {
-      Log.w("LumenSample", "Shadow cache bake failed", it)
-    }
   }
 
   private fun rebuildInteriorIbl(
-    floorRgb: FloatArray? = lastGiFloorRgb,
-    wallRgb: FloatArray? = lastGiWallRgb,
+    floorRgb: FloatArray? = null,
+    wallRgb: FloatArray? = null,
     intensity: Float = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
     altitude: Double = lightingAnimator.currentState()?.altitudeDegrees ?: 38.0,
     preset: String = lastLightingPreset,
   ) {
-    runCatching {
-      VisualizationInteriorIbl.build(
-        engine = engine,
-        windowYaw = interiorWindowAngle,
-        floorRgb = floorRgb,
-        wallRgb = wallRgb,
-        backdrop = interiorBackdrop,
-      )
-    }.onSuccess { cubemap ->
-      iblTexture?.let(engine::destroyTexture)
-      iblTexture = cubemap
-      val cur = lightingAnimator.currentState()
-      globalIllumination.updateIndirectLight(
-        reflectionCubemap = cubemap,
+    val cur = lightingAnimator.currentState()
+    if (floorRgb != null || wallRgb != null) {
+      interiorGi.rebuildIbl(
         intensity = intensity,
         sunDirection = sunDirection,
         altitudeDegrees = altitude,
@@ -2322,11 +1876,21 @@ internal class VisualizationSampleView(
         season = cur?.season ?: "summer",
         skyWarmth = cur?.skyWarmth ?: 0.50f,
         skyTint = cur?.skyTint ?: "natural",
-        isExterior = false,
-        forceRebuild = true,
+        floorRgb = floorRgb,
+        wallRgb = wallRgb,
+        onCubemapBuilt = ::replaceIblTexture,
       )
-    }.onFailure {
-      Log.w("LumenSample", "Could not build interior reflection cubemap", it)
+    } else {
+      interiorGi.rebuildIbl(
+        intensity = intensity,
+        sunDirection = sunDirection,
+        altitudeDegrees = altitude,
+        preset = preset,
+        season = cur?.season ?: "summer",
+        skyWarmth = cur?.skyWarmth ?: 0.50f,
+        skyTint = cur?.skyTint ?: "natural",
+        onCubemapBuilt = ::replaceIblTexture,
+      )
     }
   }
 
@@ -2340,18 +1904,13 @@ internal class VisualizationSampleView(
     navigationChannel?.setMethodCallHandler(null)
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
-    shadowCache.destroy()
-    giSolver.destroy()
+    interiorGi.destroy()
     sample?.setPlanarReflection(null)
     waterReflection?.destroy()
     backgroundCity?.destroy()
     exteriorEnvironment?.destroy()
     sample?.destroy()
-    interiorLights.forEach { entity ->
-      scene.removeEntity(entity)
-      engine.destroyEntity(entity)
-      EntityManager.get().destroy(entity)
-    }
+    interiorLightRig.destroy()
     scene.removeEntity(sun)
     engine.destroyEntity(sun); EntityManager.get().destroy(sun)
     globalIllumination.destroy()
