@@ -40,7 +40,11 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
     TextureSampler.WrapMode.REPEAT,
   )
 
-  fun calibrate(asset: FilamentAsset, layout: VisualizationGlbMaterials?): Set<Long> {
+  fun calibrate(
+    asset: FilamentAsset,
+    layout: VisualizationGlbMaterials?,
+    skipRoughnessMapFor: Set<Long> = emptySet(),
+  ): Set<Long> {
     if (layout == null) return emptySet()
     val manager = engine.renderableManager
     val touched = mutableSetOf<Long>()
@@ -76,20 +80,22 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
 
         var modified = false
 
-        // 1. Physical Albedo Clamping ([0.038 .. 0.85] linear for untextured, <= 0.88 multiplier for textured)
+        // 1. Physical Albedo Clamping (prevent crushed #000 plastics & dead black metals)
         if (mat.hasParameter("baseColorFactor")) {
-          if (!source.hasColorMap && !source.explicitMetallic) {
-            val r = source.baseColorR.coerceIn(0.038f, 0.85f)
-            val g = source.baseColorG.coerceIn(0.038f, 0.85f)
-            val b = source.baseColorB.coerceIn(0.038f, 0.85f)
+          if (!source.hasColorMap) {
+            val minAlbedo = if (source.explicitMetallic) 0.16f else 0.058f
+            val maxAlbedo = if (source.explicitMetallic) 0.92f else 0.85f
+            val r = source.baseColorR.coerceIn(minAlbedo, maxAlbedo)
+            val g = source.baseColorG.coerceIn(minAlbedo, maxAlbedo)
+            val b = source.baseColorB.coerceIn(minAlbedo, maxAlbedo)
             if (r != source.baseColorR || g != source.baseColorG || b != source.baseColorB) {
               inst.setParameter("baseColorFactor", r, g, b, source.baseColorA)
               albedosClamped++
               modified = true
             }
-          } else if (source.hasColorMap && !source.explicitMetallic) {
+          } else {
             val maxC = max(source.baseColorR, max(source.baseColorG, source.baseColorB))
-            if (maxC > 0.88f) {
+            if (!source.explicitMetallic && maxC > 0.88f) {
               val scale = 0.88f / maxC
               inst.setParameter(
                 "baseColorFactor",
@@ -100,20 +106,31 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
               )
               albedosClamped++
               modified = true
+            } else if (maxC < 0.22f) {
+              val lift = (0.22f / maxC.coerceAtLeast(0.01f)).coerceAtMost(4.0f)
+              inst.setParameter(
+                "baseColorFactor",
+                (source.baseColorR * lift).coerceAtLeast(0.18f),
+                (source.baseColorG * lift).coerceAtLeast(0.18f),
+                (source.baseColorB * lift).coerceAtLeast(0.18f),
+                source.baseColorA,
+              )
+              albedosClamped++
+              modified = true
             }
           }
         }
 
-        // 2. Organic Roughness Micro-Variation (0.25 .. 0.65) for flat-roughness surfaces
+        // 2. Organic Roughness Micro-Variation for flat-roughness surfaces (natural floor/table sheen)
         val hasUv0 = VertexBuffer.VertexAttribute.UV0 in manager.getEnabledAttributesAt(rInst, pIndex)
-        if (!source.hasMetallicRoughnessMap && !source.explicitMetallic && mat.hasParameter("roughnessFactor")) {
+        if (identity !in skipRoughnessMapFor && !source.hasMetallicRoughnessMap && !source.explicitMetallic && mat.hasParameter("roughnessFactor")) {
           val rawR = source.roughnessFactor
           val targetR = if (rawR < 0.68f) {
-            // Smooth architectural surfaces (tables, wood, tile floors, lacquer): soft organic 0.25..0.65 band.
-            rawR.coerceIn(0.42f, 0.65f)
+            // Smooth architectural surfaces (tables, wood, tile floors, lacquer): soft organic 0.24..0.52 band.
+            rawR.coerceIn(0.24f, 0.52f)
           } else {
             // Matte surfaces (plaster, stone, fabric): preserve matte character with gentle variation.
-            rawR.coerceIn(0.68f, 0.92f)
+            rawR.coerceIn(0.68f, 0.90f)
           }
           if (hasUv0 &&
             mat.hasParameter("metallicRoughnessMap") &&

@@ -68,9 +68,9 @@ internal class VisualizationPostProcessing(
       else -> ToneMapper.Agx.AgxLook.NONE
     }
     // Gentle filmic black lift so dark appliances & ceiling corners hold soft shadow detail instead of crushing to #000.
-    val liftR = if (dusk) 0.0045f else 0.0065f
-    val liftG = if (dusk) 0.0045f else 0.0062f
-    val liftB = if (dusk) 0.0055f else 0.0060f
+    val liftR = if (dusk) 0.0055f else 0.0088f
+    val liftG = if (dusk) 0.0055f else 0.0085f
+    val liftB = if (dusk) 0.0068f else 0.0082f
 
     val toneMapper = ToneMapper.Agx(look)
     val nextGrading = ColorGrading.Builder()

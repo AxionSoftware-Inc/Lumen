@@ -85,16 +85,16 @@ internal class VisualizationBounceRig(
       x = portalX,
       y = center[1] + half[1] * 0.22f,
       z = portalZ,
-      r = 0.78f,
-      g = 0.90f,
+      r = 0.84f,
+      g = 0.93f,
       b = 1.0f,
-      intensity = 3800f * refD2,
-      falloff = span * 4.2f,
+      intensity = 7200f * refD2,
+      falloff = span * 5.0f,
     )
 
-    // 3. Single clustered 2700K–2900K Area-Light pool at detected hanging lamps & sconces (keeps dynamic light count low for 120 FPS)
-    val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.65f, maxClusters = 1)
-    val perFixtureIntensity = if (clusters.isNotEmpty()) (14000f * refD2) else 0f
+    // 3. Up to 2 warm 2700K–2900K Area-Light pools at wall sconces & pendants (active when settled/presenting)
+    val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.42f, maxClusters = 2)
+    val perFixtureIntensity = if (clusters.isNotEmpty()) (14000f * refD2) / sqrt(clusters.size.toFloat()) else 0f
     for (pos in clusters) {
       val light = createBouncePoint(
         x = pos[0],
@@ -155,7 +155,7 @@ internal class VisualizationBounceRig(
       else -> {
         val dayGain = 0.72f + 0.35f * daylight
         setLight(lm, centerBounce, 1.0f, 0.91f, 0.80f, 4200f * d2 * dayGain * scale)
-        setLight(lm, daylightPortal, 0.78f, 0.90f, 1.0f, 3800f * d2 * (0.25f + 0.75f * daylight))
+        setLight(lm, daylightPortal, 0.82f, 0.92f, 1.0f, 5600f * d2 * (0.25f + 0.75f * daylight))
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (14000f * d2 * scale) / fixDiv)
       }
     }

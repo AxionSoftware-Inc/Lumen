@@ -116,9 +116,17 @@ internal class VisualizationGlobalIllumination(
     }
   }
 
-  /** Configures reliable hardware-accelerated PCF shadows with crisp object contact and smooth edges. */
-  fun applySoftShadows(view: View) {
-    view.setShadowType(View.ShadowType.PCF)
+  /** Configures distance-dependent contact-hardening DPCF shadows when settled, or fast PCF in motion. */
+  fun applySoftShadows(view: View, contactHardening: Boolean = true) {
+    if (contactHardening) {
+      view.setShadowType(View.ShadowType.DPCF)
+      view.softShadowOptions = View.SoftShadowOptions().apply {
+        penumbraScale = 1.25f
+        penumbraRatioScale = 2.2f
+      }
+    } else {
+      view.setShadowType(View.ShadowType.PCF)
+    }
   }
 
   fun destroy() {

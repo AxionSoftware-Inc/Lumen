@@ -5,6 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 
 /** The original GLB material slots and CPU geometry needed for picking multi-material meshes. */
 internal class VisualizationGlbMaterials private constructor(
@@ -34,6 +36,7 @@ internal class VisualizationGlbMaterials private constructor(
     val baseColorA: Float = 1f,
     val roughnessFactor: Float = 1f,
     val hasMetallicRoughnessMap: Boolean = false,
+    val hasNormalMap: Boolean = false,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
     val canReplaceSurface get() = canTuneFinish && !hasColorMap
@@ -51,12 +54,14 @@ internal class VisualizationGlbMaterials private constructor(
     indices.map { descriptions[it] }.distinct().singleOrNull()
   }
   data class Accessor(val offset: Int, val stride: Int, val count: Int, val type: Int)
+  data class UvDensity(val uvPerMeterU: Float, val uvPerMeterV: Float)
   data class Primitive(
     val material: Int,
     val positions: Accessor?,
     val indices: Accessor?,
     val indexed: Boolean,
     val mode: Int,
+    val uvDensity: UvDensity? = null,
   )
 
   fun name(id: Int): String = names.getOrNull(id)?.takeIf { it.isNotBlank() } ?: "Material ${id + 1}"
@@ -179,6 +184,7 @@ internal class VisualizationGlbMaterials private constructor(
           baseColorA = baseColor?.optDouble(3, 1.0)?.toFloat() ?: 1f,
           roughnessFactor = roughness.toFloat(),
           hasMetallicRoughnessMap = packed,
+          hasNormalMap = material?.has("normalTexture") == true,
         )
       }
       val views = root.optJSONArray("bufferViews")
@@ -187,18 +193,25 @@ internal class VisualizationGlbMaterials private constructor(
       val binarySize = if (data.remaining() >= 8 && data.getInt(data.position() + 4) == 0x004e4942) {
         data.getInt(data.position()).takeIf { it >= 0 && binaryStart + it <= data.limit() } ?: 0
       } else 0
-      fun accessor(index: Int, positions: Boolean): Accessor? {
+      fun accessor(index: Int, kind: Int): Accessor? {
         val desc = accessors?.optJSONObject(index) ?: return null
         if (desc.has("sparse")) return null
         val view = views?.optJSONObject(desc.optInt("bufferView", -1)) ?: return null
         if (view.optInt("buffer") != 0 || view.optJSONObject("extensions")?.has("EXT_meshopt_compression") == true) return null
         val type = desc.optInt("componentType")
-        val element = if (positions) {
-          if (type != 5126 || desc.optString("type") != "VEC3") return null
-          12
-        } else {
-          if (desc.optString("type") != "SCALAR") return null
-          when (type) { 5121 -> 1; 5123 -> 2; 5125 -> 4; else -> return null }
+        val element = when (kind) {
+          0 -> {
+            if (type != 5126 || desc.optString("type") != "VEC3") return null
+            12
+          }
+          1 -> {
+            if (desc.optString("type") != "SCALAR") return null
+            when (type) { 5121 -> 1; 5123 -> 2; 5125 -> 4; else -> return null }
+          }
+          else -> {
+            if (type != 5126 || desc.optString("type") != "VEC2") return null
+            8
+          }
         }
         val viewOffset = view.optInt("byteOffset").toLong()
         val relative = desc.optInt("byteOffset").toLong()
@@ -213,13 +226,25 @@ internal class VisualizationGlbMaterials private constructor(
         val primitives = meshes.getJSONObject(meshIndex).getJSONArray("primitives")
         List(primitives.length()) { index ->
           val primitive = primitives.getJSONObject(index)
-          val multi = primitives.length() > 1 && primitive.optJSONObject("extensions")?.has("KHR_draco_mesh_compression") != true
+          val notDraco = primitive.optJSONObject("extensions")?.has("KHR_draco_mesh_compression") != true
+          val multi = primitives.length() > 1 && notDraco
+          val matIdx = primitive.optInt("material", -1)
+          val attrs = primitive.optJSONObject("attributes")
+          val posAcc = if (notDraco) accessor(attrs?.optInt("POSITION", -1) ?: -1, 0) else null
+          val idxAcc = if (notDraco) accessor(primitive.optInt("indices", -1), 1) else null
+          val uvAcc = if (notDraco) accessor(attrs?.optInt("TEXCOORD_0", -1) ?: -1, 2) else null
+          val desc = descriptions.getOrNull(matIdx)
+          val needsDetail = desc != null && (!desc.hasNormalMap || !desc.hasMetallicRoughnessMap)
+          val uvDensity = if (needsDetail && posAcc != null && uvAcc != null) {
+            sampleUvDensity(data, posAcc, uvAcc, idxAcc, primitive.has("indices"), primitive.optInt("mode", 4))
+          } else null
           Primitive(
-            primitive.optInt("material", -1),
-            if (multi) accessor(primitive.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1, true) else null,
-            if (multi) accessor(primitive.optInt("indices", -1), false) else null,
+            matIdx,
+            posAcc.takeIf { multi },
+            idxAcc.takeIf { multi },
             primitive.has("indices"),
             primitive.optInt("mode", 4),
+            uvDensity,
           )
         }
       }
@@ -239,6 +264,88 @@ internal class VisualizationGlbMaterials private constructor(
         data.takeIf { meshSlots.any { slots -> slots.any { it.positions != null } } }, fingerprint)
     }
   }
+}
+
+private fun sampleUvDensity(
+  data: ByteBuffer,
+  positions: VisualizationGlbMaterials.Accessor,
+  texcoords: VisualizationGlbMaterials.Accessor,
+  indices: VisualizationGlbMaterials.Accessor?,
+  indexed: Boolean,
+  mode: Int,
+): VisualizationGlbMaterials.UvDensity? {
+  if (mode !in 4..6 || (indexed && indices == null)) return null
+  val count = indices?.count ?: positions.count
+  val triStep = if (mode == 4) 3 else 1
+  val totalTris = (count - 2) / triStep
+  if (totalTris <= 0) return null
+  val strideTris = max(1, totalTris / 48)
+  val rates = mutableListOf<Float>()
+  val aspects = mutableListOf<Float>()
+
+  fun vertexIndex(i: Int): Int {
+    val off = indices?.let { it.offset + i * it.stride }
+    val v = when (indices?.type) {
+      5121 -> data.get(off!!).toInt() and 0xff
+      5123 -> data.getShort(off!!).toInt() and 0xffff
+      5125 -> data.getInt(off!!)
+      else -> i
+    }
+    return if (v in 0 until positions.count && v in 0 until texcoords.count) v else -1
+  }
+
+  for (tri in 0 until totalTris step strideTris) {
+    val base = tri * triStep
+    val i0 = vertexIndex(if (mode == 6) 0 else base)
+    val i1 = vertexIndex(base + 1)
+    val i2 = vertexIndex(base + 2)
+    if (i0 < 0 || i1 < 0 || i2 < 0) continue
+
+    val p0 = positions.offset + i0 * positions.stride
+    val p1 = positions.offset + i1 * positions.stride
+    val p2 = positions.offset + i2 * positions.stride
+    val ax = data.getFloat(p0); val ay = data.getFloat(p0 + 4); val az = data.getFloat(p0 + 8)
+    val e1x = data.getFloat(p1) - ax; val e1y = data.getFloat(p1 + 4) - ay; val e1z = data.getFloat(p1 + 8) - az
+    val e2x = data.getFloat(p2) - ax; val e2y = data.getFloat(p2 + 4) - ay; val e2z = data.getFloat(p2 + 8) - az
+    val cx = e1y * e2z - e1z * e2y
+    val cy = e1z * e2x - e1x * e2z
+    val cz = e1x * e2y - e1y * e2x
+    val area2 = sqrt(cx * cx + cy * cy + cz * cz)
+    if (!area2.isFinite() || area2 < 1e-6f) continue
+
+    val t0 = texcoords.offset + i0 * texcoords.stride
+    val t1 = texcoords.offset + i1 * texcoords.stride
+    val t2 = texcoords.offset + i2 * texcoords.stride
+    val u0 = data.getFloat(t0); val v0 = data.getFloat(t0 + 4)
+    val du1 = data.getFloat(t1) - u0; val dv1 = data.getFloat(t1 + 4) - v0
+    val du2 = data.getFloat(t2) - u0; val dv2 = data.getFloat(t2 + 4) - v0
+    val uvArea2 = abs(du1 * dv2 - du2 * dv1)
+    if (!uvArea2.isFinite()) continue
+    if (uvArea2 < 1e-10f) {
+      rates.add(0f)
+      continue
+    }
+    rates.add(sqrt(uvArea2 / area2))
+
+    val l1 = sqrt(e1x * e1x + e1y * e1y + e1z * e1z).coerceAtLeast(1e-5f)
+    val l2 = sqrt(e2x * e2x + e2y * e2y + e2z * e2z).coerceAtLeast(1e-5f)
+    val l3 = sqrt((e2x - e1x) * (e2x - e1x) + (e2y - e1y) * (e2y - e1y) + (e2z - e1z) * (e2z - e1z)).coerceAtLeast(1e-5f)
+    val rU = max(abs(du1) / l1, max(abs(du2) / l2, abs(du2 - du1) / l3))
+    val rV = max(abs(dv1) / l1, max(abs(dv2) / l2, abs(dv2 - dv1) / l3))
+    if (rU > 1e-5f && rV > 1e-5f) {
+      aspects.add((rU / rV).coerceIn(0.25f, 4.0f))
+    }
+  }
+  if (rates.isEmpty()) return null
+  rates.sort()
+  val medianRate = rates[rates.size / 2]
+  if (medianRate < 0.002f) return VisualizationGlbMaterials.UvDensity(0f, 0f)
+  val aspect = if (aspects.isNotEmpty()) {
+    aspects.sort()
+    aspects[aspects.size / 2]
+  } else 1f
+  val rootAspect = sqrt(aspect)
+  return VisualizationGlbMaterials.UvDensity(medianRate * rootAspect, medianRate / rootAspect)
 }
 
 private fun triangleDepth(a: FloatArray, b: FloatArray, c: FloatArray, o: FloatArray, d: FloatArray): Float? {

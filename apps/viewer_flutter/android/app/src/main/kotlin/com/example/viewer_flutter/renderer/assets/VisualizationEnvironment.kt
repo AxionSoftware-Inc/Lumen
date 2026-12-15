@@ -74,11 +74,12 @@ internal class VisualizationEnvironment(
       foliageModule.load()
     }
     addAtmosphere()
-    setSurface("site")
+    setSurface(if (includeEntourageAndFoliage) "site" else "plaza")
   }
 
   fun setSurface(surface: String) {
     ground.setParameter("surface", when (surface) {
+      "plaza" -> 3f
       "grass" -> 1f
       "sand" -> 2f
       else -> 0f
@@ -404,7 +405,9 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
     float3 color = grass * materialParams.grassTint * (0.84 + 0.31 * micro);
     float roughness = 0.92;
     highp float road = p.y - materialParams.roadEdge;
-    if (materialParams.surface > 1.5) {
+    if (materialParams.surface > 2.5) {
+      color = mix(float3(0.42, 0.44, 0.45), float3(0.56, 0.58, 0.59), broad) * (0.90 + 0.18 * micro);
+    } else if (materialParams.surface > 1.5) {
       color = mix(float3(0.31, 0.215, 0.12), float3(0.52, 0.39, 0.24), broad) * (0.84 + 0.3 * micro);
     } else if (materialParams.surface < 0.5) {
       highp float aa = max(0.015, pixel);

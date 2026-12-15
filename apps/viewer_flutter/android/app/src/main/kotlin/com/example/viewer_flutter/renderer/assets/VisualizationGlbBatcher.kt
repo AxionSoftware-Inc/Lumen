@@ -127,7 +127,7 @@ internal object VisualizationGlbBatcher {
     if (totalPrims <= MIN_PRIMITIVES_TO_BATCH || batchableCount <= MIN_PRIMITIVES_TO_BATCH) return source
 
     // Group batchable primitives by (material index, large/small caster, 6x6 XZ spatial cell).
-    data class PrimRef(val prim: JSONObject, val world: FloatArray, val cx: Float, val cz: Float, val isLarge: Boolean)
+    data class PrimRef(val prim: JSONObject, val world: FloatArray, val cx: Float, val cz: Float, val isLarge: Boolean, val hint: String)
     data class PassthroughInstance(val name: String, val world: FloatArray, val prims: List<JSONObject>)
     val rawRefs = ArrayList<PrimRef>(batchableCount)
     val passthrough = mutableListOf<PassthroughInstance>()
@@ -173,7 +173,7 @@ internal object VisualizationGlbBatcher {
         if (cx > gMaxX) gMaxX = cx
         if (cz < gMinZ) gMinZ = cz
         if (cz > gMaxZ) gMaxZ = cz
-        rawRefs.add(PrimRef(prim, w, cx, cz, maxWorldHalf >= 0.76f))
+        rawRefs.add(PrimRef(prim, w, cx, cz, maxWorldHalf >= 0.76f, inst.name))
       }
       if (kept.isNotEmpty()) {
         passthrough.add(PassthroughInstance(inst.name, w, kept))
@@ -831,7 +831,13 @@ internal object VisualizationGlbBatcher {
         .put("mode", 4)
       if (matIdx >= 0) newPrim.put("material", matIdx)
 
-      val batchName = "${if (isLarge) "batched_large" else "batched_small"}_m${matIdx}_c$cell"
+      val rawHint = refs.firstOrNull()?.hint.orEmpty()
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9]+"), "_")
+        .trim('_')
+        .take(20)
+      val hintSuffix = if (rawHint.isNotEmpty()) "_$rawHint" else ""
+      val batchName = "${if (isLarge) "batched_large" else "batched_small"}_m${matIdx}_c$cell$hintSuffix"
       val meshIdx = newMeshes.length()
       newMeshes.put(
         JSONObject()
