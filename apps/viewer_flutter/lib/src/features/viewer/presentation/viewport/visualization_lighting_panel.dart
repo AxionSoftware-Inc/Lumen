@@ -74,7 +74,7 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
   String _section = 'sun';
   bool _showAngles = false;
   ViewportLighting get _value => widget.values;
-  double get _minAltitude => widget.exterior ? -12 : 12;
+  double get _minAltitude => -12;
 
   void _change(VoidCallback update,
       {bool preview = false, bool shadows = false, bool animate = false}) {
@@ -106,12 +106,10 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                       const Text('Yoritish', style: ViewportStyle.title),
                       const SizedBox(height: 8),
                       ViewportSegmentedControl(
-                        items: [
+                        items: const [
                           ('sun', 'Quyosh'),
-                          if (widget.exterior) ...[
-                            ('sky', 'Osmon'),
-                            ('lights', 'Chiroqlar')
-                          ],
+                          ('sky', 'Osmon'),
+                          ('lights', 'Chiroqlar'),
                           ('site', 'Muhit'),
                         ],
                         selected: _section,
@@ -169,15 +167,13 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
             selected: _value.preset,
             onSelected: (preset) => _change(() {
               _value.preset = preset;
-              if (widget.exterior) {
-                _value.altitude = switch (preset) {
-                  'golden' => 7,
-                  'evening' => -3.5,
-                  'night' => -10.5,
-                  'studio' => 56,
-                  _ => 46,
-                };
-              }
+              _value.altitude = switch (preset) {
+                'golden' => 7,
+                'evening' => -3.5,
+                'night' => -10.5,
+                'studio' => 56,
+                _ => 46,
+              };
             }, shadows: true, animate: true),
           ),
           const SizedBox(height: 8),
@@ -315,66 +311,64 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               _value.season = season;
             }, animate: true),
           ),
-          if (widget.exterior) ...[
-            const SizedBox(height: 12),
-            const Text('Yer qoplami', style: ViewportStyle.sectionLabel),
-            const SizedBox(height: 6),
-            ViewportSegmentedControl(
-              items: const [
-                ('site', 'Ko‘cha'),
-                ('grass', 'Maysazor'),
-                ('sand', 'Qum')
-              ],
-              selected: _value.ground,
-              onSelected: (ground) {
-                setState(() => _value.ground = ground);
-                widget.onGround(ground);
-              },
+          const SizedBox(height: 12),
+          const Text('Yer qoplami', style: ViewportStyle.sectionLabel),
+          const SizedBox(height: 6),
+          ViewportSegmentedControl(
+            items: const [
+              ('site', 'Ko‘cha'),
+              ('grass', 'Maysazor'),
+              ('sand', 'Qum')
+            ],
+            selected: _value.ground,
+            onSelected: (ground) {
+              setState(() => _value.ground = ground);
+              widget.onGround(ground);
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Orqa fon shahri', style: ViewportStyle.label),
+            value: _value.backgroundCity,
+            onChanged: (enabled) {
+              setState(() => _value.backgroundCity = enabled);
+              widget.onBackgroundCity(enabled);
+            },
+          ),
+          if (_value.backgroundCity) ...[
+            ViewportSlider(
+              label: 'Bino balandligi',
+              value: _value.cityHeightScale,
+              min: 0.4,
+              max: 2.2,
+              display: '${(_value.cityHeightScale * 100).round()}%',
+              onChanged: (v) => setState(() => _value.cityHeightScale = v),
+              onChangeEnd: (_) => _emitCityConfig(),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('Orqa fon shahri', style: ViewportStyle.label),
-              value: _value.backgroundCity,
+              title: const Text('Magistral yo‘llar', style: ViewportStyle.label),
+              value: _value.cityRoads,
               onChanged: (enabled) {
-                setState(() => _value.backgroundCity = enabled);
-                widget.onBackgroundCity(enabled);
+                setState(() => _value.cityRoads = enabled);
+                _emitCityConfig();
               },
             ),
-            if (_value.backgroundCity) ...[
+            if (_value.cityRoads)
               ViewportSlider(
-                label: 'Bino balandligi',
-                value: _value.cityHeightScale,
-                min: 0.4,
-                max: 2.2,
-                display: '${(_value.cityHeightScale * 100).round()}%',
-                onChanged: (v) => setState(() => _value.cityHeightScale = v),
-                onChangeEnd: (_) => _emitCityConfig(),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Magistral yo‘llar', style: ViewportStyle.label),
-                value: _value.cityRoads,
-                onChanged: (enabled) {
-                  setState(() => _value.cityRoads = enabled);
+                label: 'Ko‘cha chiroqlari',
+                value: _value.cityStreetLights,
+                min: 0.0,
+                max: 2.0,
+                display: '${(_value.cityStreetLights * 100).round()}%',
+                onChanged: (v) {
+                  setState(() => _value.cityStreetLights = v);
                   _emitCityConfig();
                 },
+                onChangeEnd: (_) => _emitCityConfig(),
               ),
-              if (_value.cityRoads)
-                ViewportSlider(
-                  label: 'Ko‘cha chiroqlari',
-                  value: _value.cityStreetLights,
-                  min: 0.0,
-                  max: 2.0,
-                  display: '${(_value.cityStreetLights * 100).round()}%',
-                  onChanged: (v) {
-                    setState(() => _value.cityStreetLights = v);
-                    _emitCityConfig();
-                  },
-                  onChangeEnd: (_) => _emitCityConfig(),
-                ),
-            ],
           ],
         ],
       );

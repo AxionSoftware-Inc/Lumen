@@ -166,15 +166,8 @@ internal class VisualizationSampleView(
   private var frameScheduled = false
   private var animationFrameScheduled = false
   private var cameraDirty = true
-  private var yaw = 0.0
-  private var pitch = 0.0
-  private var distance = 4.0
-  private var minDistance = 0.2
-  private var maxDistance = 100.0
+  private val orbit = VisualizationOrbitController()
   private var center = floatArrayOf(0f, 0f, 0f)
-  private var panX = 0.0
-  private var panY = 0.0
-  private var panZ = 0.0
   private var panMode = false
   private var viewportWidth = 1
   private var viewportHeight = 1
@@ -217,13 +210,8 @@ internal class VisualizationSampleView(
     view = engine.createView()
     cameraEntity = EntityManager.get().create()
     camera = engine.createCamera(cameraEntity)
-    // Use outdoor daylight exposure (~EV 15) for multi-story exteriors and
-    // indoor architectural exposure (~EV 12.6) for enclosed interiors.
-    if (isExterior) {
-      camera.setExposure(16f, 1f / 125f, 100f)
-    } else {
-      camera.setExposure(8f, 1f / 100f, 125f)
-    }
+    // Unified outdoor/architectural exposure (~EV 15) across all scenes.
+    camera.setExposure(16f, 1f / 125f, 100f)
     view.scene = scene
     view.camera = camera
     mediaExporter = VisualizationMediaExporter(context, engine, renderer, view)
@@ -248,8 +236,8 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = 0.68f
-      maxScale = 0.92f
+      minScale = 0.55f
+      maxScale = 0.88f
       sharpness = 0.50f
       quality = View.QualityLevel.MEDIUM
     }
@@ -264,20 +252,16 @@ internal class VisualizationSampleView(
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
     }
-    globalIllumination.applySoftShadows(view, isExterior)
-    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, isExterior, baseSceneDistance)
+    globalIllumination.applySoftShadows(view, true)
+    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, true, baseSceneDistance)
     view.setShadowingEnabled(true)
     setScreenSpaceReflections(true)
     sun = EntityManager.get().create()
     try {
       loadEnvironmentLight()
-      // Keep IBL moderate so directional sun and warm interior lights create
-      // natural shadow contrast instead of flat grey ambient fill.
-      val initialIblIntensity = when {
-        isExterior -> 55000f
-        sceneId == "apartment4k" -> 7000f
-        else -> 7500f
-      }
+      // Unified IBL intensity so exterior and interior scenes share identical
+      // photorealistic contrast and sky/ground bounce lighting.
+      val initialIblIntensity = 55000f
       val giLight = globalIllumination.updateIndirectLight(
         reflectionCubemap = iblTexture,
         intensity = initialIblIntensity,
@@ -287,7 +271,7 @@ internal class VisualizationSampleView(
         season = "summer",
         skyWarmth = 0.50f,
         skyTint = "natural",
-        isExterior = isExterior,
+        isExterior = true,
         forceRebuild = true,
       )
       if (giLight != null) {
@@ -309,70 +293,75 @@ internal class VisualizationSampleView(
           require(file.isFile) { "4K model qurilmada topilmadi" }
           RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
         }
-        else -> readAsset("flutter_assets/assets/visualization/modern_apartment_interior.glb")
+        else -> readAsset("flutter_assets/assets/visualization/interior.glb")
       }
       sample = TexturedGltfAsset.load(
         engine, scene, bytes, context.getSharedPreferences("visualization_materials", Context.MODE_PRIVATE),
         projectKey?.let { "lumen-project:$it" } ?: filePath ?: assetPath ?: sceneId, isExterior,
       ) { path -> context.assets.open("flutter_assets/$path") }
-      sample?.bounds?.let { bounds ->
+      sample?.bounds?.let { rawBounds ->
+        val bounds = if (!isExterior) computeInteriorRoomBounds(sample!!, rawBounds) else rawBounds
         center = bounds.center
         val half = bounds.halfExtent
-        // Keep contact shading smooth and proportional to room height without wall grain.
-        aoRadius = if (isExterior) {
-          (half[1] * 0.055f).coerceIn(0.18f, 2.2f)
-        } else {
-          (half[1] * 0.085f).coerceIn(0.05f, 110.0f)
-        }
-        aoIntensity = when {
-          isExterior -> 1.20f
-          sceneId == "apartment4k" -> 1.25f
-          else -> 1.20f
-        }
+        // Unified contact shading proportional to model height across all scenes.
+        aoRadius = (half[1] * 0.055f).coerceIn(0.08f, 2.2f)
+        aoIntensity = 1.20f
         globalIllumination.applyGtao(
           view = view,
           enabled = true,
           radius = aoRadius,
           intensity = aoIntensity,
           sunDirection = sunDirection,
-          isExterior = isExterior,
+          isExterior = true,
           sceneDistance = baseSceneDistance,
         )
+        // Always load the unified photorealistic sky, sun disc, ground, and background city
+        // so interior windows look out onto the exact same world as exterior scenes.
+        val environment = VisualizationEnvironment(engine, scene, rawBounds)
+        try {
+          environment.load()
+          exteriorEnvironment = environment
+          val bgCity = VisualizationBackgroundCity(engine, scene, rawBounds)
+          try {
+            bgCity.load()
+            backgroundCity = bgCity
+          } catch (error: Exception) {
+            bgCity.destroy()
+            Log.w("LumenSample", "Could not initialize background city", error)
+          }
+        } catch (error: Exception) {
+          environment.destroy()
+          Log.e("LumenSample", "Could not initialize the unified environment", error)
+        }
         if (!isExterior) {
           addInteriorLights(half)
-          interiorAtmosphere = VisualizationInteriorAtmosphere(engine, scene, center, half).also {
-            runCatching { it.load() }.onFailure { err ->
-              Log.w("LumenSample", "Could not initialize interior god rays", err)
-            }
-          }
-          distance = (half[1] * 0.5).coerceAtLeast(0.2)
-          minDistance = 0.2
-          maxDistance = max(100.0, distance * 4.0)
+          val initialYaw = computeInteriorWindowYaw(sample!!, center)
+          val roomMinSpan = kotlin.math.min(half[0], half[2]).toDouble().coerceAtLeast(1.0)
+          val initialDist = (roomMinSpan * 0.58).coerceIn(1.0, 2.6)
+          orbit.configure(
+            roomCenter = center,
+            initialYaw = initialYaw,
+            initialPitch = 0.16,
+            initialDistance = initialDist,
+            minDist = (roomMinSpan * 0.18).coerceIn(0.25, 1.2),
+            maxDist = max(12.0, max(half[0], half[2]).toDouble() * 3.5),
+            isExterior = false,
+            floorY = center[1] - half[1] * 0.82f,
+          )
         } else {
           val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
-          yaw = 0.72
-          pitch = 0.28
-          distance = maxExtent * 2.2
-          minDistance = (maxExtent * 0.05).coerceIn(0.8, 35.0)
-          maxDistance = max(250.0, maxExtent * 8.0)
-          val environment = VisualizationEnvironment(engine, scene, bounds)
-          try {
-            environment.load()
-            exteriorEnvironment = environment
-            val bgCity = VisualizationBackgroundCity(engine, scene, bounds)
-            try {
-              bgCity.load()
-              backgroundCity = bgCity
-            } catch (error: Exception) {
-              bgCity.destroy()
-              Log.w("LumenSample", "Could not initialize background city", error)
-            }
-          } catch (error: Exception) {
-            environment.destroy()
-            Log.e("LumenSample", "Could not initialize the exterior environment", error)
-          }
+          orbit.configure(
+            roomCenter = center,
+            initialYaw = 0.72,
+            initialPitch = 0.28,
+            initialDistance = maxExtent * 2.2,
+            minDist = (maxExtent * 0.05).coerceIn(0.8, 35.0),
+            maxDist = max(250.0, maxExtent * 8.0),
+            isExterior = true,
+            floorY = exteriorEnvironment?.groundY,
+          )
         }
-        baseSceneDistance = distance
+        baseSceneDistance = orbit.distance
         createSun()
         val floor = exteriorEnvironment?.groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
         val overview = orbitPose()
@@ -400,7 +389,7 @@ internal class VisualizationSampleView(
           ),
         )
         setScreenSpaceReflections(true)
-        Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=$distance")
+        Log.i("LumenSample", "Loaded $sceneId (exterior=$isExterior) center=${center.contentToString()} half=${half.contentToString()} distance=${orbit.distance}")
       }
       if (exteriorEnvironment == null) {
         if (skybox == null) {
@@ -672,7 +661,7 @@ internal class VisualizationSampleView(
           val explorer = sample?.buildingExplorer
           explorer?.selectFloor(index)
           if (index != null) {
-            explorer?.focusPoseForFloor(index, yaw)?.let { beginFlight(listOf(it)) }
+            explorer?.focusPoseForFloor(index, orbit.yaw)?.let { beginFlight(listOf(it)) }
           } else {
             beginFlight(listOf(orbitPose()))
           }
@@ -687,8 +676,8 @@ internal class VisualizationSampleView(
           val targetIndex = index ?: explorer?.selectedFloorIndex ?: 0
           explorer?.setExplode(0f)
           explorer?.selectFloor(targetIndex)
-          val approachPose = explorer?.approachPoseForFloor(targetIndex, yaw)
-          val walkPose = explorer?.walkPoseForFloor(targetIndex, yaw)
+          val approachPose = explorer?.approachPoseForFloor(targetIndex, orbit.yaw)
+          val walkPose = explorer?.walkPoseForFloor(targetIndex, orbit.yaw)
           if (walkPose != null) {
             beginFlight(listOfNotNull(approachPose, walkPose))
           }
@@ -750,12 +739,12 @@ internal class VisualizationSampleView(
           }
           presentationMode = false
           stopFlight()
-          val savedYaw = yaw
-          val savedPitch = pitch
-          val savedDistance = distance
-          val savedPanX = panX
-          val savedPanY = panY
-          val savedPanZ = panZ
+          val savedYaw = orbit.yaw
+          val savedPitch = orbit.pitch
+          val savedDistance = orbit.distance
+          val savedPanX = orbit.panX
+          val savedPanY = orbit.panY
+          val savedPanZ = orbit.panZ
           val savedWalk = walking
           val tour = bookmarks?.tour().orEmpty()
 
@@ -774,7 +763,7 @@ internal class VisualizationSampleView(
                 tour[segIdx].interpolate(tour[segIdx + 1], localT)
               } else {
                 val targetYaw = savedYaw + progress * Math.PI * 2.0
-                yaw = targetYaw
+                orbit.yaw = targetYaw
                 orbitPose()
               }
               val aspect = encW.toDouble() / encH.toDouble()
@@ -798,12 +787,12 @@ internal class VisualizationSampleView(
             },
             onComplete = { outcome ->
               if (!disposed) {
-                yaw = savedYaw
-                pitch = savedPitch
-                distance = savedDistance
-                panX = savedPanX
-                panY = savedPanY
-                panZ = savedPanZ
+                orbit.yaw = savedYaw
+                orbit.pitch = savedPitch
+                orbit.distance = savedDistance
+                orbit.panX = savedPanX
+                orbit.panY = savedPanY
+                orbit.panZ = savedPanZ
                 walking = savedWalk
                 sample?.setExportTime(null)
                 projectionAspect = 0.0
@@ -826,7 +815,7 @@ internal class VisualizationSampleView(
           presentationMode = enabled
           presentationLastNanos = 0L
           presentationElapsed = 0.0
-          presentationStartYaw = yaw
+          presentationStartYaw = orbit.yaw
           if (enabled) {
             stopFlight()
             walking = null
@@ -990,16 +979,10 @@ internal class VisualizationSampleView(
           )
         }
       } else if (count == 2 || panMode) {
-        val nextDistance = if (count == 2) {
-          (distance * (lastSpan / span).coerceIn(0.67f, 1.5f)).coerceIn(minDistance, maxDistance)
-        } else distance
-        panBetween(lastX, lastY, x, y, nextDistance)
-        distance = nextDistance
+        val zoomRatio = if (count == 2 && span > 0f) lastSpan / span else 1f
+        orbit.panAndZoom(lastX, lastY, x, y, viewportWidth, viewportHeight, zoomRatio)
       } else {
-        val sign = if (isExterior) 1.0 else -1.0
-        yaw += (x - lastX) * 0.003 * sign
-        val minPitch = if (exteriorEnvironment != null) 0.0 else -0.45
-        pitch = (pitch + (y - lastY) * 0.003 * sign).coerceIn(minPitch, 1.4)
+        orbit.orbitBy(x - lastX, y - lastY)
       }
       updateCamera()
     }
@@ -1009,36 +992,19 @@ internal class VisualizationSampleView(
     lastPointerCount = count
   }
 
-  private fun panBetween(fromX: Float, fromY: Float, toX: Float, toY: Float, nextDistance: Double) {
-    // Keep the point on the orbit target plane under the same fingers through a pinch.
-    val units = 2.0 * tan(Math.PI / 8.0) / viewportHeight
-    val midX = viewportWidth * 0.5
-    val midY = viewportHeight * 0.5
-    val right = ((fromX - midX) * distance - (toX - midX) * nextDistance) * units
-    val up = ((toY - midY) * nextDistance - (fromY - midY) * distance) * units
-    val horizontalUp = up * sin(pitch)
-    panX += right * sin(yaw) - horizontalUp * cos(yaw)
-    panY += up * cos(pitch)
-    panZ -= right * cos(yaw) + horizontalUp * sin(yaw)
-    exteriorEnvironment?.let { panY = panY.coerceAtLeast(it.groundY - center[1] + 0.10) }
-  }
-
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
-    // Keep shadows always enabled (no shadow flashing) and keep interior steady.
-    // For heavy exterior/city scenes, pause expensive SSR, SSAO, and bloom while dragging
-    // so orbit/pan/zoom stays smooth at high FPS.
-    if (isExterior) {
-      updateInteractiveEffects()
-      updateBloom()
-    }
-    if (!active) settleFrames = 6
+    // Pause expensive post-processing (SSR, GTAO, Bloom) while dragging/zooming
+    // across BOTH exterior and interior scenes so orbit stays silky-smooth on tablet.
+    updateInteractiveEffects()
+    updateBloom()
+    if (!active) settleFrames = 4
     requestRender()
   }
 
   private fun updateInteractiveEffects() {
-    val enabled = !lightingPreview && !(isExterior && interactionResolution)
+    val enabled = !lightingPreview && !interactionResolution
     setScreenSpaceReflections(enabled)
     globalIllumination.applyGtao(
       view = view,
@@ -1054,15 +1020,21 @@ internal class VisualizationSampleView(
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
     val allowSsr = enabled && !lightingPreview && (!isExterior || isCity || water || baseSceneDistance <= 150.0)
+    val heavyInterior = !isExterior && (sample?.renderableEntities?.size ?: 0) > 120
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         water -> 12f
-        !isExterior -> 6f
+        heavyInterior -> 4f
+        !isExterior -> 5.5f
         else -> 4f
       }
-      stride = if (!isExterior) 1.5f else 2.0f
+      stride = when {
+        heavyInterior -> 3.0f
+        !isExterior -> 2.0f
+        else -> 2.0f
+      }
       thickness = when {
         isCity -> 1.5f
         !isExterior -> 0.25f
@@ -1082,32 +1054,21 @@ internal class VisualizationSampleView(
 
   private fun createSun() {
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = if (isExterior) 2048 else 1024
-      shadowCascades = if (isExterior) 3 else 1
+      mapSize = 2048
+      shadowCascades = 3
       stable = true
-      if (isExterior) {
-        shadowFar = (baseSceneDistance * 2.2).coerceIn(120.0, 5000.0).toFloat()
-        cascadeSplitPositions = floatArrayOf(0.28f, 0.62f)
-        normalBias = 1.0f
-        constantBias = 0.0008f
-        screenSpaceContactShadows = true
-        stepCount = 8
-        maxShadowDistance = 0.3f
-      }
+      shadowFar = (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
+      cascadeSplitPositions = floatArrayOf(0.28f, 0.62f)
+      normalBias = 0.9f
+      constantBias = 0.0008f
+      screenSpaceContactShadows = true
+      stepCount = 8
+      maxShadowDistance = 0.3f
       elvsm = false
-      blurWidth = if (isExterior) 1.5f else 1.2f
+      blurWidth = 1.4f
     }
-    val intensity = when {
-      isExterior -> 110000f
-      // Interiors are lit by room-inside shadow-casting spotlights so direct light
-      // never leaks shadowlessly through walls, ceilings, tables, or chairs.
-      else -> 0f
-    }
-    sunDirection = when {
-      isExterior -> floatArrayOf(-0.42f, -0.78f, -0.46f)
-      sceneId == "apartment4k" -> floatArrayOf(0.9f, -0.4f, 0.1f)
-      else -> floatArrayOf(-0.45f, -0.8f, -0.35f)
-    }
+    val intensity = 110000f
+    sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
     LightManager.Builder(LightManager.Type.SUN)
       .color(1.0f, 0.95f, 0.86f)
       .intensity(intensity)
@@ -1115,7 +1076,7 @@ internal class VisualizationSampleView(
       .sunAngularRadius(3.2f)
       .sunHaloSize(10.0f)
       .sunHaloFalloff(80.0f)
-      .castShadows(isExterior)
+      .castShadows(true)
       .shadowOptions(shadowOptions)
       .build(engine, sun)
     scene.addEntity(sun)
@@ -1134,7 +1095,7 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     view.bloomOptions = View.BloomOptions().apply {
-      enabled = !lightingPreview && (!isExterior || !interactionResolution) &&
+      enabled = !lightingPreview && !interactionResolution &&
         (!isExterior || lowSun || fixtureGlow > .02f)
       threshold = true
       blendMode = View.BloomOptions.BlendMode.ADD
@@ -1162,13 +1123,13 @@ internal class VisualizationSampleView(
     // Place spotlights below ceiling soffits/beams so shadow maps are never occluded by ceiling slabs.
     val ceilingY = center[1] + half[1] * (if (sceneId == "apartment4k") 0.52f else 0.56f)
 
-    // Primary shadow-casting room key spotlight (window/living side, crisp 120-deg cone).
+    // Primary shadow-casting room key spotlight (1024px PCF + contact shadows for fast tablet FPS).
     val spotShadow = LightManager.ShadowOptions().apply {
-      mapSize = 2048
+      mapSize = 1024
       shadowCascades = 1
       stable = true
-      normalBias = 0.45f
-      constantBias = 0.0003f
+      normalBias = 0.85f
+      constantBias = 0.0008f
       screenSpaceContactShadows = true
       stepCount = 8
       maxShadowDistance = (refDist * 0.22f).coerceIn(0.15f, 220f)
@@ -1176,12 +1137,12 @@ internal class VisualizationSampleView(
     }
     val keySpot = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(1.0f, 0.95f, 0.86f)
-      .intensity(220000f * d2)
-      .position(center[0] + half[0] * 0.22f, ceilingY, center[2] + half[2] * 0.26f)
-      .direction(-0.22f, -0.94f, -0.24f)
-      .spotLightCone(0.68f, 1.08f)
-      .falloff(max(half[0], half[2]) * 4.5f)
+      .color(1.0f, 0.95f, 0.88f)
+      .intensity(160000f * d2)
+      .position(center[0], ceilingY, center[2])
+      .direction(0.0f, -1.0f, 0.0f)
+      .spotLightCone(0.78f, 1.22f)
+      .falloff(max(half[0], half[2]) * 5.5f)
       .castShadows(true)
       .shadowOptions(spotShadow)
       .build(engine, keySpot)
@@ -1189,33 +1150,19 @@ internal class VisualizationSampleView(
     interiorLights.add(keySpot)
     interiorKeySpot = keySpot
 
-    // Secondary shadow-casting spotlight over the dining table / kitchen zone so
-    // dining table, chair legs, and counters cast crisp, grounded shadows on the floor.
-    val secondaryShadow = LightManager.ShadowOptions().apply {
-      mapSize = 1024
-      shadowCascades = 1
-      stable = true
-      normalBias = 0.45f
-      constantBias = 0.0003f
-      screenSpaceContactShadows = true
-      stepCount = 8
-      maxShadowDistance = (refDist * 0.22f).coerceIn(0.15f, 220f)
-      blurWidth = 1.4f
-    }
-    val diningSpot = EntityManager.get().create()
-    LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(1.0f, 0.92f, 0.80f)
-      .intensity(185000f * d2)
-      .position(center[0] - half[0] * 0.26f, ceilingY, center[2] - half[2] * 0.12f)
-      .direction(0.16f, -0.96f, 0.16f)
-      .spotLightCone(0.68f, 1.08f)
+    // Warm shadowless ceiling bounce fill light (saves 50% shadow-map geometry cost on heavy rooms
+    // while keeping dark interiors readable and balanced).
+    val ceilingFill = EntityManager.get().create()
+    LightManager.Builder(LightManager.Type.POINT)
+      .color(1.0f, 0.93f, 0.82f)
+      .intensity(12000f * d2)
+      .position(center[0] - half[0] * 0.24f, ceilingY, center[2] - half[2] * 0.14f)
       .falloff(max(half[0], half[2]) * 4.5f)
-      .castShadows(true)
-      .shadowOptions(secondaryShadow)
-      .build(engine, diningSpot)
-    scene.addEntity(diningSpot)
-    interiorLights.add(diningSpot)
-    interiorCeilingLight = diningSpot
+      .castShadows(false)
+      .build(engine, ceilingFill)
+    scene.addEntity(ceilingFill)
+    interiorLights.add(ceilingFill)
+    interiorCeilingLight = ceilingFill
 
     // Subtle cool sky-portal fill from window side (kept low so cast shadows stay deep & crisp).
     val windowFill = EntityManager.get().create()
@@ -1260,7 +1207,7 @@ internal class VisualizationSampleView(
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 160000f * d2 * lampScale)
+          lm.setIntensity(ceilInst, 11000f * d2 * lampScale)
         }
         if (winInst != 0) {
           lm.setColor(winInst, 1.0f, 0.80f, 0.58f)
@@ -1271,11 +1218,11 @@ internal class VisualizationSampleView(
         if (keyInst != 0) {
           lm.setDirection(keyInst, aimX * 0.6f, -0.90f, aimZ * 0.6f)
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 140000f * d2 * lampScale)
+          lm.setIntensity(keyInst, 150000f * d2 * lampScale)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 165000f * d2 * lampScale)
+          lm.setIntensity(ceilInst, 16000f * d2 * lampScale)
         }
         if (winInst != 0) {
           lm.setColor(winInst, 0.48f, 0.62f, 0.98f)
@@ -1286,11 +1233,11 @@ internal class VisualizationSampleView(
         if (keyInst != 0) {
           lm.setDirection(keyInst, 0.12f, -0.95f, -0.14f)
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 135000f * d2 * lampScale)
+          lm.setIntensity(keyInst, 145000f * d2 * lampScale)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 175000f * d2 * lampScale)
+          lm.setIntensity(ceilInst, 18000f * d2 * lampScale)
         }
         if (winInst != 0) {
           lm.setColor(winInst, 0.28f, 0.42f, 0.85f)
@@ -1301,11 +1248,11 @@ internal class VisualizationSampleView(
         if (keyInst != 0) {
           lm.setDirection(keyInst, aimX, -0.90f, aimZ)
           lm.setColor(keyInst, 0.98f, 0.98f, 1.0f)
-          lm.setIntensity(keyInst, 200000f * d2)
+          lm.setIntensity(keyInst, 210000f * d2)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, 0.98f, 0.97f, 0.95f)
-          lm.setIntensity(ceilInst, 180000f * d2 * lampScale)
+          lm.setIntensity(ceilInst, 14000f * d2 * lampScale)
         }
         if (winInst != 0) {
           lm.setColor(winInst, 0.94f, 0.96f, 1.0f)
@@ -1316,11 +1263,11 @@ internal class VisualizationSampleView(
         if (keyInst != 0) {
           lm.setDirection(keyInst, aimX, aimY, aimZ)
           lm.setColor(keyInst, 1.0f, 0.95f, 0.86f)
-          lm.setIntensity(keyInst, 220000f * d2)
+          lm.setIntensity(keyInst, 240000f * d2)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 185000f * d2 * lampScale)
+          lm.setIntensity(ceilInst, 12000f * d2 * lampScale)
         }
         if (winInst != 0) {
           lm.setColor(winInst, 0.82f, 0.91f, 1.0f)
@@ -1330,7 +1277,120 @@ internal class VisualizationSampleView(
     }
   }
 
+  /**
+   * Computes a robust interior room bounding box using the 10th-90th percentile
+   * of renderable world centers so distant exterior backdrop buildings or stray
+   * floor/light outliers never pull the camera, spotlights, or god rays outside
+   * the actual furnished room.
+   */
+  private fun computeInteriorRoomBounds(asset: TexturedGltfAsset, fallback: Box): Box {
+    val entities = asset.renderableEntities
+    if (entities.size < 8) return fallback
+    val rm = engine.renderableManager
+    val tm = engine.transformManager
+    val localBox = Box()
+    val xform = FloatArray(16)
+    val xs = ArrayList<Float>(entities.size)
+    val ys = ArrayList<Float>(entities.size)
+    val zs = ArrayList<Float>(entities.size)
+    for (entity in entities) {
+      val rInst = rm.getInstance(entity)
+      if (rInst == 0) continue
+      rm.getAxisAlignedBoundingBox(rInst, localBox)
+      val lc = localBox.center
+      val tInst = tm.getInstance(entity)
+      if (tInst != 0) {
+        tm.getWorldTransform(tInst, xform)
+        xs.add(xform[0] * lc[0] + xform[4] * lc[1] + xform[8] * lc[2] + xform[12])
+        ys.add(xform[1] * lc[0] + xform[5] * lc[1] + xform[9] * lc[2] + xform[13])
+        zs.add(xform[2] * lc[0] + xform[6] * lc[1] + xform[10] * lc[2] + xform[14])
+      } else {
+        xs.add(lc[0]); ys.add(lc[1]); zs.add(lc[2])
+      }
+    }
+    if (xs.size < 8) return fallback
+    xs.sort(); ys.sort(); zs.sort()
+    fun pct(list: List<Float>, p: Float): Float {
+      val idx = (list.size * p).toInt().coerceIn(0, list.lastIndex)
+      return list[idx]
+    }
+    val x10 = pct(xs, 0.10f); val x90 = pct(xs, 0.90f)
+    val y10 = pct(ys, 0.10f); val y90 = pct(ys, 0.90f)
+    val z10 = pct(zs, 0.10f); val z90 = pct(zs, 0.90f)
+    val cx = (x10 + x90) * 0.5f
+    val cy = y10 + (y90 - y10) * 0.50f
+    val cz = (z10 + z90) * 0.5f
+    val hx = ((x90 - x10) * 0.62f).coerceAtLeast(1.0f)
+    val hy = ((y90 - y10) * 0.62f).coerceAtLeast(0.9f)
+    val hz = ((z90 - z10) * 0.62f).coerceAtLeast(1.0f)
+    Log.i(
+      "LumenSample",
+      "Robust interior room bounds: center=[$cx, $cy, $cz] half=[$hx, $hy, $hz] (raw half=${fallback.halfExtent.contentToString()})",
+    )
+    return Box(cx, cy, cz, hx, hy, hz)
+  }
+
+  /**
+   * Computes an automatic interior yaw placing the camera on the window side
+   * looking INTO the furnished room (instead of staring outward into a wall or skybox).
+   */
+  private fun computeInteriorWindowYaw(asset: TexturedGltfAsset, roomCenter: FloatArray): Double {
+    val rm = engine.renderableManager
+    val tm = engine.transformManager
+    val localBox = Box()
+    val xform = FloatArray(16)
+    var sumDx = 0.0
+    var sumDz = 0.0
+    var count = 0
+    for (entity in asset.renderableEntities) {
+      val name = asset.nameOf(entity).lowercase()
+      if (!name.contains("window") && !name.contains("oyna") && !name.contains("glaz")) continue
+      val rInst = rm.getInstance(entity)
+      if (rInst == 0) continue
+      rm.getAxisAlignedBoundingBox(rInst, localBox)
+      val lc = localBox.center
+      val tInst = tm.getInstance(entity)
+      val wx: Float
+      val wz: Float
+      if (tInst != 0) {
+        tm.getWorldTransform(tInst, xform)
+        wx = xform[0] * lc[0] + xform[4] * lc[1] + xform[8] * lc[2] + xform[12]
+        wz = xform[2] * lc[0] + xform[6] * lc[1] + xform[10] * lc[2] + xform[14]
+      } else {
+        wx = lc[0]; wz = lc[2]
+      }
+      sumDx += (wx - roomCenter[0]).toDouble()
+      sumDz += (wz - roomCenter[2]).toDouble()
+      count++
+    }
+    return if (count > 0 && hypot(sumDx, sumDz) > 0.1) {
+      // Slight 18-deg diagonal offset from window normal creates natural architectural depth.
+      atan2(sumDz, sumDx) + 0.32
+    } else {
+      0.72
+    }
+  }
+
   private fun readAsset(path: String): ByteBuffer {
+    val afd = runCatching { context.assets.openFd(path) }.getOrNull()
+    if (afd != null) {
+      afd.use { fd ->
+        val size = fd.length.toInt()
+        val buffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+        val chunk = ByteArray(64 * 1024)
+        fd.createInputStream().use { input ->
+          var remaining = size
+          while (remaining > 0) {
+            val read = input.read(chunk, 0, minOf(chunk.size, remaining))
+            if (read <= 0) break
+            buffer.put(chunk, 0, read)
+            remaining -= read
+          }
+        }
+        buffer.flip()
+        return buffer
+      }
+    }
     val bytes = context.assets.open(path).use { it.readBytes() }
     return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { flip() }
   }
@@ -1341,18 +1401,7 @@ internal class VisualizationSampleView(
     requestRender()
   }
 
-  private fun orbitPose(): VisualizationCameraPose {
-    val targetY = center[1] + panY
-    val flat = distance * cos(pitch)
-    var eyeY = targetY + distance * sin(pitch)
-    exteriorEnvironment?.let {
-      eyeY = max(eyeY, it.groundY + max(1.0, baseSceneDistance * 0.008))
-    }
-    return VisualizationCameraPose(
-      center[0] + panX + flat * cos(yaw), eyeY, center[2] + panZ + flat * sin(yaw),
-      yaw, atan2(eyeY - targetY, flat), hypot(flat, eyeY - targetY),
-    )
-  }
+  private fun orbitPose(): VisualizationCameraPose = orbit.pose()
 
   private fun currentPose() = flightPose ?: walking ?: orbitPose()
 
@@ -1363,13 +1412,7 @@ internal class VisualizationSampleView(
     } else {
       walking = null
       orbitBeforeWalk = null
-      yaw = pose.yaw
-      pitch = pose.pitch
-      distance = pose.focusDistance
-      val flat = distance * cos(pitch)
-      panX = pose.x - flat * cos(yaw) - center[0]
-      panY = pose.y - distance * sin(pitch) - center[1]
-      panZ = pose.z - flat * sin(yaw) - center[2]
+      orbit.setFromPose(pose)
     }
   }
 
@@ -1507,7 +1550,7 @@ internal class VisualizationSampleView(
       }
       presentationLastNanos = frameTimeNanos
       presentationElapsed += dt
-      yaw = presentationStartYaw + presentationElapsed * 0.22
+      orbit.yaw = presentationStartYaw + presentationElapsed * 0.22
       if (isExterior) {
         // Gentle afternoon -> golden hour -> twilight lighting cycle.
         val wave = 0.5 + 0.5 * cos(presentationElapsed * 0.18)
@@ -1540,11 +1583,7 @@ internal class VisualizationSampleView(
           updateWaterReflection(asset)
           asset.setBuildingLighting(buildingLighting.uniformValues())
           setScreenSpaceReflections(!interactionResolution)
-          if (exteriorEnvironment == null) {
-            runCatching { bakeStaticShadowBatch(asset) }
-              .onFailure { Log.w("LumenSample", "Could not bake static shadow batch", it) }
-          }
-          settleFrames = 6
+          settleFrames = 4
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {
@@ -1589,7 +1628,7 @@ internal class VisualizationSampleView(
       if (lightsAnimating || floorsAnimating || lightingAnimator.isAnimating) {
         requestRender()
       }
-      if (presentationMode || flight != null || interiorAtmosphere?.isActive == true ||
+      if (presentationMode || flight != null ||
         walking != null && (walkRight != 0.0 || walkForward != 0.0)
       ) {
         requestRender()
@@ -1895,7 +1934,7 @@ internal class VisualizationSampleView(
       skyHaze = skyHaze,
       skyWarmth = skyWarmth,
       skyTint = skyTint,
-      isExterior = isExterior,
+      isExterior = true,
       hasExteriorEnv = exteriorEnvironment != null,
     )
     if (animate && !interactive) {
@@ -1952,7 +1991,7 @@ internal class VisualizationSampleView(
     val iblIntensity = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight) * environmentScale
     val baseSensitivity = state.baseSensitivity
     fixtureGlow = state.fixtureGlowTarget
-    lowSun = isExterior && altitude in 0.0..20.0 && preset != "night" && cloudCover < .85f
+    lowSun = altitude in 0.0..20.0 && preset != "night" && cloudCover < .85f
     buildingLighting.setTargetGlow(fixtureGlow * 2.35f)
     val lightVals = buildingLighting.uniformValues()
     sample?.setBuildingLighting(lightVals)
@@ -1967,8 +2006,8 @@ internal class VisualizationSampleView(
     if (sunInstance != 0) {
       lm.setDirection(sunInstance, dx, dy, dz)
       lm.setColor(sunInstance, sunR, sunG, sunB)
-      // Keep interior shadowless sun off so all direct light casts real shadows via room spotlights.
-      lm.setIntensity(sunInstance, if (isExterior) sunIntensity else 0f)
+      // Unified physical directional sunlight with real shadows across BOTH exterior and interior scenes.
+      lm.setIntensity(sunInstance, sunIntensity)
       val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
       lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
     }
@@ -1989,7 +2028,7 @@ internal class VisualizationSampleView(
         season = season,
         skyWarmth = skyWarmth,
         skyTint = skyTint,
-        isExterior = isExterior,
+        isExterior = true,
       )
       if (giLight != null) {
         ibl?.let { engine.destroyIndirectLight(it) }
@@ -2003,7 +2042,7 @@ internal class VisualizationSampleView(
         radius = aoRadius,
         intensity = aoIntensity,
         sunDirection = sunDirection,
-        isExterior = isExterior,
+        isExterior = true,
         sceneDistance = baseSceneDistance,
       )
     }
@@ -2038,54 +2077,51 @@ internal class VisualizationSampleView(
     }
 
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
-    if (isExterior) {
-      val sensitivity = baseSensitivity * evMult
-      camera.setExposure(16f, 1f / 125f, sensitivity)
-      val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
-      view.fogOptions = View.FogOptions().apply {
-        enabled = true
-        distance = if (horizon != null) (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f)
-          else (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
-        maximumOpacity = if (horizon != null) 1f else when (season) {
-          "winter" -> 0.55f
-          "autumn" -> 0.42f
-          else -> 0.28f
-        }
-        density = if (horizon != null) {
-          val seasonalHaze = when (season) {
-            "winter" -> 1.25
-            "autumn" -> 1.12
-            else -> 1.0
-          }
-          val haze = skyHaze.coerceIn(0f, 1f)
-          ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
-        } else when (season) {
-          "winter" -> 0.14f
-          "autumn" -> 0.10f
-          else -> 0.06f
-        }
-        color = if (horizon != null) {
-          height = exteriorEnvironment?.groundY ?: 0f
-          heightFalloff = (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
-          // The shadowed volume handles sunlight. Keep horizon fog on the sky-matched
-          // ambient term so the directional lobe cannot wash out the distant ground.
-          inScatteringSize = -1f
-          // Filament multiplies fog color by the pre-exposed IBL luminance.
-          val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
-          FloatArray(3) { horizon[it] / luminance }
-        } else when (season) {
-          "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
-          "autumn" -> floatArrayOf(0.94f, 0.82f, 0.68f)
-          "spring" -> floatArrayOf(0.84f, 0.92f, 0.96f)
-          else -> floatArrayOf(0.86f, 0.91f, 0.98f)
-        }
+    val sensitivity = baseSensitivity * evMult
+    camera.setExposure(16f, 1f / 125f, sensitivity)
+    val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
+    view.fogOptions = View.FogOptions().apply {
+      enabled = true
+      val fogStart = if (isExterior) (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f) else 18f
+      distance = if (horizon != null) fogStart
+        else (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
+      maximumOpacity = if (horizon != null) 1f else when (season) {
+        "winter" -> 0.55f
+        "autumn" -> 0.42f
+        else -> 0.28f
       }
-      exteriorEnvironment?.updateAtmosphere(
-        altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
-      )
-    } else {
-      camera.setExposure(8f, 1f / 100f, (baseSensitivity * 1.25f) * evMult)
+      density = if (horizon != null) {
+        val seasonalHaze = when (season) {
+          "winter" -> 1.25
+          "autumn" -> 1.12
+          else -> 1.0
+        }
+        val haze = skyHaze.coerceIn(0f, 1f)
+        ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
+      } else when (season) {
+        "winter" -> 0.14f
+        "autumn" -> 0.10f
+        else -> 0.06f
+      }
+      color = if (horizon != null) {
+        height = exteriorEnvironment?.groundY ?: 0f
+        heightFalloff = (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
+        // The shadowed volume handles sunlight. Keep horizon fog on the sky-matched
+        // ambient term so the directional lobe cannot wash out the distant ground.
+        inScatteringSize = -1f
+        // Filament multiplies fog color by the pre-exposed IBL luminance.
+        val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
+        FloatArray(3) { horizon[it] / luminance }
+      } else when (season) {
+        "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
+        "autumn" -> floatArrayOf(0.94f, 0.82f, 0.68f)
+        "spring" -> floatArrayOf(0.84f, 0.92f, 0.96f)
+        else -> floatArrayOf(0.86f, 0.91f, 0.98f)
+      }
     }
+    exteriorEnvironment?.updateAtmosphere(
+      altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
+    )
     if (reBakeShadows && exteriorEnvironment == null) {
       sample?.let { loaded ->
         if (!loaded.isLoading) {

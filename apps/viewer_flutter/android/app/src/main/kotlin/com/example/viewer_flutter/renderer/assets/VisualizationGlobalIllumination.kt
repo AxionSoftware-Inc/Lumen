@@ -41,12 +41,8 @@ internal class VisualizationGlobalIllumination(
     forceRebuild: Boolean = false,
   ): IndirectLight? {
     val cubemap = reflectionCubemap ?: return currentIbl
-    val key = if (isExterior) {
-      "$preset|$season|$skyTint|${(altitudeDegrees / 3.0).toInt()}|${(skyWarmth * 10).toInt()}|" +
-        "${(sunDirection[0] * 10).toInt()}_${(sunDirection[2] * 10).toInt()}"
-    } else {
-      "interior|$preset|$season"
-    }
+    val key = "$preset|$season|$skyTint|${(altitudeDegrees / 3.0).toInt()}|${(skyWarmth * 10).toInt()}|" +
+      "${(sunDirection[0] * 10).toInt()}_${(sunDirection[2] * 10).toInt()}"
     if (!forceRebuild && key == lastKey && currentIbl != null) {
       currentIbl?.intensity = intensity
       return currentIbl

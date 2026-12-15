@@ -132,21 +132,30 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       <_VisualizationProjectItem>[
     _VisualizationProjectItem(
       id: 'interior',
-      title: 'Kvartira (Interyer)',
-      subtitle: 'Zamonaviy mehmonxona, TV zona va javonlar',
+      title: 'Interyer 1',
+      subtitle: 'Zamonaviy oshxona va yashash xonasi interyeri',
       category: 'Interyer',
-      sizeLabel: '9.6 MB',
+      sizeLabel: '25.5 MB',
       isExterior: false,
-      assetPath: 'assets/visualization/modern_apartment_interior.glb',
+      assetPath: 'assets/visualization/interior.glb',
     ),
     _VisualizationProjectItem(
-      id: 'bedroom',
-      title: 'Yotoqxona (Interyer)',
-      subtitle: 'Yorug‘ yotoqxona va mebel kompozitsiyasi',
+      id: 'interior2',
+      title: 'Interyer 2',
+      subtitle: 'Yorug‘ yog‘och va zamonaviy mebel interyeri',
       category: 'Interyer',
-      sizeLabel: '1.4 MB',
+      sizeLabel: '8.9 MB',
       isExterior: false,
-      assetPath: 'assets/visualization/bedroom_interior.glb',
+      assetPath: 'assets/visualization/interior2.glb',
+    ),
+    _VisualizationProjectItem(
+      id: 'interior3',
+      title: 'Interyer 3',
+      subtitle: 'Keng premium kvartira interyeri',
+      category: 'Interyer',
+      sizeLabel: '35.6 MB',
+      isExterior: false,
+      assetPath: 'assets/visualization/interior3.glb',
     ),
     _VisualizationProjectItem(
       id: 'modern_house',
@@ -657,8 +666,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       for (final (inspector, label, icon) in [
         (_ViewportInspector.lighting, 'Yoritish', Icons.wb_sunny_outlined),
         (_ViewportInspector.materials, 'Materiallar', Icons.palette_outlined),
-        if (active.isExterior)
-          (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
+        (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
         (
           _ViewportInspector.presentation,
           'Taqdimot',
