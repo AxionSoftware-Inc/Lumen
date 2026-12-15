@@ -1,0 +1,111 @@
+package com.example.viewer_flutter.renderer.lighting
+
+import com.google.android.filament.Camera
+import com.google.android.filament.View
+
+/**
+ * Computes seasonal color-grading parameters, physical camera exposure,
+ * atmospheric height fog, and Screen-Space Reflections configuration.
+ */
+internal object AtmosphereFogController {
+  data class SeasonGrading(
+    val wbTemp: Float,
+    val wbTint: Float,
+    val contrast: Float,
+    val saturation: Float,
+  )
+
+  fun seasonGrading(season: String): SeasonGrading = when (season) {
+    "spring" -> SeasonGrading(-0.04f, -0.04f, 1.10f, 1.14f)
+    "autumn" -> SeasonGrading(0.16f, 0.02f, 1.14f, 1.14f)
+    "winter" -> SeasonGrading(-0.18f, 0.02f, 1.08f, 0.86f)
+    else -> SeasonGrading(0.04f, 0.00f, 1.12f, 1.10f)
+  }
+
+  fun applyExposureAndFog(
+    view: View,
+    camera: Camera,
+    baseSceneDistance: Double,
+    isExterior: Boolean,
+    season: String,
+    skyHaze: Float,
+    exposureBias: Double,
+    baseSensitivity: Float,
+    iblIntensity: Float,
+    horizon: FloatArray?,
+    groundY: Float,
+  ) {
+    val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
+    val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else 1.55f
+    camera.setExposure(16f, 1f / 125f, sensitivity)
+    view.fogOptions = View.FogOptions().apply {
+      enabled = true
+      val fogStart = if (isExterior) {
+        (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f)
+      } else {
+        (baseSceneDistance * 3.4).toFloat().coerceIn(7.8f, 10.5f)
+      }
+      distance = if (horizon != null) fogStart
+        else (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
+      maximumOpacity = if (horizon != null) 1f else when (season) {
+        "winter" -> 0.55f
+        "autumn" -> 0.42f
+        else -> 0.28f
+      }
+      density = if (horizon != null) {
+        val seasonalHaze = when (season) {
+          "winter" -> 1.25
+          "autumn" -> 1.12
+          else -> 1.0
+        }
+        val haze = skyHaze.coerceIn(0f, 1f)
+        if (isExterior) {
+          ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
+        } else {
+          ((0.065 + 0.65 * haze * haze) * seasonalHaze / 36.0).toFloat()
+        }
+      } else when (season) {
+        "winter" -> 0.14f
+        "autumn" -> 0.10f
+        else -> 0.06f
+      }
+      color = if (horizon != null) {
+        height = groundY
+        heightFalloff = (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
+        inScatteringSize = -1f
+        val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
+        val exteriorWash = if (isExterior) 1.0f else 1.12f
+        FloatArray(3) { (horizon[it] * exteriorWash) / luminance }
+      } else when (season) {
+        "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
+        "autumn" -> floatArrayOf(0.94f, 0.82f, 0.68f)
+        "spring" -> floatArrayOf(0.84f, 0.92f, 0.96f)
+        else -> floatArrayOf(0.86f, 0.91f, 0.98f)
+      }
+    }
+  }
+
+  fun applyScreenSpaceReflections(
+    view: View,
+    isExterior: Boolean,
+    isCity: Boolean,
+    enabled: Boolean,
+    lightingPreview: Boolean,
+    hasAnimatedWater: Boolean,
+    baseSceneDistance: Double,
+  ) {
+    val allowSsr = isExterior && enabled && !lightingPreview && (isCity || hasAnimatedWater || baseSceneDistance <= 150.0)
+    view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
+      this.enabled = allowSsr
+      bias = 0.04f
+      maxDistance = when {
+        isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
+        hasAnimatedWater -> 12f
+        isExterior -> 5.5f
+        else -> 6.0f
+      }
+      stride = if (isExterior) 2.0f else 1.0f
+      thickness = if (isCity) 1.2f else 0.12f
+    }
+  }
+}

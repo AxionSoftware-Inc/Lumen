@@ -9,9 +9,7 @@ import com.example.viewer_flutter.renderer.postprocess.VisualizationPostProcessi
 import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
-import com.google.android.filament.EntityManager
 import com.google.android.filament.IndirectLight
-import com.google.android.filament.LightManager
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 import com.google.android.filament.View
@@ -41,7 +39,7 @@ internal class SceneLightingDirector(
   private val baseSceneDistanceProvider: () -> Double,
   private val isInteractingOrPresenting: () -> Boolean,
 ) {
-  private val sun: Int = EntityManager.get().create()
+  private val sunController = SunLightController(engine, scene, isExterior)
   private var ibl: IndirectLight? = null
   private var iblTexture: Texture? = null
   private val buildingLighting = VisualizationBuildingLighting()
@@ -61,7 +59,6 @@ internal class SceneLightingDirector(
   private var lastSunRgb = floatArrayOf(1f, 0.96f, 0.90f)
   private var lastSunStrength = 1.0f
   private var lastSkyStrength = 1.0f
-  private var sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
   private var fixtureGlow = 0f
 
   var lightingPreview = false
@@ -79,7 +76,7 @@ internal class SceneLightingDirector(
       enabled = true,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = sunDirection,
+      sunDirection = sunController.direction,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
       motionTier = false,
@@ -98,7 +95,7 @@ internal class SceneLightingDirector(
     val giLight = globalIllumination.updateIndirectLight(
       reflectionCubemap = iblTexture,
       intensity = initialIblIntensity,
-      sunDirection = sunDirection,
+      sunDirection = sunController.direction,
       altitudeDegrees = 38.0,
       preset = "day",
       season = "summer",
@@ -138,7 +135,7 @@ internal class SceneLightingDirector(
       enabled = true,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = sunDirection,
+      sunDirection = sunController.direction,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
     )
@@ -173,43 +170,7 @@ internal class SceneLightingDirector(
   }
 
   fun createSun() {
-    buildSun(sun, if (isExterior) 2048 else 1024, cascades = if (isExterior) 3 else 1)
-    scene.addEntity(sun)
-  }
-
-  private fun buildSun(entity: Int, resolution: Int, cascades: Int = if (isExterior) 3 else 1) {
-    val baseDist = baseSceneDistanceProvider()
-    val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = resolution
-      shadowCascades = cascades
-      stable = true
-      shadowFar = if (isExterior) {
-        (baseDist * 2.2).coerceIn(45.0, 5000.0).toFloat()
-      } else {
-        (baseDist * 5.0).coerceIn(14.0, 45.0).toFloat()
-      }
-      cascadeSplitPositions = if (isExterior) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
-      normalBias = if (isExterior) 0.90f else 0.8f
-      constantBias = if (isExterior) 0.0008f else 0.0006f
-      shadowBulbRadius = if (isExterior) 0.03f else 0.026f
-      // Disable LiSPSM perspective warping & SSCS raymarching so directional shadow edges stay rock-steady while orbiting.
-      lispsm = false
-      screenSpaceContactShadows = false
-      elvsm = false
-      blurWidth = 1.6f
-    }
-    val intensity = 110000f
-    sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
-    LightManager.Builder(LightManager.Type.SUN)
-      .color(1.0f, 0.95f, 0.86f)
-      .intensity(intensity)
-      .direction(sunDirection[0], sunDirection[1], sunDirection[2])
-      .sunAngularRadius(3.2f)
-      .sunHaloSize(10.0f)
-      .sunHaloFalloff(80.0f)
-      .castShadows(true)
-      .shadowOptions(shadowOptions)
-      .build(engine, entity)
+    sunController.install(baseSceneDistanceProvider())
   }
 
   fun applyInitialLighting() {
@@ -295,15 +256,8 @@ internal class SceneLightingDirector(
     val dx = -(cosAlt * cos(azRad)).toFloat()
     val dy = -sin(altRad).toFloat()
     val dz = -(cosAlt * sin(azRad)).toFloat()
-    sunDirection = floatArrayOf(dx, dy, dz)
 
-    val seasonVals = when (season) {
-      "spring" -> floatArrayOf(0.98f, 1.00f, 0.97f, 1.05f, -0.04f, -0.04f, 1.10f, 1.14f)
-      "autumn" -> floatArrayOf(1.00f, 0.86f, 0.68f, 0.88f, 0.16f, 0.02f, 1.14f, 1.14f)
-      "winter" -> floatArrayOf(0.84f, 0.92f, 1.00f, 0.82f, -0.18f, 0.02f, 1.08f, 0.86f)
-      else -> floatArrayOf(1.00f, 0.98f, 0.92f, 1.00f, 0.04f, 0.00f, 1.12f, 1.10f)
-    }
-
+    val grading = AtmosphereFogController.seasonGrading(season)
     val sunR = state.sunR
     val sunG = state.sunG
     val sunB = state.sunB
@@ -326,16 +280,7 @@ internal class SceneLightingDirector(
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
 
-    val lm = engine.lightManager
-    val sunInstance = lm.getInstance(sun)
-    if (sunInstance != 0) {
-      lm.setDirection(sunInstance, dx, dy, dz)
-      lm.setColor(sunInstance, sunR, sunG, sunB)
-      val direct = if (isExterior) 1f else 1f - 0.94f * cloudCover * cloudCover
-      lm.setIntensity(sunInstance, sunIntensity * direct)
-      val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
-      lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
-    }
+    sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
     if (!isExterior) {
       val direct = 1f - 0.94f * cloudCover * cloudCover
       lastSunRgb = floatArrayOf(sunR, sunG, sunB)
@@ -354,7 +299,7 @@ internal class SceneLightingDirector(
       val giLight = globalIllumination.updateIndirectLight(
         reflectionCubemap = iblTexture,
         intensity = iblIntensity,
-        sunDirection = sunDirection,
+        sunDirection = sunController.direction,
         altitudeDegrees = altitude,
         preset = preset,
         season = season,
@@ -373,7 +318,7 @@ internal class SceneLightingDirector(
         enabled = true,
         radius = aoRadius,
         intensity = aoIntensity,
-        sunDirection = if (isExterior) sunDirection else interiorLightRig.primaryShadowDir,
+        sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
       )
@@ -383,62 +328,27 @@ internal class SceneLightingDirector(
     postProcessing.applyColorGrading(
       preset = preset,
       season = season,
-      wbTemp = seasonVals[4],
-      wbTint = seasonVals[5],
-      seasonContrast = seasonVals[6],
-      seasonSaturation = seasonVals[7],
+      wbTemp = grading.wbTemp,
+      wbTint = grading.wbTint,
+      seasonContrast = grading.contrast,
+      seasonSaturation = grading.saturation,
       isExterior = isExterior,
     )
 
-    val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
-    val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else 1.55f
-    camera.setExposure(16f, 1f / 125f, sensitivity)
-    val horizon = exteriorEnv?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
-    view.fogOptions = View.FogOptions().apply {
-      enabled = true
-      val fogStart = if (isExterior) {
-        (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f)
-      } else {
-        (baseSceneDistance * 3.4).toFloat().coerceIn(7.8f, 10.5f)
-      }
-      distance = if (horizon != null) fogStart
-        else (baseSceneDistance * 0.45).toFloat().coerceAtLeast(15f)
-      maximumOpacity = if (horizon != null) 1f else when (season) {
-        "winter" -> 0.55f
-        "autumn" -> 0.42f
-        else -> 0.28f
-      }
-      density = if (horizon != null) {
-        val seasonalHaze = when (season) {
-          "winter" -> 1.25
-          "autumn" -> 1.12
-          else -> 1.0
-        }
-        val haze = skyHaze.coerceIn(0f, 1f)
-        if (isExterior) {
-          ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
-        } else {
-          ((0.065 + 0.65 * haze * haze) * seasonalHaze / 36.0).toFloat()
-        }
-      } else when (season) {
-        "winter" -> 0.14f
-        "autumn" -> 0.10f
-        else -> 0.06f
-      }
-      color = if (horizon != null) {
-        height = exteriorEnv?.groundY ?: 0f
-        heightFalloff = (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
-        inScatteringSize = -1f
-        val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
-        val exteriorWash = if (isExterior) 1.0f else 1.12f
-        FloatArray(3) { (horizon[it] * exteriorWash) / luminance }
-      } else when (season) {
-        "winter" -> floatArrayOf(0.76f, 0.84f, 0.94f)
-        "autumn" -> floatArrayOf(0.94f, 0.82f, 0.68f)
-        "spring" -> floatArrayOf(0.84f, 0.92f, 0.96f)
-        else -> floatArrayOf(0.86f, 0.91f, 0.98f)
-      }
-    }
+    val horizon = exteriorEnv?.updateLighting(sunController.direction, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
+    AtmosphereFogController.applyExposureAndFog(
+      view = view,
+      camera = camera,
+      baseSceneDistance = baseSceneDistance,
+      isExterior = isExterior,
+      season = season,
+      skyHaze = skyHaze,
+      exposureBias = exposureBias,
+      baseSensitivity = baseSensitivity,
+      iblIntensity = iblIntensity,
+      horizon = horizon,
+      groundY = exteriorEnv?.groundY ?: 0f,
+    )
     exteriorEnv?.updateAtmosphere(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
     )
@@ -544,7 +454,7 @@ internal class SceneLightingDirector(
       enabled = aoEnabled,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = if (isExterior) sunDirection else interiorLightRig.primaryShadowDir,
+      sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
       motionTier = false,
@@ -552,21 +462,15 @@ internal class SceneLightingDirector(
   }
 
   fun setScreenSpaceReflections(enabled: Boolean) {
-    val water = sampleProvider()?.hasAnimatedWater == true
-    val baseDist = baseSceneDistanceProvider()
-    val allowSsr = isExterior && enabled && !lightingPreview && (isCity || water || baseDist <= 150.0)
-    view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
-      this.enabled = allowSsr
-      bias = 0.04f
-      maxDistance = when {
-        isCity -> (baseDist * .12).coerceIn(70.0, 260.0).toFloat()
-        water -> 12f
-        isExterior -> 5.5f
-        else -> 6.0f
-      }
-      stride = if (isExterior) 2.0f else 1.0f
-      thickness = if (isCity) 1.2f else 0.12f
-    }
+    AtmosphereFogController.applyScreenSpaceReflections(
+      view = view,
+      isExterior = isExterior,
+      isCity = isCity,
+      enabled = enabled,
+      lightingPreview = lightingPreview,
+      hasAnimatedWater = sampleProvider()?.hasAnimatedWater == true,
+      baseSceneDistance = baseSceneDistanceProvider(),
+    )
   }
 
   fun updateBloom() {
@@ -593,7 +497,7 @@ internal class SceneLightingDirector(
       bounds = bounds,
       floorY = interiorFloorY,
       preset = lastLightingPreset,
-      sunDirection = sunDirection,
+      sunDirection = sunController.direction,
       sunRgb = lastSunRgb,
       sunStrength = lastSunStrength,
       skyStrength = lastSkyStrength,
@@ -621,7 +525,7 @@ internal class SceneLightingDirector(
     if (floorRgb != null || wallRgb != null) {
       interiorGi.rebuildIbl(
         intensity = intensity,
-        sunDirection = sunDirection,
+        sunDirection = sunController.direction,
         altitudeDegrees = altitude,
         preset = preset,
         season = cur?.season ?: "summer",
@@ -634,7 +538,7 @@ internal class SceneLightingDirector(
     } else {
       interiorGi.rebuildIbl(
         intensity = intensity,
-        sunDirection = sunDirection,
+        sunDirection = sunController.direction,
         altitudeDegrees = altitude,
         preset = preset,
         season = cur?.season ?: "summer",
@@ -651,9 +555,7 @@ internal class SceneLightingDirector(
 
   fun destroyPostAsset() {
     interiorLightRig.destroy()
-    scene.removeEntity(sun)
-    engine.destroyEntity(sun)
-    EntityManager.get().destroy(sun)
+    sunController.destroy()
     globalIllumination.destroy()
     bounceRig.destroy()
     scene.indirectLight = null
