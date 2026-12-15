@@ -9,7 +9,6 @@ import com.google.android.filament.TextureSampler
 import com.google.android.filament.VertexBuffer
 import com.google.android.filament.gltfio.FilamentAsset
 import java.nio.ByteBuffer
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -23,8 +22,8 @@ import kotlin.math.sqrt
  * Activates exclusively when entering an interior scene (`!isExterior`) so exterior
  * environments stay untouched and lightweight. Automatically classifies interior materials
  * via semantic tokens, PBR factors, base-color chroma, embedded color-texture pixel
- * frequency/anisotropy analysis, and mesh UV density, then binds shared 512x512 seamless
- * C2-Perlin normal + micro-roughness + micro-cavity AO maps tiled in physical millimeters.
+ * frequency/anisotropy analysis, and mesh UV density, then binds shared seamless
+ * normal and packed occlusion/roughness/metallic maps tiled in physical millimeters.
  */
 internal class VisualizationInteriorDetail(private val engine: Engine) {
   enum class Category(
@@ -32,7 +31,9 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     val normalScale: Float,
     val aoStrength: Float,
   ) {
-    FABRIC(0.085f, 0.56f, 0.54f),
+    CARPET(0.115f, 0.68f, 0.60f),
+    CONCRETE(0.42f, 0.34f, 0.42f),
+    FABRIC(0.058f, 0.56f, 0.54f),
     LEATHER(0.095f, 0.46f, 0.52f),
     BRUSHED_METAL(0.14f, 0.22f, 0.20f),
     POLISHED_METAL(0.16f, 0.04f, 0.04f),
@@ -44,12 +45,11 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
 
   private data class MapPair(
     val normal: Texture,
-    val roughness: Texture,
-    val occlusion: Texture,
+    val orm: Texture,
   )
 
-  private val cache = mutableMapOf<Category, MapPair>()
-  private val wordRegex = Regex("[\\p{L}0-9]+")
+  private data class Tile(val category: Category, val vertical: Boolean)
+  private val cache = mutableMapOf<Tile, MapPair>()
   private val sampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
     TextureSampler.MagFilter.LINEAR,
@@ -61,51 +61,14 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     TextureSampler.WrapMode.REPEAT,
   )
 
-  private val skipWords = setOf(
-    "glass", "glazing", "mirror", "window", "shisha", "oyna", "water", "suv",
-    "bulb", "led", "sconce", "chandelier", "emissive", "glow", "chiroq", "pendant", "lamp", "bra",
-    "screen", "display", "monitor", "tv", "sign", "poster", "menu", "label", "logo",
-    "chips", "lays", "walkers", "starbucks", "nescafe", "bottle", "drink", "juice", "soju",
-    "milk", "bread", "food", "baguette", "croissant", "leaf", "ivy", "fern", "flower",
-    "plant", "grass", "driedflower", "adora",
-  )
-  private val fabricWords = setOf(
-    "fabric", "cloth", "linen", "velvet", "cotton", "wool", "curtain", "drape",
-    "carpet", "rug", "sofa", "couch", "cushion", "pillow", "textile", "upholstery",
-    "tulle", "sheer", "towel", "napkin", "tissue", "blanket", "boucle", "tweed",
-    "seat", "bench", "mattress", "headboard", "lounge", "ottoman", "pouf",
-    "mato", "parda", "gilam", "divan", "kreslo", "voile",
-  )
-  private val leatherWords = setOf("leather", "hide", "suede", "charm", "koja", "deri", "saddle")
-  private val metalWords = setOf(
-    "metal", "steel", "stainless", "aluminum", "aluminium", "chrome", "brass",
-    "bronze", "copper", "iron", "nickel", "kettle", "teapot", "espresso",
-    "purifier", "sharp", "vending", "dispenser", "faucet", "tap", "handle",
-    "sink", "pipe", "duct", "po‘lat", "polat", "temir", "xrom", "metall",
-  )
-  private val strictWoodWords = setOf(
-    "wood", "wooden", "oak", "walnut", "pine", "timber", "plank", "parquet",
-    "laminate", "veneer", "slat", "slats", "barrel", "yog‘och", "yogoch",
-  )
-  private val furnitureWoodCandidateWords = setOf(
-    "counter", "table", "shelf", "cabinet", "desk", "stool", "chair",
-    "door", "frame", "basket", "mebel", "stul", "stol", "eshik", "tokcha",
-  )
-  private val stoneWords = setOf(
-    "floor", "tile", "ceramic", "marble", "stone", "granite", "porcelain",
-    "terrazzo", "slate", "travertine", "pol", "kafel", "marmar", "tosh", "keramika",
-  )
-  private val plasterWords = setOf(
-    "wall", "plaster", "stucco", "concrete", "cement", "gypsum", "ceiling",
-    "main", "room", "devor", "shift", "beton", "suvoq",
-  )
-
   fun applyIfInterior(
     asset: FilamentAsset,
     layout: VisualizationGlbMaterials?,
     isExterior: Boolean,
   ): Set<Long> {
     if (isExterior || layout == null) return emptySet()
+    val started = System.nanoTime()
+    var normals = 0
     val manager = engine.renderableManager
     val transforms = engine.transformManager
     val matBuf = FloatArray(16)
@@ -149,13 +112,21 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         val uvDensity = primitive?.uvDensity
         if (uvDensity != null && (uvDensity.uvPerMeterU < 0.002f || uvDensity.uvPerMeterV < 0.002f)) continue
 
-        val category = classify(entityName, names[pIndex], source) ?: continue
-        val maps = mapsFor(category)
+        val category = InteriorSurfaceClassifier.classify(entityName, names[pIndex], source) ?: continue
+        val addNormal = !source.hasNormalMap && hasTangents && mat.hasParameter("normalMap")
+        val addRoughness = !source.hasMetallicRoughnessMap && mat.hasParameter("metallicRoughnessMap")
+        val addOcclusion = !source.hasOcclusionMap && mat.hasParameter("aoIndex") &&
+          mat.hasParameter("occlusionMap") &&
+          mat.hasParameter("occlusionUvMatrix")
+        if (!addNormal && !addRoughness && !addOcclusion) continue
         val (scaleU, scaleV) = computeUvScale(category, uvDensity, worldScale)
+        val vertical = source.verticalGrain && (category == Category.WOOD || category == Category.BRUSHED_METAL)
+        val maps = mapsFor(category, vertical)
         val uvMat = floatArrayOf(scaleU, 0f, 0f, 0f, scaleV, 0f, 0f, 0f, 1f)
         var modified = false
 
-        if (!source.hasNormalMap && hasTangents && mat.hasParameter("normalMap")) {
+        if (addNormal) {
+          normals++
           inst.setParameter("normalMap", maps.normal, sampler)
           if (mat.hasParameter("normalIndex")) inst.setParameter("normalIndex", 0)
           if (mat.hasParameter("normalScale")) inst.setParameter("normalScale", category.normalScale)
@@ -165,8 +136,8 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
           modified = true
         }
 
-        if (!source.hasMetallicRoughnessMap && mat.hasParameter("metallicRoughnessMap")) {
-          inst.setParameter("metallicRoughnessMap", maps.roughness, trilinearSampler)
+        if (addRoughness) {
+          inst.setParameter("metallicRoughnessMap", maps.orm, trilinearSampler)
           if (mat.hasParameter("metallicRoughnessIndex")) inst.setParameter("metallicRoughnessIndex", 0)
           if (mat.hasParameter("metallicRoughnessUvMatrix")) {
             inst.setParameter("metallicRoughnessUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
@@ -177,6 +148,8 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
               Category.POLISHED_METAL -> rawR.coerceIn(0.06f, 0.16f)
               Category.BRUSHED_METAL -> rawR.coerceIn(0.22f, 0.40f)
               Category.POWDER_COAT -> rawR.coerceIn(0.46f, 0.78f)
+              Category.CARPET -> rawR.coerceIn(0.84f, 1f)
+              Category.CONCRETE -> rawR.coerceIn(0.66f, 0.94f)
               Category.FABRIC -> rawR.coerceIn(0.76f, 0.94f)
               Category.LEATHER -> rawR.coerceIn(0.36f, 0.56f)
               Category.WOOD -> rawR.coerceIn(0.34f, 0.62f)
@@ -190,13 +163,10 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
 
         // Bind micro-cavity ambient occlusion when material lacks authored occlusionTexture
         // so woven yarn valleys, leather pores, and wood grain gain tactile crevice depth.
-        if (!source.hasOcclusionMap &&
-          mat.hasParameter("occlusionMap") &&
-          mat.hasParameter("occlusionUvMatrix")
-        ) {
-          inst.setParameter("occlusionMap", maps.occlusion, sampler)
-          if (mat.hasParameter("occlusionIndex")) inst.setParameter("occlusionIndex", 0)
-          if (mat.hasParameter("occlusionStrength")) inst.setParameter("occlusionStrength", category.aoStrength)
+        if (addOcclusion) {
+          inst.setParameter("occlusionMap", maps.orm, trilinearSampler)
+          if (mat.hasParameter("aoIndex")) inst.setParameter("aoIndex", 0)
+          if (mat.hasParameter("aoStrength")) inst.setParameter("aoStrength", category.aoStrength)
           inst.setParameter("occlusionUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
           modified = true
         }
@@ -219,11 +189,9 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     if (touched.isNotEmpty()) {
       Log.i(
         "LumenSample",
-        "InteriorDetail synthesized ${touched.size} surfaces " +
-          "(fabric=${counts[Category.FABRIC.ordinal]}, brushed=${counts[Category.BRUSHED_METAL.ordinal]}, " +
-          "polished=${counts[Category.POLISHED_METAL.ordinal]}, powder=${counts[Category.POWDER_COAT.ordinal]}, " +
-          "leather=${counts[Category.LEATHER.ordinal]}, wood=${counts[Category.WOOD.ordinal]}, " +
-          "plaster=${counts[Category.PLASTER.ordinal]}, stone=${counts[Category.STONE_TILE.ordinal]})",
+        "InteriorDetail surfaces=${touched.size} normals=$normals pairs=${cache.size} " +
+          "time=${(System.nanoTime() - started) / 1_000_000}ms " +
+          Category.entries.joinToString { "${it.name}=${counts[it.ordinal]}" },
       )
     }
     return touched
@@ -246,92 +214,38 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     return scaleU to scaleV
   }
 
-  private fun classify(
-    entityName: String,
-    materialName: String,
-    source: VisualizationGlbMaterials.Description,
-  ): Category? {
-    val cleanEntity = entityName
-      .removePrefix("batched_small_")
-      .removePrefix("batched_large_")
-    val tokens = wordRegex.findAll("$cleanEntity $materialName".lowercase(Locale.ROOT))
-      .map { it.value }
-      .toSet()
-    if (tokens.any { it in skipWords }) return null
+  private fun mapsFor(category: Category, vertical: Boolean): MapPair =
+    cache.getOrPut(Tile(category, vertical)) { buildCategoryMaps(category, vertical) }
 
-    // Preserve glossy porcelain, ceramics, glass-like lacquer, and glossy printed packaging.
-    val isDielectricGloss = !source.explicitMetallic && source.roughnessFactor <= 0.16f
-    if (isDielectricGloss) return null
-
-    val isWarmWoodHue = source.baseColorR > 0.12f &&
-      source.baseColorR > source.baseColorB * 1.15f &&
-      source.baseColorG >= source.baseColorB * 1.05f
-    val maxC = max(source.baseColorR, max(source.baseColorG, source.baseColorB))
-    val minC = minOf(source.baseColorR, minOf(source.baseColorG, source.baseColorB))
-    val saturation = if (maxC > 1e-3f) (maxC - minC) / maxC else 0f
-
-    if (tokens.any { it in fabricWords }) return Category.FABRIC
-    if (tokens.any { it in leatherWords }) return Category.LEATHER
-
-    if (source.explicitMetallic || tokens.any { it in metalWords }) {
-      return when {
-        source.roughnessFactor <= 0.16f -> Category.POLISHED_METAL
-        source.roughnessFactor <= 0.56f -> Category.BRUSHED_METAL
-        else -> Category.POWDER_COAT
-      }
+  private fun buildCategoryMaps(category: Category, vertical: Boolean): MapPair {
+    val size = when (category) {
+      Category.WOOD, Category.BRUSHED_METAL -> 512
+      Category.POLISHED_METAL -> 128
+      else -> 256
     }
-
-    if (tokens.any { it in strictWoodWords }) return Category.WOOD
-    if (tokens.any { it in furnitureWoodCandidateWords }) {
-      return if (source.textureClass == VisualizationGlbMaterials.TextureClass.WARM_WOOD || isWarmWoodHue) {
-        Category.WOOD
-      } else {
-        Category.POWDER_COAT
-      }
-    }
-    if (tokens.any { it in stoneWords }) return Category.STONE_TILE
-    if (tokens.any { it in plasterWords }) return Category.PLASTER
-
-    // Image-content classification for compressed color textures missing normal maps.
-    if (source.hasColorMap && !source.hasNormalMap) {
-      return when (source.textureClass) {
-        VisualizationGlbMaterials.TextureClass.PRINTED_LABEL -> null
-        VisualizationGlbMaterials.TextureClass.WARM_WOOD -> Category.WOOD
-        VisualizationGlbMaterials.TextureClass.WOVEN_FABRIC -> Category.FABRIC
-        VisualizationGlbMaterials.TextureClass.MINERAL_STONE ->
-          if (source.roughnessFactor < 0.65f) Category.STONE_TILE else Category.PLASTER
-        VisualizationGlbMaterials.TextureClass.SMOOTH_PAINT ->
-          if (source.roughnessFactor >= 0.36f) Category.POWDER_COAT else null
-        VisualizationGlbMaterials.TextureClass.NONE -> null
-      }
-    }
-
-    // Untextured unnamed GLB materials (`Material.0xx`): classify via PBR & chroma cues.
-    if (!source.hasColorMap && !source.hasNormalMap) {
-      return when {
-        source.roughnessFactor >= 0.72f && saturation >= 0.12f && !isWarmWoodHue -> Category.FABRIC
-        source.roughnessFactor in 0.42f..0.72f -> Category.POWDER_COAT
-        source.roughnessFactor > 0.72f -> Category.PLASTER
-        else -> Category.STONE_TILE
-      }
-    }
-    return null
-  }
-
-  private fun mapsFor(category: Category): MapPair =
-    cache.getOrPut(category) { buildCategoryMaps(category) }
-
-  private fun buildCategoryMaps(category: Category): MapPair {
-    val size = 512
     val height = FloatArray(size * size)
     val rough = FloatArray(size * size)
 
     for (y in 0 until size) {
-      val v = y.toFloat() / size
       for (x in 0 until size) {
-        val u = x.toFloat() / size
+        val u = (if (vertical) y else x).toFloat() / size
+        val v = (if (vertical) x else y).toFloat() / size
         val idx = y * size + x
         when (category) {
+          Category.CARPET -> {
+            val pile = perlinPeriodic(u * 72f, v * 72f, 72)
+            val clump = perlinPeriodic(u * 16f, v * 16f, 16)
+            val row = cos((v * 32f + clump * 0.35f) * 2f * PI.toFloat())
+            height[idx] = pile * 0.60f + clump * 0.25f + (row + 1f) * 0.075f
+            rough[idx] = 0.98f - 0.10f * pile
+          }
+          Category.CONCRETE -> {
+            val aggregate = perlinPeriodic(u * 48f, v * 48f, 48)
+            val mottling = perlinPeriodic(u * 7f, v * 7f, 7)
+            val pit = ((aggregate - 0.67f) * 5f).coerceIn(0f, 1f)
+            height[idx] = 0.34f + 0.24f * mottling + 0.22f * aggregate - 0.48f * pit * pit
+            rough[idx] = 0.76f + 0.15f * mottling + 0.09f * pit
+          }
           Category.FABRIC -> {
             // Dual-scale 2/2 twill linen weave + gentle ply ridges (anti-moiré at medium/far distance).
             val threads = 20f
@@ -411,10 +325,11 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
 
     val normBuf = ByteBuffer.allocateDirect(size * size * 4)
     val roughBuf = ByteBuffer.allocateDirect(size * size * 4)
-    val occBuf = ByteBuffer.allocateDirect(size * size * 4)
     val strength = when (category) {
-      Category.FABRIC -> 3.0f
-      Category.LEATHER -> 2.6f
+      Category.CARPET -> 1.7f
+      Category.CONCRETE -> 2.1f
+      Category.FABRIC -> 1.7f
+      Category.LEATHER -> 1.6f
       Category.WOOD -> 2.1f
       Category.BRUSHED_METAL -> 1.8f
       Category.POLISHED_METAL -> 0.8f
@@ -442,28 +357,22 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         normBuf.put(255.toByte())
 
         val rByte = (rough[y * size + x] * 255f).toInt().coerceIn(140, 255).toByte()
-        roughBuf.put(255.toByte())
+        // glTF ORM: occlusion in red, roughness in green, white metallic multiplier.
+        val cavity = (0.62f + 0.38f * h).coerceIn(0f, 1f)
+        roughBuf.put((cavity * 255f).toInt().toByte())
         roughBuf.put(rByte)
         roughBuf.put(255.toByte())
         roughBuf.put(255.toByte())
-
-        // Micro-cavity AO darkened subtly in valleys ([0.62..1.0]).
-        val occByte = ((0.62f + 0.38f * h) * 255f).toInt().coerceIn(155, 255).toByte()
-        occBuf.put(occByte)
-        occBuf.put(occByte)
-        occBuf.put(occByte)
-        occBuf.put(255.toByte())
       }
     }
     normBuf.flip()
     roughBuf.flip()
-    occBuf.flip()
 
     fun upload(buf: ByteBuffer): Texture {
       val tex = Texture.Builder()
         .width(size)
         .height(size)
-        .levels(10)
+        .levels(Integer.numberOfTrailingZeros(size) + 1)
         .sampler(Texture.Sampler.SAMPLER_2D)
         .format(Texture.InternalFormat.RGBA8)
         .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
@@ -473,7 +382,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
       return tex
     }
 
-    return MapPair(upload(normBuf), upload(roughBuf), upload(occBuf))
+    return MapPair(upload(normBuf), upload(roughBuf))
   }
 
   private fun leatherCell(x: Float, y: Float, period: Int): Float {
@@ -541,8 +450,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
   fun destroy() {
     for (pair in cache.values) {
       engine.destroyTexture(pair.normal)
-      engine.destroyTexture(pair.roughness)
-      engine.destroyTexture(pair.occlusion)
+      engine.destroyTexture(pair.orm)
     }
     cache.clear()
   }

@@ -98,6 +98,9 @@ internal class VisualizationSampleView(
   private var lowSun = false
   private val cameraEntity: Int
   private val sun: Int
+  private var movingSun = 0
+  private var movingWindow = 0
+  private var usingMotionLights = false
   private var aoRadius = 0.25f
   private var aoIntensity = 0.95f
   private var baseSceneDistance = 10.0
@@ -1148,9 +1151,30 @@ internal class VisualizationSampleView(
     usesUrbanLight = false
   }
 
+  // Filament fixes shadow map resolution at light creation. Keep a second pair
+  // for navigation, with the same radiometry. Only one pair is ever in the scene.
+  private fun selectMotionLights(moving: Boolean) {
+    if (movingSun == 0 || movingWindow == 0 || usingMotionLights == moving) return
+    scene.removeEntity(if (moving) sun else movingSun)
+    scene.removeEntity(if (moving) interiorWindowSpot else movingWindow)
+    scene.addEntity(if (moving) movingSun else sun)
+    scene.addEntity(if (moving) movingWindow else interiorWindowSpot)
+    usingMotionLights = moving
+    if (!moving) settleFrames = maxOf(settleFrames, 12)
+  }
+
   private fun createSun() {
+    buildSun(sun, 2048)
+    scene.addEntity(sun)
+    if (!isExterior) {
+      movingSun = EntityManager.get().create()
+      buildSun(movingSun, 1024)
+    }
+  }
+
+  private fun buildSun(entity: Int, resolution: Int) {
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 2048
+      mapSize = resolution
       shadowCascades = if (isExterior) 3 else 1
       stable = true
       shadowFar = if (isExterior) {
@@ -1179,8 +1203,7 @@ internal class VisualizationSampleView(
       .sunHaloFalloff(80.0f)
       .castShadows(true)
       .shadowOptions(shadowOptions)
-      .build(engine, sun)
-    scene.addEntity(sun)
+      .build(engine, entity)
   }
 
   private fun updateWaterReflection(asset: TexturedGltfAsset) {
@@ -1248,21 +1271,27 @@ internal class VisualizationSampleView(
       -winDirZ * 0.80f - sideZ * 0.16f,
     )
     interiorPrimaryShadowDir = winAim
-    val windowSpot = EntityManager.get().create()
-    LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(0.95f, 0.97f, 1.0f)
-      .intensity(245000f * d2)
-      .position(
-        center[0] + winDirX * half[0] * 0.78f + sideX * half[0] * 0.10f,
-        windowLightY,
-        center[2] + winDirZ * half[2] * 0.78f + sideZ * half[2] * 0.10f,
-      )
-      .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(0.78f, 1.32f)
-      .falloff(maxHoriz * 7.5f)
-      .castShadows(true)
-      .shadowOptions(windowShadow)
-      .build(engine, windowSpot)
+    fun buildWindow(resolution: Int): Int {
+      windowShadow.mapSize = resolution
+      val windowSpot = EntityManager.get().create()
+      LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
+        .color(0.95f, 0.97f, 1.0f)
+        .intensity(245000f * d2)
+        .position(
+          center[0] + winDirX * half[0] * 0.78f + sideX * half[0] * 0.10f,
+          windowLightY,
+          center[2] + winDirZ * half[2] * 0.78f + sideZ * half[2] * 0.10f,
+        )
+        .direction(winAim[0], winAim[1], winAim[2])
+        .spotLightCone(0.78f, 1.32f)
+        .falloff(maxHoriz * 7.5f)
+        .castShadows(true)
+        .shadowOptions(windowShadow)
+        .build(engine, windowSpot)
+      return windowSpot
+    }
+    val windowSpot = buildWindow(1024)
+    movingWindow = buildWindow(512)
     scene.addEntity(windowSpot)
     interiorLights.add(windowSpot)
     interiorWindowSpot = windowSpot
@@ -1319,7 +1348,17 @@ internal class VisualizationSampleView(
     val lampG = 0.94f - 0.22f * warmth
     val lampB = 1.00f - 0.58f * warmth
 
-    val winSpotInst = if (interiorWindowSpot != 0) lm.getInstance(interiorWindowSpot) else 0
+    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray) {
+      fun update(entity: Int) {
+        if (entity == 0) return
+        val instance = lm.getInstance(entity)
+        lm.setDirection(instance, aim[0], aim[1], aim[2])
+        lm.setColor(instance, r, g, b)
+        lm.setIntensity(instance, intensity)
+      }
+      update(interiorWindowSpot)
+      update(movingWindow)
+    }
     val keyInst = if (interiorKeySpot != 0) lm.getInstance(interiorKeySpot) else 0
     val ceilInst = if (interiorCeilingLight != 0) lm.getInstance(interiorCeilingLight) else 0
 
@@ -1349,11 +1388,7 @@ internal class VisualizationSampleView(
 
     when (preset) {
       "golden" -> {
-        if (winSpotInst != 0) {
-          lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
-          lm.setColor(winSpotInst, 1.0f, 0.76f, 0.46f)
-          lm.setIntensity(winSpotInst, 185000f * d2 * skyGain)
-        }
+        setWindow(1.0f, 0.76f, 0.46f, 185000f * d2 * skyGain, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.82f, 0.56f)
@@ -1365,11 +1400,7 @@ internal class VisualizationSampleView(
         }
       }
       "evening" -> {
-        if (winSpotInst != 0) {
-          lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
-          lm.setColor(winSpotInst, 0.52f, 0.66f, 1.0f)
-          lm.setIntensity(winSpotInst, 75000f * d2)
-        }
+        setWindow(0.52f, 0.66f, 1.0f, 75000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
@@ -1381,11 +1412,7 @@ internal class VisualizationSampleView(
         }
       }
       "night" -> {
-        if (winSpotInst != 0) {
-          lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
-          lm.setColor(winSpotInst, 0.34f, 0.48f, 0.92f)
-          lm.setIntensity(winSpotInst, 26000f * d2)
-        }
+        setWindow(0.34f, 0.48f, 0.92f, 26000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
@@ -1397,11 +1424,7 @@ internal class VisualizationSampleView(
         }
       }
       "studio" -> {
-        if (winSpotInst != 0) {
-          lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
-          lm.setColor(winSpotInst, 0.96f, 0.98f, 1.0f)
-          lm.setIntensity(winSpotInst, 310000f * d2)
-        }
+        setWindow(0.96f, 0.98f, 1.0f, 310000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 0.99f, 0.98f, 0.96f)
@@ -1413,11 +1436,7 @@ internal class VisualizationSampleView(
         }
       }
       else -> {
-        if (winSpotInst != 0) {
-          lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
-          lm.setColor(winSpotInst, 0.94f, 0.97f, 1.0f)
-          lm.setIntensity(winSpotInst, 245000f * d2 * skyGain)
-        }
+        setWindow(0.94f, 0.97f, 1.0f, 245000f * d2 * skyGain, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.96f, 0.89f)
@@ -1872,6 +1891,10 @@ internal class VisualizationSampleView(
     val lightsWereAnimating = buildingLighting.isAnimating
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
+    selectMotionLights(
+      mediaExporter?.isExporting != true &&
+        (interactionResolution || presentationMode || flight != null || lightingPreview || floorsAnimating),
+    )
     if (floorsAnimating) waterReflection?.invalidate()
     if (lightsWereAnimating) {
       val lightVals = buildingLighting.uniformValues()
@@ -2035,16 +2058,20 @@ internal class VisualizationSampleView(
     if (buildingLighting.isAnimating) requestRender()
 
     val lm = engine.lightManager
-    val sunInstance = lm.getInstance(sun)
-    if (sunInstance != 0) {
-      lm.setDirection(sunInstance, dx, dy, dz)
-      lm.setColor(sunInstance, sunR, sunG, sunB)
-      // Unified physical directional sunlight with real shadows across BOTH exterior and interior scenes.
-      val direct = if (isExterior) 1f else 1f - 0.94f * cloudCover * cloudCover
-      lm.setIntensity(sunInstance, sunIntensity * direct)
-      val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
-      lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
+    fun updateSun(entity: Int) {
+      val sunInstance = lm.getInstance(entity)
+      if (sunInstance != 0) {
+        lm.setDirection(sunInstance, dx, dy, dz)
+        lm.setColor(sunInstance, sunR, sunG, sunB)
+        // Unified physical directional sunlight with real shadows across BOTH exterior and interior scenes.
+        val direct = if (isExterior) 1f else 1f - 0.94f * cloudCover * cloudCover
+        lm.setIntensity(sunInstance, sunIntensity * direct)
+        val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
+        lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
+      }
     }
+    updateSun(sun)
+    if (movingSun != 0) updateSun(movingSun)
     if (!isExterior) {
       // Diffuse sky still reaches the window when clouds obscure direct sunlight.
       val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
@@ -2174,6 +2201,12 @@ internal class VisualizationSampleView(
     exteriorEnvironment?.destroy()
     interiorAtmosphere?.destroy()
     sample?.destroy()
+    for (entity in intArrayOf(movingWindow, movingSun)) {
+      if (entity == 0) continue
+      scene.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+    }
     interiorLights.forEach { entity ->
       scene.removeEntity(entity)
       engine.destroyEntity(entity)
