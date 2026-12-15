@@ -121,7 +121,7 @@ internal class VisualizationBounceRig(
     if (!isInstalled) return
     val lm = engine.lightManager
     val d2 = refD2
-    val scale = lampIntensity.coerceIn(0.35f, 2.2f)
+    val scale = lampIntensity.coerceIn(0f, 2.2f)
     val w = lampWarmth.coerceIn(0f, 1f)
     val daylight = ((altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
 
@@ -154,7 +154,7 @@ internal class VisualizationBounceRig(
       }
       else -> {
         val dayGain = 0.72f + 0.35f * daylight
-        setLight(lm, centerBounce, 1.0f, 0.91f, 0.80f, 4200f * d2 * dayGain * scale)
+        setLight(lm, centerBounce, 1.0f, 0.91f, 0.80f, 4200f * d2 * dayGain)
         setLight(lm, daylightPortal, 0.82f, 0.92f, 1.0f, 5600f * d2 * (0.25f + 0.75f * daylight))
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (14000f * d2 * scale) / fixDiv)
       }

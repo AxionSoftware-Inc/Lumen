@@ -32,14 +32,14 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     val normalScale: Float,
     val aoStrength: Float,
   ) {
-    FABRIC(0.075f, 0.66f, 0.72f),
-    LEATHER(0.085f, 0.50f, 0.62f),
-    BRUSHED_METAL(0.13f, 0.26f, 0.24f),
-    POLISHED_METAL(0.16f, 0.08f, 0.06f),
-    POWDER_COAT(0.18f, 0.22f, 0.30f),
-    WOOD(0.26f, 0.34f, 0.58f),
-    PLASTER(0.34f, 0.28f, 0.42f),
-    STONE_TILE(0.24f, 0.26f, 0.44f),
+    FABRIC(0.085f, 0.56f, 0.54f),
+    LEATHER(0.095f, 0.46f, 0.52f),
+    BRUSHED_METAL(0.14f, 0.22f, 0.20f),
+    POLISHED_METAL(0.16f, 0.04f, 0.04f),
+    POWDER_COAT(0.18f, 0.16f, 0.24f),
+    WOOD(0.26f, 0.30f, 0.52f),
+    PLASTER(0.34f, 0.24f, 0.34f),
+    STONE_TILE(0.25f, 0.24f, 0.38f),
   }
 
   private data class MapPair(
@@ -51,6 +51,11 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
   private val cache = mutableMapOf<Category, MapPair>()
   private val wordRegex = Regex("[\\p{L}0-9]+")
   private val sampler = TextureSampler(
+    TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
+    TextureSampler.MagFilter.LINEAR,
+    TextureSampler.WrapMode.REPEAT,
+  ).apply { anisotropy = 2f }
+  private val trilinearSampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
     TextureSampler.MagFilter.LINEAR,
     TextureSampler.WrapMode.REPEAT,
@@ -161,7 +166,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         }
 
         if (!source.hasMetallicRoughnessMap && mat.hasParameter("metallicRoughnessMap")) {
-          inst.setParameter("metallicRoughnessMap", maps.roughness, sampler)
+          inst.setParameter("metallicRoughnessMap", maps.roughness, trilinearSampler)
           if (mat.hasParameter("metallicRoughnessIndex")) inst.setParameter("metallicRoughnessIndex", 0)
           if (mat.hasParameter("metallicRoughnessUvMatrix")) {
             inst.setParameter("metallicRoughnessUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
@@ -170,12 +175,12 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             val rawR = source.roughnessFactor
             val targetR = when (category) {
               Category.POLISHED_METAL -> rawR.coerceIn(0.06f, 0.16f)
-              Category.BRUSHED_METAL -> rawR.coerceIn(0.16f, 0.36f)
+              Category.BRUSHED_METAL -> rawR.coerceIn(0.22f, 0.40f)
               Category.POWDER_COAT -> rawR.coerceIn(0.46f, 0.78f)
               Category.FABRIC -> rawR.coerceIn(0.76f, 0.94f)
               Category.LEATHER -> rawR.coerceIn(0.36f, 0.56f)
               Category.WOOD -> rawR.coerceIn(0.34f, 0.62f)
-              Category.STONE_TILE -> rawR.coerceIn(0.22f, 0.48f)
+              Category.STONE_TILE -> rawR.coerceIn(0.24f, 0.48f)
               Category.PLASTER -> rawR.coerceIn(0.74f, 0.92f)
             }
             inst.setParameter("roughnessFactor", targetR)
@@ -236,8 +241,8 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     val desiredRepeatsPerMeter = 1f / category.tileMeters
     val rateU = (uvDensity.uvPerMeterU / worldScale).coerceAtLeast(1e-3f)
     val rateV = (uvDensity.uvPerMeterV / worldScale).coerceAtLeast(1e-3f)
-    val scaleU = (desiredRepeatsPerMeter / rateU).coerceIn(0.45f, 88.0f)
-    val scaleV = (desiredRepeatsPerMeter / rateV).coerceIn(0.45f, 88.0f)
+    val scaleU = (desiredRepeatsPerMeter / rateU).coerceIn(0.45f, 32.0f)
+    val scaleV = (desiredRepeatsPerMeter / rateV).coerceIn(0.45f, 32.0f)
     return scaleU to scaleV
   }
 
@@ -328,8 +333,8 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         val idx = y * size + x
         when (category) {
           Category.FABRIC -> {
-            // Dual-scale 2/2 twill linen weave + twisted 2-ply yarn micro-ridges + fiber fuzz.
-            val threads = 28f
+            // Dual-scale 2/2 twill linen weave + gentle ply ridges (anti-moiré at medium/far distance).
+            val threads = 20f
             val phU = u * threads * 2f * PI.toFloat()
             val phV = v * threads * 2f * PI.toFloat()
             val iu = floor(u * threads).toInt()
@@ -337,10 +342,10 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             val twill = ((iu + iv) and 3) < 2
             val warp = 0.5f + 0.5f * cos(phU)
             val weft = 0.5f + 0.5f * cos(phV)
-            val plyRidge = 0.5f + 0.5f * sin((u * 84f + v * 28f) * 2f * PI.toFloat()) * 0.22f
-            val slub = perlinPeriodic(u * 24f, v * 24f, 24)
+            val plyRidge = 0.5f + 0.5f * sin((u * 60f + v * 20f) * 2f * PI.toFloat()) * 0.10f
+            val slub = perlinPeriodic(u * 20f, v * 20f, 20)
             val weave = if (twill) warp * 0.74f + weft * 0.26f else weft * 0.74f + warp * 0.26f
-            height[idx] = weave * 0.72f + slub * 0.16f + plyRidge * 0.12f
+            height[idx] = weave * 0.74f + slub * 0.18f + plyRidge * 0.08f
             rough[idx] = (0.76f + 0.22f * (1f - weave) + 0.06f * (slub - 0.5f)).coerceIn(0.68f, 1.0f)
           }
           Category.LEATHER -> {
@@ -352,13 +357,13 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             rough[idx] = (0.62f + 0.36f * (1f - cell)).coerceIn(0.54f, 1.0f)
           }
           Category.BRUSHED_METAL -> {
-            // Razor-fine anisotropic brushed stainless steel micro-grooves.
-            val h1 = perlinPeriodic(u * 3f, v * 112f, 3, 112)
-            val h2 = perlinPeriodic(u * 6f, v * 224f, 6, 224)
-            val sheen = perlinPeriodic(u * 12f, v * 12f, 12)
-            val streak = h1 * 0.56f + h2 * 0.36f + sheen * 0.08f
+            // Mip-safe anisotropic brushed stainless micro-grooves (shimmer-free specular).
+            val h1 = perlinPeriodic(u * 3f, v * 64f, 3, 64)
+            val h2 = perlinPeriodic(u * 6f, v * 128f, 6, 128)
+            val sheen = perlinPeriodic(u * 10f, v * 10f, 10)
+            val streak = h1 * 0.58f + h2 * 0.32f + sheen * 0.10f
             height[idx] = streak
-            rough[idx] = (0.70f + 0.28f * streak).coerceIn(0.62f, 1.0f)
+            rough[idx] = (0.72f + 0.26f * streak).coerceIn(0.64f, 1.0f)
           }
           Category.POLISHED_METAL -> {
             val h1 = perlinPeriodic(u * 6f, v * 6f, 6)

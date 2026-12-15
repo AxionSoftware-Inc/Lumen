@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
 import com.google.android.filament.gltfio.FilamentAsset
 import java.util.Locale
 
@@ -26,6 +27,7 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
   private val glassWords = setOf("glass", "glazing", "mirror", "window", "shisha", "oyna")
   private val wordRegex = Regex("[\\p{L}]+")
 
+  private val lamps = mutableMapOf<MaterialInstance, FloatArray>()
   private val detectedFixtures = mutableListOf<FloatArray>()
   val fixturePositions: List<FloatArray>
     get() = detectedFixtures
@@ -35,6 +37,7 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
     layout: VisualizationGlbMaterials?,
     isExterior: Boolean,
   ): Set<Long> {
+    lamps.clear()
     detectedFixtures.clear()
     if (isExterior || layout == null) return emptySet()
     val manager = engine.renderableManager
@@ -71,10 +74,10 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
           entityIsLamp = true
           if (identity !in touched && mat.hasParameter("emissiveFactor")) {
             // Calibrate to rich 2700K–2900K warm architectural tungsten glow.
-            if (source.transmission || mat.blendingMode != Material.BlendingMode.OPAQUE) {
-              inst.setParameter("emissiveFactor", 2.5f, 1.55f, 0.65f)
+            lamps[inst] = if (source.transmission || mat.blendingMode != Material.BlendingMode.OPAQUE) {
+              floatArrayOf(2.5f, 1.55f, 0.65f)
             } else {
-              inst.setParameter("emissiveFactor", 3.4f, 2.15f, 0.95f)
+              floatArrayOf(3.4f, 2.15f, 0.95f)
             }
             touched.add(identity)
             lampsLit++
@@ -121,7 +124,14 @@ internal class VisualizationAutoInterior(private val engine: Engine) {
     return touched
   }
 
+  fun setLampIntensity(scale: Float) {
+    for ((material, rgb) in lamps) {
+      material.setParameter("emissiveFactor", rgb[0] * scale, rgb[1] * scale, rgb[2] * scale)
+    }
+  }
+
   fun destroy() {
+    lamps.clear()
     detectedFixtures.clear()
   }
 }

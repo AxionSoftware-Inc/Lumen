@@ -240,6 +240,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   void _attachMaterialControls(_VisualizationProjectItem project, int viewId) {
     if (!mounted || _activeProject != project) return;
     setState(() => _visualizationViewId = viewId);
+    if (!project.isExterior) _syncInteriorSun(viewId);
     _materialChannel?.setMethodCallHandler(null);
     final channel = MethodChannel('lumen/visualization_materials/$viewId');
     _materialChannel = channel;
@@ -255,6 +256,23 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         });
       }
     });
+  }
+
+  // Read the room's detected window orientation before the first sky edit.
+  Future<void> _syncInteriorSun(int viewId) async {
+    try {
+      final angles = await _lightingChannel
+          .invokeMapMethod<String, double>('getSunAngles');
+      if (!mounted || viewId != _visualizationViewId || angles == null) return;
+      setState(() {
+        _lighting.azimuth = angles['azimuth'] ?? _lighting.azimuth;
+        _lighting.altitude = angles['altitude'] ?? _lighting.altitude;
+      });
+    } on PlatformException {
+      // The platform view may have been closed during creation.
+    } on MissingPluginException {
+      // Older renderers use the panel defaults.
+    }
   }
 
   Future<void> _toggleMaterials() async {

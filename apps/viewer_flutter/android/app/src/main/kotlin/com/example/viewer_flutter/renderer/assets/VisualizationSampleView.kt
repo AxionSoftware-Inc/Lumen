@@ -132,12 +132,6 @@ internal class VisualizationSampleView(
   private val bounceRig by lazy { VisualizationBounceRig(engine, scene) }
   private val postProcessing by lazy { VisualizationPostProcessing(engine, view) }
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
-  private var bakedShadowEntity: Int = 0
-  private var bakedShadowVertexBuffer: VertexBuffer? = null
-  private var bakedShadowIndexBuffer: IndexBuffer? = null
-  private var bakedShadowMaterial: Material? = null
-  private var bakedShadowMaterialInstance: MaterialInstance? = null
-  private var bakedShadowTexture: Texture? = null
   private var sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
   private val lightingChannel: MethodChannel? = messenger?.let {
     MethodChannel(it, "lumen/visualization_lighting")
@@ -254,10 +248,10 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = if (isExterior) 0.55f else 0.78f
+      minScale = if (isExterior) 0.55f else 0.88f
       maxScale = 1.0f
-      sharpness = 0.55f
-      quality = View.QualityLevel.MEDIUM
+      sharpness = if (isExterior) 0.55f else 0.65f
+      quality = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
     }
     // Temporal Anti-Aliasing (TAA) eliminates sub-pixel edge and window-line
     // shimmering without paying for a redundant FXAA or 2x MSAA pass.
@@ -525,6 +519,9 @@ internal class VisualizationSampleView(
         return@setMethodCallHandler
       }
       when (call.method) {
+        "getSunAngles" -> result.success(lightingAnimator.currentState()?.let {
+          mapOf("azimuth" to ((it.azimuthDegrees % 360 + 360) % 360), "altitude" to it.altitudeDegrees)
+        })
         "setLighting" -> {
           val args = call.arguments as? Map<*, *>
           val preset = args?.get("preset") as? String ?: "daylight"
@@ -907,11 +904,6 @@ internal class VisualizationSampleView(
     }
     updateWaterReflection(asset)
     setScreenSpaceReflections(true)
-    if (exteriorEnvironment == null && bakedShadowEntity != 0) {
-      runCatching { bakeStaticShadowBatch(asset) }.onFailure {
-        Log.w("LumenSample", "Could not refresh baked shadows after a material change", it)
-      }
-    }
     settleFrames = 2
     requestRender()
     return applied
@@ -1065,8 +1057,6 @@ internal class VisualizationSampleView(
     lastPointerCount = count
   }
 
-  private var lightLodActive = false
-  private var windowLightRemoved = false
 
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
@@ -1077,10 +1067,11 @@ internal class VisualizationSampleView(
   private fun applyMotionQuality() {
     val drag = interactionResolution
     val motion = drag || presentationMode
-    // Keep full quality when settled; use fast dynamic resolution & light LOD during drag/presentation.
-    view.dithering = if (motion) View.Dithering.NONE else View.Dithering.TEMPORAL
+    // Keep TAA active in smooth presentation/motion (only disable during raw touch drag)
+    // and maintain high interior dynamic resolution so fine details never vanish or shimmer.
+    view.dithering = if (drag) View.Dithering.NONE else View.Dithering.TEMPORAL
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
-      enabled = !motion
+      enabled = !drag
       feedback = 0.12f
       filterWidth = 1.0f
       preventFlickering = true
@@ -1090,35 +1081,24 @@ internal class VisualizationSampleView(
       enabled = true
       homogeneousScaling = true
       minScale = when {
-        drag -> if (isExterior) 0.45f else 0.34f
-        motion -> if (isExterior) 0.60f else 0.52f
-        else -> if (isExterior) 0.55f else 0.78f
+        drag -> if (isExterior) 0.42f else 0.36f
+        motion -> if (isExterior) 0.56f else 0.52f
+        else -> if (isExterior) 0.55f else 0.85f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.65f else 0.42f
-        motion -> if (isExterior) 0.80f else 0.68f
+        drag -> if (isExterior) 0.58f else 0.46f
+        motion -> if (isExterior) 0.74f else 0.68f
         else -> 1.0f
       }
-      sharpness = if (motion) 0.35f else 0.55f
-      quality = if (motion) View.QualityLevel.LOW else View.QualityLevel.MEDIUM
+      sharpness = if (motion) 0.40f else 0.62f
+      quality = when {
+        drag -> View.QualityLevel.LOW
+        motion -> View.QualityLevel.MEDIUM
+        isExterior -> View.QualityLevel.MEDIUM
+        else -> View.QualityLevel.HIGH
+      }
     }
-    sample?.setDetailedShadows(!motion)
     bounceRig.setDragLod(motion)
-    if (!isExterior && lightLodActive != motion) {
-      lightLodActive = motion
-      if (interiorKeySpot != 0) {
-        if (motion) scene.removeEntity(interiorKeySpot) else scene.addEntity(interiorKeySpot)
-      }
-      if (interiorCeilingLight != 0) {
-        if (motion) scene.removeEntity(interiorCeilingLight) else scene.addEntity(interiorCeilingLight)
-      }
-    }
-    if (!isExterior && windowLightRemoved != drag) {
-      windowLightRemoved = drag
-      if (interiorWindowSpot != 0) {
-        if (drag) scene.removeEntity(interiorWindowSpot) else scene.addEntity(interiorWindowSpot)
-      }
-    }
     globalIllumination.applySoftShadows(view, contactHardening = !motion && !isExterior)
     updateInteractiveEffects()
     updateBloom()
@@ -1130,11 +1110,6 @@ internal class VisualizationSampleView(
     val ssrEnabled = !lightingPreview && !interactionResolution && !presentationMode
     val aoEnabled = !lightingPreview && !interactionResolution
     setScreenSpaceReflections(ssrEnabled)
-    if (!isExterior && interiorWindowSpot != 0) {
-      val lm = engine.lightManager
-      val winInst = lm.getInstance(interiorWindowSpot)
-      if (winInst != 0) lm.setShadowCaster(winInst, !interactionResolution && !presentationMode)
-    }
     globalIllumination.applyGtao(
       view = view,
       enabled = aoEnabled,
@@ -1175,7 +1150,7 @@ internal class VisualizationSampleView(
 
   private fun createSun() {
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = if (isExterior) 2048 else 768
+      mapSize = 2048
       shadowCascades = if (isExterior) 3 else 1
       stable = true
       shadowFar = if (isExterior) {
@@ -1184,10 +1159,11 @@ internal class VisualizationSampleView(
         (baseSceneDistance * 5.0).coerceIn(14.0, 45.0).toFloat()
       }
       cascadeSplitPositions = if (isExterior) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
-      normalBias = if (isExterior) 0.90f else 1.90f
-      constantBias = if (isExterior) 0.0008f else 0.0024f
-      shadowBulbRadius = if (isExterior) 0.03f else 0.055f
-      // Disable per-light SSCS depth raymarching (half-res GTAO+SSCT handles contact shadows far faster).
+      normalBias = if (isExterior) 0.90f else 0.8f
+      constantBias = if (isExterior) 0.0008f else 0.0006f
+      shadowBulbRadius = if (isExterior) 0.03f else 0.026f
+      // Disable LiSPSM perspective warping & SSCS raymarching so directional shadow edges stay rock-steady while orbiting.
+      lispsm = false
       screenSpaceContactShadows = false
       elvsm = false
       blurWidth = 1.6f
@@ -1238,7 +1214,7 @@ internal class VisualizationSampleView(
     val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
     val minHoriz = kotlin.math.min(half[0], half[2]).coerceAtLeast(0.6f)
     // Keep spotlights cleanly below ceiling soffits, AC ducts, and hanging lamp canopies (~2.8–3.05m).
-    val ceilingY = interiorFloorY + kotlin.math.min(roomHeight * (if (sceneId == "apartment4k") 0.68f else 0.66f), 3.05f)
+    val ceilingY = interiorFloorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
     val windowLightY = interiorFloorY + kotlin.math.min(roomHeight * 0.62f, 2.85f)
 
     val winDirX = cos(windowAngle).toFloat()
@@ -1263,7 +1239,7 @@ internal class VisualizationSampleView(
       shadowFarHint = max(maxHoriz, roomHeight) * 5.5f
       normalBias = 0.95f
       constantBias = 0.0007f
-      shadowBulbRadius = 0.04f
+      shadowBulbRadius = 0.16f
       screenSpaceContactShadows = false
     }
     val winAim = normalize3(
@@ -1275,7 +1251,7 @@ internal class VisualizationSampleView(
     val windowSpot = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.95f, 0.97f, 1.0f)
-      .intensity(440000f * d2)
+      .intensity(245000f * d2)
       .position(
         center[0] + winDirX * half[0] * 0.78f + sideX * half[0] * 0.10f,
         windowLightY,
@@ -1291,7 +1267,7 @@ internal class VisualizationSampleView(
     interiorLights.add(windowSpot)
     interiorWindowSpot = windowSpot
 
-    // 2. Overhead Architectural Key Light (shadowless fill; SUN + WindowSpot supply all directional shadows at 120 FPS).
+    // Broad reflected fill stays weaker than the shadowed window during daytime.
     val keyAim = normalize3(
       -winDirX * 0.44f - sideX * 0.24f,
       -0.84f,
@@ -1300,7 +1276,7 @@ internal class VisualizationSampleView(
     val keySpot = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(1.0f, 0.95f, 0.88f)
-      .intensity(240000f * d2)
+      .intensity(18000f * d2)
       .position(
         center[0] + (winDirX * 0.34f + sideX * 0.22f) * half[0],
         ceilingY,
@@ -1333,11 +1309,11 @@ internal class VisualizationSampleView(
     interiorCeilingLight = ceilingFill
   }
 
-  private fun updateInteriorMoodLights(preset: String, dx: Float, dy: Float, dz: Float) {
+  private fun updateInteriorMoodLights(preset: String, dx: Float, dy: Float, dz: Float, skyGain: Float) {
     if (isExterior || interiorLights.isEmpty()) return
     val lm = engine.lightManager
     val d2 = interiorRefD2
-    val lampScale = buildingLighting.intensity.coerceIn(0.2f, 2.5f)
+    val lampScale = buildingLighting.intensity.coerceIn(0f, 2.5f)
     val warmth = buildingLighting.warmth.coerceIn(0f, 1f)
     val lampR = 0.90f + 0.10f * warmth
     val lampG = 0.94f - 0.22f * warmth
@@ -1369,19 +1345,19 @@ internal class VisualizationSampleView(
       -0.87f,
       -winDirZ * 0.40f + sideZ * (0.24f * lateralNudge - 0.18f),
     )
-    interiorPrimaryShadowDir = if (preset == "night" || preset == "evening") keyAim else winAim
+    interiorPrimaryShadowDir = winAim
 
     when (preset) {
       "golden" -> {
         if (winSpotInst != 0) {
           lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
           lm.setColor(winSpotInst, 1.0f, 0.76f, 0.46f)
-          lm.setIntensity(winSpotInst, 360000f * d2)
+          lm.setIntensity(winSpotInst, 185000f * d2 * skyGain)
         }
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.82f, 0.56f)
-          lm.setIntensity(keyInst, 220000f * d2)
+          lm.setIntensity(keyInst, 15000f * d2 * skyGain)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
@@ -1429,7 +1405,7 @@ internal class VisualizationSampleView(
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 0.99f, 0.98f, 0.96f)
-          lm.setIntensity(keyInst, 260000f * d2)
+          lm.setIntensity(keyInst, 52000f * d2)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, 0.98f, 0.97f, 0.95f)
@@ -1440,12 +1416,12 @@ internal class VisualizationSampleView(
         if (winSpotInst != 0) {
           lm.setDirection(winSpotInst, winAim[0], winAim[1], winAim[2])
           lm.setColor(winSpotInst, 0.94f, 0.97f, 1.0f)
-          lm.setIntensity(winSpotInst, 440000f * d2)
+          lm.setIntensity(winSpotInst, 245000f * d2 * skyGain)
         }
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.96f, 0.89f)
-          lm.setIntensity(keyInst, 240000f * d2)
+          lm.setIntensity(keyInst, 18000f * d2 * skyGain)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
@@ -1589,6 +1565,8 @@ internal class VisualizationSampleView(
     var sumDx = 0.0
     var sumDz = 0.0
     var totalWeight = 0.0
+    var strongestWeight = 0.0
+    var strongestAngle = 0.0
     val winKeywords = arrayOf("window", "oyna", "glaz", "curtain", "parda", "tulle", "vitraj")
     val glassKeywords = arrayOf("glass", "shisha")
     for (entity in asset.renderableEntities) {
@@ -1628,12 +1606,17 @@ internal class VisualizationSampleView(
       // Weight perimeter windows/curtains by facade surface area so spatial batch splitting doesn't skew direction.
       val areaWeight = (lh[1] * max(lh[0], lh[2])).coerceIn(0.1f, 36.0f).toDouble()
       val w = score * areaWeight
+      if (w > strongestWeight) {
+        strongestWeight = w
+        strongestAngle = atan2(dz, dx)
+      }
       sumDx += (dx / dist) * w
       sumDz += (dz / dist) * w
       totalWeight += w
     }
-    return if (totalWeight > 0.05 && hypot(sumDx, sumDz) > 0.05) {
-      val angle = atan2(sumDz, sumDx)
+    return if (totalWeight > 0.05) {
+      // Opposite facades can cancel. Prefer a real opening over a random residual.
+      val angle = if (hypot(sumDx, sumDz) < 0.25 * totalWeight) strongestAngle else atan2(sumDz, sumDx)
       Log.i("LumenSample", "Detected interior window direction: ${Math.toDegrees(angle).toInt()}°")
       angle
     } else {
@@ -1765,8 +1748,16 @@ internal class VisualizationSampleView(
     val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
     val pose = currentPose()
     if (projectionAspect != aspect || projectionDistance != pose.focusDistance) {
-      val nearPlane = max(0.05, pose.focusDistance / 500.0)
-      val farPlane = max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
+      val nearPlane = if (isExterior) {
+        max(0.05, pose.focusDistance / 500.0)
+      } else {
+        (pose.focusDistance * 0.04).coerceIn(0.06, 0.18)
+      }
+      val farPlane = if (isExterior) {
+        max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
+      } else {
+        max(max(180.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
+      }
       camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
       projectionAspect = aspect
       projectionDistance = pose.focusDistance
@@ -1858,6 +1849,7 @@ internal class VisualizationSampleView(
           }
           updateWaterReflection(asset)
           asset.setBuildingLighting(buildingLighting.uniformValues())
+          if (!isExterior) asset.setLampIntensity(buildingLighting.intensity)
           setScreenSpaceReflections(!interactionResolution)
           settleFrames = 4
           Log.i("LumenSample", "Finished loading $sceneId")
@@ -1944,276 +1936,6 @@ internal class VisualizationSampleView(
       requestRender()
     }
   }
-  private fun bakeStaticShadowBatch(asset: TexturedGltfAsset) {
-    destroyBakedShadowBatch()
-    val bounds = asset.bounds
-    val half = bounds.halfExtent
-    val maxXZ = max(half[0], half[2]).coerceAtLeast(0.5f)
-    val baseGroundY = exteriorEnvironment?.groundY ?: (bounds.center[1] - half[1])
-    val groundY = baseGroundY + (half[1] * 0.006f).coerceIn(0.01f, 0.35f)
-
-    // Extend the shadow catcher quad slightly beyond the model footprint so
-    // directional sun shadows never clip at the boundary.
-    val pad = maxXZ * 0.65f
-    val minX = bounds.center[0] - half[0] - pad
-    val maxX = bounds.center[0] + half[0] + pad
-    val minZ = bounds.center[2] - half[2] - pad
-    val maxZ = bounds.center[2] + half[2] + pad
-    val spanX = (maxX - minX).coerceAtLeast(0.01f)
-    val spanZ = (maxZ - minZ).coerceAtLeast(0.01f)
-
-    val sunY = (-sunDirection[1]).coerceAtLeast(0.20f)
-    val slopeX = sunDirection[0] / sunY
-    val slopeZ = sunDirection[2] / sunY
-
-    val texSize = 256
-    val grid = FloatArray(texSize * texSize)
-    val manager = engine.renderableManager
-    val tm = engine.transformManager
-    val localBox = Box()
-    val xform = FloatArray(16)
-
-    for (entity in asset.renderableEntities) {
-      val rInstance = manager.getInstance(entity)
-      if (rInstance == 0 || !manager.isShadowCaster(rInstance)) continue
-      manager.getAxisAlignedBoundingBox(rInstance, localBox)
-      val lc = localBox.center
-      val lh = localBox.halfExtent
-
-      val tInstance = tm.getInstance(entity)
-      if (tInstance != 0) {
-        tm.getWorldTransform(tInstance, xform)
-      } else {
-        xform.fill(0f)
-        xform[0] = 1f; xform[5] = 1f; xform[10] = 1f; xform[15] = 1f
-      }
-
-      var wMinX = Float.POSITIVE_INFINITY
-      var wMinY = Float.POSITIVE_INFINITY
-      var wMinZ = Float.POSITIVE_INFINITY
-      var wMaxX = Float.NEGATIVE_INFINITY
-      var wMaxY = Float.NEGATIVE_INFINITY
-      var wMaxZ = Float.NEGATIVE_INFINITY
-      for (sx in -1..1 step 2) {
-        for (sy in -1..1 step 2) {
-          for (sz in -1..1 step 2) {
-            val lx = lc[0] + lh[0] * sx
-            val ly = lc[1] + lh[1] * sy
-            val lz = lc[2] + lh[2] * sz
-            val wx = xform[0] * lx + xform[4] * ly + xform[8] * lz + xform[12]
-            val wy = xform[1] * lx + xform[5] * ly + xform[9] * lz + xform[13]
-            val wz = xform[2] * lx + xform[6] * ly + xform[10] * lz + xform[14]
-            if (wx < wMinX) wMinX = wx
-            if (wy < wMinY) wMinY = wy
-            if (wz < wMinZ) wMinZ = wz
-            if (wx > wMaxX) wMaxX = wx
-            if (wy > wMaxY) wMaxY = wy
-            if (wz > wMaxZ) wMaxZ = wz
-          }
-        }
-      }
-
-      if (wMaxY <= groundY + 0.02f) continue
-      // Skip thin ground-level floor slabs so they don't shadow themselves.
-      if (wMinY <= groundY + 0.05f && (wMaxY - wMinY) < half[1] * 0.08f) continue
-
-      val dzTop = (wMaxY - groundY).coerceAtLeast(0f)
-      val dzBot = (wMinY - groundY).coerceAtLeast(0f)
-      val sMinX = minOf(wMinX + dzBot * slopeX, wMinX + dzTop * slopeX)
-      val sMaxX = maxOf(wMaxX + dzBot * slopeX, wMaxX + dzTop * slopeX)
-      val sMinZ = minOf(wMinZ + dzBot * slopeZ, wMinZ + dzTop * slopeZ)
-      val sMaxZ = maxOf(wMaxZ + dzBot * slopeZ, wMaxZ + dzTop * slopeZ)
-
-      val ix0 = (((sMinX - minX) / spanX) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
-      val ix1 = (((sMaxX - minX) / spanX) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
-      val iz0 = (((sMinZ - minZ) / spanZ) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
-      val iz1 = (((sMaxZ - minZ) / spanZ) * (texSize - 1)).toInt().coerceIn(0, texSize - 1)
-
-      val opacity = if (isExterior) 0.42f else 0.28f
-      for (pz in iz0..iz1) {
-        val row = pz * texSize
-        for (px in ix0..ix1) {
-          if (opacity > grid[row + px]) grid[row + px] = opacity
-        }
-      }
-    }
-
-    // Two-pass separable box blur produces a soft architectural penumbra.
-    val tmp = FloatArray(texSize * texSize)
-    val radius = 3
-    val invWindow = 1f / (radius * 2 + 1)
-    for (pass in 0 until 2) {
-      for (z in 0 until texSize) {
-        val row = z * texSize
-        for (x in 0 until texSize) {
-          var sum = 0f
-          for (dx in -radius..radius) {
-            val sx = (x + dx).coerceIn(0, texSize - 1)
-            sum += grid[row + sx]
-          }
-          tmp[row + x] = sum * invWindow
-        }
-      }
-      for (z in 0 until texSize) {
-        val row = z * texSize
-        for (x in 0 until texSize) {
-          var sum = 0f
-          for (dz in -radius..radius) {
-            val sz = (z + dz).coerceIn(0, texSize - 1)
-            sum += tmp[sz * texSize + x]
-          }
-          grid[row + x] = sum * invWindow
-        }
-      }
-    }
-
-    val pixelBytes = ByteBuffer.allocateDirect(texSize * texSize * 4).order(ByteOrder.nativeOrder())
-    val edgeMargin = (texSize * 0.08f).coerceAtLeast(1f)
-    for (z in 0 until texSize) {
-      val vz = minOf(z.toFloat(), (texSize - 1 - z).toFloat())
-      val fz = (vz / edgeMargin).coerceIn(0f, 1f)
-      for (x in 0 until texSize) {
-        val vx = minOf(x.toFloat(), (texSize - 1 - x).toFloat())
-        val fx = (vx / edgeMargin).coerceIn(0f, 1f)
-        val aNorm = (grid[z * texSize + x] * fz * fx).coerceIn(0f, 0.55f)
-        val alpha = (aNorm * 255f).toInt().coerceIn(0, 140)
-        // Filament TRANSPARENT blending expects premultiplied alpha:
-        // zero alpha must have zero RGB so unshadowed quad areas are invisible.
-        val r = (10f * aNorm).toInt().coerceIn(0, 255)
-        val g = (14f * aNorm).toInt().coerceIn(0, 255)
-        val b = (22f * aNorm).toInt().coerceIn(0, 255)
-        pixelBytes.put(r.toByte())
-        pixelBytes.put(g.toByte())
-        pixelBytes.put(b.toByte())
-        pixelBytes.put(alpha.toByte())
-      }
-    }
-    pixelBytes.flip()
-
-    val tex = Texture.Builder()
-      .width(texSize)
-      .height(texSize)
-      .levels(1)
-      .sampler(Texture.Sampler.SAMPLER_2D)
-      .format(Texture.InternalFormat.RGBA8)
-      .build(engine)
-    tex.setImage(
-      engine,
-      0,
-      Texture.PixelBufferDescriptor(pixelBytes, Texture.Format.RGBA, Texture.Type.UBYTE),
-    )
-    bakedShadowTexture = tex
-
-    MaterialBuilder.init()
-    val pkg = MaterialBuilder()
-      .name("LumenBakedShadowQuad")
-      .shading(MaterialBuilder.Shading.UNLIT)
-      .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
-      .culling(MaterialBuilder.CullingMode.NONE)
-      .doubleSided(true)
-      .depthWrite(false)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .optimization(MaterialBuilder.Optimization.NONE)
-      .require(MaterialBuilder.VertexAttribute.UV0)
-      .samplerParameter(
-        MaterialBuilder.SamplerType.SAMPLER_2D,
-        MaterialBuilder.SamplerFormat.FLOAT,
-        MaterialBuilder.ParameterPrecision.DEFAULT,
-        "shadowMap",
-      )
-      .material(
-        """
-        void material(inout MaterialInputs material) {
-            prepareMaterial(material);
-            material.baseColor = texture(materialParams_shadowMap, getUV0());
-        }
-        """.trimIndent(),
-      )
-      .build(engine.activeFeatureLevel)
-
-    pkg.buffer.rewind()
-    val mat = Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
-    val matInst = mat.createInstance().apply {
-      setParameter(
-        "shadowMap",
-        tex,
-        TextureSampler(
-          TextureSampler.MinFilter.LINEAR,
-          TextureSampler.MagFilter.LINEAR,
-          TextureSampler.WrapMode.CLAMP_TO_EDGE,
-        ),
-      )
-    }
-    bakedShadowMaterial = mat
-    bakedShadowMaterialInstance = matInst
-
-    // Single batched quad: 4 vertices (x, y, z, u, v), 2 triangles (6 indices).
-    val vbData = ByteBuffer.allocateDirect(4 * 20).order(ByteOrder.nativeOrder())
-    fun putVert(x: Float, y: Float, z: Float, u: Float, v: Float) {
-      vbData.putFloat(x); vbData.putFloat(y); vbData.putFloat(z)
-      vbData.putFloat(u); vbData.putFloat(v)
-    }
-    putVert(minX, groundY, minZ, 0f, 0f)
-    putVert(maxX, groundY, minZ, 1f, 0f)
-    putVert(maxX, groundY, maxZ, 1f, 1f)
-    putVert(minX, groundY, maxZ, 0f, 1f)
-    vbData.flip()
-
-    val vb = VertexBuffer.Builder()
-      .bufferCount(1)
-      .vertexCount(4)
-      .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 20)
-      .attribute(VertexBuffer.VertexAttribute.UV0, 0, VertexBuffer.AttributeType.FLOAT2, 12, 20)
-      .build(engine)
-      .also { it.setBufferAt(engine, 0, vbData) }
-    bakedShadowVertexBuffer = vb
-
-    val ibData = ByteBuffer.allocateDirect(6 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
-    ibData.put(0); ibData.put(2); ibData.put(1)
-    ibData.put(0); ibData.put(3); ibData.put(2)
-    ibData.flip()
-
-    val ib = IndexBuffer.Builder()
-      .indexCount(6)
-      .bufferType(IndexBuffer.Builder.IndexType.USHORT)
-      .build(engine)
-      .also { it.setBuffer(engine, ibData) }
-    bakedShadowIndexBuffer = ib
-
-    val entity = EntityManager.get().create()
-    RenderableManager.Builder(1)
-      .boundingBox(Box(bounds.center[0], groundY, bounds.center[2], spanX * 0.5f, 0.05f, spanZ * 0.5f))
-      .culling(true)
-      .castShadows(false)
-      .receiveShadows(false)
-      .priority(1)
-      .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib, 0, 6)
-      .material(0, matInst)
-      .build(engine, entity)
-    scene.addEntity(entity)
-    bakedShadowEntity = entity
-  }
-
-  private fun destroyBakedShadowBatch() {
-    if (bakedShadowEntity != 0) {
-      scene.removeEntity(bakedShadowEntity)
-      engine.destroyEntity(bakedShadowEntity)
-      EntityManager.get().destroy(bakedShadowEntity)
-      bakedShadowEntity = 0
-    }
-    bakedShadowVertexBuffer?.let { engine.destroyVertexBuffer(it) }
-    bakedShadowVertexBuffer = null
-    bakedShadowIndexBuffer?.let { engine.destroyIndexBuffer(it) }
-    bakedShadowIndexBuffer = null
-    bakedShadowMaterialInstance?.let { engine.destroyMaterialInstance(it) }
-    bakedShadowMaterialInstance = null
-    bakedShadowMaterial?.let { engine.destroyMaterial(it) }
-    bakedShadowMaterial = null
-    bakedShadowTexture?.let { engine.destroyTexture(it) }
-    bakedShadowTexture = null
-  }
-
   private fun applyLighting(
     preset: String,
     season: String,
@@ -2261,7 +1983,6 @@ internal class VisualizationSampleView(
     val azimuthDegrees = state.azimuthDegrees
     val altitude = state.altitudeDegrees
     val exposureBias = state.exposureBias
-    val reBakeShadows = state.reBakeShadows
     val cloudCover = state.cloudCover
     val skyHaze = state.skyHaze
     val skyWarmth = state.skyWarmth
@@ -2291,11 +2012,11 @@ internal class VisualizationSampleView(
     val outdoorLight = VisualizationLightingAnimator.outdoorLightFactor(altitude, exteriorEnvironment != null)
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnvironment != null)
     // The urban HDRI contains a brighter sky than the daylight cubemap.
-    // Keep interior IBL around ~5200 lux so walls & dark appliances stay softly readable while shadows keep ~4.5:1 contrast.
+    // Interior diffuse skylight supplements the shadowed window and direct sun.
     val environmentScale = if (isExterior) {
       if (usesUrbanLight) 0.62f else 1.0f
     } else {
-      (if (usesUrbanLight) 0.62f else 1.0f) * 0.33f
+      (if (usesUrbanLight) 0.62f else 1.0f) * 0.48f
     }
     val iblIntensity = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight) * environmentScale
     val baseSensitivity = state.baseSensitivity
@@ -2316,11 +2037,17 @@ internal class VisualizationSampleView(
       lm.setDirection(sunInstance, dx, dy, dz)
       lm.setColor(sunInstance, sunR, sunG, sunB)
       // Unified physical directional sunlight with real shadows across BOTH exterior and interior scenes.
-      lm.setIntensity(sunInstance, sunIntensity)
+      val direct = if (isExterior) 1f else 1f - 0.94f * cloudCover * cloudCover
+      lm.setIntensity(sunInstance, sunIntensity * direct)
       val dynamicAngularRadius = (state.baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
       lm.setSunAngularRadius(sunInstance, dynamicAngularRadius)
     }
-    updateInteriorMoodLights(preset, dx, dy, dz)
+    if (!isExterior) {
+      // Diffuse sky still reaches the window when clouds obscure direct sunlight.
+      val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
+      updateInteriorMoodLights(preset, dx, dy, dz, skyGain)
+      sample?.setLampIntensity(buildingLighting.intensity)
+    }
     bounceRig.updateMood(preset, altitude, buildingLighting.intensity, buildingLighting.warmth)
     interiorAtmosphere?.updateLighting(preset, sunDirection, altitude)
     if (exteriorEnvironment != null) {
@@ -2369,7 +2096,7 @@ internal class VisualizationSampleView(
     )
 
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
-    val sensitivity = baseSensitivity * evMult
+    val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else 1.55f
     camera.setExposure(16f, 1f / 125f, sensitivity)
     val horizon = exteriorEnvironment?.updateLighting(sunDirection, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
     view.fogOptions = View.FogOptions().apply {
@@ -2423,17 +2150,6 @@ internal class VisualizationSampleView(
     exteriorEnvironment?.updateAtmosphere(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
     )
-    if (reBakeShadows && exteriorEnvironment == null) {
-      sample?.let { loaded ->
-        if (!loaded.isLoading) {
-          try {
-            bakeStaticShadowBatch(loaded)
-          } catch (t: Throwable) {
-            Log.w("LumenSample", "Re-bake shadow failed", t)
-          }
-        }
-      }
-    }
     if (previewChanged) updateInteractiveEffects()
     settleFrames = if (interactive) 0 else 6
     requestRender()
@@ -2449,7 +2165,6 @@ internal class VisualizationSampleView(
     navigationChannel?.setMethodCallHandler(null)
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
-    destroyBakedShadowBatch()
     sample?.setPlanarReflection(null)
     waterReflection?.destroy()
     backgroundCity?.destroy()

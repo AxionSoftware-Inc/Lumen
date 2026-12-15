@@ -132,6 +132,50 @@ internal class VisualizationGlbMaterials private constructor(
     return nearest
   }
 
+  fun forEachShadowTriangle(
+    primitive: Primitive,
+    maxTriangles: Int = 1800,
+    action: (ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float) -> Unit,
+  ) {
+    val data = binary ?: return
+    val positions = primitive.positions ?: return
+    val indices = primitive.indices
+    if (primitive.indexed && indices == null) return
+    if (primitive.mode !in 4..6) return
+    val count = indices?.count ?: positions.count
+    val triStep = if (primitive.mode == 4) 3 else 1
+    val totalTris = (count - 2) / triStep
+    if (totalTris <= 0) return
+    val strideTris = max(1, totalTris / maxTriangles)
+
+    fun vertexIndex(i: Int): Int {
+      val off = indices?.let { it.offset + i * it.stride }
+      val v = when (indices?.type) {
+        5121 -> data.get(off!!).toInt() and 0xff
+        5123 -> data.getShort(off!!).toInt() and 0xffff
+        5125 -> data.getInt(off!!)
+        else -> i
+      }
+      return if (v in 0 until positions.count) v else -1
+    }
+
+    for (tri in 0 until totalTris step strideTris) {
+      val base = tri * triStep
+      val i0 = vertexIndex(if (primitive.mode == 6) 0 else base)
+      val i1 = vertexIndex(base + 1)
+      val i2 = vertexIndex(base + 2)
+      if (i0 < 0 || i1 < 0 || i2 < 0) continue
+      val p0 = positions.offset + i0 * positions.stride
+      val p1 = positions.offset + i1 * positions.stride
+      val p2 = positions.offset + i2 * positions.stride
+      action(
+        data.getFloat(p0), data.getFloat(p0 + 4), data.getFloat(p0 + 8),
+        data.getFloat(p1), data.getFloat(p1 + 4), data.getFloat(p1 + 8),
+        data.getFloat(p2), data.getFloat(p2 + 4), data.getFloat(p2 + 8),
+      )
+    }
+  }
+
   companion object {
     fun readFingerprint(source: ByteBuffer): String? {
       val data = source.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
@@ -280,7 +324,6 @@ internal class VisualizationGlbMaterials private constructor(
         List(primitives.length()) { index ->
           val primitive = primitives.getJSONObject(index)
           val notDraco = primitive.optJSONObject("extensions")?.has("KHR_draco_mesh_compression") != true
-          val multi = primitives.length() > 1 && notDraco
           val matIdx = primitive.optInt("material", -1)
           val attrs = primitive.optJSONObject("attributes")
           val posAcc = if (notDraco) accessor(attrs?.optInt("POSITION", -1) ?: -1, 0) else null
@@ -293,8 +336,8 @@ internal class VisualizationGlbMaterials private constructor(
           } else null
           Primitive(
             matIdx,
-            posAcc.takeIf { multi },
-            idxAcc.takeIf { multi },
+            posAcc,
+            idxAcc,
             primitive.has("indices"),
             primitive.optInt("mode", 4),
             uvDensity,

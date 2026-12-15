@@ -37,6 +37,9 @@ internal class TexturedGltfAsset private constructor(
 ) {
   val bounds get() = asset.boundingBox
   val renderableEntities get() = asset.renderableEntities
+  val filamentAsset get() = asset
+  var materialsLayout: VisualizationGlbMaterials? = null
+    private set
   fun nameOf(entity: Int): String = asset.getName(entity).orEmpty()
   val isLoading get() = resources != null
   val progress get() = resources?.asyncGetLoadProgress() ?: 1f
@@ -45,7 +48,6 @@ internal class TexturedGltfAsset private constructor(
   var waterPlane: VisualizationWaterPlane? = null
     private set
   private val waterEntities = mutableSetOf<Int>()
-  private val detailedShadowCasters = mutableListOf<Int>()
   private val optics = VisualizationOptics(engine)
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val autoFacade = VisualizationAutoFacade(engine)
@@ -71,6 +73,7 @@ internal class TexturedGltfAsset private constructor(
           Log.w("LumenSample", "Could not read GLB material slots", it)
         }.getOrNull()
       }
+      materialsLayout = layout
       asset.releaseSourceData()
       source = null
       // Transparent glazing should transmit daylight instead of behaving like
@@ -165,14 +168,7 @@ internal class TexturedGltfAsset private constructor(
               transparentCasters++
             }
           } else {
-            val aabb = manager.getAxisAlignedBoundingBox(instance, Box())
-            val maxExtent = maxOf(aabb.halfExtent[0], aabb.halfExtent[1], aabb.halfExtent[2])
-            val castShadow = isExterior || maxExtent >= 0.05f
-            val isSmallBatched = entityLower.startsWith("batched_small_")
-            if (!isExterior && castShadow && (isSmallBatched || maxExtent < 0.76f)) {
-              detailedShadowCasters.add(entity)
-            }
-            manager.setCastShadows(instance, castShadow)
+            manager.setCastShadows(instance, true)
             manager.setReceiveShadows(instance, true)
           }
         }
@@ -209,6 +205,8 @@ internal class TexturedGltfAsset private constructor(
 
   fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =
     materialEditor?.select(entity, origin, direction, depth)
+
+  fun setLampIntensity(scale: Float) = autoInterior.setLampIntensity(scale)
 
   fun setBuildingLighting(params: FloatArray) {
     optics.setBuildingLighting(params)
@@ -275,15 +273,6 @@ internal class TexturedGltfAsset private constructor(
     return VisualizationWaterPlane(
       world[1] + half[1], world[0] - half[0], world[0] + half[0], world[2] - half[2], world[2] + half[2],
     )
-  }
-
-  fun setDetailedShadows(enabled: Boolean) {
-    if (disposed || detailedShadowCasters.isEmpty()) return
-    val manager = engine.renderableManager
-    for (entity in detailedShadowCasters) {
-      val instance = manager.getInstance(entity)
-      if (instance != 0) manager.setCastShadows(instance, enabled)
-    }
   }
 
   fun destroy() {
