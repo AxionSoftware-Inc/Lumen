@@ -345,6 +345,7 @@ internal class VisualizationBackgroundCity(
         .boundingBox(Box(c[0], groundY + maxHeight * 0.6f, c[2], outerRadius, maxHeight * 0.7f, outerRadius))
         .culling(true)
         .fog(true)
+        .priority(6)
         .layerMask(0xff, if (visible) 1 else 0)
         .castShadows(false)
         .receiveShadows(false)

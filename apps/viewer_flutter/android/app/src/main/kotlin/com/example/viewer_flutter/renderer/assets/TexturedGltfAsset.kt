@@ -45,6 +45,7 @@ internal class TexturedGltfAsset private constructor(
   var waterPlane: VisualizationWaterPlane? = null
     private set
   private val waterEntities = mutableSetOf<Int>()
+  private val detailedShadowCasters = mutableListOf<Int>()
   private val optics = VisualizationOptics(engine)
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val autoFacade = VisualizationAutoFacade(engine)
@@ -163,7 +164,14 @@ internal class TexturedGltfAsset private constructor(
               transparentCasters++
             }
           } else {
-            manager.setCastShadows(instance, true)
+            val aabb = manager.getAxisAlignedBoundingBox(instance, Box())
+            val maxExtent = maxOf(aabb.halfExtent[0], aabb.halfExtent[1], aabb.halfExtent[2])
+            val castShadow = isExterior || maxExtent >= 0.05f
+            val isSmallBatched = entityLower.startsWith("batched_small_")
+            if (!isExterior && castShadow && (isSmallBatched || maxExtent < 0.76f)) {
+              detailedShadowCasters.add(entity)
+            }
+            manager.setCastShadows(instance, castShadow)
             manager.setReceiveShadows(instance, true)
           }
         }
@@ -264,6 +272,15 @@ internal class TexturedGltfAsset private constructor(
     )
   }
 
+  fun setDetailedShadows(enabled: Boolean) {
+    if (disposed || detailedShadowCasters.isEmpty()) return
+    val manager = engine.renderableManager
+    for (entity in detailedShadowCasters) {
+      val instance = manager.getInstance(entity)
+      if (instance != 0) manager.setCastShadows(instance, enabled)
+    }
+  }
+
   fun destroy() {
     if (disposed) return
     disposed = true
@@ -324,13 +341,23 @@ internal class TexturedGltfAsset private constructor(
           Log.w("LumenSample", "GLB static batching skipped", error)
           slicedBytes
         }
-        asset = loader.createAsset(batchedBytes)
+        val finalBytes = if (batchedBytes !== slicedBytes) {
+          batchedBytes
+        } else {
+          runCatching {
+            VisualizationTransmissionSanitizer.sanitize(batchedBytes)
+          }.getOrElse { error ->
+            Log.w("LumenSample", "Transmission optimization skipped", error)
+            batchedBytes
+          }
+        }
+        asset = loader.createAsset(finalBytes)
           ?: throw IllegalArgumentException("Could not parse GLB asset")
         require(asset.resourceUris.isEmpty()) { "External glTF resources are not supported" }
         resources = ResourceLoader(engine)
         check(resources.asyncBeginLoad(asset)) { "Could not begin loading GLB resources" }
         return TexturedGltfAsset(
-          engine, scene, materials, loader, asset, resources, batchedBytes,
+          engine, scene, materials, loader, asset, resources, finalBytes,
           materialPreferences, modelKey, isExterior, origFingerprint, openMaterialAsset, floorAnchors,
         )
       } catch (error: Throwable) {

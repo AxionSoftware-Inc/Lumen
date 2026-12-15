@@ -32,6 +32,7 @@ internal class VisualizationFoliage(
   private val half: FloatArray,
   private val groundY: Float,
   private val roadEdge: Float,
+  private val castTreeShadows: Boolean = true,
 ) {
   private val entities = mutableListOf<Int>()
   private val vertexBuffers = mutableListOf<VertexBuffer>()
@@ -132,7 +133,7 @@ internal class VisualizationFoliage(
       manager.setMaterialInstanceAt(instance, 0, if (level == 2) distant else leaves)
       manager.setGeometryAt(instance, 1, triangles, model.wood.vb, model.wood.ib, 0,
         if (level == 2) 0 else model.wood.ib.indexCount)
-      manager.setCastShadows(instance, level < 2)
+      manager.setCastShadows(instance, castTreeShadows && level < 2)
       plant.level = level
     }
   }
@@ -282,7 +283,7 @@ internal class VisualizationFoliage(
     }
 
     if (leafMesh.indexCount > 0) {
-      uploadBatch(leafMesh, leafInst, castShadows = true, receiveShadows = true)
+      uploadBatch(leafMesh, leafInst, castShadows = castTreeShadows, receiveShadows = true)
     }
     if (impostorMesh.indexCount > 0) {
       uploadBatch(impostorMesh, impostorInst, castShadows = false, receiveShadows = false)

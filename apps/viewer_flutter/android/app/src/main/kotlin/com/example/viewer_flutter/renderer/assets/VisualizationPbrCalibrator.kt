@@ -38,7 +38,7 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
     TextureSampler.MagFilter.LINEAR,
     TextureSampler.WrapMode.REPEAT,
-  ).apply { anisotropy = 4f }
+  )
 
   fun calibrate(asset: FilamentAsset, layout: VisualizationGlbMaterials?): Set<Long> {
     if (layout == null) return emptySet()

@@ -23,6 +23,7 @@ internal class VisualizationGlobalIllumination(
 ) {
   private var currentIbl: IndirectLight? = null
   private var lastKey: String = ""
+  private var lastAoKey: String = ""
 
   /**
    * Updates the scene's [IndirectLight] with dynamic 3-band SH sky + ground
@@ -77,7 +78,13 @@ internal class VisualizationGlobalIllumination(
     intensity: Float,
     sunDirection: FloatArray,
     sceneDistance: Double,
+    motionTier: Boolean = false,
   ) {
+    val aoKey = "$enabled|$motionTier|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
+      "${(sunDirection[0] * 50).toInt()}_${(sunDirection[1] * 50).toInt()}_${(sunDirection[2] * 50).toInt()}|" +
+      "${sceneDistance.toInt()}"
+    if (aoKey == lastAoKey) return
+    lastAoKey = aoKey
     view.ambientOcclusion = View.AmbientOcclusion.SSAO
     view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
       this.enabled = enabled
@@ -86,15 +93,15 @@ internal class VisualizationGlobalIllumination(
       this.intensity = intensity
       power = 1.75f
       bias = 0.0004f
-      // Half-res GTAO with HIGH quality, low-pass filter & bilateral upsampling gives crisp, noise-free contact AO.
+      // Half-res GTAO with HIGH quality when settled, lighter 4x4 tier during continuous motion.
       resolution = 0.5f
-      quality = View.QualityLevel.HIGH
-      lowPassFilter = View.QualityLevel.HIGH
-      upsampling = View.QualityLevel.HIGH
+      quality = if (motionTier) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      lowPassFilter = if (motionTier) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      upsampling = if (motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
       bilateralThreshold = 0.05f
-      bentNormals = true
-      gtaoSampleSliceCount = 8
-      gtaoSampleStepsPerSlice = 6
+      bentNormals = !motionTier
+      gtaoSampleSliceCount = if (motionTier) 4 else 8
+      gtaoSampleStepsPerSlice = if (motionTier) 4 else 6
       gtaoThicknessHeuristic = 0.004f
       // Enable Screen-Space Cone Tracing for grounded contact shadows under appliances, stands, and corners.
       // Filament expects ssctLightDirection as the ray travel direction (dy < 0 pointing downward onto the floor).
@@ -104,7 +111,7 @@ internal class VisualizationGlobalIllumination(
       ssctIntensity = 1.45f
       ssctShadowDistance = (sceneDistance * 0.16).coerceIn(0.45, 4.5).toFloat()
       ssctContactDistanceMax = (sceneDistance * 0.05).coerceIn(0.18, 1.8).toFloat()
-      ssctSampleCount = 8
+      ssctSampleCount = if (motionTier) 4 else 8
       ssctRayCount = 1
     }
   }

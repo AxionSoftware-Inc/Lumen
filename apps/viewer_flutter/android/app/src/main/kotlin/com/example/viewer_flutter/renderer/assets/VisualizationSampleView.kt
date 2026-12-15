@@ -193,6 +193,20 @@ internal class VisualizationSampleView(
   private var presentationLastNanos = 0L
   private var presentationElapsed = 0.0
   private var presentationStartYaw = 0.0
+  private var lastPresentationLightAlt = Double.NaN
+  private var perfWindowStartNs = 0L
+  private var perfFrameCount = 0
+  private var perfCpuRenderNs = 0L
+  private val targetDisplayRefreshRate: Float = run {
+    val rate = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+      context.display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 120f
+    } else {
+      @Suppress("DEPRECATION")
+      (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)
+        ?.defaultDisplay?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 120f
+    }
+    rate.coerceIn(60f, 120f)
+  }
 
   init {
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
@@ -208,6 +222,15 @@ internal class VisualizationSampleView(
     engine = Engine.create(Engine.Backend.OPENGL)
     engine.setAutomaticInstancingEnabled(true)
     renderer = engine.createRenderer()
+    renderer.displayInfo = Renderer.DisplayInfo().apply {
+      refreshRate = targetDisplayRefreshRate
+    }
+    renderer.frameRateOptions = Renderer.FrameRateOptions().apply {
+      interval = 1f
+      headRoomRatio = 0.05f
+      scaleRate = 0.35f
+      history = 3
+    }
     renderer.clearOptions = Renderer.ClearOptions().apply {
       clear = true
       clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
@@ -225,15 +248,15 @@ internal class VisualizationSampleView(
     view.dithering = View.Dithering.TEMPORAL
     postProcessing.installInitial()
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = View.QualityLevel.MEDIUM
+      hdrColorBuffer = View.QualityLevel.LOW
     }
     updateBloom()
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = 0.55f
-      maxScale = 0.88f
-      sharpness = 0.50f
+      minScale = 0.78f
+      maxScale = 1.0f
+      sharpness = 0.55f
       quality = View.QualityLevel.MEDIUM
     }
     // Temporal Anti-Aliasing (TAA) eliminates sub-pixel edge and window-line
@@ -316,7 +339,11 @@ internal class VisualizationSampleView(
         )
         // Always load the unified photorealistic sky, sun disc, ground, and background city
         // so interior windows look out onto the exact same world as exterior scenes.
-        val environment = VisualizationEnvironment(engine, scene, rawBounds)
+        val environment = VisualizationEnvironment(
+          engine, scene, rawBounds,
+          castEntourageShadows = isExterior,
+          includeEntourageAndFoliage = isExterior,
+        )
         try {
           environment.load()
           exteriorEnvironment = environment
@@ -430,6 +457,7 @@ internal class VisualizationSampleView(
           if (presentationMode) {
             presentationMode = false
             presentationLastNanos = 0L
+            applyMotionQuality()
             navigationChannel?.invokeMethod("presentation", false)
           }
           container.removeCallbacks(settleRunnable)
@@ -750,6 +778,7 @@ internal class VisualizationSampleView(
             else -> 1920 to 1080
           }
           presentationMode = false
+          applyMotionQuality()
           stopFlight()
           val savedYaw = orbit.yaw
           val savedPitch = orbit.pitch
@@ -832,8 +861,9 @@ internal class VisualizationSampleView(
             stopFlight()
             walking = null
             publishNavigation(false)
-            requestRender()
           }
+          applyMotionQuality()
+          if (enabled) requestRender()
           navigationChannel?.invokeMethod("presentation", presentationMode)
           result.success(presentationMode)
         }
@@ -1013,27 +1043,83 @@ internal class VisualizationSampleView(
     lastPointerCount = count
   }
 
+  private var lightLodActive = false
+  private var windowLightRemoved = false
+
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
-    // Pause expensive post-processing (SSR, GTAO, Bloom) while dragging/zooming
-    // across BOTH exterior and interior scenes so orbit stays silky-smooth on tablet.
+    applyMotionQuality()
+  }
+
+  private fun applyMotionQuality() {
+    val drag = interactionResolution
+    val motion = drag || presentationMode
+    // Keep full quality when settled; use fast dynamic resolution & light LOD during drag/presentation.
+    view.dithering = if (motion) View.Dithering.NONE else View.Dithering.TEMPORAL
+    view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
+      enabled = !motion
+      feedback = 0.12f
+      filterWidth = 1.0f
+      preventFlickering = true
+      useYCoCg = true
+    }
+    view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+      enabled = true
+      homogeneousScaling = true
+      minScale = when {
+        drag -> 0.34f
+        motion -> 0.52f
+        else -> 0.78f
+      }
+      maxScale = when {
+        drag -> 0.42f
+        motion -> 0.68f
+        else -> 1.0f
+      }
+      sharpness = if (motion) 0.35f else 0.55f
+      quality = if (motion) View.QualityLevel.LOW else View.QualityLevel.MEDIUM
+    }
+    sample?.setDetailedShadows(!motion)
+    bounceRig.setDragLod(motion)
+    if (!isExterior && lightLodActive != motion) {
+      lightLodActive = motion
+      if (interiorKeySpot != 0) {
+        if (motion) scene.removeEntity(interiorKeySpot) else scene.addEntity(interiorKeySpot)
+      }
+      if (interiorCeilingLight != 0) {
+        if (motion) scene.removeEntity(interiorCeilingLight) else scene.addEntity(interiorCeilingLight)
+      }
+    }
+    if (!isExterior && windowLightRemoved != drag) {
+      windowLightRemoved = drag
+      if (interiorWindowSpot != 0) {
+        if (drag) scene.removeEntity(interiorWindowSpot) else scene.addEntity(interiorWindowSpot)
+      }
+    }
     updateInteractiveEffects()
     updateBloom()
-    if (!active) settleFrames = 4
+    if (!motion) settleFrames = 4
     requestRender()
   }
 
   private fun updateInteractiveEffects() {
-    val enabled = !lightingPreview && !interactionResolution
-    setScreenSpaceReflections(enabled)
+    val ssrEnabled = !lightingPreview && !interactionResolution && !presentationMode
+    val aoEnabled = !lightingPreview && !interactionResolution
+    setScreenSpaceReflections(ssrEnabled)
+    if (!isExterior && interiorWindowSpot != 0) {
+      val lm = engine.lightManager
+      val winInst = lm.getInstance(interiorWindowSpot)
+      if (winInst != 0) lm.setShadowCaster(winInst, !interactionResolution && !presentationMode)
+    }
     globalIllumination.applyGtao(
       view = view,
-      enabled = enabled,
+      enabled = aoEnabled,
       radius = aoRadius,
       intensity = aoIntensity,
       sunDirection = if (isExterior) sunDirection else interiorPrimaryShadowDir,
       sceneDistance = baseSceneDistance,
+      motionTier = presentationMode,
     )
   }
 
@@ -1064,21 +1150,20 @@ internal class VisualizationSampleView(
 
   private fun createSun() {
     val shadowOptions = LightManager.ShadowOptions().apply {
-      mapSize = 2048
-      shadowCascades = 3
+      mapSize = if (isExterior) 2048 else 768
+      shadowCascades = if (isExterior) 2 else 1
       stable = true
       shadowFar = if (isExterior) {
         (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
       } else {
         (baseSceneDistance * 5.0).coerceIn(14.0, 45.0).toFloat()
       }
-      cascadeSplitPositions = floatArrayOf(0.14f, 0.42f)
+      cascadeSplitPositions = if (isExterior) floatArrayOf(0.26f) else floatArrayOf(0.5f)
       normalBias = 0.95f
       constantBias = 0.0008f
       shadowBulbRadius = 0.03f
-      screenSpaceContactShadows = true
-      stepCount = 16
-      maxShadowDistance = 0.18f
+      // Disable per-light SSCS depth raymarching (half-res GTAO+SSCT handles contact shadows far faster).
+      screenSpaceContactShadows = false
       elvsm = false
       blurWidth = 1.6f
     }
@@ -1121,13 +1206,14 @@ internal class VisualizationSampleView(
     // Use the actual structural floor-to-ceiling height so spotlights sit cleanly
     // near the ceiling (not at furniture/eye height) and inverse-square lux scales properly.
     val roomHeight = (interiorCeilingY - interiorFloorY).coerceAtLeast(half[1] * 2.0f).coerceAtLeast(2.2f)
-    val refDist = (roomHeight * 0.5f).coerceAtLeast(1.0f)
+    val refDist = kotlin.math.min(roomHeight * 0.5f, 1.85f).coerceAtLeast(1.0f)
     val d2 = refDist * refDist
     interiorRefD2 = d2
     val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
     val minHoriz = kotlin.math.min(half[0], half[2]).coerceAtLeast(0.6f)
-    val ceilingY = interiorFloorY + roomHeight * (if (sceneId == "apartment4k") 0.84f else 0.87f)
-    val windowLightY = interiorFloorY + roomHeight * 0.80f
+    // Keep spotlights cleanly below ceiling soffits, AC ducts, and hanging lamp canopies (~2.8–3.05m).
+    val ceilingY = interiorFloorY + kotlin.math.min(roomHeight * (if (sceneId == "apartment4k") 0.68f else 0.66f), 3.05f)
+    val windowLightY = interiorFloorY + kotlin.math.min(roomHeight * 0.62f, 2.85f)
 
     val winDirX = cos(windowAngle).toFloat()
     val winDirZ = sin(windowAngle).toFloat()
@@ -1141,10 +1227,10 @@ internal class VisualizationSampleView(
       return floatArrayOf(x / len, y / len, z / len)
     }
 
-    // 1. Shadow-casting Window Daylight Portal (FOCUSED_SPOT with 2048x2048 shadow map):
+    // 1. Shadow-casting Window Daylight Portal (FOCUSED_SPOT with 1024x1024 shadow map for high FPS):
     // Enters from high on the window side diagonally across the room floor with smooth feathered edges.
     val windowShadow = LightManager.ShadowOptions().apply {
-      mapSize = 2048
+      mapSize = 1024
       shadowCascades = 1
       stable = false
       shadowNearHint = (minHoriz * 0.10f).coerceIn(0.12f, 0.45f)
@@ -1152,9 +1238,7 @@ internal class VisualizationSampleView(
       normalBias = 0.95f
       constantBias = 0.0007f
       shadowBulbRadius = 0.04f
-      screenSpaceContactShadows = true
-      stepCount = 16
-      maxShadowDistance = 0.18f
+      screenSpaceContactShadows = false
     }
     val winAim = normalize3(
       -winDirX * 0.80f - sideX * 0.16f,
@@ -1181,21 +1265,7 @@ internal class VisualizationSampleView(
     interiorLights.add(windowSpot)
     interiorWindowSpot = windowSpot
 
-    // 2. Shadow-casting Overhead Architectural Key Light (FOCUSED_SPOT high under real ceiling):
-    // Ensures deep or windowless rooms (lobby coolers, stands, vending machines) cast crisp floor shadows.
-    val keyShadow = LightManager.ShadowOptions().apply {
-      mapSize = 2048
-      shadowCascades = 1
-      stable = false
-      shadowNearHint = (roomHeight * 0.08f).coerceIn(0.12f, 0.40f)
-      shadowFarHint = max(maxHoriz, roomHeight) * 5.2f
-      normalBias = 0.95f
-      constantBias = 0.0007f
-      shadowBulbRadius = 0.03f
-      screenSpaceContactShadows = true
-      stepCount = 16
-      maxShadowDistance = 0.18f
-    }
+    // 2. Overhead Architectural Key Light (shadowless fill; SUN + WindowSpot supply all directional shadows at 120 FPS).
     val keyAim = normalize3(
       -winDirX * 0.44f - sideX * 0.24f,
       -0.84f,
@@ -1213,8 +1283,7 @@ internal class VisualizationSampleView(
       .direction(keyAim[0], keyAim[1], keyAim[2])
       .spotLightCone(0.66f, 1.16f)
       .falloff(maxHoriz * 6.5f)
-      .castShadows(true)
-      .shadowOptions(keyShadow)
+      .castShadows(false)
       .build(engine, keySpot)
     scene.addEntity(keySpot)
     interiorLights.add(keySpot)
@@ -1378,6 +1447,7 @@ internal class VisualizationSampleView(
     val localBox = Box()
     val xform = FloatArray(16)
     val xs = ArrayList<Float>(entities.size)
+    val ys = ArrayList<Float>(entities.size)
     val zs = ArrayList<Float>(entities.size)
     val wCentersX = ArrayList<Float>(entities.size)
     val wCentersZ = ArrayList<Float>(entities.size)
@@ -1391,12 +1461,14 @@ internal class VisualizationSampleView(
       val lh = localBox.halfExtent
       val tInst = tm.getInstance(entity)
       val wx: Float
+      val wyCenter: Float
       val wz: Float
       var wMinY = Float.POSITIVE_INFINITY
       var wMaxY = Float.NEGATIVE_INFINITY
       if (tInst != 0) {
         tm.getWorldTransform(tInst, xform)
         wx = xform[0] * lc[0] + xform[4] * lc[1] + xform[8] * lc[2] + xform[12]
+        wyCenter = xform[1] * lc[0] + xform[5] * lc[1] + xform[9] * lc[2] + xform[13]
         wz = xform[2] * lc[0] + xform[6] * lc[1] + xform[10] * lc[2] + xform[14]
         for (sx in -1..1 step 2) {
           for (sy in -1..1 step 2) {
@@ -1410,11 +1482,11 @@ internal class VisualizationSampleView(
           }
         }
       } else {
-        wx = lc[0]; wz = lc[2]
+        wx = lc[0]; wyCenter = lc[1]; wz = lc[2]
         wMinY = lc[1] - lh[1]
         wMaxY = lc[1] + lh[1]
       }
-      xs.add(wx); zs.add(wz)
+      xs.add(wx); ys.add(wyCenter); zs.add(wz)
       wCentersX.add(wx); wCentersZ.add(wz)
       wMinYs.add(wMinY); wMaxYs.add(wMaxY)
     }
@@ -1423,12 +1495,13 @@ internal class VisualizationSampleView(
       interiorCeilingY = fallback.center[1] + fallback.halfExtent[1]
       return fallback
     }
-    xs.sort(); zs.sort()
+    xs.sort(); ys.sort(); zs.sort()
     fun pct(list: List<Float>, p: Float): Float {
       val idx = (list.size * p).toInt().coerceIn(0, list.lastIndex)
       return list[idx]
     }
     val x10 = pct(xs, 0.10f); val x90 = pct(xs, 0.90f)
+    val y10 = pct(ys, 0.10f); val y90 = pct(ys, 0.90f)
     val z10 = pct(zs, 0.10f); val z90 = pct(zs, 0.90f)
     val padX = ((x90 - x10) * 0.28f).coerceAtLeast(1.0f)
     val padZ = ((z90 - z10) * 0.28f).coerceAtLeast(1.0f)
@@ -1452,10 +1525,11 @@ internal class VisualizationSampleView(
     interiorFloorY = floorY
     interiorCeilingY = ceilingY
     val cx = (x10 + x90) * 0.5f
-    val cy = (floorY + ceilingY) * 0.5f
+    // Keep camera orbit center at furniture/eye height rather than near high ceilings.
+    val cy = ((y10 + y90) * 0.5f).coerceIn(floorY + 0.9f, floorY + 2.0f)
     val cz = (z10 + z90) * 0.5f
     val hx = ((x90 - x10) * 0.62f).coerceAtLeast(1.0f)
-    val hy = ((ceilingY - floorY) * 0.5f).coerceAtLeast(1.1f)
+    val hy = ((y90 - y10) * 0.62f).coerceAtLeast(1.1f)
     val hz = ((z90 - z10) * 0.62f).coerceAtLeast(1.0f)
     Log.i(
       "LumenSample",
@@ -1513,9 +1587,9 @@ internal class VisualizationSampleView(
       val dz = (wz - roomCenter[2]).toDouble()
       val dist = hypot(dx, dz)
       if (dist < 0.25) continue
-      // Weight perimeter windows/curtains by radial distance & surface span so center-table glassware is ignored.
-      val spanWeight = max(lh[0], max(lh[1], lh[2])).coerceIn(0.2f, 6.0f).toDouble()
-      val w = score * dist * spanWeight
+      // Weight perimeter windows/curtains by facade surface area so spatial batch splitting doesn't skew direction.
+      val areaWeight = (lh[1] * max(lh[0], lh[2])).coerceIn(0.1f, 36.0f).toDouble()
+      val w = score * areaWeight
       sumDx += (dx / dist) * w
       sumDz += (dz / dist) * w
       totalWeight += w
@@ -1680,6 +1754,11 @@ internal class VisualizationSampleView(
 
   override fun getView(): AndroidView = container
   override fun onNativeWindowChanged(surface: Surface) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+      runCatching {
+        surface.setFrameRate(targetDisplayRefreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+      }
+    }
     swapChain?.let { engine.destroySwapChain(it) }
     swapChain = engine.createSwapChain(surface)
     requestRender()
@@ -1717,7 +1796,10 @@ internal class VisualizationSampleView(
         alt < 16.0 -> "sunset"
         else -> "daylight"
       }
-      applyLighting(preset, "summer", 215.0 + presentationElapsed * 4.0, alt, 0.0, false)
+      if (lastPresentationLightAlt.isNaN() || kotlin.math.abs(alt - lastPresentationLightAlt) >= 1.5) {
+        lastPresentationLightAlt = alt
+        applyLighting(preset, "summer", 215.0 + presentationElapsed * 4.0, alt, 0.0, false, interactive = true)
+      }
       cameraDirty = true
     }
     val asset = sample
@@ -1774,9 +1856,38 @@ internal class VisualizationSampleView(
         waterReflection = null
       }
     }
+    val frameCpuStartNs = System.nanoTime()
     if (renderer.beginFrame(chain, frameTimeNanos)) {
       renderer.render(view)
       renderer.endFrame()
+      val frameCpuNs = System.nanoTime() - frameCpuStartNs
+      val activeMotion = interactionResolution || presentationMode || flight != null ||
+        (walking != null && (walkRight != 0.0 || walkForward != 0.0))
+      if (activeMotion) {
+        if (perfWindowStartNs == 0L) {
+          perfWindowStartNs = frameTimeNanos
+          perfFrameCount = 0
+          perfCpuRenderNs = 0L
+        } else {
+          perfFrameCount++
+          perfCpuRenderNs += frameCpuNs
+          val elapsedNs = frameTimeNanos - perfWindowStartNs
+          if (elapsedNs >= 1_500_000_000L && perfFrameCount >= 10) {
+            val fps = perfFrameCount * 1_000_000_000.0 / elapsedNs
+            val avgMs = elapsedNs / (perfFrameCount * 1_000_000.0)
+            val cpuMs = perfCpuRenderNs / (perfFrameCount * 1_000_000.0)
+            val mode = if (interactionResolution) "drag" else "motion"
+            Log.i("LumenSample", String.format("Perf[%s]: %.1f fps (avg %.2f ms, cpu %.2f ms, frames=%d)", mode, fps, avgMs, cpuMs, perfFrameCount))
+            perfWindowStartNs = frameTimeNanos
+            perfFrameCount = 0
+            perfCpuRenderNs = 0L
+          }
+        }
+      } else {
+        perfWindowStartNs = 0L
+        perfFrameCount = 0
+        perfCpuRenderNs = 0L
+      }
       if (settleFrames > 0 && !interactionResolution) {
         settleFrames--
         requestRender()

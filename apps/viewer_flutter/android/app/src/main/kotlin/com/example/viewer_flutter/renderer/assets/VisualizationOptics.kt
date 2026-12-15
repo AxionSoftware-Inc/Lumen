@@ -155,15 +155,15 @@ internal class VisualizationOptics(private val engine: Engine) {
     val builder = MaterialBuilder()
       .name(if (water) "LumenWater" else "LumenGlazing")
       .shading(MaterialBuilder.Shading.LIT)
-      .refractionMode(if (water) MaterialBuilder.RefractionMode.NONE else MaterialBuilder.RefractionMode.SCREEN_SPACE)
-      .refractionType(if (water) MaterialBuilder.RefractionType.THIN else MaterialBuilder.RefractionType.THIN)
-      .reflectionMode(if (water) MaterialBuilder.ReflectionMode.DEFAULT else MaterialBuilder.ReflectionMode.SCREEN_SPACE)
+      .refractionMode(MaterialBuilder.RefractionMode.NONE)
+      .reflectionMode(MaterialBuilder.ReflectionMode.DEFAULT)
+      .blending(if (water) MaterialBuilder.BlendingMode.OPAQUE else MaterialBuilder.BlendingMode.TRANSPARENT)
       .doubleSided(true)
       .depthWrite(water)
       .specularAntiAliasing(true)
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.NONE)
+      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
     if (water) {
       for (name in listOf("rippleMap", "planarMap", "shoreMap")) {
         builder.samplerParameter(
@@ -240,12 +240,13 @@ internal class VisualizationOptics(private val engine: Engine) {
 private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
   void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    material.baseColor = float4(0.12, 0.15, 0.16, 1.0);
+    float fresnel = pow(1.0 - clamp(getNdotV(), 0.0, 1.0), 3.0);
+    float baseAlpha = clamp(1.0 - materialParams.transmission * 0.78 + fresnel * 0.42, 0.14, 0.92);
+    float3 glassTint = mix(float3(0.88, 0.94, 0.96), float3(0.32, 0.44, 0.52),
+      clamp(materialParams.absorption.x * 0.04, 0.0, 1.0));
+    material.baseColor = float4(glassTint * (0.16 * baseAlpha), baseAlpha);
     material.roughness = materialParams.roughness;
-    material.ior = 1.52;
-    material.transmission = materialParams.transmission;
-    material.microThickness = 0.008;
-    material.absorption = materialParams.absorption;
+    material.reflectance = 0.65;
     bool mapped = materialParams.officeInterior > 0.5;
     if (!mapped && materialParams.buildingLight.x <= 0.01) return;
 
@@ -276,9 +277,9 @@ private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
       room = mix(room, officeInterior((pane - 0.04) / 0.92, n, 3.13, 2.94, seed), detail);
     }
     float facing = smoothstep(0.06, 0.52, getNdotV()) * facade;
-    material.baseColor.rgb = mix(material.baseColor.rgb * 0.44,
-      room.rgb * float3(0.86, 0.94, 1.04), coverage * facing);
-    material.transmission *= mix(1.0, mix(0.065, 0.31, coverage), facade);
+    float alpha = mix(baseAlpha, mix(0.95, 0.72, coverage), facade);
+    material.baseColor = float4(mix(float3(0.05, 0.07, 0.08),
+      room.rgb * float3(0.86, 0.94, 1.04), coverage * facing) * alpha, alpha);
     // Boost HDR emissive intensity so night 2700K/5000K rooms trigger soft optical Bloom.
     float3 litRoom = light * (room.rgb * (1.65 + 0.45 * seed) + 4.2 * room.a + 0.28 * (1.0 - detail));
     material.emissive = float4(litRoom * (night * coverage * grid * facing), 0.0);

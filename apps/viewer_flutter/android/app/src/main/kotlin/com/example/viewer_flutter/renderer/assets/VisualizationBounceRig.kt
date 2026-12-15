@@ -33,9 +33,27 @@ internal class VisualizationBounceRig(
   private val fixturePools = mutableListOf<Int>()
   private var refD2: Float = 1f
   private val entities = mutableListOf<Int>()
+  private var dragLod = false
+  private var centerBaseIntensity = 4200f
 
   val isInstalled: Boolean
     get() = entities.isNotEmpty()
+
+  fun setDragLod(active: Boolean) {
+    if (dragLod == active || !isInstalled) return
+    dragLod = active
+    if (daylightPortal != 0) {
+      if (active) scene.removeEntity(daylightPortal) else scene.addEntity(daylightPortal)
+    }
+    for (f in fixturePools) {
+      if (active) scene.removeEntity(f) else scene.addEntity(f)
+    }
+    if (centerBounce != 0) {
+      val lm = engine.lightManager
+      val inst = lm.getInstance(centerBounce)
+      if (inst != 0) lm.setIntensity(inst, centerBaseIntensity * if (active) 1.45f else 1.0f)
+    }
+  }
 
   fun install(
     center: FloatArray,
@@ -48,55 +66,19 @@ internal class VisualizationBounceRig(
     refD2 = refDist * refDist
     val span = max(half[0], max(half[1], half[2])).coerceAtLeast(1.5f)
 
-    // 1. Floor-to-ceiling warm wood/plaster bounce (2900K) — lifts dark ceilings/walls naturally
-    floorBounce = createBouncePoint(
+    // 1. Center-room soft warm bounce (replaces 4 separate wall/floor point lights; SH IBL already supplies directional sky/ground bounce)
+    centerBounce = createBouncePoint(
       x = center[0],
-      y = center[1] - half[1] * 0.42f,
-      z = center[2],
-      r = 1.0f,
-      g = 0.87f,
-      b = 0.70f,
-      intensity = 2200f * refD2,
-      falloff = span * 5.0f,
-    )
-
-    // 2. Left-wall soft warm plaster diffusion
-    leftWallBounce = createBouncePoint(
-      x = center[0] - half[0] * 0.56f,
-      y = center[1] + half[1] * 0.10f,
+      y = center[1] + half[1] * 0.12f,
       z = center[2],
       r = 1.0f,
       g = 0.91f,
       b = 0.80f,
-      intensity = 1800f * refD2,
-      falloff = span * 4.8f,
+      intensity = 4200f * refD2,
+      falloff = span * 5.2f,
     )
 
-    // 3. Right-wall soft neutral-warm fill
-    rightWallBounce = createBouncePoint(
-      x = center[0] + half[0] * 0.56f,
-      y = center[1] + half[1] * 0.10f,
-      z = center[2],
-      r = 0.98f,
-      g = 0.94f,
-      b = 0.88f,
-      intensity = 1600f * refD2,
-      falloff = span * 4.8f,
-    )
-
-    // 4. Center-room soft upper ambient wrap (prevents pitch-black ceilings)
-    centerBounce = createBouncePoint(
-      x = center[0],
-      y = center[1] + half[1] * 0.34f,
-      z = center[2] - half[2] * 0.12f,
-      r = 1.0f,
-      g = 0.94f,
-      b = 0.86f,
-      intensity = 2400f * refD2,
-      falloff = span * 5.5f,
-    )
-
-    // 5. Soft cool sky-scatter near window (main directional window light is the shadow-casting FOCUSED_SPOT)
+    // 2. Soft cool sky-scatter near window
     val portalX = center[0] + (cos(windowYaw) * half[0] * 0.78).toFloat()
     val portalZ = center[2] + (sin(windowYaw) * half[2] * 0.78).toFloat()
     daylightPortal = createBouncePoint(
@@ -110,9 +92,9 @@ internal class VisualizationBounceRig(
       falloff = span * 4.2f,
     )
 
-    // 6. Auto-clustered 2700K–2900K Area-Light pools at actual detected hanging lamps & sconces
-    val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.34f, maxClusters = 4)
-    val perFixtureIntensity = if (clusters.isNotEmpty()) (16000f * refD2) / sqrt(clusters.size.toFloat()) else 0f
+    // 3. Single clustered 2700K–2900K Area-Light pool at detected hanging lamps & sconces (keeps dynamic light count low for 120 FPS)
+    val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.65f, maxClusters = 1)
+    val perFixtureIntensity = if (clusters.isNotEmpty()) (14000f * refD2) else 0f
     for (pos in clusters) {
       val light = createBouncePoint(
         x = pos[0],
@@ -151,46 +133,30 @@ internal class VisualizationBounceRig(
 
     when (preset) {
       "golden" -> {
-        setLight(lm, floorBounce, 1.0f, 0.78f, 0.52f, 2600f * d2 * scale)
-        setLight(lm, leftWallBounce, 1.0f, 0.82f, 0.58f, 2100f * d2 * scale)
-        setLight(lm, rightWallBounce, 0.98f, 0.85f, 0.68f, 1800f * d2 * scale)
-        setLight(lm, centerBounce, 1.0f, 0.84f, 0.62f, 2600f * d2 * scale)
+        setLight(lm, centerBounce, 1.0f, 0.82f, 0.58f, 4800f * d2 * scale)
         setLight(lm, daylightPortal, 1.0f, 0.80f, 0.56f, 4200f * d2)
-        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (18000f * d2 * scale) / fixDiv)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (16000f * d2 * scale) / fixDiv)
       }
       "studio" -> {
-        setLight(lm, floorBounce, 0.98f, 0.96f, 0.93f, 2400f * d2 * scale)
-        setLight(lm, leftWallBounce, 0.98f, 0.98f, 0.99f, 2000f * d2 * scale)
-        setLight(lm, rightWallBounce, 0.96f, 0.98f, 1.0f, 1900f * d2 * scale)
-        setLight(lm, centerBounce, 1.0f, 0.99f, 0.98f, 2600f * d2 * scale)
+        setLight(lm, centerBounce, 0.99f, 0.98f, 0.97f, 4600f * d2 * scale)
         setLight(lm, daylightPortal, 0.88f, 0.94f, 1.0f, 4000f * d2)
-        for (f in fixturePools) setLight(lm, f, 1.0f, 0.86f, 0.66f, (13000f * d2 * scale) / fixDiv)
+        for (f in fixturePools) setLight(lm, f, 1.0f, 0.86f, 0.66f, (12000f * d2 * scale) / fixDiv)
       }
       "evening" -> {
-        setLight(lm, floorBounce, warmR, warmG, warmB, 2200f * d2 * scale)
-        setLight(lm, leftWallBounce, warmR, warmG * 0.98f, warmB, 1800f * d2 * scale)
-        setLight(lm, rightWallBounce, warmR, warmG * 0.96f, warmB, 1600f * d2 * scale)
-        setLight(lm, centerBounce, warmR, warmG, warmB, 2200f * d2 * scale)
+        setLight(lm, centerBounce, warmR, warmG * 0.98f, warmB, 4200f * d2 * scale)
         setLight(lm, daylightPortal, 0.54f, 0.68f, 1.0f, 1800f * d2)
-        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (24000f * d2 * scale) / fixDiv)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (20000f * d2 * scale) / fixDiv)
       }
       "night" -> {
-        setLight(lm, floorBounce, warmR, warmG * 0.92f, warmB * 0.82f, 1800f * d2 * scale)
-        setLight(lm, leftWallBounce, warmR, warmG * 0.92f, warmB * 0.82f, 1600f * d2 * scale)
-        setLight(lm, rightWallBounce, warmR, warmG * 0.92f, warmB * 0.82f, 1400f * d2 * scale)
-        setLight(lm, centerBounce, warmR, warmG * 0.95f, warmB * 0.86f, 1900f * d2 * scale)
+        setLight(lm, centerBounce, warmR, warmG * 0.94f, warmB * 0.84f, 3600f * d2 * scale)
         setLight(lm, daylightPortal, 0.44f, 0.58f, 0.96f, 1000f * d2)
-        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (28000f * d2 * scale) / fixDiv)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (24000f * d2 * scale) / fixDiv)
       }
       else -> {
-        // Daylight: balanced indirect bounce so ceilings & dark cabinets stay readable while cast shadows stay rich.
         val dayGain = 0.72f + 0.35f * daylight
-        setLight(lm, floorBounce, 1.0f, 0.87f, 0.70f, 2200f * d2 * dayGain * scale)
-        setLight(lm, leftWallBounce, 1.0f, 0.91f, 0.80f, 1800f * d2 * dayGain * scale)
-        setLight(lm, rightWallBounce, 0.98f, 0.94f, 0.88f, 1600f * d2 * dayGain * scale)
-        setLight(lm, centerBounce, 1.0f, 0.94f, 0.86f, 2400f * d2 * dayGain * scale)
+        setLight(lm, centerBounce, 1.0f, 0.91f, 0.80f, 4200f * d2 * dayGain * scale)
         setLight(lm, daylightPortal, 0.78f, 0.90f, 1.0f, 3800f * d2 * (0.25f + 0.75f * daylight))
-        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (16000f * d2 * scale) / fixDiv)
+        for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (14000f * d2 * scale) / fixDiv)
       }
     }
   }
@@ -267,14 +233,19 @@ internal class VisualizationBounceRig(
 
   private fun setLight(lm: LightManager, entity: Int, r: Float, g: Float, b: Float, intensity: Float) {
     if (entity == 0) return
+    val effective = if (entity == centerBounce) {
+      centerBaseIntensity = intensity
+      if (dragLod) intensity * 1.45f else intensity
+    } else intensity
     val inst = lm.getInstance(entity)
     if (inst != 0) {
       lm.setColor(inst, r, g, b)
-      lm.setIntensity(inst, intensity)
+      lm.setIntensity(inst, effective)
     }
   }
 
   fun destroy() {
+    dragLod = false
     for (entity in entities) {
       scene.removeEntity(entity)
       engine.destroyEntity(entity)

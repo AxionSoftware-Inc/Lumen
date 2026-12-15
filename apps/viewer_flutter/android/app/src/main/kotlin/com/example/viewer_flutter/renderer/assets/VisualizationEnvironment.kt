@@ -19,6 +19,8 @@ internal class VisualizationEnvironment(
   private val engine: Engine,
   private val scene: Scene,
   bounds: Box,
+  private val castEntourageShadows: Boolean = true,
+  private val includeEntourageAndFoliage: Boolean = true,
 ) {
   private val skyModule = VisualizationSky(engine, scene)
   private val center = bounds.center
@@ -28,7 +30,7 @@ internal class VisualizationEnvironment(
   val groundY = center[1] - half[1] - 0.003f
   private val extent = maxOf(siteSize * 140f, 3000f)
   private val roadEdge = half[2] + 3.6f
-  private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge)
+  private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge, castEntourageShadows)
   private val renderables = mutableListOf<Int>()
   private val vertices = mutableListOf<VertexBuffer>()
   private val indices = mutableListOf<IndexBuffer>()
@@ -67,8 +69,10 @@ internal class VisualizationEnvironment(
       center[0] + extent, groundY, center[2] + extent,  extent,  extent,
       center[0] - extent, groundY, center[2] + extent, -extent,  extent,
     ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground, groundPlane = true)
-    addEntourage()
-    foliageModule.load()
+    if (includeEntourageAndFoliage) {
+      addEntourage()
+      foliageModule.load()
+    }
     addAtmosphere()
     setSurface("site")
   }
@@ -203,7 +207,7 @@ internal class VisualizationEnvironment(
       .shading(shading)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .platform(MaterialBuilder.Platform.MOBILE)
-      .optimization(MaterialBuilder.Optimization.NONE)
+      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
       .flipUV(false)
       .apply(configure)
       .build(engine)
@@ -259,7 +263,7 @@ internal class VisualizationEnvironment(
       .boundingBox(bounds)
       .culling(!isSky)
       .fog(!isSky && material !== scattering)
-      .priority(if (isSky) 7 else 4)
+      .priority(if (isSky) 7 else 6)
       .layerMask(0xff, if (isSky) PROCEDURAL_SKY_LAYER else 1)
       .castShadows(castsShadows)
       .receiveShadows(!isSky && receivesShadows)
@@ -341,7 +345,7 @@ internal class VisualizationEnvironment(
       val transforms = engine.transformManager
       // Filament instances renderables with the same geometry and material after culling.
       for (placement in batch.placements) {
-        val entity = addRenderable(vb, ib, material, box, castsShadows = true)
+        val entity = addRenderable(vb, ib, material, box, castsShadows = castEntourageShadows)
         entities.add(entity)
         val scale = placement.scale
         transforms.create(entity)

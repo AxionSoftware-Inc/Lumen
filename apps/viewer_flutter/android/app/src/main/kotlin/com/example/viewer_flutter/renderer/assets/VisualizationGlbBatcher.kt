@@ -1,13 +1,15 @@
 package com.example.viewer_flutter
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -72,7 +74,7 @@ internal object VisualizationGlbBatcher {
     val scenes = root.optJSONArray("scenes")
     val rootNodes = scenes?.optJSONObject(sceneIdx)?.optJSONArray("nodes") ?: return source
 
-    data class MeshInstance(val meshIndex: Int, val world: FloatArray)
+    data class MeshInstance(val meshIndex: Int, val name: String, val world: FloatArray)
     val meshInstances = mutableListOf<MeshInstance>()
     fun traverse(nodeIdx: Int, parent: FloatArray) {
       val node = nodes.optJSONObject(nodeIdx) ?: return
@@ -80,7 +82,8 @@ internal object VisualizationGlbBatcher {
       val world = mulMat4(parent, local)
       val mIdx = node.optInt("mesh", -1)
       if (mIdx >= 0 && mIdx < meshes.length()) {
-        meshInstances.add(MeshInstance(mIdx, world))
+        val nodeName = node.optString("name").ifEmpty { meshes.optJSONObject(mIdx)?.optString("name").orEmpty() }
+        meshInstances.add(MeshInstance(mIdx, nodeName, world))
       }
       val children = node.optJSONArray("children") ?: return
       for (i in 0 until children.length()) {
@@ -95,27 +98,39 @@ internal object VisualizationGlbBatcher {
     }
 
     var totalPrims = 0
+    var batchableCount = 0
+    fun isProtectedNode(name: String): Boolean {
+      val lower = name.lowercase(Locale.ROOT)
+      return lower.contains("floor") || lower.contains("room") || lower.contains("wall") ||
+        lower.contains("ceiling") || lower.contains("window") || lower.contains("oyna") ||
+        lower.contains("door") || lower.contains("eshik") || lower.contains("glass") ||
+        lower.contains("glaz") || lower.contains("water") || lower.contains("lamp") ||
+        lower.contains("light") || lower.contains("bulb") || lower.contains("chandelier")
+    }
+    fun isBatchablePrimitive(prim: JSONObject, nodeName: String): Boolean {
+      if (isProtectedNode(nodeName)) return false
+      if (prim.optInt("mode", 4) != 4) return false
+      val attrs = prim.optJSONObject("attributes") ?: return false
+      if (!attrs.has("POSITION")) return false
+      return !attrs.has("TEXCOORD_1") && !attrs.has("COLOR_0") &&
+        !attrs.has("COLOR_1") && !attrs.has("TANGENT")
+    }
+
     for (inst in meshInstances) {
       val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
       totalPrims += prims.length()
       for (p in 0 until prims.length()) {
-        val prim = prims.optJSONObject(p) ?: return source
-        if (prim.optInt("mode", 4) != 4) return source
-        val attrs = prim.optJSONObject("attributes") ?: return source
-        if (!attrs.has("POSITION")) return source
-        // Preserve secondary UV sets, vertex colors, and explicit tangents verbatim
-        // instead of stripping them during static draw-call merging.
-        if (attrs.has("TEXCOORD_1") || attrs.has("COLOR_0") || attrs.has("TANGENT")) {
-          return source
-        }
+        val prim = prims.optJSONObject(p) ?: continue
+        if (isBatchablePrimitive(prim, inst.name)) batchableCount++
       }
     }
-    if (totalPrims <= MIN_PRIMITIVES_TO_BATCH) return source
+    if (totalPrims <= MIN_PRIMITIVES_TO_BATCH || batchableCount <= MIN_PRIMITIVES_TO_BATCH) return source
 
-    // Group primitives by (material index, 4x4 XZ spatial cell) so Filament can
-    // frustum-cull off-screen buildings when zoomed in close to a facade.
-    data class PrimRef(val prim: JSONObject, val world: FloatArray, val cx: Float, val cz: Float)
-    val rawRefs = ArrayList<PrimRef>(totalPrims)
+    // Group batchable primitives by (material index, large/small caster, 6x6 XZ spatial cell).
+    data class PrimRef(val prim: JSONObject, val world: FloatArray, val cx: Float, val cz: Float, val isLarge: Boolean)
+    data class PassthroughInstance(val name: String, val world: FloatArray, val prims: List<JSONObject>)
+    val rawRefs = ArrayList<PrimRef>(batchableCount)
+    val passthrough = mutableListOf<PassthroughInstance>()
     var gMinX = Float.POSITIVE_INFINITY
     var gMaxX = Float.NEGATIVE_INFINITY
     var gMinZ = Float.POSITIVE_INFINITY
@@ -123,8 +138,16 @@ internal object VisualizationGlbBatcher {
     for (inst in meshInstances) {
       val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
       val w = inst.world
+      val sx = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2])
+      val sy = sqrt(w[4] * w[4] + w[5] * w[5] + w[6] * w[6])
+      val sz = sqrt(w[8] * w[8] + w[9] * w[9] + w[10] * w[10])
+      val kept = mutableListOf<JSONObject>()
       for (p in 0 until prims.length()) {
         val prim = prims.getJSONObject(p)
+        if (!isBatchablePrimitive(prim, inst.name)) {
+          kept.add(prim)
+          continue
+        }
         val posIdx = prim.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
         val posAcc = if (posIdx in 0 until accessors.length()) accessors.optJSONObject(posIdx) else null
         val minArr = posAcc?.optJSONArray("min")
@@ -138,27 +161,37 @@ internal object VisualizationGlbBatcher {
         val lz = if (minArr != null && maxArr != null && minArr.length() >= 3 && maxArr.length() >= 3) {
           ((minArr.optDouble(2, 0.0) + maxArr.optDouble(2, 0.0)) * 0.5).toFloat()
         } else 0f
+        val maxWorldHalf = if (minArr != null && maxArr != null && minArr.length() >= 3 && maxArr.length() >= 3) {
+          val hx = ((maxArr.optDouble(0, 0.0) - minArr.optDouble(0, 0.0)) * 0.5).toFloat() * sx
+          val hy = ((maxArr.optDouble(1, 0.0) - minArr.optDouble(1, 0.0)) * 0.5).toFloat() * sy
+          val hz = ((maxArr.optDouble(2, 0.0) - minArr.optDouble(2, 0.0)) * 0.5).toFloat() * sz
+          maxOf(hx, hy, hz)
+        } else 1f
         val cx = w[0] * lx + w[4] * ly + w[8] * lz + w[12]
         val cz = w[2] * lx + w[6] * ly + w[10] * lz + w[14]
         if (cx < gMinX) gMinX = cx
         if (cx > gMaxX) gMaxX = cx
         if (cz < gMinZ) gMinZ = cz
         if (cz > gMaxZ) gMaxZ = cz
-        rawRefs.add(PrimRef(prim, w, cx, cz))
+        rawRefs.add(PrimRef(prim, w, cx, cz, maxWorldHalf >= 0.76f))
+      }
+      if (kept.isNotEmpty()) {
+        passthrough.add(PassthroughInstance(inst.name, w, kept))
       }
     }
     val spanX = (gMaxX - gMinX).coerceAtLeast(1e-3f)
     val spanZ = (gMaxZ - gMinZ).coerceAtLeast(1e-3f)
-    val gridN = 6
+    val gridN = if (spanX < 25f && spanZ < 25f) 1 else 6
     val byMaterial = linkedMapOf<Long, MutableList<PrimRef>>()
     for (ref in rawRefs) {
       val matIdx = ref.prim.optInt("material", -1)
       val gx = (((ref.cx - gMinX) / spanX) * gridN).toInt().coerceIn(0, gridN - 1)
       val gz = (((ref.cz - gMinZ) / spanZ) * gridN).toInt().coerceIn(0, gridN - 1)
-      val key = (matIdx.toLong() shl 8) or ((gx * gridN + gz).toLong() and 0xFFL)
+      val largeBit = if (ref.isLarge) 0x100L else 0L
+      val key = (matIdx.toLong() shl 9) or largeBit or ((gx * gridN + gz).toLong() and 0xFFL)
       byMaterial.getOrPut(key) { mutableListOf() }.add(ref)
     }
-    if (byMaterial.size >= totalPrims * 0.65) return source
+    if (byMaterial.size + passthrough.size >= totalPrims * 0.68) return source
 
     // Helper to read accessor metadata.
     data class AccInfo(
@@ -201,14 +234,20 @@ internal object VisualizationGlbBatcher {
       )
     }
 
-    val outBin = ByteArrayOutputStream(binLen + 1024 * 64)
+    val binSegments = mutableListOf<ByteArray>()
+    var binTotalSize = 0
     val newBufferViews = JSONArray()
     val newAccessors = JSONArray()
 
     fun appendAlignedBin(bytes: ByteArray, target: Int? = null): Int {
-      while (outBin.size() % 4 != 0) outBin.write(0)
-      val offset = outBin.size()
-      outBin.write(bytes)
+      val pad = (4 - (binTotalSize and 3)) and 3
+      if (pad > 0) {
+        binSegments.add(ByteArray(pad))
+        binTotalSize += pad
+      }
+      val offset = binTotalSize
+      binSegments.add(bytes)
+      binTotalSize += bytes.size
       val bv = JSONObject()
         .put("buffer", 0)
         .put("byteOffset", offset)
@@ -219,24 +258,58 @@ internal object VisualizationGlbBatcher {
       return idx
     }
 
-    // Copy original image bufferViews first so embedded textures stay valid.
+    // Copy original image bufferViews first so embedded textures stay valid, downscaling >2048px.
     val images = root.optJSONArray("images")
-    val copiedImageBvs = mutableMapOf<Int, Int>()
+    val copiedImageBvs = mutableMapOf<Int, Pair<Int, String?>>()
     if (images != null) {
+      val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       for (i in 0 until images.length()) {
         val img = images.optJSONObject(i) ?: continue
         val origBvIdx = img.optInt("bufferView", -1)
         if (origBvIdx >= 0 && origBvIdx < bufferViews.length()) {
-          val newBvIdx = copiedImageBvs.getOrPut(origBvIdx) {
+          val imgName = img.optString("name").lowercase(Locale.ROOT)
+          val origMime = img.optString("mimeType").ifBlank { null }
+          val (newBvIdx, newMime) = copiedImageBvs.getOrPut(origBvIdx) {
             val origBv = bufferViews.getJSONObject(origBvIdx)
             val bvOff = binStart + origBv.optInt("byteOffset", 0)
             val bvLen = origBv.optInt("byteLength", 0)
-            val imgBytes = ByteArray(bvLen)
+            val rawBytes = ByteArray(bvLen)
             data.position(bvOff)
-            data.get(imgBytes)
-            appendAlignedBin(imgBytes)
+            data.get(rawBytes)
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+            val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
+            if (maxDim > 1536) {
+              var sample = 1
+              while ((maxDim / sample) > 1024) sample *= 2
+              val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+              val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts)
+              if (decoded != null) {
+                val curMax = max(decoded.width, decoded.height)
+                val scaled = if (curMax > 1024) {
+                  val ratio = 1024f / curMax
+                  Bitmap.createScaledBitmap(
+                    decoded,
+                    max(1, (decoded.width * ratio).roundToInt()),
+                    max(1, (decoded.height * ratio).roundToInt()),
+                    true,
+                  ).also { if (it !== decoded) decoded.recycle() }
+                } else decoded
+                val keepLossless = scaled.hasAlpha() || imgName.contains("normal") ||
+                  imgName.contains("rough") || imgName.contains("metal") || imgName.contains("mask")
+                val encOut = ByteArrayOutputStream(256 * 1024)
+                val fmt = if (keepLossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                scaled.compress(fmt, if (keepLossless) 100 else 92, encOut)
+                scaled.recycle()
+                appendAlignedBin(encOut.toByteArray()) to (if (keepLossless) "image/png" else "image/jpeg")
+              } else {
+                appendAlignedBin(rawBytes) to origMime
+              }
+            } else {
+              appendAlignedBin(rawBytes) to origMime
+            }
           }
           img.put("bufferView", newBvIdx)
+          if (newMime != null) img.put("mimeType", newMime)
         }
       }
     }
@@ -249,8 +322,74 @@ internal object VisualizationGlbBatcher {
     var totalRawTris = 0
     var totalValidTris = 0
 
+    // Preserve unbatchable / protected primitives with exact attributes and node names.
+    val copiedAccessors = mutableMapOf<Int, Int>()
+    fun copyAccessor(origAccIdx: Int, target: Int?): Int? {
+      if (origAccIdx < 0 || origAccIdx >= accessors.length()) return null
+      copiedAccessors[origAccIdx]?.let { return it }
+      val info = accInfo(origAccIdx) ?: return null
+      val origAcc = accessors.getJSONObject(origAccIdx)
+      val elemCount = when (info.type) {
+        "SCALAR" -> 1; "VEC2" -> 2; "VEC3" -> 3; "VEC4" -> 4; else -> return null
+      }
+      val compSize = when (info.compType) {
+        5120, 5121 -> 1; 5122, 5123 -> 2; 5125, 5126 -> 4; else -> return null
+      }
+      val elemBytes = elemCount * compSize
+      val outBytes = ByteArray(info.count * elemBytes)
+      for (i in 0 until info.count) {
+        data.position(info.offset + i * info.stride)
+        data.get(outBytes, i * elemBytes, elemBytes)
+      }
+      val newBv = appendAlignedBin(outBytes, target)
+      val cloned = JSONObject(origAcc.toString())
+        .put("bufferView", newBv)
+        .put("byteOffset", 0)
+      val idx = newAccessors.length()
+      newAccessors.put(cloned)
+      copiedAccessors[origAccIdx] = idx
+      return idx
+    }
+    val passthroughMats = mutableSetOf<Int>()
+    for (pt in passthrough) {
+      val ptPrims = JSONArray()
+      for (origPrim in pt.prims) {
+        if (origPrim.has("material")) passthroughMats.add(origPrim.getInt("material"))
+        val attrs = origPrim.optJSONObject("attributes") ?: continue
+        val newAttrs = JSONObject()
+        var ok = true
+        val keys = attrs.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val mapped = copyAccessor(attrs.getInt(k), 34962)
+          if (mapped == null) { ok = false; break }
+          newAttrs.put(k, mapped)
+        }
+        if (!ok) continue
+        val newPrim = JSONObject().put("attributes", newAttrs).put("mode", origPrim.optInt("mode", 4))
+        val origIdx = origPrim.optInt("indices", -1)
+        if (origIdx >= 0) {
+          val mappedIdx = copyAccessor(origIdx, 34963) ?: continue
+          newPrim.put("indices", mappedIdx)
+        }
+        if (origPrim.has("material")) newPrim.put("material", origPrim.getInt("material"))
+        ptPrims.put(newPrim)
+      }
+      if (ptPrims.length() == 0) continue
+      val meshIdx = newMeshes.length()
+      newMeshes.put(JSONObject().put("name", pt.name).put("primitives", ptPrims))
+      val matArr = JSONArray()
+      for (f in pt.world) matArr.put(f.toDouble())
+      val nodeIdx = newNodes.length()
+      newNodes.put(JSONObject().put("name", pt.name).put("mesh", meshIdx).put("matrix", matArr))
+      newSceneNodes.put(nodeIdx)
+    }
+
+    val openOrInwardMats = mutableSetOf<Int>().apply { addAll(passthroughMats) }
+    val checkedBatchMats = mutableSetOf<Int>()
     for ((key, refs) in byMaterial) {
-      val matIdx = (key shr 8).toInt()
+      val matIdx = (key shr 9).toInt()
+      val isLarge = (key and 0x100L) != 0L
       val cell = (key and 0xFFL).toInt()
       var totalVerts = 0
       var totalIndices = 0
@@ -377,7 +516,66 @@ internal object VisualizationGlbBatcher {
         vertexBase += posAcc.count
       }
 
+      // For ultra-dense small interior props (>=1500 tris), snap positions onto 7mm cell centroids
+      // before welding so micro-triangles collapse crack-free while keeping UV/normal seams sharp.
+      val triTotal = totalIndices / 3
+      val clusterDense = spanX < 25f && spanZ < 25f &&
+        ((!isLarge && triTotal >= 1500) || (isLarge && triTotal >= 4000))
+      if (clusterDense) {
+        var cSize = 16
+        while (cSize < totalVerts * 2) cSize = cSize shl 1
+        val cMask = cSize - 1
+        val cBuckets = IntArray(cSize) { -1 }
+        val cKeyX = IntArray(totalVerts)
+        val cKeyY = IntArray(totalVerts)
+        val cKeyZ = IntArray(totalVerts)
+        val cSumX = FloatArray(totalVerts)
+        val cSumY = FloatArray(totalVerts)
+        val cSumZ = FloatArray(totalVerts)
+        val cCnt = IntArray(totalVerts)
+        val vCellId = IntArray(totalVerts)
+        var cellCount = 0
+        val invStep = if (isLarge) 200f else 142f
+        for (v in 0 until totalVerts) {
+          val kx = (tmpPos[v * 3] * invStep).roundToInt()
+          val ky = (tmpPos[v * 3 + 1] * invStep).roundToInt()
+          val kz = (tmpPos[v * 3 + 2] * invStep).roundToInt()
+          var ch = kx * 73856093 xor ky * 19349663 xor kz * 83492791
+          var cs = ch and cMask
+          var foundC = -1
+          while (true) {
+            val cand = cBuckets[cs]
+            if (cand < 0) break
+            if (cKeyX[cand] == kx && cKeyY[cand] == ky && cKeyZ[cand] == kz) {
+              foundC = cand
+              break
+            }
+            cs = (cs + 1) and cMask
+          }
+          val cid = if (foundC >= 0) foundC else {
+            val id = cellCount++
+            cKeyX[id] = kx; cKeyY[id] = ky; cKeyZ[id] = kz
+            cBuckets[cs] = id
+            id
+          }
+          cSumX[cid] += tmpPos[v * 3]
+          cSumY[cid] += tmpPos[v * 3 + 1]
+          cSumZ[cid] += tmpPos[v * 3 + 2]
+          cCnt[cid]++
+          vCellId[v] = cid
+        }
+        for (v in 0 until totalVerts) {
+          val cid = vCellId[v]
+          val invC = 1f / cCnt[cid]
+          tmpPos[v * 3] = cSumX[cid] * invC
+          tmpPos[v * 3 + 1] = cSumY[cid] * invC
+          tmpPos[v * 3 + 2] = cSumZ[cid] * invC
+        }
+      }
+
       // Weld duplicate vertices (pos + norm + uv) via primitive open-addressing hash table.
+      val normScale = if (clusterDense) 16f else 1000f
+      val uvScale = if (clusterDense) 64f else 4096f
       var tableSize = 16
       while (tableSize < totalVerts * 2) tableSize = tableSize shl 1
       val tableMask = tableSize - 1
@@ -390,11 +588,11 @@ internal object VisualizationGlbBatcher {
         val px = (tmpPos[v * 3] * 10000f).roundToInt()
         val py = (tmpPos[v * 3 + 1] * 10000f).roundToInt()
         val pz = (tmpPos[v * 3 + 2] * 10000f).roundToInt()
-        val nx = if (tmpNorm != null) (tmpNorm[v * 3] * 1000f).roundToInt() else 0
-        val ny = if (tmpNorm != null) (tmpNorm[v * 3 + 1] * 1000f).roundToInt() else 0
-        val nz = if (tmpNorm != null) (tmpNorm[v * 3 + 2] * 1000f).roundToInt() else 0
-        val ux = if (tmpUv != null) (tmpUv[v * 2] * 4096f).roundToInt() else 0
-        val uy = if (tmpUv != null) (tmpUv[v * 2 + 1] * 4096f).roundToInt() else 0
+        val nx = if (tmpNorm != null) (tmpNorm[v * 3] * normScale).roundToInt() else 0
+        val ny = if (tmpNorm != null) (tmpNorm[v * 3 + 1] * normScale).roundToInt() else 0
+        val nz = if (tmpNorm != null) (tmpNorm[v * 3 + 2] * normScale).roundToInt() else 0
+        val ux = if (tmpUv != null) (tmpUv[v * 2] * uvScale).roundToInt() else 0
+        val uy = if (tmpUv != null) (tmpUv[v * 2 + 1] * uvScale).roundToInt() else 0
 
         var h = px * 73856093 xor py * 19349663 xor pz * 83492791
         h = h xor (nx * 2654435761L.toInt() xor ny * 1597334677 xor nz * 3812015801L.toInt())
@@ -409,13 +607,13 @@ internal object VisualizationGlbBatcher {
             (tmpPos[sv * 3 + 1] * 10000f).roundToInt() == py &&
             (tmpPos[sv * 3 + 2] * 10000f).roundToInt() == pz &&
             (tmpNorm == null || (
-              (tmpNorm[sv * 3] * 1000f).roundToInt() == nx &&
-                (tmpNorm[sv * 3 + 1] * 1000f).roundToInt() == ny &&
-                (tmpNorm[sv * 3 + 2] * 1000f).roundToInt() == nz
+              (tmpNorm[sv * 3] * normScale).roundToInt() == nx &&
+                (tmpNorm[sv * 3 + 1] * normScale).roundToInt() == ny &&
+                (tmpNorm[sv * 3 + 2] * normScale).roundToInt() == nz
               )) &&
             (tmpUv == null || (
-              (tmpUv[sv * 2] * 4096f).roundToInt() == ux &&
-                (tmpUv[sv * 2 + 1] * 4096f).roundToInt() == uy
+              (tmpUv[sv * 2] * uvScale).roundToInt() == ux &&
+                (tmpUv[sv * 2 + 1] * uvScale).roundToInt() == uy
               ))
           ) {
             found = cand
@@ -466,6 +664,72 @@ internal object VisualizationGlbBatcher {
       totalWeldedVerts += uniqueVerts
       totalRawTris += totalIndices / 3
       totalValidTris += validIndexCount / 3
+
+      // Check watertight outward-facing solid per batch so closed props can drop doubleSided overdraw.
+      if (matIdx >= 0 && matIdx !in openOrInwardMats) {
+        checkedBatchMats.add(matIdx)
+        val posBuckets = IntArray(tableSize) { -1 }
+        val posIdOfVert = IntArray(uniqueVerts)
+        var uniquePosCount = 0
+        for (u in 0 until uniqueVerts) {
+          val sv = uniqueSrc[u]
+          val px = (tmpPos[sv * 3] * 10000f).roundToInt()
+          val py = (tmpPos[sv * 3 + 1] * 10000f).roundToInt()
+          val pz = (tmpPos[sv * 3 + 2] * 10000f).roundToInt()
+          var ph = px * 73856093 xor py * 19349663 xor pz * 83492791
+          var pslot = ph and tableMask
+          var foundPos = -1
+          while (true) {
+            val cand = posBuckets[pslot]
+            if (cand < 0) break
+            val csv = uniqueSrc[cand]
+            if ((tmpPos[csv * 3] * 10000f).roundToInt() == px &&
+              (tmpPos[csv * 3 + 1] * 10000f).roundToInt() == py &&
+              (tmpPos[csv * 3 + 2] * 10000f).roundToInt() == pz
+            ) {
+              foundPos = posIdOfVert[cand]
+              break
+            }
+            pslot = (pslot + 1) and tableMask
+          }
+          if (foundPos >= 0) {
+            posIdOfVert[u] = foundPos
+          } else {
+            val pid = uniquePosCount++
+            posIdOfVert[u] = pid
+            posBuckets[pslot] = u
+          }
+        }
+        val edgeKeys = LongArray(validIndexCount)
+        var signedVol = 0.0
+        var eCount = 0
+        var ti = 0
+        while (ti + 2 < validIndexCount) {
+          val u0 = validIdx[ti]; val u1 = validIdx[ti + 1]; val u2 = validIdx[ti + 2]
+          ti += 3
+          val sv0 = uniqueSrc[u0] * 3; val sv1 = uniqueSrc[u1] * 3; val sv2 = uniqueSrc[u2] * 3
+          val ax = tmpPos[sv0].toDouble(); val ay = tmpPos[sv0 + 1].toDouble(); val az = tmpPos[sv0 + 2].toDouble()
+          val bx = tmpPos[sv1].toDouble(); val by = tmpPos[sv1 + 1].toDouble(); val bz = tmpPos[sv1 + 2].toDouble()
+          val cx = tmpPos[sv2].toDouble(); val cy = tmpPos[sv2 + 1].toDouble(); val cz = tmpPos[sv2 + 2].toDouble()
+          signedVol += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6.0
+          val p0 = posIdOfVert[u0]; val p1 = posIdOfVert[u1]; val p2 = posIdOfVert[u2]
+          edgeKeys[eCount++] = (minOf(p0, p1).toLong() shl 32) or (maxOf(p0, p1).toLong() and 0xFFFFFFFFL)
+          edgeKeys[eCount++] = (minOf(p1, p2).toLong() shl 32) or (maxOf(p1, p2).toLong() and 0xFFFFFFFFL)
+          edgeKeys[eCount++] = (minOf(p2, p0).toLong() shl 32) or (maxOf(p2, p0).toLong() and 0xFFFFFFFFL)
+        }
+        java.util.Arrays.sort(edgeKeys, 0, eCount)
+        var hasBoundary = false
+        var ei = 0
+        while (ei < eCount) {
+          var run = 1
+          while (ei + run < eCount && edgeKeys[ei + run] == edgeKeys[ei]) run++
+          if (run == 1) { hasBoundary = true; break }
+          ei += run
+        }
+        if (hasBoundary || signedVol <= 0.0) {
+          openOrInwardMats.add(matIdx)
+        }
+      }
 
       val posBytes = ByteArray(uniqueVerts * 12)
       val posBuf = ByteBuffer.wrap(posBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -567,35 +831,60 @@ internal object VisualizationGlbBatcher {
         .put("mode", 4)
       if (matIdx >= 0) newPrim.put("material", matIdx)
 
+      val batchName = "${if (isLarge) "batched_large" else "batched_small"}_m${matIdx}_c$cell"
       val meshIdx = newMeshes.length()
       newMeshes.put(
         JSONObject()
-          .put("name", "batched_mat_${matIdx}_c$cell")
+          .put("name", batchName)
           .put("primitives", JSONArray().put(newPrim)),
       )
       val nodeIdx = newNodes.length()
       newNodes.put(
         JSONObject()
-          .put("name", "batched_mat_${matIdx}_c$cell")
+          .put("name", batchName)
           .put("mesh", meshIdx),
       )
       newSceneNodes.put(nodeIdx)
     }
 
-    while (outBin.size() % 4 != 0) outBin.write(0)
-    val finalBin = outBin.toByteArray()
+    val endPad = (4 - (binTotalSize and 3)) and 3
+    if (endPad > 0) {
+      binSegments.add(ByteArray(endPad))
+      binTotalSize += endPad
+    }
+
+    val convertedTrans = VisualizationTransmissionSanitizer.sanitizeJson(root)
+    if (convertedTrans > 0) {
+      Log.i("LumenSample", "Converted $convertedTrans transmissive materials for fast mobile PBR")
+    }
+    val matsArray = root.optJSONArray("materials")
+    var culledSolidMats = 0
+    if (matsArray != null) {
+      for (matIdx in checkedBatchMats) {
+        if (matIdx in openOrInwardMats) continue
+        val mat = matsArray.optJSONObject(matIdx) ?: continue
+        val alphaMode = mat.optString("alphaMode", "OPAQUE")
+        if (alphaMode == "OPAQUE" && mat.optBoolean("doubleSided", false)) {
+          mat.put("doubleSided", false)
+          culledSolidMats++
+        }
+      }
+    }
+    if (culledSolidMats > 0) {
+      Log.i("LumenSample", "Enabled backface culling on $culledSolidMats closed solid materials")
+    }
 
     root.put("bufferViews", newBufferViews)
     root.put("accessors", newAccessors)
     root.put("meshes", newMeshes)
     root.put("nodes", newNodes)
-    root.put("buffers", JSONArray().put(JSONObject().put("byteLength", finalBin.size)))
+    root.put("buffers", JSONArray().put(JSONObject().put("byteLength", binTotalSize)))
     root.put("scenes", JSONArray().put(JSONObject().put("nodes", newSceneNodes)))
     root.put("scene", 0)
 
-    val rawJson = root.toString().toByteArray(Charsets.UTF_8)
+    val rawJson = root.toString().replace("\\/", "/").toByteArray(Charsets.UTF_8)
     val paddedJsonLen = (rawJson.size + 3) and 3.inv()
-    val totalSize = 12 + 8 + paddedJsonLen + 8 + finalBin.size
+    val totalSize = 12 + 8 + paddedJsonLen + 8 + binTotalSize
 
     val out = ByteBuffer.allocateDirect(totalSize).order(ByteOrder.LITTLE_ENDIAN)
     out.putInt(GLB_MAGIC)
@@ -605,15 +894,15 @@ internal object VisualizationGlbBatcher {
     out.putInt(CHUNK_JSON)
     out.put(rawJson)
     for (i in rawJson.size until paddedJsonLen) out.put(0x20.toByte())
-    out.putInt(finalBin.size)
+    out.putInt(binTotalSize)
     out.putInt(CHUNK_BIN)
-    out.put(finalBin)
+    for (seg in binSegments) out.put(seg)
     out.flip()
 
     val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
     Log.i(
       "LumenSample",
-      "Batched GLB: $totalPrims -> ${newMeshes.length()} draw calls, verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris in ${elapsedMs}ms",
+      "Batched GLB: $totalPrims -> ${newMeshes.length()} draw calls (kept ${passthrough.size}), verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris in ${elapsedMs}ms",
     )
     return out
   }
