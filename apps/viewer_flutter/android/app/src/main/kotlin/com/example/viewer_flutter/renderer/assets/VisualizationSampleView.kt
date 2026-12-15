@@ -365,9 +365,9 @@ internal class VisualizationSampleView(
         val floor = exteriorEnvironment?.groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
         val overview = orbitPose()
         val entry = if (isExterior) {
-          entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], true)
+          entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], false)
         } else {
-          overview.copy(focusDistance = 1.0, walk = true)
+          overview.copy(focusDistance = 1.6, walk = false)
         }
         entrance = entry
         if (!isExterior) {
@@ -973,8 +973,17 @@ internal class VisualizationSampleView(
       if (walk != null) {
         if (count == 1) {
           walking = walk.copy(
-            yaw = walk.yaw - (x - lastX) * 0.0025,
-            pitch = (walk.pitch - (y - lastY) * 0.0025).coerceIn(-1.28, 1.28),
+            yaw = walk.yaw - (x - lastX) * 0.0032,
+            pitch = (walk.pitch + (y - lastY) * 0.0032).coerceIn(-1.28, 1.28),
+          )
+        } else if (count == 2 && span > 0f && lastSpan > 0f) {
+          // Pinch-zoom in walk mode smoothly moves forward/backward along view direction.
+          val step = (span - lastSpan) * 0.012
+          val fwdX = -cos(walk.yaw)
+          val fwdZ = -sin(walk.yaw)
+          walking = walk.copy(
+            x = walk.x + fwdX * step,
+            z = walk.z + fwdZ * step,
           )
         }
       } else if (count == 2 || panMode) {

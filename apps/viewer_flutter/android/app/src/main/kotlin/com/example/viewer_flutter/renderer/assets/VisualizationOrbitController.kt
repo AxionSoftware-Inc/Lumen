@@ -59,10 +59,10 @@ internal class VisualizationOrbitController {
     panZ = 0.0
   }
 
-  /** Unified 1-finger orbit gesture (drag right rotates scene right across all projects). */
+  /** Unified 1-finger orbit gesture (identical direction & feel inside and outside). */
   fun orbitBy(deltaX: Float, deltaY: Float) {
     yaw -= deltaX * ORBIT_SENSITIVITY
-    pitch = (pitch + deltaY * ORBIT_SENSITIVITY).coerceIn(minPitch, maxPitch)
+    pitch = clampPitchForGround(pitch + deltaY * ORBIT_SENSITIVITY)
   }
 
   /** Unified 2-finger pinch-zoom + screen-space pan, or 1-finger pan mode. */
@@ -91,22 +91,33 @@ internal class VisualizationOrbitController {
       panY = panY.coerceAtLeast(floor - center[1] + 0.15)
     }
     distance = nextDistance
+    pitch = clampPitchForGround(pitch)
+  }
+
+  private fun clampPitchForGround(candidatePitch: Double): Double {
+    var clamped = candidatePitch.coerceIn(minPitch, maxPitch)
+    val floor = groundFloorY ?: return clamped
+    val minEyeY = floor + 0.25
+    val targetY = center[1] + panY
+    if (distance > 0.01 && targetY + distance * sin(clamped) < minEyeY) {
+      val sinMin = ((minEyeY - targetY) / distance).coerceIn(-0.99, 0.99)
+      val floorPitch = kotlin.math.asin(sinMin)
+      clamped = max(clamped, floorPitch).coerceIn(minPitch, maxPitch)
+    }
+    return clamped
   }
 
   fun pose(): VisualizationCameraPose {
     val targetY = center[1] + panY
     val flat = distance * cos(pitch)
-    var eyeY = targetY + distance * sin(pitch)
-    groundFloorY?.let { floor ->
-      eyeY = max(eyeY, floor + max(0.35, baseSceneDistance * 0.008))
-    }
+    val eyeY = targetY + distance * sin(pitch)
     return VisualizationCameraPose(
       center[0] + panX + flat * cos(yaw),
       eyeY,
       center[2] + panZ + flat * sin(yaw),
       yaw,
-      atan2(eyeY - targetY, flat),
-      hypot(flat, eyeY - targetY),
+      pitch,
+      distance,
     )
   }
 
