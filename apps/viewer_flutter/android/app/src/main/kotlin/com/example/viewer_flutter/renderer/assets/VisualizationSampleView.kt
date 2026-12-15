@@ -246,8 +246,10 @@ internal class VisualizationSampleView(
     view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
-      feedback = 0.15f
-      filterWidth = 1.08f
+      feedback = 0.12f
+      filterWidth = 1.0f
+      preventFlickering = true
+      useYCoCg = true
     }
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
@@ -1029,13 +1031,14 @@ internal class VisualizationSampleView(
     val allowSsr = enabled && !lightingPreview && (isCity || water || baseSceneDistance <= 150.0)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
+      bias = 0.04f
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         water -> 12f
-        else -> 5.5f
+        else -> 3.5f
       }
       stride = 2.0f
-      thickness = if (isCity) 1.5f else 0.4f
+      thickness = if (isCity) 1.2f else 0.12f
     }
   }
 
@@ -1054,14 +1057,14 @@ internal class VisualizationSampleView(
       shadowCascades = 3
       stable = true
       shadowFar = (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
-      cascadeSplitPositions = floatArrayOf(0.28f, 0.62f)
-      normalBias = 0.9f
-      constantBias = 0.0008f
+      cascadeSplitPositions = floatArrayOf(0.14f, 0.42f)
+      normalBias = 1.65f
+      constantBias = 0.0018f
       screenSpaceContactShadows = true
-      stepCount = 8
-      maxShadowDistance = 0.3f
+      stepCount = 16
+      maxShadowDistance = 0.08f
       elvsm = false
-      blurWidth = 1.4f
+      blurWidth = 1.6f
     }
     val intensity = 110000f
     sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
@@ -1119,17 +1122,15 @@ internal class VisualizationSampleView(
     // Place spotlights below ceiling soffits/beams so shadow maps are never occluded by ceiling slabs.
     val ceilingY = center[1] + half[1] * (if (sceneId == "apartment4k") 0.52f else 0.56f)
 
-    // Primary shadow-casting room key spotlight (1024px PCF + contact shadows for fast tablet FPS).
+    // Primary shadow-casting room key spotlight (clean PCF without coarse SSCS banding).
     val spotShadow = LightManager.ShadowOptions().apply {
       mapSize = 1024
       shadowCascades = 1
       stable = true
-      normalBias = 0.85f
-      constantBias = 0.0008f
-      screenSpaceContactShadows = true
-      stepCount = 8
-      maxShadowDistance = (refDist * 0.22f).coerceIn(0.15f, 220f)
-      blurWidth = 1.4f
+      normalBias = 1.65f
+      constantBias = 0.0018f
+      screenSpaceContactShadows = false
+      blurWidth = 1.6f
     }
     val keySpot = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)

@@ -47,7 +47,10 @@ internal object VisualizationGlbBatcher {
     val extUsed = root.optJSONArray("extensionsUsed")
     for (i in 0 until (extUsed?.length() ?: 0)) {
       val ext = extUsed?.optString(i).orEmpty()
-      if (ext == "KHR_draco_mesh_compression" || ext == "EXT_meshopt_compression") {
+      if (ext == "KHR_draco_mesh_compression" ||
+        ext == "EXT_meshopt_compression" ||
+        ext == "KHR_mesh_quantization"
+      ) {
         return source
       }
     }
@@ -100,6 +103,11 @@ internal object VisualizationGlbBatcher {
         if (prim.optInt("mode", 4) != 4) return source
         val attrs = prim.optJSONObject("attributes") ?: return source
         if (!attrs.has("POSITION")) return source
+        // Preserve secondary UV sets, vertex colors, and explicit tangents verbatim
+        // instead of stripping them during static draw-call merging.
+        if (attrs.has("TEXCOORD_1") || attrs.has("COLOR_0") || attrs.has("TANGENT")) {
+          return source
+        }
       }
     }
     if (totalPrims <= MIN_PRIMITIVES_TO_BATCH) return source
@@ -379,9 +387,9 @@ internal object VisualizationGlbBatcher {
       var uniqueVerts = 0
 
       for (v in 0 until totalVerts) {
-        val px = (tmpPos[v * 3] * 2000f).roundToInt()
-        val py = (tmpPos[v * 3 + 1] * 2000f).roundToInt()
-        val pz = (tmpPos[v * 3 + 2] * 2000f).roundToInt()
+        val px = (tmpPos[v * 3] * 10000f).roundToInt()
+        val py = (tmpPos[v * 3 + 1] * 10000f).roundToInt()
+        val pz = (tmpPos[v * 3 + 2] * 10000f).roundToInt()
         val nx = if (tmpNorm != null) (tmpNorm[v * 3] * 1000f).roundToInt() else 0
         val ny = if (tmpNorm != null) (tmpNorm[v * 3 + 1] * 1000f).roundToInt() else 0
         val nz = if (tmpNorm != null) (tmpNorm[v * 3 + 2] * 1000f).roundToInt() else 0
@@ -397,9 +405,9 @@ internal object VisualizationGlbBatcher {
           val cand = buckets[slot]
           if (cand < 0) break
           val sv = uniqueSrc[cand]
-          if ((tmpPos[sv * 3] * 2000f).roundToInt() == px &&
-            (tmpPos[sv * 3 + 1] * 2000f).roundToInt() == py &&
-            (tmpPos[sv * 3 + 2] * 2000f).roundToInt() == pz &&
+          if ((tmpPos[sv * 3] * 10000f).roundToInt() == px &&
+            (tmpPos[sv * 3 + 1] * 10000f).roundToInt() == py &&
+            (tmpPos[sv * 3 + 2] * 10000f).roundToInt() == pz &&
             (tmpNorm == null || (
               (tmpNorm[sv * 3] * 1000f).roundToInt() == nx &&
                 (tmpNorm[sv * 3 + 1] * 1000f).roundToInt() == ny &&
@@ -447,7 +455,7 @@ internal object VisualizationGlbBatcher {
         val cx = ay * bz - az * by
         val cy = az * bx - ax * bz
         val cz = ax * by - ay * bx
-        if (cx * cx + cy * cy + cz * cz < 1e-12f) continue
+        if (cx * cx + cy * cy + cz * cz < 1e-16f) continue
         validIdx[validIndexCount++] = i0
         validIdx[validIndexCount++] = i1
         validIdx[validIndexCount++] = i2
