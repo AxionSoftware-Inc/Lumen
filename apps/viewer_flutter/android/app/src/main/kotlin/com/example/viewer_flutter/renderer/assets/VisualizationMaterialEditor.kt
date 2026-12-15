@@ -66,6 +66,9 @@ internal class VisualizationMaterialEditor(
     }
   }
 
+  fun giPrimitives(entity: Int) = entities[entity]?.map { it.primitive }
+  fun giPreset(id: Int) = overrides[id]?.preset
+
   fun select(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? {
     val slots = entities[entity]?.takeIf { it.isNotEmpty() } ?: return null
     val id = if (slots.all { it.primitive.material == slots.first().primitive.material }) {

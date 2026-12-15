@@ -106,17 +106,31 @@ internal class VisualizationGlobalIllumination(
       resolution = 0.5f
       quality = when {
         isExterior -> View.QualityLevel.MEDIUM
-        motionTier -> View.QualityLevel.MEDIUM
+        motionTier -> View.QualityLevel.LOW
         else -> View.QualityLevel.HIGH
       }
-      lowPassFilter = if (motionTier) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      lowPassFilter = if (motionTier && !isExterior) {
+        View.QualityLevel.LOW
+      } else if (motionTier) {
+        View.QualityLevel.MEDIUM
+      } else {
+        View.QualityLevel.HIGH
+      }
       upsampling = if (motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
       bilateralThreshold = if (isExterior) 0.06f else 0.05f
       bentNormals = isExterior || !motionTier
-      gtaoSampleSliceCount = if (isExterior || motionTier) 4 else 8
-      gtaoSampleStepsPerSlice = if (isExterior || motionTier) 4 else 6
+      gtaoSampleSliceCount = when {
+        !isExterior && motionTier -> 2
+        isExterior || motionTier -> 4
+        else -> 8
+      }
+      gtaoSampleStepsPerSlice = when {
+        !isExterior && motionTier -> 2
+        isExterior || motionTier -> 4
+        else -> 6
+      }
       gtaoThicknessHeuristic = 0.004f
-      ssctEnabled = enabled
+      ssctEnabled = enabled && (isExterior || !motionTier)
       ssctLightDirection = if (isExterior) {
         floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
       } else {

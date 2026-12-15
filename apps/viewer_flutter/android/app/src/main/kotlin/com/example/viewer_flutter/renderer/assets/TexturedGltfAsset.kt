@@ -7,9 +7,11 @@ import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 import com.google.android.filament.VertexBuffer
+import com.google.android.filament.filamat.MaterialBuilder
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.Gltfio
@@ -58,6 +60,13 @@ internal class TexturedGltfAsset private constructor(
   val interiorFixturePositions: List<FloatArray>
     get() = autoInterior.fixturePositions
   private var materialEditor: VisualizationMaterialEditor? = null
+  fun giPrimitives(entity: Int) = materialEditor?.giPrimitives(entity)
+  fun giPreset(id: Int) = materialEditor?.giPreset(id)
+  fun isClaySurface(entity: Int, index: Int) = clayMode && savedClayMaterials.containsKey(entity to index)
+  private var clayMode = false
+  private var clayMaterial: Material? = null
+  private var clayInstance: MaterialInstance? = null
+  private val savedClayMaterials = mutableMapOf<Pair<Int, Int>, MaterialInstance>()
   var buildingExplorer: VisualizationBuildingExplorer? = null
     private set
   private var disposed = false
@@ -286,6 +295,87 @@ internal class TexturedGltfAsset private constructor(
     )
   }
 
+  /**
+   * Swaps opaque architectural & furniture primitives to a neutral 0.64 matte clay material
+   * (preserving window glass & glowing lamps) for pure geometry + GI lighting inspection.
+   */
+  fun setClayMode(enabled: Boolean) {
+    if (disposed || resources != null || clayMode == enabled) return
+    clayMode = enabled
+    val manager = engine.renderableManager
+    if (enabled) {
+      if (clayInstance == null) {
+        MaterialBuilder.init()
+        val pkg = MaterialBuilder()
+          .name("LumenClayOverride")
+          // Interior shell meshes often have outward winding and two-sided glTF materials.
+          .culling(MaterialBuilder.CullingMode.NONE)
+          .doubleSided(true)
+          .shading(MaterialBuilder.Shading.LIT)
+          .targetApi(MaterialBuilder.TargetApi.OPENGL)
+          .platform(MaterialBuilder.Platform.MOBILE)
+          .optimization(MaterialBuilder.Optimization.NONE)
+          .material(
+            """
+            void material(inout MaterialInputs material) {
+                prepareMaterial(material);
+                material.baseColor = float4(0.64, 0.63, 0.61, 1.0);
+                material.roughness = 0.88;
+                material.metallic = 0.0;
+                material.reflectance = 0.35;
+            }
+            """.trimIndent(),
+          )
+          .build(engine.activeFeatureLevel)
+        pkg.buffer.rewind()
+        val mat = Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+        clayMaterial = mat
+        clayInstance = mat.createInstance()
+      }
+      val clay = clayInstance ?: return
+      val layout = materialsLayout
+      savedClayMaterials.clear()
+      for (entity in asset.renderableEntities) {
+        val instance = manager.getInstance(entity)
+        if (instance == 0) continue
+        val primCount = manager.getPrimitiveCount(instance)
+        val names = List(primCount) { manager.getMaterialInstanceAt(instance, it).name.orEmpty() }
+        val slots = layout?.primitives(asset.getName(entity).orEmpty(), names)
+        for (pIndex in 0 until primCount) {
+          val cur = manager.getMaterialInstanceAt(instance, pIndex)
+          val matName = cur.name.orEmpty()
+          val lower = matName.lowercase(Locale.ROOT)
+          val source = slots?.getOrNull(pIndex)?.let { layout?.description(it.material) }
+            ?: layout?.description(matName)
+          val optical = OpticalSurface.fromMaterialName(matName)
+          val isGlassOrLamp = optical == OpticalSurface.GLASS ||
+            optical == OpticalSurface.FROSTED_GLASS ||
+            optical == OpticalSurface.TINTED_GLASS ||
+            optical == OpticalSurface.WATER ||
+            cur.material.blendingMode != Material.BlendingMode.OPAQUE ||
+            source?.transparent == true ||
+            source?.masked == true ||
+            source?.unlit == true ||
+            source?.isArchitecturalLampEmissive == true ||
+            lower.contains("glass") ||
+            lower.contains("window") ||
+            lower.contains("oyna")
+          if (isGlassOrLamp) continue
+          savedClayMaterials[entity to pIndex] = cur
+          manager.setMaterialInstanceAt(instance, pIndex, clay)
+        }
+      }
+    } else {
+      for ((key, original) in savedClayMaterials) {
+        val instance = manager.getInstance(key.first)
+        if (instance != 0) {
+          manager.setMaterialInstanceAt(instance, key.second, original)
+        }
+      }
+      savedClayMaterials.clear()
+    }
+  }
+
   fun destroy() {
     if (disposed) return
     disposed = true
@@ -294,6 +384,11 @@ internal class TexturedGltfAsset private constructor(
     source = null
     scene.removeEntities(asset.entities)
     assetLoader.destroyAsset(asset)
+    savedClayMaterials.clear()
+    clayInstance?.let { engine.destroyMaterialInstance(it) }
+    clayInstance = null
+    clayMaterial?.let { engine.destroyMaterial(it) }
+    clayMaterial = null
     materialEditor?.destroy()
     autoFacade.destroy()
     autoInterior.destroy()

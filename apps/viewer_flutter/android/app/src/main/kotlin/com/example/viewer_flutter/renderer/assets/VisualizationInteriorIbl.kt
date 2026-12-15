@@ -17,13 +17,25 @@ import kotlin.math.sqrt
  * daylight windows instead of an outdoor blue sky.
  */
 internal object VisualizationInteriorIbl {
-  fun build(engine: Engine, windowYaw: Double): Texture {
+  fun build(
+    engine: Engine,
+    windowYaw: Double,
+    floorRgb: FloatArray? = null,
+    wallRgb: FloatArray? = null,
+    backdrop: String = "garden",
+  ): Texture {
     val size = 64
     val levels = 7 // 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1
     val winX = cos(windowYaw).toFloat()
     val winZ = sin(windowYaw).toFloat()
     val sideX = -winZ
     val sideZ = winX
+    val flR = floorRgb?.getOrNull(0)?.coerceIn(0.18f, 0.78f) ?: 0.48f
+    val flG = floorRgb?.getOrNull(1)?.coerceIn(0.16f, 0.75f) ?: 0.41f
+    val flB = floorRgb?.getOrNull(2)?.coerceIn(0.12f, 0.72f) ?: 0.33f
+    val wlR = wallRgb?.getOrNull(0)?.coerceIn(0.24f, 0.82f) ?: 0.56f
+    val wlG = wallRgb?.getOrNull(1)?.coerceIn(0.22f, 0.80f) ?: 0.52f
+    val wlB = wallRgb?.getOrNull(2)?.coerceIn(0.20f, 0.78f) ?: 0.47f
 
     val linearRgb = FloatArray(6 * size * size * 3)
     var outIdx = 0
@@ -63,16 +75,16 @@ internal object VisualizationInteriorIbl {
             }
             y < -0.18f -> {
               val t = ((-0.18f - y) / 0.82f).coerceIn(0f, 1f)
-              r = 0.48f - t * 0.18f
-              g = 0.41f - t * 0.16f
-              b = 0.33f - t * 0.12f
+              r = flR * (1.0f - t * 0.35f)
+              g = flG * (1.0f - t * 0.35f)
+              b = flB * (1.0f - t * 0.35f)
             }
             else -> {
               val sideVar = 0.90f + 0.10f * cos(sDot * 4f)
               val backBoost = 0.35f + 0.65f * ((wDot + 1f) * 0.5f)
-              r = (0.56f + 0.18f * backBoost) * sideVar
-              g = (0.52f + 0.17f * backBoost) * sideVar
-              b = (0.47f + 0.18f * backBoost) * sideVar
+              r = (wlR + 0.18f * backBoost) * sideVar
+              g = (wlG + 0.17f * backBoost) * sideVar
+              b = (wlB + 0.18f * backBoost) * sideVar
             }
           }
 
@@ -82,9 +94,16 @@ internal object VisualizationInteriorIbl {
             val mullion = if (abs(sDot) < 0.04f || abs(abs(sDot) - 0.42f) < 0.035f) 0.28f else 1f
             val glow = horizFade * vertEdge * mullion
             val skyGrad = ((y + 0.18f) / 0.80f).coerceIn(0f, 1f)
-            r += glow * (3.8f + 0.9f * skyGrad)
-            g += glow * (4.1f + 1.1f * skyGrad)
-            b += glow * (4.5f + 1.5f * skyGrad)
+            val (bdR, bdG, bdB) = when (backdrop) {
+              "city" -> Triple(0.95f, 0.98f, 1.03f)
+              "mountain" -> Triple(0.92f, 0.98f, 1.06f)
+              "highrise" -> Triple(1.00f, 1.02f, 1.06f)
+              "overcast" -> Triple(1.02f, 1.02f, 1.03f)
+              else -> Triple(1.02f, 0.99f, 0.94f)
+            }
+            r += glow * (3.8f + 0.9f * skyGrad) * bdR
+            g += glow * (4.1f + 1.1f * skyGrad) * bdG
+            b += glow * (4.5f + 1.5f * skyGrad) * bdB
           }
 
           if (y > 0.65f) {

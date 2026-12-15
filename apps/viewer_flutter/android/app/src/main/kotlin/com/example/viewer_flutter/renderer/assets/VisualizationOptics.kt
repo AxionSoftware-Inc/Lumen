@@ -240,11 +240,11 @@ internal class VisualizationOptics(private val engine: Engine) {
 private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
   void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    float fresnel = pow(1.0 - clamp(getNdotV(), 0.0, 1.0), 3.0);
+    float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(getNdotV(), 0.0, 1.0), 5.0);
     bool mapped = materialParams.officeInterior > 0.5;
     float baseAlpha = mapped
       ? clamp(1.0 - materialParams.transmission * 0.78 + fresnel * 0.42, 0.14, 0.92)
-      : clamp((1.0 - materialParams.transmission) * 0.45 + 0.04 + fresnel * 0.44, 0.05, 0.54);
+      : clamp((1.0 - materialParams.transmission) * 0.30 + 0.02 + fresnel * 0.46, 0.03, 0.52);
     float3 glassTint = mix(float3(0.92, 0.96, 0.99), float3(0.32, 0.44, 0.52),
       clamp(materialParams.absorption.x * 0.04, 0.0, 1.0));
     material.baseColor = float4(glassTint * ((mapped ? 0.16 : 0.42) * baseAlpha), baseAlpha);

@@ -134,6 +134,17 @@ internal class VisualizationSampleView(
   private val globalIllumination by lazy { VisualizationGlobalIllumination(engine, scene) }
   private val bounceRig by lazy { VisualizationBounceRig(engine, scene) }
   private val postProcessing by lazy { VisualizationPostProcessing(engine, view) }
+  private val shadowCache by lazy { VisualizationShadowCache(engine, scene) }
+  private val giSolver = InteriorGiSolver()
+  private var interiorPortals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList()
+  private var lastLightingPreset: String = "daylight"
+  private var lastSunRgb = floatArrayOf(1f, 0.96f, 0.90f)
+  private var lastSunStrength: Float = 1.0f
+  private var lastSkyStrength: Float = 1.0f
+  private var lastGiFloorRgb: FloatArray? = null
+  private var lastGiWallRgb: FloatArray? = null
+  private var interiorBackdrop: String = "garden"
+  private var syncedInteriorIblWithGi = false
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
   private val lightingChannel: MethodChannel? = messenger?.let {
@@ -245,7 +256,7 @@ internal class VisualizationSampleView(
     view.dithering = View.Dithering.TEMPORAL
     postProcessing.installInitial(isExterior)
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      hdrColorBuffer = View.QualityLevel.MEDIUM
     }
     updateBloom()
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
@@ -347,6 +358,7 @@ internal class VisualizationSampleView(
           val bgCity = VisualizationBackgroundCity(engine, scene, rawBounds)
           try {
             bgCity.load()
+            if (!isExterior) bgCity.setVisible(false)
             backgroundCity = bgCity
           } catch (error: Exception) {
             bgCity.destroy()
@@ -362,34 +374,23 @@ internal class VisualizationSampleView(
         if (!isExterior) {
           val windowAngle = computeInteriorWindowAngle(sample!!, center)
           interiorWindowAngle = windowAngle
+          interiorPortals = InteriorWindowPortalDetector.detect(engine, sample!!, center, half, windowAngle)
           // Use a room-oriented prefiltered interior cubemap so kettles, appliances, and floors
           // reflect warm room walls and daylight windows rather than an outdoor sky dome.
-          runCatching {
-            VisualizationInteriorIbl.build(engine, windowAngle)
-          }.onSuccess { interiorCubemap ->
-            iblTexture?.let(engine::destroyTexture)
-            iblTexture = interiorCubemap
-            globalIllumination.updateIndirectLight(
-              reflectionCubemap = interiorCubemap,
-              intensity = initialIblIntensity,
-              sunDirection = sunDirection,
-              altitudeDegrees = 38.0,
-              preset = "day",
-              season = "summer",
-              skyWarmth = 0.50f,
-              skyTint = "natural",
-              isExterior = false,
-              forceRebuild = true,
-            )
-          }.onFailure {
-            Log.w("LumenSample", "Could not build interior reflection cubemap", it)
-          }
+          rebuildInteriorIbl(
+            floorRgb = null,
+            wallRgb = null,
+            intensity = initialIblIntensity,
+            altitude = 38.0,
+            preset = "day",
+          )
           addInteriorLights(half, windowAngle)
           bounceRig.install(
             center = center,
             half = half,
             windowYaw = windowAngle,
             fixturePositions = sample?.interiorFixturePositions ?: emptyList(),
+            portals = interiorPortals,
           )
           // Cross-lit camera angle (~62 deg from window normal) so directional window shadows
           // stretch visibly across the floor instead of hiding directly behind furniture.
@@ -592,6 +593,30 @@ internal class VisualizationSampleView(
         "setPanMode" -> {
           panMode = call.arguments == true
           lastPointerCount = 0
+          result.success(null)
+        }
+        "setClayRender" -> {
+          sample?.takeUnless { isExterior || it.isLoading }?.let { asset ->
+            asset.setClayMode(call.arguments == true)
+            val bounds = computeInteriorRoomBounds(asset, asset.bounds)
+            globalIllumination.useRoomReflectance(if (call.arguments == true) null else asset.roomReflectance)
+            giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
+            syncedInteriorIblWithGi = false
+            syncInteriorGiAndShadows(asset)
+          }
+          settleFrames = 4
+          requestRender()
+          result.success(null)
+        }
+        "setInteriorBackdrop" -> {
+          val mode = (call.arguments as? String)?.trim().orEmpty().ifEmpty { "garden" }
+          if (!isExterior) {
+            interiorBackdrop = mode
+            exteriorEnvironment?.setInteriorBackdrop(mode)
+            rebuildInteriorIbl()
+            settleFrames = 6
+            requestRender()
+          }
           result.success(null)
         }
         else -> result.notImplemented()
@@ -907,6 +932,14 @@ internal class VisualizationSampleView(
     }
     updateWaterReflection(asset)
     setScreenSpaceReflections(true)
+    if (!isExterior) {
+      syncedInteriorIblWithGi = false
+      giSolver.invalidate()
+      shadowCache.invalidate()
+      val bounds = computeInteriorRoomBounds(asset, asset.bounds)
+      giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
+      syncInteriorGiAndShadows(asset, forceRebake = true)
+    }
     settleFrames = 2
     requestRender()
     return applied
@@ -1085,18 +1118,18 @@ internal class VisualizationSampleView(
       homogeneousScaling = true
       minScale = when {
         drag -> if (isExterior) 0.42f else 0.36f
-        motion -> if (isExterior) 0.56f else 0.52f
+        motion -> if (isExterior) 0.56f else 0.44f
         else -> if (isExterior) 0.55f else 1.0f
       }
       maxScale = when {
         drag -> if (isExterior) 0.58f else 0.46f
-        motion -> if (isExterior) 0.74f else 0.68f
+        motion -> if (isExterior) 0.74f else 0.58f
         else -> 1.0f
       }
       sharpness = if (motion) 0.40f else 0.62f
       quality = when {
         drag -> View.QualityLevel.LOW
-        motion -> View.QualityLevel.MEDIUM
+        motion -> if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
         isExterior -> View.QualityLevel.MEDIUM
         else -> View.QualityLevel.HIGH
       }
@@ -1388,7 +1421,7 @@ internal class VisualizationSampleView(
 
     when (preset) {
       "golden" -> {
-        setWindow(1.0f, 0.76f, 0.46f, 185000f * d2 * skyGain, winAim)
+        setWindow(1.0f, 0.76f, 0.46f, 140000f * d2 * skyGain, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.82f, 0.56f)
@@ -1400,7 +1433,7 @@ internal class VisualizationSampleView(
         }
       }
       "evening" -> {
-        setWindow(0.52f, 0.66f, 1.0f, 75000f * d2, winAim)
+        setWindow(0.52f, 0.66f, 1.0f, 65000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
@@ -1412,7 +1445,7 @@ internal class VisualizationSampleView(
         }
       }
       "night" -> {
-        setWindow(0.34f, 0.48f, 0.92f, 26000f * d2, winAim)
+        setWindow(0.34f, 0.48f, 0.92f, 22000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
@@ -1424,7 +1457,7 @@ internal class VisualizationSampleView(
         }
       }
       "studio" -> {
-        setWindow(0.96f, 0.98f, 1.0f, 310000f * d2, winAim)
+        setWindow(0.96f, 0.98f, 1.0f, 220000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 0.99f, 0.98f, 0.96f)
@@ -1436,7 +1469,7 @@ internal class VisualizationSampleView(
         }
       }
       else -> {
-        setWindow(0.94f, 0.97f, 1.0f, 245000f * d2 * skyGain, winAim)
+        setWindow(0.94f, 0.97f, 1.0f, 175000f * d2 * skyGain, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.96f, 0.89f)
@@ -1781,11 +1814,25 @@ internal class VisualizationSampleView(
       projectionAspect = aspect
       projectionDistance = pose.focusDistance
     }
-    val flat = pose.focusDistance * cos(pose.pitch)
+    val effectivePitch: Double
+    val yShift: Double
+    if (!isExterior) {
+      val absPitch = kotlin.math.abs(pose.pitch)
+      val straighten = 1.0 - ((absPitch - 0.18) / 0.16).coerceIn(0.0, 1.0)
+      effectivePitch = pose.pitch * (1.0 - straighten)
+      val pitchShift = pose.pitch * straighten
+      yShift = (tan(pitchShift) / tan(Math.toRadians(22.5))).coerceIn(-0.42, 0.42)
+      camera.setShift(0.0, yShift)
+    } else {
+      effectivePitch = pose.pitch
+      yShift = 0.0
+      camera.setShift(0.0, 0.0)
+    }
+    val flat = pose.focusDistance * cos(effectivePitch)
     camera.lookAt(pose.x, pose.y, pose.z,
-      pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
+      pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(effectivePitch),
       pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0)
-    exteriorEnvironment?.updateCamera(pose, aspect)
+    exteriorEnvironment?.updateCamera(pose.copy(pitch = effectivePitch), aspect, yShift)
     waterReflection?.invalidate()
   }
 
@@ -1870,7 +1917,16 @@ internal class VisualizationSampleView(
           asset.setBuildingLighting(buildingLighting.uniformValues())
           if (!isExterior) {
             globalIllumination.useRoomReflectance(asset.roomReflectance)
-            lightingAnimator.currentState()?.let { renderLightingState(it, lightingPreview) }
+            val bounds = computeInteriorRoomBounds(asset, asset.bounds)
+            giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
+            giSolver.invalidate()
+            shadowCache.invalidate()
+            val currentState = lightingAnimator.currentState()
+            if (currentState != null) {
+              renderLightingState(currentState, lightingPreview)
+            } else {
+              syncInteriorGiAndShadows(asset, forceRebake = true)
+            }
           }
           setScreenSpaceReflections(!interactionResolution)
           settleFrames = if (isExterior) 4 else 12
@@ -2005,6 +2061,7 @@ internal class VisualizationSampleView(
     interactive: Boolean,
   ) {
     val preset = state.preset
+    lastLightingPreset = preset
     val season = state.season
     val azimuthDegrees = state.azimuthDegrees
     val altitude = state.altitudeDegrees
@@ -2073,6 +2130,10 @@ internal class VisualizationSampleView(
     updateSun(sun)
     if (movingSun != 0) updateSun(movingSun)
     if (!isExterior) {
+      val direct = 1f - 0.94f * cloudCover * cloudCover
+      lastSunRgb = floatArrayOf(sunR, sunG, sunB)
+      lastSunStrength = (sunIntensity * direct / 110000f).coerceIn(0f, 1.8f)
+      lastSkyStrength = (0.25f + 0.75f * outdoorLight) * (1f - 0.18f * cloudCover)
       // Diffuse sky still reaches the window when clouds obscure direct sunlight.
       val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
       updateInteriorMoodLights(preset, dx, dy, dz, skyGain)
@@ -2180,9 +2241,108 @@ internal class VisualizationSampleView(
     exteriorEnvironment?.updateAtmosphere(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
     )
+    if (!interactive && !isExterior) {
+      sample?.takeUnless { it.isLoading }?.let { loaded ->
+        syncInteriorGiAndShadows(loaded, forceRebake = state.reBakeShadows)
+      }
+    }
     if (previewChanged) updateInteractiveEffects()
     settleFrames = if (interactive) 0 else if (isExterior) 6 else 12
     requestRender()
+  }
+
+  private fun syncInteriorGiAndShadows(asset: TexturedGltfAsset, forceRebake: Boolean = false) {
+    if (isExterior || asset.isLoading) return
+    val bounds = computeInteriorRoomBounds(asset, asset.bounds)
+    val roomCenter = bounds.center
+    val roomHalf = bounds.halfExtent
+    val lightKey = "$lastLightingPreset|" +
+      "${(sunDirection[0] * 100).toInt()}_${(sunDirection[1] * 100).toInt()}_${(sunDirection[2] * 100).toInt()}|" +
+      "${(buildingLighting.intensity * 10).toInt()}_${(buildingLighting.density * 10).toInt()}_${interiorLights.size}"
+    if (forceRebake) {
+      giSolver.invalidate()
+      shadowCache.invalidate()
+    }
+    val skyRgb = when (lastLightingPreset) {
+      "golden" -> floatArrayOf(1.0f, 0.80f, 0.58f)
+      "evening" -> floatArrayOf(0.54f, 0.68f, 1.0f)
+      "night" -> floatArrayOf(0.38f, 0.50f, 0.92f)
+      else -> floatArrayOf(0.88f, 0.94f, 1.0f)
+    }
+    val giSolution = giSolver.solveIfDirty(
+      lightKey = "$lightKey|$lastSunStrength|$lastSkyStrength|${lastSunRgb.contentHashCode()}",
+      sunDirection = sunDirection,
+      sunRgb = lastSunRgb,
+      sunStrength = lastSunStrength,
+      portals = interiorPortals,
+      skyRgb = skyRgb,
+      skyStrength = lastSkyStrength,
+      roomCenter = roomCenter,
+      roomHalf = roomHalf,
+      floorY = interiorFloorY,
+    )
+    if (giSolution != null) {
+      val alt = lightingAnimator.currentState()?.altitudeDegrees ?: 26.0
+      bounceRig.applyGiSolution(giSolution, lastLightingPreset, alt)
+      lastGiFloorRgb = giSolution.avgFloorRgb
+      lastGiWallRgb = giSolution.avgWallRgb
+      if (!syncedInteriorIblWithGi) {
+        syncedInteriorIblWithGi = true
+        rebuildInteriorIbl(
+          floorRgb = giSolution.avgFloorRgb,
+          wallRgb = giSolution.avgWallRgb,
+          altitude = alt,
+        )
+      }
+    }
+    runCatching {
+      shadowCache.updateIfLightsChanged(
+        asset = asset,
+        bounds = bounds,
+        floorY = interiorFloorY,
+        sunDirection = sunDirection,
+        lightKey = lightKey,
+        isExterior = false,
+      )
+    }.onFailure {
+      Log.w("LumenSample", "Shadow cache bake failed", it)
+    }
+  }
+
+  private fun rebuildInteriorIbl(
+    floorRgb: FloatArray? = lastGiFloorRgb,
+    wallRgb: FloatArray? = lastGiWallRgb,
+    intensity: Float = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
+    altitude: Double = lightingAnimator.currentState()?.altitudeDegrees ?: 38.0,
+    preset: String = lastLightingPreset,
+  ) {
+    runCatching {
+      VisualizationInteriorIbl.build(
+        engine = engine,
+        windowYaw = interiorWindowAngle,
+        floorRgb = floorRgb,
+        wallRgb = wallRgb,
+        backdrop = interiorBackdrop,
+      )
+    }.onSuccess { cubemap ->
+      iblTexture?.let(engine::destroyTexture)
+      iblTexture = cubemap
+      val cur = lightingAnimator.currentState()
+      globalIllumination.updateIndirectLight(
+        reflectionCubemap = cubemap,
+        intensity = intensity,
+        sunDirection = sunDirection,
+        altitudeDegrees = altitude,
+        preset = preset,
+        season = cur?.season ?: "summer",
+        skyWarmth = cur?.skyWarmth ?: 0.50f,
+        skyTint = cur?.skyTint ?: "natural",
+        isExterior = false,
+        forceRebuild = true,
+      )
+    }.onFailure {
+      Log.w("LumenSample", "Could not build interior reflection cubemap", it)
+    }
   }
 
   override fun dispose() {
@@ -2195,6 +2355,8 @@ internal class VisualizationSampleView(
     navigationChannel?.setMethodCallHandler(null)
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
+    shadowCache.destroy()
+    giSolver.destroy()
     sample?.setPlanarReflection(null)
     waterReflection?.destroy()
     backgroundCity?.destroy()

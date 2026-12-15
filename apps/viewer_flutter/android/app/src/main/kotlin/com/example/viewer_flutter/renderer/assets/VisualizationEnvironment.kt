@@ -43,7 +43,7 @@ internal class VisualizationEnvironment(
   private var streetVisible = true
   private var lampsInScene = false
   private var lightStrength = 0f
-  private lateinit var ground: MaterialInstance
+  private var ground: MaterialInstance? = null
   private var scattering: MaterialInstance? = null
   private val scatteringEntities = mutableListOf<Int>()
 
@@ -52,36 +52,45 @@ internal class VisualizationEnvironment(
     engine.setAutomaticInstancingEnabled(true)
     skyModule.load()
 
-    ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT) {
-      require(MaterialBuilder.VertexAttribute.UV0)
-      uniformParameter(MaterialBuilder.UniformType.FLOAT2, "footprint")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT, "roadEdge")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT, "surface")
-      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "grassTint")
-      material(GROUND_SHADER)
-    }.apply {
-      setParameter("footprint", half[0], half[2])
-      setParameter("roadEdge", roadEdge)
+    if (includeEntourage) {
+      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT) {
+        require(MaterialBuilder.VertexAttribute.UV0)
+        uniformParameter(MaterialBuilder.UniformType.FLOAT2, "footprint")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT, "roadEdge")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT, "surface")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT3, "grassTint")
+        material(GROUND_SHADER)
+      }.apply {
+        setParameter("footprint", half[0], half[2])
+        setParameter("roadEdge", roadEdge)
+      }
+      quad(floatArrayOf(
+        center[0] - extent, groundY, center[2] - extent, -extent, -extent,
+        center[0] + extent, groundY, center[2] - extent,  extent, -extent,
+        center[0] + extent, groundY, center[2] + extent,  extent,  extent,
+        center[0] - extent, groundY, center[2] + extent, -extent,  extent,
+      ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground!!, groundPlane = true)
+      addEntourage()
+      foliageModule.load(distantGarden = false)
+      addAtmosphere()
+      setSurface("site")
+    } else {
+      skyModule.setBackdropMode("garden")
     }
-    quad(floatArrayOf(
-      center[0] - extent, groundY, center[2] - extent, -extent, -extent,
-      center[0] + extent, groundY, center[2] - extent,  extent, -extent,
-      center[0] + extent, groundY, center[2] + extent,  extent,  extent,
-      center[0] - extent, groundY, center[2] + extent, -extent,  extent,
-    ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground, groundPlane = true)
-    if (includeEntourage) addEntourage()
-    foliageModule.load(distantGarden = !includeEntourage)
-    addAtmosphere()
-    setSurface("site")
+  }
+
+  fun setInteriorBackdrop(mode: String) {
+    skyModule.setBackdropMode(mode)
   }
 
   fun setSurface(surface: String) {
-    ground.setParameter("surface", when (surface) {
+    ground?.setParameter("surface", when (surface) {
       "plaza" -> 3f
       "grass" -> 1f
       "sand" -> 2f
       else -> 0f
     })
+    if (!includeEntourage) return
     val manager = engine.renderableManager
     foliageModule.setVisible(surface != "sand")
     streetVisible = surface == "site"
@@ -153,9 +162,9 @@ internal class VisualizationEnvironment(
     skyModule.setVisible(visible)
   }
 
-  fun updateCamera(pose: VisualizationCameraPose, aspect: Double) {
-    foliageModule.updateCamera(pose)
-    skyModule.updateCamera(pose.yaw, pose.pitch, aspect)
+  fun updateCamera(pose: VisualizationCameraPose, aspect: Double, yShift: Double = 0.0) {
+    if (includeEntourage) foliageModule.updateCamera(pose)
+    skyModule.updateCamera(pose.yaw, pose.pitch, aspect, yShift)
   }
 
   fun updateLighting(
@@ -168,13 +177,15 @@ internal class VisualizationEnvironment(
     skyTintId: String = "natural",
   ): FloatArray {
     val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth, skyTintId)
-    when (season) {
-      "spring" -> ground.setParameter("grassTint", 0.96f, 1.06f, 0.98f)
-      "autumn" -> ground.setParameter("grassTint", 1.23f, 0.90f, 0.82f)
-      "winter" -> ground.setParameter("grassTint", 1.08f, 0.93f, 0.91f)
-      else -> ground.setParameter("grassTint", 1f, 1f, 1f)
+    if (includeEntourage) {
+      when (season) {
+        "spring" -> ground?.setParameter("grassTint", 0.96f, 1.06f, 0.98f)
+        "autumn" -> ground?.setParameter("grassTint", 1.23f, 0.90f, 0.82f)
+        "winter" -> ground?.setParameter("grassTint", 1.08f, 0.93f, 0.91f)
+        else -> ground?.setParameter("grassTint", 1f, 1f, 1f)
+      }
+      foliageModule.updateLighting(season, altitude, cloudCover)
     }
-    foliageModule.updateLighting(season, altitude, cloudCover)
     return horizon
   }
 

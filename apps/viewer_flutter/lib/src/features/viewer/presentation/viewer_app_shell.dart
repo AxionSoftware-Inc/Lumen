@@ -709,6 +709,10 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onBackgroundCity: (enabled) =>
               unawaited(_applyBackgroundCity(enabled)),
           onCityConfig: (config) => unawaited(_applyCityConfig(config)),
+          onClayRender: (enabled) =>
+              unawaited(_lightingChannel.invokeMethod<void>('setClayRender', enabled)),
+          onInteriorBackdrop: (mode) => unawaited(
+              _lightingChannel.invokeMethod<void>('setInteriorBackdrop', mode)),
         ),
       _ViewportInspector.materials => VisualizationMaterialPanel(
           key: _materialShelfKey,

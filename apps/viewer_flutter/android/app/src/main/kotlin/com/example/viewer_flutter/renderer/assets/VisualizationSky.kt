@@ -37,6 +37,7 @@ internal class VisualizationSky(
     private set
   var skyTintId: String = "natural"
     private set
+  private var backdropModeValue: Float = 0f
 
   private var entity: Int = 0
   private var vb: VertexBuffer? = null
@@ -67,6 +68,7 @@ internal class VisualizationSky(
       .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyParams")
       .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyTint")
       .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "lightPhase")
+      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "backdropMode")
       .samplerParameter(
         MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
         MaterialBuilder.ParameterPrecision.DEFAULT, "cloudNoise",
@@ -81,6 +83,7 @@ internal class VisualizationSky(
     val inst = mat.createInstance().apply {
       setParameter("skyParams", 0f, cloudCover, haze, 0f)
       setParameter("skyTint", 1f, 1f, 1f, 0f)
+      setParameter("backdropMode", backdropModeValue)
       setParameter("cloudNoise", clouds, TextureSampler(
         TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
         TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT,
@@ -144,7 +147,19 @@ internal class VisualizationSky(
     this.skyTintId = skyTintId
   }
 
-  fun updateCamera(yaw: Double, pitch: Double, aspect: Double) {
+  fun setBackdropMode(mode: String) {
+    backdropModeValue = when (mode) {
+      "garden" -> 1f
+      "city" -> 2f
+      "mountain" -> 3f
+      "highrise" -> 4f
+      "overcast" -> 5f
+      else -> 0f
+    }
+    instance?.setParameter("backdropMode", backdropModeValue)
+  }
+
+  fun updateCamera(yaw: Double, pitch: Double, aspect: Double, yShift: Double = 0.0) {
     val inst = instance ?: return
     val x = cos(yaw).toFloat()
     val z = sin(yaw).toFloat()
@@ -152,9 +167,13 @@ internal class VisualizationSky(
     val s = sin(pitch).toFloat()
     val vertical = tan(Math.toRadians(22.5)).toFloat()
     val horizontal = vertical * aspect.toFloat()
-    inst.setParameter("forward", -c * x, -s, -c * z)
+    val upX = -s * x * vertical
+    val upY = c * vertical
+    val upZ = -s * z * vertical
+    val sh = yShift.toFloat()
+    inst.setParameter("forward", -c * x - sh * upX, -s - sh * upY, -c * z - sh * upZ)
     inst.setParameter("right", z * horizontal, 0f, -x * horizontal)
-    inst.setParameter("up", -s * x * vertical, c * vertical, -s * z * vertical)
+    inst.setParameter("up", upX, upY, upZ)
   }
 
   /**
@@ -406,6 +425,76 @@ private const val PROCEDURAL_SKY_SHADER = """
       float3 starColor = mix(float3(1.0, 0.88, 0.76), float3(0.78, 0.88, 1.0), skyHash(floor(ray.xz * 80.0)));
       sky += starColor * (s1 * 2.2 + s2 * 1.2) * starVis;
     }
+
+    // Interior panoramic HDRI backdrop modes (exterior keeps backdropMode == 0 unaffected).
+    if (materialParams.backdropMode >= 0.5) {
+      float mode = materialParams.backdropMode;
+      highp float az = atan(ray.z, ray.x);
+      highp float2 azCircle = normalize(ray.xz + float2(1e-5, 0.0));
+      float2 cCoord = azCircle * 0.28 + float2(0.41, 0.63);
+      float n1 = texture(materialParams_cloudNoise, cCoord).r;
+      float n2 = texture(materialParams_cloudNoise, azCircle * 0.85 + float2(0.17, 0.29)).g;
+      float h = ray.y;
+
+      if (mode < 1.5) {
+        // 1: Garden (Bog') — sunlit distant tree-line bokeh + soft sunlit meadow mist below horizon
+        float foliageTop = 0.015 + 0.095 * n1 + 0.045 * n2;
+        float canopyMask = 1.0 - smoothstep(foliageTop - 0.025, foliageTop + 0.025, h);
+        float3 canopyTone = mix(
+          float3(0.08, 0.14, 0.07),
+          float3(0.24, 0.34, 0.17) * mix(0.22, 1.0, daylight) + materialParams.sunset * lowSun * 0.18,
+          0.35 + 0.65 * n2
+        );
+        float horizonMist = exp(-abs(h - 0.01) * 14.0) * (0.45 + 0.35 * daylight);
+        float3 below = mix(canopyTone * 0.88, materialParams.horizon * 1.15, clamp(-h * 3.0, 0.0, 0.55));
+        float3 gardenCol = mix(sky, canopyTone, canopyMask * smoothstep(-0.08, 0.01, h));
+        if (h < -0.04) {
+          gardenCol = mix(gardenCol, below, smoothstep(-0.04, -0.18, h));
+        }
+        sky = mix(gardenCol, materialParams.horizon * 1.08, horizonMist * 0.52);
+      } else if (mode < 2.5) {
+        // 2: City (Shahar) — clean 2-layer architectural skyline with aerial haze & evening glass glow
+        highp float cellAz = mod(floor((az / 6.2831853 + 0.5) * 44.0), 44.0);
+        highp float farAz = mod(floor((az / 6.2831853 + 0.5) * 68.0 + 0.5), 68.0);
+        float hNear = -0.01 + 0.13 * skyHash(float2(cellAz, 1.0)) * step(0.18, skyHash(float2(cellAz, 2.0)));
+        float hFar = 0.01 + 0.17 * skyHash(float2(farAz, 5.0)) * step(0.25, skyHash(float2(farAz, 7.0)));
+        float farMask = 1.0 - smoothstep(hFar - 0.008, hFar + 0.008, h);
+        float nearMask = 1.0 - smoothstep(hNear - 0.006, hNear + 0.006, h);
+        float3 farColor = mix(materialParams.horizon * 0.92, float3(0.18, 0.22, 0.28), 0.35 + 0.45 * night);
+        float3 nearColor = mix(float3(0.40, 0.44, 0.49), float3(0.08, 0.10, 0.14), night) * (0.45 + 0.55 * daylight);
+        float nightLit = smoothstep(0.55, 0.92, skyHash(float2(cellAz * 3.0 + floor(h * 110.0), 11.0))) * (1.0 - daylight);
+        nearColor += float3(1.0, 0.78, 0.48) * nightLit * 0.65;
+        sky = mix(sky, farColor, farMask * 0.78);
+        sky = mix(sky, nearColor, nearMask * 0.92);
+        if (h < 0.0) {
+          sky = mix(sky, materialParams.horizon * 0.85, clamp(-h * 2.5, 0.0, 0.45));
+        }
+      } else if (mode < 3.5) {
+        // 3: Mountain (Tog') — layered alpine ridges receding into silver-blue mist
+        float ridgeFar = 0.04 + 0.14 * n1 + 0.04 * abs(sin(az * 3.0));
+        float ridgeMid = -0.01 + 0.09 * n2 + 0.03 * cos(az * 5.0 + 1.2);
+        float mFar = 1.0 - smoothstep(ridgeFar - 0.012, ridgeFar + 0.012, h);
+        float mMid = 1.0 - smoothstep(ridgeMid - 0.010, ridgeMid + 0.010, h);
+        float3 alpineFar = mix(materialParams.horizon * 1.05, float3(0.46, 0.56, 0.68) * mix(0.25, 1.0, daylight), 0.48);
+        float3 alpineMid = mix(materialParams.horizon * 0.90, float3(0.24, 0.32, 0.42) * mix(0.25, 1.0, daylight), 0.72);
+        sky = mix(sky, alpineFar, mFar * 0.85);
+        sky = mix(sky, alpineMid, mMid * 0.92);
+      } else if (mode < 4.5) {
+        // 4: High-rise (Baland qavat) — expansive sky above bright sunlit cloud/haze deck
+        float hazeDeck = smoothstep(0.06, -0.14, h);
+        float3 airyDeck = mix(materialParams.horizon * 1.15, float3(0.86, 0.90, 0.94) * mix(0.25, 1.0, daylight), 0.45 + 0.35 * n1);
+        sky = mix(sky, airyDeck, hazeDeck);
+      } else {
+        // 5: Overcast (Bulutli) — soft luminous neutral studio daylight matching Reference #3
+        float3 studioWhite = float3(0.92, 0.94, 0.97) * mix(0.18, 1.15, daylight);
+        float3 studioHorizon = float3(0.84, 0.87, 0.90) * mix(0.18, 1.12, daylight);
+        sky = mix(studioHorizon, studioWhite, smoothstep(-0.12, 0.45, h));
+      }
+
+      // Luminous camera-matched daylight headroom for interior windows
+      sky *= mix(1.0, 1.38, daylight);
+    }
+
     // Spatial dithering reduces gradient bands without scheduling extra frames.
     highp float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, float2(0.06711056, 0.00583715))));
     material.baseColor = float4(max(float3(0.0), sky + (noise - 0.5) * mix(0.00034, 0.0018, daylight)), 1.0);

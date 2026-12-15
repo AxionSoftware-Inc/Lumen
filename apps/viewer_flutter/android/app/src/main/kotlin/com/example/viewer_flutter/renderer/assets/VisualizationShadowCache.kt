@@ -93,6 +93,7 @@ internal class VisualizationShadowCache(
 
     val texSize = 384
     val grid = FloatArray(texSize * texSize)
+    val indirectGrid = FloatArray(texSize * texSize)
     val manager = engine.renderableManager
     val tm = engine.transformManager
     val layout = asset.materialsLayout
@@ -103,12 +104,12 @@ internal class VisualizationShadowCache(
     fun toGridX(wx: Float): Float = ((wx - minX) / spanX) * (texSize - 1)
     fun toGridZ(wz: Float): Float = ((wz - minZ) / spanZ) * (texSize - 1)
 
-    fun stampPoint(gx: Float, gz: Float, value: Float) {
+    fun stampPoint(target: FloatArray, gx: Float, gz: Float, value: Float) {
       val ix = gx.toInt()
       val iz = gz.toInt()
       if (ix in 0 until texSize && iz in 0 until texSize) {
         val idx = iz * texSize + ix
-        if (value > grid[idx]) grid[idx] = value
+        if (value > target[idx]) target[idx] = value
       }
     }
 
@@ -118,6 +119,7 @@ internal class VisualizationShadowCache(
     }
 
     fun rasterTriangle(
+      target: FloatArray,
       x0: Float, z0: Float,
       x1: Float, z1: Float,
       x2: Float, z2: Float,
@@ -130,7 +132,7 @@ internal class VisualizationShadowCache(
       if (minIx > maxIx || minIz > maxIz) return
       // Tiny sub-pixel triangle fast path
       if (maxIx - minIx <= 1 && maxIz - minIz <= 1) {
-        stampPoint((minIx + maxIx) * 0.5f, (minIz + maxIz) * 0.5f, opacity)
+        stampPoint(target, (minIx + maxIx) * 0.5f, (minIz + maxIz) * 0.5f, opacity)
         return
       }
       // Large mesh bounding area clamp so single ceilings/walls can't stall CPU
@@ -152,7 +154,7 @@ internal class VisualizationShadowCache(
           val w1 = (e1x * (pz - z1) - e1z * (px - x1)) * sign
           val w2 = (e2x * (pz - z2) - e2z * (px - x2)) * sign
           if (w0 >= -0.25f && w1 >= -0.25f && w2 >= -0.25f) {
-            if (opacity > grid[row + ix]) grid[row + ix] = opacity
+            if (opacity > target[row + ix]) target[row + ix] = opacity
           }
         }
       }
@@ -230,14 +232,27 @@ internal class VisualizationShadowCache(
             val (px0, pz0) = projectPoint(wax, way, waz)
             val (px1, pz1) = projectPoint(wbx, wby, wbz)
             val (px2, pz2) = projectPoint(wcx, wcy, wcz)
-            rasterTriangle(px0, pz0, px1, pz1, px2, pz2, 0.24f)
+            rasterTriangle(grid, px0, pz0, px1, pz1, px2, pz2, 0.24f)
             // Subtle close-to-floor contact AO footprint directly beneath low base geometry
             if (min(way, min(wby, wcy)) <= groundY + 0.22f) {
               rasterTriangle(
+                grid,
                 toGridX(wax), toGridZ(waz),
                 toGridX(wbx), toGridZ(wbz),
                 toGridX(wcx), toGridZ(wcz),
                 0.20f,
+              )
+            }
+            // Indirect canopy shadow occlusion straight beneath furniture (0..1.15m above floor)
+            val avgY = (way + wby + wcy) / 3f
+            if (avgY in groundY..(groundY + 1.15f)) {
+              val canopyWeight = ((1f - (avgY - groundY) / 1.15f).coerceIn(0.15f, 1.0f)) * 0.36f
+              rasterTriangle(
+                indirectGrid,
+                toGridX(wax), toGridZ(waz),
+                toGridX(wbx), toGridZ(wbz),
+                toGridX(wcx), toGridZ(wcz),
+                canopyWeight,
               )
             }
           }
@@ -261,37 +276,51 @@ internal class VisualizationShadowCache(
             if (0.22f > grid[row + px]) grid[row + px] = 0.22f
           }
         }
+        if (wMinY <= groundY + 1.15f) {
+          val gx0 = toGridX(wMinX).toInt().coerceIn(0, texSize - 1)
+          val gx1 = toGridX(wMaxX).toInt().coerceIn(0, texSize - 1)
+          val gz0 = toGridZ(wMinZ).toInt().coerceIn(0, texSize - 1)
+          val gz1 = toGridZ(wMaxZ).toInt().coerceIn(0, texSize - 1)
+          for (pz in gz0..gz1) {
+            val row = pz * texSize
+            for (px in gx0..gx1) {
+              if (0.28f > indirectGrid[row + px]) indirectGrid[row + px] = 0.28f
+            }
+          }
+        }
       }
     }
 
-    // Two-pass separable box blur produces a smooth architectural penumbra.
     val tmp = FloatArray(texSize * texSize)
-    val radius = 2
-    val invWindow = 1f / (radius * 2 + 1)
-    for (pass in 0 until 2) {
-      for (z in 0 until texSize) {
-        val row = z * texSize
-        for (x in 0 until texSize) {
-          var sum = 0f
-          for (dx in -radius..radius) {
-            val sx = (x + dx).coerceIn(0, texSize - 1)
-            sum += grid[row + sx]
+    fun blur(target: FloatArray, radius: Int) {
+      val invWindow = 1f / (radius * 2 + 1)
+      for (pass in 0 until 2) {
+        for (z in 0 until texSize) {
+          val row = z * texSize
+          for (x in 0 until texSize) {
+            var sum = 0f
+            for (dx in -radius..radius) {
+              val sx = (x + dx).coerceIn(0, texSize - 1)
+              sum += target[row + sx]
+            }
+            tmp[row + x] = sum * invWindow
           }
-          tmp[row + x] = sum * invWindow
         }
-      }
-      for (z in 0 until texSize) {
-        val row = z * texSize
-        for (x in 0 until texSize) {
-          var sum = 0f
-          for (dz in -radius..radius) {
-            val sz = (z + dz).coerceIn(0, texSize - 1)
-            sum += tmp[sz * texSize + x]
+        for (z in 0 until texSize) {
+          val row = z * texSize
+          for (x in 0 until texSize) {
+            var sum = 0f
+            for (dz in -radius..radius) {
+              val sz = (z + dz).coerceIn(0, texSize - 1)
+              sum += tmp[sz * texSize + x]
+            }
+            target[row + x] = sum * invWindow
           }
-          grid[row + x] = sum * invWindow
         }
       }
     }
+    blur(grid, radius = 2)
+    blur(indirectGrid, radius = 6)
 
     val pixelBytes = ByteBuffer.allocateDirect(texSize * texSize * 4).order(ByteOrder.nativeOrder())
     val edgeMargin = (texSize * 0.08f).coerceAtLeast(1f)
@@ -301,12 +330,14 @@ internal class VisualizationShadowCache(
       for (x in 0 until texSize) {
         val vx = min(x.toFloat(), (texSize - 1 - x).toFloat())
         val fx = (vx / edgeMargin).coerceIn(0f, 1f)
-        val aNorm = (grid[z * texSize + x] * fz * fx).coerceIn(0f, 0.42f)
-        val alpha = (aNorm * 255f).toInt().coerceIn(0, 110)
-        // Premultiplied cool-charcoal shadow tint for Filament TRANSPARENT blending
-        val r = (10f * aNorm).toInt().coerceIn(0, 255)
-        val g = (13f * aNorm).toInt().coerceIn(0, 255)
-        val b = (20f * aNorm).toInt().coerceIn(0, 255)
+        val idx = z * texSize + x
+        val combined = grid[idx] * 0.65f + indirectGrid[idx] * 0.78f
+        val aNorm = (combined * fz * fx).coerceIn(0f, 0.56f)
+        val alpha = (aNorm * 255f).toInt().coerceIn(0, 145)
+        // Premultiplied subtle cool-neutral indirect shadow tint
+        val r = (12f * aNorm).toInt().coerceIn(0, 255)
+        val g = (14f * aNorm).toInt().coerceIn(0, 255)
+        val b = (18f * aNorm).toInt().coerceIn(0, 255)
         pixelBytes.put(r.toByte())
         pixelBytes.put(g.toByte())
         pixelBytes.put(b.toByte())
@@ -366,7 +397,7 @@ internal class VisualizationShadowCache(
       TextureSampler.MinFilter.LINEAR,
       TextureSampler.MagFilter.LINEAR,
       TextureSampler.WrapMode.CLAMP_TO_EDGE,
-    ).apply { anisotropy = 2f }
+    ).apply { anisotropy = 1f }
     materialInstance?.setParameter("shadowMap", tex, sampler)
 
     val vbData = ByteBuffer.allocateDirect(4 * 20).order(ByteOrder.nativeOrder())

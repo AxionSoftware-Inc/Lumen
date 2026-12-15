@@ -80,18 +80,18 @@ internal class VisualizationPostProcessing(
         else -> 0.01f
       }
       val shadowGamma = when (preset) {
-        "night" -> 0.82f
-        "evening" -> 0.86f
-        "golden" -> 0.90f
-        else -> 0.93f
+        "night" -> 0.84f
+        "evening" -> 0.88f
+        "golden" -> 0.92f
+        else -> 0.96f
       }
       val look = when (preset) {
         "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
         else -> ToneMapper.Agx.AgxLook.NONE
       }
-      val liftR = if (dusk) 0.0055f else 0.0088f
-      val liftG = if (dusk) 0.0055f else 0.0085f
-      val liftB = if (dusk) 0.0068f else 0.0082f
+      val liftR = if (dusk) 0.0032f else 0.0042f
+      val liftG = if (dusk) 0.0032f else 0.0041f
+      val liftB = if (dusk) 0.0040f else 0.0040f
       ColorGrading.Builder()
         .quality(ColorGrading.QualityLevel.HIGH)
         .toneMapper(ToneMapper.Agx(look))
@@ -104,8 +104,8 @@ internal class VisualizationPostProcessing(
         )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
         .whiteBalance(wbTemp * 0.60f + warmth, wbTint * 0.55f)
-        .contrast(1.012f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
-        .vibrance(1.01f)
+        .contrast(1.045f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
+        .vibrance(1.05f)
         .saturation(1.0f + (seasonSaturation - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
         .build(engine)
     }
@@ -171,10 +171,10 @@ internal class VisualizationPostProcessing(
         roundness = 0.46f
         feather = 0.90f
       } else {
-        midPoint = 0.76f
+        midPoint = 0.74f
         roundness = 0.55f
         feather = 0.85f
-        color = floatArrayOf(0.03f, 0.028f, 0.026f, 0.26f)
+        color = floatArrayOf(0.03f, 0.028f, 0.026f, 0.18f)
       }
     }
   }

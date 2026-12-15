@@ -24,6 +24,8 @@ class ViewportLighting {
   bool cityRoads = true;
   double cityStreetLights = 1.0;
   bool animate = false;
+  bool clayRender = false;
+  String interiorBackdrop = 'garden';
 
   Map<String, Object> message(
           {required bool interactive, required bool rebake}) =>
@@ -56,6 +58,8 @@ class VisualizationLightingPanel extends StatefulWidget {
     required this.onGround,
     required this.onBackgroundCity,
     this.onCityConfig,
+    this.onClayRender,
+    this.onInteriorBackdrop,
   });
 
   final ViewportLighting values;
@@ -65,6 +69,8 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<String> onGround;
   final ValueChanged<bool> onBackgroundCity;
   final ValueChanged<Map<String, Object>>? onCityConfig;
+  final ValueChanged<bool>? onClayRender;
+  final ValueChanged<String>? onInteriorBackdrop;
 
   @override
   State<VisualizationLightingPanel> createState() => _LightingPanelState();
@@ -207,6 +213,17 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               min: -1.5,
               max: 1.5,
               display: '${_value.exposure.toStringAsFixed(1)} EV'),
+          if (!widget.exterior && widget.onClayRender != null)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Oq maket (Clay)', style: ViewportStyle.label),
+              value: _value.clayRender,
+              onChanged: (enabled) {
+                setState(() => _value.clayRender = enabled);
+                widget.onClayRender!(enabled);
+              },
+            ),
           InkWell(
             onTap: () => setState(() => _showAngles = !_showAngles),
             borderRadius: BorderRadius.circular(10),
@@ -312,63 +329,82 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
             }, animate: true),
           ),
           const SizedBox(height: 12),
-          const Text('Yer qoplami', style: ViewportStyle.sectionLabel),
-          const SizedBox(height: 6),
-          ViewportSegmentedControl(
-            items: const [
-              ('site', 'Ko‘cha'),
-              ('grass', 'Maysazor'),
-              ('sand', 'Qum')
-            ],
-            selected: _value.ground,
-            onSelected: (ground) {
-              setState(() => _value.ground = ground);
-              widget.onGround(ground);
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('Orqa fon shahri', style: ViewportStyle.label),
-            value: _value.backgroundCity,
-            onChanged: (enabled) {
-              setState(() => _value.backgroundCity = enabled);
-              widget.onBackgroundCity(enabled);
-            },
-          ),
-          if (_value.backgroundCity) ...[
-            ViewportSlider(
-              label: 'Bino balandligi',
-              value: _value.cityHeightScale,
-              min: 0.4,
-              max: 2.2,
-              display: '${(_value.cityHeightScale * 100).round()}%',
-              onChanged: (v) => setState(() => _value.cityHeightScale = v),
-              onChangeEnd: (_) => _emitCityConfig(),
+          if (!widget.exterior) ...[
+            const Text('Deraza orti muhiti', style: ViewportStyle.sectionLabel),
+            const SizedBox(height: 6),
+            ViewportOptions(
+              items: const [
+                ('garden', 'Bog‘'),
+                ('city', 'Shahar'),
+                ('mountain', 'Tog‘'),
+                ('highrise', 'Baland qavat'),
+                ('overcast', 'Bulutli'),
+              ],
+              selected: _value.interiorBackdrop,
+              onSelected: (mode) {
+                setState(() => _value.interiorBackdrop = mode);
+                widget.onInteriorBackdrop?.call(mode);
+              },
+            ),
+          ] else ...[
+            const Text('Yer qoplami', style: ViewportStyle.sectionLabel),
+            const SizedBox(height: 6),
+            ViewportSegmentedControl(
+              items: const [
+                ('site', 'Ko‘cha'),
+                ('grass', 'Maysazor'),
+                ('sand', 'Qum')
+              ],
+              selected: _value.ground,
+              onSelected: (ground) {
+                setState(() => _value.ground = ground);
+                widget.onGround(ground);
+              },
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('Magistral yo‘llar', style: ViewportStyle.label),
-              value: _value.cityRoads,
+              title: const Text('Orqa fon shahri', style: ViewportStyle.label),
+              value: _value.backgroundCity,
               onChanged: (enabled) {
-                setState(() => _value.cityRoads = enabled);
-                _emitCityConfig();
+                setState(() => _value.backgroundCity = enabled);
+                widget.onBackgroundCity(enabled);
               },
             ),
-            if (_value.cityRoads)
+            if (_value.backgroundCity) ...[
               ViewportSlider(
-                label: 'Ko‘cha chiroqlari',
-                value: _value.cityStreetLights,
-                min: 0.0,
-                max: 2.0,
-                display: '${(_value.cityStreetLights * 100).round()}%',
-                onChanged: (v) {
-                  setState(() => _value.cityStreetLights = v);
-                  _emitCityConfig();
-                },
+                label: 'Bino balandligi',
+                value: _value.cityHeightScale,
+                min: 0.4,
+                max: 2.2,
+                display: '${(_value.cityHeightScale * 100).round()}%',
+                onChanged: (v) => setState(() => _value.cityHeightScale = v),
                 onChangeEnd: (_) => _emitCityConfig(),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Magistral yo‘llar', style: ViewportStyle.label),
+                value: _value.cityRoads,
+                onChanged: (enabled) {
+                  setState(() => _value.cityRoads = enabled);
+                  _emitCityConfig();
+                },
+              ),
+              if (_value.cityRoads)
+                ViewportSlider(
+                  label: 'Ko‘cha chiroqlari',
+                  value: _value.cityStreetLights,
+                  min: 0.0,
+                  max: 2.0,
+                  display: '${(_value.cityStreetLights * 100).round()}%',
+                  onChanged: (v) {
+                    setState(() => _value.cityStreetLights = v);
+                    _emitCityConfig();
+                  },
+                  onChangeEnd: (_) => _emitCityConfig(),
+                ),
+            ],
           ],
         ],
       );
