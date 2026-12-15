@@ -65,7 +65,7 @@ internal class VisualizationShadowCache(
     bake(asset, bounds, floorY, sunDirection)
     lastBakedKey = lightKey
     val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
-    Log.i("LumenSample", "ShadowCache baked 384x384 static triangle shadows in ${elapsedMs}ms (key=$lightKey)")
+    Log.i("LumenSample", "ShadowCache baked 512x512 static triangle shadows in ${elapsedMs}ms (key=$lightKey)")
   }
 
   private fun bake(
@@ -91,7 +91,7 @@ internal class VisualizationShadowCache(
     val slopeX = sunDirection[0] / sunY
     val slopeZ = sunDirection[2] / sunY
 
-    val texSize = 384
+    val texSize = 512
     val grid = FloatArray(texSize * texSize)
     val indirectGrid = FloatArray(texSize * texSize)
     val manager = engine.renderableManager

@@ -40,25 +40,7 @@ internal class VisualizationBounceRig(
     get() = entities.isNotEmpty()
 
   fun setDragLod(active: Boolean) {
-    if (dragLod == active || !isInstalled) return
-    dragLod = active
-    for (e in portalLights) {
-      if (active) scene.removeEntity(e) else scene.addEntity(e)
-    }
-    if (wallBounce != 0) {
-      if (active) scene.removeEntity(wallBounce) else scene.addEntity(wallBounce)
-    }
-    if (floorBounce != 0) {
-      if (active) scene.removeEntity(floorBounce) else scene.addEntity(floorBounce)
-    }
-    for (f in fixturePools) {
-      if (active) scene.removeEntity(f) else scene.addEntity(f)
-    }
-    val lm = engine.lightManager
-    if (centerBounce != 0) {
-      val inst = lm.getInstance(centerBounce)
-      if (inst != 0) lm.setIntensity(inst, centerBaseIntensity * if (active) 1.60f else 1.0f)
-    }
+    // Unified mobile GI rig keeps all 4 light sources active at all times to avoid touch-drag hitches.
   }
 
   fun install(
@@ -73,7 +55,7 @@ internal class VisualizationBounceRig(
     refD2 = refDist * refDist
     val span = max(half[0], max(half[1], half[2])).coerceAtLeast(1.5f)
 
-    // 1. Spatial GI bounce lights (positions & colors refined by InteriorGiSolver)
+    // 1. Lean Spatial GI bounce lights (positions & colors refined by InteriorGiSolver)
     centerBounce = createBouncePoint(
       x = center[0],
       y = center[1] + half[1] * 0.14f,
@@ -94,50 +76,33 @@ internal class VisualizationBounceRig(
       intensity = 2200f * refD2,
       falloff = span * 4.2f,
     )
-    wallBounce = createBouncePoint(
-      x = center[0] - (cos(windowYaw) * half[0] * 0.35).toFloat(),
-      y = center[1],
-      z = center[2] - (sin(windowYaw) * half[2] * 0.35).toFloat(),
-      r = 0.98f,
-      g = 0.95f,
-      b = 0.91f,
-      intensity = 1900f * refD2,
-      falloff = span * 4.4f,
-    )
+    wallBounce = 0
 
-    // 2. Window Area Portal Array
+    // 2. Window Area Portal Emitter (1 wide cosine emitter on primary opening)
     if (portals.isNotEmpty()) {
       totalPortalArea = portals.sumOf { it.area.toDouble() }.toFloat().coerceIn(2.0f, 32.0f)
-      for ((pIdx, portal) in portals.withIndex()) {
-        val offsets = when {
-          pIdx == 0 && portal.width >= 2.0f -> floatArrayOf(-0.28f, 0.28f)
-          else -> floatArrayOf(0f)
-        }
-        val portalShare = (portal.area / totalPortalArea).coerceIn(0.15f, 1.0f) / offsets.size.toFloat()
-        val aimLen = sqrt(
-          portal.inwardNormal[0] * portal.inwardNormal[0] +
-            0.18f * 0.18f +
-            portal.inwardNormal[2] * portal.inwardNormal[2],
-        )
-        val ax = portal.inwardNormal[0] / aimLen
-        val ay = -0.18f / aimLen
-        val az = portal.inwardNormal[2] / aimLen
-        val py = portal.center[1] + portal.height * 0.08f
-        for (off in offsets) {
-          val px = portal.center[0] + portal.tangentRight[0] * (portal.width * off) + portal.inwardNormal[0] * 0.16f
-          val pz = portal.center[2] + portal.tangentRight[2] * (portal.width * off) + portal.inwardNormal[2] * 0.16f
-          val initIntensity = 140000f * refD2 * portalShare
-          val spot = createPortalSpot(
-            x = px, y = py, z = pz,
-            dx = ax, dy = ay, dz = az,
-            r = 0.90f, g = 0.95f, b = 1.0f,
-            intensity = initIntensity,
-            falloff = span * 4.0f,
-          )
-          portalLights.add(spot)
-          portalWeights.add(portalShare)
-        }
-      }
+      val portal = portals.first()
+      val portalShare = 1.0f
+      val aimLen = sqrt(
+        portal.inwardNormal[0] * portal.inwardNormal[0] +
+          0.18f * 0.18f +
+          portal.inwardNormal[2] * portal.inwardNormal[2],
+      )
+      val ax = portal.inwardNormal[0] / aimLen
+      val ay = -0.18f / aimLen
+      val az = portal.inwardNormal[2] / aimLen
+      val py = portal.center[1] + portal.height * 0.08f
+      val px = portal.center[0] + portal.inwardNormal[0] * 0.16f
+      val pz = portal.center[2] + portal.inwardNormal[2] * 0.16f
+      val spot = createPortalSpot(
+        x = px, y = py, z = pz,
+        dx = ax, dy = ay, dz = az,
+        r = 0.90f, g = 0.95f, b = 1.0f,
+        intensity = 140000f * refD2 * portalShare,
+        falloff = span * 4.0f,
+      )
+      portalLights.add(spot)
+      portalWeights.add(portalShare)
     } else {
       totalPortalArea = 6.0f
       val portalX = center[0] + (cos(windowYaw) * half[0] * 0.78).toFloat()
@@ -156,8 +121,8 @@ internal class VisualizationBounceRig(
       portalWeights.add(1.0f)
     }
 
-    // 3. Up to 2 warm 2700K–2900K Area-Light pools at wall sconces & pendants
-    val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.42f, maxClusters = 2)
+    // 3. Single warm 2700K–2900K Area-Light pool at dominant fixture cluster
+    val clusters = clusterFixtures(fixturePositions, center, half, mergeDist = span * 0.42f, maxClusters = 1)
     val perFixtureIntensity = if (clusters.isNotEmpty()) (14000f * refD2) / sqrt(clusters.size.toFloat()) else 0f
     for (pos in clusters) {
       val light = createBouncePoint(

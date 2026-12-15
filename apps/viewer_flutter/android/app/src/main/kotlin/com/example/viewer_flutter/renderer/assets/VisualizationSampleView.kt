@@ -196,6 +196,7 @@ internal class VisualizationSampleView(
   private var interactionResolution = false
   private var lightingPreview = false
   private var settleFrames = 0
+  private var touchDownNs = 0L
   private var fixtureGlow = 0f
   private var mediaExporter: VisualizationMediaExporter? = null
   private var presentationMode = false
@@ -263,17 +264,17 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = if (isExterior) 0.55f else 1.0f
-      maxScale = 1.0f
-      sharpness = if (isExterior) 0.55f else 0.65f
-      quality = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.HIGH
+      minScale = if (isExterior) 0.55f else 0.85f
+      maxScale = if (isExterior) 1.0f else 0.85f
+      sharpness = 0.55f
+      quality = View.QualityLevel.MEDIUM
     }
     // Temporal Anti-Aliasing (TAA) eliminates sub-pixel edge and window-line
     // shimmering without paying for a redundant FXAA or 2x MSAA pass.
     view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
-      feedback = 0.12f
+      feedback = 0.25f
       filterWidth = 1.0f
       preventFlickering = true
       useYCoCg = true
@@ -281,10 +282,10 @@ internal class VisualizationSampleView(
     view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply {
       enabled = false
     }
-    globalIllumination.applySoftShadows(view, contactHardening = !isExterior)
-    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, baseSceneDistance, isExterior = isExterior)
+    globalIllumination.applySoftShadows(view, contactHardening = false)
+    globalIllumination.applyGtao(view, true, aoRadius, aoIntensity, sunDirection, baseSceneDistance, isExterior = isExterior, motionTier = false)
     view.setShadowingEnabled(true)
-    setScreenSpaceReflections(true)
+    setScreenSpaceReflections(isExterior)
     sun = EntityManager.get().create()
     try {
       loadEnvironmentLight()
@@ -475,6 +476,7 @@ internal class VisualizationSampleView(
       if (flight != null || mediaExporter?.isExporting == true) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
+          touchDownNs = System.nanoTime()
           if (presentationMode) {
             presentationMode = false
             presentationLastNanos = 0L
@@ -504,7 +506,7 @@ internal class VisualizationSampleView(
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           lastPointerCount = 0
           container.removeCallbacks(settleRunnable)
-          container.postDelayed(settleRunnable, 240L)
+          container.postDelayed(settleRunnable, 180L)
           if (event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
             if (materialMode) {
               pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
@@ -1103,54 +1105,36 @@ internal class VisualizationSampleView(
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
+    if (active) settleFrames = 0
     applyMotionQuality()
   }
 
   private fun applyMotionQuality() {
     val drag = interactionResolution
     val motion = drag || presentationMode
-    // Keep TAA active in smooth presentation/motion (only disable during raw touch drag)
-    // and maintain high interior dynamic resolution so fine details never vanish or shimmer.
-    view.dithering = if (drag) View.Dithering.NONE else View.Dithering.TEMPORAL
-    view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
-      enabled = !drag
-      feedback = 0.12f
-      filterWidth = 1.0f
-      preventFlickering = true
-      useYCoCg = true
-    }
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
       minScale = when {
-        drag -> if (isExterior) 0.42f else 0.36f
-        motion -> if (isExterior) 0.56f else 0.44f
-        else -> if (isExterior) 0.55f else 1.0f
+        drag -> if (isExterior) 0.45f else 0.55f
+        motion -> if (isExterior) 0.55f else 0.55f
+        else -> if (isExterior) 0.55f else 0.85f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.58f else 0.46f
-        motion -> if (isExterior) 0.74f else 0.58f
-        else -> 1.0f
+        drag -> if (isExterior) 0.60f else 0.65f
+        motion -> if (isExterior) 0.74f else 0.65f
+        else -> if (isExterior) 1.0f else 0.85f
       }
-      sharpness = if (motion) 0.40f else 0.62f
-      quality = when {
-        drag -> View.QualityLevel.LOW
-        motion -> if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
-        isExterior -> View.QualityLevel.MEDIUM
-        else -> View.QualityLevel.HIGH
-      }
+      sharpness = 0.50f
+      quality = View.QualityLevel.MEDIUM
     }
-    bounceRig.setDragLod(motion)
-    globalIllumination.applySoftShadows(view, contactHardening = !motion && !isExterior)
-    updateInteractiveEffects()
-    updateBloom()
-    if (!motion) settleFrames = if (isExterior) 4 else 12
+    if (!motion && settleFrames < 2) settleFrames = 2
     requestRender()
   }
 
   private fun updateInteractiveEffects() {
-    val ssrEnabled = !lightingPreview && !interactionResolution && !presentationMode
-    val aoEnabled = !lightingPreview && !interactionResolution
+    val ssrEnabled = isExterior && !lightingPreview && !interactionResolution && !presentationMode
+    val aoEnabled = !lightingPreview
     setScreenSpaceReflections(ssrEnabled)
     globalIllumination.applyGtao(
       view = view,
@@ -1160,13 +1144,13 @@ internal class VisualizationSampleView(
       sunDirection = if (isExterior) sunDirection else interiorPrimaryShadowDir,
       sceneDistance = baseSceneDistance,
       isExterior = isExterior,
-      motionTier = presentationMode,
+      motionTier = false,
     )
   }
 
   private fun setScreenSpaceReflections(enabled: Boolean) {
     val water = sample?.hasAnimatedWater == true
-    val allowSsr = enabled && !lightingPreview && (isCity || water || baseSceneDistance <= 150.0)
+    val allowSsr = isExterior && enabled && !lightingPreview && (isCity || water || baseSceneDistance <= 150.0)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       bias = 0.04f
@@ -1193,28 +1177,19 @@ internal class VisualizationSampleView(
   // Filament fixes shadow map resolution at light creation. Keep a second pair
   // for navigation, with the same radiometry. Only one pair is ever in the scene.
   private fun selectMotionLights(moving: Boolean) {
-    if (movingSun == 0 || movingWindow == 0 || usingMotionLights == moving) return
-    scene.removeEntity(if (moving) sun else movingSun)
-    scene.removeEntity(if (moving) interiorWindowSpot else movingWindow)
-    scene.addEntity(if (moving) movingSun else sun)
-    scene.addEntity(if (moving) movingWindow else interiorWindowSpot)
-    usingMotionLights = moving
-    if (!moving) settleFrames = maxOf(settleFrames, 12)
+    // Unified lighting/shadow pipeline: keep the same lights active at rest and in motion.
   }
 
   private fun createSun() {
-    buildSun(sun, 2048)
+    buildSun(sun, if (isExterior) 2048 else 1024, cascades = if (isExterior) 3 else 1)
     scene.addEntity(sun)
-    if (!isExterior) {
-      movingSun = EntityManager.get().create()
-      buildSun(movingSun, 1024)
-    }
+    movingSun = 0
   }
 
-  private fun buildSun(entity: Int, resolution: Int) {
+  private fun buildSun(entity: Int, resolution: Int, cascades: Int = if (isExterior) 3 else 1) {
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = resolution
-      shadowCascades = if (isExterior) 3 else 1
+      shadowCascades = cascades
       stable = true
       shadowFar = if (isExterior) {
         (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
@@ -1258,7 +1233,7 @@ internal class VisualizationSampleView(
 
   private fun updateBloom() {
     postProcessing.applyBloom(
-      enabled = !lightingPreview && !interactionResolution,
+      enabled = !lightingPreview,
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sample?.interiorFixturePositions?.isNotEmpty() == true),
@@ -1310,7 +1285,7 @@ internal class VisualizationSampleView(
       -winDirZ * 0.80f - sideZ * 0.16f,
     )
     interiorPrimaryShadowDir = winAim
-    fun buildWindow(resolution: Int): Int {
+    fun buildWindow(resolution: Int, castShadows: Boolean): Int {
       windowShadow.mapSize = resolution
       val windowSpot = EntityManager.get().create()
       LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
@@ -1324,13 +1299,13 @@ internal class VisualizationSampleView(
         .direction(winAim[0], winAim[1], winAim[2])
         .spotLightCone(0.78f, 1.32f)
         .falloff(maxHoriz * 7.5f)
-        .castShadows(true)
+        .castShadows(castShadows)
         .shadowOptions(windowShadow)
         .build(engine, windowSpot)
       return windowSpot
     }
-    val windowSpot = buildWindow(1024)
-    movingWindow = buildWindow(512)
+    val windowSpot = buildWindow(1024, castShadows = false)
+    movingWindow = 0
     scene.addEntity(windowSpot)
     interiorLights.add(windowSpot)
     interiorWindowSpot = windowSpot
@@ -1953,10 +1928,6 @@ internal class VisualizationSampleView(
     val lightsWereAnimating = buildingLighting.isAnimating
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
-    selectMotionLights(
-      mediaExporter?.isExporting != true &&
-        (interactionResolution || presentationMode || flight != null || lightingPreview || floorsAnimating),
-    )
     if (floorsAnimating) waterReflection?.invalidate()
     if (lightsWereAnimating) {
       val lightVals = buildingLighting.uniformValues()
@@ -1985,6 +1956,11 @@ internal class VisualizationSampleView(
     if (renderer.beginFrame(chain, frameTimeNanos)) {
       renderer.render(view)
       renderer.endFrame()
+      if (touchDownNs != 0L) {
+        val ms = (System.nanoTime() - touchDownNs) / 1_000_000.0
+        Log.i("LumenSample", String.format("FirstDragFrame: %.2f ms", ms))
+        touchDownNs = 0L
+      }
       val frameCpuNs = System.nanoTime() - frameCpuStartNs
       val activeMotion = interactionResolution || presentationMode || flight != null ||
         (walking != null && (walkRight != 0.0 || walkForward != 0.0))
@@ -2260,7 +2236,7 @@ internal class VisualizationSampleView(
       }
     }
     if (previewChanged) updateInteractiveEffects()
-    settleFrames = if (interactive) 0 else if (isExterior) 6 else 12
+    settleFrames = if (interactive) 0 else if (isExterior) 3 else 6
     requestRender()
   }
 

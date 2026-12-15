@@ -68,6 +68,8 @@ internal class TexturedGltfAsset private constructor(
   private var clayInstance: MaterialInstance? = null
   private val savedClayMaterials = mutableMapOf<Pair<Int, Int>, MaterialInstance>()
   private val createdClayInstances = mutableListOf<MaterialInstance>()
+  private val minorShadowCasters = mutableListOf<Int>()
+  private var motionShadowLod = false
   var buildingExplorer: VisualizationBuildingExplorer? = null
     private set
   private var disposed = false
@@ -95,6 +97,12 @@ internal class TexturedGltfAsset private constructor(
       var glazingPrimitives = 0
       var waterPrimitives = 0
       var scannedPrimitives = 0
+      var majorCasters = 0
+      minorShadowCasters.clear()
+      val minorCutoff = 0.30f
+      val tm = engine.transformManager
+      val casterWorld = FloatArray(16)
+      val casterBox = Box()
       val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 6f
       val shadowCasters = mutableSetOf<Int>()
       val importedNames = mutableMapOf<Int, List<String>>()
@@ -189,11 +197,34 @@ internal class TexturedGltfAsset private constructor(
               transparentCasters++
             }
           } else {
-            manager.setCastShadows(instance, true)
             manager.setReceiveShadows(instance, true)
+            if (isExterior) {
+              manager.setCastShadows(instance, true)
+              majorCasters++
+            } else {
+              manager.getAxisAlignedBoundingBox(instance, casterBox)
+              val tInst = tm.getInstance(entity)
+              val maxDim = if (tInst != 0) {
+                tm.getWorldTransform(tInst, casterWorld)
+                val sx = kotlin.math.sqrt(casterWorld[0] * casterWorld[0] + casterWorld[1] * casterWorld[1] + casterWorld[2] * casterWorld[2])
+                val sy = kotlin.math.sqrt(casterWorld[4] * casterWorld[4] + casterWorld[5] * casterWorld[5] + casterWorld[6] * casterWorld[6])
+                val sz = kotlin.math.sqrt(casterWorld[8] * casterWorld[8] + casterWorld[9] * casterWorld[9] + casterWorld[10] * casterWorld[10])
+                maxOf(casterBox.halfExtent[0] * sx, casterBox.halfExtent[1] * sy, casterBox.halfExtent[2] * sz) * 2f
+              } else {
+                maxOf(casterBox.halfExtent[0], casterBox.halfExtent[1], casterBox.halfExtent[2]) * 2f
+              }
+              if (maxDim > 0f && maxDim < minorCutoff) {
+                manager.setCastShadows(instance, false)
+                minorShadowCasters.add(entity)
+              } else {
+                manager.setCastShadows(instance, true)
+                majorCasters++
+              }
+            }
           }
         }
       }
+      Log.i("LumenSample", "ShadowCasterLod major=$majorCasters minor=${minorShadowCasters.size}")
       autoFacade.applyIfExterior(asset, layout, isExterior)
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
       val detailed = interiorDetail.applyIfInterior(asset, layout, isExterior)
@@ -294,6 +325,10 @@ internal class TexturedGltfAsset private constructor(
     return VisualizationWaterPlane(
       world[1] + half[1], world[0] - half[0], world[0] + half[0], world[2] - half[2], world[2] + half[2],
     )
+  }
+
+  fun setMotionShadowLod(moving: Boolean) {
+    // Interior micro-props already keep shadow-casting off statically at load time (baked into 512x512 ShadowCache + GTAO).
   }
 
   /**
