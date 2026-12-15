@@ -145,6 +145,7 @@ internal class VisualizationSampleView(
   private var lastGiWallRgb: FloatArray? = null
   private var interiorBackdrop: String = "garden"
   private var syncedInteriorIblWithGi = false
+  private var taaResetStage = 0
   private val settleRunnable = Runnable { if (!disposed) setInteractionResolution(false) }
   private var sunDirection = floatArrayOf(-0.42f, -0.78f, -0.46f)
   private val lightingChannel: MethodChannel? = messenger?.let {
@@ -596,15 +597,20 @@ internal class VisualizationSampleView(
           result.success(null)
         }
         "setClayRender" -> {
-          sample?.takeUnless { isExterior || it.isLoading }?.let { asset ->
-            asset.setClayMode(call.arguments == true)
-            val bounds = computeInteriorRoomBounds(asset, asset.bounds)
-            globalIllumination.useRoomReflectance(if (call.arguments == true) null else asset.roomReflectance)
-            giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
-            syncedInteriorIblWithGi = false
-            syncInteriorGiAndShadows(asset)
+          val clayEnabled = call.arguments == true
+          sample?.takeUnless { it.isLoading }?.let { asset ->
+            asset.setClayMode(clayEnabled)
+            if (!isExterior) {
+              val bounds = computeInteriorRoomBounds(asset, asset.bounds)
+              globalIllumination.useRoomReflectance(if (clayEnabled) null else asset.roomReflectance)
+              giSolver.sampleSurfels(engine, asset, bounds.center, bounds.halfExtent, interiorFloorY, interiorCeilingY)
+              giSolver.invalidate()
+              syncedInteriorIblWithGi = false
+              syncInteriorGiAndShadows(asset)
+            }
           }
-          settleFrames = 4
+          taaResetStage = 2
+          settleFrames = 12
           requestRender()
           result.success(null)
         }
@@ -1967,6 +1973,13 @@ internal class VisualizationSampleView(
         waterReflection?.destroy()
         waterReflection = null
       }
+    }
+    if (taaResetStage == 2) {
+      view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply { enabled = false }
+      taaResetStage = 1
+    } else if (taaResetStage == 1) {
+      taaResetStage = 0
+      applyMotionQuality()
     }
     val frameCpuStartNs = System.nanoTime()
     if (renderer.beginFrame(chain, frameTimeNanos)) {

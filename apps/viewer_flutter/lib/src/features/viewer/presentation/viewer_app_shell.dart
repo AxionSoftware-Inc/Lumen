@@ -662,6 +662,13 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     } catch (_) {}
   }
 
+  Future<void> _setClayRender(bool enabled) async {
+    setState(() => _lighting.clayRender = enabled);
+    try {
+      await _lightingChannel.invokeMethod<void>('setClayRender', enabled);
+    } catch (_) {}
+  }
+
   Future<void> _togglePresentation() async {
     final channel = _navChannel;
     if (channel == null) return;
@@ -685,11 +692,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         (_ViewportInspector.lighting, 'Yoritish', Icons.wb_sunny_outlined),
         (_ViewportInspector.materials, 'Materiallar', Icons.palette_outlined),
         (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
-        (
-          _ViewportInspector.presentation,
-          'Taqdimot',
-          Icons.movie_creation_outlined
-        ),
       ])
         ViewportTool(
           label: label,
@@ -698,6 +700,24 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           selected: _inspector == inspector,
           onPressed: _exportingVideo ? null : () => _toggleInspector(inspector),
         ),
+      ViewportTool(
+        label: 'Clay',
+        icon: Icons.contrast_rounded,
+        compact: compact,
+        selected: _lighting.clayRender,
+        onPressed: _exportingVideo
+            ? null
+            : () => unawaited(_setClayRender(!_lighting.clayRender)),
+      ),
+      ViewportTool(
+        label: 'Taqdimot',
+        icon: Icons.movie_creation_outlined,
+        compact: compact,
+        selected: _inspector == _ViewportInspector.presentation,
+        onPressed: _exportingVideo
+            ? null
+            : () => _toggleInspector(_ViewportInspector.presentation),
+      ),
     ];
     final inspector = switch (_inspector) {
       _ViewportInspector.lighting => VisualizationLightingPanel(
@@ -709,8 +729,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onBackgroundCity: (enabled) =>
               unawaited(_applyBackgroundCity(enabled)),
           onCityConfig: (config) => unawaited(_applyCityConfig(config)),
-          onClayRender: (enabled) =>
-              unawaited(_lightingChannel.invokeMethod<void>('setClayRender', enabled)),
+          onClayRender: (enabled) => unawaited(_setClayRender(enabled)),
           onInteriorBackdrop: (mode) => unawaited(
               _lightingChannel.invokeMethod<void>('setInteriorBackdrop', mode)),
         ),

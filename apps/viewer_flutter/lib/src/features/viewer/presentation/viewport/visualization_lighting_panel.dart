@@ -213,7 +213,7 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               min: -1.5,
               max: 1.5,
               display: '${_value.exposure.toStringAsFixed(1)} EV'),
-          if (!widget.exterior && widget.onClayRender != null)
+          if (widget.onClayRender != null)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
