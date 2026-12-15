@@ -1,0 +1,436 @@
+package com.example.viewer_flutter.renderer.viewport
+
+import android.content.Context
+import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
+import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
+import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.google.android.filament.Box
+import com.google.android.filament.Camera
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.tan
+
+/**
+ * Owns camera orbit/walk/flight/presentation state, bookmarks, interior walkway
+ * bounds, and 2-point vertical architectural projection updates.
+ */
+internal class VisualizationCameraRig(
+  private val context: Context,
+  private val camera: Camera,
+  private val isExterior: Boolean,
+  private val onCameraInvalidated: () -> Unit,
+  private val onNavigationStateChanged: (walk: Boolean, flying: Boolean) -> Unit,
+  private val onFlightEndedRestoreSsr: () -> Unit,
+  private val onCancelInteractionResolution: () -> Unit,
+) {
+  private data class Flight(
+    val from: VisualizationCameraPose,
+    val to: VisualizationCameraPose,
+    var start: Long = 0L,
+    val durationNs: Double = 1_850_000_000.0,
+  )
+
+  data class SavedExportState(
+    val yaw: Double,
+    val pitch: Double,
+    val distance: Double,
+    val panX: Double,
+    val panY: Double,
+    val panZ: Double,
+    val walking: VisualizationCameraPose?,
+  )
+
+  private var flight: Flight? = null
+  private var flightPose: VisualizationCameraPose? = null
+  private val flightQueue = ArrayDeque<VisualizationCameraPose>()
+  private var orbitBeforeWalk: VisualizationCameraPose? = null
+
+  val orbit = VisualizationOrbitController()
+  var center = floatArrayOf(0f, 0f, 0f)
+  var baseSceneDistance = 10.0
+  var walking: VisualizationCameraPose? = null
+    private set
+  var bookmarks: VisualizationCameraBookmarks? = null
+    private set
+  var interiorNavigator: VisualizationInteriorNavigator? = null
+    private set
+  var entrance: VisualizationCameraPose? = null
+    private set
+
+  var walkRight = 0.0
+  var walkForward = 0.0
+  private var lastNavigationFrame = 0L
+
+  var cameraDirty = true
+  private var projectionAspect = 0.0
+  private var projectionDistance = 0.0
+
+  var presentationMode = false
+    private set
+  private var presentationLastNanos = 0L
+  private var presentationElapsed = 0.0
+  private var presentationStartYaw = 0.0
+  private var lastPresentationLightAlt = Double.NaN
+
+  val isFlying: Boolean
+    get() = flight != null
+
+  val isWalkMoving: Boolean
+    get() = walking != null && (walkRight != 0.0 || walkForward != 0.0)
+
+  val isAnimating: Boolean
+    get() = presentationMode || isFlying || isWalkMoving
+
+  fun configureForScene(
+    asset: TexturedGltfAsset,
+    bounds: Box,
+    rawBounds: Box,
+    windowAngle: Double?,
+    groundY: Float?,
+    bookmarkKey: String,
+  ) {
+    center = bounds.center
+    val half = bounds.halfExtent
+    val rawHalf = rawBounds.halfExtent
+    val rawMaxExtent = max(rawHalf[0], max(rawHalf[1], rawHalf[2])).toDouble().coerceAtLeast(1.0)
+    val unifiedMaxDist = max(350.0, rawMaxExtent * 8.0)
+
+    if (!isExterior) {
+      val resolvedWindowAngle = windowAngle ?: 0.65
+      // Cross-lit camera angle (~62 deg from window normal) so directional window shadows
+      // stretch visibly across the floor instead of hiding directly behind furniture.
+      val initialYaw = resolvedWindowAngle + 1.08
+      val roomMinSpan = kotlin.math.min(half[0], half[2]).toDouble().coerceAtLeast(1.0)
+      val initialDist = (roomMinSpan * 0.58).coerceIn(1.0, 2.6)
+      orbit.configure(
+        roomCenter = center,
+        initialYaw = initialYaw,
+        initialPitch = 0.16,
+        initialDistance = initialDist,
+        minDist = 0.15,
+        maxDist = unifiedMaxDist,
+        floorY = groundY,
+      )
+    } else {
+      val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
+      orbit.configure(
+        roomCenter = center,
+        initialYaw = 0.72,
+        initialPitch = 0.28,
+        initialDistance = maxExtent * 2.2,
+        minDist = (maxExtent * 0.02).coerceIn(0.15, 25.0),
+        maxDist = unifiedMaxDist,
+        floorY = groundY,
+      )
+    }
+    baseSceneDistance = orbit.distance
+    val floor = groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
+    val overview = orbitPose()
+    val entry = if (isExterior) {
+      entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], false)
+    } else {
+      overview.copy(focusDistance = 1.6, walk = false)
+    }
+    entrance = entry
+    if (!isExterior) {
+      interiorNavigator = asset.createInteriorNavigator(overview.x, overview.y, overview.z)
+    }
+    val side = if (isExterior) {
+      entry.copy(x = center[0] + half[0] + 3.0, z = entry.z + 2.0, yaw = 0.75)
+    } else {
+      entry.copy(yaw = -Math.PI / 2.0)
+    }
+    bookmarks = VisualizationCameraBookmarks(
+      context.getSharedPreferences("visualization_cameras", Context.MODE_PRIVATE),
+      bookmarkKey,
+      listOf(
+        VisualizationCameraBookmark("overview", "Umumiy", overview),
+        VisualizationCameraBookmark("entry", if (isExterior) "Kirish" else "Interyer", entry),
+        VisualizationCameraBookmark("side", if (isExterior) "Hovli" else "Qarama-qarshi", side),
+      ),
+    )
+  }
+
+  fun orbitPose(): VisualizationCameraPose = orbit.pose()
+
+  fun currentPose(): VisualizationCameraPose = flightPose ?: walking ?: orbitPose()
+
+  fun setPose(pose: VisualizationCameraPose) {
+    if (pose.walk) {
+      if (walking == null && orbitBeforeWalk == null) orbitBeforeWalk = orbitPose()
+      walking = pose
+    } else {
+      walking = null
+      orbitBeforeWalk = null
+      orbit.setFromPose(pose)
+    }
+  }
+
+  fun updateWalkLook(deltaYaw: Double, deltaPitch: Double) {
+    val walk = walking ?: return
+    walking = walk.copy(
+      yaw = walk.yaw + deltaYaw,
+      pitch = (walk.pitch + deltaPitch).coerceIn(-1.28, 1.28),
+    )
+  }
+
+  fun moveWalkForward(step: Double) {
+    val walk = walking ?: return
+    val fwdX = -cos(walk.yaw)
+    val fwdZ = -sin(walk.yaw)
+    walking = walk.copy(
+      x = walk.x + fwdX * step,
+      z = walk.z + fwdZ * step,
+    )
+  }
+
+  fun resetWalkInput() {
+    walkRight = 0.0
+    walkForward = 0.0
+    lastNavigationFrame = 0L
+  }
+
+  fun setWalk(enabled: Boolean): Boolean {
+    stopFlight()
+    val spawn = entrance
+    if (enabled && spawn != null && walking == null) {
+      orbitBeforeWalk = orbitPose()
+      walking = spawn
+    } else if (!enabled && walking != null) {
+      walking = null
+      orbitBeforeWalk?.let(::setPose)
+      orbitBeforeWalk = null
+    }
+    resetWalkInput()
+    onFlightEndedRestoreSsr()
+    onNavigationStateChanged(walking != null, false)
+    markDirty()
+    return walking != null
+  }
+
+  fun setJoystick(right: Double, forward: Double): Boolean {
+    val scale = max(1.0, kotlin.math.hypot(right, forward))
+    walkRight = right / scale
+    walkForward = forward / scale
+    val moving = walkRight != 0.0 || walkForward != 0.0
+    if (!moving) lastNavigationFrame = 0L
+    return moving
+  }
+
+  fun beginFlight(route: List<VisualizationCameraPose>, durationNs: Double = 1_850_000_000.0) {
+    val from = currentPose()
+    flightQueue.clear()
+    flightQueue.addAll(route.drop(1))
+    flight = Flight(from, route.first(), durationNs = durationNs)
+    flightPose = from
+    resetWalkInput()
+    onCancelInteractionResolution()
+    onNavigationStateChanged(walking != null, true)
+    markDirty()
+  }
+
+  fun stopFlight() {
+    if (flight == null) return
+    val pose = currentPose()
+    flight = null
+    flightPose = null
+    flightQueue.clear()
+    setPose(pose.copy(walk = false))
+    onNavigationStateChanged(walking != null, false)
+    markDirty()
+  }
+
+  fun setPresentation(enabled: Boolean) {
+    presentationMode = enabled
+    presentationLastNanos = 0L
+    presentationElapsed = 0.0
+    presentationStartYaw = orbit.yaw
+    if (enabled) {
+      stopFlight()
+      walking = null
+      onNavigationStateChanged(false, false)
+    }
+  }
+
+  fun cancelPresentationIfActive(): Boolean {
+    if (!presentationMode) return false
+    presentationMode = false
+    presentationLastNanos = 0L
+    return true
+  }
+
+  fun advanceNavigation(time: Long) {
+    val motion = flight
+    if (motion != null) {
+      if (motion.start == 0L) motion.start = time
+      val t = (time - motion.start) / motion.durationNs
+      flightPose = motion.from.interpolate(motion.to, t)
+      if (t >= 1.0) {
+        val next = flightQueue.removeFirstOrNull()
+        flight = next?.let { Flight(motion.to, it, durationNs = motion.durationNs) }
+        if (next == null) {
+          setPose(motion.to)
+          flightPose = null
+          onFlightEndedRestoreSsr()
+          onNavigationStateChanged(walking != null, false)
+        }
+      }
+    } else {
+      val walk = walking ?: return
+      if (walkRight == 0.0 && walkForward == 0.0) return
+      val delta = if (lastNavigationFrame == 0L) 0.0 else ((time - lastNavigationFrame) * 1e-9).coerceIn(0.0, 0.05)
+      lastNavigationFrame = time
+      val walkSpeed = (baseSceneDistance * 0.16).coerceIn(4.2, 16.0)
+      val next = walk.moved(walkRight, walkForward, delta, walkSpeed)
+      val nav = interiorNavigator
+      if (nav != null) {
+        val (safeX, safeZ) = nav.resolveMove(walk.x, walk.z, next.x, next.z)
+        walking = next.copy(x = safeX, z = safeZ)
+      } else {
+        val range = max(25.0, baseSceneDistance * 1.3)
+        walking = next.copy(
+          x = next.x.coerceIn(center[0] - range, center[0] + range),
+          z = next.z.coerceIn(center[2] - range, center[2] + range),
+        )
+      }
+    }
+    cameraDirty = true
+    onCameraInvalidated()
+  }
+
+  fun stepPresentation(
+    frameTimeNanos: Long,
+    onLightingCycle: (preset: String, azimuth: Double, altitude: Double) -> Unit,
+  ) {
+    if (!presentationMode || flight != null || walking != null) return
+    val dt = if (presentationLastNanos == 0L) 0.016 else {
+      ((frameTimeNanos - presentationLastNanos) * 1e-9).coerceIn(0.001, 0.05)
+    }
+    presentationLastNanos = frameTimeNanos
+    presentationElapsed += dt
+    orbit.yaw = presentationStartYaw + presentationElapsed * 0.22
+    val wave = 0.5 + 0.5 * cos(presentationElapsed * 0.18)
+    val alt = -3.0 + wave * 42.0
+    val preset = when {
+      alt < 2.0 -> "night"
+      alt < 16.0 -> "sunset"
+      else -> "daylight"
+    }
+    if (lastPresentationLightAlt.isNaN() || kotlin.math.abs(alt - lastPresentationLightAlt) >= 1.5) {
+      lastPresentationLightAlt = alt
+      onLightingCycle(preset, 215.0 + presentationElapsed * 4.0, alt)
+    }
+    cameraDirty = true
+  }
+
+  fun applyCamera(
+    viewportWidth: Int,
+    viewportHeight: Int,
+    exteriorEnvironment: VisualizationEnvironment?,
+    waterReflection: VisualizationWaterReflection?,
+  ) {
+    if (!cameraDirty) return
+    cameraDirty = false
+    val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
+    val pose = currentPose()
+    if (projectionAspect != aspect || projectionDistance != pose.focusDistance) {
+      val nearPlane = if (isExterior) {
+        max(0.05, pose.focusDistance / 500.0)
+      } else {
+        (pose.focusDistance * 0.04).coerceIn(0.06, 0.18)
+      }
+      val farPlane = if (isExterior) {
+        max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
+      } else {
+        max(max(420.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
+      }
+      camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
+      projectionAspect = aspect
+      projectionDistance = pose.focusDistance
+    }
+    val effectivePitch: Double
+    val yShift: Double
+    if (!isExterior) {
+      val absPitch = kotlin.math.abs(pose.pitch)
+      val straighten = 1.0 - ((absPitch - 0.18) / 0.16).coerceIn(0.0, 1.0)
+      effectivePitch = pose.pitch * (1.0 - straighten)
+      val pitchShift = pose.pitch * straighten
+      yShift = (tan(pitchShift) / tan(Math.toRadians(22.5))).coerceIn(-0.42, 0.42)
+      camera.setShift(0.0, yShift)
+    } else {
+      effectivePitch = pose.pitch
+      yShift = 0.0
+      camera.setShift(0.0, 0.0)
+    }
+    val flat = pose.focusDistance * cos(effectivePitch)
+    camera.lookAt(
+      pose.x, pose.y, pose.z,
+      pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(effectivePitch),
+      pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0,
+    )
+    exteriorEnvironment?.updateCamera(pose.copy(pitch = effectivePitch), aspect, yShift)
+    waterReflection?.invalidate()
+  }
+
+  fun applyExportFrameCamera(
+    frameIdx: Int,
+    totalFrames: Int,
+    encW: Int,
+    encH: Int,
+    savedYaw: Double,
+    tour: List<VisualizationCameraPose>,
+    exteriorEnvironment: VisualizationEnvironment?,
+  ) {
+    val progress = frameIdx.toDouble() / (totalFrames - 1).coerceAtLeast(1)
+    val pose = if (tour.size >= 2) {
+      val segCount = tour.size - 1
+      val scaled = progress * segCount
+      val segIdx = scaled.toInt().coerceIn(0, segCount - 1)
+      val localT = scaled - segIdx
+      tour[segIdx].interpolate(tour[segIdx + 1], localT)
+    } else {
+      val targetYaw = savedYaw + progress * Math.PI * 2.0
+      orbit.yaw = targetYaw
+      orbitPose()
+    }
+    val aspect = encW.toDouble() / encH.toDouble()
+    val nearPlane = max(0.05, pose.focusDistance / 500.0)
+    val farPlane = max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
+    camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
+    val flat = pose.focusDistance * cos(pose.pitch)
+    camera.lookAt(
+      pose.x, pose.y, pose.z,
+      pose.x - flat * cos(pose.yaw), pose.y - pose.focusDistance * sin(pose.pitch),
+      pose.z - flat * sin(pose.yaw), 0.0, 1.0, 0.0,
+    )
+    exteriorEnvironment?.updateCamera(pose, aspect)
+  }
+
+  fun saveState(): SavedExportState = SavedExportState(
+    yaw = orbit.yaw,
+    pitch = orbit.pitch,
+    distance = orbit.distance,
+    panX = orbit.panX,
+    panY = orbit.panY,
+    panZ = orbit.panZ,
+    walking = walking,
+  )
+
+  fun restoreState(state: SavedExportState) {
+    orbit.yaw = state.yaw
+    orbit.pitch = state.pitch
+    orbit.distance = state.distance
+    orbit.panX = state.panX
+    orbit.panY = state.panY
+    orbit.panZ = state.panZ
+    walking = state.walking
+    projectionAspect = 0.0
+    cameraDirty = true
+  }
+
+  fun markDirty() {
+    cameraDirty = true
+    onCameraInvalidated()
+  }
+}
