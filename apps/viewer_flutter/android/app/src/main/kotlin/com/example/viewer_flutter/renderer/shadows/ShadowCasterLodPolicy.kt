@@ -6,8 +6,8 @@ import kotlin.math.sqrt
 
 /**
  * Classifies renderables as transparent daylight passthrough, minor interior props
- * (culled from dynamic directional shadow map generation below 6cm), or major
- * shadow casters so small tabletop items cast crisp shadows while micro dust stays fast.
+ * (culled from dynamic directional shadow map generation below 14cm), or major
+ * shadow casters so furniture/books/vases cast shadows while tiny cutlery uses SSCT.
  */
 internal object ShadowCasterLodPolicy {
   data class Decision(
@@ -23,7 +23,7 @@ internal object ShadowCasterLodPolicy {
     isExterior: Boolean,
     glazingOnly: Boolean,
     passWindowLight: Boolean,
-    minorCutoff: Float = 0.06f,
+    minorCutoff: Float = 0.22f,
     scratchBox: Box,
     scratchWorld: FloatArray,
   ): Decision {

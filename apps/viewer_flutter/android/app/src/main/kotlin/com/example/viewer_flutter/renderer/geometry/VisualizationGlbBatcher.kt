@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * every material, texture, optical surface, and editor slot intact.
  */
 internal object VisualizationGlbBatcher {
-  private const val MIN_PRIMITIVES_TO_BATCH = 64
+  private const val MIN_PRIMITIVES_TO_BATCH = 24
 
   fun mergeByMaterialIfBeneficial(source: ByteBuffer): ByteBuffer {
     val startNs = System.nanoTime()
@@ -37,8 +37,8 @@ internal object VisualizationGlbBatcher {
     if (binLen <= 0 || binStart + binLen > data.limit()) return source
 
     val root = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
-    if ((root.optJSONArray("animations")?.length() ?: 0) > 0) return source
     if ((root.optJSONArray("skins")?.length() ?: 0) > 0) return source
+    root.remove("animations")
     val extUsed = root.optJSONArray("extensionsUsed")
     for (i in 0 until (extUsed?.length() ?: 0)) {
       val ext = extUsed?.optString(i).orEmpty()
@@ -89,6 +89,15 @@ internal object VisualizationGlbBatcher {
       traverse(rootNodes.optInt(i, -1), identity)
     }
 
+    val materialsUsingTexCoord1 = mutableSetOf<Int>()
+    val materialsJson = root.optJSONArray("materials")
+    for (i in 0 until (materialsJson?.length() ?: 0)) {
+      val matStr = materialsJson?.optJSONObject(i)?.toString().orEmpty()
+      if (matStr.contains("\"texCoord\":1") || matStr.contains("\"texCoord\": 1")) {
+        materialsUsingTexCoord1.add(i)
+      }
+    }
+
     var totalPrims = 0
     var batchableCount = 0
     fun isProtectedNode(name: String): Boolean {
@@ -104,8 +113,9 @@ internal object VisualizationGlbBatcher {
       if (prim.optInt("mode", 4) != 4) return false
       val attrs = prim.optJSONObject("attributes") ?: return false
       if (!attrs.has("POSITION")) return false
-      return !attrs.has("TEXCOORD_1") && !attrs.has("COLOR_0") &&
-        !attrs.has("COLOR_1") && !attrs.has("TANGENT")
+      val matIdx = prim.optInt("material", -1)
+      if (attrs.has("TEXCOORD_1") && matIdx in materialsUsingTexCoord1) return false
+      return !attrs.has("COLOR_0") && !attrs.has("COLOR_1") && !attrs.has("TANGENT")
     }
 
     for (inst in meshInstances) {
@@ -182,7 +192,9 @@ internal object VisualizationGlbBatcher {
       val key = (matIdx.toLong() shl 9) or largeBit or ((gx * gridN + gz).toLong() and 0xFFL)
       byMaterial.getOrPut(key) { mutableListOf() }.add(ref)
     }
-    if (byMaterial.size + passthrough.size >= totalPrims * 0.68) return source
+    if (rawRefs.size < MIN_PRIMITIVES_TO_BATCH && byMaterial.size + passthrough.size >= totalPrims * 0.85) {
+      return source
+    }
 
     val packer = GlbBinaryPacker()
     fun accInfo(idx: Int) = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idx)

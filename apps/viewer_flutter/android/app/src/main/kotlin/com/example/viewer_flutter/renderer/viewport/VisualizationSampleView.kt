@@ -216,8 +216,8 @@ internal class VisualizationSampleView(
     }
     renderer.frameRateOptions = Renderer.FrameRateOptions().apply {
       interval = 1f
-      headRoomRatio = 0.05f
-      scaleRate = 0.35f
+      headRoomRatio = 0.08f
+      scaleRate = 0.40f
       history = 3
     }
     renderer.clearOptions = Renderer.ClearOptions().apply {
@@ -236,13 +236,13 @@ internal class VisualizationSampleView(
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     view.dithering = View.Dithering.TEMPORAL
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = View.QualityLevel.MEDIUM
+      hdrColorBuffer = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
     }
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      minScale = if (isExterior) 0.55f else 0.85f
-      maxScale = if (isExterior) 1.0f else 0.85f
+      minScale = if (isExterior) 0.55f else 0.55f
+      maxScale = if (isExterior) 1.0f else 0.90f
       sharpness = 0.55f
       quality = View.QualityLevel.MEDIUM
     }
@@ -349,14 +349,15 @@ internal class VisualizationSampleView(
     try {
       environment.load()
       exteriorEnvironment = environment
-      val bgCity = VisualizationBackgroundCity(engine, scene, rawBounds)
-      try {
-        bgCity.load()
-        if (!isExterior) bgCity.setVisible(false)
-        backgroundCity = bgCity
-      } catch (error: Exception) {
-        bgCity.destroy()
-        Log.w("LumenSample", "Could not initialize background city", error)
+      if (isExterior) {
+        val bgCity = VisualizationBackgroundCity(engine, scene, rawBounds)
+        try {
+          bgCity.load()
+          backgroundCity = bgCity
+        } catch (error: Exception) {
+          bgCity.destroy()
+          Log.w("LumenSample", "Could not initialize background city", error)
+        }
       }
     } catch (error: Exception) {
       environment.destroy()
@@ -439,14 +440,14 @@ internal class VisualizationSampleView(
       enabled = true
       homogeneousScaling = true
       minScale = when {
-        drag -> if (isExterior) 0.45f else 0.55f
-        motion -> 0.55f
-        else -> if (isExterior) 0.55f else 0.85f
+        drag -> if (isExterior) 0.45f else 0.40f
+        motion -> if (isExterior) 0.55f else 0.44f
+        else -> if (isExterior) 0.55f else 0.78f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.60f else 0.65f
-        motion -> if (isExterior) 0.74f else 0.65f
-        else -> if (isExterior) 1.0f else 0.85f
+        drag -> if (isExterior) 0.60f else 0.52f
+        motion -> if (isExterior) 0.74f else 0.58f
+        else -> if (isExterior) 1.0f else 0.90f
       }
       sharpness = 0.50f
       quality = View.QualityLevel.MEDIUM

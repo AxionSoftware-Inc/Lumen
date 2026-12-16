@@ -39,7 +39,7 @@ internal object AtmosphereFogController {
     val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else 1.55f
     camera.setExposure(16f, 1f / 125f, sensitivity)
     view.fogOptions = View.FogOptions().apply {
-      enabled = true
+      enabled = isExterior
       val fogStart = if (isExterior) {
         (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f)
       } else {

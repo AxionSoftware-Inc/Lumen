@@ -104,17 +104,13 @@ internal class VisualizationGlobalIllumination(
       power = if (isExterior) 1.25f else 1.28f
       bias = if (isExterior) 0.0005f else 0.0003f
       resolution = 0.5f
-      quality = View.QualityLevel.HIGH
-      lowPassFilter = if (isExterior && motionTier) {
-        View.QualityLevel.MEDIUM
-      } else {
-        View.QualityLevel.HIGH
-      }
+      quality = View.QualityLevel.MEDIUM
+      lowPassFilter = View.QualityLevel.MEDIUM
       upsampling = if (isExterior && motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
       bilateralThreshold = if (isExterior) 0.055f else 0.035f
       bentNormals = true
-      gtaoSampleSliceCount = 4
-      gtaoSampleStepsPerSlice = 4
+      gtaoSampleSliceCount = if (isExterior) 3 else 2
+      gtaoSampleStepsPerSlice = if (isExterior) 3 else 2
       gtaoUseVisibilityBitmasks = true
       gtaoConstThickness = if (isExterior) 0.50f else 0.28f
       gtaoLinearThickness = false
@@ -126,11 +122,11 @@ internal class VisualizationGlobalIllumination(
         floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
       }
       ssctLightConeRad = if (isExterior) 0.42f else 0.48f
-      ssctIntensity = if (isExterior) 0.65f else 0.48f
+      ssctIntensity = if (isExterior) 0.65f else 0.52f
       ssctShadowDistance = if (isExterior) {
         (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
       } else {
-        0.50f
+        0.45f
       }
       ssctContactDistanceMax = if (isExterior) {
         (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
@@ -139,13 +135,13 @@ internal class VisualizationGlobalIllumination(
       }
       ssctDepthBias = 0.01f
       ssctDepthSlopeBias = 0.01f
-      ssctSampleCount = if (isExterior || motionTier) 4 else 6
+      ssctSampleCount = if (isExterior) 4 else 3
       ssctRayCount = 1
     }
   }
 
   /**
-   * Configures hardware-filtered VSM soft shadows for interiors (zero stochastic
+   * Configures GMEM-friendly hardware-filtered VSM soft shadows for interiors (zero stochastic
    * stipple noise on stationary frames) and DPCF contact-hardening for exteriors.
    */
   fun applySoftShadows(
@@ -160,12 +156,12 @@ internal class VisualizationGlobalIllumination(
     if (!isExterior) {
       view.setShadowType(View.ShadowType.VSM)
       view.vsmShadowOptions = View.VsmShadowOptions().apply {
-        anisotropy = 4
-        mipmapping = true
-        msaaSamples = 4
-        highPrecision = true
+        anisotropy = 0
+        mipmapping = false
+        msaaSamples = 1
+        highPrecision = false
         minVarianceScale = 0.5f
-        lightBleedReduction = 0.42f
+        lightBleedReduction = 0.38f
       }
     } else {
       view.setShadowType(View.ShadowType.DPCF)

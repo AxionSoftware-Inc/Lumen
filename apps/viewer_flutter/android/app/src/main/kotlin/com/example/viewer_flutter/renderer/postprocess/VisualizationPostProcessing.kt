@@ -140,15 +140,15 @@ internal class VisualizationPostProcessing(
         haloThickness = 0.07f
         chromaticAberration = 0.001f
       } else {
-        this.enabled = enabled
+        this.enabled = enabled && (lowSun || fixtureGlow > 0.08f)
         threshold = true
         blendMode = View.BloomOptions.BlendMode.ADD
         val baseStrength = if (hasFixtures) 0.11f else 0.075f
         strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.06f, 0.24f)
-        resolution = 360
-        levels = 6
+        resolution = 256
+        levels = 4
         highlight = 16f
-        quality = View.QualityLevel.MEDIUM
+        quality = View.QualityLevel.LOW
         lensFlare = enabled && lowSun
         starburst = false
         ghostCount = 2

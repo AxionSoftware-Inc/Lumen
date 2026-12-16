@@ -60,7 +60,7 @@ internal class InteriorLightRig(
     val sideZ = winDirX
 
     val windowShadow = LightManager.ShadowOptions().apply {
-      mapSize = 1024
+      mapSize = 256
       shadowCascades = 1
       stable = false
       shadowNearHint = 0.22f
@@ -68,11 +68,9 @@ internal class InteriorLightRig(
       normalBias = 0.22f
       constantBias = 0.00018f
       shadowBulbRadius = 0.42f
-      screenSpaceContactShadows = true
-      stepCount = 8
-      maxShadowDistance = 0.16f
-      elvsm = true
-      blurWidth = 9.0f
+      screenSpaceContactShadows = false
+      elvsm = false
+      blurWidth = 4.5f
     }
     val winAim = normalize3(
       -winDirX * 0.82f - sideX * 0.14f,
@@ -103,7 +101,7 @@ internal class InteriorLightRig(
       .direction(winAim[0], winAim[1], winAim[2])
       .spotLightCone(0.86f, 1.42f)
       .falloff(maxHoriz * 7.5f)
-      .castShadows(true)
+      .castShadows(false)
       .shadowOptions(windowShadow)
       .build(engine, spotEntity)
     scene.addEntity(spotEntity)
@@ -203,15 +201,8 @@ internal class InteriorLightRig(
     when (preset) {
       "golden" -> {
         setWindow(1.0f, 0.76f, 0.46f, 175000f * d2 * skyGain, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, 1.0f, 0.82f, 0.56f)
-          lm.setIntensity(keyInst, 9000f * d2 * skyGain)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 1700f * d2 * clampedScale)
-        }
+        if (keyInst != 0) lm.setIntensity(keyInst, 0f)
+        if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
       "evening" -> {
         setWindow(0.52f, 0.66f, 1.0f, 65000f * d2, winAim)
@@ -239,27 +230,13 @@ internal class InteriorLightRig(
       }
       "studio" -> {
         setWindow(0.96f, 0.98f, 1.0f, 235000f * d2, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, 0.99f, 0.98f, 0.96f)
-          lm.setIntensity(keyInst, 28000f * d2)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, 0.98f, 0.97f, 0.95f)
-          lm.setIntensity(ceilInst, 1900f * d2 * clampedScale)
-        }
+        if (keyInst != 0) lm.setIntensity(keyInst, 0f)
+        if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
       else -> {
         setWindow(0.94f, 0.97f, 1.0f, 225000f * d2 * skyGain, winAim)
-        if (keyInst != 0) {
-          lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
-          lm.setColor(keyInst, 1.0f, 0.96f, 0.89f)
-          lm.setIntensity(keyInst, 10000f * d2 * skyGain)
-        }
-        if (ceilInst != 0) {
-          lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 1600f * d2 * clampedScale)
-        }
+        if (keyInst != 0) lm.setIntensity(keyInst, 0f)
+        if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
     }
   }
